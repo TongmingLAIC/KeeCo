@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   StandardPluginError,
   type StandardActor,
+  type StandardAuthority,
   type StandardPluginService,
   type SqlStandardPluginStore
 } from '@keeco/plugin-platform';
@@ -11,6 +12,58 @@ import { pluginComponentBindingSchema, type PluginComponentBinding } from '@keec
 import type { HostBundleOwner } from './builtin-bundles.js';
 
 type LocalOwner = { ownerId: string; deviceId: string; userId: string; tenantId: string };
+
+export function localStandardAuthority(
+  store: Pick<SqlStandardPluginStore, 'installationScopes'>,
+  currentOwner: () => Promise<Pick<LocalOwner, 'tenantId' | 'userId'> | null>,
+  workspaceId: string
+): Required<StandardAuthority> {
+  const authorizeMany: NonNullable<StandardAuthority['authorizeMany']> = async (
+    actor,
+    _action,
+    targets
+  ) => {
+    if (!targets.length) return [];
+    const owner = await currentOwner();
+    if (
+      !owner ||
+      actor.subjectKind !== 'user' ||
+      actor.subjectId !== owner.userId ||
+      actor.tenantId !== owner.tenantId
+    )
+      return targets.map(() => false);
+
+    const permitted = (scope: { scopeKind?: string; scopeId?: string | null }) =>
+      scope.scopeKind === 'tenant' ||
+      (scope.scopeKind === 'user' && scope.scopeId === owner.userId) ||
+      (scope.scopeKind === 'workspace' && scope.scopeId === workspaceId);
+    const pending: { index: number; id: string }[] = [];
+    const decisions = targets.map((target, index) => {
+      if (target.scopeKind !== undefined && !permitted(target)) return false;
+      if (target.installationId === undefined) return true;
+      pending.push({ index, id: target.installationId });
+      return false;
+    });
+    if (pending.length) {
+      const scopes = await store.installationScopes(
+        owner.tenantId,
+        pending.map(({ id }) => id)
+      );
+      for (const { index, id } of pending) {
+        const installation = scopes.get(id);
+        decisions[index] = !!installation && permitted(installation);
+      }
+    }
+    return decisions;
+  };
+  return {
+    authorizeMany,
+    async authorize(actor, action, target) {
+      return (await authorizeMany(actor, action, [target]))[0] === true;
+    }
+  };
+}
+
 export interface PluginLifetime {
   readonly active: boolean;
   onDispose(callback: () => void): () => void;

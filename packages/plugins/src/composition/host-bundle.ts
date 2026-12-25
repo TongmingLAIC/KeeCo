@@ -9,12 +9,13 @@ import { decodeBase64Text } from '@keeco/contracts/base64';
 import type { EntryOptions } from '@keeco/harness';
 import type { StandardPackageSupply } from '@keeco/plugin-platform';
 import { hostBundles } from './host-bundles.generated.js';
-import { platformProfile } from './profiles/index.js';
 
 export interface HostBundle {
   readonly supply: StandardPackageSupply;
   readonly entries: readonly EntryOptions[];
   readonly platforms: readonly string[];
+  readonly desktopMobileCatalog?: 'visible' | 'hidden';
+  readonly webInstallation?: 'personal' | 'account' | 'shared';
 }
 
 /** The manifest name of a host platform; Node names its two desktop systems differently. */
@@ -94,19 +95,6 @@ function decodeBundle(bundle: SerializedHostBundle, deferFileDecoding = false): 
       })
     }
   };
-}
-
-/** These shipped products are mounted by the process. Account installations never own their lifecycle. */
-export function readPlatformCatalogBundles() {
-  return Object.values(hostBundles)
-    .filter(
-      ({ entries }) =>
-        entries.length > 0 &&
-        entries.every((entry) =>
-          platformProfile.some((root) => root.id === entry.id && root.name === entry.name)
-        )
-    )
-    .map((bundle) => decodeBundle(bundle, true));
 }
 
 /** Project the root image from the sealed bundle without decoding its executable files. */

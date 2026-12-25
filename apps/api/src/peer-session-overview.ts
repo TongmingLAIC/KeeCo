@@ -7,7 +7,7 @@ import {
   type ProjectCatalogView,
   type SessionItemView
 } from '@keeco/contracts';
-import { readingPositionOf } from '@keeco/plugins/sessions';
+import { readingPositionOf } from '@keeco/session';
 import { PluginUnavailableError } from './plugin-errors.js';
 import { projectApplicationFailureOf } from './project-application-policy.js';
 import type { localPeerProjectNavigation } from './project-navigation.js';

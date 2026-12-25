@@ -21,7 +21,9 @@ import { MaterialsSubtabSlot } from '@keeco/plugins/memory/client/marketRoute';
 import { FilesSectionContent } from '../pages/FilesPage';
 import './MainTabMaterials.css';
 
-const KnowledgeHubPage = lazy(() => import('../pages/knowledge/KnowledgeHubPage'));
+const KnowledgeWorkspacePage = lazy(() =>
+  import('@keeco/plugins/knowledge/client/KnowledgeWorkspacePage')
+);
 const HighlightsPage = lazy(() => import('../pages/highlights/HighlightsPage'));
 const MemoryWorkspaceSurface = lazy(() =>
   import('@keeco/plugins/memory/client/marketRoute').then((module) => ({
@@ -54,7 +56,7 @@ function sectionHref(section: string): string {
 }
 
 function MaterialsSectionBody({ section }: { section: string }) {
-  if (section === 'knowledge') return <KnowledgeHubPage />;
+  if (section === 'knowledge') return <KnowledgeWorkspacePage />;
   if (section === 'memory') return <MemoryWorkspaceSurface />;
   if (section === 'highlights') return <HighlightsPage />;
   if (section === 'meetings') return <MeetingRecordsPage />;

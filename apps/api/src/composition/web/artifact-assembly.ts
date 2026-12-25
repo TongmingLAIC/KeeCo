@@ -1,6 +1,7 @@
 import {
   ArtifactService,
   FsBlobStore,
+  legacyArtifactReferences,
   S3ArtifactBlobStore,
   SqlArtifactMetaStore,
   type ArtifactReferenceRetainer
@@ -8,7 +9,9 @@ import {
 import type { AppConfig } from '@keeco/config';
 import { SqlVideoJobStore } from '@keeco/model-gateway';
 import { pgPluginArtifactRetainer } from '@keeco/plugin-platform';
-import { officeTemplateBytesRetained } from '@keeco/plugins/documents';
+import retention, {
+  type WebArtifactRetention
+} from '@keeco/plugins/composition/bindings/web.artifact-retention';
 import { postgresEngine, postgresIsolatedEngine, type createPool } from '@keeco/storage';
 
 type Pool = ReturnType<typeof createPool>;
@@ -30,6 +33,22 @@ export interface ArtifactAssembly {
   readonly artifactMeta: SqlArtifactMetaStore | null;
   readonly blobStore: FsBlobStore | S3ArtifactBlobStore | null;
   readonly artifacts: ArtifactService | null;
+}
+
+export function artifactRetention(
+  pool: Pool,
+  sources: readonly WebArtifactRetention[] = retention
+): ArtifactReferenceRetainer {
+  const engine = postgresEngine(pool);
+  const guards = [legacyArtifactReferences(engine), ...sources.map((open) => open(engine))];
+  return {
+    async retained(fact) {
+      for (const guard of guards) {
+        if (await guard.retained(fact)) return true;
+      }
+      return false;
+    }
+  };
 }
 
 /**
@@ -63,17 +82,15 @@ export function assembleArtifactStorage(deps: ArtifactAssemblyDeps): ArtifactAss
         : config.artifacts.directory !== null
           ? new FsBlobStore(config.artifacts.directory)
           : null;
+  const references = pool && artifactMeta && blobStore ? artifactRetention(pool) : null;
   const artifacts =
-    pool && artifactMeta !== null && blobStore !== null
+    pool && artifactMeta !== null && blobStore !== null && references
       ? new ArtifactService(artifactMeta, blobStore, undefined, config.artifacts?.limits, {
           retained: async (fact) =>
             (await videoJobs!.retained(fact)) ||
             (await pgPluginArtifactRetainer(pool).retained(fact)) ||
             (await deps.externalArtifactRetainer()?.retained(fact)) === true ||
-            officeTemplateBytesRetained(
-              async (sql, params) => (await pool.query(sql, params as never[])).rows,
-              fact
-            )
+            references.retained(fact)
         })
       : null;
   return { resourceCoordinator, videoJobs, artifactMeta, blobStore, artifacts };

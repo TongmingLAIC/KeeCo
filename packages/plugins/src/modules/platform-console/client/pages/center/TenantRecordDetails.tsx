@@ -35,7 +35,7 @@ import {
   useUpdateCenterTenantQuota,
   useUpdateTenant
 } from '@keeco/shared/hooks';
-import { buildAuditActivitySummary } from '@keeco/plugins/console-ui/client/pages/shared/auditDisplay';
+import { buildAuditActivitySummary } from '@keeco/plugins/libraries/console/client/pages/shared/auditDisplay';
 import { rebaseAdminHref } from '@keeco/shared/menu/consoleRoutes';
 import { TenantDraftGuard } from './TenantDraftGuard';
 import './PlatformResources.css';

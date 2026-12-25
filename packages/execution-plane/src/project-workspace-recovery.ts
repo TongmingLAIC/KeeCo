@@ -6,7 +6,7 @@ import {
   type ProjectRecoveryEntry,
   type ProjectRecoveryReview
 } from '@keeco/contracts';
-import { ProjectError } from '@keeco/plugins/sessions';
+import { ProjectError } from '@keeco/session/portable';
 import { workspacePathFilter } from './project-workspace-paths.js';
 
 /** Runtime inventory for one project, outside the command-writable workspace.

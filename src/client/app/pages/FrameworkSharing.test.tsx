@@ -353,3 +353,17 @@ it('issues only the memory tools corresponding to the explicitly selected scope 
     })
   );
 });
+
+it('does not offer an unscoped grant when a scope provider is removed', async () => {
+  vi.mocked(apiGet).mockResolvedValue({
+    tools: [{ name: 'read', title: '读取' }],
+    scopes: [{ kind: 'project', id: 'limited', label: '项目资料', writable: false }],
+    clients: [],
+    listenerError: ''
+  });
+  mount(<PluginMcpSharing installationId="install" packageKey="missing" drawer />);
+  expect((await screen.findByRole('alert')).textContent).toContain('当前入口不可用。');
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(screen.queryByRole('button', { name: '仅授权' })).toBeNull();
+  expect(apiCommand).not.toHaveBeenCalled();
+});

@@ -40,7 +40,7 @@ import {
   readOwnedProject,
   recordProjectWorkspaceState,
   type ProjectActor
-} from '@keeco/plugins/sessions';
+} from '@keeco/session';
 import {
   type ProjectRecoveryFile,
   type ProjectRecoveryResolve,

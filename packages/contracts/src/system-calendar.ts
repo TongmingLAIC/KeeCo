@@ -41,7 +41,13 @@ export const systemCalendarEvent = z
     calendarDates: z
       .object({ start: z.iso.date(), end: z.iso.date() })
       .refine((value) => value.end > value.start)
-      .optional()
+      .optional(),
+    timeZone: z.string().min(1).max(100).optional(),
+    location: z
+      .strictObject({ name: z.string().max(512), address: z.string().max(255).optional() })
+      .optional(),
+    /** One occurrence of a series that its provider keeps. */
+    recurring: z.literal(true).optional()
   })
   .strict()
   .refine((v) => v.endsAt > v.startsAt);

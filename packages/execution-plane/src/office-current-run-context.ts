@@ -1,5 +1,6 @@
+import { isCollaborativeOfficeFormat } from '@keeco/office';
 import { isDeepStrictEqual } from 'node:util';
-import { eligibleWorkingSetResults } from '@keeco/agent-context/working-set';
+import { eligibleWorkingSetResults, exchangeFactPatch } from '@keeco/agent-context/working-set';
 import type { AgentContextStrategy } from '@keeco/agent-context';
 import {
   historyContentDigest,
@@ -42,7 +43,10 @@ function sameJson(left: string, right: string): boolean {
 }
 
 /** Derived view only. Readback digests refer to the ledger encoding, never invented original bytes. */
-export function officeCurrentRunView(evidence: RunToolEvidence, fact: boolean): string | null {
+export function officeCurrentRunView(
+  evidence: RunToolEvidence,
+  fact: boolean | 'office-write'
+): string | null {
   if (!evidence.arguments) return null;
   let result: unknown;
   try {
@@ -104,6 +108,15 @@ export function officeCurrentRunView(evidence: RunToolEvidence, fact: boolean): 
     return null;
   const parameters = { ...(parsed.invocation.arguments as Record<string, unknown>) };
   const key = 'commands' in parameters ? 'commands' : 'plan' in parameters ? 'plan' : undefined;
+  if (fact === 'office-write') {
+    const operation = parsed.invocation.operation;
+    const write =
+      key === 'commands'
+        ? operation === 'transact'
+        : key === 'plan' &&
+          (operation === 'create' || operation === 'compose' || operation === 'generatepage');
+    if (!isCollaborativeOfficeFormat(parsed.result.format) || !write) return null;
+  }
   const payload = key ? parameters[key] : undefined;
   if (
     key &&
@@ -213,6 +226,7 @@ export function officeCurrentRunStrategy(
         const call = calls.get(result.toolCallId!);
         return (
           call &&
+          !result.isError &&
           isOfficeCommittedTool(call.name) &&
           !request.historicalEvidence?.some((evidence) => evidence.toolCallId === call.id)
         );
@@ -268,18 +282,25 @@ export function officeCurrentRunStrategy(
             Buffer.byteLength(budgetView) < Buffer.byteLength(domainView))
             ? budgetView
             : domainView;
+        const preserveExchange =
+          pairIndex < 0 &&
+          run.executionKind === 'harness' &&
+          request.toolResultBudget?.clearOlderResults;
         const fact =
-          older.has(index) && pairIndex >= 0 && part.enum.includes('arguments')
-            ? officeCurrentRunView(evidence, true)
+          older.has(index) &&
+          (pairIndex >= 0 || preserveExchange) &&
+          part.enum.includes('arguments')
+            ? officeCurrentRunView(evidence, preserveExchange ? 'office-write' : true)
             : null;
         const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
-        const pair = request.transcript.slice(index - 1, index + 1).map((entry) => ({ ...entry }));
-        if (view && bytes(view) < bytes(result.content)) pair[1]!.content = view;
+        const inline = view && bytes(view) < bytes(result.content) ? view : result.content;
+        const rendered = fact && renderHistoricalToolFact(call.id, evidence.callId, fact);
         const useFact =
-          fact !== null &&
-          bytes([
-            { role: 'assistant', content: renderHistoricalToolFact(call.id, evidence.callId, fact) }
-          ]) < bytes(pair);
+          !!rendered &&
+          (preserveExchange
+            ? !!exchangeFactPatch(request.transcript, source, rendered, inline)
+            : bytes([{ role: 'assistant', content: rendered }]) <
+              bytes([request.transcript[index - 1], { ...result, content: inline }]));
         const content = useFact ? fact : view;
         if (!content || (!useFact && bytes(content) >= bytes(result.content))) continue;
         try {
@@ -294,6 +315,7 @@ export function officeCurrentRunStrategy(
           expectedContent: result.content,
           content,
           ...(useFact ? { projection: 'historical-fact' as const } : {}),
+          ...(useFact && preserveExchange ? { preserveExchange: true as const } : {}),
           source: { evidence: source, digest: sourceDigest(evidence) }
         });
       }
@@ -317,12 +339,13 @@ export function officeCurrentRunStrategy(
           view && entry.projection === 'historical-fact'
             ? renderHistoricalToolFact(entry.toolCallId, entry.reference, view)
             : view;
-        const budgetView = !entry.projection ? budgetedRunResultView(evidence) : null;
+        const matches = (candidate: string | null) =>
+          candidate !== null && historyContentDigest(candidate) === entry.projectedDigest;
         if (
-          ![content, budgetView].some(
-            (candidate) =>
-              candidate !== null && historyContentDigest(candidate) === entry.projectedDigest
-          )
+          !matches(content) &&
+          (entry.projection ||
+            (!matches(budgetedRunResultView(evidence)) &&
+              !matches(budgetedRunResultView(evidence, 'text-only'))))
         )
           throw new Error('office_current_run_projection_changed');
       }

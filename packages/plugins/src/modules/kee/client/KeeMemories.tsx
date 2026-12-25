@@ -21,7 +21,7 @@ import {
   personalEntryError,
   usePersonalEntryChange,
   usePersonalEntries as useKeeMemoryEntries
-} from '@keeco/plugins/memory/client';
+} from '@keeco/shared/pluginUI/workspacePersonalEntries';
 import { KeeMarkdown } from './KeeMarkdown';
 
 export { useKeeMemoryEntries };
@@ -59,6 +59,7 @@ function MemoryEntryDialog({
   const text = preference ? preferenceText(preference) : body;
   const textId = useId();
   const write = usePersonalEntryChange(refresh, close);
+  if (!write || !personalEntryError) return null;
   const valid = memoryEntryChangeSchema.safeParse(
     selection.operation === 'create'
       ? { operation: 'create', kind, text }
@@ -224,6 +225,7 @@ export function KeeMemories({
   const [selection, setSelection] = useState<Selection>();
   const [kind, setKind] = useState<PersonalMemoryEntry['kind'] | 'all'>('all');
   const [search, setSearch] = useState('');
+  if (!entries) return <StatusNotice tone="warning">{copy('当前入口不可用。')}</StatusNotice>;
   const searchText = search.trim().toLocaleLowerCase(language);
   const add = (
     <Button

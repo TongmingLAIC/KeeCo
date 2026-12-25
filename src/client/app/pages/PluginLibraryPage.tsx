@@ -3,6 +3,7 @@ import { useDirectoryReturn } from './capabilities/useDirectoryReturn';
 import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { bundledCatalogOwnsLifecycle } from '../plugins/catalog/bundledDetail';
+import { catalogRedirect } from '@keeco/shared/pluginUI/catalogDisplay';
 import { catalogRefreshKeys } from '../plugins/catalog/managementContributions';
 import { refreshUIPlugins } from '../plugins/uiPluginRefresh';
 import {
@@ -12,6 +13,7 @@ import {
 } from '@keeco/components/advanced/market/CapabilityList';
 import {
   MarketDetailBack,
+  MarketDetailLoading,
   marketDetailOrigin,
   useMarketDetailBack
 } from '@keeco/components/advanced/market/MarketDetailBack';
@@ -37,18 +39,18 @@ import type {
   DiscoveredMcpService,
   McpRegistryEntry
 } from '@keeco/contracts';
+import { externalAgentProviderSchema, isLocalSkillPackage } from '@keeco/contracts';
 import {
-  canAccessCommunityMarkets,
-  externalAgentProviderSchema,
-  isLocalSkillPackage
-} from '@keeco/contracts';
+  communityPackage,
+  communityQueryKey,
+  CommunityPluginDirectory,
+  useCommunityConnection
+} from '../plugins/catalog/communityContributions';
 import {
   CommunityAccount,
-  CommunityAuthorization,
-  CommunityPluginDirectory,
-  useCommunityConnection,
-  useCommunityTime
-} from '../plugins/catalog/communityContributions';
+  CommunityPluginDirectory as LinkeeCommunityDirectory,
+  useCommunityConnection as useLinkeeCommunityConnection
+} from '@keeco/plugins/linkee-community/client';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { ApiError } from '@keeco/shared/api/errors';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
@@ -69,7 +71,7 @@ import { useRouteReturn } from '@keeco/shared/hooks/useRouteReturn';
 import { hasPermission } from '@keeco/shared/auth/rbac';
 import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { Bot, History, Plus, SlidersHorizontal } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -180,7 +182,12 @@ import {
   suppliesCategory,
   type PluginPackage as Package
 } from './pluginLibraryPresentation';
-import { usePluginCatalog, usePublishedCatalog, useSessionGrantRequired } from './usePluginCatalog';
+import {
+  usePluginCatalog,
+  usePluginImportPermission,
+  usePublishedCatalog,
+  useSessionGrantRequired
+} from './usePluginCatalog';
 import { PluginLibraryRecord } from './PluginLibraryRecord';
 import { PluginMarketActions } from './PluginMarketActions';
 import { PluginMarketSource } from './PluginMarketSource';
@@ -281,7 +288,7 @@ export function PluginLibraryPage({
   const { user } = useAuth();
   const homePanels = useHomePanels({ scopeKey: homePanelScope(authSubjectId(user)), active: true });
   const client = useQueryClient();
-  const updates = usePluginUpdates(category === 'plugins' && !management);
+  const updates = usePluginUpdates(false);
   const updateKeys = new Set(updates.data?.packageKeys);
   const go = useNavigate();
   const location = useLocation();
@@ -295,19 +302,35 @@ export function PluginLibraryPage({
   // Apply consecutive filter edits together while the router commits the URL.
   const params = pendingFilters?.base === urlParams ? pendingFilters.next : urlParams;
   const requestedPackage = params.get('plugin');
-  const community = !requestedPackage && !management && params.get('view') === 'community';
-  const communityPackage = '@keeco/plugins/linkee-community';
+  const isPluginDirectory = category === 'plugins';
+  const desktopPlugins = isPluginDirectory && !mobile && !management;
+  const showGuide = desktopPlugins && !requestedPackage && params.has('guide');
+  const community =
+    !!CommunityPluginDirectory &&
+    !requestedPackage &&
+    !management &&
+    params.get('view') === 'community';
   const connection = useCommunityConnection(
     !management &&
+      !showGuide &&
       category !== 'mcp' &&
       (!requestedPackage || requestedPackage === communityPackage),
     community || requestedPackage === communityPackage ? 'use' : 'installed'
   );
-  const canBrowseCommunity = !connection.isError && canAccessCommunityMarkets(connection.data);
-  const communityNow = useCommunityTime();
+  // The skills community strip reads the raw connection status (account chip
+  // needs settingsUrl and account), which the catalog contract's adapter keeps
+  // to itself; the query key matches the adapter's, so both share one fetch.
+  const communityStatus = useLinkeeCommunityConnection(
+    !management &&
+      !showGuide &&
+      category !== 'mcp' &&
+      (!requestedPackage || requestedPackage === communityPackage),
+    community || requestedPackage === communityPackage ? 'use' : 'installed'
+  );
+  const canBrowseCommunity = !!connection?.canBrowse;
   const scopedCatalog = useScopedPluginCatalog(category === 'plugins' && !management && !community);
   const needsSessionGrant = useSessionGrantRequired(
-    category === 'plugins' && !management && !community
+    category === 'plugins' && !management && !community && !showGuide
   );
   const frameworkOwner =
     category === 'skills' && isLocalOwner(user) && !management
@@ -354,12 +377,26 @@ export function PluginLibraryPage({
   const [runtimePlugin, setRuntimePlugin] = useState<string>();
   const [communityDrawer, setCommunityDrawer] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [failure, setFailure] = useState<{
+    message: string;
+    page?: string;
+    installationId?: string;
+  }>();
+  const error = !failure?.page || failure.page === location.key ? failure?.message : undefined;
   const [source, setSource] = useState(false);
   const key = ['plugin-installations', authSubjectId(user), user?.tenantId];
   const skillList =
     category === 'skills' && (!requestedPackage || requestedPackage.startsWith('skill:'));
-  const query = usePluginCatalog(inventoryCategory, skillList);
+  const query = usePluginCatalog(
+    inventoryCategory,
+    skillList,
+    true,
+    isPluginDirectory ? requestedPackage : undefined
+  );
+  const permission = usePluginImportPermission(
+    !requestedPackage && !externalSelected && !params.has('guide')
+  );
+  const canImport = permission.isSuccess && permission.data.import;
   const panel = params.get('panel');
   const memberPanel =
     category === 'plugins' &&
@@ -396,14 +433,21 @@ export function PluginLibraryPage({
           .filter(
             ({ source }) =>
               source.kind !== 'standard' ||
-              source.framework ||
-              isLocalSkillPackage(source.packageKey)
+              (source.standalone ?? (source.framework || isLocalSkillPackage(source.packageKey)))
           )
           .map((entry) => installedSkillRow(entry, language)) ?? [])
       : [];
   const completeSkillCatalog =
     installedSkillsQuery.isSuccess && !installedSkillsQuery.data.unavailable.length;
-  const { resources, resourceScope } = usePublishedCatalog(category, skillList, resourceKinds);
+  const { resources, resourceScope } = usePublishedCatalog(
+    category,
+    skillList,
+    resourceKinds,
+    !community &&
+      !showGuide &&
+      !externalSelected &&
+      (!requestedPackage || requestedPackage.startsWith('resource:'))
+  );
   const base = management ? `/settings/capabilities/${category}` : `/market/${category}`;
   const href = (
     plugin: string | null,
@@ -449,37 +493,36 @@ export function PluginLibraryPage({
   const operate = async (run: () => Promise<void>, pkg?: Package) => {
     if (busy) return;
     setBusy(true);
-    setError('');
+    setFailure(undefined);
+    const refresh: QueryKey[] = [];
     try {
       await run();
-      if (!pkg) await client.invalidateQueries({ queryKey: key });
-      if (pkg)
-        await client.invalidateQueries({
-          queryKey: [
-            'standard-plugin-management',
-            authSubjectId(user),
-            user?.tenantId,
-            pkg.packageKey
-          ]
-        });
-      await client.invalidateQueries({ queryKey: installedSkillCatalogKey });
-      await client.invalidateQueries({ queryKey: ['linkee-community'] });
+      refresh.push(
+        pkg
+          ? ['standard-plugin-management', authSubjectId(user), user?.tenantId, pkg.packageKey]
+          : key,
+        installedSkillCatalogKey,
+        ...(communityQueryKey ? [communityQueryKey] : [])
+      );
     } catch (cause) {
       const failures = pkg?.servicePanel?.failures;
-      setError(
-        standardPluginActionFailure(cause, (reason) =>
+      setFailure({
+        page: location.key,
+        message: standardPluginActionFailure(cause, (reason) =>
           failures && Object.hasOwn(failures, reason)
             ? localText(failures[reason], language)
             : undefined
         )
-      );
+      });
     } finally {
       // A server failure can follow a successful package installation.
-      if (pkg) await refreshUIPlugins(client);
-      for (const queryKey of catalogRefreshKeys(pkg)) await client.invalidateQueries({ queryKey });
-      if (category === 'mcp') await client.invalidateQueries({ queryKey: ['mcp-registry'] });
-      if (pkg?.servicePanel)
-        await client.invalidateQueries({ queryKey: ['managed-plugin-service', pkg.builtin] });
+      refresh.push(...catalogRefreshKeys(pkg));
+      if (category === 'mcp') refresh.push(['mcp-registry']);
+      if (pkg?.servicePanel) refresh.push(['managed-plugin-service', pkg.builtin]);
+      await Promise.all([
+        pkg && refreshUIPlugins(client),
+        ...refresh.map((queryKey) => client.invalidateQueries({ queryKey }))
+      ]);
       setBusy(false);
     }
   };
@@ -555,8 +598,11 @@ export function PluginLibraryPage({
     if (control) void operate(() => setPluginEnabled(control, enabled), row.pkg);
   };
   const hiddenPackages = catalogHiddenPackages(query.data?.installations ?? []);
+  // Offline discovery entries have no release yet. Keep them from displacing the live results.
   const standardPackages = pluginCatalog(query.data?.packages ?? [], [
-    ...scopedCatalog.offers,
+    ...(query.isPending && !requestedPackage
+      ? scopedCatalog.offers.filter((offer) => offer.digest)
+      : scopedCatalog.offers),
     ...(query.data?.offers ?? [])
   ]);
   const packages = [...standardPackages, ...(resources.data?.packages ?? [])].filter(
@@ -597,7 +643,6 @@ export function PluginLibraryPage({
         (entry) =>
           entry.kind === 'connection' &&
           entry.standaloneMcp &&
-          !entry.coreMemoryClient &&
           entry.connected &&
           entry.installationId === row.installationId &&
           entry.componentId === row.member?.key
@@ -738,8 +783,6 @@ export function PluginLibraryPage({
     JSON.stringify(resourceScope),
     search
   );
-  const isPluginDirectory = category === 'plugins';
-  const desktopPlugins = isPluginDirectory && !mobile && !management;
   // The installed view doubles as the one management page for the tabbed
   // categories; the hook sits before the redirect returns so its position
   // stays stable across renders.
@@ -840,7 +883,6 @@ export function PluginLibraryPage({
       : '';
   const showsOrigin = (origin: CapabilityOrigin) => !sourceFilter || sourceFilter === origin;
   const sourceTerm = search.trim().toLocaleLowerCase();
-  const showGuide = desktopPlugins && !selected && !externalSelected && params.has('guide');
   const readEnterprise =
     !showGuide &&
     !!query.data?.connections.enterprise &&
@@ -865,11 +907,11 @@ export function PluginLibraryPage({
     readEnterprise && sourceFilter === 'enterprise' && enterpriseDirectory.status !== 'ready';
   const loadingPlugins = desktopPlugins && query.isPending;
   const catalogReady = !loadingPlugins && Boolean(query.data || resources.data);
-  const external = category === 'agents' ? externalDirectory.records : undefined;
-  const installedLocal = external?.filter((agent) => agent.installed) ?? [];
+  const external = category === 'agents' ? externalDirectory?.records : undefined;
   const localCandidates = external?.filter((agent) => !installedOnly || agent.installed);
   const selectedProtocol = group?.startsWith('protocol:') ? group.slice('protocol:'.length) : null;
   const showLocal =
+    !!externalDirectory &&
     browsing &&
     category === 'agents' &&
     showsOrigin('user') &&
@@ -1078,11 +1120,17 @@ export function PluginLibraryPage({
     enterpriseDirectory.matches.length;
   const catalogLoading =
     browsing &&
-    (loadingPlugins || resultCount === 0) &&
+    resultCount === 0 &&
+    !(showMcpClients && registryQuery.data?.local) &&
+    !(showCreatedSkills && skillRecords.createdRows.length) &&
     (query.isPending ||
       scopedCatalog.grants.loading ||
       resources.isLoading ||
-      (!enterpriseIssue && enterpriseDirectory.status === 'loading') ||
+      enterpriseDirectory.status === 'loading' ||
+      (showLocal && !external && externalDirectory.catalog.loading) ||
+      (listAuthoredAgents && authoredAgents.isLoading) ||
+      (category === 'agents' && registrations.query.isLoading) ||
+      (showCreatedSkills && skillRecords.created.isLoading) ||
       (showInstalledSkills && installedSkillsQuery.isLoading));
   const states = [
     ...new Set([
@@ -1090,7 +1138,9 @@ export function PluginLibraryPage({
       ...inventoryCandidates.map((row) => row.state),
       ...catalogStates,
       ...(registered.length ? ['registered'] : []),
-      ...(localCandidates?.map(externalDirectory.statusOf) ?? [])
+      ...(externalDirectory && localCandidates
+        ? localCandidates.map(externalDirectory.statusOf)
+        : [])
     ])
   ];
   const groupLabels: Record<string, string> = {
@@ -1248,7 +1298,9 @@ export function PluginLibraryPage({
         )}
       />
     );
-  if (isPluginDirectory && requestedPackage === 'keeco-command-permission')
+  const redirectPackage =
+    isPluginDirectory && requestedPackage && catalogRedirect(requestedPackage);
+  if (redirectPackage)
     return (
       <Navigate
         replace
@@ -1256,7 +1308,7 @@ export function PluginLibraryPage({
         to={capabilityHref(
           params,
           {
-            plugin: '@keeco/plugins/permission-control',
+            plugin: redirectPackage,
             digest: null,
             installation: null,
             packageId: null
@@ -1422,7 +1474,7 @@ export function PluginLibraryPage({
       ) ?? []
     );
   const externalAgents =
-    (showLocal || externalSelected) && !selected ? (
+    externalDirectory && (showLocal || externalSelected) && !selected ? (
       <ExternalAgentsCatalog
         directory={externalDirectory}
         agents={localRows}
@@ -1505,6 +1557,7 @@ export function PluginLibraryPage({
     label: canBrowseCommunity ? '浏览灵玑社区' : '关联社区账号',
     // An unlinked account authorizes in place; browsing the community still changes views.
     run: () => {
+      if (!connection) return;
       if (!canBrowseCommunity) return setCommunityDrawer(true);
       setSource(false);
       go(viewHref('community'));
@@ -1580,7 +1633,7 @@ export function PluginLibraryPage({
   const openEnterpriseConnection = () => go(catalogAccountConnectionHref('enterprise'));
   // The one next step of an empty state is the view's primary action.
   const sourceEmptyAction = (origin: CapabilityOrigin) =>
-    origin === 'community' ? (
+    origin === 'community' && connection ? (
       <PrimaryActionButton onClick={communityAction.run}>
         {copy(communityAction.label)}
       </PrimaryActionButton>
@@ -1597,7 +1650,7 @@ export function PluginLibraryPage({
           {copy('创建智能体')}
         </PrimaryActionButton>
       ) : undefined
-    ) : origin === 'user' && query.data?.capabilities.import === true ? (
+    ) : origin === 'user' && canImport ? (
       <PrimaryActionButton onClick={() => setImporting(true)}>
         {copy('本地导入')}
       </PrimaryActionButton>
@@ -1688,15 +1741,26 @@ export function PluginLibraryPage({
     </ListToolbar>
   ) : null;
   const CatalogHeader = management ? PageHeader : CapabilityCatalogHeader;
+  const detailError =
+    category === 'plugins' &&
+    detail &&
+    !detail.resource &&
+    !memberPanel &&
+    !cordisDetail &&
+    !bundledCatalogOwnsLifecycle(detail) &&
+    error;
   const catalogFeedback = (
     <>
-      {error && (
+      {error && !detailError && (
         <StatusNotice as="p" tone="error" role="alert">
           {error}
         </StatusNotice>
       )}
       {(browsing || registry) && query.isError && (
         <LoadFailure title={copy('无法读取目录')} onRetry={query.refetch} />
+      )}
+      {permission.isEnabled && permission.isError && (
+        <LoadFailure title={copy('无法读取导入权限')} onRetry={permission.refetch} />
       )}
       {scopedCatalog.grants.error && (
         <LoadFailure
@@ -1724,7 +1788,7 @@ export function PluginLibraryPage({
       category={category}
       externalDialogOpen={importing || !!connectorOpen}
       busy={busy}
-      canImport={query.data?.capabilities.import === true}
+      canImport={canImport}
       directory={registrations}
       onAgentAdded={() =>
         change({
@@ -1893,6 +1957,11 @@ export function PluginLibraryPage({
             <PluginLibraryRecord
               key={JSON.stringify([selected, management, pluginSettings])}
               pkg={detail}
+              onBusyChange={setBusy}
+              actionFailure={detailError ? failure : undefined}
+              onActionFailure={(issue) =>
+                setFailure(issue ? { ...issue, page: location.key } : undefined)
+              }
               needsSessionGrant={needsSessionGrant(detail)}
               updateAvailable={
                 updateKeys.has(detail.packageKey) &&
@@ -1942,20 +2011,21 @@ export function PluginLibraryPage({
           </ScopedCatalogContext.Provider>
         ) : selectionQuery.isError ? (
           <Button onClick={returnToDirectory}>{copy('返回目录')}</Button>
+        ) : selectionQuery.isFetching || scopedCatalog.grants.loading ? (
+          <MarketDetailLoading
+            onBack={returnToDirectory}
+            label={copy(labels.back)}
+            title={copy('正在读取目录')}
+          />
         ) : (
           <ContentState
-            busy={selectionQuery.isFetching || scopedCatalog.grants.loading}
-            title={copy(
-              selectionQuery.isFetching || scopedCatalog.grants.loading
-                ? '正在读取目录'
-                : '找不到此资源'
-            )}
+            title={copy('找不到此资源')}
             actions={<Button onClick={returnToDirectory}>{copy('返回目录')}</Button>}
           />
         )
       ) : desktopPlugins && importing ? (
         catalogFeedback
-      ) : desktopPlugins && source && query.data?.capabilities.import ? (
+      ) : desktopPlugins && source && canImport ? (
         <>
           {catalogFeedback}
           <PluginMarketSource
@@ -1963,7 +2033,7 @@ export function PluginLibraryPage({
             operate={operate}
             install={install}
             onBack={() => setSource(false)}
-            communityAction={communityAction}
+            communityAction={connection ? communityAction : undefined}
           />
         </>
       ) : (
@@ -2201,7 +2271,7 @@ export function PluginLibraryPage({
               frameworkOwner={hasFrameworks ? frameworkOwner : undefined}
             />
           )}
-          {source && !management && !desktopPlugins && query.data?.capabilities.import && (
+          {source && !management && !desktopPlugins && canImport && (
             <>
               <Button type="text" onClick={() => setSource(false)}>
                 {copy('收起市场')}
@@ -2225,12 +2295,12 @@ export function PluginLibraryPage({
               discoverHref={viewHref('discover')}
               onClearFilters={clearFilters}
               renderConnectionControl={mcpConnectionControl}
-              canRegister={query.data?.capabilities.import === true}
+              canRegister={canImport}
               onRegister={setConnectorOpen}
             />
           )}
-          {community ? (
-            connection.data?.enabled ? (
+          {community && connection && CommunityPluginDirectory ? (
+            connection.enabled ? (
               <CommunityPluginDirectory
                 category={category}
                 search={search}
@@ -2371,8 +2441,7 @@ export function PluginLibraryPage({
                       const needsAccount =
                         desktopPlugins &&
                         pkg.packageKey === communityPackage &&
-                        connection.data?.enabled &&
-                        !connection.data.account;
+                        connection?.needsAccount;
                       const scoped = scopedCatalog.presentation.get(pkg.packageKey);
                       const updateAvailable = scoped?.update || updateKeys.has(pkg.packageKey);
                       const cardHref = href(
@@ -2639,7 +2708,9 @@ export function PluginLibraryPage({
                 ))}
                 </CatalogGroup>
                 {skillsThreeSection &&
-                  (canBrowseCommunity && connection.data?.enabled ? (
+                  (canBrowseCommunity &&
+                  connection?.enabled &&
+                  communityStatus.data?.enabled ? (
                     <section className="capability-list-section" aria-label={copy('社区')}>
                       <header>
                         <h2>{copy('社区')}</h2>
@@ -2649,15 +2720,15 @@ export function PluginLibraryPage({
                             category,
                             authSubjectId(user),
                             user?.tenantId,
-                            connection.data.settingsUrl,
-                            connection.data.account?.id
+                            communityStatus.data.settingsUrl,
+                            communityStatus.data.account?.id
                           ])}
                           category="skills"
-                          status={connection.data}
-                          reload={() => connection.refetch()}
+                          status={communityStatus.data}
+                          reload={() => communityStatus.refetch()}
                         />
                       </header>
-                      <CommunityPluginDirectory
+                      <LinkeeCommunityDirectory
                         category="skills"
                         search={search}
                         clear={clearFilters}
@@ -2665,10 +2736,13 @@ export function PluginLibraryPage({
                         section={{ limit: 5, onViewMore: () => go(viewHref('community')) }}
                       />
                     </section>
-                  ) : connection.isLoading ? (
+                  ) : connection?.isLoading ? (
                     <CapabilityListSkeleton label={copy('正在读取社区目录')} />
-                  ) : connection.isError ? (
-                    <LoadFailure title={copy('无法读取社区授权状态')} onRetry={connection.refetch} />
+                  ) : connection?.isError ? (
+                    <LoadFailure
+                      title={copy('无法读取社区授权状态')}
+                      onRetry={() => connection.refetch()}
+                    />
                   ) : (
                     <section className="capability-list-section" aria-label={copy('社区')}>
                       <header>
@@ -2724,9 +2798,7 @@ export function PluginLibraryPage({
             )}
           {(collaboration || (desktopPlugins && sourceOnly && sourceFilter === 'user')) &&
             resultCount > 0 &&
-            query.data?.capabilities.import && (
-              <PluginImportFooter busy={busy} onImport={() => setImporting(true)} />
-            )}
+            canImport && <PluginImportFooter busy={busy} onImport={() => setImporting(true)} />}
           {browsing &&
             !catalogLoading &&
             !enterpriseIssue &&
@@ -2831,7 +2903,7 @@ export function PluginLibraryPage({
           skillOnly={skillDirectory}
           onClose={() => setImporting(false)}
           onImported={(pkg, installError) => {
-            setError(installError ?? '');
+            setFailure(installError ? { message: installError } : undefined);
             setImporting(false);
             go(
               capabilityHref(
@@ -2840,7 +2912,7 @@ export function PluginLibraryPage({
                 suppliesCategory(pkg, category) ? base : '/market/plugins'
               )
             );
-            void refreshPluginInstallations(client, ['standard-plugin-management'], [key]);
+            void refreshPluginInstallations(client, ['standard-plugin-management']);
           }}
         />
       )}
@@ -2851,17 +2923,9 @@ export function PluginLibraryPage({
         onClose={() => setCommunityDrawer(false)}
       >
         {communityDrawer &&
-          (connection.data?.enabled ? (
-            <CommunityAuthorization
-              key={JSON.stringify([
-                connection.data.attribution,
-                connection.data.account?.id,
-                connection.data.settingsUrl
-              ])}
-              status={connection.data}
-              now={communityNow}
-              reload={connection.refetch}
-            />
+          connection &&
+          (connection.enabled ? (
+            connection.authorization
           ) : connection.isError ? (
             <LoadFailure title={copy('无法读取社区授权状态')} onRetry={connection.refetch} />
           ) : (

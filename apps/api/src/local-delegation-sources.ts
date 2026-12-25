@@ -5,9 +5,9 @@ import type { CapabilityPermissions } from '@keeco/execution-plane';
 import {
   extractedFileText,
   type DataProjectFilesPort
-} from '@keeco/plugins/data/host/project-files';
+} from '@keeco/plugins/composition/libraries/workspace/extraction';
 import { permissionSource } from '@keeco/plugin-permissions';
-import type { DelegationSource } from '@keeco/plugins/sessions';
+import type { DelegationSource } from '@keeco/plugins/composition/libraries/evidence/revision-tasks';
 import { createHash } from 'node:crypto';
 import { RevisionSourceUpdating, type TaskSourceSnapshot } from './local-revision-tasks.js';
 

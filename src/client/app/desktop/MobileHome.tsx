@@ -1,4 +1,4 @@
-import { Button, ContentState, ListItemButton, LoadingLogo } from '@keeco/components/basic';
+import { ContentState, LoadingLogo } from '@keeco/components/basic';
 import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailure';
 import { GuestLoginButton } from '@keeco/components/advanced/auth/GuestAccess';
 import {
@@ -7,15 +7,9 @@ import {
 } from '@keeco/components/mobile/MobileHomeComposerContext';
 import { MobileTopBar } from '@keeco/components/mobile/MobileTopBar';
 import { MobileWordmark } from '@keeco/components/mobile/MobileWordmark';
-import { projectHref, projectManagementHref } from '@keeco/plugins/projects/client/projectApi';
-import { applicationCatalog } from '@keeco/shared/applications/catalog';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
-import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
-import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { marketRootPath } from '@keeco/shared/menu/marketRoutes';
-import nextIcon from '@keeco/shared/assets/mobile/chevronRight.svg';
 import {
   liveSessionActivity,
   useSessionActivities,
@@ -26,8 +20,7 @@ import { mobileSessionTitle } from './mobileSessionTitle';
 import { MobileSessionListContext, useMobileSessionList } from '../session/MobileSessionList';
 import { MobileHistoryMore } from '../session/MobileHistoryMore';
 import { historyDateGroups } from '../session/SessionHistoryGroups';
-import { SessionDirectory, type DirectoryProject } from '../session/SessionDirectory';
-import { ArrowUpRight, BookOpen, CheckCheck, Folder, Layers, Pin } from 'lucide-react';
+import { SessionDirectory } from '../session/SessionDirectory';
 import {
   useContext,
   useEffect,
@@ -37,22 +30,15 @@ import {
   type MouseEvent,
   type ReactNode
 } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useSharedSessionLayout, type SessionLayoutContext } from '../session/SessionLayoutContext';
 import type { SessionComposerSurface } from '../session/SessionComposerAdapter';
-import {
-  projectNavigationKey,
-  readProjectNavigation
-} from '../session/projectNavigationPreferences';
-import {
-  projectNavigationGroups,
-  type NavigationProject
-} from '../session/projectNavigationGroups';
-import { homeDeviceParams } from './isDesktopHome';
+import { MobileHomeTools, MobileRecents, NewConversation } from './MobileHomeSections';
+import { homeDeviceParams, peerHomePath, peerDirectoryView } from '@keeco/shared/menu/homeDevice';
 import { MobileHomeActions } from './MobileHomeActions';
 import { MobileHomeDevices } from './MobileHomeDevices';
 import { MobileDeviceSessions } from './MobileDeviceSessions';
-import { MobileProjectProgress, useProjectTodos } from '../session/MobileProjectProgress';
+import { sessionProjects } from '../plugins/sessionProjects';
 import './MobileHome.css';
 
 export function MobileHome({
@@ -83,11 +69,13 @@ export function MobileHome({
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const device = params.get('homeDevice') ?? '';
+  const peerView = device && peerDirectoryView(params);
   const history = status === 'authenticated' ? layout?.recentHistory : undefined;
-  const catalog = history?.home?.catalog;
-  const fresh = location.state?.newConversation === true;
+
+  const fresh =
+    location.state?.newConversation === true || Boolean(device && params.has('homeProject'));
   const [draftTarget, setDraftTarget] = useState<HTMLDivElement | null>(null);
-  const showRecents = !device && !fresh && history && catalog;
+  const showRecents = !device && !fresh && history?.home;
   const waitingOnly = !device && params.get('homeView') === 'waiting';
   const roster = useWaitingSessions();
   const waiting =
@@ -114,13 +102,22 @@ export function MobileHome({
           : (!todos || device) && (
               <MobileTopBar
                 className="home-mobile-header"
-                title={pending || fresh ? interfaceCopy('新会话') : <MobileWordmark />}
+                title={
+                  pending || fresh ? (
+                    interfaceCopy('新会话')
+                  ) : peerView ? (
+                    interfaceCopy(peerView === 'projects' ? '项目' : '搜索')
+                  ) : (
+                    <MobileWordmark />
+                  )
+                }
                 back={
-                  fresh && !device && !pending
+                  (fresh || peerView) && !pending
                     ? {
                         label: interfaceCopy('返回首页'),
                         onBack: () => {
-                          if (layout?.beforeNavigate?.() !== false) navigate('/');
+                          if (layout?.beforeNavigate?.() !== false)
+                            navigate(device ? peerHomePath(device) : '/');
                         }
                       }
                     : undefined
@@ -150,7 +147,7 @@ export function MobileHome({
                     {status === 'unauthenticated' && <GuestLoginButton variant="home" />}
                     <MobileHomeActions
                       ready={!pending && surface.ready}
-                      presentation={showRecents || fresh ? 'scan' : 'menu'}
+                      presentation={device || showRecents || fresh ? 'scan' : 'menu'}
                     />
                   </>
                 }
@@ -203,18 +200,6 @@ export function MobileHome({
   );
 }
 
-const shortcuts = [
-  ['项目', applicationCatalog.projects.href, Layers],
-  ['文件', applicationCatalog.files.href, Folder],
-  ['知识', applicationCatalog.knowledge.href, BookOpen],
-  ['能力中心', marketRootPath, null]
-] as const;
-
-function FeaturedProgress({ project }: { project: NavigationProject }) {
-  const { todos } = useProjectTodos(project.members, 'summary');
-  return <MobileProjectProgress segmented todos={todos} sessionCount={project.sessionCount} />;
-}
-
 function LocalSessions({
   sessions,
   history,
@@ -232,16 +217,10 @@ function LocalSessions({
   const { user } = useAuth();
   const activities = useSessionActivities();
   const roster = useWaitingSessions();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const list = useContext(MobileSessionListContext)!;
   const grouped = params.get('homeView') === 'grouped';
   const waitingOnly = params.get('homeView') === 'waiting';
-  function filter(waiting: boolean) {
-    const next = new URLSearchParams(params);
-    if (waiting) next.set('homeView', 'waiting');
-    else next.delete('homeView');
-    setParams(next, { replace: true });
-  }
   const content = useRef<HTMLElement>(null);
   const scrollTop = history.home?.scrollTop;
   useLayoutEffect(() => {
@@ -261,70 +240,21 @@ function LocalSessions({
   const { home } = history;
   if (!home) return null;
   const { catalog } = home;
-  const groups = projectNavigationGroups(catalog.projects);
-  const pinned = grouped ? readProjectNavigation(projectNavigationKey(user)).pinned : [];
-  const waitingForProject = !groups.length && catalog.loading && !catalog.error;
   const guard = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!beforeNavigate()) event.preventDefault();
   };
-  const ordered = grouped
-    ? groups.filter(
-        (group) =>
-          group.lifecycle === 'active' ||
-          sessions.some((row) => group.members.some((item) => item.id === row.projectId))
-      )
-    : [];
-  const rank = (group: NavigationProject) => {
-    const index = pinned.findIndex((id) => group.members.some((member) => member.id === id));
-    return index < 0 ? pinned.length : index;
-  };
-  ordered.sort((a, b) => rank(a) - rank(b));
-  const byId = new Map<string, DirectoryProject>();
-  const projects = ordered.map((group, index) => {
-    const isPinned = rank(group) < pinned.length;
-    const href = projectManagementHref(group.id);
-    const item = {
-      id: group.id,
-      name: group.name,
-      appearance: group.appearance,
-      createHref:
-        !list.selecting && group.lifecycle === 'active'
-          ? projectHref(group.id) + '&compose=1'
-          : undefined,
-      action: (
-        <Link
-          className="mobile-directory-open"
-          inert={list.selecting}
-          to={href}
-          onClick={guard}
-          aria-label={interfaceCopy('打开项目') + ' · ' + group.name}
-        >
-          {isPinned ? <Pin size={15} aria-hidden /> : <ArrowUpRight size={16} aria-hidden />}
-        </Link>
-      ),
-      summary:
-        index === 0 && active && group.lifecycle === 'active' ? (
-          <Link
-            className="mobile-directory-progress"
-            inert={list.selecting}
-            to={href}
-            onClick={guard}
-          >
-            <span className="sess-sr-only">
-              {interfaceCopy(isPinned ? '置顶项目' : '最近项目')} {group.name}
-            </span>
-            <FeaturedProgress project={group} />
-          </Link>
-        ) : undefined
-    };
-    for (const member of group.members) byId.set(member.id, item);
-    return item;
-  });
-  const names = new Map<string, string>();
-  if (!grouped) {
-    for (const group of groups)
-      for (const member of group.members) names.set(member.id, group.name);
-  }
+  const directory =
+    catalog &&
+    sessionProjects?.mobileDirectory({
+      catalog,
+      user,
+      grouped,
+      sessions,
+      active,
+      selecting: list.selecting,
+      guard
+    });
+  const { projects = [], byId, names, waitingForProject } = directory ?? {};
   const rows = grouped
     ? sessions.map((session) => ({
         ...session,
@@ -332,7 +262,7 @@ function LocalSessions({
         href: '/session/' + encodeURIComponent(session.id),
         lifecycle: session.lifecycle === 'archived' ? ('archived' as const) : ('active' as const),
         project: session.projectId
-          ? (byId.get(session.projectId) ?? {
+          ? (byId?.get(session.projectId) ?? {
               id: session.projectId,
               name: interfaceCopy('项目会话')
             })
@@ -347,7 +277,7 @@ function LocalSessions({
             session={session}
             projectName={
               session.projectId
-                ? (names.get(session.projectId) ?? interfaceCopy('项目会话'))
+                ? (names?.get(session.projectId) ?? interfaceCopy('项目会话'))
                 : undefined
             }
             activity={
@@ -362,7 +292,7 @@ function LocalSessions({
   );
   const notices = (
     <LoadFailureScope>
-      {catalog.error && (
+      {catalog?.error && (
         <LoadFailure
           title={interfaceCopy('项目读取失败')}
           description={catalog.error}
@@ -382,50 +312,21 @@ function LocalSessions({
     />
   );
   return (
-    <section ref={content} className="mobile-local-sessions" aria-label={interfaceCopy('本机会话')}>
-      <div className="mobile-home-tools" inert={list.selecting}>
-        <MobileHomeActions presentation="launch" ready={ready} />
-        <nav className="mobile-home-shortcuts" aria-label={interfaceCopy('首页快捷入口')}>
-          {shortcuts.map(([label, href, Icon]) => (
-            <Link key={href} to={href} onClick={guard}>
-              <span>
-                {Icon ? (
-                  <Icon size={22} strokeWidth={1.8} aria-hidden />
-                ) : (
-                  <NavigationIcon name="capabilities" size={31} />
-                )}
-              </span>
-              {interfaceCopy(label)}
-            </Link>
-          ))}
-        </nav>
-      </div>
+    <section ref={content} className="mobile-home-sessions" aria-label={interfaceCopy('本机会话')}>
+      <MobileHomeTools ready={ready} selecting={list.selecting} guard={guard} />
       {notices}
-      <section className="mobile-home-recents" aria-label={interfaceCopy('最近会话')}>
-        <header inert={list.selecting}>
-          <h2>
-            {waitingOnly || grouped ? (
-              <Button type="text" inline onClick={() => filter(false)}>
-                {interfaceCopy('最近会话')}
-              </Button>
-            ) : (
-              interfaceCopy('最近会话')
-            )}
-          </h2>
-          {(waitingCount > 0 || waitingOnly) && (
-            <Button
-              type="text"
-              className="mobile-home-waiting"
-              aria-pressed={waitingOnly}
-              onClick={() => filter(!waitingOnly)}
-            >
-              <span>
-                {interfaceCopy('等你确认')}
-                <span>{waitingCount}</span>
-              </span>
-            </Button>
-          )}
-          {waitingForProject ? (
+      <MobileRecents
+        waitingCount={waitingCount}
+        confirmed={
+          !sessions.length &&
+          !history.error &&
+          roster !== null &&
+          !(history.loading && roster === undefined)
+        }
+        selecting={list.selecting}
+        onSelect={sessions.length ? list.startSelecting : undefined}
+        actions={
+          waitingForProject ? (
             <ContentState
               busy
               loadingSize={20}
@@ -434,17 +335,9 @@ function LocalSessions({
             />
           ) : sessions.length > 0 && history.loading && !home.hasMore ? (
             <LoadingLogo size={18} aria-label={interfaceCopy('正在读取会话…')} />
-          ) : null}
-          {(waitingOnly || grouped || sessions.length > 0) && (
-            <Button
-              type="text"
-              className="mobile-home-select"
-              onClick={waitingOnly || grouped ? () => filter(false) : list.startSelecting}
-            >
-              {interfaceCopy(waitingOnly || grouped ? '取消' : '多选')}
-            </Button>
-          )}
-        </header>
+          ) : null
+        }
+      >
         {grouped &&
         (projects.length > 0 || rows.some((row) => row.project || row.scheduledTask)) ? (
           <SessionDirectory
@@ -464,7 +357,7 @@ function LocalSessions({
         ) : (
           renderRows(sessions)
         )}
-      </section>
+      </MobileRecents>
       {empty}
       {waitingOnly &&
         !sessions.length &&
@@ -473,15 +366,7 @@ function LocalSessions({
           <ContentState title={interfaceCopy('会话读取失败')} />
         ) : history.loading && roster === undefined ? (
           <ContentState busy title={interfaceCopy('正在读取会话…')} />
-        ) : (
-          <div className="mobile-home-confirmed" role="status">
-            <CheckCheck size={22} aria-hidden />
-            {interfaceCopy('已处理所有待确认的会话')}
-            <Button mobileAction="secondary" onClick={() => filter(false)}>
-              {interfaceCopy('查看全部会话')}
-            </Button>
-          </div>
-        ))}
+        ) : null)}
       <MobileHistoryMore
         active={active && !waitingOnly && !layout?.historyOpen && !list.busy}
         hasMore={home.hasMore}
@@ -489,47 +374,6 @@ function LocalSessions({
         failed={home.moreFailed}
         onLoad={home.loadMore}
       />
-    </section>
-  );
-}
-
-const suggestions = [
-  ['file-sheet', '检查发布清单', '找出彩排前还要确认的事项'],
-  ['calendar', '安排发布会彩排', '创建日程并核对时间地点'],
-  ['meeting-notes', '整理会议纪要', '提炼结论和负责人的行动项']
-] as const;
-
-function NewConversation({ surface }: { surface: SessionComposerSurface }) {
-  return (
-    <section className="mobile-new-conversation">
-      {surface.projectPicker}
-      <header>
-        <h2>{interfaceCopy('今天想先做什么？')}</h2>
-        <p>{interfaceCopy('选择一项任务，或从下方开始输入')}</p>
-      </header>
-      {suggestions.map(([icon, title, prompt]) => (
-        <ListItemButton
-          key={icon}
-          variant="row"
-          disabled={!surface.ready}
-          onClick={() =>
-            surface.preparePrompt(
-              [surface.value, interfaceCopy(title), interfaceCopy(prompt)]
-                .filter(Boolean)
-                .join('\n')
-            )
-          }
-        >
-          <span>
-            <SpectrumIcon name={icon} size={22} fitArtwork />
-          </span>
-          <span>
-            <strong>{interfaceCopy(title)}</strong>
-            <small>{interfaceCopy(prompt)}</small>
-          </span>
-          <img src={nextIcon} alt="" />
-        </ListItemButton>
-      ))}
     </section>
   );
 }

@@ -7,7 +7,8 @@ import type { ModelSecurityPolicies } from './model-content-policy.js';
 import type { GatewaySecurityPolicy } from './security-policy.js';
 
 const SYNC_TTL_MS = 10_000;
-const checked = new Map<string, number>();
+let generation = 0;
+const checked = new Map<string, { generation: number; expires: number }>();
 
 /** Structural: the plugin service of the host this process belongs to. */
 export interface InstalledModelServiceSource {
@@ -17,19 +18,30 @@ export interface InstalledModelServiceSource {
   ): Promise<readonly { readonly component: { readonly descriptor: Record<string, unknown> } }[]>;
 }
 
-const installedSources: InstalledModelServiceSource[] = [];
+const installedSources = new Map<InstalledModelServiceSource, symbol>();
 
 /** Read installed Model services from the plugin platform, so every process registers the same ones. */
 export function readInstalledModelServicesFrom(source: InstalledModelServiceSource) {
-  const index = installedSources.indexOf(source);
-  if (index >= 0) installedSources.splice(index, 1);
-  installedSources.push(source);
-  checked.clear();
+  const registration = Symbol();
+  installedSources.delete(source);
+  installedSources.set(source, registration);
+  generation++;
+  return () => {
+    if (installedSources.get(source) !== registration) return;
+    installedSources.delete(source);
+    generation++;
+    if (installedSources.size) return;
+    for (const tenantId of checked.keys()) {
+      if (modelServiceDirectory.installed(tenantId).length)
+        modelServiceDirectory.configure(tenantId, { installed: [] });
+    }
+    checked.clear();
+  };
 }
 
 /** This process changed a tenant's registrations itself; they are current. */
 export function markModelServicesCurrent(tenantId: string) {
-  checked.set(tenantId, Date.now() + SYNC_TTL_MS);
+  checked.set(tenantId, { generation, expires: Date.now() + SYNC_TTL_MS });
 }
 
 /** Apply a tenant's disabled Model services to this process's registrations. */
@@ -44,18 +56,20 @@ export function applyModelServicePolicy(tenantId: string, policy: GatewaySecurit
 /** A tenant belongs to one host; a process running several hosts asks each, newest first. */
 async function installedComponents(tenantId: string) {
   let failure: unknown;
-  for (const source of [...installedSources].reverse()) {
+  for (const [source, registration] of [...installedSources].reverse()) {
+    if (installedSources.get(source) !== registration) continue;
     try {
-      return await source.activeComponents(tenantId, 'model-service');
+      const components = await source.activeComponents(tenantId, 'model-service');
+      if (installedSources.get(source) === registration) return components;
     } catch (error) {
       failure ??= error;
     }
   }
-  throw failure;
+  throw failure ?? new Error('model_service_source_closed');
 }
 
 async function installedRegistrations(tenantId: string) {
-  if (installedSources.length === 0) return undefined;
+  if (installedSources.size === 0) return undefined;
   const components = await installedComponents(tenantId);
   // A declaration the host can no longer compile stays unregistered rather than blocking the rest.
   return components.flatMap(({ component }) => {
@@ -80,12 +94,16 @@ export async function syncModelServicePolicy(
   source: ModelSecurityPolicies,
   tenantId: string,
   fresh = false
-) {
-  if (!fresh && (checked.get(tenantId) ?? 0) > Date.now()) return;
+): Promise<void> {
+  const cached = checked.get(tenantId);
+  if (!fresh && cached?.generation === generation && cached.expires > Date.now()) return;
+  const started = generation;
   const [policy, installed] = await Promise.all([
     source.getSecurityPolicy(tenantId),
     installedRegistrations(tenantId)
   ]);
+  // A host can close after its components resolve while the policy read is still pending.
+  if (started !== generation) return syncModelServicePolicy(source, tenantId, true);
   if (installed) {
     const current = modelServiceDirectory.installed(tenantId);
     const key = (list: typeof current) =>

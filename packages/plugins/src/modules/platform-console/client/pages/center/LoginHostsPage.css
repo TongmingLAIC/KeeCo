@@ -35,26 +35,6 @@
   white-space: normal;
   text-align: start;
   overflow-wrap: anywhere;
-  font-weight: var(--keeco-weight-medium);
-}
-.login-hosts-name.keeco-button[aria-pressed='true'] {
-  color: var(--keeco-color-primary);
-}
-.login-hosts-conflict {
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: var(--keeco-space-2);
-  color: var(--keeco-color-error);
-}
-.login-hosts-conflict-hint {
-  margin: var(--keeco-space-2) 0 var(--keeco-space-5);
-}
-.login-hosts-conflict .keeco-button {
-  height: auto;
-  min-height: var(--keeco-space-6);
 }
 .login-hosts-conflict {
   display: flex;
@@ -115,16 +95,6 @@
 }
 .login-hosts-fields dd .keeco-button {
   justify-content: space-between;
-  padding-inline: 0;
-}
-.login-hosts-fields > div:last-child,
-.login-hosts-drawer-form .login-hosts-fields > div:nth-child(-n + 2) {
-  border-bottom: 0;
-}
-.login-hosts-fields #login-host-hostname {
-  padding-inline: 0;
-  color: var(--keeco-color-text-heading);
-  font-weight: var(--keeco-weight-medium);
 }
 .login-hosts-fields > div:last-child,
 .login-hosts-drawer-form .login-hosts-fields > div:nth-child(-n + 2) {

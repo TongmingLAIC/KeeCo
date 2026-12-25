@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/conversation/MessageMarkdown.css';
 @import '../../components/advanced/styles/compatibility/session.css';
 /* Session workspace: neutral surface, 14px controls, 12px supporting text.
    The composer owns its own appearance; this sheet never styles its internals. */
@@ -344,11 +345,18 @@
   justify-content: flex-end;
 }
 .sess-column {
-  /* Every transcript entry shares the reading size, including nested process views. */
+  --message-body-size: var(--keeco-font-content);
+  --message-detail-size: max(12px, var(--message-body-size) - 2px);
+  --message-ink: var(--keeco-color-text-body);
+  --message-muted: var(--keeco-color-text-secondary);
+  --message-line: var(--keeco-color-split);
+  --sess-text: var(--message-ink);
+  --sess-muted: var(--message-muted);
+  --sess-border: var(--message-line);
   --keeco-font-body: var(--keeco-font-content);
-  --keeco-font-caption: var(--keeco-font-content);
-  --keeco-font-label: var(--keeco-font-content);
-  --keeco-font-process: var(--keeco-font-content);
+  --keeco-font-caption: var(--message-detail-size);
+  --keeco-font-label: var(--message-detail-size);
+  --keeco-font-process: var(--message-detail-size);
   --keeco-font-section: var(--keeco-font-content);
   --keeco-font-title: var(--keeco-font-content);
   font-size: var(--keeco-font-content);
@@ -734,7 +742,7 @@
 .sess-reasoning {
   color: var(--sess-muted);
   font-size: var(--keeco-font-process, 13px);
-  line-height: var(--keeco-leading-process, 24px);
+  line-height: 1.6;
   overflow-wrap: anywhere;
 }
 .sess-reasoning summary {
@@ -804,48 +812,12 @@
   border-radius: var(--keeco-radius-lg) var(--keeco-radius-lg) var(--keeco-radius-lg)
     var(--keeco-radius-sm);
 }
-/* DSH AssistantMarkdown's 14/24 body axis and 16px spacing between blocks. */
 .sess-message[data-role='agent'] {
-  gap: 16px;
+  gap: var(--keeco-space-4);
 }
 .sess-message[data-role='agent'] .sess-message-bubble {
   width: 100%;
   line-height: calc(1em + 10px);
-}
-.sess-message-markdown {
-  white-space: normal;
-}
-.sess-message-markdown > :first-child {
-  margin-top: 0;
-}
-.sess-message-markdown > :last-child {
-  margin-bottom: 0;
-}
-.sess-message-markdown p {
-  margin: 10px 0;
-}
-.sess-message[data-role='agent'] .sess-message-bubble > .sess-message-markdown > * {
-  margin-block: 0;
-}
-.sess-message[data-role='agent'] .sess-message-bubble > .sess-message-markdown > * + * {
-  margin-block-start: 16px;
-}
-.sess-message-markdown ul,
-.sess-message-markdown ol {
-  margin: 10px 0;
-  padding-inline-start: 1.6em;
-}
-.sess-message-markdown ul {
-  list-style-type: disc;
-}
-.sess-message-markdown ol {
-  list-style-type: decimal;
-}
-.sess-message-markdown ul ul {
-  list-style-type: circle;
-}
-.sess-message-markdown .task-list-item {
-  list-style-type: none;
 }
 .sess-message-markdown pre {
   max-width: 100%;
@@ -854,21 +826,12 @@
   border: 1px solid var(--sess-border);
   border-radius: 8px;
   background: var(--sess-subtle);
-  font-size: 12px;
+  font-size: 0.9em;
   line-height: 1.6;
 }
 .sess-message-markdown code {
   white-space: break-spaces;
-  font-size: 12px;
-}
-.sess-message-markdown :not(pre) > code {
-  padding-inline: var(--keeco-space-1);
-  border-radius: var(--keeco-radius-sm);
-  background: color-mix(in srgb, var(--sess-text) 6%, var(--sess-surface));
-  color: inherit;
-  overflow-wrap: anywhere;
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
+  font-size: inherit;
 }
 .sess-project-file-reference {
   max-inline-size: 100%;
@@ -878,31 +841,18 @@
   text-decoration: underline;
   text-underline-offset: 0.18em;
 }
-.sess-message-markdown table {
-  border-collapse: collapse;
-  width: 100%;
-}
-.sess-message-markdown th,
-.sess-message-markdown td {
-  text-align: left;
-  padding: 7px 10px;
-  border-bottom: 1px solid var(--sess-border);
-}
 .sess-code-block {
-  margin: 14px 0;
-  border: 1px solid var(--sess-border);
-  border-radius: 9px;
+  border-radius: var(--keeco-radius-md);
   overflow: hidden;
 }
 .sess-code-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 7px 12px;
-  font-size: var(--keeco-font-caption);
+  padding: var(--keeco-space-1) var(--keeco-space-3);
+  font-size: var(--message-detail-size, var(--keeco-font-control));
   color: var(--sess-muted);
   background: var(--sess-subtle);
-  border-bottom: 1px solid var(--sess-border);
 }
 .sess-message-markdown .sess-code-block pre {
   margin: 0;
@@ -912,42 +862,7 @@
 .sess-markdown-table {
   max-width: 100%;
   overflow-x: auto;
-  margin: 14px 0;
-}
-.sess-message-markdown th {
-  background: var(--sess-subtle);
-  font-weight: 600;
-}
-.sess-message-markdown blockquote {
-  margin: 12px 0;
-  padding: 1px 14px;
-  border-left: 3px solid var(--sess-border);
-  color: var(--sess-muted);
-}
-.sess-message-markdown h1,
-.sess-message-markdown h2 {
-  font-size: 19px;
-  line-height: 1.45;
-  margin: 22px 0 10px;
-}
-.sess-message-markdown h3 {
-  font-size: 16px;
-  margin: 18px 0 8px;
-}
-.sess-column .sess-message-markdown :is(h1, h2, h3, h4, h5, h6, pre, code) {
-  font-size: inherit;
-}
-.sess-message-markdown li {
-  margin: 5px 0;
-}
-.sess-message-markdown a {
-  color: var(--sess-text);
-  text-decoration: underline;
-  text-decoration-color: var(--sess-border);
-  text-underline-offset: 3px;
-}
-.sess-message-markdown a:hover {
-  text-decoration-color: currentColor;
+  overscroll-behavior-inline: contain;
 }
 .sess-message-markdown img {
   max-width: 100%;
@@ -955,16 +870,13 @@
   border-radius: 8px;
 }
 .sess-message-markdown hr {
-  margin: 20px 0;
   border: 0;
   border-top: 1px solid var(--sess-border);
 }
 .sess-activity {
-  padding: 12px 14px;
-  border: 1px solid var(--sess-border);
-  border-radius: 9px;
-  background: var(--sess-subtle);
-  font-size: var(--keeco-font-body);
+  padding: var(--keeco-space-2) 0;
+  color: var(--sess-muted);
+  font-size: var(--keeco-font-process);
 }
 .sess-task-info {
   overflow-wrap: anywhere;
@@ -992,7 +904,7 @@
   overflow-wrap: anywhere;
 }
 .sess-notice[role='alert'] {
-  color: #a13d43;
+  color: var(--keeco-color-danger-on-soft);
 }
 .sess-notice-item {
   white-space: pre-wrap;
@@ -1131,20 +1043,16 @@
   border: 0;
 }
 .sess-call-detail {
-  margin: 10px 0 0;
+  margin: var(--keeco-space-2) 0 0;
   max-height: 360px;
   overflow: auto;
-  padding: 12px;
-  border: 1px solid var(--sess-border);
-  border-radius: 8px;
+  padding: var(--keeco-space-3);
+  border-radius: var(--keeco-radius-md);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   background: var(--sess-subtle);
-  font:
-    var(--keeco-font-content)/1.6 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
+  color: var(--sess-text);
+  font: var(--keeco-font-process)/1.6 var(--keeco-font-mono, ui-monospace, monospace);
 }
 
 .sess-spinner {
@@ -1302,10 +1210,8 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  transition: opacity 150ms ease;
-}
-.sess-message-actions {
-  margin-top: -3px;
+  max-width: 100%;
+  transition: opacity var(--keeco-motion-fast) var(--keeco-ease-standard);
 }
 .sess-turn-actions {
   margin-top: -4px;
@@ -1330,10 +1236,16 @@
 .sess-turn-usage:first-child {
   margin-left: 0;
 }
-@media (hover: hover) {
-  .sess-message:not(:hover) > .sess-message-actions:not(:has(:focus-visible)),
-  .sess-turn:not(:hover) > .sess-turn-actions:not(:focus-visible, :has(:focus-visible)),
-  .sess-inherited-reply:not(:hover) > .sess-turn-actions:not(:has(:focus-visible)) {
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  .sess-message-actions {
+    margin-top: -3px;
+  }
+  .sess-turn-actions .keeco-copy-notice {
+    inset-inline: 0 auto;
+  }
+  .sess-message:not(:hover) > .sess-message-actions:not(:focus-within, :has([data-state='failed'])),
+  :is(.sess-turn, .sess-inherited-reply):not(:hover)
+    > .sess-turn-actions:not(:focus-within, :has([data-state='failed'])) {
     opacity: 0;
     pointer-events: none;
   }
@@ -1833,7 +1745,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: var(--keeco-font-body);
+  font-size: var(--keeco-font-process);
   color: var(--sess-muted);
 }
 .sess-plan-head strong {
@@ -1862,7 +1774,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--keeco-color-primary);
+  background: var(--sess-muted);
   transition: width 300ms ease-out;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1886,7 +1798,8 @@
   padding: 0;
   display: grid;
   gap: 2px;
-  font-size: var(--keeco-font-body);
+  font-size: var(--keeco-font-process);
+  line-height: 1.6;
 }
 .sess-plan-steps li {
   display: flex;
@@ -1902,10 +1815,10 @@
   flex: 0 0 15px;
   width: 15px;
   height: 15px;
-  margin-top: 4px;
+  margin-top: calc(0.8em - 7.5px);
   border: 1.5px solid var(--sess-border);
   border-radius: 50%;
-  color: var(--keeco-color-on-primary);
+  color: var(--sess-muted);
 }
 .sess-plan-steps li[data-status='completed'] {
   color: var(--sess-muted);
@@ -1915,14 +1828,12 @@
   text-decoration-color: var(--sess-muted);
 }
 .sess-plan-steps li[data-status='completed'] .sess-plan-mark {
-  border-color: #3f9b78;
-  background: #3f9b78;
-  color: #ffffff;
+  border-color: transparent;
 }
 .sess-plan-steps li[data-status='in_progress'] .sess-plan-mark {
-  border-color: var(--sess-accent);
+  border-color: var(--sess-text);
   box-shadow: inset 0 0 0 3px var(--sess-surface);
-  background: var(--sess-accent);
+  background: var(--sess-text);
 }
 .sess-plan-steps li[data-status='in_progress'] .sess-plan-text {
   font-weight: var(--keeco-weight-regular);
@@ -1945,7 +1856,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--sess-accent);
+  background: var(--sess-muted);
   transform-origin: left center;
   transition: transform 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
@@ -1954,7 +1865,7 @@
   border-color: transparent;
   background: transparent;
   box-shadow: none;
-  color: var(--sess-accent);
+  color: var(--sess-text);
 }
 
 /* The call the model is still writing: a live tail of its content. */
@@ -1992,7 +1903,7 @@
   min-width: 0;
   min-height: 24px;
   margin: 0;
-  font-size: var(--keeco-font-body);
+  font-size: var(--keeco-font-process);
   color: var(--sess-muted);
   animation: sess-rise 220ms ease-out;
 }
@@ -2003,7 +1914,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--keeco-brand-theme-color, var(--sess-accent));
+  background: currentColor;
 }
 .sess-live-dot::after {
   content: '';
@@ -2134,19 +2045,10 @@
   background: #fdeeee;
   color: #c03b3b;
 }
-.sess-artifact-glyph[data-kind='word'] {
-  background: #ebf2fd;
-  color: #2f63c4;
+.sess-column .sess-artifact-glyph {
+  background: var(--sess-subtle);
+  color: var(--sess-muted);
 }
-.sess-artifact-glyph[data-kind='sheet'] {
-  background: #e9f6ef;
-  color: #22825a;
-}
-.sess-artifact-glyph[data-kind='slides'] {
-  background: #fdf1e6;
-  color: #c36a14;
-}
-
 /* Timeline file card. */
 .sess-file-card-actions {
   display: flex;
@@ -2212,25 +2114,8 @@
 }
 .sess-file-chevron {
   flex-shrink: 0;
-  color: #a3a8b0;
+  color: var(--sess-muted);
   transition: transform 150ms ease;
-}
-.sess-project-file .sess-file-meta {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sess-project-file-open {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: var(--keeco-space-1);
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-label);
-  white-space: nowrap;
-}
-.sess-project-file > .status-notice {
-  margin-block-start: var(--keeco-space-2);
 }
 
 /* Attachments sent with a message. */
@@ -2269,6 +2154,7 @@
   flex-basis: 44px;
 }
 .sess-attachment-name {
+  font-size: var(--keeco-font-caption);
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -2500,16 +2386,6 @@
   font-size: var(--keeco-font-body);
   line-height: 1.75;
 }
-.sess-artifact-office {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-}
-.sess-artifact-office .office-preview-surface {
-  flex: 1;
-  max-width: none;
-  height: 100%;
-}
 .sess-artifact-placeholder {
   display: flex;
   flex-direction: column;
@@ -2611,20 +2487,9 @@
 .sess-surface {
   --a2ui-color-primary: var(--sess-accent);
   border: 1px solid var(--sess-border);
-  border-radius: 10px;
-  padding: 16px;
+  border-radius: var(--keeco-radius-md);
+  padding: var(--keeco-space-3);
   overflow-x: auto;
-}
-.sess-surface-table {
-  border-collapse: collapse;
-  width: 100%;
-  font-size: var(--keeco-font-caption);
-}
-.sess-surface-table th,
-.sess-surface-table td {
-  text-align: left;
-  border-bottom: 1px solid var(--sess-border);
-  padding: 7px 9px;
 }
 .sess-surface-form {
   display: grid;
@@ -2705,32 +2570,12 @@
     scroll-behavior: auto !important;
   }
 }
-.sess-artifact-document-modal .office-preview-surface.is-inline {
-  max-width: none;
-  height: 72vh;
-}
-
-.sess-artifact-document-modal .office-preview-stage:has(.office-source-editor) {
-  align-items: stretch;
-  overflow: hidden;
-}
 .sess-surface-status {
   color: var(--sess-muted);
   font-size: var(--keeco-font-body);
   margin: 8px 0 0;
 }
 
-.sess-document-workspace {
-  flex: 1;
-  height: auto;
-}
-.sess-document-workspace > .office-preview-dock {
-  min-width: 0;
-  min-height: 0;
-}
-.sess-document-workspace .office-preview-surface {
-  height: 100%;
-}
 /* Compact presentation of the SAME session history: the shared Drawer owns
    width, breakpoints and safe areas (SessionLayout); the nav here only blends
    into the drawer surface — no app-level fixed width or overlay style. The
@@ -2757,125 +2602,6 @@
 .sess-history-sheet .sess-history-group h2 {
   margin: 10px 8px 4px;
 }
-/* Document ideas share the message surface, without a second card shell. */
-.sess-document-references {
-  margin-left: 12px;
-  width: 100%;
-  min-width: 0;
-  font-size: var(--keeco-font-caption);
-}
-.sess-document-reference-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--sess-muted);
-  font-size: var(--keeco-font-caption);
-  padding: 0 2px 6px;
-}
-.sess-document-reference-rows {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--keeco-space-2);
-  max-height: 200px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.sess-document-reference-row {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--keeco-space-1);
-  min-width: 0;
-  max-width: 100%;
-  border-radius: var(--keeco-radius-sm);
-  background: var(--keeco-color-bg-fill);
-}
-.sess-document-reference-row.is-active {
-  background: color-mix(in srgb, var(--app-primary, #3264d6) 4%, transparent);
-}
-.sess-document-reference-row .sess-document-source-chip {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 4px;
-  min-height: 24px;
-  height: 24px;
-}
-.sess-document-source-chip[data-format='docx'] svg {
-  color: #4b78b8;
-}
-.sess-document-source-chip[data-format='xlsx'] svg {
-  color: #308165;
-}
-.sess-document-source-chip[data-format='pptx'] svg {
-  color: #bb793b;
-}
-.sess-document-source-chip[data-format='pdf'] svg {
-  color: #b65f67;
-}
-.sess-document-reference-idea {
-  flex: 0 1 auto;
-  min-width: 0;
-  padding: 3px 0;
-  color: var(--sess-text);
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-.sess-document-reference-idea p {
-  margin: 0;
-}
-.sess-document-reference-idea > span {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--sess-muted);
-}
-.sess-document-source-preview {
-  display: grid;
-  gap: var(--keeco-space-2);
-  max-width: min(300px, calc(100vw - 48px));
-  font-size: var(--keeco-font-caption);
-  overflow-wrap: anywhere;
-}
-.sess-document-source-preview strong {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.sess-composer-wrap > .office-conversation-review {
-  margin: 8px 16px;
-  flex-wrap: wrap;
-}
-
-.keeco-agent-draft-brief {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.keeco-agent-draft-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: var(--keeco-space-2);
-  padding-inline: var(--keeco-space-4);
-}
-
-.sess-debug-column .sess-conversation[data-start] {
-  justify-content: flex-end;
-}
-
-/* Embedded authoring uses the same Session surface and spacing. T8 调试历史:
-   the root stays a row so the history rail can sit beside the conversation. */
-.sess-root--embedded .sess-debug-column {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
 .sess-conversation-note {
   margin: 0;
   padding: 4px 24px 10px;
@@ -2889,45 +2615,6 @@
   color: var(--sess-muted);
 }
 
-/* Session collaboration keeps the conversation first and the file on the right. */
-.sess-document-workspace {
-  position: relative;
-}
-.sess-document-workspace[data-document-side='right'][data-document-layout='split']
-  > .agent-document-conversation {
-  grid-column: 1;
-  grid-row: 1;
-}
-.sess-document-workspace[data-document-side='right'][data-document-layout='split']
-  > .office-preview-dock,
-.sess-document-workspace[data-document-layout='split'] > .sess-side[data-panel='artifacts'] {
-  grid-column: 2;
-  grid-row: 1;
-  border-right: 0;
-  border-left: 1px solid var(--sess-border);
-}
-.sess-document-workspace > .sess-side[data-panel='artifacts'] {
-  position: relative;
-  inset: auto;
-  width: auto;
-  min-width: 0;
-  box-shadow: none;
-}
-.sess-document-workspace[data-file-panel='true'] > .office-preview-dock {
-  display: none;
-}
-.sess-document-workspace[data-document-layout='stacked'] > .sess-side[data-panel='artifacts'] {
-  grid-column: 1;
-  grid-row: 1;
-  border-bottom: 1px solid var(--sess-border);
-}
-.sess-document-workspace > .sess-side:not([data-panel='artifacts']) {
-  position: absolute;
-  inset: 0 0 0 auto;
-  width: min(360px, 100%);
-  z-index: 6;
-  box-shadow: -8px 0 28px #22252b10;
-}
 .sess-changes-card {
   position: absolute;
   top: 12px;
@@ -3048,33 +2735,6 @@
     margin: 12px 16px 0;
   }
 }
-.sess-changes-authoring {
-  min-width: 0;
-}
-.sess-changes-authoring .sess-creations,
-.sess-changes-authoring .sess-optimizations {
-  margin: 12px 0 0;
-}
-.sess-changes-authoring .sess-creation,
-.sess-changes-authoring .sess-optimization {
-  padding: 12px;
-}
-
-.sess-document-reference-group-note {
-  padding: 6px 10px;
-  border-inline-start: 2px solid var(--ant-color-primary, #8961d0);
-}
-.sess-document-reference-group-note small {
-  color: var(--ant-color-text-secondary, #71717a);
-  font-size: var(--keeco-font-caption);
-}
-.sess-document-reference-group-note p {
-  margin: 3px 0 0;
-  font-size: var(--keeco-font-caption);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
 /* The assistant entry is a presentation of the same session, with one current exchange. */
 .sess-timeline-frame[data-presentation='assistant'] .sess-scroll {
   padding: 12px 16px;
@@ -3205,35 +2865,6 @@
 .sess-member-conversation .sess-message-markdown li:not(:has(> :is(p, ul, ol, h3, div, pre))) {
   white-space: pre-line;
 }
-.sess-member-conversation .sess-message-markdown :is(h1, h2, h3) {
-  font-size: 1.12em;
-  line-height: 1.45;
-  font-weight: 600;
-  margin-block: 1.1em 0.45em;
-}
-.sess-member-conversation .sess-message-markdown li::marker {
-  color: var(--sess-muted);
-}
-.sess-member-conversation .sess-markdown-table {
-  border: 1px solid var(--sess-border);
-  border-radius: 8px;
-  font-variant-numeric: tabular-nums;
-}
-.sess-member-conversation .sess-markdown-table :is(td, th) {
-  vertical-align: top;
-  line-height: 1.5;
-  padding: 0.4em 0.65em;
-}
-.sess-member-conversation .sess-markdown-table [align='right'] {
-  text-align: right;
-}
-.sess-member-conversation .sess-markdown-table [align='center'] {
-  text-align: center;
-}
-.sess-member-conversation .sess-markdown-table tbody tr:last-child td {
-  border-bottom: 0;
-}
-
 .sess-unplaced-files {
   margin-block: var(--keeco-space-4);
 }

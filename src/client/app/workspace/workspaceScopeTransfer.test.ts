@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from 'vitest';
 import { adoptSessionWorkspace } from './workspaceScopeTransfer';
 import { readWorkspaceLayout, writeWorkspaceLayout } from './workspaceTabStorage';
-import { editorDraftKey } from '@keeco/plugins/documents/client/editorDraftStorage';
+import { editorDraftKey } from '@keeco/shared/pluginUI/editorDraftStorage';
 
 afterEach(() => localStorage.clear());
 it('preserves tabs, split ratio and local edits when the first message creates a Session', () => {

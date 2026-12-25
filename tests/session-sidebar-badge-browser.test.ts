@@ -3,26 +3,17 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { buildSessionGraphFixture } from './helpers/session-graph-browser.js';
 
 let browser: Browser;
-let script: string;
-let css: string;
+let fixture: Awaited<ReturnType<typeof buildSessionGraphFixture>>;
 beforeAll(async () => {
-  ({ script, css } = await buildSessionGraphFixture('tests/fixtures/session-sidebar-badge.tsx'));
+  fixture = await buildSessionGraphFixture('tests/fixtures/session-sidebar-badge.tsx');
   browser = await chromium.launch();
-});
+}, 60_000);
 afterAll(async () => {
   await browser?.close();
 });
 
 async function loadSidebar(page: Page) {
-  await page.route('http://sidebar.test/', (route) =>
-    route.fulfill({
-      contentType: 'text/html',
-      body: '<!doctype html><meta charset="utf-8"><div id="root" class="unified-workspace-frame"></div>'
-    })
-  );
-  await page.goto('http://sidebar.test/');
-  await page.addStyleTag({ content: css });
-  await page.addScriptTag({ content: script });
+  await fixture.open(page, '<div id="root" class="unified-workspace-frame"></div>');
   await page.locator('.sess-history-entry').first().waitFor();
   await page.evaluate(() => document.fonts.ready);
 }

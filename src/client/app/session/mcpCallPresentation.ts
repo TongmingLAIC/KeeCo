@@ -1,5 +1,6 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { record, type RecordValue } from '@keeco/shared/pluginUI/callValues';
+import { callPresenters } from '../plugins/sessionCalls';
 
 export const isOpaqueToolName = (name: string) =>
   /^(?:(?:app|plugin)\.)?(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|[a-f0-9]{20,})$/i.test(
@@ -12,18 +13,16 @@ export function mcpCallLabel(
   operation: string | undefined,
   language: string
 ): string | undefined {
-  const memoryOperation = /^linkeemem_([a-z0-9_-]{1,33})_[a-f0-9]{20}$/i.exec(tool ?? '')?.[1];
-  const direct = Boolean(memoryOperation) || tool?.startsWith('mcp.');
+  const pinnedOperation = record(receipt?.capability)?.operation;
+  const pinned = typeof pinnedOperation === 'string' ? pinnedOperation.trim() : undefined;
+  const alias = tool ? callPresenters.mcpAlias(tool, pinned, language) : undefined;
+  const direct = !!alias || tool?.startsWith('mcp.');
   const wrapped = /^plugin\.plugin-[a-f0-9]{40}$/.test(tool ?? '');
   const provider = record(record(receipt?.plugin)?.provider);
   if (!direct && !wrapped && provider?.protocol !== 'mcp') return undefined;
 
-  const pinnedOperation = record(receipt?.capability)?.operation;
-  const method = (
-    typeof pinnedOperation === 'string' ? pinnedOperation : direct ? memoryOperation : operation
-  )?.trim();
-  if (memoryOperation && method === 'memory_save') return interfaceCopy('保存记忆', {}, language);
-  if (memoryOperation && method === 'memory_recall') return interfaceCopy('读取记忆', {}, language);
+  if (alias?.label) return alias.label;
+  const method = pinned ?? (direct ? alias?.operation : operation)?.trim();
   if (!method || isOpaqueToolName(method)) return interfaceCopy('调用工具', {}, language);
   return (
     method

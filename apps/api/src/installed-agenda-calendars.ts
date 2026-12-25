@@ -1,28 +1,30 @@
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import {
   systemCalendarEvent,
   agendaProviderLabels,
+  supportedAgendaProviders,
   type AgendaSnapshot,
   type ApplicationInvocation
 } from '@keeco/contracts';
 import type {
   ExternalAgendaCalendars,
-  AgendaSnapshotReader,
-  AgendaEventMutation
-} from '@keeco/plugins/agenda';
+  AgendaSnapshotReader
+} from '@keeco/plugins/composition/libraries/calendar/external-calendars';
 import {
-  extractMeetingLinks,
-  agendaSyncFailure,
   agendaEventMutationSchema,
-  agendaWriteUnconfirmed
-} from '@keeco/plugins/agenda';
+  agendaWriteUnconfirmed,
+  type AgendaEventMutation
+} from '@keeco/plugins/composition/libraries/calendar/mutations';
+import { extractMeetingLinks } from '@keeco/plugins/composition/libraries/calendar/links';
+import { agendaSyncFailure } from '@keeco/plugins/composition/libraries/calendar/sync-failure';
 import type { ExternalAppData } from './external-app-data.js';
 
 const sourceSchema = z.strictObject({
   sourceId: z.uuidv7(),
   revisionDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
-  provider: z.enum(['feishu', 'tencent-meeting']),
+  provider: z.enum(supportedAgendaProviders),
   calendarId: z.string().min(1).max(1024),
   createdAt: z.iso.datetime(),
   data: z.strictObject({
@@ -47,7 +49,8 @@ const rangeSchema = z
 const resultSchema = z.strictObject({
   label: z.string().min(1).max(100),
   events: z.array(systemCalendarEvent).max(5000),
-  cancelledIds: z.array(z.string().min(1).max(1024)).max(5000)
+  cancelledIds: z.array(z.string().min(1).max(1024)).max(5000),
+  participants: z.array(z.string()).max(1000).optional()
 });
 const legacyCacheSchema = z.strictObject({
   version: z.literal(1),
@@ -178,7 +181,9 @@ export interface InstalledAgendaCalendarsOptions {
   read(
     invocation: ApplicationInvocation,
     source: InstalledAgendaSource,
-    range: { from: string; to: string }
+    range: { from: string; to: string },
+    /** Provider ID of the one event whose participants to include. */
+    externalId?: string
   ): Promise<unknown>;
   /** Original Run/Call dispatch, not a direct HTTP writer. The root must bind the
    * actual installation, initiator, calendar/event write scope and D protocol writer.
@@ -599,7 +604,17 @@ export function createInstalledAgendaCalendars(
                 allDay: event.allDay,
                 calendarMissing: row.missing,
                 ...(event.meetingCode ? { meetingCode: event.meetingCode } : {}),
-                ...(event.calendarDates ? { calendarDates: event.calendarDates } : {})
+                ...(event.calendarDates ? { calendarDates: event.calendarDates } : {}),
+                ...(event.timeZone ? { timeZone: event.timeZone } : {}),
+                ...(event.location
+                  ? {
+                      location: {
+                        name: event.location.name,
+                        ...(event.location.address ? { address: event.location.address } : {})
+                      }
+                    }
+                  : {}),
+                ...(event.recurring ? { recurring: event.recurring } : {})
               });
             }
             return visit(index + 1);
@@ -609,21 +624,29 @@ export function createInstalledAgendaCalendars(
       };
       return readCurrent(consume);
     },
-    async sync(invocation, ownerId, sourceId, rawRange, validate = async () => {}) {
+    async sync(invocation, ownerId, sourceId, rawRange, validate = async () => {}, eventId) {
       await validate();
       const range = rangeSchema.parse(rawRange);
       const source = (await sources(invocation, ownerId)).find((row) => row.sourceId === sourceId);
       if (!source) throw failure('agenda_source_unavailable');
       // Refuse stale/unauthorized requests before dispatch as well as at cache commit.
-      const previousSnapshot = await options.withSource(
+      const [previousSnapshot, externalId] = await options.withSource(
         invocation,
         ownerId,
         source,
-        async (container) => JSON.stringify(await load(container, source))
+        async (container) => {
+          const cache = await load(container, source);
+          return [
+            JSON.stringify(cache),
+            cache?.rows.find((row) => row.id === eventId)?.event.externalId
+          ] as const;
+        }
       );
       await validate();
       try {
-        const result = resultSchema.parse(await options.read(invocation, source, range));
+        const result = resultSchema.parse(
+          await options.read(invocation, source, range, externalId)
+        );
         await validate();
         const seen = new Set([
           ...result.events.map((event) => event.externalId),
@@ -647,7 +670,17 @@ export function createInstalledAgendaCalendars(
                 const old = rows.get(event.externalId);
                 if (old && Date.parse(event.revisionAt) < Date.parse(old.event.revisionAt))
                   throw failure('agenda_remote_revision_regressed');
-                rows.set(event.externalId, { id: old?.id ?? newEntityId(), event, missing: false });
+                // A provider without versions reports when it was read. Only a change of
+                // content is a new revision, or every refresh would refuse a pending edit.
+                const same =
+                  old &&
+                  !old.missing &&
+                  isDeepStrictEqual({ ...old.event, revisionAt: event.revisionAt }, event);
+                rows.set(event.externalId, {
+                  id: old?.id ?? newEntityId(),
+                  event: same ? old.event : event,
+                  missing: false
+                });
               }
               const cancelled = new Set(result.cancelledIds);
               for (const [id, row] of rows) {
@@ -683,6 +716,13 @@ export function createInstalledAgendaCalendars(
                 bytes.fill(0);
               }
             })
+        );
+        const read = result.events.find((event) => event.externalId === externalId);
+        return (
+          read && {
+            text: read.text,
+            ...(result.participants ? { participants: result.participants } : {})
+          }
         );
       } catch (error) {
         // Error state is subject to the original authority and snapshot fence too.

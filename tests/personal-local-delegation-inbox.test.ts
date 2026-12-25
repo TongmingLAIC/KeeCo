@@ -8,13 +8,13 @@ import { SqliteDatabase } from '@keeco/storage';
 import {
   openSqliteDelegationInboxStore,
   type SqlDelegationInboxStore
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
-import { RemoteDelegationService } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
+} from '../packages/session/src/delegation-inbox-store.js';
+import { RemoteDelegationService } from '../packages/session/src/delegation-remote.js';
 import type {
   DelegationOrderIdentity,
   DelegationOrderPayload
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox.js';
-import type { RemoteDelegationExecutionPort } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
+} from '../packages/session/src/delegation-inbox.js';
+import type { RemoteDelegationExecutionPort } from '../packages/session/src/delegation-remote.js';
 // A03's real quota ledger, wired the way the production composition wires it
 // (local-entry: R16/R24 admit-time verification needs a FUNDED reservation —
 // a target without the ledger refuses a referenced order by design).

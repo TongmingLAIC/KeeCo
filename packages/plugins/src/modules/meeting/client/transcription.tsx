@@ -1,10 +1,8 @@
-import { speechServices } from '@keeco/plugins/speech/client/services';
-import {
+import { meetingSpeech } from '@keeco/shared/pluginUI/meetingSpeech';
+import type {
   StreamingSpeechCapture,
-  streamingSpeechCaptureSupported,
-  streamingSpeechCaptureUnsupportedMessage
-} from '../../speech/client/streamingSpeechCapture';
-import type { SpeechAudioSource } from '../../speech/client/meetingAudioSource';
+  SpeechAudioSource
+} from '@keeco/shared/pluginUI/speechCapture';
 import type { CaptureInterruptionReason } from '@keeco/contracts';
 
 /**
@@ -55,7 +53,7 @@ const flushIntervalMs = 30_000;
 const flushMaxChars = 400;
 const meetingRecordingMaxBytes = 10 * 1024 * 1024;
 export function meetingTranscriptionSupported(): boolean {
-  return streamingSpeechCaptureSupported();
+  return meetingSpeech?.streamingSpeechCaptureSupported() ?? false;
 }
 
 export function formatMeetingClock(elapsedMs: number): string {
@@ -104,8 +102,9 @@ export class MeetingTranscriptionController {
 
   async start(): Promise<void> {
     if (this.phase !== 'idle') return;
+    if (!meetingSpeech) throw new Error('语音与录制插件暂不可用');
     if (!meetingTranscriptionSupported()) {
-      throw new Error(streamingSpeechCaptureUnsupportedMessage());
+      throw new Error(meetingSpeech.streamingSpeechCaptureUnsupportedMessage());
     }
     this.originPerf = null;
     this.stopping = null;
@@ -116,7 +115,7 @@ export class MeetingTranscriptionController {
     this.interimText = '';
     this.phase = 'recording';
     this.emit();
-    const capture = new StreamingSpeechCapture(
+    const capture = new meetingSpeech.StreamingSpeechCapture(
       {
         onFinal: (text) => {
           if (capture.startedAtPerformance === null) return;
@@ -153,7 +152,7 @@ export class MeetingTranscriptionController {
           ? { audioCheckpoint: this.handlers.onAudioCheckpoint }
           : {}),
         maxRecordingBytes: meetingRecordingMaxBytes,
-        createSpeechClient: speechServices.createStream,
+        createSpeechClient: meetingSpeech.speechServices.createStream,
         asrModelId: this.asrModelId
       }
     );

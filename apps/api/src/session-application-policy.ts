@@ -7,7 +7,7 @@ import {
   type SessionTitleDispatchInput,
   type SessionTitleSourceSnapshot
 } from '@keeco/execution-plane';
-import type { SessionTitleResult } from '@keeco/plugins/sessions';
+import type { SessionTitleResult } from '@keeco/session';
 import type { SqliteStatement } from '@keeco/storage';
 import { PluginUnavailableError } from './plugin-errors.js';
 
@@ -266,8 +266,8 @@ export const withSessionTitleDispatchRefusal = async <T>(
  */
 export const sessionTitleRenameOf = (
   permissions: Pick<CapabilityPermissions, 'withApplicationPolicy'> | undefined,
-  titles: Pick<import('@keeco/plugins/sessions').SessionTitles, 'rename'>
-): Pick<import('@keeco/plugins/sessions').SessionTitles, 'rename'> => ({
+  titles: Pick<import('@keeco/session').SessionTitles, 'rename'>
+): Pick<import('@keeco/session').SessionTitles, 'rename'> => ({
   rename: (scope, actor, sessionId, request) => {
     if (!permissions) return titles.rename(scope, actor, sessionId, request);
     return permissions

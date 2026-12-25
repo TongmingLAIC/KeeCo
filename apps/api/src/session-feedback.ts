@@ -6,7 +6,7 @@ import {
   readingPositionOf,
   type SessionProjectionStore,
   type SessionStore
-} from '@keeco/plugins/sessions';
+} from '@keeco/session';
 
 export { REPLY_FEEDBACK_SOURCE } from './feedback-store.js';
 

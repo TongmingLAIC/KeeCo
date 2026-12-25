@@ -90,6 +90,7 @@ function AgentDirectory({
     true,
     new URLSearchParams(location.search).has('external')
   );
+  if (!directory) throw new Error('Missing external agent directory fixture');
   const agents = directory.records?.filter(
     (agent) => (!installedOnly || agent.installed) && matchesExternalAgent(agent, search)
   );

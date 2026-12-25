@@ -275,6 +275,18 @@ describe('top-level routing of a human turn', () => {
     expect(f.submitted).toHaveLength(0);
   });
 
+  it('keeps a capped /goal natural and seals the model limits in its authorization', async () => {
+    const f = await routing();
+    const budget = { maxModelTokens: 5000, modelSpend: { currency: 'USD', maxMicros: 1000 } };
+    const result = await f.text('/goal 完成登录页', { budget });
+    if (!result.ok || !result.goalId) throw new Error('the goal did not start');
+    expect(await f.engine!.wakeDue()).toEqual([{ goalId: result.goalId, outcome: 'woken' }]);
+    expect(await f.store.getGoal(f.scope, result.sessionId, result.goalId)).toMatchObject({
+      quota: null,
+      authorization: { modelBudget: budget }
+    });
+  });
+
   it('starts a natural goal from /goal text: the objective is attached as context and nothing is budgeted', async () => {
     const f = await routing();
     const result = await f.text('/goal 完成登录页并通过自测', {

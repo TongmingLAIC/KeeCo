@@ -16,24 +16,27 @@ export function registerUIPluginState(
   options: {
     authenticated(request: FastifyRequest): boolean;
     snapshot: Composition['snapshot'];
+    clientAliases?: ReadonlyMap<string, string>;
     clientBindings?(
       request: FastifyRequest,
       host: readonly UIPluginBinding[]
     ): Promise<{ pluginKey: string; version: string; generation: string }[]>;
-    clientModules?(request: FastifyRequest): Promise<PluginClientModule[]>;
+    clientModules?(
+      request: FastifyRequest
+    ): Promise<{ modules: PluginClientModule[]; replacements: ReadonlySet<string> }>;
   }
 ) {
   // Protocol incarnation, not an entity ID; changes on backend restart.
   const incarnation = randomBytes(12).toString('hex');
-  const snapshot = createUIPluginStateReader(incarnation, options.snapshot);
   mountHostRoutes(app, [uiPluginStateRoute], {
     context(request) {
       if (!options.authenticated(request))
         throw new RouteError(401, 'authentication_required', 'Authentication required.');
+      const entries = options.snapshot();
       return {
-        snapshot,
+        snapshot: createUIPluginStateReader(incarnation, () => entries),
         async host(bindings) {
-          const [clients, modules] = await Promise.all([
+          const [clients, assets] = await Promise.all([
             options.clientBindings?.(request, bindings),
             options.clientModules?.(request)
           ]);
@@ -43,7 +46,30 @@ export function registerUIPluginState(
               active: true,
               generation: `${incarnation}:${client.generation}`
             });
-          return modules;
+          if (assets?.replacements.size) {
+            const aliases = new Map(options.clientAliases);
+            for (const { name, runtime } of entries)
+              if (runtime?.ui) aliases.set(name, runtime.key);
+            // Only registered host identities can transfer a legacy UI name to a sealed module.
+            for (const module of assets.modules) {
+              if (!assets.replacements.has(module.installationId)) continue;
+              const pluginKey = aliases.get(module.moduleId);
+              if (!pluginKey) continue;
+              const { installationId, moduleId, generation, version } = module;
+              for (let i = bindings.length - 1; i >= 0; i--)
+                if (bindings[i]!.pluginKey === pluginKey && !bindings[i]!.installationId)
+                  bindings.splice(i, 1);
+              bindings.push({
+                pluginKey,
+                installationId,
+                moduleId,
+                generation,
+                version,
+                active: true
+              });
+            }
+          }
+          return assets?.modules;
         }
       };
     },

@@ -1,12 +1,12 @@
 import { catalogFollowupNames, type ModelToolSpec, type RunRecord } from '@keeco/agent-runtime';
-import { selectToolNames } from '@keeco/plugins/sessions';
+import { selectToolNames } from '@keeco/plugins/composition/tool-discovery';
 import type { Agent } from '@keeco/harness/runtime/agent';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import {
   deferredSessionPlugins,
   loadDiscoveredSessionPlugins
 } from './deferred-session-plugins.js';
-import { discoverContinuedTools, isCatalogSource } from './tool-visibility.js';
+import { discoverContinuedTools, fitLoadedTools, isCatalogSource } from './tool-visibility.js';
 
 /** A catalog action can request a definition, never authorize or execute it. */
 export async function loadCatalogFollowups(
@@ -88,7 +88,7 @@ export async function loadCatalogFollowups(
       if (!current || current.capability !== pin?.capability || current.operation !== pin.operation)
         return result;
     }
-    return loaded;
+    return fitLoadedTools(agent, loaded, true);
   } catch {
     signal.throwIfAborted();
     // Optional projection must not replace an otherwise successful catalog read.

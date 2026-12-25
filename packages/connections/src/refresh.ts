@@ -1,4 +1,5 @@
 import { EgressError, runWithAuthorizedFetch } from './egress.js';
+import { trustedProductApp } from './app-ownership.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { newEntityId } from '@keeco/ids';
 import { credentialKey, type CredentialStore } from '@keeco/credentials';
@@ -120,12 +121,20 @@ export class ConnectionRefreshService implements EgressRefreshCoordinator {
         let app: { clientId: string; clientSecret: string | null } | null = null;
         if (current.providerAppId) {
           const record = await store.appOf(current.providerAppId);
-          if (!record || record.status !== 'active' || record.providerId !== provider.id)
+          if (
+            !record ||
+            record.status !== 'active' ||
+            record.providerId !== provider.id ||
+            (record.appType === 'product' && !trustedProductApp(provider, record))
+          )
             throw new Error('refresh_app_missing');
-          const payload = await credentials.readRecord(
-            record.tenantId ?? tenantId,
-            credentialKey('provider-app', record.appId)
-          );
+          const payload =
+            record.clientType === 'confidential'
+              ? await credentials.readRecord(
+                  record.tenantId ?? tenantId,
+                  credentialKey('provider-app', record.appId)
+                )
+              : null;
           const secret =
             payload && typeof payload === 'object'
               ? (payload as Record<string, unknown>)['clientSecret']

@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteHandlerMethod } from 'fastify';
-import type { AgentPlatformStore } from '@keeco/plugins/agents';
+import type { AgentPlatformStore } from '@keeco/agent-platform';
 import type {
   WorkflowRuntime,
   WorkflowExecutionStore,

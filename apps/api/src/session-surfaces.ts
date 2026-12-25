@@ -15,7 +15,7 @@ import {
   type SessionContentRelation,
   type SessionResourceRelation
 } from '@keeco/contracts';
-import type { SessionActorRef, SessionDelivery, SessionResources } from '@keeco/plugins/sessions';
+import type { SessionActorRef, SessionDelivery, SessionResources } from '@keeco/session';
 import { z } from 'zod';
 import { PeerSessionResourceContent } from './peer-session-resource-content.js';
 import type { PeerSessionProjectFiles } from './peer-session-project-files.js';

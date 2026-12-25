@@ -9,7 +9,7 @@ import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIc
 import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { Dropdown, SplitHandle } from '@keeco/components/basic';
-import { FileEditingTab } from '@keeco/plugins/documents/client/FileEditingState';
+import { FileEditingTab } from '@keeco/components/advanced/FileEditingState';
 import { ProjectFilesNavigation } from '@keeco/plugins/projects/client/workspace/ProjectFilesNavigation';
 import { parseBrowserUrl } from '@keeco/shared/browserAddress';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';

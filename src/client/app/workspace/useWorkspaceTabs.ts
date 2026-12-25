@@ -1,7 +1,9 @@
+import type { WorkspaceTool } from '@keeco/shared/pluginUI/workspaceTabs';
+import type { WorkspaceFile } from '@keeco/shared/pluginUI/workspace';
+import { tabPresentation, workspaceTabProvider, workspaceTools } from './workspaceTabRegistry';
+import type { ContributedTab } from '@keeco/shared/pluginUI/sessionWorkspace';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import type { RepositoryComparisonReference } from '@keeco/contracts';
 import type { WorkspaceResourceTab } from './workspaceResourceRegistry';
-import type { PluginWorkspaceTab } from '@keeco/shared/pluginUI/workspace';
 import {
   browserContainerKey,
   browserNewTabKey,
@@ -24,15 +26,10 @@ import {
   type WorkspaceLayout
 } from './workspaceTabStorage';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { PreviewFile } from '@keeco/plugins/documents/client/OfficePreview';
+import type { SessionDocumentFile } from '@keeco/shared/pluginUI/sessionDocuments';
 import type { FileEntry } from './FileEntries';
-import {
-  fileEntryKey,
-  projectFileTabKey,
-  type ProjectFileRevision
-} from '../../shared/pluginUI/fileNavigation';
-import type { EditorScopeContinuation } from '@keeco/plugins/documents/client/editorDraftStorage';
-import type { RepositoryReviewReference } from '@keeco/contracts';
+import { fileEntryKey } from '../../shared/pluginUI/fileNavigation';
+import type { EditorScopeContinuation } from '@keeco/shared/pluginUI/editorDraftStorage';
 import { canCloseWorkspaceTab } from './workspaceTabActions';
 export type {
   BrowserContainerLayout,
@@ -62,7 +59,7 @@ export interface WorkspaceTabOpenOptions {
 }
 
 export type SessionTool =
-  'changes' | 'goals' | 'participants' | 'collaboration' | 'fork' | 'browser' | 'computer';
+  'changes' | 'goals' | 'participants' | 'collaboration' | 'fork' | WorkspaceTool;
 export interface PersonalFilesView {
   folderId: string;
   layout: 'grid' | 'list';
@@ -72,51 +69,11 @@ export const mainPanelTabKinds = ['kee', 'materials', 'market', 'settings'] as c
 
 export type SessionTab =
   | WorkspaceResourceTab
-  | PluginWorkspaceTab
-  | {
-      key: string;
-      kind: 'repository-comparison';
-      title: string;
-      reference: RepositoryComparisonReference;
-    }
-  | { key: string; kind: 'repository-review'; title: string; reference: RepositoryReviewReference }
+  | ContributedTab
   | { key: string; kind: 'session-agent'; title: string; memberKey: string }
-  | { key: string; kind: 'whiteboard'; title: string; boardId?: string }
   | { key: string; kind: SessionTool | 'start'; title: string }
-  | {
-      key: string;
-      kind: 'interaction-resource';
-      title: string;
-      resourceId: string;
-      resourceKind: 'browser' | 'computer';
-      desktop?: true;
-      url?: string;
-    }
-  | { key: string; kind: 'document'; title: string; file: PreviewFile }
+  | { key: string; kind: 'document'; title: string; file: SessionDocumentFile }
   | { key: string; kind: 'file'; title: string; entry: FileEntry }
-  | {
-      key: string;
-      kind: 'project-file';
-      title: string;
-      projectId: string;
-      path: string;
-      preview?: boolean;
-      revision?: ProjectFileRevision;
-    }
-  | {
-      key: string;
-      kind: 'git';
-      title: string;
-      projectId: string;
-      focus?: { path: string; staged: boolean };
-    }
-  | {
-      key: string;
-      kind: 'project-files' | 'project-environment';
-      title: string;
-      projectId: string;
-    }
-  | { key: string; kind: 'project-reference'; title: string; projectId: string; materialId: string }
   | { key: string; kind: 'artifact'; title: string; resourceId: string; versionRef: string }
   // Session-window main tabs (retired dock tool panel): one instance each.
   | {
@@ -138,7 +95,7 @@ export type SessionTab =
   | { key: string; kind: 'editor-container'; title: string }
   | { key: string; kind: 'browser-container'; title: string }
   | { key: string; kind: 'terminal-container'; title: string };
-export const sessionToolNames: Record<SessionTool, string> = {
+export const sessionToolNames = {
   get changes() {
     return interfaceCopy('产物与变更');
   },
@@ -153,13 +110,14 @@ export const sessionToolNames: Record<SessionTool, string> = {
   },
   get fork() {
     return interfaceCopy('会话分支');
-  },
-  get browser() {
-    return interfaceCopy('浏览器');
-  },
-  computer: 'Computer Use'
-};
-export function documentTabKey(file: PreviewFile) {
+  }
+} as Record<SessionTool, string>;
+for (const tool of workspaceTools.values())
+  Object.defineProperty(sessionToolNames, tool.kind, { enumerable: true, get: () => tool.title });
+function pinTab(tab: SessionTab): SessionTab {
+  return 'preview' in tab ? { ...tab, preview: false } : tab;
+}
+export function documentTabKey(file: SessionDocumentFile) {
   return fileEntryKey({
     kind: file.documentId ? 'document' : 'attachment',
     id: file.documentId || file.attachmentId || ''
@@ -378,36 +336,25 @@ export function useWorkspaceTabs(
         const existing = base.tabs.filter(matches);
         const resolved = existing.find((item) => item.kind === 'document' && item.file.documentId);
         let selected = tab.kind === 'document' && !tab.file.documentId && resolved ? resolved : tab;
+        const preview = tabPresentation(tab).preview;
         if (
-          selected.kind === 'project-file' &&
-          selected.preview &&
-          existing.some((item) => item.kind === 'project-file' && !item.preview)
+          preview &&
+          existing.some((item) => item.kind === tab.kind && !tabPresentation(item).preview)
         )
-          selected = { ...selected, preview: false };
+          selected = pinTab(selected);
         const replaced = base.tabs.find((item) => item.key === replaceTab?.key);
-        // Only the explicitly captured page may be replaced, including browser recovery.
         const replacementKey =
-          replaced &&
-          (['start', 'browser', 'computer'].includes(replaced.kind) ||
-            (replaced.kind === 'interaction-resource' && replaced.resourceKind === 'browser'))
+          replaced && (replaced.kind === 'start' || tabPresentation(replaced).replaceable)
             ? replaced.key
             : undefined;
         const remove = (item: SessionTab) =>
           matches(item) ||
           item.key === replacementKey ||
-          (item.key === replacePreviewKey &&
-            item.kind === 'project-file' &&
-            item.preview &&
-            !existing.length);
+          (item.key === replacePreviewKey && tabPresentation(item).preview && !existing.length);
         const tabs = base.tabs
           .filter((item) => !remove(item))
           .map((item) =>
-            tab.kind === 'project-file' &&
-            tab.preview &&
-            item.kind === 'project-file' &&
-            item.preview
-              ? { ...item, preview: false }
-              : item
+            preview && item.kind === tab.kind && tabPresentation(item).preview ? pinTab(item) : item
           );
         const existingPosition = base.tabs.findIndex(matches);
         const position = existingPosition >= 0 ? existingPosition : base.tabs.findIndex(remove);
@@ -482,28 +429,115 @@ export function useWorkspaceTabs(
     },
     [update]
   );
+  const replacePluginWithFile = useCallback(
+    (target: WorkspaceTabTarget, file: WorkspaceFile) => {
+      update((previous) => {
+        if (
+          target.scopeToken !== previous.scopeToken ||
+          !target.instance ||
+          previous.instances[target.key] !== target.instance ||
+          !previous.tabs.some((tab) => tab.key === target.key && tab.kind === 'plugin')
+        )
+          return previous;
+        const tab: SessionTab =
+          'documentId' in file
+            ? { key: documentTabKey(file), kind: 'document', title: file.name, file }
+            : {
+                key: documentTabKey(file),
+                kind: 'file',
+                title: file.name,
+                entry: {
+                  kind: 'attachment',
+                  id: file.attachmentId,
+                  name: file.name,
+                  mediaType: file.mediaType,
+                  version: null
+                }
+              };
+        const matches = (item: SessionTab) => item.key === tab.key || sameDocumentTab(item, tab);
+        const existing = previous.tabs.find(matches);
+        const key = existing?.key ?? tab.key;
+        return {
+          ...previous,
+          tabs: existing
+            ? previous.tabs.filter((item) => item.key !== target.key)
+            : previous.tabs.map((item) => (item.key === target.key ? tab : item)),
+          active: previous.active === target.key ? key : previous.active,
+          lastActive: previous.lastActive === target.key ? key : previous.lastActive,
+          closed: previous.closed.filter((item) => !matches(item.tab)),
+          dismissed: previous.dismissed.filter((item) => item !== key)
+        };
+      });
+    },
+    [update]
+  );
   const pin = useCallback(
     (key: string) =>
       update((previous) => ({
         ...previous,
         tabs: previous.tabs.map((tab) =>
-          tab.key === key && tab.kind === 'project-file' && tab.preview
-            ? { ...tab, preview: false }
-            : tab
+          tab.key === key && tabPresentation(tab).preview ? pinTab(tab) : tab
         )
       })),
     [update]
   );
+  const relocateTabs = useCallback(
+    (kind: ContributedTab['kind'], resourceScope: string, source: string, destination: string) =>
+      update((previous) => {
+        const handler = workspaceTabProvider(kind)?.relocate;
+        if (!handler) return previous;
+        const mapping = new Map<string, string>();
+        const relocate = (tab: SessionTab): SessionTab => {
+          if (tab.kind !== kind) return tab;
+          const moved = handler(tab, resourceScope, source, destination);
+          if (moved?.kind !== kind) return tab;
+          mapping.set(tab.key, moved.key);
+          return moved;
+        };
+        const tabs = previous.tabs.map(relocate);
+        return {
+          ...previous,
+          tabs,
+          active: previous.active ? (mapping.get(previous.active) ?? previous.active) : null,
+          lastActive: previous.lastActive
+            ? (mapping.get(previous.lastActive) ?? previous.lastActive)
+            : undefined,
+          closed: previous.closed.map((entry) => ({ ...entry, tab: relocate(entry.tab) }))
+        };
+      }),
+    [update]
+  );
   const openTool = useCallback(
     (kind: SessionTool, options?: WorkspaceTabOpenOptions) => {
-      // The browser container owns a single reusable launch page; reopening focuses it.
+      // The browser container owns a single shared launch page; reopening
+      // focuses it instead of stacking blank browsers (its extra windows come
+      // from openBrowserTab, which uses unique keys inside the container).
       if (kind === 'browser') {
         open({ key: browserNewTabKey, kind, title: sessionToolNames[kind] }, options);
         return;
       }
-      open({ key: kind, kind, title: sessionToolNames[kind] }, options);
+      let key: string = kind;
+      if (workspaceTools.get(kind)?.multiple) {
+        do {
+          key = `${kind}:${++sequence.current}`;
+        } while (liveState.current.tabs.some((tab) => tab.key === key));
+      }
+      open({ key, kind, title: sessionToolNames[kind] }, options);
     },
     [open]
+  );
+  const updateLocation = useCallback(
+    (key: string, url: string) => {
+      update((previous) => ({
+        ...previous,
+        tabs: previous.tabs.map((tab) =>
+          tab.key === key
+            ? (workspaceTabProvider(tab.kind)?.updateLocation?.(tab, url) ?? tab)
+            : tab
+        )
+      }));
+    },
+    [update]
   );
   /** New browser window; an existing blank launch page is focused instead of stacked. */
   const openBrowserTab = useCallback(() => {
@@ -527,12 +561,11 @@ export function useWorkspaceTabs(
   }, [update]);
   const updateBrowserLocation = useCallback(
     (key: string, url: string) => {
-      if (url !== '' && !/^https?:\/\//i.test(url)) return;
       update((previous) => ({
         ...previous,
         tabs: previous.tabs.map((tab) =>
-          tab.key === key && tab.kind === 'interaction-resource' && tab.resourceKind === 'browser'
-            ? { ...tab, url }
+          tab.key === key
+            ? (workspaceTabProvider(tab.kind)?.updateLocation?.(tab, url) ?? tab)
             : tab
         )
       }));
@@ -616,36 +649,6 @@ export function useWorkspaceTabs(
             : tab
         )
       })),
-    [update]
-  );
-  const moveProjectFiles = useCallback(
-    (projectId: string, source: string, destination: string) =>
-      update((previous) => {
-        const mapping = new Map<string, string>();
-        const relocate = (tab: SessionTab): SessionTab => {
-          if (
-            tab.kind !== 'project-file' ||
-            tab.revision ||
-            tab.projectId !== projectId ||
-            (tab.path !== source && !tab.path.startsWith(source + '/'))
-          )
-            return tab;
-          const path = destination + tab.path.slice(source.length);
-          const key = projectFileTabKey(projectId, path);
-          mapping.set(tab.key, key);
-          return { ...tab, key, path, title: path.split('/').at(-1) || path };
-        };
-        const tabs = previous.tabs.map(relocate);
-        return {
-          ...previous,
-          tabs,
-          active: previous.active ? (mapping.get(previous.active) ?? previous.active) : null,
-          lastActive: previous.lastActive
-            ? (mapping.get(previous.lastActive) ?? previous.lastActive)
-            : undefined,
-          closed: previous.closed.map((entry) => ({ ...entry, tab: relocate(entry.tab) }))
-        };
-      }),
     [update]
   );
   const select = useCallback(
@@ -828,7 +831,7 @@ export function useWorkspaceTabs(
   // Nested-tab operation family: the write path for PR2 UIs. These route through the
   // same projected update, so they stay consistent with the read-only projection above.
   const openSub = useCallback(
-    (tab: EditorSubTab | TerminalSubTab | BrowserSubTab, options: WorkspaceTabOpenOptions = {}) => {
+    (tab: SessionTab, options: WorkspaceTabOpenOptions = {}) => {
       if (!workspaceSubRoute(tab)) return;
       open(tab, options);
     },
@@ -1049,6 +1052,9 @@ export function useWorkspaceTabs(
     pin,
     openTool,
     openBrowserTab,
+    replacePluginWithFile,
+    relocateTabs,
+    updateLocation,
     updateBrowserLocation,
     openSub,
     attachSub,
@@ -1075,7 +1081,6 @@ export function useWorkspaceTabs(
     rename,
     patchTab,
     updateFileEntry,
-    moveProjectFiles,
     select,
     close,
     closeMany,

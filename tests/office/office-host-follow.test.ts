@@ -3,7 +3,7 @@ import { OfficeServiceError } from '@keeco/plugins/documents';
 import {
   assertOfficeControlEnabled,
   followOfficeHost
-} from '../../apps/api/src/office-host-follow.js';
+} from '../../packages/plugins/src/modules/office/host-follow.js';
 
 it('follows the office service that is mounted now', async () => {
   const first = { released: false, label: 'first', invoke: () => 'first' };

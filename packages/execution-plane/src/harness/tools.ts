@@ -1,4 +1,4 @@
-import { builtinCapabilityProvider } from '../capability-plugins.js';
+import { builtinExecutorProvider } from '@keeco/plugins/catalog/portable';
 import { ownedToolMediaBlocks } from './tool-media.js';
 /**
  * KeeCo plugin operations as native DSH tools.
@@ -11,6 +11,7 @@ import { ownedToolMediaBlocks } from './tool-media.js';
  * §17.2 requires instead of collapsing to text.
  */
 
+import { sessionPolicyFor } from '@keeco/plugins/composition/session-policy';
 import { ToolArgsError } from '@keeco/harness/runtime/tools';
 import { HarnessError, type ContentBlock } from '@keeco/harness/runtime/types';
 import type {
@@ -24,7 +25,9 @@ import type {
   PluginOperationContext,
   PluginOperationExecutor
 } from '@keeco/agent-runtime';
-import type { InvocationContext } from '@keeco/agent-runtime';
+import { executionValueDigest, type InvocationContext } from '@keeco/agent-runtime';
+import { catalogSearchTools, NO_RESULT_EVIDENCE, type ReadResultPolicy } from '@keeco/contracts';
+import { toolResultPolicy } from '@keeco/plugins/composition/tool-results';
 import type { TrustedInvocation } from './invocation.js';
 
 /**
@@ -94,16 +97,56 @@ function refuseTrustedKeys(args: Record<string, unknown>): void {
 
 /** ToolRuntime accepts only HarnessError codes. A trusted owner can report an
  * uncertain effect without exposing its internal error details to the model. */
-export function rethrowNativeToolError(error: unknown): never {
-  if (
-    error instanceof Error &&
-    !(error instanceof HarnessError) &&
-    Object.getOwnPropertyDescriptor(error, 'code')?.value === 'EXTERNAL_UNKNOWN'
-  )
+export function rethrowNativeToolError(error: unknown, capability?: string): never {
+  if (!(error instanceof Error) || error instanceof HarnessError) throw error;
+  const code: unknown = Object.getOwnPropertyDescriptor(error, 'code')?.value;
+  // Release bundles own distinct error prototypes. Only the owning native operation may supply these codes.
+  const permitted = capability ? sessionPolicyFor(capability)?.errorCodes?.[capability] : undefined;
+  if (typeof code === 'string' && permitted?.includes(code))
+    throw new HarnessError(error.message, code, { cause: error });
+  if (code === 'EXTERNAL_UNKNOWN')
     throw new HarnessError('external side effect state unknown', 'EXTERNAL_UNKNOWN', {
       cause: error
     });
   throw error;
+}
+
+/** Fingerprint the authorized result before presentation adds a locator or hides fields. */
+export function readObservation(name: string, identity?: ReadResultPolicy['observation']) {
+  if (identity === false) return {};
+  const policy = toolResultPolicy(name);
+  const classify = sessionPolicyFor(name)?.classify;
+  return {
+    observation(args: unknown, value: unknown) {
+      if (
+        name === 'tools.load' ||
+        classify?.(name, (args ?? {}) as Record<string, unknown>) === 'metadata' ||
+        policy?.empty?.(value) ||
+        policy?.failed?.(value)
+      )
+        return NO_RESULT_EVIDENCE;
+      if (
+        catalogSearchTools.includes(name) &&
+        value &&
+        typeof value === 'object' &&
+        'items' in value &&
+        Array.isArray(value.items)
+      ) {
+        if (!value.items.length) return NO_RESULT_EVIDENCE;
+        return executionValueDigest([name, value.items]).slice('sha256:'.length);
+      }
+      // A query is a way to locate evidence. Keep target and paging arguments when
+      // a provider does not include resource identity in the result.
+      let target = args;
+      if (args && typeof args === 'object' && !Array.isArray(args) && 'query' in args) {
+        const { query: _query, ...scope } = args;
+        target = scope;
+      }
+      return executionValueDigest([name, target, identity ? identity(args, value) : value]).slice(
+        'sha256:'.length
+      );
+    }
+  };
 }
 
 /**
@@ -120,6 +163,7 @@ export function defineOperationTool(
   context: TrustedContextProvider,
   options: { readonly name?: string } = {}
 ): OperationToolBinding {
+  const provider = builtinExecutorProvider(executor.pluginKey);
   const name = options.name ?? `${executor.pluginKey}.${operation.name}`;
   const properties: Record<string, unknown> = {
     ...((executor.inputSchema?.properties as Record<string, unknown> | undefined) ?? {}),
@@ -127,10 +171,9 @@ export function defineOperationTool(
   };
   const definition: ToolDefinition = {
     name,
-    capabilityProvider:
-      executor.pluginKey === 'keeco-office'
-        ? builtinCapabilityProvider({ name: 'office.inspect' })!
-        : { id: executor.pluginKey, name: executor.pluginKey, kind: 'plugin' },
+    capabilityProvider: provider
+      ? { ...provider, kind: 'builtin' }
+      : { id: executor.pluginKey, name: executor.pluginKey, kind: 'plugin' },
     executionPin: { capability: `plugin.${executor.pluginKey}`, operation: operation.name },
     ...(operation.activity ? { activity: operation.activity } : {}),
     sideEffect: operation.sideEffect,
@@ -142,6 +185,7 @@ export function defineOperationTool(
       additionalProperties: false
     },
     output: {
+      ...(operation.sideEffect === 'none' ? readObservation(name) : {}),
       schema: { type: 'object' } as ToolDefinition['output']['schema'],
       render: (_args: unknown, value: unknown): ContentBlock[] => [
         { type: 'text', text: safeText(value) },

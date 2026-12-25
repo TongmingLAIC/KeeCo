@@ -1,1 +1,1 @@
-export { default } from '../../../system-shared/device/browser.js';
+export { default } from '../../../../libraries/devices/browser/actions.js';

@@ -8,7 +8,7 @@ import type {
   AuthorizationRequest,
   Principal
 } from '@keeco/contracts';
-import { localDirectoryAuthority } from '../apps/api/src/local-directory-authority.js';
+import { localDirectoryAuthority } from '../packages/plugins/src/modules/directory/host/authority.js';
 
 // Deterministic authority-port tests; these do not claim model or platform readiness.
 function world() {

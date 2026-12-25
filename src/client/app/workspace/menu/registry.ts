@@ -1,3 +1,4 @@
+import { workspaceMenuIds } from '../../plugins/workspaceApplications';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { applicationCatalog } from '@keeco/shared/applications/catalog';
 import { resolveMenuGlyph } from '@keeco/shared/menu/consoleIcons';
@@ -109,22 +110,20 @@ export function createMenuRegistry(menus: readonly ConsoleMenu[]) {
     {
       id: 'group.work',
       name: '工作应用',
-      applicationIds: [
-        'files',
-        'knowledge',
-        'memory',
-        'agents',
-        'matters',
-        'market',
-        'session',
-        'automation',
-        'conversion'
-      ]
+      applicationIds: workspaceMenuIds('work', [
+        { id: 'files', order: 30 },
+        { id: 'knowledge', order: 40 },
+        { id: 'market', order: 90 },
+        { id: 'session', order: 100 }
+      ])
     },
     {
       id: 'group.personal',
       name: '个人中心',
-      applicationIds: ['personal.center', 'settings', 'notifications']
+      applicationIds: workspaceMenuIds('personal', [
+        { id: 'personal.center', order: 0 },
+        { id: 'settings', order: 1 }
+      ])
     },
     {
       id: 'group.overview',

@@ -46,11 +46,18 @@ export function researchAllows(sources: AgentResearch['sources'], target: string
   });
 }
 
+const fetchCapability = 'research.fetch';
+const reportCapability = 'report.html';
+
+export function isResearchCapability(id: string): boolean {
+  return id === fetchCapability || id === reportCapability;
+}
+
 export function researchCapabilities(policy?: AgentResearch): string[] {
   return policy
     ? [
-        ...(policy.sources.length ? ['research.fetch'] : []),
-        ...(policy.htmlReports ? ['report.html'] : [])
+        ...(policy.sources.length ? [fetchCapability] : []),
+        ...(policy.htmlReports ? [reportCapability] : [])
       ]
     : [];
 }

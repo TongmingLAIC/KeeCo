@@ -1,3 +1,8 @@
+import communityProviderEntries, {
+  type CommunityProvider
+} from '@keeco/plugins/composition/bindings/community.provider';
+import { optionalProvider } from '@keeco/plugins/composition/libraries/provider';
+import { systemOneAdmission, systemOnePackage } from '../system-one-admission.js';
 import { configurationDeprecations } from '@keeco/config';
 import {
   ConnectorConnectionInteractions,
@@ -15,7 +20,6 @@ import {
   AppStoreError,
   openSqliteAppStoreCredentialReferences
 } from '@keeco/plugin-platform/resources';
-import { createLinkeeCommunityPlugin, defaultCommunity } from '@keeco/plugins/linkee-community';
 import { hostManagementAuthentication } from '../host-management-authentication.js';
 import { LocalBootstrapProofs } from '../local-host-auth.js';
 import type { HostManagement, ManagementTx } from '../management.js';
@@ -27,14 +31,14 @@ import { PluginUnavailableError } from '../plugin-errors.js';
 import { managementStorage } from '../storage/management-storage.js';
 import { catalogUsageLabels } from '../storage/usage-statistics-hosts.js';
 import { resolveCalendarProductApps } from '@keeco/config';
-import { ConnectorInvokeError } from '@keeco/connections';
+import { workspaceProfile } from '../local-workspace-profile.js';
 import { RepositorySubmissions, repositorySubmissionsTable } from '@keeco/repository-hosting';
 import { migrateLocalOwnerTables } from '@keeco/identity';
 import { localRunLedger } from '../local-run-ledger.js';
-import { createConnectionsToolsPlugin } from '@keeco/plugins/connections';
-import { createGiteeProviderPlugin } from '@keeco/plugins/gitee';
-import { createGithubProviderPlugin } from '@keeco/plugins/github';
-import { ProjectError } from '@keeco/plugins/sessions';
+import { collaborationBridge } from '../collaboration-bridge.js';
+import repositories, {
+  type RepositoryProvider
+} from '@keeco/plugins/composition/bindings/repository.provider';
 import type { FastifyRequest } from 'fastify';
 import { existsSync } from 'node:fs';
 import { basename, dirname, join, resolve as resolvePath } from 'node:path';
@@ -46,6 +50,10 @@ import { SqliteExternalAppContainers } from '../plugin-resource-external-contain
 import { readSessionToken } from '../session-auth.js';
 import type { RuntimeScope } from './runtime.js';
 import { productDomains } from '../shared-domains.js';
+const communityProvider = optionalProvider<CommunityProvider>(
+  communityProviderEntries,
+  'community.provider'
+);
 
 /** @internal */
 export async function composeIdentity(d: RuntimeScope) {
@@ -65,7 +73,7 @@ export async function composeIdentity(d: RuntimeScope) {
     sessions,
     status
   } = d;
-  if (credentialStore) {
+  if (credentialStore && connectionCoreStore) {
     const mountedConnections = d.runtime.context.connections;
     if (!mountedConnections.management) throw new Error('connection_management_unavailable');
     d.resourceCredentialAuthority = new LocalPluginCredentialAuthority({
@@ -103,131 +111,67 @@ export async function composeIdentity(d: RuntimeScope) {
       authorize: (owner, refs, uses) =>
         d.resourceCredentialAuthority!.authorizeReferences(owner, refs, uses)
     });
-    if (options.hostProfile !== 'mobile') {
+    const collaboration = collaborationBridge();
+    if (options.hostProfile !== 'mobile' && collaboration) {
       const authority = d.resourceCredentialAuthority;
-      await d.runtime.composition.mount({
-        name: '@keeco/plugins/feishu/calendar-containers',
-        plugin: {
-          name: 'keeco-feishu-calendar-containers',
-          inject: ['pluginResources'],
-          provide: ['pluginResourceExternalContainers'],
-          async apply(ctx) {
-            const containers = await SqliteExternalAppContainers.open(
-              d.database,
-              ctx.pluginResources.installations,
-              authority,
-              credentialStore,
-              async (requested, task) => {
-                const current = await d.owners.current();
-                if (
-                  !current ||
-                  requested.kind !== 'local-owner' ||
-                  current.ownerId !== requested.id
-                )
-                  throw new AppStoreError('app_store_forbidden');
-                const actor = {
-                  tenantId: current.tenantId,
-                  subjectId: current.userId,
-                  subjectKind: 'user' as const
-                };
-                const binding = await feishuPlugin.resolve(actor);
-                if (!binding) throw new PluginUnavailableError('飞书');
-                return feishuPlugin.withCommit(actor, binding, task);
-              }
-            );
-            ctx.effect(() => () => containers.close());
-            ctx.provide('pluginResourceExternalContainers', containers);
-          }
-        }
-      });
+      await d.runtime.composition.mount(
+        collaboration.containers(async (ctx) => {
+          const containers = await SqliteExternalAppContainers.open(
+            d.database,
+            ctx.pluginResources.installations,
+            authority,
+            credentialStore,
+            async (requested, task) => {
+              const current = await d.owners.current();
+              if (!current || requested.kind !== 'local-owner' || current.ownerId !== requested.id)
+                throw new AppStoreError('app_store_forbidden');
+              const actor = {
+                tenantId: current.tenantId,
+                subjectId: current.userId,
+                subjectKind: 'user' as const
+              };
+              const binding = await feishuPlugin.resolve(actor);
+              if (!binding) throw new PluginUnavailableError('飞书');
+              return feishuPlugin.withCommit(actor, binding, task);
+            }
+          );
+          ctx.effect(() => () => containers.close());
+          ctx.provide('pluginResourceExternalContainers', containers);
+        })
+      );
     }
   }
-  // §7.1.6 生成作用域的工具目录：按平台事实过滤的连接器操作清单。
-  await d.runtime.composition.mount({
-    name: '@keeco/connections/tools',
-    plugin: createConnectionsToolsPlugin({
-      registry: () => d.runtime.context.connections?.registry ?? null,
-      host: () => d.localHostFacts
-    })
-  });
-  if (options.hostProfile !== 'mobile')
+  await d.localConnection?.mountTools();
+  if (communityProvider && options.hostProfile !== 'mobile')
     await d.runtime.composition.mountAll([
-      {
-        name: '@keeco/plugins/linkee-community',
-        plugin: createLinkeeCommunityPlugin(
-          config.pluginCommunity ?? defaultCommunity,
-          credentialStore
-        )
-      }
+      communityProvider.register(config.pluginCommunity, credentialStore)
     ]);
-  if (credentialStore) {
+  if (credentialStore && connectionCoreStore) {
     await d.database.migrate('repository-submissions', 1, [{ sql: repositorySubmissionsTable }]);
     await migrateLocalOwnerTables(d.database, 'repository_submissions', [
       { table: 'repository_pull_submissions', legacyColumn: 'account_id', ownerColumn: 'owner_id' }
     ]);
     const submissions = new RepositorySubmissions(d.database, 'sqlite');
-    const clone = options.hostKey?.chooseProjectDirectory
-      ? async (input: import('@keeco/plugins/project-files').RepositoryCloneStart) => {
-          try {
-            return await d.runtime.context.localRepositoryClones.start(input);
-          } catch (error) {
-            if (error instanceof ProjectError)
-              throw new ConnectorInvokeError('repository_clone_failed', error.message);
-            throw error;
-          }
-        }
+    const repositoryHost = options.hostKey?.chooseProjectDirectory
+      ? workspaceProfile.repositories?.hosting(d.runtime.context)
       : undefined;
-    const cloneJobs: import('@keeco/repository-hosting').RepositoryHostingOptions['cloneJobs'] =
-      clone
-        ? {
-            list: (actor) => d.runtime.context.localRepositoryClones.list(actor),
-            get: (actor, id) => d.runtime.context.localRepositoryClones.get(actor, id),
-            cancel: (actor, id) => d.runtime.context.localRepositoryClones.cancel(actor, id),
-            reviewRecovery: (id, authority) =>
-              d.runtime.context.localRepositoryClones.reviewRecovery(id, authority),
-            recover: (id, revision, authority) =>
-              d.runtime.context.localRepositoryClones.recover(id, revision, authority)
-          }
-        : undefined;
-    const push: import('@keeco/repository-hosting').RepositoryPushHost | undefined = options.hostKey
-      ?.chooseProjectDirectory
-      ? {
-          review: (input) => d.runtime.context.localRepositoryPushes.review(input),
-          push: (input) => d.runtime.context.localRepositoryPushes.push(input),
-          fetch: (input) => d.runtime.context.localRepositoryPushes.fetch(input),
-          integrateReview: (input) =>
-            d.runtime.context.localRepositoryPushes.integrateReview(input),
-          integrate: (input) => d.runtime.context.localRepositoryPushes.integrate(input),
-          compare: (input) => d.runtime.context.localRepositoryPushes.compare(input),
-          patch: (input) => d.runtime.context.localRepositoryPushes.patch(input),
-          verify: (input) => d.runtime.context.localRepositoryPushes.verify(input),
-          list: (input) => d.runtime.context.localRepositoryPushes.list(input)
-        }
-      : undefined;
-    await d.runtime.composition.mount({
-      name: '@keeco/plugins/github',
-      plugin: createGithubProviderPlugin({
-        ...repositoryDns,
-        ...options.repositoryHosting?.github,
-        ...(repositoryOAuthConfigs.github && { oauth: repositoryOAuthConfigs.github }),
-        submissions,
-        ...(clone && cloneJobs ? { clone, cloneJobs } : {}),
-        ...(push ? { push } : {})
-      })
-    });
-    await d.runtime.composition.mount({
-      name: '@keeco/plugins/gitee',
-      plugin: createGiteeProviderPlugin({
-        ...repositoryDns,
-        ...options.repositoryHosting?.gitee,
-        ...(repositoryOAuthConfigs.gitee && { oauth: repositoryOAuthConfigs.gitee }),
-        submissions,
-        ...(clone && cloneJobs ? { clone, cloneJobs } : {}),
-        ...(push ? { push } : {})
-      })
-    });
+    const configured = new Map(Object.entries(repositoryOAuthConfigs));
+    const providers: readonly RepositoryProvider[] = repositories;
+    for (const { id, name, create } of providers) {
+      const oauth = configured.get(id);
+      await d.runtime.composition.mount({
+        name,
+        plugin: create({
+          ...repositoryDns,
+          ...options.repositoryHosting?.[id],
+          ...(oauth ? { oauth } : {}),
+          submissions,
+          ...repositoryHost
+        })
+      });
+    }
   }
-  const connections = d.runtime.context.connections.service;
+  const connections = d.runtime.context.get('connections')?.service;
   const connectorRuns = d.runtime.context.personalLocalRuns;
   const connectorFiles: Pick<
     import('@keeco/execution-plane').ConnectorToolTargetOptions,
@@ -246,10 +190,30 @@ export async function composeIdentity(d: RuntimeScope) {
       current.userId === principal.subject.id
     );
   };
+  d.runtime.harness.useSystemOneAdmission(async (principal) => {
+    const platform = d.pluginPlatform;
+    if (!platform?.hostBundles || !(await localExecutionOwnerActive(principal))) return;
+    const actor = {
+      tenantId: principal.tenantId,
+      subjectId: principal.subject.id,
+      subjectKind: 'user' as const
+    };
+    const host = platform.hostBundles;
+    const decisionKey = systemOnePackage;
+    if (!decisionKey) return;
+    return systemOneAdmission(
+      platform.service,
+      actor,
+      'user',
+      async () => platform.prepareLocalBundle?.(actor, decisionKey),
+      (row, resourceId) =>
+        !!host.binding(row.revision) && host.ready(row.installation.id, resourceId)
+    );
+  });
   const connectionActorActive = async (
     principal: import('@keeco/agent-runtime').ExecutionPrincipal
   ) => !principal.peerAccess && (await localExecutionOwnerActive(principal));
-  if (connectorRuns) {
+  if (connectorRuns && connections) {
     const authority = createConnectorRunAuthorityPlugin({
       store: connectorRuns.store,
       hostAuthority: 'device',

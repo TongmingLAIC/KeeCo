@@ -1,3 +1,4 @@
+import { tabPresentation } from './workspaceTabRegistry';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { SessionTab } from './useWorkspaceTabs';
 /** Display disambiguation never changes authoritative resource identity or stored names. */
@@ -46,30 +47,7 @@ export function workspaceTabLabel(tab: SessionTab, tabs: SessionTab[]) {
     const label = interfaceCopy(source);
     return { label, description: label };
   }
-  if (tab.kind === 'interaction-resource') {
-    const peers = tabs.filter((other) => other.kind === tab.kind && other.title === tab.title);
-    const label =
-      peers.length > 1
-        ? `${tab.title} · ${peers.findIndex((other) => other.key === tab.key) + 1}`
-        : tab.title;
-    return { label, description: label };
-  }
-  if (tab.kind !== 'project-file') return { label: tab.title, description: tab.title };
-  const peers = tabs.filter(
-    (other): other is Extract<SessionTab, { kind: 'project-file' }> =>
-      other.kind === 'project-file' && other.key !== tab.key && other.title === tab.title
-  );
-  let label = tab.title;
-  if (peers.length) {
-    const parts = tab.path.split('/');
-    for (let length = 2; length <= parts.length; length++) {
-      label = parts.slice(-length).join('/');
-      if (peers.every((other) => other.path.split('/').slice(-length).join('/') !== label)) break;
-    }
-    if (peers.some((other) => other.path === tab.path)) label += ` · ${tab.projectId}`;
-  }
-  return {
-    label,
-    description: interfaceCopy('{{v0}} · 项目 {{v1}}', { v0: tab.path, v1: tab.projectId })
-  };
+  const presentation = tabPresentation(tab, tabs);
+  const label = presentation.label ?? tab.title;
+  return { label, description: presentation.description ?? label };
 }

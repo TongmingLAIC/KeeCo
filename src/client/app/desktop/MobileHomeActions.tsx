@@ -1,36 +1,36 @@
 import { useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { FolderPlus, Plus, ScanLine, Search, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { FolderPlus, Plus, ScanLine, Search } from 'lucide-react';
 import { Button, Dropdown, IconButton } from '@keeco/components/basic';
-import { SystemScanDialog } from '@keeco/plugins/connections/client/SystemScanDialog';
-import { projectManagementHref } from '@keeco/plugins/projects/client/projectApi';
+import { SystemScanDialog } from '@keeco/shared/pluginUI/workspaceConnections';
 import { useNativeOverlayBackClaim } from '@keeco/shared/hooks/useNativeBackIntent';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import editIcon from '@keeco/shared/assets/mobile/squarePen.svg';
-import { CreateProjectDialog } from '../session/ProjectControls';
+import { sessionProjects } from '../plugins/sessionProjects';
 import { useSharedSessionLayout } from '../session/SessionLayoutContext';
-import { peerDirectoryView } from './isDesktopHome';
+import { peerHomePath } from '@keeco/shared/menu/homeDevice';
 
 export function MobileHomeActions({
   ready = true,
+  deviceId,
   presentation = 'menu'
 }: {
   ready?: boolean;
+  deviceId?: string | undefined;
   presentation?: 'menu' | 'scan' | 'launch';
 }) {
   useInterfaceLanguage();
   const layout = useSharedSessionLayout();
   const catalog = layout?.recentHistory?.home?.catalog;
   const navigate = useNavigate();
-  const [params, setParams] = useSearchParams();
-  const remote = !!params.get('homeDevice');
-  const directory = remote && peerDirectoryView(params);
   const trigger = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   const [menu, setMenu] = useState<'keyboard' | 'pointer'>();
   const open = !!menu;
   const [dialog, setDialog] = useState<'scan' | 'project'>();
-  const projectDisabled = remote || !catalog?.available || catalog.loading || !!catalog.error;
-  const sessionDisabled = remote || !ready || !layout?.requestNewSession;
+  const projects = sessionProjects;
+  const projectDisabled =
+    !sessionProjects || !!deviceId || !catalog?.available || catalog.loading || !!catalog.error;
+  const sessionDisabled = !ready || (!deviceId && !layout?.requestNewSession);
   const close = () => {
     setMenu(undefined);
     setDialog(undefined);
@@ -39,17 +39,21 @@ export function MobileHomeActions({
   useNativeOverlayBackClaim(open, close);
 
   function search() {
-    if (!remote) {
-      if (presentation === 'menu') trigger.current?.focus();
-      window.dispatchEvent(new Event('keeco:open-search'));
+    if (deviceId) {
+      if (layout?.beforeNavigate?.() !== false) navigate(peerHomePath(deviceId, 'search'));
       return;
     }
-    if (layout?.beforeNavigate?.() === false) return;
-    const next = new URLSearchParams(params);
-    next.delete('homeProject');
-    if (directory) next.delete('homeView');
-    else next.set('homeView', 'search');
-    setParams(next, { replace: Boolean(directory) });
+    if (presentation === 'menu') trigger.current?.focus();
+    window.dispatchEvent(new Event('keeco:open-search'));
+  }
+
+  function newSession() {
+    if (deviceId) {
+      if (ready && layout?.beforeNavigate?.() !== false)
+        navigate(peerHomePath(deviceId), { state: { newConversation: true } });
+      return;
+    }
+    layout?.requestNewSession?.();
   }
 
   return (
@@ -79,13 +83,14 @@ export function MobileHomeActions({
               mobileAction="primary"
               disabled={sessionDisabled}
               icon={<Plus size={20} strokeWidth={1.8} aria-hidden />}
-              onClick={() => layout?.requestNewSession?.()}
+              onClick={newSession}
             >
               {interfaceCopy('新会话')}
             </Button>
             <Button
               ref={trigger}
               disabled={projectDisabled}
+              title={deviceId ? interfaceCopy('仅在本机可用') : undefined}
               icon={<FolderPlus size={19} strokeWidth={1.8} aria-hidden />}
               onClick={() => setDialog('project')}
             >
@@ -135,16 +140,12 @@ export function MobileHomeActions({
                 label: interfaceCopy('新建会话'),
                 icon: <img className="mobile-line-icon" width={20} src={editIcon} alt="" />,
                 disabled: sessionDisabled,
-                onClick: () => layout?.requestNewSession?.()
+                onClick: newSession
               },
               {
                 key: 'search',
-                label: interfaceCopy(directory ? '全部会话' : '搜索'),
-                icon: directory ? (
-                  <X size={20} aria-hidden />
-                ) : (
-                  <Search size={20} strokeWidth={1.8} aria-hidden />
-                ),
+                label: interfaceCopy('搜索'),
+                icon: <Search size={20} aria-hidden />,
                 onClick: search
               }
             ]
@@ -164,13 +165,13 @@ export function MobileHomeActions({
         </Dropdown>
       )}
       {dialog === 'scan' && <SystemScanDialog open onClose={close} />}
-      {dialog === 'project' && (
-        <CreateProjectDialog
+      {dialog === 'project' && projects && (
+        <projects.CreateDialog
           open
           onClose={close}
           onCreated={(project) => {
             setDialog(undefined);
-            if (layout?.beforeNavigate?.() !== false) navigate(projectManagementHref(project.id));
+            if (layout?.beforeNavigate?.() !== false) navigate(projects.managementHref(project.id));
           }}
         />
       )}

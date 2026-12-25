@@ -1,18 +1,23 @@
+import { sessionHistory } from '../plugins/sessionHistory';
+import { sessionNavigation } from '../plugins/sessionNavigation';
 import { useTabletForm } from '@keeco/shared/hooks/useTabletForm';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { pollWhileVisible } from '@keeco/shared/hooks/pollWhileVisible';
 import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailure';
 import { canRetainQueryData } from '@keeco/components/basic/QueryState';
-import { BrowserActivityProvider, BrowserActivityRow } from './BrowserActivityIndicator';
+import {
+  SessionActivityProvider as SessionPluginActivityProvider,
+  SessionActivityRow
+} from '../plugins/sessionActivity';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Button, IconButton, ListItemButton, Modal, SplitHandle } from '@keeco/components/basic';
-import { sessionTitle } from './sessionTitle';
+import { sessionTitle } from '@keeco/shared/sessionTitle';
 import { SessionHistoryLabel } from './SessionHistoryLabel';
-import { RemoteSessionNavigation } from './RemoteSessionNavigation';
+import { sessionPeers } from '../plugins/sessionPeers';
 import { MobileHomeDevices } from '../desktop/MobileHomeDevices';
 import { mobileNavigationDevice } from './sessionReturnPath';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { ScheduledHistory } from './SessionHistoryGroups';
+import { GroupedHistory } from './SessionHistoryGroups';
 import {
   SidebarDirectory,
   SidebarLink,
@@ -22,11 +27,11 @@ import {
   SidebarSectionButton
 } from '@keeco/components/advanced/SidebarNavigation';
 import { useNativeOverlayBackClaim } from '../../shared/hooks/useNativeBackIntent';
-import { homeDeviceParams, isDesktopHome } from '../desktop/isDesktopHome';
+import { homeDeviceParams, isDesktopHome } from '@keeco/shared/menu/homeDevice';
 import { isSettingsManagedPath, settingsPageTitle } from '../settings/settingsNavigation';
 import { useSettingsReturn } from '../settings/useSettingsReturn';
 import '../workspace/MobileNavigation.css';
-import { MobileReturnHome } from '../workspace/MobileReturnHome';
+import { MobileReturnHome } from '@keeco/components/mobile/MobileReturnHome';
 import { workspaceNavEntries } from '../workspace/workspaceNavEntries';
 /**
  * 统一 Session — layout shell: history sidebar + the session surface.
@@ -46,6 +51,10 @@ import {
   type ReactNode
 } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import {
+  SessionNavigationContext,
+  type SessionProjectCatalog
+} from '@keeco/shared/pluginUI/sessionNavigation';
 import { ChevronDown, ChevronRight, MessageSquare, PanelLeft, Plus, X } from 'lucide-react';
 import {
   MobileShellActionBar,
@@ -57,25 +66,19 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import { ApiError } from '@keeco/shared/api';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
-import { hostCapability } from '@keeco/shared/host/hostCapabilities';
-import { projectManagementHref } from '@keeco/plugins/projects/client/projectApi';
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
 import { hasOwnedRouteBack, useNativeRouteBackClaim } from '../../shared/hooks/useNativeBackIntent';
 import { listSessions } from './sessionApi';
 import { watchMobileSessionChanges } from './mobileSessionChanges';
-import { SidebarProjects, type ProjectDisplayMode } from './ProjectNavigation';
-import { projectNavigationGroups } from './projectNavigationGroups';
-import { useProjectsCatalog } from './ProjectControls';
-import {
-  SharedSessionLayout,
-  useSharedSessionLayout,
-  type SessionLayoutContext
-} from './SessionLayoutContext';
+import { useSharedSessionLayout, type SessionLayoutContext } from './SessionLayoutContext';
+import { sessionNavigationHost } from '../plugins/SessionNavigationHost';
 import './session.css';
 import type { SessionSummary } from './types';
-import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
-import { SessionProjectMenu } from './SessionProjectMenu';
+import { NativeAgentBadge } from '@keeco/components/advanced/NativeAgentBadge';
 import { PinnedSessions } from './PinnedSessions';
+// The raw sidebar (not the management-surface wrapper): the layout's own
+// LoadFailureScope aggregates project failures into the one workspace notice.
+import { SidebarProjects } from '@keeco/plugins/projects/client/navigation/ProjectNavigation';
 import { SidebarLoading, SidebarLoadingScope } from './SidebarLoading';
 import { useKeeHomeSession } from './residentHomeSession';
 import {
@@ -120,6 +123,18 @@ function storedHistoryWidth() {
     return null;
   }
 }
+
+/** Catalog placeholder for the unauthenticated render where no host history exists. */
+const EMPTY_PROJECT_CATALOG: SessionProjectCatalog = {
+  projects: [],
+  loading: false,
+  revision: 0,
+  error: '',
+  retry: () => {},
+  available: false,
+  localFoldersAvailable: false,
+  unavailableReason: undefined
+};
 
 interface SessionLayoutProps {
   children?: ReactNode;
@@ -180,13 +195,6 @@ function SessionLayoutHost({
   toolPanel
 }: SessionLayoutProps) {
   const interfaceLanguage = useInterfaceLanguage();
-  const projectFilesOpener = useRef<((id: string, name: string) => void) | undefined>(undefined);
-  const setProjectFilesOpener = useCallback(
-    (open: ((id: string, name: string) => void) | undefined) => {
-      projectFilesOpener.current = open;
-    },
-    []
-  );
   const location = useLocation();
   const navigate = useNavigate();
   const navigationGuard = useRef<(() => boolean) | undefined>(undefined);
@@ -345,7 +353,12 @@ function SessionLayoutHost({
   useEffect(() => {
     // In the unified shell the sidebar's 新会话 entry advertises the shortcut
     // even where this layout renders no column of its own.
-    if (desktopWindow?.foreground === false || (!historyColumnAvailable && !navigation)) return;
+    if (
+      desktopWindow?.foreground === false ||
+      (mobile && routeDevice) ||
+      (!historyColumnAvailable && !navigation)
+    )
+      return;
     const shortcut = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
@@ -363,7 +376,7 @@ function SessionLayoutHost({
     // Let focused editors handle their own keys before the new-conversation shortcut.
     document.addEventListener('keydown', shortcut);
     return () => document.removeEventListener('keydown', shortcut);
-  }, [desktopWindow?.foreground, historyColumnAvailable, navigation, openNewSession]);
+  }, [desktopWindow?.foreground, historyColumnAvailable, navigation, mobile, routeDevice, openNewSession]);
   useNativeOverlayBackClaim(mobile && historyVisible, closeHistory);
   useEffect(() => {
     if (!mobile || !historyVisible) return;
@@ -397,9 +410,6 @@ function SessionLayoutHost({
     if (mobile) closeHistory();
   }, [location.pathname, navigationSearch, mobile, closeHistory]);
   useEffect(() => {
-    if (new URLSearchParams(location.search).get('navigation') === 'projects') openHistory();
-  }, [location.pathname, location.search, openHistory]);
-  useEffect(() => {
     if (!mobile || !historyOpen) return;
     const dismiss = (event: KeyboardEvent) => {
       if (event.key === 'Escape') closeHistory();
@@ -408,9 +418,6 @@ function SessionLayoutHost({
     return () => document.removeEventListener('keydown', dismiss);
   }, [mobile, historyOpen, closeHistory]);
   const [historyCollapsed, setHistoryCollapsed] = useState(false);
-  const catalog = useProjectsCatalog(
-    (historyVisited || (mobile && historyVisible)) && status === 'authenticated'
-  );
   const [cursor, setCursor] = useState<string>();
   const [loadingPage, setLoadingPage] = useState<'first' | 'next' | undefined>(
     status === 'authenticated' && historyNeeded ? 'first' : undefined
@@ -502,7 +509,7 @@ function SessionLayoutHost({
   }, [activeId, status, reload, historyRetry, historyNeeded, readHistory]);
   useEffect(() => {
     const changed = () => setReload((value) => value + 1);
-    window.addEventListener('keeco-projects-changed', changed);
+    const unsubscribe = sessionNavigation.subscribeChanges?.(changed);
     window.addEventListener('keeco-session-metadata-changed', changed);
     const resumed = () => {
       if (status === 'authenticated' && document.visibilityState !== 'hidden') changed();
@@ -510,7 +517,7 @@ function SessionLayoutHost({
     window.addEventListener('focus', resumed);
     document.addEventListener('visibilitychange', resumed);
     return () => {
-      window.removeEventListener('keeco-projects-changed', changed);
+      unsubscribe?.();
       window.removeEventListener('keeco-session-metadata-changed', changed);
       window.removeEventListener('focus', resumed);
       document.removeEventListener('visibilitychange', resumed);
@@ -543,77 +550,68 @@ function SessionLayoutHost({
   // own section below. The KeeBot resident conversation is not a list entry:
   // it is reached through the rail's own window, never re-created.
   const keeHomeSessionId = useKeeHomeSession().homeSessionId;
-  const visible = useMemo(
-    () =>
-      loadedIdentity === identity
-        ? sessions.filter(
-            (entry) =>
-              !entry.projectId && !entry.scheduledTask && entry.id !== keeHomeSessionId
-          )
-        : [],
-    [sessions, identity, loadedIdentity, keeHomeSessionId]
-  );
-  const scheduled = useMemo(
-    () =>
-      loadedIdentity === identity
-        ? sessions.filter((entry) => entry.scheduledTask && !entry.projectId)
-        : [],
-    [loadedIdentity, identity, sessions]
-  );
   const beforeNavigate = useCallback(() => {
     if (navigationGuard.current && !navigationGuard.current()) return false;
     if (mobile) closeHistory();
     return true;
   }, [mobile, closeHistory]);
+  const historyNavigation = sessionNavigation.useHistory({
+    enabled: (historyVisited || (mobile && historyVisible)) && status === 'authenticated',
+    loaded: loadedIdentity === identity,
+    activeId,
+    activeSession,
+    sessions,
+    mobile,
+    beforeNavigate,
+    closeHistory,
+    openHistory
+  });
+  const {
+    visible: scopedVisible = [],
+    sections = [],
+    historyFirst = true
+  } = historyNavigation ?? {};
+  const visible = useMemo(
+    () =>
+      scopedVisible.filter(
+        (entry) => !entry.projectId && !entry.scheduledTask && entry.id !== keeHomeSessionId
+      ),
+    [scopedVisible, keeHomeSessionId]
+  );
   const settingsReturn = useSettingsReturn(beforeNavigate);
+  const historyPending = !mobile && historyVisible && !historyDevice && sidebarPending;
   const context = useMemo<SessionLayoutContext>(
     () => ({
-      setProjectFilesOpener,
-      openProjectFiles: (id, name) => {
-        if (hostCapability('mobileRuntime')) {
-          if (beforeNavigate()) navigate(projectManagementHref(id) + '&tab=files');
-          return;
-        }
-        projectFilesOpener.current?.(id, name);
-        if (mobile) closeHistory();
-      },
+      ...historyNavigation?.context,
       refreshHistory: () => setReload((value) => value + 1),
       setDraftNavigationGuard,
       reportActiveSession,
       activeSession,
       navigationOwned,
       historyOpen: historyVisible,
+      historyPending,
       historyPanelId,
       toggleHistory: () => (historyVisible ? closeHistory() : openHistory()),
       beforeNavigate
     }),
     [
       historyVisible,
+      historyPending,
       historyPanelId,
       setDraftNavigationGuard,
       mobile,
       navigationOwned,
-      setProjectFilesOpener,
       beforeNavigate,
-      navigate,
       closeHistory,
       openHistory
     ]
   );
 
-  const projectNames = useMemo(() => {
-    const groups = projectNavigationGroups(catalog.projects);
-    return (projectId?: string | null) =>
-      projectId
-        ? (groups.find((group) => group.members.some((member) => member.id === projectId))?.name ??
-          catalog.projects.find((project) => project.id === projectId)?.name)
-        : undefined;
-  }, [catalog.projects]);
-  const historyEntry = (entry: SessionSummary, taskName?: string) => {
+  const historyEntry = (entry: SessionSummary, groupName?: string) => {
     const content = (
-      <BrowserActivityRow sessionId={entry.id}>
+      <SessionActivityRow sessionId={entry.id}>
         <SidebarLink
-          nested={taskName !== undefined}
+          nested={groupName !== undefined}
           draggable={false}
           to={`/session/${encodeURIComponent(entry.id)}`}
           className="sess-history-entry"
@@ -623,43 +621,42 @@ function SessionLayoutHost({
             if (mobile) closeHistory();
           }}
         >
-          {taskName === undefined && (
+          {groupName === undefined && (
             <NativeAgentBadge
               iconOnly
-              fallback={entry.scheduledTask ? 'automation' : 'keeco'}
+              fallback={sessionHistory(entry)?.badge ?? 'keeco'}
               source={entry.externalAgent}
             />
           )}
           <SessionHistoryLabel
             session={entry}
-            projectName={projectNames(entry.projectId)}
-            timeOnly={sessionTitle(entry) === taskName}
+            projectName={historyNavigation?.groupName(entry)}
+            timeOnly={sessionTitle(entry) === groupName}
           />
           <SessionActivityIndicator sessionId={entry.id} />
           {entry.lifecycle === 'archived' ? <small>{interfaceCopy('归档')}</small> : null}
         </SidebarLink>
-      </BrowserActivityRow>
+      </SessionActivityRow>
     );
     return (
       <li key={entry.id}>
-        <SessionProjectMenu session={entry}>{content}</SessionProjectMenu>
+        <sessionNavigation.Menu session={entry}>{content}</sessionNavigation.Menu>
       </li>
     );
   };
-  // Merged browsing lists recent conversations first; the project tree follows.
   const historyList = (
     <>
       {loading && !historyPages.current && !historyCollapsed ? (
         <SidebarLoading label={interfaceCopy('读取中…')} />
       ) : null}
-      {error && (!historyCollapsed || scheduled.length > 0) ? (
+      {error && (!historyCollapsed || sections.length > 0) ? (
         <LoadFailure title={error} onRetry={retryHistory} isFetching={loading} />
       ) : null}
-      <ScheduledHistory
-        id="scheduled-session-list"
-        entries={scheduled}
+      <GroupedHistory
+        identifySections
+        entries={sections}
         activeId={activeId}
-        renderEntry={(entry, taskName) => historyEntry(entry, taskName)}
+        renderEntry={(entry, groupName) => historyEntry(entry, groupName)}
       />
       {(!navigation || visible.length > 0 || error) && (
         <div className="sess-project-heading">
@@ -705,24 +702,28 @@ function SessionLayoutHost({
       ) : null}
     </>
   );
+  const deviceInRail = Boolean(navigation) && !mobile && !tablet;
+  const deviceSwitcher = status === 'authenticated' && (
+    <MobileHomeDevices
+      variant={deviceInRail ? 'rail' : 'sidebar'}
+      localLabel={user?.deviceName}
+      selected={historyDevice}
+      onSelect={(id) => {
+        if (deviceInRail && !historyAvailable) {
+          if (id === historyDevice || !beforeNavigate()) return;
+          navigate('/');
+        }
+        setHistoryDevice(id);
+        if (deviceInRail && !historyVisible) openHistory();
+        if (mobileHome)
+          navigate(
+            { search: homeDeviceParams(location.search, id).toString() },
+            { replace: true, state: location.state }
+          );
+      }}
+    />
+  );
   const historyContent = (devicePicker = true) => {
-    const selectedDevice = devicePicker ? historyDevice : routeDevice;
-    const deviceSwitcher =
-      devicePicker && status === 'authenticated' ? (
-        <MobileHomeDevices
-          variant="sidebar"
-          localLabel={user?.deviceName}
-          selected={historyDevice}
-          onSelect={(id) => {
-            setHistoryDevice(id);
-            if (mobileHome)
-              navigate(
-                { search: homeDeviceParams(location.search, id).toString() },
-                { replace: true, state: location.state }
-              );
-          }}
-        />
-      ) : null;
     return (
       <div className="sess-history-content">
         {mobile ? deviceSwitcher : null}
@@ -779,12 +780,12 @@ function SessionLayoutHost({
         <SidebarDirectory
           density={mobile ? 'touch' : navigation ? 'compact' : undefined}
           className="sess-history-scroll"
-          aria-busy={!mobile && !historyDevice && sidebarPending ? true : undefined}
+          aria-busy={historyPending || undefined}
         >
-          {selectedDevice ? (
-            <RemoteSessionNavigation
-              showDirectoryError={!devicePicker}
-              deviceId={selectedDevice}
+          {historyDevice ? (
+            <sessionPeers.Navigation
+              showDirectoryError={false}
+              deviceId={historyDevice}
               refresh={reload}
               beforeNavigate={() => navigationGuard.current?.() ?? true}
             />
@@ -803,16 +804,10 @@ function SessionLayoutHost({
               ) : null}
               {status === 'authenticated' ? (
                 <SidebarProjects
-                  catalog={catalog}
                   key={identity}
                   compactEmpty={Boolean(navigation)}
-                  activeId={activeId}
-                  activeProjectId={
-                    activeSession?.id === activeId
-                      ? activeSession.projectId
-                      : sessions.find((session) => session.id === activeId)?.projectId
-                  }
-                  knownSessions={sessions}
+                  {...historyNavigation?.sidebar}
+                  catalog={historyNavigation?.sidebar.catalog ?? EMPTY_PROJECT_CATALOG}
                   refreshingHistory={loadingPage === 'first' && historyPages.current > 0}
                   reload={reload}
                   beforeNavigate={() => navigationGuard.current?.() ?? true}
@@ -825,22 +820,26 @@ function SessionLayoutHost({
             </SidebarLoadingScope>
           )}
         </SidebarDirectory>
-        {mobile ? null : deviceSwitcher}
+        {!mobile && !deviceInRail && deviceSwitcher}
       </div>
     );
   };
 
   return (
-    <SharedSessionLayout.Provider
+    /* The plugin sidebar views read the host through context; the standalone
+       column and the workspace navigation prop both render below. */
+    <SessionNavigationContext.Provider value={sessionNavigationHost}>
+    <sessionNavigation.Provider
       value={{
         ...context,
+        railDevicePicker: deviceInRail && deviceSwitcher,
         requestNewSession: openNewSession,
         reportHomeDraft,
         recentHistory: {
           sessions: loadedIdentity === identity ? sessions : [],
           activeSession: loadedIdentity === identity && !error ? activeSession?.summary : undefined,
           home: {
-            catalog,
+            ...historyNavigation?.home,
             href: sessionListHref,
             scrollTop: mobileHomeScroll,
             hasMore: Boolean(cursor),
@@ -852,9 +851,14 @@ function SessionLayoutHost({
           error
         },
         mobileDeviceHistory:
-          mobile && routeDevice && historyNeeded && status === 'authenticated'
-            ? historyContent(false)
-            : undefined
+          mobile && routeDevice && historyNeeded && status === 'authenticated' ? (
+            <sessionPeers.Navigation
+              Directory={sessionNavigation.DeviceDirectory}
+              deviceId={routeDevice}
+              refresh={reload}
+              beforeNavigate={beforeNavigate}
+            />
+          ) : undefined
       }}
     >
       {confirmFresh && confirmFresh === draftOwner && (
@@ -873,7 +877,7 @@ function SessionLayoutHost({
           {interfaceCopy('当前首页草稿中的文字和附件将被移除。')}
         </Modal>
       )}
-      <BrowserActivityProvider
+      <SessionPluginActivityProvider
         key={identity}
         enabled={
           status === 'authenticated' &&
@@ -1091,7 +1095,8 @@ function SessionLayoutHost({
             )}
           </div>
         </SessionActivityProvider>
-      </BrowserActivityProvider>
-    </SharedSessionLayout.Provider>
+      </SessionPluginActivityProvider>
+    </sessionNavigation.Provider>
+    </SessionNavigationContext.Provider>
   );
 }

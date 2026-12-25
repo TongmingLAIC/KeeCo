@@ -4,17 +4,17 @@ import {
   type AssetLocalization,
   type SessionPluginProduct
 } from '@keeco/contracts';
-import type { SessionAdmissionStore, SessionService, SessionStore } from '@keeco/plugins/sessions';
+import type { SessionAdmissionStore, SessionService, SessionStore } from '@keeco/session';
 import {
   readingPositionOf,
   SessionRunProjection,
   steerTextOf,
   validateSteerAnnotations,
   type RunSettlementFacts
-} from '@keeco/plugins/sessions';
+} from '@keeco/session';
 import { reconcileSessionGoalCompletion } from './session-goal-completion.js';
 import { boundPluginAdoption, boundPluginInstallations } from './session-plugin-adoption.js';
-import type { PluginLifecycleInstallation } from '@keeco/plugins/sessions';
+import type { PluginLifecycleInstallation } from '@keeco/session';
 import { hasEnteredMemory } from './session-memory-event.js';
 import { SessionTaskHandoff } from './session-task-handoff.js';
 import {
@@ -50,6 +50,11 @@ import type { EngineValue, StorageEngine } from '@keeco/storage/driver';
 
 /** Terminal/execution facts the scheduler needs about a bound run. */
 export interface RunFacts {
+  readonly goalAttachmentVersions?: readonly {
+    attachmentId: string;
+    contentDigest: string;
+    name?: string | undefined;
+  }[];
   readonly runId: string;
   readonly status: string;
   readonly executionKind: string | null;
@@ -86,6 +91,16 @@ export interface RunFacts {
   readonly modelEnterpriseProvided?: boolean;
   readonly modelOrigin?: import('@keeco/contracts').ModelOrigin;
 }
+
+const unprovenOutcome = (label: string, en: string) => ({
+  label,
+  tone: 'warning' as const,
+  i18n: { defaultLocale: 'zh-CN', translations: { en: { label: en } } }
+});
+const unprovenOutcomes: Record<string, ReturnType<typeof unprovenOutcome>> = {
+  incomplete: unprovenOutcome('已执行，结果与要求不一致', 'Ran, but the result differs'),
+  unknown: unprovenOutcome('已执行，无法核验', 'Ran, but not verified')
+};
 
 /** The activity a tool's owner declared for it, sealed with the run's tool facts. */
 function declaredActivity(
@@ -172,11 +187,11 @@ export interface SteerAttachmentPorts {
   understand?(
     actor: import('@keeco/document').DocumentActor,
     id: string
-  ): Promise<import('@keeco/plugins/documents').AttachmentUnderstanding>;
+  ): Promise<import('@keeco/document/portable').AttachmentUnderstanding>;
   extractText?(
     actor: import('@keeco/document').DocumentActor,
     id: string
-  ): Promise<import('@keeco/plugins/documents').AttachmentTextExtraction>;
+  ): Promise<import('@keeco/document/portable').AttachmentTextExtraction>;
 }
 
 /** The sealed binding a steer input carries in its authority ceiling. */
@@ -251,7 +266,7 @@ export interface SessionAdvanceOptions {
   readonly currentCodingSource?: Parameters<
     typeof reconcileSessionGoalCompletion
   >[0]['currentCodingSource'];
-  readonly goals?: import('@keeco/plugins/sessions').SessionGoalStore;
+  readonly goals?: import('@keeco/session').SessionGoalStore;
   readonly service: SessionService;
   readonly admission: SessionAdmissionStore;
   readonly store: SessionStore;
@@ -265,10 +280,7 @@ export interface SessionAdvanceOptions {
    * text-only steers deliver normally either way.
    */
   readonly steerAttachments?: SteerAttachmentPorts | undefined;
-  readonly delegations?: Pick<
-    import('@keeco/plugins/sessions').SessionDelegationStore,
-    'listDelegations'
-  >;
+  readonly delegations?: Pick<import('@keeco/session').SessionDelegationStore, 'listDelegations'>;
   /**
    * G1 convergence: fan multi-agent inputs whose inline fan-out was lost
    * (crash between run submit and delegation create) out to their per-agent
@@ -1299,13 +1311,19 @@ export class SessionAdvance {
             ))
           : undefined;
       const result = call.receipt?.result as
-        { isError?: unknown; meta?: { sessionOutcome?: unknown } } | undefined;
+        | {
+            isError?: unknown;
+            verification?: { outcome: string };
+            meta?: { sessionOutcome?: unknown };
+          }
+        | undefined;
       const toolOutcome =
         call.kind === 'tool' &&
         status === 'succeeded' &&
         call.receipt?.toolResultVersion === 'native-tool-result-v1' &&
         result?.isError === false
-          ? sessionActivityOutcomeSchema.safeParse(result.meta?.sessionOutcome).data
+          ? (unprovenOutcomes[result.verification?.outcome ?? ''] ??
+            sessionActivityOutcomeSchema.safeParse(result.meta?.sessionOutcome).data)
           : undefined;
       const applicationDeclaration = call.intent?.applicationDeclaration;
       const permissionReviewPassed = Boolean(reviewedApplicationDeclaration(call));
@@ -1504,7 +1522,7 @@ export class SessionAdvance {
   }
 
   private async pendingInputs(scope: { tenantId: string }, sessionId: string) {
-    const inputs: import('@keeco/plugins/sessions').SessionInputRecord[] = [];
+    const inputs: import('@keeco/session').SessionInputRecord[] = [];
     let afterSeq = 0;
     for (;;) {
       const page = await this.admission.listInputs(scope, sessionId, {

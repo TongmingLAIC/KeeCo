@@ -19,16 +19,24 @@ import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { warmWorkspaceRoute } from '../routes';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
+import { DesktopUpdateButton } from '../components/DesktopUpdateButton';
 import { useSharedSessionLayout } from '../session/SessionLayoutContext';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { useTabletForm } from '@keeco/shared/hooks/useTabletForm';
 import { WorkspaceMobileNav } from './WorkspaceMobileNav';
-import { workspaceHomeEntry, workspaceNavEntries } from './workspaceNavEntries';
+import {
+  workspaceHomeEntry,
+  workspaceNavEntries,
+  availableWorkspaceNavEntries
+} from './workspaceNavEntries';
+import { useQueryClient } from '@tanstack/react-query';
+import { marketPluginsPath } from '@keeco/shared/menu/marketRoutes';
+import { standardPluginPackageOptions } from '../pages/standardPluginPackages';
 import { usePluginUpdates } from '../pages/usePluginUpdates';
 import { WorkspaceCapabilityMenu } from './WorkspaceCapabilityMenu';
 import { useWorkspaceActiveMainTab, useWorkspaceMainTabs } from './WorkspaceMainTabs';
 import { useKeeHomeSession } from '../session/residentHomeSession';
-import { useRunningAgents } from '../desktop/useRunningAgents';
+import { useRunningAgents } from '@keeco/shared/hooks/useRunningAgents';
 import { useSessionAttention } from '../desktop/useSessionAttention';
 import { useHomeRefresh } from '../desktop/useHomeRefresh';
 import { workspaceRailTooltipProps } from './workspaceRailTooltip';
@@ -88,6 +96,7 @@ export function WorkspaceNavigation({
   const tablet = useTabletForm();
   const updates = usePluginUpdates(!mobile);
   const { status, user } = useAuth();
+  const client = useQueryClient();
   const { requestLogin } = useAuthChallenge();
   const { profile: branding } = useBranding();
   const history = useSharedSessionLayout();

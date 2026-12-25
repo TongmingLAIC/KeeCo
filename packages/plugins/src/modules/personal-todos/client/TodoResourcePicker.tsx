@@ -95,7 +95,14 @@ export function TodoResourcePicker({
           return kind === 'session' || kind === 'document' || kind === 'attachment' ? (
             <Button
               key={item.kind + item.id}
-              onClick={() => onSelect({ kind, target: item.id, label: item.title })}
+              onClick={() =>
+                onSelect({
+                  kind,
+                  target: item.id,
+                  label: item.title,
+                  ...(kind === 'attachment' ? { attachmentSource: 'catalog' } : {})
+                })
+              }
             >
               {item.title}
             </Button>

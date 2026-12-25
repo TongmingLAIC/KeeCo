@@ -137,8 +137,9 @@ describe('plugin directory shelves', () => {
         }),
         plugin('灵玑众忆', { packageKey: 'linkeemem', builtin: 'memory' }),
         plugin('KeeCo 创作', {
-          packageKey: '@keeco/plugins/authoring',
-          platformState: 'active'
+          packageKey: 'keeco-creation',
+          builtin: 'keeco-creation',
+          section: 'builtin'
         }),
         plugin('计划', { packageKey: 'keeco-command-plan', command: '/plan' }),
         plugin('压缩', { packageKey: 'keeco-command-compact', command: '/compact' }),

@@ -1,6 +1,8 @@
-import { useTodoNotificationNavigation } from '@keeco/plugins/todos/client/useTodoNotificationNavigation';
-import { useFeishuTodoSync } from '@keeco/plugins/feishu/client';
-import { readDesktopConnectionLink } from '@keeco/contracts';
+import {
+  ApplicationStartupViews,
+  useApplicationStartup,
+  readLocalLink
+} from './plugins/applicationStartup';
 import { useAuth } from '@keeco/shared/auth';
 import {
   readStoredCustomThemeColor,
@@ -44,7 +46,7 @@ import {
   Empty,
   theme as antdTheme
 } from '@keeco/components/basic';
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { RouteRecoveryOutlet } from '@keeco/components/basic/RouteErrorBoundary';
@@ -55,7 +57,6 @@ import { useLocalResourceSync } from './desktop/useLocalResourceSync';
 import { useMobileForm } from '../shared/hooks/useMobileForm';
 import { useMobileViewport } from '../shared/hooks/useMobileViewport';
 import ModelSetupGuide from './onboarding/ModelSetupGuide';
-import { NativeBrowserPool } from './session/NativeBrowserPool';
 import SessionCommandCatalog from './session/SessionCommandCatalog';
 import { StartupScreen, useStartupNavigation } from './StartupScreen';
 import { createAppChromeStyle, resolveAppThemePalette } from './siteConfig';
@@ -64,15 +65,11 @@ import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import { RouteReturnProvider } from '@keeco/shared/hooks/useRouteReturn';
 import { isMarketPath } from '@keeco/shared/menu/marketRoutes';
 import { isSettingsManagedPath } from './settings/settingsNavigation';
+import { WebUpdateNotice } from './components/ClientUpdates';
 
 const THEME_STORAGE_KEY = 'tlaic.app.themeMode';
 const FONT_ID_STORAGE_KEY = 'tlaic.app.fontId';
 const FONT_SIZE_STORAGE_KEY = 'tlaic.app.fontSize';
-const ConnectionConfirmation = lazy(() =>
-  import('@keeco/plugins/connections/client/ConnectionConfirmation').then((module) => ({
-    default: module.ConnectionConfirmation
-  }))
-);
 const antdLocaleMap = {
   'zh-CN': zhCN,
   'en-US': enUS
@@ -142,16 +139,15 @@ export default function AppRoot() {
   const { user } = useAuth();
   const { selection, publish } = useHomeSelection();
   useLocalResourceSync(isLocalOwner(user) ? user.ownerId : undefined);
-  const [desktopConnectionOrigin, setDesktopConnectionOrigin] = useState<string>();
-  useStartupNavigation(useLocation().key, !!desktopConnectionOrigin);
-  useTodoNotificationNavigation();
-  useFeishuTodoSync();
+  const [localLink, setLocalLink] = useState<ReturnType<typeof readLocalLink>>();
+  useStartupNavigation(useLocation().key, !!localLink);
+  useApplicationStartup();
   const draftEntry = useMobileDraftEntry(isLocalOwner(user) ? user : undefined);
   useEffect(
     () =>
       readHostBridge()?.onNavigate?.((path) => {
-        const origin = readDesktopConnectionLink(path);
-        if (origin) setDesktopConnectionOrigin((current) => current ?? origin);
+        const link = readLocalLink(path);
+        if (link) setLocalLink((current) => current ?? link);
         else if (path.startsWith('/') && !path.startsWith('//')) void navigate(path);
       }),
     [navigate]
@@ -342,15 +338,14 @@ export default function AppRoot() {
                     </RouteReturnProvider>
                   </SessionCommandCatalog>
                 </Suspense>
-                <NativeBrowserPool />
+                <ApplicationStartupViews />
+                <WebUpdateNotice />
                 <Suspense fallback={null}>
                   <ModelSetupGuide />
-                  {desktopConnectionOrigin && isLocalOwner(user) && (
-                    <ConnectionConfirmation
-                      open
-                      confirmService
-                      connection={{ kind: 'service', origin: desktopConnectionOrigin }}
-                      onClose={() => setDesktopConnectionOrigin(undefined)}
+                  {localLink && isLocalOwner(user) && (
+                    <localLink.View
+                      target={localLink.target}
+                      onClose={() => setLocalLink(undefined)}
                     />
                   )}
                 </Suspense>

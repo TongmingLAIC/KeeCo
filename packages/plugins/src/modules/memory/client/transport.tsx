@@ -1,10 +1,11 @@
 import { useMemo } from 'react';
 import { useSurfaceSignal } from '@keeco/shared/pluginUI/index';
-import { scopedMemoryApi as scoped } from '@keeco/plugins/memory/client/api/scopedMemory';
-import { projectMemoryApi as project } from '@keeco/plugins/projects/client/api/projectMemory';
+import { scopedMemoryApi as scoped } from './api/scopedMemory';
+import { projectMemory } from '@keeco/shared/pluginUI/projectMemory';
 /** Network authority stays in the shared authenticated client and server owners. */
 export function useMemoryTransport() {
   const signal = useSurfaceSignal();
+  const project = projectMemory;
   return useMemo(
     () => ({
       scopedMemoryApi: {
@@ -42,9 +43,9 @@ export function useMemoryTransport() {
                 : (requestSignal ?? signal)
           })
       },
-      projectMemoryApi: {
+      projectMemoryApi: project && {
         read: (id: string) => project.read(id, { signal }),
-        save: (id: string, input: Parameters<typeof project.save>[1]) =>
+        save: (id: string, input: import('@keeco/contracts').SaveProjectMemory) =>
           project.save(id, input, { signal })
       }
     }),

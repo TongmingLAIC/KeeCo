@@ -8,6 +8,7 @@ import {
   PgRunLedgerPort,
   SqlRunToolApprovalPort
 } from '@keeco/plugin-platform';
+import { canCommitResource } from '@keeco/plugins/composition/session-policy';
 import {
   AgentRunOrchestrator,
   HarnessBootstrap,
@@ -103,7 +104,7 @@ const pool = createPool(
   { ...loaded.database, schema: scenario.schema, maxConnections: 3 },
   () => undefined
 );
-const ledger = new PgRunLedgerPort(pool);
+const ledger = new PgRunLedgerPort(pool, { canCommitResource });
 const runStore = new PgRunStore(pool);
 const planSteps = [
   { text: 'Review parser.ts and preserve {{literal}}', status: 'in_progress' },

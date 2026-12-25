@@ -1,9 +1,9 @@
-import { PluginDetailSectionHeading } from '@keeco/components/advanced/market/PluginDetailLayout';
+﻿import { PluginDetailSectionHeading } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './knowledgeSubscriptionPlans.css';
-import { KnowledgeBriefHistory } from './KnowledgeBriefHistory';
 import { KnowledgeSourceDialog } from './KnowledgeSourceDialog';
 import { KnowledgeSources } from './KnowledgeSources';
+import { KnowledgeBriefHistory } from './KnowledgeBriefHistory';
 import { BriefGlyph as Glyph } from './BriefGlyph';
 import { PersonalPlanFields, type SchedulePreference } from './PersonalPlanFields';
 import {
@@ -20,7 +20,7 @@ import {
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { KnowledgeWorkspace } from './KnowledgeWorkspace';
 import { LinkeeBrief } from './LinkeeBrief';
-import { useAutomationResourceChoices } from '@keeco/plugins/automation/client/hooks';
+import { scheduling } from './scheduling';
 import { knowledgePlanSelection, hostNetworkHostLimit, isPublicHost } from '@keeco/contracts';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -527,7 +527,6 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
               </AutoComplete>
               {voiceChanged && voiceTyped && (
                 <Button
-                  className="knowledge-voice-save"
                   type="primary"
                   disabled={saving || verifying || !!providerPreview}
                   onClick={() => commitVoice(voiceDraft)}
@@ -865,6 +864,8 @@ export function KnowledgeSettings() {
   const plans = useKnowledgePlans();
   return (
     <>
+      {/* Every plan's briefs. This page has no plan selected and never filters by one. */}
+      <KnowledgeBriefHistory />
       <HostSettings />
       <KnowledgeNetworkSettings />
       {plans.data && <SpeechSettings videoAvailable={Boolean(plans.data.videoAvailable)} />}
@@ -905,7 +906,8 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
     ...plans.data,
     ...(feed.isError ? { unavailable: true } : feed.data)
   };
-  const choices = useAutomationResourceChoices(Boolean(plans.data?.plans.length));
+  const useResourceChoices = scheduling?.useResourceChoices ?? (() => undefined);
+  const choices = useResourceChoices(Boolean(plans.data?.plans.length));
   const hostSettings = useQuery({
     queryKey: [hostSettingsPath, authSubjectId(user)],
     queryFn: ({ signal }) => apiGet<KnowledgeHostSettings>(hostSettingsPath, { signal }),
@@ -944,7 +946,7 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
   const planKey = [path, authSubjectId(user), user?.tenantId];
   const refreshDirectory = () => {
     void client.invalidateQueries({ queryKey: planKey });
-    void client.invalidateQueries({ queryKey: ['automation-resource-choices'] });
+    if (scheduling) void client.invalidateQueries({ queryKey: [scheduling.resourceChoicesKey] });
     // Renaming or removing a source also renames or removes the CDN hosts
     // attributed to it, which the "本机运行配置" panel lists.
     void client.invalidateQueries({ queryKey: [hostSettingsPath, authSubjectId(user)] });
@@ -1033,7 +1035,7 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
           }
       );
       void client.invalidateQueries({ queryKey: key });
-      void client.invalidateQueries({ queryKey: ['automation-resource-choices'] });
+      if (scheduling) void client.invalidateQueries({ queryKey: [scheduling.resourceChoicesKey] });
       setDraft(undefined);
       if (workspace) {
         if (draft && scheduleAfterSave) setSchedulePlanId(plan.id);
@@ -1116,7 +1118,7 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
               sources={() => setManagingSources(true)}
               canSchedule={
                 !!selected &&
-                !!choices.data?.some(
+                !!choices?.data?.some(
                   (choice) =>
                     choice.ref.provider === 'knowledge-subscription' &&
                     choice.ref.id === selected.id
@@ -1231,7 +1233,7 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
                   >
                     {copy('在会话中使用')}
                   </Button>
-                  {choices.data?.some(
+                  {choices?.data?.some(
                     (choice) =>
                       choice.ref.provider === 'knowledge-subscription' && choice.ref.id === plan.id
                   ) && (
@@ -1618,14 +1620,7 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
           </Modal>
         )}
       </section>
-      <KnowledgeBriefHistory />
-      {!workspace && (
-        <>
-          <HostSettings />
-          <KnowledgeNetworkSettings />
-          {plans.data && <SpeechSettings videoAvailable={Boolean(plans.data.videoAvailable)} />}
-        </>
-      )}
+      {!workspace && <KnowledgeSettings />}
     </>
   );
 }

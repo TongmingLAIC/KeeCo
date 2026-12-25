@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { textDigest } from '../../libraries/workspace/extraction.js';
 import { newEntityId } from '@keeco/ids';
 import { versionRefSchema, type DataInvocation, type VersionRef } from './contracts.js';
 import {
@@ -10,8 +10,7 @@ import {
 import { parseDataTables } from './tables.js';
 import { parseTable } from './csv.js';
 import type { DataRepository } from './repository.js';
-export const textDigest = (text: string) =>
-  `sha256:${createHash('sha256').update(text).digest('hex')}`;
+export { textDigest } from '../../libraries/workspace/extraction.js';
 export const sourceTextDigest = (source: VersionRef) => source.extraction?.digest ?? source.digest;
 export interface Representation {
   id: string;

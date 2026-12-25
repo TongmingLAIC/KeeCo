@@ -1,8 +1,5 @@
 import { expect, it } from 'vitest';
-import {
-  planTemplateLayout,
-  validateOutline
-} from '../../packages/plugins/src/modules/office/service/src/generation.js';
+import { planTemplateLayout, validateOutline } from '../../packages/office/src/generation.js';
 
 const page = (id: string) => ({ title: id, purpose: 'Facts', templateSlideId: id });
 const outline = {

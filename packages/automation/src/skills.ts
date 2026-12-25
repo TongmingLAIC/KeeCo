@@ -9,7 +9,6 @@ export const automationSkill = {
 } as const;
 
 import type { Plugin } from '@keeco/cordis';
-import { SkillError, upsertInstructionSkill, type SkillService } from '@keeco/skills';
 
 declare module '@keeco/cordis' {
   interface Context {
@@ -17,7 +16,16 @@ declare module '@keeco/cordis' {
   }
 }
 
-export function createAutomationSkillsPlugin(service: SkillService): Plugin.Object {
+export function createAutomationSkillsPlugin(service: {
+  ensureBuiltinInstruction(input: {
+    tenantId: string;
+    actor: string;
+    key: string;
+    name: string;
+    description: string;
+    instruction: string;
+  }): Promise<void>;
+}): Plugin.Object {
   return {
     name: 'keeco-automation-skills',
     provide: ['automationSkills'],
@@ -30,19 +38,14 @@ export function createAutomationSkillsPlugin(service: SkillService): Plugin.Obje
           const existing = pending.get(tenantId);
           if (existing) return existing;
           const work = (async () => {
-            try {
-              await upsertInstructionSkill(service, {
-                tenantId,
-                actor: 'system:automation-skills',
-                key: 'builtin.automation.automation-tasks',
-                name: '自动化任务',
-                description: automationSkill.description,
-                instruction: automationSkill.instruction
-              });
-            } catch (error) {
-              if (!(error instanceof SkillError) || error.code !== 'skill_key_conflict')
-                throw error;
-            }
+            await service.ensureBuiltinInstruction({
+              tenantId,
+              actor: 'system:automation-skills',
+              key: 'builtin.automation.automation-tasks',
+              name: '自动化任务',
+              description: automationSkill.description,
+              instruction: automationSkill.instruction
+            });
             if (!active) throw new Error('automation_skills_unavailable');
           })().finally(() => pending.delete(tenantId));
           pending.set(tenantId, work);

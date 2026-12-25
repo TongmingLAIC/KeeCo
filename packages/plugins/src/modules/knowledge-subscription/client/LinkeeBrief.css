@@ -296,8 +296,6 @@
   border: none;
 }
 .brief-drawer .brief-actions button:not([data-button-type='primary']) {
-  color: var(--keeco-color-primary-on-soft);
-  border-color: var(--keeco-color-primary-border);
   min-height: 38px;
 }
 .brief-drawer .brief-actions .knowledge-inline {

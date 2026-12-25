@@ -6,11 +6,7 @@ import { Button } from '@keeco/components/basic';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import type { UserTerminalInfo } from '@keeco/contracts';
-import type {
-  AppearanceFontSizeLevel,
-  ResolvedThemeMode,
-  ThemeSelectionId
-} from '@keeco/shared/theme';
+import type { WorkspaceResourceViewProps } from '@keeco/shared/pluginUI/workspaceResource';
 import { readTerminal, terminalCommand } from './terminalApi';
 import { ApiError } from '@keeco/shared/api/errors';
 import { resolveAppearanceFontSizePx } from '@keeco/shared/appearanceTypography';
@@ -29,15 +25,7 @@ export default function TerminalPanel({
   resolvedThemeMode,
   themePackageId,
   customThemeColor
-}: {
-  id: string;
-  visible: boolean;
-  fontSize: AppearanceFontSizeLevel;
-  resolvedThemeMode: ResolvedThemeMode;
-  themePackageId: ThemeSelectionId;
-  customThemeColor: string;
-  onTitle: (title: string) => void;
-}) {
+}: WorkspaceResourceViewProps) {
   const root = useRef<HTMLDivElement>(null);
   const screen = useRef<Terminal | undefined>(undefined);
   const fit = useRef<FitAddon | undefined>(undefined);

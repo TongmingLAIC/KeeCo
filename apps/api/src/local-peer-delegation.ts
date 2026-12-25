@@ -7,7 +7,7 @@ import {
 } from '@keeco/agent-runtime';
 import { z } from 'zod';
 import type { RunToolApprovalPort } from '@keeco/harness';
-import type { PeerFiles } from '@keeco/plugins/project-files';
+import type { PeerFiles } from '@keeco/plugins/composition/libraries/workspace/peers';
 import type { Plugin } from '@keeco/cordis';
 import {
   runBudgetSchema,

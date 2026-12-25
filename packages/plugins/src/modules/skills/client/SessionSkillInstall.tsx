@@ -17,7 +17,15 @@ import {
 } from '@keeco/components/basic';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { skillHubApi } from './api/skillHub';
-import type { SkillHubAcquisitionView } from '@keeco/shared/api/types/skillHub';
+import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
+import type {
+  SkillHubAcquisitionFinding,
+  SkillHubAcquisitionPreview,
+  SkillHubAcquisitionView,
+  SkillHubDetail
+} from '@keeco/shared/api/types/skillHub';
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
 import { useAssetDisplay } from '@keeco/shared/assetLocalization';
 import { formatFullDateTime } from '@keeco/shared/format';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
@@ -25,7 +33,63 @@ import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 
 type Asset = { sourceKey: string; remoteAssetId: string; version?: string };
-export type SkillInstallStart = { acquisitionIds: string[] } | Asset | 'search';
+export type SkillInstallStart =
+  { acquisitionIds: string[] } | { packageUrl: string } | Asset | 'search';
+type Review = SkillHubAcquisitionView &
+  Partial<Pick<SkillHubAcquisitionPreview, 'entryHead' | 'files'>>;
+
+function instructionsOnly(review: Review) {
+  return review.findings.find((finding) => finding.code === 'instructions_only');
+}
+
+function findingMessage(t: TFunction, finding: SkillHubAcquisitionFinding) {
+  return t(
+    finding.code.startsWith('hub_')
+      ? `errors.${finding.code}`
+      : `skillHub.findings.${finding.code}`,
+    { defaultValue: finding.message, ...finding.details }
+  );
+}
+
+function failureMessage(t: TFunction, failure: { code: string; message: string }) {
+  return t(`errors.${failure.code}`, { defaultValue: failure.message });
+}
+
+function previewError(error: Error) {
+  if (!(error instanceof ApiError) || apiProblemCode(error) !== 'hub_incompatible_platform')
+    return error.message;
+  const platform = (
+    error.body as {
+      error?: {
+        platform?: {
+          target: { operatingSystem: string; clientType: string };
+          compatibility: SkillHubDetail['compatibility'];
+        };
+      };
+    } | null
+  )?.error?.platform;
+  if (!platform?.target || !platform.compatibility) return error.message;
+  const labels: Record<string, string> = {
+    darwin: 'macOS',
+    win32: 'Windows',
+    linux: 'Linux',
+    ios: 'iOS',
+    android: 'Android',
+    desktop: copy('桌面端'),
+    mobile: copy('移动端'),
+    web: 'Web'
+  };
+  const { operatingSystems, clientTypes } = platform.compatibility;
+  const osMismatch =
+    operatingSystems?.length && !operatingSystems.includes(platform.target.operatingSystem);
+  const current = osMismatch ? platform.target.operatingSystem : platform.target.clientType;
+  const supported = osMismatch ? operatingSystems : clientTypes;
+  if (!supported?.length) return error.message;
+  return copy('此版本不支持 {{current}}，仅支持 {{supported}}。请选择兼容的版本或设备。', {
+    current: labels[current] ?? '其他平台',
+    supported: supported.map((value) => labels[value] ?? '其他平台').join(' / ')
+  });
+}
 
 interface Props {
   start: SkillInstallStart;
@@ -46,18 +110,24 @@ export function SessionSkillInstall({
   onInstalled
 }: Props) {
   const queryClient = useQueryClient();
+  const { t } = useTranslation();
   const [asset, setAsset] = useState<Asset | undefined>(
     typeof start === 'object' && 'sourceKey' in start ? start : undefined
   );
-  const [receipts, setReceipts] = useState<SkillHubAcquisitionView[]>();
+  const [receipts, setReceipts] = useState<Review[]>();
   const [excluded, setExcluded] = useState<string[]>([]);
   const [active, setActive] = useState('');
   const ids = typeof start === 'object' && 'acquisitionIds' in start ? start.acquisitionIds : [];
-  const lookup = useQuery({
-    queryKey: ['session-skill-review', scope, ids],
-    queryFn: () =>
-      Promise.all(ids.map(async (id) => (await skillHubApi.acquisitionStatus(id)).data)),
-    enabled: ids.length > 0,
+  const packageUrl =
+    typeof start === 'object' && 'packageUrl' in start ? start.packageUrl : undefined;
+  const lookup = useQuery<Review[]>({
+    queryKey: ['session-skill-review', scope, packageUrl ?? ids],
+    queryFn: async ({ signal }) =>
+      packageUrl
+        ? (await skillHubApi.previewPublic(packageUrl, signal)).data
+        : Promise.all(ids.map(async (id) => (await skillHubApi.acquisitionStatus(id)).data)),
+    enabled: !!packageUrl || ids.length > 0,
+    ...(packageUrl ? { staleTime: Infinity, gcTime: 0 } : {}),
     retry: false
   });
   const reviews = receipts ?? lookup.data;
@@ -127,7 +197,11 @@ export function SessionSkillInstall({
         <CapabilityRecordHeader
           compact
           name={copy(
-            reviews || ids.length ? '审核技能安装' : onInstalled ? '查找技能' : '外部导入'
+            reviews || ids.length || packageUrl
+              ? '审核技能安装'
+              : onInstalled
+                ? '查找技能'
+                : '外部导入'
           )}
           icon={<CapabilityCatalogMark category="skills" />}
         />
@@ -149,9 +223,15 @@ export function SessionSkillInstall({
               disabled={!!disabledReason || !selected}
               onClick={() => confirm.mutate()}
             >
-              {copy(
-                onInstalled ? (installed ? '在当前会话使用' : '确认安装并在本会话使用') : '确认安装'
-              )}
+              {selected && !installed && instructionsOnly(selected)
+                ? copy('仅安装 SKILL.md 指令')
+                : copy(
+                    onInstalled
+                      ? installed
+                        ? '在当前会话使用'
+                        : '确认安装并在本会话使用'
+                      : '确认安装'
+                  )}
             </Button>
           )}
         </>
@@ -167,6 +247,7 @@ export function SessionSkillInstall({
           {reviews.map((review) => {
             const metadata = review.findings.find((f) => f.code === 'skill_metadata')?.details;
             const allowed = metadata?.allowedTools;
+            const restriction = instructionsOnly(review);
             const url =
               review.sourceKey === 'public.https' ? URL.parse(review.remoteAssetId) : null;
             return (
@@ -199,6 +280,17 @@ export function SessionSkillInstall({
                   {copy('版本')} {review.actualVersion ?? review.requestedVersion}
                   {['installed', 'linked'].includes(review.status) && ' · ' + copy('已安装')}
                 </p>
+                {restriction && (
+                  <StatusNotice as="p" tone="warning" role="alert">
+                    {copy(
+                      '作者仅声明支持 {{supported}}。在 {{current}} 上仅安装 SKILL.md，不安装脚本、其他文件或依赖。需要这些文件的步骤无法运行。',
+                      {
+                        current: String(restriction.details?.current),
+                        supported: String(restriction.details?.supported)
+                      }
+                    )}
+                  </StatusNotice>
+                )}
                 {metadata?.description && <p>{metadata.description}</p>}
                 {allowed && (
                   <p>
@@ -206,14 +298,30 @@ export function SessionSkillInstall({
                   </p>
                 )}
                 {review.findings
-                  .filter((f) => f.code !== 'skill_metadata')
+                  .filter((f) => f.code !== 'skill_metadata' && f !== restriction)
                   .map((f, i) => (
-                    <p key={i}>{f.message}</p>
+                    <p key={i}>{findingMessage(t, f)}</p>
                   ))}
                 {review.failure && (
                   <StatusNotice as="p" tone="error" role="alert">
-                    {review.failure.message}
+                    {failureMessage(t, review.failure)}
                   </StatusNotice>
+                )}
+                {review.entryHead && (
+                  <Disclosure open={!!packageUrl}>
+                    <Disclosure.Summary>SKILL.md</Disclosure.Summary>
+                    <pre className="skill-install-instructions">{review.entryHead}</pre>
+                  </Disclosure>
+                )}
+                {!!review.files?.length && (
+                  <Disclosure>
+                    <Disclosure.Summary>{copy('文件')}</Disclosure.Summary>
+                    <ul>
+                      {review.files.map((file) => (
+                        <li key={file.path}>{file.path}</li>
+                      ))}
+                    </ul>
+                  </Disclosure>
                 )}
                 {review.archiveDigest && (
                   <Disclosure>
@@ -237,29 +345,17 @@ export function SessionSkillInstall({
             </label>
           )}
           <p>{copy('需要 MCP 时，请在会话的「插件」中选择已授权的服务和操作。')}</p>
-          {preview.data?.entryHead && (
-            <Disclosure>
-              <Disclosure.Summary>SKILL.md</Disclosure.Summary>
-              <pre>{preview.data.entryHead}</pre>
-            </Disclosure>
-          )}
-          {!!preview.data?.files.length && (
-            <Disclosure>
-              <Disclosure.Summary>{copy('文件')}</Disclosure.Summary>
-              <ul>
-                {preview.data.files.map((file) => (
-                  <li key={file.path}>{file.path}</li>
-                ))}
-              </ul>
-            </Disclosure>
-          )}
         </>
-      ) : ids.length ? (
+      ) : ids.length || packageUrl ? (
         <ContentState
           busy={lookup.isPending}
-          title={lookup.error?.message ?? copy('正在读取安装请求')}
+          title={lookup.error ? previewError(lookup.error) : copy('正在读取安装请求')}
           actions={
-            lookup.isError && (
+            lookup.isError &&
+            !(
+              lookup.error instanceof ApiError &&
+              apiProblemCode(lookup.error) === 'hub_incompatible_platform'
+            ) && (
               <Button variant="outlined" onClick={() => void lookup.refetch()}>
                 {copy('重试')}
               </Button>
@@ -290,7 +386,7 @@ export function SessionSkillInstall({
       )}
       {error && (
         <StatusNotice as="p" tone="error" role="alert">
-          {error.message}
+          {previewError(error)}
         </StatusNotice>
       )}
     </Modal>

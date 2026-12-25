@@ -1,4 +1,8 @@
 export function isManifestResourceName(name: string): boolean;
+export function assertPluginRequirementRanges(
+  declaration: import('@keeco/contracts').PluginDeclaration | undefined,
+  client: import('@keeco/contracts').PluginRuntimeMetadata['client']
+): void;
 export type ResourceKind = 'Plugin' | 'Agent' | 'Workflow' | 'Skill' | 'Mcp' | 'Model';
 export type ResourceGroup = 'plugins' | 'agents' | 'workflows' | 'skills' | 'mcps';
 export type MemberReference = { name?: string; namespace?: string; dependency?: string };
@@ -69,6 +73,7 @@ export interface ManifestResource {
     tags?: ManifestTags;
   };
   spec: {
+    at?: boolean;
     platforms?: ('ios' | 'android' | 'windows' | 'macos' | 'linux' | 'web')[];
     targets?: { dsh?: { path: string } };
     agentPlugins?: Fields;
@@ -78,6 +83,8 @@ export interface ManifestResource {
     contains?: ResourceReferences;
     uses?: ResourceReferences;
     dependencies?: Record<string, ManifestDependency>;
+    requires?: import('@keeco/contracts').PluginCapabilityRequirement[];
+    client?: { requires: import('@keeco/contracts').PluginClientRequirement[] };
     patches?: Record<string, Fields> | Fields[];
     operations?: Record<string, Fields>;
     permissions?: Record<string, Fields>;

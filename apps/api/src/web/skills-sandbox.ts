@@ -1,5 +1,13 @@
-import { type ModelToolOwners } from '@keeco/plugins/model-routing';
-import { CreatorRegistry } from '@keeco/creator-runtime';
+import researchProviderEntries, {
+  type ResearchProvider
+} from '@keeco/plugins/composition/bindings/research.provider';
+import { optionalProvider } from '@keeco/plugins/composition/libraries/provider';
+import { upgradeProvider } from '../skill-upgrades.js';
+import { type ModelToolOwners } from '@keeco/plugins/composition/libraries/model/tools';
+import {
+  createAuthoringRegistries,
+  authoringSessionOwnedTools
+} from '@keeco/plugins/composition/libraries/authoring/registries';
 import {
   createExecutionScopedTarget,
   createPersonalCreatorServices,
@@ -8,35 +16,28 @@ import {
   createSkillEvaluationComposition,
   type WorkflowRunHost
 } from '@keeco/execution-plane';
-import { OptimizationRegistry } from '@keeco/optimization-runtime';
-import { createOfficeUseTarget } from '@keeco/plugins/documents';
-import { type MeetingToolOwners } from '@keeco/plugins/meeting';
-import { SqlAkoStore, type SkillsHost } from '@keeco/plugins/skills';
+import { recordProvider } from '../session-meetings.js';
+import { CapabilityPermissions } from '@keeco/execution-plane';
+import { SqlAkoStore, type SkillsHost } from '@keeco/skills';
 import { nativeExecutorResolver } from '../cordis-native-executor.js';
-import { assertOfficeControlEnabled } from '../office-host-follow.js';
 import { LocalTrustedTarget } from '@keeco/agent-runtime';
 import type { Fiber } from '@keeco/cordis';
 import { postgresEngine } from '@keeco/storage';
-import { createAutomationCreatorPlugin } from '@keeco/automation';
-import {
-  cordisHost,
-  officeRegistration,
-  officeScopeBundle,
-  openComposition,
-  resolveProfile
-} from '@keeco/plugins';
-import { ResearchTools } from '@keeco/plugins/research';
+import { automationProvider } from '@keeco/plugins/composition/automation-provider';
 import { type ExecutionBindingService } from '../execution-binding.js';
 import { createMcpPluginExecutorResolver } from '../mcp-invoker.js';
 import { createPluginTarget, trustedPluginExecutorRegistry } from '../plugin-execution.js';
-import { pgSessionStore } from '@keeco/plugins/sessions';
+import { pgSessionStore } from '@keeco/session';
 import {
   skillUpgradeAdmin,
   skillUpgradeApproval,
   skillUpgradeRegistration
 } from '../skill-upgrades.js';
-import { type OfficeHost } from '../app.js';
 import type { UsageAndModelsScope } from './usage-models.js';
+const researchProvider = optionalProvider<ResearchProvider>(
+  researchProviderEntries,
+  'research.provider'
+);
 
 /** @internal */
 export async function composeSkillsAndSandbox(d: UsageAndModelsScope) {
@@ -50,11 +51,9 @@ export async function composeSkillsAndSandbox(d: UsageAndModelsScope) {
     localTrustedExecutors,
     modelClient,
     monitor,
-    officePluginOptions,
     pool,
     runStore,
     runtime,
-    runtimePluginControls,
     sandboxLaneRef,
     skills,
     startupCleanup,
@@ -65,7 +64,7 @@ export async function composeSkillsAndSandbox(d: UsageAndModelsScope) {
     : async () => false;
   let skillsHost: SkillsHost | null = null;
   let skillsFiber: Fiber | null = null;
-  if (pool && skills) {
+  if (upgradeProvider && pool && skills) {
     skillsFiber = await composition.mount(
       skillUpgradeRegistration({
         store: new SqlAkoStore(postgresEngine(pool, { detached: true })),
@@ -219,61 +218,6 @@ export async function composeSkillsAndSandbox(d: UsageAndModelsScope) {
       ? { operations: operation.enum.filter((value): value is string => typeof value === 'string') }
       : undefined;
   };
-  const collaborationOfficeTarget =
-    pool && officePluginOptions
-      ? createOfficeUseTarget({
-          engine: postgresEngine(pool, { detached: true }),
-          // B05/V87: per-call resource release failures are recorded — the
-          // shared root Office mount and every other installation's scopes
-          // are never touched by one call's cleanup.
-          onResourceFailure: (message) =>
-            monitor.record({
-              layer: 'L3',
-              level: 'error',
-              component: 'office',
-              name: 'collaboration-office.resource_release_failed',
-              message
-            }),
-          invoke: async (context, operation, body, key, report) => {
-            // A Collaboration call owns its own Cordis scope. The root Office
-            // mount above remains solely for existing Agent/HTTP contracts.
-            await assertOfficeControlEnabled(runtimePluginControls);
-            const scope = runtime.context.isolate('office').isolate('officeSkills');
-            const officeComposition = openComposition(
-              scope,
-              resolveProfile([officeScopeBundle], cordisHost, config.composition.office).entries
-            );
-            let fiber: Fiber | null = null;
-            let host: OfficeHost | null = null;
-            let result: unknown;
-            let invocationFailure: unknown;
-            try {
-              fiber = await officeComposition.mount(officeRegistration(officePluginOptions));
-              host = scope.office;
-              result = await host.invokeWithContext(context, operation, body, key);
-            } catch (cause) {
-              invocationFailure = cause;
-            }
-            // B05/V87: the scope release outcome is REPORTED with its actual
-            // effect — never thrown into the settled business result.
-            try {
-              if (fiber) await fiber.dispose();
-              if (host && !host.released)
-                throw new Error('Collaboration Office Cordis scope was not released');
-              await officeComposition.dispose();
-              report({ resource: 'office-cordis-scope', released: true });
-            } catch (cause) {
-              report({
-                resource: 'office-cordis-scope',
-                released: false,
-                failure: String(cause)
-              });
-            }
-            if (invocationFailure) throw invocationFailure;
-            return result;
-          }
-        })
-      : null;
   let executionBinding: ExecutionBindingService | null = null;
   Object.defineProperty(d, 'executionBinding', {
     get: () => executionBinding,
@@ -298,18 +242,20 @@ export async function composeSkillsAndSandbox(d: UsageAndModelsScope) {
     configurable: true
   });
   let workflowRunsHost: WorkflowRunHost | null = null;
-  let meetingOwners: MeetingToolOwners | null = null;
+  const meetingOwners = pool
+    ? (recordProvider()?.bind(
+        runtime.context,
+        new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list)
+      ) ?? null)
+    : null;
   let modelToolOwners: ModelToolOwners | null = null;
   let nativeSessionCapabilities: import('@keeco/execution-plane').NativeSessionCapabilities | null =
     null;
-  if (pool)
-    await composition.mount({
-      name: '@keeco/automation/creator',
-      plugin: createAutomationCreatorPlugin({
-        port: () => nativeSessionCapabilities?.automations ?? null
-      })
-    });
-  const researchTools = new ResearchTools({
+  if (pool && automationProvider)
+    await composition.mount(
+      automationProvider.creator(() => nativeSessionCapabilities?.automations ?? null)
+    );
+  const researchTools = researchProvider?.open({
     web: () => d.websearch,
     artifacts,
     workspaceId: config.runtime.workspaceId
@@ -318,7 +264,8 @@ export async function composeSkillsAndSandbox(d: UsageAndModelsScope) {
   const skillEvaluation = pool ? createSkillEvaluationComposition(pool, config.evaluation) : null;
   if (skillEvaluation)
     for (const registration of skillEvaluation.registrations) await composition.mount(registration);
-  const optimizationRegistry = new OptimizationRegistry();
+  const authoring = createAuthoringRegistries();
+  const { creatorRegistry, optimizationRegistry } = authoring;
   let optimizationServices: ReturnType<typeof createPersonalOptimizationServices> | null = null;
   Object.defineProperty(d, 'optimizationServices', {
     get: () => optimizationServices,
@@ -328,7 +275,12 @@ export async function composeSkillsAndSandbox(d: UsageAndModelsScope) {
     enumerable: true,
     configurable: true
   });
-  const creatorRegistry = new CreatorRegistry();
+  const sessionOwnedTools = () => authoringSessionOwnedTools(creatorRegistry, optimizationServices);
+  Object.defineProperty(d, 'sessionOwnedTools', {
+    value: sessionOwnedTools,
+    configurable: true,
+    enumerable: true
+  });
   Object.defineProperty(d, 'creatorRegistry', {
     value: creatorRegistry,
     enumerable: true,
@@ -356,7 +308,6 @@ export async function composeSkillsAndSandbox(d: UsageAndModelsScope) {
     remoteSandbox,
     pluginTarget,
     livePluginCapabilityOf,
-    collaborationOfficeTarget,
     get executionBinding() {
       return executionBinding;
     },
@@ -381,12 +332,7 @@ export async function composeSkillsAndSandbox(d: UsageAndModelsScope) {
     set workflowRunsHost(value) {
       workflowRunsHost = value;
     },
-    get meetingOwners() {
-      return meetingOwners;
-    },
-    set meetingOwners(value) {
-      meetingOwners = value;
-    },
+    meetingOwners,
     get modelToolOwners() {
       return modelToolOwners;
     },
@@ -401,6 +347,8 @@ export async function composeSkillsAndSandbox(d: UsageAndModelsScope) {
     },
     researchTools,
     skillEvaluation,
+    authoring,
+    sessionOwnedTools,
     optimizationRegistry,
     get optimizationServices() {
       return optimizationServices;

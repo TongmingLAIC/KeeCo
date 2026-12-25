@@ -1,9 +1,7 @@
 import { App as AntdApp, ConfigProvider } from 'antd';
-import { registerPermissionViews } from '@keeco/plugins/permission-control/client';
-import { setPermissionSlotViews } from '@keeco/shared/pluginUI/permissionControlSlots';
+import '../../app/plugins/permissionSlots';
 import { MOBILE_FORM_QUERY } from '@keeco/shared/hooks/useMobileForm';
 
-setPermissionSlotViews(registerPermissionViews);
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { FolderOpen, Plug, Sparkles } from 'lucide-react';
 import { useState } from 'react';
@@ -1554,7 +1552,6 @@ describe('AgentInputComposer', () => {
           onOpen: vi.fn(),
           palette: {
             plugins: [{ id: 'plugin', name: 'docs', description: 'plugin', onSelect: select }],
-            operations: [],
             loading: false,
             onBrowse: vi.fn(),
             onRetry: vi.fn()
@@ -2384,6 +2381,32 @@ describe('AgentInputComposer', () => {
     expect(onAttachmentRemove).toHaveBeenCalledWith('image-1');
   });
 
+  it('keeps file access while submission is pending', () => {
+    const onAttachmentRemove = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value="read"
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          submitPending
+          onAttachmentRemove={onAttachmentRemove}
+          attachments={[
+            {
+              localId: 'one',
+              name: 'note.txt',
+              mediaType: 'text/plain',
+              sizeBytes: 4,
+              state: 'ready'
+            }
+          ]}
+        />
+      </AntdApp>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '移除附件 note.txt' }));
+    expect(onAttachmentRemove).not.toHaveBeenCalled();
+  });
+
   it('summarizes image sizes separately from other composer references', () => {
     render(
       <AntdApp>
@@ -3018,9 +3041,15 @@ describe('AgentInputComposer capabilities', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
   });
 
-  function SkillKindHarness({ standalone = true }: { standalone?: boolean }) {
+  function SkillKindHarness({
+    standalone = true,
+    restored = false
+  }: {
+    standalone?: boolean;
+    restored?: boolean;
+  }) {
     const [value, setValue] = useState('');
-    const [selected, setSelected] = useState<string[]>([]);
+    const [selected, setSelected] = useState<string[]>(restored ? ['plugin-doc'] : []);
     return (
       <AgentInputComposer
         value={value}
@@ -3034,6 +3063,7 @@ describe('AgentInputComposer capabilities', () => {
             description: '',
             icon: Sparkles,
             emptyText: '还没有可用的技能，可先在技能目录安装',
+            limit: 1,
             onToggle: (item, next) =>
               setSelected((prior) =>
                 next ? [...prior, item.id] : prior.filter((id) => id !== item.id)
@@ -3062,7 +3092,7 @@ describe('AgentInputComposer capabilities', () => {
     );
   }
 
-  it('keeps a plugin skill out of the dollar picker while it stays available for the turn', () => {
+  it('offers only standalone skills in Add, slash and dollar pickers', () => {
     render(<SkillKindHarness />);
     let input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));

@@ -676,6 +676,8 @@ describe('GatewayRequestTracesPage', () => {
     expect(context?.textContent).toMatch(/"effort"\s*:\s*"high"/);
     expect(context?.textContent).toMatch(/"arguments"\s*:\s*"\{\\"id\\":7}"/);
     expect(context?.textContent).not.toContain('[truncated]');
+    expect(context?.textContent).toContain('OpenAI Responses');
+    expect(context?.textContent).not.toContain('openai.responses');
     // The archive records when the capture completed; the summary must show it,
     // not only the status and byte counts.
     expect(

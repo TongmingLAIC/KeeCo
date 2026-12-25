@@ -38,7 +38,7 @@ import type { LoginHost } from '@keeco/shared/api';
 import { ProPageContainer } from '@keeco/components/advanced';
 import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { rebaseAdminHref } from '@keeco/shared/menu/consoleRoutes';
-import { ManagementRouteButton } from '@keeco/plugins/console-ui/client/pages/ManagementRouteButton';
+import { ManagementRouteButton } from '@keeco/plugins/libraries/console/client/pages/ManagementRouteButton';
 import { LoginHostConfirm } from './LoginHostConfirm';
 import { BrandingAssets } from './BrandingAssets';
 import './BrandingPage.css';
@@ -636,7 +636,7 @@ const COPY_FIELDS = [
 ] as const;
 
 function languageName(value: string) {
-  return LOCALE_OPTIONS.find((item) => item.value === value)?.label ?? value;
+  return LOCALE_OPTIONS.find((item) => item.value === value)?.label ?? interfaceCopy('其他语言');
 }
 
 function urlRules(t: TFunction) {

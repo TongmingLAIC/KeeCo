@@ -6,7 +6,7 @@ import {
 /**
  * 统一 Session — a file produced in the conversation, as it appears in the
  * timeline. The card shows the revision delivered in its turn; images and SVG
- * show themselves; ordinary Office opens use the current document. Names come from
+ * show themselves; ordinary document opens use the current document. Names come from
  * the authorized description, never prose.
  */
 
@@ -14,7 +14,7 @@ import { ChevronRight } from 'lucide-react';
 import { useContext } from 'react';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { formatAttachmentSize } from '@keeco/components/advanced/composerAttachments';
-import { officeDocumentLogoUrl } from '@keeco/shared/assets/logos';
+import { fileBrandingFor } from '../plugins/filePreviews';
 import nextIcon from '../../shared/assets/mobile/chevronRight.svg';
 import { formatFileSize } from '@keeco/shared/domain/fileMetadata';
 import { DesktopSessionContext, MobileSessionActionsContext } from './SessionConversationPane';
@@ -45,7 +45,7 @@ export function MobileFileLine({
 }) {
   const kind = artifactKind(name, mediaType);
   const meta = [
-    kind === 'sheet' ? interfaceCopy('电子表格') : interfaceCopy(artifactTypeLabel(kind)),
+    interfaceCopy(fileBrandingFor(kind)?.mobileLabel ?? artifactTypeLabel(kind)),
     sizeBytes !== undefined && Number.isSafeInteger(sizeBytes) && sizeBytes >= 0
       ? formatAttachmentSize(sizeBytes)
       : undefined,
@@ -93,7 +93,6 @@ export function ArtifactCard({
   const kind = artifactKind(description?.name, description?.mediaType);
   const desktopCard = useContext(DesktopSessionContext) && !list && !compact;
   const mobile = !!useContext(MobileSessionActionsContext);
-  const office = desktopCard && ['word', 'sheet', 'slides'].includes(kind);
   const visual =
     !list &&
     !!description &&
@@ -133,13 +132,13 @@ export function ArtifactCard({
         />
       ) : (
         <span className="sess-file-line">
-          <span className="sess-artifact-glyph" data-kind={kind}>
-            {office ? (
-              <img src={officeDocumentLogoUrl} alt="" />
-            ) : (
+          {desktopCard ? (
+            <FileTypeIcon name={name} mediaType={description?.mediaType} size={48} />
+          ) : (
+            <span className="sess-artifact-glyph" data-kind={kind}>
               <ArtifactIcon kind={kind} size={16} />
-            )}
-          </span>
+            </span>
+          )}
           <span className="sess-file-text">
             <span className="sess-file-name">{name}</span>
             {meta ? <span className="sess-file-meta">{meta}</span> : null}

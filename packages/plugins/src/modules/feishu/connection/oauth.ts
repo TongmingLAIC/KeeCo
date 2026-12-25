@@ -1,9 +1,11 @@
+import type { CalendarAuthOptions } from '../../../libraries/calendar/authorization.js';
+export type { CalendarAuthOptions } from '../../../libraries/calendar/authorization.js';
 import { webChallenge, type CalendarWebAuthorization } from './web-auth.js';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
-import { credentialKey, type CredentialStore } from '@keeco/credentials';
-import { ConnectionError, ConnectorInvokeError, type ConnectionsService } from '@keeco/connections';
+import { credentialKey } from '@keeco/credentials';
+import { ConnectionError, ConnectorInvokeError } from '@keeco/connections';
 import { systemCalendarEvent } from '@keeco/contracts';
 export interface CalendarOAuthProvider {
   web?: CalendarWebAuthorization;
@@ -24,17 +26,6 @@ export interface CalendarOAuthProvider {
   ) => Promise<Record<string, unknown>>;
 }
 type Actor = { tenantId: string; userId: string; ownerId: string };
-export interface CalendarAuthOptions {
-  store: CredentialStore;
-  actor: () => Promise<Actor | null>;
-  connections: Pick<
-    ConnectionsService,
-    'connect' | 'listServices' | 'disconnect' | 'invoke' | 'updateCredential'
-  >;
-  localOrigin: string;
-  /** Trusted host provisioning only; user grants and attempts remain account-bound. */
-  productApp?: Record<string, unknown>;
-}
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 
 /** Account-bound OAuth state and PKCE secrets live only in the shared encrypted store. */

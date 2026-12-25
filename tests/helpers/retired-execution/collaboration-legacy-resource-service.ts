@@ -25,7 +25,7 @@ import {
  * its own copy for the transitional store-seed test authority. Do not evolve
  * this copy in place: shared vocabulary lives in
  * `collaboration-legacy-vocabulary.ts` and new product surfaces use
- * packages/plugins/src/modules/sessions/service + packages/contracts shapes.
+ * packages/session + packages/contracts shapes.
  *
  * The class is renamed `LegacyCollaborationResourceService` so the barrel can
  * carry it beside the frozen STRUCTURAL interface of the same original name

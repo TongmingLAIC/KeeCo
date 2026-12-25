@@ -44,6 +44,31 @@ describe('workflowInterfacePresentation', () => {
     expect(presentWorkflowTriggers(spec)).toEqual(['Webhook · /hooks/doc-qa']);
   });
 
+  it('names unknown schema types and trigger kinds instead of leaking raw codes', () => {
+    const spec = createInitialWorkflowSpec({
+      key: 'doc-qa',
+      name: '文档问答',
+      goal: '基于文档回答问题',
+      sandbox: false
+    });
+    spec.graph.schemas.push({
+      name: 'Odd',
+      schema: {
+        type: 'object',
+        required: [],
+        properties: [{ name: 'x', schema: { type: 'future_type' } }]
+      }
+    } as never);
+    expect(presentWorkflowSchemaFields(spec, '#/schemas/Odd')).toEqual([
+      { name: 'x', type: '未知类型', required: false }
+    ]);
+    spec.triggerContract = {
+      ...spec.triggerContract,
+      triggers: [{ id: 't', inputSchemaRef: spec.interface.inputSchemaRef, kind: 'future_kind' }]
+    } as never;
+    expect(presentWorkflowTriggers(spec)).toEqual(['其他触发方式']);
+  });
+
   it('keeps the canvas status on live checks without inventing a published revision', () => {
     expect(
       presentWorkflowCanvasMeta({

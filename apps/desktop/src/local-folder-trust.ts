@@ -38,7 +38,7 @@ export function confirmLocalFolder(
     }
   });
   const detail = desktopText(
-    '仅浏览时，可以查看文件名并在系统文件管理器中定位文件。信任后，点击文档会用默认应用打开原文件。选择适用于此文件夹及其子文件夹。',
+    '仅浏览时，可以预览和定位文件。信任后，还可用默认应用打开原文件，并在确认后新建文件夹。选择适用于此文件夹及其子文件夹。',
     language
   );
   const html = `<!doctype html><html lang="${language}"><meta charset="utf-8">

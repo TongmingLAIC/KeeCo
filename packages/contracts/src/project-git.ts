@@ -291,3 +291,20 @@ export interface ProjectGitOperationResult {
     scanTruncated: boolean;
   };
 }
+
+export interface GitCall {
+  actor: { tenantId: string; userId: string };
+  sessionId: string;
+  signal?: AbortSignal;
+}
+export interface GitWorkbenchPort {
+  review(
+    input: GitCall &
+      ({ view: 'index' | 'commit' | 'branches' | 'operation' } | { view: 'conflict'; path: string })
+  ): Promise<object>;
+  updateIndex(input: GitCall & ProjectGitIndexUpdate): Promise<object>;
+  commitStaged(input: GitCall & ProjectGitCommit): Promise<object>;
+  changeBranch(input: GitCall & ProjectGitBranchChange): Promise<object>;
+  resolveConflict(input: GitCall & ProjectGitConflictResolve): Promise<object>;
+  operate(input: GitCall & ProjectGitOperationAction): Promise<object>;
+}

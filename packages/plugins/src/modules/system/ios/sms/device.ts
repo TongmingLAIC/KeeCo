@@ -1,1 +1,1 @@
-export { default } from '../../../system-shared/device/sms.js';
+export { default } from '../../../../libraries/devices/sms/actions.js';

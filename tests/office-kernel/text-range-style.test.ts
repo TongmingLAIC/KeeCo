@@ -1,12 +1,9 @@
 import { expect, test } from 'vitest';
-import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
-import {
-  applyCommands,
-  openDocument
-} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
-import { displayList } from '../../packages/plugins/src/modules/office/kernel/src/render.js';
-import { validateCommands } from '../../packages/plugins/src/modules/office/kernel/src/validate-command.js';
-import type { DocumentCommand } from '../../packages/plugins/src/modules/office/kernel/src/protocol.js';
+import { createPresentation } from '../../packages/office-kernel/src/create.js';
+import { applyCommands, openDocument } from '../../packages/office-kernel/src/document.js';
+import { displayList } from '../../packages/office-kernel/src/render.js';
+import { validateCommands } from '../../packages/office-kernel/src/validate-command.js';
+import type { DocumentCommand } from '../../packages/office-kernel/src/protocol.js';
 import { capture, testHost } from './host.js';
 
 function characters(document: ReturnType<typeof openDocument>) {

@@ -2,12 +2,11 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ReserveExperienceId } from './memory-library-experience-ids.js';
 import { StandardPluginError, type StandardActor } from '@keeco/plugin-platform';
 import { McpBoundaryError } from '@keeco/protocol-mcp';
-import { experienceActionSchema } from '@keeco/plugins/memory/experience';
+import { memoryHost } from '@keeco/plugins/composition/libraries/memory-host';
 import {
-  executeExperienceAction,
-  experienceOperations,
+  experienceActionSchema,
   ExperienceError
-} from '@keeco/plugins/memory/experience-workflow';
+} from '@keeco/plugins/composition/libraries/memory-experience';
 import type { StandardMcpSession } from './standard-mcp-session.js';
 import {
   authorizeLibraryTools,
@@ -22,6 +21,8 @@ export function registerLibraryExperiences(
   source: LibrarySource,
   reserveExperienceId: ReserveExperienceId
 ) {
+  if (!memoryHost) return;
+  const { executeExperienceAction, experienceOperations } = memoryHost;
   const writing = new Set<string>();
   app.post<{ Params: { id: string } }>(
     '/api/v1/standard-plugins/mcp-registrations/:id/experience',

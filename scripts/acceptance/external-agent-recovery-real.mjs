@@ -11,11 +11,10 @@ import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright';
 import { allocateLoopbackPort } from '../../apps/desktop/dist/config-bootstrap.js';
-import { AgentRpc } from '../../packages/plugins/dist/modules/external-agents/rpc.js';
-import { codexLaunchArgs } from '../../packages/plugins/dist/modules/external-agents/codex.js';
-import { CodexPresentation } from '../../packages/plugins/dist/modules/external-agents/codex-presentation.js';
 import { openConnectedCodingModel } from './connected-coding-model.ts';
 import { openResponsesTranslation } from './connected-coding-responses.mjs';
+import { pluginTool } from '../lib/plugin-tools.mjs';
+const { AgentRpc, codexLaunchArgs, CodexPresentation } = await pluginTool('agents.codex');
 
 const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-recovery-real-')));
 const evidence = resolve(process.argv[2] ?? `.local/external-recovery-${Date.now()}`);

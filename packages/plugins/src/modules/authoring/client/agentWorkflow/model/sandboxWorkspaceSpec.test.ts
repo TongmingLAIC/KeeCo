@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentSpec } from '@keeco/plugins/agents/client/lifecycle';
+import type { AgentSpec } from '@keeco/contracts/graph-definition';
 import {
   applySandboxModelPin,
   buildEditableArtifactReference,

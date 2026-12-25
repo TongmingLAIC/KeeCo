@@ -30,15 +30,18 @@ it('renders one page per slide and prints from the toolbar', async () => {
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
-it('closes on Escape and prints on Ctrl+P without editing the file', () => {
-  const renderSlide = vi.fn().mockResolvedValue(svg);
-  const onClose = vi.fn();
-  render(<OfficePptPrintPreview slides={slides} renderSlide={renderSlide} onClose={onClose} />);
-  fireEvent.keyDown(document, { key: 'p', ctrlKey: true });
-  expect(window.print).toHaveBeenCalledTimes(1);
-  fireEvent.keyDown(document, { key: 'Escape' });
-  expect(onClose).toHaveBeenCalledTimes(1);
-});
+it.each(['ctrlKey', 'metaKey'] as const)(
+  'closes on Escape and prints with %s+P without editing the file',
+  (modifier) => {
+    const renderSlide = vi.fn().mockResolvedValue(svg);
+    const onClose = vi.fn();
+    render(<OfficePptPrintPreview slides={slides} renderSlide={renderSlide} onClose={onClose} />);
+    fireEvent.keyDown(document, { key: 'p', [modifier]: true });
+    expect(window.print).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  }
+);
 
 it('skips slides hidden during a show, like PowerPoint print', async () => {
   const renderSlide = vi.fn().mockResolvedValue(svg);

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter } from 'react-router-dom';
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentSpec } from '@keeco/plugins/agents/client/lifecycle';
+import type { AgentSpec } from '@keeco/contracts/graph-definition';
 import { createInitialAgentSpec } from '../model/agentDraftFactory';
 import { ConversationalConfigPanel } from './ConversationalConfigPanel';
 

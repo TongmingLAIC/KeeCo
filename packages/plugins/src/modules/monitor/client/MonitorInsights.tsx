@@ -16,6 +16,7 @@ import {
   Info,
   Layers,
   ListRestart,
+  PackageCheck,
   SlidersHorizontal,
   Timer,
   Wrench,
@@ -37,6 +38,7 @@ import {
   prices,
   shortTime
 } from './monitorFormat';
+import { resultLabel } from './MonitorEffort';
 import { compareRuns, periodCounts, recordedTokens, type Dimension } from './monitorMetrics';
 import './MonitorInsights.css';
 
@@ -446,7 +448,8 @@ const dimensions = {
   model: { label: '模型', icon: Cpu, help: '按模型查看任务表现' },
   tool: { label: '工具', icon: Wrench, help: '按工具在任务中的实际占用时间比较' },
   strategy: { label: '执行策略', icon: Workflow, help: '按执行策略查看任务表现' },
-  version: { label: '上下文版本', icon: GitBranch, help: '按首次记录的上下文策略版本分组' }
+  version: { label: '上下文版本', icon: GitBranch, help: '按首次记录的上下文策略版本分组' },
+  result: { label: '成果', icon: PackageCheck, help: '按任务的首个成果分组' }
 } as const;
 type Group = ReturnType<typeof compareRuns>[number];
 function TrendChart({
@@ -651,6 +654,7 @@ export function Trends({
     usage &&
     (byAgent ? report.runs.some((r) => r.tokens != null) : groups.some((g) => g.tokens !== null));
   const priced = usage && groups.some((g) => g.costs.length > 0);
+  const effort = groups.some((g) => g.toResult !== null);
   const maxP95 = groups.reduce((max, group) => Math.max(max, group.p95Ms ?? 0), 0);
   const { label, icon: Icon, help } = dimensions[dimension];
   const headings = [
@@ -660,6 +664,7 @@ export function Trends({
     'P50',
     'P95',
     ...(tools ? ['工具调用', '工具错误率'] : []),
+    ...(effort ? ['首个成果请求', '收尾请求', '核验 / 改动'] : []),
     ...(tokens ? [byAgent ? '已记录 Token' : 'Token 用量'] : []),
     ...(priced ? ['已计价费用'] : [])
   ].map((l) => copy(l));
@@ -761,14 +766,18 @@ export function Trends({
                 (g.label
                   ? dimension === 'model'
                     ? modelLabel(g.label)
-                    : g.label
+                    : dimension === 'result'
+                      ? resultLabel(g.runs[0]!.effort!.result)
+                      : g.label
                   : copy('未记录'));
               const reference =
                 dimension === 'agent'
                   ? agent?.profile && agent.profile.kind !== 'default'
                     ? agent.profile.agentId
                     : undefined
-                  : g.label;
+                  : dimension === 'result'
+                    ? undefined
+                    : g.label;
               return (
                 <Fragment key={key}>
                   <tr onClick={toggle}>
@@ -815,8 +824,18 @@ export function Trends({
                         </td>
                       </>
                     )}
+                    {effort &&
+                      [
+                        g.toResult,
+                        g.closing,
+                        g.changed ? g.verified + ' / ' + g.changed : null
+                      ].map((value, index) => (
+                        <td key={index} data-label={headings[5 + index]}>
+                          {value ?? '—'}
+                        </td>
+                      ))}
                     {tokens && (
-                      <td data-label={headings[5]}>
+                      <td data-label={headings[effort ? 8 : 5]}>
                         {(recorded?.total ?? g.tokens)?.toLocaleString(interfaceLocale()) ?? (
                           <span className="mi-missing" title={copy('未记录')}>
                             —
@@ -890,6 +909,7 @@ export function Trends({
         {usage &&
           (priced ? copy('无报价的模型请求不计入费用。') : copy('当前样本没有已计价费用。'))}
         {tools && copy('同一任务可能使用多种工具。工具错误率按调用次数计算。')}
+        {effort && copy('首个成果和收尾的请求数取中位数，仅回复的任务计全部请求。')}
       </p>
     </section>
   );

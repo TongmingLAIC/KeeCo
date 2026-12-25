@@ -1,9 +1,11 @@
-import type { ExternalAgentMemoryFactory } from './memory-port.js';
+import type { ExternalAgentAuthority } from '../../libraries/external-protocol.js';
+export type { ExternalAgentAuthority } from '../../libraries/external-protocol.js';
+
 import { externalAgentDelegationPlatformSupported } from './delegation-platform.js';
 import { isNativeAcpProvider } from './native-acp-config.js';
 import { DesktopAgentConnection, type DesktopAgentConnectionConfig } from './desktop-connection.js';
 import type { ExternalFileApproval } from './file-permission.js';
-import type { ProjectAccess } from './project-grants.js';
+
 import type { Context, Plugin } from '@keeco/cordis';
 import { z } from 'zod';
 import {
@@ -21,40 +23,6 @@ import type { ClaudeConnection } from './claude.js';
 
 import type { OpenCodeConnection } from './opencode.js';
 
-export interface ExternalAgentAuthority {
-  memory?(
-    run: RunRecord,
-    provider: 'codex' | 'claude-code',
-    ownerId: string,
-    authorize: () => Promise<void>
-  ): ExternalAgentMemoryFactory;
-  present?(run: RunRecord, activity: import('./store.js').StoredExternalActivity): Promise<void>;
-  modelAccess?(
-    run: RunRecord,
-    identifier: string
-  ): Promise<import('./model-relay.js').ExternalModelAccess>;
-  nativeSession?(
-    run: RunRecord,
-    provider: string,
-    project?: ProjectAccess
-  ): Promise<string | undefined>;
-  projectAccess?(
-    run: RunRecord,
-    provider: 'codex' | import('./desktop-protocols.js').DesktopProvider
-  ): Promise<ProjectAccess | undefined>;
-  approveFile?(
-    run: RunRecord,
-    request: ExternalFileApproval,
-    signal: AbortSignal
-  ): Promise<boolean>;
-  /** Resolve authoritative ownerId, verify current Run, binding and capability. */
-  authorize(
-    run: RunRecord,
-    capability: string,
-    args: Record<string, unknown>,
-    callId: string
-  ): Promise<string>;
-}
 declare module '@keeco/cordis' {
   interface Context {
     deepseekHarnessConnection: {
@@ -183,6 +151,7 @@ export function createConnectionPlugin(
       description: `检查桌面 ${input.provider} 连接的安装状态和控制范围，不启动任务、不读取外部历史或凭据。`,
       schema: z.strictObject({}),
       sideEffect: 'none',
+      parallelRead: true,
       display: { provider: input.provider, operation: '检查连接' }
     },
     run: {

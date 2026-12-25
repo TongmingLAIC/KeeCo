@@ -9,6 +9,7 @@ import {
   SqlRunToolApprovalPort,
   createSessionPersistencePlugin
 } from '@keeco/plugin-platform';
+import { canCommitResource } from '@keeco/plugins/composition/session-policy';
 import {
   HarnessBootstrap,
   AgentRunOrchestrator,
@@ -16,12 +17,14 @@ import {
   createRunToolApprovalPolicy,
   createSessionToolApprovalPolicy
 } from '@keeco/execution-plane';
-import { authorizeOfficeUse } from '@keeco/plugins/documents';
 import { OpenAIChatModelAdapter } from '@keeco/model-adapters';
 import { ModuleResolver } from '@keeco/harness';
 import { PgRunStore, type ModelClient } from '@keeco/agent-runtime';
 import type { ToolRuntime } from '@keeco/harness/runtime/tools';
-import { permissionControl } from '@keeco/plugins/permission-control';
+import { approvalProvider } from '@keeco/plugins/composition/approval-policy';
+
+const permissionControl = approvalProvider()?.policy;
+if (!permissionControl) throw new Error('approval_policy_unavailable');
 
 export interface RealScenario {
   schema: string;
@@ -69,7 +72,7 @@ const pool = createPool(
   { ...loaded.database, schema: s.schema, maxConnections: 3 },
   () => undefined
 );
-const ledger = new PgRunLedgerPort(pool);
+const ledger = new PgRunLedgerPort(pool, { canCommitResource });
 const runStore = new PgRunStore(pool);
 let cancellation: Promise<unknown> | undefined;
 const bootstrap = new HarnessBootstrap({
@@ -93,7 +96,7 @@ const orchestrator = new AgentRunOrchestrator({
             runStore,
             createSessionToolApprovalPolicy({
               runs: runStore,
-              officeUse: (invocation) => authorizeOfficeUse(pool, invocation),
+              engine: postgresEngine(pool, { detached: true }),
               sessionOwnedTools: () => ['record_check'],
               permissions: new CapabilityPermissions(pool)
             }),

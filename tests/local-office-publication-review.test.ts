@@ -5,14 +5,17 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
+import { GoalModelBudgetError } from '@keeco/execution-plane';
 import { createLocalOfficePublicationReview } from '../apps/api/src/local-office-publication-review.js';
 
-const { dispatch } = vi.hoisted(() => ({ dispatch: vi.fn() }));
-vi.mock('../apps/api/src/local-data-models.js', () => ({
+const { dispatch } = vi.hoisted(() => {
+  // Serial host setup may have imported the gateway before this protocol mock.
+  vi.resetModules();
+  return { dispatch: vi.fn() };
+});
+vi.mock(import('../apps/api/src/local-data-models.js'), () => ({
   localDataGateway: async () => dispatch,
-  dataGenerationBody: (input: { body: unknown }) => input.body,
-  boundDataGenerationBody: (_catalog: unknown, _actor: unknown, _bound: unknown, body: unknown) =>
-    body
+  boundDataGenerationBody: async (_catalog, _principal, _bound, body) => body
 }));
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -241,7 +244,7 @@ it('splits a slow Word review batch and checks every claim in the same export', 
 
 it('checks every presentation claim in bounded batches in both review passes', async () => {
   const w = await world();
-  const text = Array.from({ length: 17 }, () => '完成12篇').join('，');
+  const text = Array.from({ length: 37 }, () => '完成12篇').join('，');
   Object.assign(w.document, {
     format: 'pptx',
     metadata: { slides: [{ slideId: 'slide1', elements: [{ elementId: 'p1', text }] }] }
@@ -251,12 +254,12 @@ it('checks every presentation claim in bounded batches in both review passes', a
   dispatch.mockImplementation(async (request) => {
     const payload = JSON.parse(request.request.body.messages[1].content);
     const ids = payload.claims.map((claim: { claimId: string }) => claim.claimId);
-    expect(ids.length).toBeLessThanOrEqual(8);
+    expect(ids.length).toBeLessThanOrEqual(20);
     (payload.candidateEvidence ? second : first).push(...ids);
     return response(related(ids));
   });
   await expect(w.invoke()).resolves.toMatchObject({ documentDigest: w.document.digest });
-  const expected = Array.from({ length: 17 }, (_, i) => 'p1/' + i).sort();
+  const expected = Array.from({ length: 37 }, (_, i) => 'p1/' + i).sort();
   expect(first.sort()).toEqual(expected);
   expect(second.sort()).toEqual(expected);
 });
@@ -274,8 +277,12 @@ it('refuses empty relationship coverage even after the first reviewer accepts ev
   const w = await world();
   dispatch
     .mockResolvedValueOnce(response(supported()))
-    .mockResolvedValueOnce(response({ checks: [] }));
+    .mockImplementation(async () => response({ checks: [] }));
   await expect(w.invoke()).rejects.toThrow('草稿已保存');
+  await expect(w.invoke(await w.open())).rejects.toMatchObject({
+    reason: 'publication_review_stalled'
+  });
+  expect(dispatch).toHaveBeenCalledTimes(3);
   const row = (await w.db.query('SELECT state,result FROM office_publication_reviews')).rows[0]!;
   expect(row.state).toBe('interrupted');
   expect(JSON.parse(String(row.result)).failure).toBe('office_review_relation_coverage_invalid');
@@ -487,4 +494,134 @@ it('reports checked progress and the first confirmed correction on a timed-out p
     reason: 'publication_review_timeout',
     message: expect.stringMatching(/21 条初核、20 条复核[\s\S]*请补充责任分工表/)
   });
+});
+
+it('keeps valid verdicts and repairs only an invalid relationship under short review labels', async () => {
+  const w = await world('完成12篇，完成12篇');
+  const blockId = newEntityId();
+  w.document.metadata.blocks[0]!.blockId = blockId;
+  const batches: string[][] = [];
+  dispatch.mockImplementation(async (request) => {
+    const payload = JSON.parse(request.request.body.messages[1].content);
+    const ids = payload.claims.map((c: { claimId: string }) => c.claimId);
+    batches.push(ids);
+    const reviewed = related(ids);
+    if (payload.candidateEvidence && ids.length === 2) reviewed.checks[1]!.reason = '';
+    return response(reviewed);
+  });
+  await expect(w.invoke()).resolves.toMatchObject({ documentDigest: w.document.digest });
+  expect(batches).toEqual([batches[0], batches[0], [batches[0]![1]]]);
+  expect(batches[0]![0]!.length).toBeLessThan(16);
+  const stored = (await w.db.query('SELECT result FROM office_publication_reviews')).rows[0]!;
+  expect(JSON.parse(String(stored.result)).reviewedBlockIds).toEqual([blockId]);
+});
+
+it('never retries a spent budget in the same run or promotes partial review to publication', async () => {
+  const w = await world();
+  dispatch
+    .mockResolvedValueOnce(response(supported()))
+    .mockRejectedValueOnce(new GoalModelBudgetError('auxiliary_model_calls_exhausted'));
+  await expect(w.invoke()).rejects.toMatchObject({ reason: 'publication_review_stalled' });
+  await expect(w.invoke(await w.open())).rejects.toMatchObject({
+    reason: 'publication_review_stalled'
+  });
+  expect(dispatch).toHaveBeenCalledTimes(2);
+  const row = (await w.db.query('SELECT state,result FROM office_publication_reviews')).rows[0]!;
+  expect(row.state).toBe('interrupted');
+  expect(JSON.parse(String(row.result))).toMatchObject({
+    failure: 'office_review_budget_exhausted',
+    checks: [{ claimId: 'p1/0' }],
+    relations: []
+  });
+});
+
+it('keeps source identity anchored in original bytes while omitting plain layout from review', async () => {
+  const w = await world();
+  const data = {
+    format: 'pptx',
+    text: '成果\n完成12篇',
+    coverage: 'complete',
+    structure: {
+      slides: [{ elements: [{ text: '完成12篇', geometry: [0, 0] }] }]
+    }
+  };
+  const text = JSON.stringify(data);
+  Object.assign(w.options, { sources: async () => [text, { attachment: JSON.stringify(data) }] });
+  dispatch.mockImplementation(async (request) => {
+    const { sources } = JSON.parse(request.request.body.messages[1].content);
+    expect(sources[0]).toBe(text);
+    expect(sources[1]).toBe(data.text);
+    return response(related());
+  });
+  const first = await w.invoke();
+  data.structure.slides[0]!.elements[0]!.geometry[0] = 1;
+  expect(await w.invoke()).not.toEqual(first);
+  expect(dispatch).toHaveBeenCalledTimes(4);
+});
+
+it('preserves the identity of a non-factual claim through independent review', async () => {
+  const w = await world('项目概况，完成12篇');
+  dispatch.mockImplementation(async (request) => {
+    const payload = JSON.parse(request.request.body.messages[1].content);
+    const factual = related(['p1/1']).checks[0]!;
+    if (!payload.candidateEvidence)
+      return response({ checks: [{ claimId: 'p1/0', verdict: 'section-label' }, factual] });
+    expect(payload.candidateEvidence).toEqual([
+      { claimId: 'p1/0', sourceQuotes: [] },
+      { claimId: 'p1/1', sourceQuotes: ['完成12篇'] }
+    ]);
+    return response({
+      checks: [{ claimId: 'p1/0', verdict: 'non-factual', reason: '栏目标题' }, factual]
+    });
+  });
+  await expect(w.invoke()).resolves.toMatchObject({ documentDigest: w.document.digest });
+  expect(dispatch).toHaveBeenCalledTimes(2);
+});
+
+it('packs short independently sourced clauses and runs both checks before either finishes', async () => {
+  const w = await world();
+  const blocks = Array.from({ length: 16 }, (_, i) => ({
+    blockId: 'p' + i,
+    text: '累计：完成12篇'
+  }));
+  w.document.metadata.blocks = blocks;
+  const both = Promise.withResolvers<void>();
+  const requests: string[][] = [];
+  dispatch.mockImplementation(async (request) => {
+    const payload = JSON.parse(request.request.body.messages[1].content);
+    expect(payload.complete).toBe(true);
+    expect(payload.blocks).toBeUndefined();
+    const ids = payload.claims.map((c: { claimId: string }) => c.claimId);
+    requests.push(ids);
+    if (payload.candidateEvidence) {
+      expect(payload.candidateEvidence[0].sourceQuotes).toEqual(['完成12篇']);
+      both.resolve();
+    }
+    await both.promise;
+    return response(related(ids));
+  });
+  await expect(w.invoke()).resolves.toMatchObject({ documentDigest: w.document.digest });
+  const ids = blocks.map((b) => b.blockId + '/0');
+  expect(requests).toEqual([ids, ids]);
+});
+
+it('retains an independently completed relationship rejection across an interrupted initial audit', async () => {
+  const w = await world();
+  w.document.metadata.blocks = [
+    { blockId: 'p1', text: '完成12篇' },
+    { blockId: 'p2', text: '验收：完成12篇' }
+  ];
+  const ids = ['p1/0', 'p2/0'];
+  const rejection = related(ids);
+  rejection.checks[1]!.verdict = 'unsupported';
+  rejection.checks[1]!.reason = '没有验收依据';
+  dispatch.mockImplementation(async (request) => {
+    const payload = JSON.parse(request.request.body.messages[1].content);
+    if (payload.candidateEvidence) return response(rejection);
+    throw new Error('offline');
+  });
+  await expect(w.invoke()).rejects.toThrow('草稿已保存');
+  dispatch.mockReset().mockResolvedValueOnce(response(related(ids)));
+  await expect(w.invoke(await w.open())).rejects.toThrow('没有验收依据');
+  expect(dispatch).toHaveBeenCalledTimes(1);
 });

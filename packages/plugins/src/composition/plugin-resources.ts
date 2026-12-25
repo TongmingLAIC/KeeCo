@@ -1,23 +1,12 @@
 import type { BoundSkill, ExecutionPrincipal } from '@keeco/agent-runtime';
-import {
-  AgentInstallationHost,
-  type NativeAgentHost
-} from '../modules/agents/installation-host.js';
-import type { ModelPublicationSource } from '../modules/model-routing/publication.js';
 import type { AppStoreOwner } from '@keeco/contracts';
-import type { SkillPublicationSource } from '../modules/skills/publication.js';
-import {
-  SkillInstallationHost,
-  type NativeSkillHost
-} from '../modules/skills/installation-host.js';
-import {
-  FeishuCalendarInstallationHost,
-  type FeishuAppNativeHost
-} from '../modules/feishu/calendar-installation-host.js';
-import { NATIVE_SKILL_PRODUCER } from '@keeco/skills';
 import type { ArtifactService } from '@keeco/artifacts';
-import type { AgentPublicationSource } from '../modules/agents/publication.js';
-import { FeishuCalendarSource } from '../modules/feishu/calendar-source.js';
+import factories, {
+  type ResourceExtensions,
+  type ResourceFactory,
+  type ResourceProvider
+} from './bindings/resource.provider.js';
+import type { InstallationProvider } from './installation-providers.js';
 import type { Pool } from 'pg';
 import { postgresCommitFence, postgresEngine } from '@keeco/storage';
 import {
@@ -39,15 +28,12 @@ import {
 } from '@keeco/plugin-platform/resources';
 import type { PluginRegistration } from './mount.js';
 
-export interface PluginResourceServices {
+interface ResourceServices {
   readonly catalog: AppStoreCatalog;
   readonly installations: AppStoreInstallations;
   readonly management: AppStoreManagementService;
   attachInsights(insights: NonNullable<AppStoreManagementAdapters['insights']>): void;
   attachSecrets(secrets: NonNullable<AppStoreManagementAdapters['secrets']>): void;
-  readonly feishuHost: FeishuCalendarInstallationHost | undefined;
-  attachFeishuHost(host: FeishuAppNativeHost): FeishuCalendarInstallationHost;
-  readonly feishuSource: FeishuCalendarSource;
   readonly externalStore: ExternalPublicationStore;
   readonly externalPublication: ExternalPublicationService | undefined;
   attachExternalPublication(
@@ -55,9 +41,6 @@ export interface PluginResourceServices {
     scanner: ExternalContentScanner | undefined,
     options: ExternalPublicationOptions
   ): ExternalPublicationService;
-  attachAgentSource(source: AgentPublicationSource): void;
-  readonly agentHost: AgentInstallationHost | undefined;
-  attachAgentHost(host: NativeAgentHost): AgentInstallationHost;
   resolveSkillInstallation(
     principal: ExecutionPrincipal,
     id: string,
@@ -65,13 +48,9 @@ export interface PluginResourceServices {
     installationRevisionId?: string
   ): Promise<BoundSkill>;
   assertSkillInstallation(principal: ExecutionPrincipal, pin: BoundSkill): Promise<void>;
-  attachSkillSource(source: SkillPublicationSource): void;
-  verifySkillDependency: SkillPublicationSource['verifyDependency'];
-  verifyInstalledSkillDependency: SkillPublicationSource['verifyInstalledDependency'];
-  readonly skillHost: SkillInstallationHost | undefined;
-  attachSkillHost(host: NativeSkillHost): SkillInstallationHost;
-  attachModelSource(source: ModelPublicationSource): void;
 }
+export interface PluginResourceServices extends ResourceServices, Partial<ResourceExtensions> {}
+
 declare module '@keeco/cordis' {
   interface Context {
     pluginResources: PluginResourceServices;
@@ -99,7 +78,6 @@ export function pluginResourceRegistration(
             : new SqlAppStoreInstallations(postgresEngine(options.pool), {
                 fence: postgresCommitFence(options.pool)
               });
-        const feishuSource = new FeishuCalendarSource(catalog);
         const externalStore =
           'sqlite' in options
             ? await openSqliteExternalPublicationStore(ctx.sqliteDatabase)
@@ -108,63 +86,102 @@ export function pluginResourceRegistration(
                 postgresCommitFence(options.pool)
               );
         let externalPublication: ExternalPublicationService | undefined;
-        let skillHost: SkillInstallationHost | undefined;
-        let agentHost: AgentInstallationHost | undefined;
-        let feishuHost: FeishuCalendarInstallationHost | undefined;
         let disposed = false;
+        const scope = { catalog, installations, disposed: () => disposed };
+        const publishers = new Map<string, NonNullable<ResourceProvider['publication']>>();
+        const extensions: ResourceProvider[] = [];
+        const providers: InstallationProvider[] = [];
+        const components = new Map([
+          ...('sqlite' in options ? [] : (options.adapters?.nativeComponents ?? [])),
+          ['http-service', {}] as const
+        ]);
+        for (const create of factories as readonly ResourceFactory[]) {
+          const extension = create(scope, (identity) => publishers.get(identity)?.source);
+          extensions.push(extension);
+          const { installation, publication } = extension;
+          if (installation) {
+            if (installation.component) {
+              const [key, component] = installation.component;
+              if (components.has(key)) throw new AppStoreError('app_store_admission_denied');
+              components.set(key, component);
+            }
+            providers.push(installation);
+          }
+          if (publication) {
+            if (publishers.has(publication.identity))
+              throw new AppStoreError('app_store_admission_denied');
+            publishers.set(publication.identity, publication);
+          }
+        }
+        const consumers = () =>
+          providers.map((provider) => provider.current).filter((host) => !!host);
         let insights: AppStoreManagementAdapters['insights'] =
           'sqlite' in options ? undefined : options.adapters?.insights;
         let secrets: AppStoreManagementAdapters['secrets'] =
           'sqlite' in options ? undefined : options.adapters?.secrets;
         ctx.effect(() => async () => {
           disposed = true;
-          await agentHost?.dispose();
-          await skillHost?.dispose();
-          await feishuHost?.dispose();
-          skillSource?.dispose();
-          modelSource?.dispose();
-          await externalPublication?.dispose();
+          const errors: unknown[] = [];
+          const release = async (work: () => void | Promise<void> | undefined) => {
+            try {
+              await work();
+            } catch (error) {
+              errors.push(error);
+            }
+          };
+          for (const provider of providers) await release(() => provider.current?.dispose());
+          for (const publisher of publishers.values())
+            await release(() => publisher.source?.dispose?.());
+          await release(() => externalPublication?.dispose());
+          if (errors.length) throw new AggregateError(errors, 'resource_provider_cleanup_failed');
         });
-        let agentSource: AgentPublicationSource | undefined;
-        let skillSource: SkillPublicationSource | undefined;
-        let modelSource: ModelPublicationSource | undefined;
         const developerSource = (identity: string) => {
           if (disposed) throw new AppStoreError('app_store_unavailable');
-          if (identity === 'keeco.native-agent-builder') return agentSource;
-          if (identity === 'keeco.native-skill-builder') return skillSource;
-          if (identity === 'keeco.model-descriptor-authoring') return modelSource;
-          throw new AppStoreError('app_store_admission_denied');
+          const publisher = publishers.get(identity);
+          if (!publisher) throw new AppStoreError('app_store_admission_denied');
+          return publisher.source;
         };
-        // Route by the original installation's published source, never by caller-supplied kind.
-        const skillConsumer = async (principal: ExecutionPrincipal, id: string) => {
-          if (disposed || !principal.localOwnerAuthentication)
-            throw new AppStoreError('app_store_host_unavailable');
-          const owner: AppStoreOwner = {
-            kind: 'local-owner',
-            id: principal.localOwnerAuthentication.ownerId
-          };
+        // Use the original published identity, never a caller-supplied kind.
+        const providerFor = async ({
+          itemId,
+          versionId
+        }: {
+          itemId: string;
+          versionId: string;
+        }) => {
+          const owner = await catalog.getSourceOwner(itemId);
+          const source = owner && (await catalog.getSource(owner, itemId, versionId));
+          if (!source) return;
+          const matches = providers.filter((provider) => provider.matches(source));
+          if (matches.length > 1) throw new AppStoreError('app_store_admission_denied');
+          return matches[0];
+        };
+        const installedProvider = async (owner: AppStoreOwner, id: string, selecting = false) => {
+          if (disposed) throw new AppStoreError('app_store_host_unavailable');
           const installation = await installations.get(owner, id);
+          if (!installation && selecting) throw new AppStoreError('app_store_not_found');
           const revision = installation?.effectiveRevisionId
             ? await installations.getRevision(owner, installation.effectiveRevisionId)
             : null;
           const plan = revision ? await installations.getPlan(owner, revision.planId) : null;
-          const sourceOwner = plan && (await catalog.getSourceOwner(plan.itemId));
-          const source =
-            plan && sourceOwner
-              ? await catalog.getSource(sourceOwner, plan.itemId, plan.versionId)
-              : null;
-          if (source?.sourceIdentity === 'keeco.native-agent-builder' && agentHost)
-            return agentHost;
-          if (
-            (source?.sourceIdentity === NATIVE_SKILL_PRODUCER ||
-              source?.sourceIdentity === 'external-upload-v1') &&
-            skillHost
-          )
-            return skillHost;
-          throw new AppStoreError('app_store_host_unavailable');
+          return plan ? providerFor(plan) : undefined;
+        };
+        const sessionConsumer = async (owner: AppStoreOwner, id: string, selecting = false) => {
+          const consumer = (await installedProvider(owner, id, selecting))?.consumer;
+          if (!consumer) throw new AppStoreError('app_store_host_unavailable');
+          return consumer;
+        };
+        const skillConsumer = (principal: ExecutionPrincipal, id: string) => {
+          if (!principal.localOwnerAuthentication)
+            throw new AppStoreError('app_store_host_unavailable');
+          return sessionConsumer(
+            { kind: 'local-owner', id: principal.localOwnerAuthentication.ownerId },
+            id
+          );
         };
         const management = new AppStoreManagementService(catalog, installations, {
           ...('sqlite' in options ? {} : (options.adapters ?? {})),
+          nativeComponents: components,
           secrets: {
             async authorize(owner, references, uses) {
               if (disposed || !secrets) throw new AppStoreError('app_store_unavailable');
@@ -195,9 +212,8 @@ export function pluginResourceRegistration(
           host: {
             onOperationQueued(operation) {
               if (disposed || operation.phase !== 'pending') return;
-              for (const consumer of [skillHost, agentHost, feishuHost]) {
+              for (const consumer of consumers()) {
                 if (
-                  consumer &&
                   sameOwner(consumer.host.owner, operation.owner) &&
                   consumer.host.target.kind === operation.target?.kind &&
                   consumer.host.target.host === operation.target.host &&
@@ -207,82 +223,33 @@ export function pluginResourceRegistration(
               }
             },
             resolve: async (owner, host) =>
-              [skillHost, agentHost, feishuHost]
-                .filter((consumer) => !!consumer)
-                .find(
-                  (consumer) =>
-                    consumer.host.owner.kind === owner.kind &&
-                    consumer.host.owner.id === owner.id &&
-                    consumer.host.target.host === host
-                )?.host.target ??
+              consumers().find(
+                (consumer) =>
+                  consumer.host.owner.kind === owner.kind &&
+                  consumer.host.owner.id === owner.id &&
+                  consumer.host.target.host === host
+              )?.host.target ??
               ('sqlite' in options
                 ? null
                 : ((await options.adapters?.host?.resolve(owner, host)) ?? null)),
             async sessionSelection(owner, installationId) {
-              if (disposed) throw new AppStoreError('app_store_host_unavailable');
-              const installation = await installations.get(owner, installationId);
-              if (!installation) throw new AppStoreError('app_store_not_found');
-              const revision = installation.effectiveRevisionId
-                ? await installations.getRevision(owner, installation.effectiveRevisionId)
-                : null;
-              const plan = revision ? await installations.getPlan(owner, revision.planId) : null;
-              const sourceOwner = plan && (await catalog.getSourceOwner(plan.itemId));
-              const mapped =
-                plan && sourceOwner
-                  ? await catalog.getSource(sourceOwner, plan.itemId, plan.versionId)
-                  : null;
-              if (mapped?.sourceIdentity === 'keeco.native-agent-builder' && agentHost)
-                return agentHost.resolveSelection(owner, installationId);
-              if (
-                !skillHost ||
-                (mapped?.sourceIdentity !== NATIVE_SKILL_PRODUCER &&
-                  mapped?.sourceIdentity !== 'external-upload-v1')
-              )
-                throw new AppStoreError('app_store_host_unavailable');
-              return { skills: await skillHost.resolveSelections(owner, installationId) };
+              const consumer = await sessionConsumer(owner, installationId, true);
+              return consumer.resolveSelection(owner, installationId);
             },
-            async inspectFeishuCalendars(owner, installationId) {
-              if (disposed || !feishuHost) return false;
-              await feishuHost.resolve(owner, installationId);
-              return true;
+            async inspectActions(owner, installationId) {
+              if (disposed || !consumers().some((host) => host.inspectActions)) return {};
+              const provider = await installedProvider(owner, installationId);
+              return provider?.current?.inspectActions?.(owner, installationId) ?? {};
             },
             async validatePlan(plan) {
               if (disposed) throw new AppStoreError('app_store_host_unavailable');
-              const sourceOwner = await catalog.getSourceOwner(plan.itemId);
-              const mapped =
-                sourceOwner && (await catalog.getSource(sourceOwner, plan.itemId, plan.versionId));
-              if (
-                mapped?.sourceIdentity === 'keeco.native-descriptions' &&
-                mapped.sourceKey === 'feishu'
-              ) {
-                if (!feishuHost) throw new AppStoreError('app_store_host_unavailable');
-                await feishuHost.validatePlan(plan);
-              }
+              await (await providerFor(plan))?.validatePlan?.(plan);
             },
             async requireSupported(owner, input, target) {
               if (disposed) throw new AppStoreError('app_store_host_unavailable');
-              const sourceOwner = await catalog.getSourceOwner(input.itemId);
-              const mapped =
-                sourceOwner &&
-                (await catalog.getSource(sourceOwner, input.itemId, input.versionId));
-              if (mapped?.sourceIdentity === 'keeco.native-agent-builder' && agentHost) {
-                await agentHost.requireSupported(owner, input, target);
-                return;
-              }
-              if (
-                (mapped?.sourceIdentity === NATIVE_SKILL_PRODUCER ||
-                  mapped?.sourceIdentity === 'external-upload-v1') &&
-                skillHost
-              ) {
-                await skillHost.requireSupported(owner, input, target);
-                return;
-              }
-              if (
-                mapped?.sourceIdentity === 'keeco.native-descriptions' &&
-                mapped.sourceKey === 'feishu' &&
-                feishuHost
-              ) {
-                await feishuHost.requireSupported(owner, input, target);
+              const consumer = (await providerFor(input))?.current;
+              if (consumer) {
+                await consumer.requireSupported(owner, input, target);
                 return;
               }
               if (!('sqlite' in options) && options.adapters?.host?.requireSupported)
@@ -293,7 +260,9 @@ export function pluginResourceRegistration(
           source: {
             async isAgentPublicationRevoked(itemId, versionId) {
               if (disposed) throw new AppStoreError('app_store_unavailable');
-              return (await agentSource?.isPublicationRevoked(itemId, versionId)) ?? false;
+              for (const publisher of publishers.values())
+                if (await publisher.isRevoked?.(itemId, versionId)) return true;
+              return false;
             },
             async revalidate(owner, graph) {
               if (disposed) throw new AppStoreError('app_store_unavailable');
@@ -314,7 +283,7 @@ export function pluginResourceRegistration(
           }
         });
         // Publication sources share the existing catalog; runtime preparation remains a separate gate.
-        const services: PluginResourceServices = {
+        const services: ResourceServices = {
           catalog,
           installations,
           management,
@@ -325,26 +294,6 @@ export function pluginResourceRegistration(
           attachSecrets(adapter) {
             if (disposed || secrets) throw new AppStoreError('app_store_unavailable');
             secrets = adapter;
-          },
-          get feishuHost() {
-            return feishuHost;
-          },
-          attachFeishuHost(host) {
-            if (disposed || feishuHost) throw new AppStoreError('app_store_unavailable');
-            feishuHost = new FeishuCalendarInstallationHost(catalog, installations, host);
-            feishuHost.start();
-            return feishuHost;
-          },
-          feishuSource,
-          get skillHost() {
-            return skillHost;
-          },
-          attachSkillHost(host) {
-            if (disposed || skillHost || !skillSource)
-              throw new AppStoreError('app_store_unavailable');
-            skillHost = new SkillInstallationHost(catalog, installations, skillSource, host);
-            skillHost.start();
-            return skillHost;
           },
           externalStore,
           get externalPublication() {
@@ -362,63 +311,28 @@ export function pluginResourceRegistration(
             externalPublication.start();
             return externalPublication;
           },
-          attachModelSource(source) {
-            if (disposed) throw new AppStoreError('app_store_unavailable');
-            if (modelSource && modelSource !== source)
-              throw new AppStoreError('app_store_source_drift');
-            modelSource = source;
-          },
-          verifySkillDependency(...args) {
-            if (disposed || !skillSource) throw new AppStoreError('app_store_unavailable');
-            return skillSource.verifyDependency(...args);
-          },
-          verifyInstalledSkillDependency(...args) {
-            if (disposed || !skillSource) throw new AppStoreError('app_store_unavailable');
-            return skillSource.verifyInstalledDependency(...args);
-          },
-          attachSkillSource(source) {
-            if (disposed) throw new AppStoreError('app_store_unavailable');
-            if (skillSource && skillSource !== source)
-              throw new AppStoreError('app_store_source_drift');
-            skillSource = source;
-          },
-          get agentHost() {
-            return agentHost;
-          },
-          attachAgentHost(host) {
-            if (disposed || agentHost || !agentSource || !skillSource)
-              throw new AppStoreError('app_store_unavailable');
-            agentHost = new AgentInstallationHost(
-              catalog,
-              installations,
-              agentSource,
-              skillSource,
-              host
-            );
-            agentHost.start();
-            return agentHost;
-          },
           async resolveSkillInstallation(principal, id, skillId, installationRevisionId) {
             const consumer = await skillConsumer(principal, id);
-            return consumer instanceof AgentInstallationHost
-              ? consumer.resolveSkillInstallation(principal, id, skillId, installationRevisionId)
-              : consumer.resolveInstallation(principal, id, skillId, installationRevisionId);
+            return consumer.resolveSkillInstallation(
+              principal,
+              id,
+              skillId,
+              installationRevisionId
+            );
           },
           async assertSkillInstallation(principal, pin) {
             if (!pin.storeInstallation) throw new AppStoreError('app_store_admission_denied');
             const consumer = await skillConsumer(principal, pin.storeInstallation.installationId);
-            if (consumer instanceof AgentInstallationHost)
-              await consumer.assertSkillInstallation(principal, pin);
-            else await consumer.assertInstallation(principal, pin);
-          },
-          attachAgentSource(source) {
-            if (disposed) throw new AppStoreError('app_store_unavailable');
-            if (agentSource && agentSource !== source)
-              throw new AppStoreError('app_store_source_drift');
-            agentSource = source;
+            await consumer.assertSkillInstallation(principal, pin);
           }
         };
-        ctx.provide('pluginResources', services);
+        // Host getters must observe late attachment and the original Cordis lifetime.
+        for (const provider of extensions) {
+          if (Object.keys(provider.services).some((key) => Object.hasOwn(services, key)))
+            throw new AppStoreError('app_store_unavailable');
+          Object.defineProperties(services, Object.getOwnPropertyDescriptors(provider.services));
+        }
+        ctx.provide('pluginResources', services as PluginResourceServices);
       }
     }
   };

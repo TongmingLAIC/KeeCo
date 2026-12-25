@@ -86,3 +86,28 @@ it('explains an expired video output instead of a generic failure', async () => 
   );
   expect(await screen.findByText(/视频输出已过期/)).toBeTruthy();
 });
+
+it('names an unknown video job status instead of leaking its code', async () => {
+  vi.mocked(apiQuery).mockResolvedValue({
+    data: [
+      {
+        id: 'job-3',
+        status: 'future_state',
+        progress: null,
+        canCancel: false,
+        cancelRequested: false,
+        delivery: 'pending',
+        billing: 'pending',
+        errorCode: null,
+        createdAt: '2026-12-18T01:00:00Z'
+      }
+    ]
+  });
+  renderWithQueryClient(
+    <App>
+      <ModelVideoJobs modelId="video-model" />
+    </App>
+  );
+  expect(await screen.findByText('未知状态')).toBeTruthy();
+  expect(screen.queryByText('future_state')).toBeNull();
+});

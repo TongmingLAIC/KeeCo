@@ -1,0 +1,256 @@
+.template-library,
+.template-library-preview {
+  --keeco-color-text-heading: var(--keeco-catalog-heading);
+  --keeco-color-text-body: var(--keeco-catalog-body);
+  --keeco-color-text-secondary: var(--keeco-catalog-secondary);
+  --keeco-color-bg-fill: var(--keeco-catalog-canvas);
+  --keeco-color-border: var(--keeco-catalog-border);
+  --keeco-color-primary-soft: var(--keeco-catalog-tint);
+  --keeco-color-primary: var(--keeco-catalog-accent);
+  --keeco-color-primary-on-soft: var(--keeco-catalog-accent);
+}
+
+.template-library {
+  --keeco-primary-action-background: var(--keeco-catalog-accent);
+  --keeco-primary-action-foreground: var(--keeco-color-on-media);
+  --keeco-primary-action-radius: var(--keeco-radius-md);
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  color: var(--keeco-color-text-body);
+  background: var(--keeco-color-bg-container);
+}
+
+.template-library-head,
+.template-library-scroll,
+.template-library > [role='alert'] {
+  --library-inset: clamp(var(--keeco-space-4), 4cqi, 36px);
+  padding-inline: var(--library-inset);
+}
+
+.template-library-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--keeco-space-5);
+  padding-block: var(--library-inset) 28px;
+}
+
+.template-library-head h1 {
+  color: var(--keeco-color-text-heading);
+  margin: 0;
+  font-size: var(--keeco-font-title);
+  font-weight: var(--keeco-catalog-bold);
+  line-height: 32px;
+}
+
+.template-library-formats,
+.template-library-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
+
+.template-library-formats {
+  min-height: 36px;
+  justify-content: space-between;
+}
+
+.template-library-meta,
+.template-upload-empty small,
+.template-upload-tile small {
+  font-size: calc(var(--keeco-font-body) * 13 / 14);
+  font-weight: var(--keeco-weight-regular);
+  line-height: 20px;
+  color: var(--keeco-color-text-secondary);
+  white-space: nowrap;
+}
+
+.template-library-formats .keeco-view-tabs {
+  margin: 0;
+  border: 0;
+  gap: var(--keeco-space-2);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.template-library-formats .keeco-view-tab {
+  flex: none;
+  border: 0;
+  border-radius: var(--keeco-radius-md);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
+  min-width: 96px;
+  min-height: 36px;
+  padding: 0 var(--keeco-space-3);
+  outline-offset: -2px;
+}
+
+.template-library-formats .keeco-view-tab:hover {
+  background: var(--keeco-color-bg-fill);
+}
+
+.template-library-formats .keeco-view-tab[aria-selected='true'] {
+  color: var(--keeco-color-primary-on-soft);
+  background: var(--keeco-color-primary-soft);
+}
+
+.template-library-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-inline-end: 0;
+  padding-bottom: var(--library-inset);
+  scrollbar-width: thin;
+}
+
+.template-library-grid {
+  width: calc(100cqi - 2 * var(--library-inset));
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 36px var(--keeco-space-5);
+  align-items: start;
+}
+
+.template-upload-empty,
+.template-library-grid .template-upload-tile.keeco-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--keeco-space-4);
+}
+
+.template-upload-empty {
+  grid-column: 1 / -1;
+  min-height: 292px;
+  border: 1px dashed var(--keeco-color-border);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-fill);
+}
+
+.template-upload-icons {
+  display: flex;
+  gap: var(--keeco-space-2);
+  align-items: center;
+}
+
+.template-upload-icons svg {
+  width: 42px;
+  height: 42px;
+}
+.template-upload-icons [data-file-format='word'] {
+  width: 56px;
+  height: 56px;
+}
+
+.template-upload-empty .keeco-button {
+  min-width: 120px;
+  height: 38px;
+}
+
+.template-library-grid .template-upload-tile.keeco-button {
+  box-sizing: border-box;
+  height: auto;
+  width: 100%;
+  aspect-ratio: 14 / 11;
+  gap: var(--keeco-space-2);
+}
+
+.template-upload-tile small {
+  font-size: var(--keeco-font-caption);
+  word-spacing: var(--keeco-space-1);
+}
+
+.template-library-preview .template-preview-body {
+  max-height: 756px;
+}
+.template-preview-heading {
+  display: flex;
+  gap: var(--keeco-space-3);
+  align-items: center;
+  min-height: 32px;
+  padding-inline-end: var(--keeco-space-8);
+  font-size: calc(var(--keeco-font-body) * 16 / 14);
+  font-weight: var(--keeco-weight-medium);
+  color: var(--keeco-color-text-heading);
+}
+.template-preview-heading > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.template-preview-heading small {
+  flex: none;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-regular);
+  color: var(--keeco-color-text-secondary);
+}
+.template-preview-pages {
+  display: grid;
+  gap: var(--keeco-space-5);
+  justify-items: center;
+  padding: var(--keeco-space-5);
+  background: var(--keeco-color-bg-fill);
+}
+.template-preview-pages img {
+  width: 100%;
+  min-width: 0;
+  border-radius: var(--keeco-radius-checkbox);
+  box-shadow: var(--keeco-shadow-catalog);
+}
+.template-preview-pages[data-format='docx'] img {
+  max-width: 46rem;
+}
+.template-preview-pages[data-format='pptx'] img {
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+}
+.template-library-preview .template-excerpt h2 {
+  font-size: var(--keeco-font-body);
+  color: var(--keeco-color-text-secondary);
+  font-weight: var(--keeco-weight-medium);
+}
+
+@container (min-width: 1420px) {
+  .template-library-grid {
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  }
+}
+@container (max-width: 944px) {
+  .template-library-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container (max-width: 704px) {
+  .template-library-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--keeco-space-6) var(--keeco-space-4);
+  }
+}
+@container (max-width: 580px) {
+  .template-library-head {
+    gap: var(--keeco-space-3);
+    padding-block: var(--keeco-space-4);
+  }
+  .template-library-formats {
+    align-items: flex-start;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .template-library-formats .keeco-view-tabs {
+    max-width: 100%;
+    gap: var(--keeco-space-1);
+  }
+  .template-library-formats .keeco-view-tab {
+    min-width: 0;
+    padding-inline: var(--keeco-space-2);
+  }
+}
+@container (max-width: 436px) {
+  .template-library-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

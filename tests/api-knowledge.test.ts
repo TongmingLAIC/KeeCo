@@ -14,7 +14,7 @@ import {
   type KnowledgeActor
 } from '@keeco/knowledge';
 import { buildApp } from '../apps/api/src/app.js';
-import { registerKnowledgeRoutes } from '../apps/api/src/knowledge.js';
+import { registerKnowledgeRoutes } from '../packages/plugins/src/modules/knowledge/routes.js';
 
 /**
  * P16 batch 4 wiring: the knowledge REST surface on both roots — legacy wire

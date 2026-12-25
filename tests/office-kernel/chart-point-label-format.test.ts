@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
-import { utf8Encode } from '../../packages/plugins/src/modules/office/kernel/src/bytes.js';
-import { parseChart } from '../../packages/plugins/src/modules/office/kernel/src/render-chart.js';
-import { renderSvg } from '../../packages/plugins/src/modules/office/kernel/src/render-svg.js';
-import type { DisplayList } from '../../packages/plugins/src/modules/office/kernel/src/render-tree.js';
-import { parseXml } from '../../packages/plugins/src/modules/office/kernel/src/xml.js';
+import { utf8Encode } from '../../packages/office-kernel/src/bytes.js';
+import { parseChart } from '../../packages/office-kernel/src/render-chart.js';
+import { renderSvg } from '../../packages/office-kernel/src/render-svg.js';
+import type { DisplayList } from '../../packages/office-kernel/src/render-tree.js';
+import { parseXml } from '../../packages/office-kernel/src/xml.js';
 
 // A single c:dLbl can carry its own c:numFmt@formatCode, overriding the block
 // format for that point. The renderer only read the block-level numFmt, so a

@@ -12,19 +12,19 @@ import { useAuth } from '@keeco/shared/auth';
 import { useMemo, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { ChevronDown, ChevronRight, PanelLeft, Plus } from 'lucide-react';
-import { sessionTitle } from '../session/sessionTitle';
+import { sessionTitle } from '@keeco/shared/sessionTitle';
 import { SessionHistoryLabel } from '../session/SessionHistoryLabel';
-import { RemoteSessionNavigation } from '../session/RemoteSessionNavigation';
+import { sessionPeers } from '../plugins/sessionPeers';
+import { sessionNavigation } from '../plugins/sessionNavigation';
 import { MobileHomeDevices } from '../desktop/MobileHomeDevices';
-import { SidebarProjects } from '../session/ProjectNavigation';
-import { projectNavigationGroups } from '../session/projectNavigationGroups';
-import { useProjectsCatalog } from '../session/ProjectControls';
+import { SidebarProjects } from '@keeco/plugins/projects/client/navigation/ProjectNavigation';
+import { projectNavigationGroups } from '@keeco/plugins/projects/client/session/projectNavigationGroups';
+import { useProjectsCatalog } from '@keeco/plugins/projects/client/session/ProjectControls';
 import { listSessions } from '../session/sessionApi';
-import { BrowserActivityRow } from '../session/BrowserActivityIndicator';
-import { SessionProjectMenu } from '../session/SessionProjectMenu';
+import { BrowserActivityRow } from '@keeco/plugins/interactions/client/session/BrowserActivityIndicator';
 import { PinnedSessions } from '../session/PinnedSessions';
 import { SidebarLoading, SidebarLoadingScope } from '../session/SidebarLoading';
-import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
+import { NativeAgentBadge } from '@keeco/components/advanced/NativeAgentBadge';
 import { SessionActivityIndicator } from '../session/SessionActivityIndicator';
 import { useSharedSessionLayout } from '../session/SessionLayoutContext';
 import { useKeeHomeSession } from '../session/residentHomeSession';
@@ -256,7 +256,7 @@ export function WorkspaceSidebarHistory({
   }, [catalog.projects]);
   const historyEntry = (entry: SessionSummary) => (
     <li key={entry.id}>
-      <SessionProjectMenu session={entry}>
+      <sessionNavigation.Menu session={entry}>
         <BrowserActivityRow sessionId={entry.id}>
           <SidebarLink
             draggable={false}
@@ -282,7 +282,7 @@ export function WorkspaceSidebarHistory({
             {entry.lifecycle === 'archived' ? <small>{interfaceCopy('归档')}</small> : null}
           </SidebarLink>
         </BrowserActivityRow>
-      </SessionProjectMenu>
+      </sessionNavigation.Menu>
     </li>
   );
   // One flat recent list; the scheduled section follows, collapsed by default.
@@ -435,7 +435,7 @@ export function WorkspaceSidebarHistory({
         aria-busy={!mobile && !historyDevice && sidebarPending ? true : undefined}
       >
         {historyDevice ? (
-          <RemoteSessionNavigation
+          <sessionPeers.Navigation
             showDirectoryError={false}
             deviceId={historyDevice}
             refresh={reload}

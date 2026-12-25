@@ -1,73 +1,23 @@
-import { z } from 'zod';
-import { personalTodoToolDefinitions, type PersonalTodos } from '@keeco/plugins/todos';
-import { notificationToolDefinitions } from '@keeco/plugins/notifications';
-import type { NotificationService } from '@keeco/plugins/notifications';
-import type { SharedPlugin, SharedPluginTool } from './plugin-mcp-sharing.js';
+import entries, {
+  type PersonalSharedPlugin,
+  type PersonalSharedServices
+} from '@keeco/plugins/composition/bindings/personal.shared';
+import type { SharedPlugin } from './plugin-mcp-sharing.js';
 import type { LocalPluginAuthority } from './local-plugin-authority.js';
 
-export function sharedPersonalPluginTools(options: {
-  todos: PersonalTodos;
-  notifications: NotificationService;
-  todoPlugin: LocalPluginAuthority;
-  notificationPlugin: LocalPluginAuthority;
-}): SharedPlugin[] {
-  const recent = notificationToolDefinitions[0]!,
-    mark = notificationToolDefinitions[1]!;
-  const listTodos = personalTodoToolDefinitions[0]!;
-  const todos: SharedPluginTool[] = [
-    {
-      name: 'todos_read',
-      title: listTodos.title,
-      description: listTodos.description,
-      schema: listTodos.schema,
-      readOnly: true,
-      call: (owner, args) =>
-        options.todos
-          .forInvocation({ kind: 'background', principal: owner })
-          .list(owner.ownerId, args.cursor as string | undefined)
-    },
-    {
-      name: 'todos_get',
-      title: '读取单条待办',
-      description: 'Read a todo by its KeeCo ID.',
-      schema: z.strictObject({ id: z.uuidv7() }),
-      readOnly: true,
-      call: (owner, args) =>
-        options.todos
-          .forInvocation({ kind: 'background', principal: owner })
-          .get(owner.ownerId, String(args.id))
-    }
-  ];
-  const notifications: SharedPluginTool[] = [
-    {
-      name: 'notifications_read',
-      title: recent.title,
-      description: recent.description,
-      schema: recent.schema,
-      readOnly: true,
-      call: (owner, args) =>
-        options.notifications
-          .forInvocation({ kind: 'background', principal: owner })
-          .list(owner.scope.tenantId, owner.scope.userId, args.limit as number | undefined)
-    },
-    {
-      name: 'notifications_mark_read',
-      title: mark.title,
-      description: mark.description,
-      schema: mark.schema,
-      readOnly: false,
-      call: (owner, args) =>
-        options.notifications
-          .forInvocation({ kind: 'background', principal: owner })
-          .markRead(owner.scope.tenantId, owner.scope.userId, String(args.id))
-    }
-  ];
-  return [
-    { key: '@keeco/plugins/todos', authority: options.todoPlugin, tools: todos },
-    {
-      key: '@keeco/plugins/notifications',
-      authority: options.notificationPlugin,
-      tools: notifications
-    }
-  ];
+export function sharedPersonalPluginTools(
+  services: PersonalSharedServices,
+  authorityFor: (domain: string) => LocalPluginAuthority
+): SharedPlugin[] {
+  const providers: readonly PersonalSharedPlugin[] = entries;
+  const keys = new Set<string>();
+  return providers.flatMap(({ domain, tools }) => {
+    const offered = tools(services);
+    if (!offered.length) return [];
+    const authority = authorityFor(domain);
+    const key = authority.packageKey;
+    if (keys.has(key)) throw Error('Duplicate shared plugin: ' + key);
+    keys.add(key);
+    return [{ key, authority, tools: offered }];
+  });
 }

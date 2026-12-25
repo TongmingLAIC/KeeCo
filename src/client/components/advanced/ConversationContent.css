@@ -47,6 +47,19 @@ button.keeco-conversation-content[data-content-kind='file']:not([data-compact]):
 .keeco-conversation-content[data-content-kind='attachment']:hover:not(:disabled) {
   border-color: var(--ant-color-border, #d3d6dc);
 }
+.sess-column .keeco-conversation-content[data-content-kind='file']:not([data-compact]),
+.sess-column .keeco-conversation-content[data-content-kind='attachment'] {
+  border-color: var(--message-line, var(--keeco-color-split));
+  border-radius: var(--keeco-radius-md);
+  &[data-content-kind='attachment'] {
+    font-size: var(--message-detail-size, var(--keeco-font-control));
+  }
+  &:hover:not(:disabled) {
+    border-color: var(--message-line, var(--keeco-color-split));
+    background: var(--keeco-color-bg-fill);
+    box-shadow: none;
+  }
+}
 .keeco-conversation-content[data-content-kind='working-file'] {
   display: flex;
   align-items: center;

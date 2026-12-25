@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { NativeRepositoryCloneRunner } from '../packages/plugins/src/modules/project-files/repository-clone-runner.js';
+import { NativeRepositoryCloneRunner } from '../packages/plugins/src/libraries/repository/repository-clone-runner.js';
 const state = vi.hoisted(() => ({
   address: '8.8.8.8',
   missingHead: false,

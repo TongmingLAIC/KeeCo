@@ -1,12 +1,26 @@
+import type { SessionEvent } from '@keeco/harness/runtime/session';
+import { toolResultPolicy } from '@keeco/plugins/composition/tool-results';
+import { hasToolResultFailure } from '../tool-result-preview.js';
+import { skillReader, workspaceReader } from '../session-tool-roles.js';
 import type { CallCorrelationRecord } from '@keeco/harness';
 import type { PreToolDecision, ToolDefinition } from '@keeco/harness/runtime/tools';
-import { nativeDiscoveryNames, type ExecutionBinding } from '@keeco/agent-runtime';
+import {
+  nativeDiscoveryNames,
+  releasedToolNames,
+  type ExecutionBinding
+} from '@keeco/agent-runtime';
 import type { ToolSchema } from '@keeco/harness/runtime/types';
 import {
   catalogDetailTools,
+  catalogSearchTools,
   type SessionCatalogItem,
   type SessionTaskMode
 } from '@keeco/contracts';
+import {
+  defaultToolSearchBytes,
+  toolDefinitionBytes,
+  unloadedTools
+} from '@keeco/plugins/composition/tool-discovery';
 import { taskModeAllowsTool } from './task-mode.js';
 
 type DiscoveryFilter = (
@@ -26,6 +40,15 @@ export async function initialToolsForSession(tool: ToolDefinition | undefined, r
   const read = tool && sessionInitialTools.get(tool.execute);
   return read ? read(runId).catch(() => []) : [];
 }
+const nextTools = new WeakMap<ToolDefinition['execute'], { name: string; targets: string[] }>();
+export function registerNextTools(tool: ToolDefinition, names: readonly string[]) {
+  const domain = tool.name.split('.')[0] + '.';
+  const targets = [...new Set(names)].filter(
+    (name) => name.startsWith(domain) && name !== tool.name
+  );
+  nextTools.set(tool.execute, { name: tool.name, targets: targets.slice(0, 3) });
+}
+
 const discoveryFilters = new WeakMap<ToolDefinition['execute'], DiscoveryFilter>();
 const catalogSources = new WeakMap<ToolDefinition['execute'], string>();
 export function registerCatalogSource(tool: ToolDefinition) {
@@ -53,6 +76,8 @@ export interface SessionCatalogSummary {
   id: string;
   name: string;
   description: string;
+  /** Ranking vocabulary only; never shown. */
+  keywords?: readonly string[];
   digest: string;
 }
 interface RuntimeCatalog {
@@ -129,32 +154,179 @@ export async function discoverContinuedTools(
   }
 }
 
+const maxToolDefinitionBytes = 80 * 1024;
+const toolVisibility = new WeakMap<object, NativeToolVisibility>();
+export function registerToolVisibility(agent: object, visibility: NativeToolVisibility) {
+  toolVisibility.set(agent, visibility);
+}
+
+/** Fit a load into the request before its receipt is committed. The receipt
+ * records what left, so a recovered Run rebuilds the same tool list. A load the
+ * model did not ask for only takes free room. */
+export function fitLoadedTools(
+  agent: object,
+  result: Record<string, unknown>,
+  automatic = false
+): Record<string, unknown> {
+  const visibility = toolVisibility.get(agent);
+  if (!visibility || result.toolDiscovery !== 'catalog-v2' || !Array.isArray(result.loadedTools))
+    return result;
+  const { loaded, refused, released } = visibility.admit(
+    result.loadedTools as string[],
+    !automatic
+  );
+  if (automatic) return { ...result, loadedTools: loaded };
+  if (!refused.length && !released.length) return result;
+  const { nextTool, nextAction, ...rest } = result;
+  return {
+    ...rest,
+    loadedTools: loaded,
+    ...(refused.length
+      ? { hasMore: true, more: [...refused, ...((result.more as object[] | undefined) ?? [])] }
+      : nextTool === undefined
+        ? {}
+        : { nextTool }),
+    ...(released.length ? { releasedTools: released } : {}),
+    nextAction: [
+      !refused.length
+        ? nextAction
+        : loaded.length
+          ? 'One request has no room for every definition. Use the loaded operations first, then load what is missing by exact name.'
+          : 'One request has no room for these definitions. Use the operations already available or load a smaller one.',
+      released.length
+        ? 'Operations in releasedTools were removed to make room. Load one again by exact name before calling it.'
+        : ''
+    ]
+      .filter(Boolean)
+      .join(' ')
+  };
+}
+
 /**
  * Visibility only: dispatch continues to enforce the sealed capability binding.
  *
  * Tool definitions keep their first projected order within a Run. A definition
  * that becomes eligible later goes after the definitions already sent. Current
- * eligibility can still retract a definition.
+ * eligibility can still retract a definition. Definitions share one byte budget
+ * per request; they leave only when a load needs their room.
  */
 export class NativeToolVisibility {
+  private readonly receipts = new Map<string, ToolDefinition['execute']>();
   private readonly names = new Set<string>();
   private readonly automatic = new Set<string>();
+  private readonly released = new Set<string>();
+  /** Definitions of the next request by size. */
+  private readonly sizes = new Map<string, number>();
+  /** Added to and removed from the next request since the last one. */
+  private readonly promised = new Set<string>();
+  private readonly leaving = new Set<string>();
+  /** Loaded or called names, least recent first. */
+  private readonly active = new Set<string>();
+  private limit = maxToolDefinitionBytes;
+  private sentBytes = 0;
+  /** Eligible definitions the last request had no room for. */
+  omitted: string[] = [];
   private presented?: Set<string>;
   private readonly order = new Map<string, number>();
   private readonly core = new Set([
     'tools.load',
-    'catalog.search',
+    ...catalogSearchTools,
     'agent.result',
     'session.evidence.read',
     'agent.plan',
     'agent.finish'
   ]);
+  /** Definitions that never leave to make room: the surface itself refers to them. */
+  private readonly kept: ReadonlySet<string>;
 
   constructor(
     initialTools: readonly string[] = [],
-    private readonly lookup?: (name: string) => ToolDefinition | undefined
+    private readonly lookup?: (name: string) => ToolDefinition | undefined,
+    private readonly view: (schema: ToolSchema) => ToolSchema = (schema) => schema,
+    baseline: readonly string[] = []
   ) {
-    for (const name of initialTools) this.names.add(name);
+    for (const name of [...initialTools, ...baseline]) this.names.add(name);
+    this.kept = new Set([
+      ...this.core,
+      ...baseline,
+      ...(skillReader ? [skillReader] : []),
+      'catalog.consult',
+      ...(workspaceReader ? [workspaceReader] : [])
+    ]);
+  }
+
+  /** Definitions may take at most half of what the model accepts as input. */
+  fitWithin(availableInputBytes: number) {
+    this.limit = Math.min(maxToolDefinitionBytes, Math.floor(availableInputBytes / 2));
+  }
+
+  /** Bytes the next request adds to the last one. */
+  growth() {
+    return this.total() - this.sentBytes;
+  }
+
+  touch(name: string) {
+    this.active.delete(name);
+    this.active.add(name);
+  }
+
+  private total() {
+    let bytes = 0;
+    for (const size of this.sizes.values()) bytes += size;
+    return bytes;
+  }
+
+  private sizeOf({ name, description, parameters }: ToolSchema) {
+    return toolDefinitionBytes(name, description, parameters);
+  }
+
+  private measure(name: string) {
+    const definition = this.lookup?.(name);
+    return definition ? this.sizeOf(this.view(definition)) : 0;
+  }
+
+  /** Reserve room for a load. A load already changes the tool list every request
+   * starts with, so removing the least recently used definitions here costs no
+   * further provider cache. */
+  admit(names: readonly string[], makeRoom = true) {
+    const loaded: string[] = [];
+    const released: string[] = [];
+    const refused: ReturnType<typeof unloadedTools> = [];
+    const staying = new Set([...this.kept, ...this.promised, ...names]);
+    for (const name of names) {
+      if (!this.sizes.has(name)) {
+        const size = this.measure(name);
+        const recency = [...this.active];
+        const candidates = [...(makeRoom ? this.sizes.keys() : [])]
+          .filter((held) => !staying.has(held))
+          .sort((a, b) => recency.indexOf(a) - recency.indexOf(b));
+        let excess = this.total() + size - this.limit;
+        const evicted: string[] = [];
+        for (const held of candidates) {
+          if (excess <= 0) break;
+          excess -= this.sizes.get(held)!;
+          evicted.push(held);
+        }
+        // Parallel loads commit in any order, so a name one of them removed waits
+        // for the next request.
+        if (excess > 0 || this.leaving.has(name)) {
+          refused.push(
+            ...unloadedTools([{ id: name, description: this.lookup?.(name)?.description }])
+          );
+          continue;
+        }
+        for (const held of evicted) {
+          this.sizes.delete(held);
+          this.leaving.add(held);
+        }
+        released.push(...evicted);
+        this.sizes.set(name, size);
+      }
+      this.promised.add(name);
+      this.touch(name);
+      loaded.push(name);
+    }
+    return { loaded, refused, released };
   }
 
   loadedTools() {
@@ -178,19 +350,113 @@ export class NativeToolVisibility {
     this.observeDiscovery(capability, { executionPin: { capability } }, result);
   }
 
+  /** One hop from a selected entry or committed result. Only a later projection may admit it. */
+  candidates(
+    events: readonly SessionEvent[],
+    entries: readonly string[] = [],
+    initial: readonly string[] = []
+  ) {
+    const names = new Set<string>();
+    const offer = (execute: ToolDefinition['execute'] | undefined) => {
+      const rule = execute && nextTools.get(execute);
+      if (!rule) return;
+      const source = this.lookup?.(rule.name);
+      if (
+        source?.execute !== execute ||
+        source?.executionPin?.capability !== rule.name ||
+        source.executionPin.operation !== undefined ||
+        this.released.has(rule.name)
+      )
+        return;
+      for (const name of rule.targets) {
+        if (names.size >= 3) break;
+        const target = this.lookup?.(name);
+        if (
+          target?.name === name &&
+          target.executionPin?.capability === name &&
+          target.executionPin.operation === undefined &&
+          !this.released.has(name)
+        )
+          names.add(name);
+      }
+    };
+    let step: number | undefined;
+    for (let i = events.length - 1; i >= 0 && names.size < 3; i--) {
+      const event = events[i]!;
+      if (event.type === 'user/message' || event.type === 'turn/end') break;
+      if (event.type !== 'tool/result' || event.surfaceOp !== 'append') continue;
+      if (step !== undefined && event.data.step !== step) break;
+      step = event.data.step;
+      if (!event.data.message.isError) offer(this.receipts.get(event.data.message.toolCallId));
+    }
+    if (step === undefined) {
+      for (const name of entries) offer(this.lookup?.(name)?.execute);
+      const first = events.findIndex((event) => event.type === 'user/message');
+      if (
+        !events.some(
+          (event, index) =>
+            event.type === 'tool/result' || (event.type === 'user/message' && index !== first)
+        )
+      )
+        for (const name of initial) offer(this.lookup?.(name)?.execute);
+    }
+    return [...names];
+  }
+
+  private rememberSource(
+    source: string,
+    intent: Parameters<typeof nativeDiscoveryNames>[1],
+    result: unknown,
+    callId: string
+  ) {
+    if (
+      !intent?.notDispatched &&
+      intent?.executionPin?.capability === source &&
+      intent.executionPin.operation === undefined
+    ) {
+      const tool = this.lookup?.(source);
+      const ref = intent.arguments?.callId;
+      // A page of a current-run receipt retains the original operation's available actions.
+      const origin =
+        source === 'agent.result' && typeof ref === 'string' && ref.startsWith('tool:')
+          ? this.receipts.get(ref.slice(5))
+          : tool?.name === source && nextTools.get(tool.execute)?.name === source
+            ? tool.execute
+            : undefined;
+      if (origin && !hasToolResultFailure(result) && !toolResultPolicy(source)?.failed?.(result)) {
+        this.receipts.set(callId, origin);
+        if (this.receipts.size > 16) this.receipts.delete(this.receipts.keys().next().value!);
+      }
+    }
+  }
+
   observeDiscovery(
     source: string,
     intent: Parameters<typeof nativeDiscoveryNames>[1],
-    result: unknown
+    result: unknown,
+    callId?: string
   ) {
+    if (callId) this.rememberSource(source, intent, result, callId);
     const automatic = source !== 'tools.load';
     if (automatic && !isCatalogSource(this.lookup?.(source), source)) return;
-    for (const name of nativeDiscoveryNames(source, intent, result)) {
+    const loaded = nativeDiscoveryNames(source, intent, result);
+    // A released definition stays callable for the response that already saw it.
+    if (loaded.length && !automatic)
+      for (const name of releasedToolNames(result)) {
+        this.names.delete(name);
+        this.automatic.delete(name);
+        this.sizes.delete(name);
+        this.released.add(name);
+      }
+    for (const name of loaded) {
+      this.released.delete(name);
+      this.touch(name);
       // An automatic load cannot authorize a sibling call in the same model
       // response. Publish it only after the next surface's live policy check.
       if (automatic && !this.names.has(name)) this.automatic.add(name);
       this.names.add(name);
       if (!automatic) this.presented?.add(name);
+      if (!this.sizes.has(name)) this.sizes.set(name, this.measure(name));
     }
   }
 
@@ -199,6 +465,7 @@ export class NativeToolVisibility {
   }
 
   restore(calls: readonly CallCorrelationRecord[], sessionId: string) {
+    const pending: (() => void)[] = [];
     for (const call of calls) {
       if (call.kind === 'model') {
         const input = call.modelInput;
@@ -209,10 +476,13 @@ export class NativeToolVisibility {
           Array.isArray(input.request.tools)
         ) {
           const names = new Set<string>();
-          for (const schema of input.request.tools) {
-            const name = (schema as Partial<ToolSchema> | null)?.name;
-            if (typeof name === 'string') names.add(name);
-          }
+          this.sizes.clear();
+          for (const schema of input.request.tools as (ToolSchema | null)[])
+            if (typeof schema?.name === 'string') {
+              names.add(schema.name);
+              this.sizes.set(schema.name, this.sizeOf(schema));
+            }
+          this.sentBytes = this.total();
           this.presented = names;
           this.remember(names);
           // Older Runs can have recorded a different order on a later request.
@@ -233,22 +503,71 @@ export class NativeToolVisibility {
         continue;
       const result = call.receipt.result as { isError?: unknown; value?: unknown } | undefined;
       if (result?.isError !== false) continue;
+      this.touch(call.providerOrTool);
       this.observeDiscovery(call.providerOrTool, call.intent, result.value);
+      if (call.runtimeCallId)
+        pending.push(() =>
+          this.rememberSource(call.providerOrTool, call.intent, result.value, call.runtimeCallId!)
+        );
     }
+    // Deferred definitions get their trusted implementation only after reauthorization.
+    return () => {
+      for (const record of pending) record();
+      pending.length = 0;
+    };
   }
 
-  project(schemas: ToolSchema[], continued?: ReadonlySet<string>, record = true) {
-    const visible = schemas.filter(
-      (schema) =>
-        this.core.has(schema.name) ||
-        (this.names.has(schema.name) && !this.automatic.has(schema.name)) ||
-        continued?.has(schema.name)
-    );
+  project(
+    schemas: ToolSchema[],
+    continued?: ReadonlySet<string>,
+    record = true,
+    optional?: ReadonlySet<string>
+  ) {
+    const candidates = schemas
+      .filter(
+        ({ name }) =>
+          this.core.has(name) ||
+          (!this.released.has(name) &&
+            ((this.names.has(name) && !this.automatic.has(name)) || continued?.has(name)))
+      )
+      .map((schema) => this.view(schema));
+    // What the model already holds stays. Anything new takes the room that is
+    // left, smallest first, so one large definition cannot displace several.
+    const sizes = new Map(candidates.map((schema) => [schema.name, this.sizeOf(schema)]));
+    const extra = (name: string) => !this.names.has(name) && !!optional?.has(name);
+    const holds = ({ name }: ToolSchema) =>
+      this.kept.has(name) || (!extra(name) && !!this.presented?.has(name));
+    let bytes = 0;
+    for (const schema of candidates) if (holds(schema)) bytes += sizes.get(schema.name)!;
+    let optionalBytes = 0;
+    const omitted = new Set<string>();
+    for (const schema of candidates
+      .filter((schema) => !holds(schema))
+      .sort(
+        (a, b) =>
+          Number(extra(a.name)) - Number(extra(b.name)) || sizes.get(a.name)! - sizes.get(b.name)!
+      )) {
+      const size = sizes.get(schema.name)!;
+      const suggested = extra(schema.name);
+      if (bytes + size > this.limit || (suggested && optionalBytes + size > defaultToolSearchBytes))
+        omitted.add(schema.name);
+      else {
+        bytes += size;
+        if (suggested) optionalBytes += size;
+      }
+    }
+    const visible = candidates.filter(({ name }) => !omitted.has(name));
     const position = (schema: ToolSchema) => this.order.get(schema.name) ?? this.order.size;
     visible.sort((a, b) => position(a) - position(b));
     if (record) {
       this.presented = new Set(visible.map((schema) => schema.name));
       this.remember(this.presented);
+      this.omitted = [...omitted].filter((name) => !extra(name));
+      this.promised.clear();
+      this.leaving.clear();
+      this.sizes.clear();
+      for (const name of this.presented) this.sizes.set(name, sizes.get(name)!);
+      this.sentBytes = bytes;
     }
     return visible;
   }

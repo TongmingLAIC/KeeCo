@@ -1,6 +1,9 @@
 apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
+  annotations:
+    keeco.dev/desktop-mobile-catalog: visible
+    keeco.dev/web-installation: shared
   name: model-routing
   version: 0.1.0
   icon: icon.svg

@@ -1,22 +1,16 @@
 import type { StandardActor, StandardResourceContext } from '@keeco/plugin-platform';
 import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
 import type { DiscoveredMcpService } from '@keeco/contracts';
-import type { MemoryServerStatus } from '@keeco/plugins/memory/public';
+import type { MemoryServerStatus } from '../../../libraries/memory-status.js';
 import { isShippedLinkeeMemDigest } from './offer.js';
 
-type Target = {
-  installation: string;
-  tenant: string;
-  subject: string;
-  url: string;
-  requires_auth: number;
-  serve_local: number;
-  client_installation: string | null;
-};
+import type {
+  MemoryTargetRecord as Target,
+  ExistingMemoryClient as ExistingClient,
+  MemoryListenerScan as Scan
+} from '../../../composition/slots/memory.host.js';
 const component = 'mcp:linkeemem';
 
-type ExistingClient = (actor: StandardActor, installation: string, url: string) => Promise<string>;
-type Scan = () => Promise<{ listeners: DiscoveredMcpService[]; scanFailed: boolean }>;
 export function isLocalLinkeeMem(server: DiscoveredMcpService) {
   const url = URL.parse(server.url);
   return (

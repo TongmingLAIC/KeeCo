@@ -1,6 +1,6 @@
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import type { WorkflowNativeNodeKind } from '@keeco/plugins/agents/client/lifecycle';
+import type { WorkflowNativeNodeKind } from '@keeco/contracts/graph-definition';
 import type { WorkflowSecurityMaterial } from '@keeco/shared/api/types/agentLifecycle';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Button, IconButton, ListItemButton, Select, Switch } from '@keeco/components/basic';

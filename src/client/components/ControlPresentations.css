@@ -179,18 +179,11 @@
   }
 }
 .sess-grant.keeco-system-card {
-  border-color: var(--keeco-color-split);
-}
-.sess-grant.keeco-system-card {
-  border-radius: var(--keeco-radius-lg);
-}
-.sess-grant.keeco-system-card {
+  border-color: var(--message-line, var(--keeco-color-split));
+  border-radius: var(--keeco-radius-md);
   background: var(--keeco-color-bg-container);
-}
-.sess-grant.keeco-system-card {
-  font-size: var(--keeco-font-control);
-}
-.sess-grant.keeco-system-card {
+  font-size: var(--keeco-font-content);
+  color: var(--message-ink, var(--keeco-color-text-body));
   line-height: var(--keeco-leading-body);
 }
 .sess-grant-actions button.keeco-button:disabled {
@@ -271,4 +264,30 @@
     border-radius: var(--keeco-radius-lg);
     font-size: var(--keeco-font-content);
   }
+}
+
+.workspace-rail-utilities .desktop-update-action {
+  padding: 0;
+  border-radius: var(--keeco-radius-md);
+  color: var(--keeco-color-primary);
+  background: var(--keeco-color-primary-soft);
+}
+
+.sess-plugin-trigger.keeco-button {
+  color: var(--message-muted, var(--keeco-color-text-secondary));
+  font-size: var(--message-detail-size, var(--keeco-font-control));
+}
+
+.sess-plugin-trigger.keeco-button:is(:hover, :focus-visible, [aria-expanded='true']) {
+  color: var(--message-ink, var(--keeco-color-text-body));
+  background: transparent;
+}
+
+button.sess-tool-file-link {
+  color: inherit;
+  font-size: inherit;
+}
+
+.sess-tool-file-link:is(:hover, :focus-visible) {
+  color: var(--message-ink, var(--keeco-color-text-body));
 }

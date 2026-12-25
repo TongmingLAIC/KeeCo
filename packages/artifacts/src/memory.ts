@@ -8,6 +8,7 @@ export class InMemoryArtifactMetaStore implements ArtifactMetaStore {
     let bytes = 0,
       uploads = 0;
     for (const row of this.records.values()) {
+      if (row.blobKey?.startsWith('originals/')) continue;
       if (
         owner &&
         (row.tenantId !== owner.tenantId || (owner.createdBy && row.createdBy !== owner.createdBy))
@@ -25,7 +26,13 @@ export class InMemoryArtifactMetaStore implements ArtifactMetaStore {
   async findLiveBlob(digest: string, afterKey = ''): Promise<string | null> {
     let next: string | null = null;
     for (const row of this.records.values()) {
-      if (row.digest !== digest || row.status !== 'available' || !row.blobKey) continue;
+      if (
+        row.digest !== digest ||
+        row.status !== 'available' ||
+        !row.blobKey ||
+        row.blobKey.startsWith('originals/')
+      )
+        continue;
       if (row.blobKey > afterKey && (next === null || row.blobKey < next)) next = row.blobKey;
     }
     return next;
@@ -104,7 +111,10 @@ export class InMemoryArtifactMetaStore implements ArtifactMetaStore {
     const matches = [...this.records.values()]
       .filter(
         (record) =>
-          record.tenantId === tenantId && record.digest === digest && record.status === 'available'
+          record.tenantId === tenantId &&
+          record.digest === digest &&
+          record.status === 'available' &&
+          !record.blobKey?.startsWith('originals/')
       )
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
     return matches[0] ? clone(matches[0]) : null;

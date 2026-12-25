@@ -1,6 +1,8 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 
-export function officeCallFailure(message: string, failureCode?: string) {
+export function officeCallFailure(raw: string, failureCode?: string) {
+  // The legacy bridge appended argument guidance even to review errors.
+  const message = raw.replace(/\. Supply correct parameters before retrying\.$/, '');
   const [summary, finding] = message.split('\n已发现待修改内容：', 2);
   const timeout =
     /^内容核验超时，草稿已保存。已完成 (\d{1,7}) 条初核、(\d{1,7}) 条复核。继续导出将从这里接续。$/.exec(
@@ -30,7 +32,7 @@ export function officeCallFailure(message: string, failureCode?: string) {
     }
     case 'office.publication_review_stalled':
       return interfaceCopy(
-        '多次核验均无新进展，已停止自动重试。草稿已保存，可稍后在会话中继续导出。'
+        '内容核验已暂停，草稿已保存，尚未发布。可在后续会话中继续核验同一版草稿。'
       );
     case 'office.publication_review_pending':
       return interfaceCopy('内容核验暂未完成，草稿已保存。请在同一文档上重试导出。');
@@ -40,6 +42,24 @@ export function officeCallFailure(message: string, failureCode?: string) {
       return interfaceCopy('文档版本已变化。请打开最新版本后重试。');
     case 'office.permission_denied':
       return interfaceCopy('当前身份没有执行这项文档操作的权限。');
+  }
+  const code = message
+    .replace(/^Error: /, '')
+    .split(':', 1)[0]
+    ?.trim();
+  switch (code) {
+    case 'office_catalog_history_source_changed':
+      return interfaceCopy(
+        '会话引用的主题或模板版本未通过校验。可在新会话中打开已保存的文档继续。'
+      );
+    case 'office_history_source_unavailable':
+    case 'office_history_evidence_unverifiable':
+    case 'office_preference_history_ledger_unavailable':
+      return interfaceCopy('历史文档操作记录未通过校验。已保存的文档仍保留。');
+    case '此文档或来源文件权限已关闭。':
+      return interfaceCopy(
+        '文档或来源文件的授权校验未通过。请先查看文档当前状态，避免重复创建或重复写入。'
+      );
   }
   // Older receipts contain only the public message from the Office service.
   if (message === 'office: document or proposal not found')

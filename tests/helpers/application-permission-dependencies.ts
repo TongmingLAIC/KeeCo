@@ -597,6 +597,8 @@ export async function historicalFixture(
           ...args,
           invocation: {
             runId: f.run.id,
+            callId: origin.callId,
+            attemptId: origin.attemptId,
             bindingDigest: f.run.binding!.closureDigest,
             generation: f.run.leaseGeneration
           }

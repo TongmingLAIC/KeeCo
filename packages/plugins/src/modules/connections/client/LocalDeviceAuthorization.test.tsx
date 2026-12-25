@@ -20,7 +20,14 @@ const challenge = {
 };
 const connected = vi.fn();
 const closed = vi.fn();
-function mount(onConnectedFn: () => void = connected, { open = true, autoStart = true } = {}) {
+function mount(
+  onConnectedFn: () => void = connected,
+  {
+    open = true,
+    autoStart,
+    onUseInvitation
+  }: { open?: boolean; autoStart?: boolean; onUseInvitation?(): void } = {}
+) {
   // Mirror the app-wide client (main.tsx): focus refetching is OFF by
   // default, so every focus recovery below must come from THIS page's own
   // opt-in, never from the client baseline.
@@ -32,6 +39,7 @@ function mount(onConnectedFn: () => void = connected, { open = true, autoStart =
       <LocalDeviceAuthorization
         open={open}
         autoStart={autoStart}
+        onUseInvitation={onUseInvitation}
         initialOrigin={origin}
         onConnected={fn}
         onClose={closed}
@@ -110,6 +118,56 @@ it('requires a deliberate action before contacting the service from a desktop la
   } finally {
     browser.mockRestore();
   }
+});
+
+it('offers an invitation before starting login at the configured enterprise site', async () => {
+  const browser = vi.spyOn(window, 'open').mockImplementation(() => null);
+  const onUseInvitation = vi.fn();
+  request.mockResolvedValueOnce(challenge).mockResolvedValue({ state: 'pending' });
+  try {
+    mount(connected, { autoStart: false, onUseInvitation });
+    expect(screen.getByRole('dialog', { name: '连接企业' })).toBeTruthy();
+    expect(screen.getByText(origin)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '使用已有邀请' }));
+    expect(onUseInvitation).toHaveBeenCalledOnce();
+    expect(request).not.toHaveBeenCalled();
+    expect(browser).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '登录并确认' }));
+    await screen.findByRole('button', { name: '取消本次授权' });
+    expect(screen.queryByRole('button', { name: '使用已有邀请' })).toBeNull();
+    expect(browser).toHaveBeenCalledWith(
+      `${challenge.verificationUrl}#code=${challenge.userCode}`,
+      '_blank',
+      'noopener,noreferrer'
+    );
+    expect(callsTo('/start')).toBe(1);
+  } finally {
+    browser.mockRestore();
+  }
+});
+
+it('opens enterprise login on the first mobile tap and reuses the challenge if opening fails', async () => {
+  mobile.present.mockReturnValue(true);
+  mobile.perform
+    .mockRejectedValueOnce(Error('unavailable'))
+    .mockResolvedValue({ status: 'opened' });
+  request.mockResolvedValueOnce(challenge).mockResolvedValue({ state: 'pending' });
+  mount(connected, { autoStart: false, onUseInvitation: vi.fn() });
+  expect(mobile.perform).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '登录并确认' }));
+  await screen.findByText('无法打开系统浏览器，请重试。');
+  expect(mobile.perform).toHaveBeenCalledWith(
+    'browser.open',
+    { url: `${challenge.verificationUrl}#code=${challenge.userCode}` },
+    expect.any(AbortSignal)
+  );
+  fireEvent.click(screen.getByRole('button', { name: '重新打开浏览器' }));
+  await waitFor(() => expect(screen.queryByText('无法打开系统浏览器，请重试。')).toBeNull());
+  expect(mobile.perform).toHaveBeenCalledTimes(2);
+  expect(callsTo('/start')).toBe(1);
+  fireEvent.click(screen.getByRole('button', { name: '取消本次授权' }));
+  await waitFor(() => expect(closed).toHaveBeenCalledOnce());
+  expect(callsTo('/cancel')).toBe(1);
 });
 
 it('recovers a failed status check without creating another device challenge', async () => {

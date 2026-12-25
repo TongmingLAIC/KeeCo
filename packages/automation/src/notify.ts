@@ -1,3 +1,4 @@
+import { automationRunReasonLabel } from '@keeco/contracts';
 import type { AutomationRunSettled } from './dispatcher.js';
 
 /**
@@ -36,6 +37,7 @@ export function automationRunNotifier(sink: AutomationNotifySink) {
       ...(zone ? { timeZone: zone } : {})
     });
     const succeeded = settled.status === 'succeeded';
+    const reason = settled.reason ? (automationRunReasonLabel(settled.reason) ?? null) : null;
     await sink.create({
       sourceKey: 'automation-run:' + settled.run.id,
       tenantId: settled.run.tenantId,
@@ -43,7 +45,7 @@ export function automationRunNotifier(sink: AutomationNotifySink) {
       title: succeeded ? '自动化任务已完成' : '自动化任务执行失败',
       body: succeeded
         ? `「${name}」已于 ${when} 完成，可查看运行结果。`
-        : `「${name}」于 ${when} 执行失败${settled.reason ? `（${settled.reason}）` : ''}，可查看运行记录处理。`,
+        : `「${name}」于 ${when} 执行失败${reason ? `（${reason}）` : ''}，可查看运行记录处理。`,
       level: succeeded ? 'success' : 'error',
       actionLabel: '查看任务',
       actionRoute: '/automations/' + encodeURIComponent(settled.run.taskId)

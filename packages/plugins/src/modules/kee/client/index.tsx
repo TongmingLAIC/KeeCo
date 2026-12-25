@@ -9,6 +9,7 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { apiRequest } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useUserDefaultModel } from '@keeco/shared/hooks/useUserDefaultModel';
 import { useRecordHomeWorkspace } from '@keeco/shared/systemAppearance/homeRecentUsage';
@@ -30,16 +31,8 @@ export type { KeePanelView } from './workspace';
 
 const bindingPath = '/api/v1/resident-agents/keeco.kee';
 
-export type KeeSessionRenderer = (
-  id: string,
-  conversation: {
-    profile: { name: string; avatarUrl: string };
-    greeting: string;
-    onAdmissionBlocked: (blocked: boolean) => void;
-    heading: ReactNode;
-    scrollIntro?: ReactNode;
-  }
-) => ReactNode;
+export type KeeSessionRenderer =
+  import('@keeco/shared/pluginUI/embeddedSession').EmbeddedSessionRenderer;
 
 export default function KeePage({
   session,

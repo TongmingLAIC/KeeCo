@@ -19,6 +19,11 @@
   min-inline-size: 0;
   cursor: pointer;
 }
+.sess-plugin-trigger > :is(.sess-plugin-tag, .sess-plugin-state) {
+  color: inherit;
+  background: transparent;
+  font-size: inherit;
+}
 .sess-plugin-trigger > .sess-plugin-tag {
   padding-inline-start: 0;
 }
@@ -40,6 +45,11 @@
 }
 .sess-plugin-state[data-standing='running'] .sess-plugin-state-dot {
   color: var(--keeco-color-primary);
+}
+.sess-plugin-trigger
+  :is([data-standing='mounted'], [data-standing='running'])
+  .sess-plugin-state-dot {
+  color: inherit;
 }
 .sess-plugin-state[data-standing='waiting'] .sess-plugin-state-dot {
   color: var(--keeco-color-warning);
@@ -87,18 +97,13 @@
 .sess-plugin-source {
   max-width: min(100%, 12rem);
   padding: 0 var(--keeco-space-1);
-  font-size: var(--keeco-font-caption);
+  font-size: var(--message-detail-size, var(--keeco-font-control));
 }
 a.sess-tool-provider.sess-plugin-source,
 .sess-tool-provider > .sess-plugin-source {
   min-height: 0;
-  color: var(--keeco-color-text-secondary);
+  color: inherit;
   text-decoration: none;
-}
-a.sess-tool-provider.sess-plugin-source:is(:hover, :focus-visible),
-a.sess-tool-provider.sess-plugin-source[aria-expanded='true'] {
-  background: transparent;
-  color: var(--keeco-color-primary);
 }
 
 /* Up to three plugin marks in the capsule's icon, overlapping as the member faces do. */

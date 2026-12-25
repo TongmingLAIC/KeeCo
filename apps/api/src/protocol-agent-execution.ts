@@ -11,7 +11,10 @@ import {
   type RunStore
 } from '@keeco/agent-runtime';
 import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
-import type { ExternalAgentStore, ExternalAgentAuthority } from '@keeco/plugins/external-agents';
+import type {
+  ExternalAgentStore,
+  ExternalAgentAuthority
+} from '@keeco/plugins/composition/libraries/external-protocol';
 import {
   AcpClientRole,
   InMemoryAcpProtocolStore,

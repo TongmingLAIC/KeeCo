@@ -1,7 +1,7 @@
 import {
   auditRecordTitle,
   auditResourceTypeLabel
-} from '@keeco/plugins/console-ui/client/pages/shared/auditDisplay';
+} from '@keeco/plugins/libraries/console/client/pages/shared/auditDisplay';
 
 const actionTitles = new Map([
   ['account.management_session.issue', '签发管理会话'],

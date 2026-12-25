@@ -1,4 +1,4 @@
-import { isOfficeHistoryTool } from '@keeco/plugins/office/host/history-tools';
+import { isOfficeHistoryTool } from '@keeco/plugins/composition/libraries/documents/host/history-tools';
 import { withDomainHistoryEvidence } from './domain-history-evidence.js';
 import type { SessionEvidenceLineagePorts } from './memory-evidence-lineage.js';
 import type { SessionEvidenceOptions } from './session-evidence.js';

@@ -1,24 +1,11 @@
+import type { ModelToolOwners } from '../../libraries/model/tools.js';
+export type { ModelToolOwners } from '../../libraries/model/tools.js';
 import { z } from 'zod';
-import {
-  createEmbeddingClient,
-  type EmbeddingRequest,
-  type NativeModelCall
-} from '@keeco/model-gateway';
-import type { RunRecord } from '@keeco/agent-runtime';
+import { createEmbeddingClient, type EmbeddingRequest } from '@keeco/model-gateway';
 import { sessionToolContext } from '../tool-context.js';
 import type { BuiltinToolContribution } from '../types.js';
 import { modelMediaFileFields, type ModelMediaRequest } from './media-operations.js';
 import { modelOperationIds } from './tool-contract.js';
-
-export interface ModelToolOwners {
-  call: NativeModelCall;
-  media?(
-    run: RunRecord,
-    input: ModelMediaRequest,
-    signal?: AbortSignal,
-    dispatch?: Parameters<BuiltinToolContribution['run']>[3]
-  ): Promise<Record<string, unknown>>;
-}
 
 export function modelToolContributions(
   resolve: () => ModelToolOwners | null
@@ -85,6 +72,7 @@ export function modelToolContributions(
         }
       },
       sideEffect: 'none',
+      parallelRead: false,
       description:
         'Generate text or multimodal embeddings with an explicitly selected, authorized embedding model. Structured input is an array of text/media items; a multimodal item with content fuses its parts into one vector. Media sources use HTTPS URLs or bounded base64 for indexing, retrieval or vector comparison. Requires a separate embedding route; never replaces the agent conversation model. Returns indexed vectors and provider-reported usage.',
       schema: z.strictObject({

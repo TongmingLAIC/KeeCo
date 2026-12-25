@@ -250,7 +250,7 @@ describe('automatic recoverable Coding context', () => {
     }
   );
 
-  it.each(['workspace.files.read', 'catalog.search'])(
+  it.each(['workspace.files.read', 'plugins.search'])(
     'budgets the first oversized %s result on the next model request, even with ample context',
     async (tool) => {
       const f = await fixture('auto', 1_000_000);
@@ -294,7 +294,7 @@ describe('automatic recoverable Coding context', () => {
         manifest: '样式'.repeat(3000)
       }));
       const content = JSON.stringify({ templates });
-      const evidence = { ...source, tool: 'catalog.search', result: { ...source.result, content } };
+      const evidence = { ...source, tool: 'plugins.search', result: { ...source.result, content } };
       f.entries.set('read-0', evidence);
       f.entries.set(evidence.callId, evidence);
       f.transcript[1]!.toolCalls![0]!.name = evidence.tool;

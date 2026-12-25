@@ -1,9 +1,9 @@
-import { acquireSpeechAudio, type SpeechAudioSource } from './meetingAudioSource';
-import type { CreateSpeechStream, SpeechStream } from '@keeco/shared/pluginUI/speech';
+import { acquireSpeechAudio } from './meetingAudioSource';
+import type { SpeechStream } from '@keeco/shared/pluginUI/speech';
 import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { audioRecordingMimeType } from '@keeco/components/advanced/audioRecordingFormat';
-import { SegmentedAudioRecorder, type AudioCheckpoint } from './segmentedAudioRecorder';
+import { SegmentedAudioRecorder } from './segmentedAudioRecorder';
 import type { CaptureInterruptionReason } from '@keeco/contracts';
 import { SilenceGate } from './silenceGate';
 // Keep the worklet on the page origin under script-src 'self'. Small assets must
@@ -12,41 +12,16 @@ import captureWorkletURL from './asrCapture.worklet.js?url&no-inline';
 
 const endGraceMs = 15_000;
 
-export interface StreamingSpeechCaptureHandlers {
-  onFinal(text: string): void;
-  onPartial(text: string): void;
-  onError(message: string): void;
-  onEnded?(): void;
-  onRecordingLimit?(): void;
-  onSpeechStatus?(message: string): void;
-}
-
-export interface StreamingSpeechCaptureOptions {
-  createSpeechClient: CreateSpeechStream;
-  preparedAudio?: SpeechAudioSource;
-  /** Meetings keep recording while a transient speech transport reconnects. */
-  reconnectSpeech?: boolean;
-  asrModelId?: string | undefined;
-  /** Withhold sustained silence from the recognizer; the local recording is unaffected. */
-  gateSilence?: boolean;
-  /** Keep a local WebM/Opus copy while sending PCM frames to ASR. */
-  recordAudio?: boolean;
-  /** Meeting mode must not silently degrade to transcript-only capture. */
-  requireAudio?: boolean;
-  /** Discard the optional local copy once it exceeds this bound. */
-  maxRecordingBytes?: number;
-  /** Durable meeting recording replaces the bounded in-memory optional copy. */
-  audioCheckpoint?: (value: AudioCheckpoint) => Promise<void>;
-}
-
-export interface StreamingSpeechCaptureResult {
-  audioBlob: Blob | null;
-  audioLimitExceeded: boolean;
-  interruption?: CaptureInterruptionReason;
-  /** Observed interruption time relative to capture start, not an ASR sample timestamp. */
-  interruptionAtMs?: number;
-}
-
+import type {
+  StreamingSpeechCaptureHandlers,
+  StreamingSpeechCaptureOptions,
+  StreamingSpeechCaptureResult
+} from '@keeco/shared/pluginUI/speechCapture';
+export type {
+  StreamingSpeechCaptureHandlers,
+  StreamingSpeechCaptureOptions,
+  StreamingSpeechCaptureResult
+};
 export function streamingSpeechCaptureSupported(): boolean {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
   if (!window.isSecureContext) return false;

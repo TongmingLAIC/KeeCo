@@ -1,3 +1,4 @@
+import { agentAuthoring } from '@keeco/shared/pluginUI/agentAuthoring';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StateIcon, StatusNotice } from '@keeco/components/basic/StatusNotice';
@@ -52,7 +53,8 @@ import {
   type WorkflowExecutionView
 } from '@keeco/shared/api';
 import { formatFullDateTime } from '@keeco/shared/domain';
-import { presentWorkflowActivity } from '@keeco/plugins/sessions/client/workflowActivityPresentation';
+import { workflowActivity } from '@keeco/shared/pluginUI/workflowActivity';
+import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
 import {
   useRecordAttestation,
   useSavedAttestation,
@@ -69,15 +71,11 @@ import {
   PageHeader,
   PagePanel
 } from '@keeco/components/advanced/PageSkeletons';
-import { useWorkflows } from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
+
 import { useCan } from '@keeco/shared/auth';
 import { useUsers } from '@keeco/shared/hooks';
 import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
-import {
-  workflowExecutionStatusPresentation,
-  workflowEffectStatusLabel,
-  workflowFailurePresentation
-} from '@keeco/plugins/authoring/client/agentWorkflow/model/workflowExecutionPresentation';
+import { workflowRuns } from '@keeco/shared/pluginUI/workflowRuns';
 import { buildSessionTrace, type SessionTracePair } from './sessionTraceReading';
 import type { MonitorEvent } from './sessionMonitorEvents';
 import { useSessionMonitorRuns, type SessionMonitorRun } from './useSessionMonitorRuns';
@@ -117,12 +115,12 @@ interface RunRow {
 
 /** Resolves workflow and member names from lists the console already reads; ids stay as the fallback. */
 function useDisplayNames() {
-  const workflows = useWorkflows({ staleTime: 60_000 });
+  const workflows = agentAuthoring?.useWorkflows({ staleTime: 60_000 });
   const canReadMembers = useCan('user.create');
   const users = useUsers({ enabled: canReadMembers, staleTime: 60_000 });
   return useMemo(() => {
     const workflowNames = new Map(
-      (workflows.data ?? []).map((item) => [item.id, item.name.trim() || item.id])
+      (workflows?.data ?? []).map((item) => [item.id, item.name.trim() || item.id])
     );
     const userNames = new Map(
       (users.data ?? []).map((user) => [user.id, user.displayName || user.email || user.id])
@@ -132,7 +130,7 @@ function useDisplayNames() {
       workflow: (id?: string | null) => (id ? (workflowNames.get(id) ?? id) : undefined),
       user: (id?: string | null) => (id ? (userNames.get(id) ?? id) : undefined)
     };
-  }, [users.data, workflows.data]);
+  }, [users.data, workflows?.data]);
 }
 
 const nativeStatuses: Record<string, string> = {
@@ -244,7 +242,10 @@ function listStatus(row: RunRow) {
   if (row.status === 'queued' || row.status === 'pending') return '排队中';
   if (row.status === 'running' || row.status === 'waiting' || row.status === 'suspended')
     return '运行中';
-  return workflowExecutionStatusPresentation(row.status, row.workflow?.attention).label;
+  return (
+    workflowRuns?.workflowExecutionStatusPresentation(row.status, row.workflow?.attention).label ??
+    '状态更新中'
+  );
 }
 
 function needsVerification(row: RunRow) {
@@ -336,7 +337,7 @@ function executionStateLabel(status: string) {
   if (status === 'succeeded') return '成功';
   if (status === 'queued' || status === 'pending') return '排队中';
   if (status === 'running' || status === 'waiting' || status === 'suspended') return '运行中';
-  return workflowExecutionStatusPresentation(status).label;
+  return workflowRuns?.workflowExecutionStatusPresentation(status).label ?? '状态更新中';
 }
 
 function cancelFact(status: string, requestedAt?: string | null) {
@@ -368,7 +369,7 @@ function effectLabel(effect: WorkflowEffectJournalView) {
   if (effect.status === 'unknown' || pendingEffect(effect)) return '结果不确定';
   // status can be a resolution outcome (confirmed_applied / confirmed_not_applied)
   // without an attestation; the shared helper names every ledger code.
-  return workflowEffectStatusLabel(effect.status);
+  return workflowRuns?.workflowEffectStatusLabel(effect.status) ?? '状态更新中';
 }
 
 function UnknownEffectResolutionModal({
@@ -924,7 +925,7 @@ function sessionFailureCopy(failureCode: string | null | undefined, pairs: Sessi
   const kept = pairs.some((pair) => pair.kind === 'tool' || pair.kind === 'agent');
   if (failureCode && /timeout|timed_out/.test(failureCode) && models.length)
     return `模型请求 ${models.length} 的最后一次尝试超时${kept ? '；此前工具与子智能体结果已保留。' : '。'}`;
-  const failure = failureCode ? workflowFailurePresentation(failureCode) : null;
+  const failure = failureCode ? workflowRuns?.workflowFailurePresentation(failureCode) : null;
   return failure?.guidance || '本次运行已失败。';
 }
 
@@ -1023,7 +1024,9 @@ function SessionFailureDetail({
     runStatus: new Map([[run.id, run.status]])
   });
   const pairs = trace.runs.find((item) => item.key === run.id)?.pairs ?? [];
-  const failure = run.failureCode ? workflowFailurePresentation(run.failureCode) : null;
+  const failure = run.failureCode
+    ? workflowRuns?.workflowFailurePresentation(run.failureCode)
+    : null;
   const started = dateParts(run.createdAt);
   const later = siblings
     .filter(
@@ -1140,7 +1143,7 @@ function SessionFailureDetail({
               { label: '取消状态', value: cancelFact(status) },
               failure && {
                 label: '失败原因',
-                value: `${failure.title}（${run.failureCode}）`
+                value: failure.title
               },
               { label: '运行 ID', value: run.id, copy: true },
               { label: '会话 ID', value: run.sessionId, copy: true }
@@ -1232,13 +1235,16 @@ function WorkflowFailureDetail({
       </>
     );
   const { execution, effects = [] } = observation.data;
-  const activity = presentWorkflowActivity(observation.data);
+  if (!workflowActivity) return <UnavailableSurface />;
+  const activity = workflowActivity.presentWorkflowActivity(observation.data);
   const pending = effects.filter(pendingEffect);
   const external =
     pending.length > 0 ||
     execution.failureCode === 'effect_outcome_unknown' ||
     execution.failureCode === 'workflow_effect_outcome_unknown';
-  const failure = execution.failureCode ? workflowFailurePresentation(execution.failureCode) : null;
+  const failure = execution.failureCode
+    ? workflowRuns?.workflowFailurePresentation(execution.failureCode)
+    : null;
   const row: RunRow = {
     id: execution.id,
     kind: 'workflow',
@@ -1378,7 +1384,9 @@ function WorkflowFailureDetail({
                   ? [
                       {
                         label: '失败',
-                        value: workflowFailurePresentation(failureCode).title
+                        value:
+                          workflowRuns?.workflowFailurePresentation(failureCode).title ??
+                          '节点运行失败'
                       }
                     ]
                   : [])
@@ -1418,7 +1426,9 @@ function WorkflowFailureDetail({
                         ? [
                             {
                               label: '已观察事实',
-                              value: workflowFailurePresentation(effect.failureCode).title
+                              value:
+                                workflowRuns?.workflowFailurePresentation(effect.failureCode)
+                                  .title ?? '节点运行失败'
                             }
                           ]
                         : []),
@@ -1549,7 +1559,7 @@ function WorkflowFailureDetail({
               },
               failure && {
                 label: '失败原因',
-                value: `${failure.title}（${execution.failureCode}）`
+                value: failure.title
               },
               { label: '运行 ID', value: execution.id, copy: true },
               execution.sessionId && { label: '会话 ID', value: execution.sessionId, copy: true }
@@ -1585,7 +1595,10 @@ function WorkflowTrace({
   detailHref: string;
 }) {
   const label = listStatus(row);
-  const nodes = observation.data ? presentWorkflowActivity(observation.data).nodeRows : [];
+  const nodes =
+    observation.data && workflowActivity
+      ? workflowActivity.presentWorkflowActivity(observation.data).nodeRows
+      : [];
   return (
     <PagePanel
       title="执行轨迹"
@@ -1638,7 +1651,10 @@ function WorkflowTrace({
                     {node.kindTitle} · {node.statusLabel}
                     {node.iterationLabel && ' · ' + node.iterationLabel}
                     {node.attemptNumber > 1 && ` · 第 ${node.attemptNumber} 次尝试`}
-                    {failureCode && ' · ' + workflowFailurePresentation(failureCode).title}
+                    {failureCode &&
+                      ' · ' +
+                        (workflowRuns?.workflowFailurePresentation(failureCode).title ??
+                          '节点运行失败')}
                   </p>
                 </div>
                 <span className="execution-monitor-sub">{node.latencyLabel}</span>
@@ -1706,7 +1722,8 @@ export default function AgentObservabilityPage() {
           : item.attention?.approvals
             ? '等待审批'
             : item.failureCode
-              ? workflowFailurePresentation(item.failureCode).title
+              ? (workflowRuns?.workflowFailurePresentation(item.failureCode).title ??
+                '节点运行失败')
               : undefined,
       attention:
         Boolean(item.pendingAttestations) ||
@@ -1733,7 +1750,9 @@ export default function AgentObservabilityPage() {
       round: item.sessionRound,
       // The workflow rows name a failure from failureCode; a failed session row
       // carries the same field and must not fall through to 未记录.
-      reason: item.failureCode ? workflowFailurePresentation(item.failureCode).title : undefined,
+      reason: item.failureCode
+        ? (workflowRuns?.workflowFailurePresentation(item.failureCode).title ?? '节点运行失败')
+        : undefined,
       attention: item.awaitsAnswer || item.awaitsApproval || status === 'failed',
       awaitsApproval: item.awaitsApproval,
       awaitsAnswer: item.awaitsAnswer
@@ -1945,8 +1964,10 @@ export default function AgentObservabilityPage() {
   };
   const showSummary = !!traceRow && !filtersOpen;
   const runningNodes =
-    showSummary && trace.data
-      ? presentWorkflowActivity(trace.data).nodeRows.filter((node) => node.status === 'running')
+    showSummary && trace.data && workflowActivity
+      ? workflowActivity
+          .presentWorkflowActivity(trace.data)
+          .nodeRows.filter((node) => node.status === 'running')
       : [];
   const runTitle = (row: RunRow) =>
     traceRow && row.kind === 'workflow' ? (

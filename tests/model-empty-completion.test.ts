@@ -146,6 +146,68 @@ describe('empty completion classification', () => {
     ).rejects.toMatchObject({ code: 'provider_stream_interrupted' });
   });
 
+  const answer = JSON.stringify({ choices: [{ delta: { content: '部分答案' } }] });
+  const finished = (reason: string) =>
+    JSON.stringify({ choices: [{ delta: {}, finish_reason: reason }] });
+  const openai = async (frames: string[]) =>
+    new OpenAIChatModelAdapter({ baseUrl: await sse(frames), model: 'm', apiKey: 'k' }).generate(
+      request()
+    );
+
+  it.each([
+    ['a provider error', [answer, '{"error":{"code":502,"message":"upstream"}}', '[DONE]']],
+    ['a damaged frame', [answer, '{"choices":[{"delta":', finished('stop'), '[DONE]']],
+    ['a paused turn', [answer, finished('pause_turn'), '[DONE]']],
+    ['an exhausted backend', [answer, finished('insufficient_system_resource'), '[DONE]']]
+  ])('does not return partial text as an answer after %s', async (_name, frames) => {
+    await expect(openai(frames)).rejects.toMatchObject({ code: 'provider_stream_interrupted' });
+  });
+
+  it('accepts null errors, keep-alive data and vendor names for a normal finish', async () => {
+    const frame = JSON.stringify({ error: null, choices: [{ delta: { content: '答案' } }] });
+    await expect(openai([frame, 'ping', finished('eos'), '[DONE]'])).resolves.toMatchObject({
+      content: '答案',
+      finishReason: 'stop'
+    });
+  });
+
+  it.each([
+    ['sensitive', 'provider_refused'],
+    ['model_length', 'provider_truncated'],
+    ['abort', 'provider_stream_interrupted'],
+    ['something_new', 'provider_stream_interrupted']
+  ])('does not return an answer that ended with %s as complete', async (reason, code) => {
+    await expect(openai([answer, finished(reason), '[DONE]'])).rejects.toMatchObject({
+      code,
+      ...(reason === 'something_new'
+        ? { retryable: false, message: expect.stringContaining(reason) }
+        : {})
+    });
+  });
+
+  it('treats an exceeded context window as truncated output', async () => {
+    await expect(openai([answer, finished('model_context_window_exceeded')])).rejects.toMatchObject(
+      { code: 'provider_truncated' }
+    );
+  });
+
+  it.each([
+    ['MALFORMED_FUNCTION_CALL', 'provider_stream_interrupted'],
+    ['SOMETHING_NEW', 'provider_stream_interrupted'],
+    ['IMAGE_SAFETY', 'provider_refused']
+  ])('does not return a Gemini turn that ended with %s as an answer', async (reason, code) => {
+    const adapter = new GeminiGenerateContentModelAdapter({
+      baseUrl: await sse([
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: '部分' }] }, finishReason: reason }]
+        })
+      ]),
+      model: 'm',
+      apiKey: 'k'
+    });
+    await expect(adapter.generate(request())).rejects.toMatchObject({ code });
+  });
+
   it('skips a Gemini frame that carries only the finish reason', async () => {
     const baseUrl = await sse([
       JSON.stringify({ candidates: [{ content: { parts: [{ text: '你好' }] } }] }),

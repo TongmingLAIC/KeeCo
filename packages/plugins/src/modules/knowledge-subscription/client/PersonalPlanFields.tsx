@@ -1,4 +1,3 @@
-import { Clock3 } from 'lucide-react';
 import { BriefGlyph as Glyph } from './BriefGlyph';
 import expand from './video/expand.svg';
 import type { SubscriptionPlan } from '@keeco/contracts';
@@ -69,9 +68,8 @@ export function PersonalPlanFields({
           <Button
             type="link"
             presentation="inline-link"
-            aria-expanded={choosing}
-            aria-controls={id + '-sources'}
-            onClick={() => setChoosing(!choosing)}
+            aria-haspopup="dialog"
+            onClick={chooseSources}
           >
             {copy('管理来源')}
             <Glyph name="more" />
@@ -92,7 +90,7 @@ export function PersonalPlanFields({
               type="text"
               presentation="catalog-choice"
               className="personal-plan-choose"
-              onClick={() => setChoosing(true)}
+              onClick={chooseSources}
             >
               {copy('选择来源')}
             </Button>
@@ -136,22 +134,47 @@ export function PersonalPlanFields({
           />
         </div>
       </div>
-      <div>
-        <label htmlFor={id + '-time'}>{copy('生成时间')}</label>
-        <CatalogSelect
-          className="plan-control"
-          id={id + '-time'}
-          prefix={<Clock3 size={17} aria-hidden />}
-          value={schedule ? 'schedule' : 'manual'}
-          options={[
-            { value: 'manual', label: copy('手动生成') },
-            { value: 'schedule', label: copy('保存后设置定时任务') }
-          ]}
-          onChange={(value) =>
-            setSchedule(value === 'schedule' ? { weekdays: true, time: '08:30' } : undefined)
-          }
-        />
-      </div>
+      {!editing && (
+        <div>
+          <label htmlFor={id + '-time'}>{copy('生成时间')}</label>
+          <div className="personal-plan-time">
+            <CatalogSelect
+              className="plan-control"
+              id={id + '-time'}
+              prefix={<Glyph name="clock" />}
+              suffixIcon={suffix}
+              value={!schedule ? 'manual' : schedule.weekdays ? 'weekdays' : 'daily'}
+              options={[
+                { value: 'manual', label: copy('手动生成') },
+                { value: 'weekdays', label: copy('每周一至周五') },
+                { value: 'daily', label: copy('每天') }
+              ]}
+              onChange={(value) =>
+                setSchedule(
+                  value === 'manual'
+                    ? undefined
+                    : { weekdays: value === 'weekdays', time: schedule?.time ?? '08:30' }
+                )
+              }
+            />
+            {schedule && (
+              <TextInput
+                presentation="catalog"
+                type="time"
+                required
+                aria-label={copy('生成时间')}
+                value={schedule.time}
+                onChange={(e) => setSchedule({ ...schedule, time: e.target.value })}
+              />
+            )}
+          </div>
+          {schedule && (
+            <small>
+              {copy('保存后设置定时任务')} · {Intl.DateTimeFormat().resolvedOptions().timeZone}
+            </small>
+          )}
+        </div>
+      )}
     </div>
   );
 }

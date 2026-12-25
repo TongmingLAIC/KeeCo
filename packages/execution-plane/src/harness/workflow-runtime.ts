@@ -10,8 +10,14 @@ import type {
   WorkflowExecutionStore
 } from './workflow-execution-store.js';
 import { GraphDriver, SandboxedGraphRuntime } from '@keeco/agent-runtime/graph';
-import { WorkflowRunReconciler } from './workflow-run-reconciler.js';
+import {
+  WorkflowRunReconciler,
+  WorkflowRecoveryPass,
+  type WorkflowRecoveryFailure
+} from './workflow-run-reconciler.js';
+import { automationToolEffect } from '@keeco/plugins/composition/tool-permissions';
 import { researchCapabilities } from '@keeco/contracts';
+import { nextSessionPlanStep } from './session-plan-step.js';
 import { workflowNodeRuns, workflowRunEvents } from './workflow-node-runs.js';
 import {
   WorkflowInteractions,
@@ -49,7 +55,6 @@ import {
   graphSchemaRegistry,
   compileGraphPlan,
   compileSessionPlan,
-  sessionPlanOutputs,
   graphNodeExecutionOwner,
   parseGraphValue,
   encodeGraphValue,
@@ -72,7 +77,7 @@ import {
   isGraphAgentSpec,
   type WorkflowSpec,
   SqlAgentPlatformStore
-} from '@keeco/plugins/agents';
+} from '@keeco/agent-platform';
 import type { NodeSpec } from '@keeco/contracts/graph-definition';
 import type { WorkflowSubtaskRow } from './workflow-task-target.js';
 import '../agent-run-plugin.js';
@@ -486,7 +491,7 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
   }
 
   private async resolveDebug(
-    runtime: import('@keeco/plugins/agents').WorkflowDebugRuntimeRevisionRecord
+    runtime: import('@keeco/agent-platform').WorkflowDebugRuntimeRevisionRecord
   ): Promise<InstalledReleaseView> {
     const { store } = this.deps;
     const snapshot = await store.getWorkflowSnapshot(runtime.tenantId, runtime.snapshotId);
@@ -864,6 +869,8 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
     calls: readonly CallRecord[],
     context?: { signal?: AbortSignal }
   ): Promise<GraphPortAdvanceResult | null> {
+    if (run.binding?.graph?.fragment && request.node.kind === 'PluginCall')
+      return nextSessionPlanStep(request, run, calls);
     if (request.node.kind !== 'AgentStep') return null;
     const config = request.node.config.agentStep;
     const messages = modelNodeTranscript(request);
@@ -988,12 +995,7 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
           kind: 'tool',
           capabilityId: next.tool.name,
           capabilityVersion: tool?.capabilityVersion ?? 'unresolved',
-          sideEffect:
-            tool?.capability === 'research.fetch'
-              ? 'none'
-              : tool?.capability === 'report.html'
-                ? 'idempotent'
-                : 'external-unknown',
+          sideEffect: (tool && automationToolEffect(tool.capability)) ?? 'external-unknown',
           deadlineAt: null,
           input: prepared.input
         }
@@ -1184,17 +1186,29 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
    * definition digests against the run's sealed binding. null means "not a
    * graph run of this port" — the driver never falls back for sealed graphs.
    */
+  async canAdvance(run: Pick<RunRecord, 'id' | 'tenantId' | 'idempotencyKey'>): Promise<boolean> {
+    if (!run.idempotencyKey.startsWith(WORKFLOW_IDEMPOTENCY_PREFIX)) return true;
+    const executionId = run.idempotencyKey.slice(WORKFLOW_IDEMPOTENCY_PREFIX.length);
+    const row = await this.artifacts.execution(run.tenantId, executionId, run.id);
+    return row?.status === 'running' && row.cancelRequestedAt === null;
+  }
+
   async load(run: RunRecord): Promise<{ plan: GraphPlan; input: GraphValue } | null> {
     const bound = run.binding?.graph;
     if (bound?.fragment && run.binding) {
       const fragment = bound.fragment;
       if (
+        !fragment.operations ||
         !run.input.sessionContext ||
         fragment.parentRunId !== run.input.sessionContext.parentRunId ||
         !run.idempotencyKey.startsWith('delegation:')
       )
         throw new Error('session_plan_owner_mismatch');
-      const { plan, digests } = compileSessionPlan(fragment.proposal, run.binding.tools);
+      const { plan, digests } = compileSessionPlan(
+        fragment.proposal,
+        run.binding.tools,
+        fragment.operations
+      );
       if (
         plan.digest !== bound.planDigest ||
         plan.definitionDigest !== bound.definitionDigest ||
@@ -1367,32 +1381,6 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
     >
   > {
     const node = request.node;
-    if (run.binding?.graph?.fragment) {
-      if (node.kind !== 'PluginCall' || node.config.pluginCall.pluginBindingId !== 'sessions')
-        throw new Error('session_plan_operation_invalid');
-      const capability = node.config.pluginCall.operation.replaceAll('_', '.');
-      if (!Object.hasOwn(sessionPlanOutputs, capability))
-        throw new Error('session_plan_operation_invalid');
-      const pin = run.binding.tools.find((t) => t.capability === capability);
-      if (!pin || request.input.kind !== 'object')
-        throw new Error('session_plan_operation_unbound');
-      const args: Record<string, unknown> = {};
-      const names =
-        capability === 'session.resource.read' ? ['resourceId', 'versionRef'] : ['delegationId'];
-      for (const name of names) {
-        const value = request.input.fields[name.toLowerCase()];
-        if (value?.kind !== 'string') throw new Error('session_plan_invalid_argument:' + name);
-        args[name] = value.value;
-      }
-      return {
-        kind: 'tool',
-        capabilityId: pin.capability,
-        capabilityVersion: pin.capabilityVersion,
-        sideEffect: 'none',
-        deadlineAt: null,
-        input: args
-      };
-    }
     const plugin =
       node.kind === 'PluginCall'
         ? node.config.pluginCall
@@ -1484,23 +1472,8 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
    */
   decode(
     request: GraphNodeRequest,
-    call: import('@keeco/agent-runtime').CallRecord,
-    _run: RunRecord
+    call: import('@keeco/agent-runtime').CallRecord
   ): { outputs: GraphValue; port: string } {
-    if (_run.binding?.graph?.fragment && call.kind === 'tool') {
-      const capability = call.capabilityId as keyof typeof sessionPlanOutputs;
-      if (!Object.hasOwn(sessionPlanOutputs, capability))
-        throw new Error('session_plan_operation_invalid');
-      if (capability === 'session.resource.read' && call.result?.nextOffset != null)
-        throw new Error('session_plan_text_requires_pagination');
-      const fields: Record<string, GraphValue> = {};
-      for (const key of sessionPlanOutputs[capability]) {
-        const value = call.result?.[key];
-        if (typeof value !== 'string') throw new Error('session_plan_output_invalid:' + key);
-        fields[key.toLowerCase()] = { kind: 'string', value };
-      }
-      return { outputs: { kind: 'object', fields }, port: 'success' };
-    }
     if (call.kind === 'tool')
       return {
         outputs: projectNodeOutputs(request, parseGraphValue(JSON.stringify(call.result ?? null))),
@@ -1783,11 +1756,15 @@ export class WorkflowRuntime {
    * from the ledger. Idempotent — repeated passes can never create a second
    * run for the same execution.
    */
-  async pump(): Promise<void> {
-    const claimed = await this.claimPending();
-    for (const row of claimed) await this.submitClaimed(row);
-    await this.reconcileTerminal();
-    await this.propagateCancels();
+  async pump(report?: (issue: WorkflowRecoveryFailure) => void): Promise<void> {
+    const pass = new WorkflowRecoveryPass();
+    const code = 'workflow_admission_unavailable';
+    const claimed = await pass.attempt(code, () => this.claimPending());
+    for (const row of claimed ?? [])
+      await pass.attempt(code, () => this.submitClaimed(row), row.id);
+    await this.reconciler.reconcileTerminal(undefined, pass);
+    await this.reconciler.propagateCancels(undefined, pass);
+    pass.finish(report);
   }
 
   /** CAS claim guarded by the predicate itself, never by the scan index. */
@@ -1925,8 +1902,29 @@ export class WorkflowRuntime {
    * terminal failure of the execution, never a silent reset to pending.
    */
   async submitClaimed(row: WorkflowClaimedExecution): Promise<void> {
+    const idempotencyKey = `${WORKFLOW_IDEMPOTENCY_PREFIX}${row.id}`;
+    const prompt = JSON.stringify({ workflowExecutionId: row.id });
     if (row.cancelRequestedAt !== null) {
-      await this.executions.finishClaim(row, { status: 'cancelled' });
+      // A lost submit acknowledgement can leave a committed Run without the execution link.
+      const prior = await this.options.runs.getRunByIdempotency(
+        { tenantId: row.tenantId, workspaceId: this.options.workspaceId },
+        idempotencyKey
+      );
+      if (prior) {
+        const principal = prior.binding?.principal;
+        if (
+          prior.tenantId !== row.tenantId ||
+          prior.workspaceId !== this.options.workspaceId ||
+          prior.input.prompt !== prompt ||
+          !prior.binding?.graph ||
+          prior.binding.agent?.agentId !== row.runtimeRevisionId ||
+          principal?.subject.kind !== 'user' ||
+          principal.subject.id !== row.createdBy ||
+          principal.source !== 'automation'
+        )
+          throw new Error('workflow_run_mismatch');
+        await this.executions.attachRun(row, prior.id);
+      } else await this.executions.finishClaim(row, { status: 'cancelled' });
       return;
     }
     const principal: ExecutionPrincipal = {
@@ -1936,10 +1934,6 @@ export class WorkflowRuntime {
       source: 'automation',
       delegatedBy: null
     };
-    let runId: string | null;
-    // The session projection after the admission try reads the sealed view
-    // and revision id — the catch always returns, so on the only path that
-    // reaches it both are definitely assigned.
     const agentId = row.runtimeRevisionId;
     let view: InstalledReleaseView;
     try {
@@ -1954,58 +1948,39 @@ export class WorkflowRuntime {
         throw new WorkflowAuthorityError('agent_graph_unsupported', 'no graph artifact');
       this.assertAdmissible(view.graph.plan);
       this.assertInput(view.graph.plan, row.input);
-      const outcome = await this.requireService().submit(
-        {
-          idempotencyKey: `${WORKFLOW_IDEMPOTENCY_PREFIX}${row.id}`,
-          // Small identity marker only — the authoritative input is the
-          // sealed workflow_executions.input the graph port loads.
-          prompt: JSON.stringify({ workflowExecutionId: row.id })
-        },
-        {
-          principal,
-          agent: { agentId, installationId: view.installation.id },
-          // The run stays pending: this port proves an execution row by
-          // agent_run_id, which the CAS below records — inline initialization
-          // inside submit() would run before that mapping exists and fall
-          // over its own "cannot fall back" guard. The worker tick's
-          // recover/dispatch (same pump loop) advances the pending run.
-          deferInitialization: true
-        }
-      );
-      if (outcome.outcome === 'refused') {
-        await this.failClaim(row, outcome.reason, outcome.message);
-        return;
-      }
-      if (outcome.outcome === 'conflict') {
-        await this.failClaim(
-          row,
-          'workflow_idempotency_conflict',
-          'the durable workflow run key resolved to a different submission'
-        );
-        return;
-      }
-      runId = outcome.run.id;
     } catch (error) {
-      const code = (error as { code?: unknown }).code;
+      if (!(error instanceof WorkflowAuthorityError)) throw error;
+      await this.failClaim(row, error.code, error.message);
+      return;
+    }
+    // A thrown submission may already be committed. Keep its claim recoverable
+    // on the same key until projection and attachment have both succeeded.
+    const outcome = await this.requireService().submit(
+      { idempotencyKey, prompt },
+      {
+        principal,
+        agent: { agentId, installationId: view.installation.id },
+        // The run stays pending: this port proves an execution row by
+        // agent_run_id, which the CAS below records — inline initialization
+        // inside submit() would run before that mapping exists and fall
+        // over its own "cannot fall back" guard. The worker tick's
+        // recover/dispatch (same pump loop) advances the pending run.
+        deferInitialization: true
+      }
+    );
+    if (outcome.outcome === 'refused') {
+      await this.failClaim(row, outcome.reason, outcome.message);
+      return;
+    }
+    if (outcome.outcome === 'conflict') {
       await this.failClaim(
         row,
-        typeof code === 'string' && code !== '' ? code : 'workflow_admission_failed',
-        error instanceof Error ? error.message : 'workflow admission failed'
+        'workflow_idempotency_conflict',
+        'the durable workflow run key resolved to a different submission'
       );
       return;
     }
-    if (runId === null) return;
-    // US11 workflow entry (migration map §2): project the submitted graph
-    // run into the unified Session BEFORE the claim CAS records the run
-    // mapping — deliberately outside the admission try above. Ordered this
-    // way, a projection failure (or a CAS failure) propagates to the
-    // pump's fault-isolated catch and the claim stays un-recorded: the
-    // stale-claim window re-claims the row, the durable `workflow:{id}`
-    // key converges the re-submit to the SAME run, and the projection
-    // re-runs idempotently. A projection failure therefore never fails the
-    // execution and never double-submits. (The previous shape routed a CAS
-    // error into failExecution — terminally failing an execution whose run
-    // already existed; that path now converges instead.)
+    const runId = outcome.run.id;
     await this.projectSubmittedExecution(row, runId, {
       planDigest: view.graph.plan.digest,
       definitionDigest: view.graph.plan.definitionDigest,

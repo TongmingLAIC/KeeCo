@@ -1,74 +1,14 @@
-import { ContentState } from '@keeco/components/basic/ContentState';
+import { sessionComposer, type ReviewAgent } from '../plugins/sessionComposer';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useMemo, useRef, useState } from 'react';
 import { Button } from '@keeco/components/basic/Controls';
 import { MultilineInput } from '@keeco/components/basic/TextFields';
 import { ApiError } from '@keeco/shared/api';
-import { useAgentCatalog } from '@keeco/plugins/agents/client/hooks/catalog';
-import { useInstalledSessionAgents } from './useSessionSkills';
 import { useRemoteSession, useSessionApi } from './SessionAccess';
 import { Select } from '@keeco/components/basic';
 import { discussionAuthor } from './discussionAuthor';
 import type { SessionItemView } from './types';
 import type { SessionDiscussionReference } from '@keeco/contracts';
-import { hostCapability } from '@keeco/shared/host/hostCapabilities';
-
-type ReviewAgent = {
-  id: string;
-  name: string;
-  installationId?: string;
-  installationRevisionId?: string;
-};
-function ReviewAgentPicker({
-  agent,
-  onSelect,
-  disabled
-}: {
-  agent: ReviewAgent | undefined;
-  onSelect: (agent: ReviewAgent | undefined) => void;
-  disabled: boolean;
-}) {
-  const catalog = useAgentCatalog();
-  const installed = useInstalledSessionAgents(hostCapability('hostProcesses'));
-  const choices: ReviewAgent[] = [...(catalog.data ?? []), ...(installed.data ?? [])];
-  const key = (a: ReviewAgent) => a.installationId ?? a.id;
-  return (
-    <div>
-      <Select
-        className="sess-member-note-select"
-        aria-label="执行核对的智能体"
-        placeholder="选择执行核对的智能体"
-        disabled={disabled}
-        value={agent && key(agent)}
-        onChange={(value) => onSelect(choices.find((a) => key(a) === value))}
-        options={choices.map((a) => ({ value: key(a), label: a.name }))}
-      />
-      {(catalog.isFetching || installed.isFetching) && (
-        <ContentState busy title={'正在读取你可用的智能体。'} />
-      )}
-      {(catalog.error || installed.error) && (
-        <Button
-          htmlType="button"
-          onClick={() => {
-            void catalog.refetch();
-            void installed.refetch();
-          }}
-        >
-          重新读取智能体
-        </Button>
-      )}
-      {!choices.length &&
-        !catalog.isFetching &&
-        !installed.isFetching &&
-        !catalog.error &&
-        !installed.error && (
-          <p>
-            当前没有可用的智能体。<a href="/market/agents">查看智能体</a>
-          </p>
-        )}
-    </div>
-  );
-}
 
 /** A human can answer, correct or add evidence even when the Session has no configured model. */
 export function SessionMemberNote({
@@ -254,8 +194,8 @@ export function SessionMemberNote({
           )}
         </>
       )}
-      {review && (
-        <ReviewAgentPicker
+      {review && sessionComposer.ReviewerPicker && (
+        <sessionComposer.ReviewerPicker
           agent={agent}
           onSelect={(next) => {
             setAgent(next);

@@ -17,12 +17,13 @@ import { useAppNotifications } from '@keeco/shared/hooks';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useHostFeature } from '../../shared/host/useHostFeature';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
-import { useApplicationDownloads } from '../../shared/host/useApplicationDownloads';
+import type { ApplicationDownloads } from '../../shared/host/useApplicationDownloads';
 import { ApplicationDownloadDialog, WorkspaceApplicationMenu } from './WorkspaceApplicationMenu';
 import { workspaceRailTooltipProps } from './workspaceRailTooltip';
 import './WorkspaceAccountMenu.css';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { isLocalOwner } from '@keeco/shared/auth/subject';
+import { useClientUpdateAvailable } from '../components/ClientUpdates';
 
 export function WorkspaceAccountMenu({
   rail = false,
@@ -41,11 +42,7 @@ export function WorkspaceAccountMenu({
   const { modal } = App.useApp();
   const location = useLocation();
   const [open, setOpen] = useState(false);
-  const [downloadsView, setDownloadsView] = useState<'preview' | 'dialog' | null>(null);
-  const downloads = useApplicationDownloads(downloadsView !== null);
-  useEffect(() => {
-    if (!open && downloadsView === 'preview') setDownloadsView(null);
-  }, [open, downloadsView]);
+  const [downloads, setDownloads] = useState<ApplicationDownloads | null>(null);
   const isCurrent = (path: string) =>
     location.pathname === path || location.pathname.startsWith(path + '/');
   const trigger = useRef<HTMLButtonElement>(null);
@@ -60,6 +57,7 @@ export function WorkspaceAccountMenu({
     { enabled: signedIn && hasNotifications, retry: false }
   );
   const unread = notifications.data?.data.some((item) => !item.readAt);
+  const update = useClientUpdateAvailable();
   useEffect(() => setOpen(false), [location.pathname, location.search]);
   useEffect(() => {
     if (!open) return;
@@ -76,6 +74,7 @@ export function WorkspaceAccountMenu({
       inline={compact && !rail}
       className="workspace-account-trigger"
       aria-label={unread ? `${menuLabel}，${interfaceCopy('未读')}` : menuLabel}
+      aria-description={update ? interfaceCopy('有新版本') : undefined}
       aria-haspopup="menu"
       aria-expanded={open}
       aria-controls={open ? id : undefined}
@@ -96,7 +95,13 @@ export function WorkspaceAccountMenu({
         <NavigationIcon name="menu" active={open} />
       )}
       {compact && !settingsTrigger && <span>{menuLabel}</span>}
-      {unread && <span className="workspace-account-unread-dot" aria-hidden="true" />}
+      {(unread || update) && (
+        <span
+          className="workspace-account-unread-dot"
+          data-update={update || undefined}
+          aria-hidden="true"
+        />
+      )}
     </Trigger>
   );
 
@@ -183,6 +188,9 @@ export function WorkspaceAccountMenu({
               <Settings size={18} aria-hidden />
             )}
             <span>{interfaceCopy('设置')}</span>
+            {update && (
+              <span className="workspace-account-update">{interfaceCopy('有新版本')}</span>
+            )}
           </SidebarLink>
           <SidebarLink
             kind="menu"
@@ -203,11 +211,9 @@ export function WorkspaceAccountMenu({
           </SidebarLink>
           {open && hostCapability('applicationDownloads') && (
             <WorkspaceApplicationMenu
-              catalog={downloads}
-              onPreview={() => setDownloadsView('preview')}
-              onShow={() => {
+              onShow={(catalog) => {
                 setOpen(false);
-                setDownloadsView('dialog');
+                setDownloads(catalog);
               }}
             />
           )}
@@ -263,11 +269,11 @@ export function WorkspaceAccountMenu({
   return (
     <>
       {accountMenu}
-      {downloadsView === 'dialog' && (
+      {downloads && (
         <ApplicationDownloadDialog
           catalog={downloads}
           onClose={() => {
-            setDownloadsView(null);
+            setDownloads(null);
             trigger.current?.focus();
           }}
         />

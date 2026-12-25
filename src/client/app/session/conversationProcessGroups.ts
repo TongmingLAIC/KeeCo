@@ -1,4 +1,8 @@
-import { DshProcessState, DshGroupStore, type DshProcessData } from '@keeco/session/conversation';
+import {
+  DshProcessState,
+  DshGroupStore,
+  type DshProcessData
+} from '@keeco/interaction-view/conversation';
 import { callClause, hasPendingApproval, presentCall, record } from './callPresentation';
 import type { TimelineEntry } from './timelinePresentation';
 
@@ -26,8 +30,7 @@ const categoryTools: Record<string, string> = {
 };
 function dshToolName(call: ReturnType<typeof presentCall>): string {
   if (call.identity === 'read_image' || call.identity === 'view_image') return 'read_image';
-  if (call.activityAction === 'search' || (!call.activityAction && call.identity === 'web.search'))
-    return 'web_search';
+  if (call.activityAction === 'search') return 'web_search';
   if (call.identity === 'agent.plan') return 'todo_write';
   const clause = callClause(call);
   return (

@@ -8,7 +8,7 @@ import './ResourcesCenter.css';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
 
 import { MaterialsMobileHead, MaterialsNavigation } from './MaterialsNavigation';
-import { fileSections, knowledgeSections, materialArea, materialSection } from './materialSections';
+import { materialArea, materialSection, resourceSection } from './materialSections';
 import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
 import './CatalogWorkspace.css';
 import { MaterialsPageContext } from './MaterialsCatalog';
@@ -32,27 +32,20 @@ export function ResourcesCenter({ children }: { children: ReactNode }) {
   const compact = useMobileForm();
   const section = materialSection(location.pathname, location.search);
   const area = materialArea(location.pathname, location.search) ?? 'knowledge';
-  const params = new URLSearchParams(location.search);
-  const memoryDetail = section === 'memory' && params.has('scope');
-  const hasOwnHeading =
-    (section === 'templates' && Boolean(params.get('id'))) || section === 'memory';
+  const entry = area === 'knowledge' ? resourceSection(section) : undefined;
   const shellNavigation = useDesktopWindow()?.navigationProvided === true;
-  const filesSurface = area === 'files' || section === 'meetings';
-  const entry = (area === 'files' ? fileSections : knowledgeSections).find(
-    (item) => item.key === section
-  );
   const [toolsNode, setToolsNode] = useState<HTMLDivElement | null>(null);
   return (
     <div className="resources-center">
       <MaterialsPageContext.Provider value={toolsNode}>
         {!shellNavigation &&
           (compact ? (
-            !memoryDetail && <MaterialsMobileHead area={area} current={section} />
+            <MaterialsMobileHead area={area} current={section} owner="page" />
           ) : (
             <MaterialsNavigation area={area} current={section} />
           ))}
         <div className="resources-center-main">
-          {!compact && !hasOwnHeading && !filesSurface && (
+          {!compact && area !== 'files' && !entry?.ownHeading && (
             <PageHeader
               className="catalog-page-header"
               title={interfaceCopy(entry?.label ?? '全部')}

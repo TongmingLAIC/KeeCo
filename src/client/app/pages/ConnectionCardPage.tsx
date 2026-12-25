@@ -26,28 +26,34 @@ import {
 } from '@keeco/contracts';
 import { Alert, Button, NameAvatar, copyTextToClipboard } from '@keeco/components/basic';
 import { useAuth, useCan } from '@keeco/shared/auth';
-import { ConnectionQRCode } from '@keeco/plugins/connections/client/ConnectionQRCode';
-import { EnterpriseInviteDialog } from '@keeco/plugins/connections/client/EnterpriseInviteDialog';
+import {
+  ConnectionQRCode,
+  EnterpriseInviteDialog,
+  peerCommand as contributedPeerCommand,
+  preparePeerConnection as contributedPreparePeerConnection,
+  SystemScanDialog,
+  ConnectionVerification
+} from '@keeco/shared/pluginUI/workspaceConnections';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   useAccountConnection,
   type AccountConnectionView
 } from '../../shared/hooks/useAccountConnection';
-import {
-  peerCommand,
-  preparePeerConnection
-} from '@keeco/plugins/connections/client/peerConnectionFlow';
-import { SystemScanDialog } from '@keeco/plugins/connections/client/SystemScanDialog';
 import { nativeCodeScanner } from '../../shared/scan/codeScanner';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { ProfileUnifiedConnection } from './ProfileUnifiedConnection';
+import { EnterpriseConnectionAction } from '../components/EnterpriseConnectionAction';
 import { AccountWorkContexts } from '@keeco/components/advanced/auth/AccountWorkContexts';
 import { AccountLoginMethods } from '@keeco/components/advanced/auth/AccountLoginMethods';
-import { starmapConnectionHref } from '@keeco/plugins/starmap/client';
+import { catalogAccountConnectionHref } from '../plugins/catalog/managementContributions';
 import './ConnectionCardPage.css';
-import { ConnectionVerification } from '@keeco/plugins/connections/client/ConnectionVerification';
 
 export default function ConnectionCardPage() {
+  if (!contributedPeerCommand || !contributedPreparePeerConnection)
+    return <ContentState title={interfaceCopy('当前入口不可用。')} />;
+  return <AvailableConnectionCard />;
+}
+function AvailableConnectionCard() {
   useInterfaceLanguage();
   const location = useLocation();
   const { user, refreshUser } = useAuth();
@@ -148,7 +154,7 @@ export default function ConnectionCardPage() {
                   )}
                 </strong>
               </div>
-              <Link className="profile-action-link" to={starmapConnectionHref('devices')}>
+              <Link className="profile-action-link" to={catalogAccountConnectionHref('devices')}>
                 {interfaceCopy('管理设备')}
                 <ChevronRight size={15} aria-hidden />
               </Link>
@@ -164,10 +170,10 @@ export default function ConnectionCardPage() {
                   <Building2 size={19} aria-hidden />
                   {interfaceCopy('企业')}
                 </h2>
-                <Link className="profile-action-link" to={starmapConnectionHref('enterprise')}>
+                <EnterpriseConnectionAction className="profile-action-link">
                   <Plus size={16} aria-hidden />
                   {interfaceCopy('连接企业')}
-                </Link>
+                </EnterpriseConnectionAction>
               </header>
               <ProfileUnifiedConnection summary />
             </section>
@@ -245,21 +251,26 @@ export default function ConnectionCardPage() {
 }
 
 function CurrentDeviceName() {
+  const peerCommand = contributedPeerCommand;
   const status = useQuery({
     queryKey: ['local-peer-connections'],
-    queryFn: () => peerCommand<PeerConnectionsStatus>('status'),
+    enabled: !!peerCommand,
+    queryFn: peerCommand ? () => peerCommand<PeerConnectionsStatus>('status') : undefined,
     retry: false
   });
   return <>{status.data?.device?.label || interfaceCopy('本机')}</>;
 }
 
 function LocalConnectionCard({ account }: { account: AccountConnectionView }) {
+  const peerCommand = contributedPeerCommand;
+  const preparePeerConnection = contributedPreparePeerConnection;
   const client = useQueryClient();
   const [pairing, setPairing] = useState(false);
   const focused = useQueryFocus();
   const status = useQuery({
     queryKey: ['local-peer-connections'],
-    queryFn: () => peerCommand<PeerConnectionsStatus>('status'),
+    enabled: !!peerCommand,
+    queryFn: peerCommand ? () => peerCommand<PeerConnectionsStatus>('status') : undefined,
     retry: false,
     refetchInterval: pairing && focused ? 2000 : false
   });
@@ -316,6 +327,7 @@ function LocalConnectionCard({ account }: { account: AccountConnectionView }) {
   const issue = () =>
     run(async () => {
       if (!canHost) return;
+      if (!peerCommand || !preparePeerConnection) return;
       const ready = await preparePeerConnection();
       client.setQueryData(['local-peer-connections'], ready);
       if (ready.clientOnly) return;
@@ -468,6 +480,7 @@ function LocalConnectionCard({ account }: { account: AccountConnectionView }) {
               disabled={busy}
               onClick={() =>
                 void run(async () => {
+                  if (!peerCommand) return;
                   await peerCommand('decide', { pairingId: pair.id, approve: false });
                   await status.refetch();
                   setNotice('已拒绝连接');
@@ -482,6 +495,7 @@ function LocalConnectionCard({ account }: { account: AccountConnectionView }) {
               disabled={!pair.verificationCode}
               onClick={() =>
                 void run(async () => {
+                  if (!peerCommand) return;
                   await peerCommand('decide', { pairingId: pair.id, approve: true });
                   await status.refetch();
                   setNotice('已允许连接');

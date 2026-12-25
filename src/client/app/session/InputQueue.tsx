@@ -1,5 +1,6 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { sessionInputRefusalLabel } from '@keeco/shared/sessionInputRefusal';
 import { IconButton } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useRef, useState } from 'react';
@@ -454,7 +455,7 @@ export default function InputQueue({
                   <StatusNotice as="span" tone="info" role="status">
                     {input.blockedReason?.startsWith('delivery_attempt_')
                       ? interfaceCopy('多次投递未完成，请重试。')
-                      : (input.blockedReason ?? interfaceCopy('消息未被接收。'))}
+                      : sessionInputRefusalLabel(input.blockedReason)}
                   </StatusNotice>
                 </span>
                 {onRetry && (

@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
 import { assetLocalization, assetLocalizationSchema, localizedAsset } from '@keeco/contracts';
 import { decodePluginFiles, pluginFilesSchema } from '@keeco/plugins/composition/plugin-upload';
-import { isAgentSpecIdentity, parseAgentSpec, validateAgentSpec } from '@keeco/plugins/agents';
+import { isAgentSpecIdentity, parseAgentSpec, validateAgentSpec } from '@keeco/agent-platform';
 import {
   canonicalSkillManifest,
   MAX_SKILL_ASSET_BYTES,
   sha256Digest,
   type SkillManifest
-} from '@keeco/plugins/skills';
+} from '@keeco/skills';
 import { z } from 'zod';
 import {
   captureReview,

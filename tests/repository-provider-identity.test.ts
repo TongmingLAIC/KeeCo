@@ -12,7 +12,8 @@ import {
   ConnectorRegistry,
   EgressService,
   openSqliteConnectionCoreStore,
-  createSecretInputAuthMethod,
+  createDeviceCodeAuthMethod,
+  createOAuthPkceAuthMethod,
   type AuthorizedFetch
 } from '@keeco/connections';
 import type { Principal } from '@keeco/contracts';
@@ -44,7 +45,7 @@ for (const define of definitions) {
       );
       return define().hooks.accountInfo!(fetch, {
         attemptId: newEntityId(),
-        authMethod: 'secret-input',
+        authMethod: 'oauth-pkce',
         app: null,
         requestedScopes: [],
         grantedScopes: [],
@@ -95,12 +96,19 @@ for (const define of definitions) {
       const registry = new ConnectorRegistry();
       let body: unknown = { id: 123, login: 'original' };
       // Only the remote HTTP transport is deterministic; auth, egress and storage are real.
+      const provider = define();
       registry.provider({
-        ...define(),
+        ...provider,
         transport: {
           async prepare() {
             return {
               async send(request) {
+                if (request.url === provider.endpoints.token) {
+                  const params = new URLSearchParams(await request.text());
+                  expect(params.get('grant_type')).toBe('authorization_code');
+                  expect(params.get('code_verifier')).toBeTruthy();
+                  return responseOf({ access_token: `isolated-${params.get('code')}` });
+                }
                 expect(request.url).toBe(endpoint);
                 expect(request.headers.get('authorization')).toMatch(/^Bearer isolated-/);
                 return responseOf(body);
@@ -109,7 +117,8 @@ for (const define of definitions) {
           }
         }
       });
-      registry.authMethod(createSecretInputAuthMethod());
+      registry.authMethod(createDeviceCodeAuthMethod());
+      registry.authMethod(createOAuthPkceAuthMethod());
       const scope = { tenantId: newEntityId(), userId: newEntityId() };
       const principal: Extract<Principal, { kind: 'local-owner' }> = {
         kind: 'local-owner',
@@ -119,12 +128,12 @@ for (const define of definitions) {
         proof: { kind: 'loopback', channel: 'loopback', verifiedAt: new Date().toISOString() }
       };
       const app = await core.saveApp({
-        providerId: define().id,
+        providerId: provider.id,
         appType: 'personal',
         clientType: 'public',
         clientId: 'isolated-client',
         tenantId: scope.tenantId,
-        redirectUris: [],
+        redirectUris: ['http://127.0.0.1/api/v1/connections/oauth/callback'],
         owner: { kind: 'local-owner', id: principal.ownerId }
       });
       const auth = new ConnectionAuthService({
@@ -143,25 +152,25 @@ for (const define of definitions) {
         }
       });
       cleanup.push(() => auth.close());
-      const begin = (connectionId?: string) =>
-        auth.begin({
+      const authorize = async (code: string, connectionId?: string) => {
+        const { step } = await auth.begin({
           scope,
           principal,
           initiatorKind: 'local-owner',
-          providerId: define().id,
+          providerId: provider.id,
           appId: app.appId,
-          authMethod: 'secret-input',
-          requestedScopes: [define().id === 'github' ? 'repo' : 'projects'],
+          requestedScopes: [provider.id === 'github' ? 'repo' : 'projects'],
           ...(connectionId ? { connectionId } : {})
         });
-      const complete = (attemptId: string, token = 'isolated-original') =>
-        auth.continue(attemptId, scope, { kind: 'secrets', values: { token } });
+        if (step.kind !== 'open-url') throw new Error('Expected OAuth authorization');
+        const state = new URL(step.url).searchParams.get('state')!;
+        return auth.continueByState(state, { state, code });
+      };
       return {
         core,
         credentials,
         scope,
-        begin,
-        complete,
+        authorize,
         body(value: unknown) {
           body = value;
         }
@@ -171,7 +180,7 @@ for (const define of definitions) {
     it('does not publish a connection when the provider has no stable subject', async () => {
       const f = await fixture();
       f.body({ login: 'valid-login' });
-      await expect(f.complete((await f.begin()).attemptId)).rejects.toMatchObject({
+      await expect(f.authorize('original')).rejects.toMatchObject({
         code: 'account_info_failed'
       });
       expect(await f.core.listConnections(f.scope.tenantId, f.scope.userId)).toEqual([]);
@@ -179,7 +188,7 @@ for (const define of definitions) {
 
     it('preserves the original connection and credential on invalid identity or account substitution', async () => {
       const f = await fixture();
-      const first = await f.complete((await f.begin()).attemptId);
+      const first = await f.authorize('original');
       if (!first.completed) throw new Error('Expected completed connection');
       const id = first.connection.connectionId;
       const original = await f.core.connectionOf(id);
@@ -188,17 +197,14 @@ for (const define of definitions) {
         [{ id: 456, login: 'original' }, 'connection_conflict']
       ] as const) {
         f.body(body);
-        const attempt = await f.begin(id);
-        await expect(f.complete(attempt.attemptId, 'isolated-replacement')).rejects.toMatchObject({
-          code
-        });
+        await expect(f.authorize('replacement', id)).rejects.toMatchObject({ code });
         expect(await f.core.connectionOf(id)).toEqual(original);
         expect(
           await f.credentials.readRecord(f.scope.tenantId, credentialKey('connection', id))
         ).toMatchObject({ token: 'isolated-original', externalAccountId: '123' });
       }
       f.body({ id: 123, login: 'renamed' });
-      const renewed = await f.complete((await f.begin(id)).attemptId, 'isolated-renewed');
+      const renewed = await f.authorize('renewed', id);
       expect(renewed).toMatchObject({
         completed: true,
         connection: {

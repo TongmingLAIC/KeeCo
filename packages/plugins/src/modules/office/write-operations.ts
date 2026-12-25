@@ -1,12 +1,1 @@
-export const officeWriteOperations = [
-  'create',
-  'compose',
-  'transact',
-  'confirm',
-  'undo',
-  'redo',
-  'applybrand',
-  'startgeneration',
-  'generatepage',
-  'updateoutline'
-] as const;
+export { officeWriteOperations } from '@keeco/document/task-policy';

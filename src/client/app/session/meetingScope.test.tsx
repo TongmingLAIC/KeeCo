@@ -937,10 +937,11 @@ it('keeps server access for a failed pre-disable save but releases devices on fo
 
 it('rechecks native speech permissions before opening the microphone and retries with the updated catalog', async () => {
   const carrier = await import('@keeco/shared/api/mobileNativeTransport');
-  const capture =
-    await import('../../../../packages/plugins/src/modules/speech/client/streamingSpeechCapture');
+  const { meetingSpeech } = await import('@keeco/shared/pluginUI/meetingSpeech');
   const native = vi.spyOn(carrier, 'hasMobileNativeCarrier').mockReturnValue(true);
-  const supported = vi.spyOn(capture, 'streamingSpeechCaptureSupported').mockReturnValue(true);
+  const supported = vi
+    .spyOn(meetingSpeech!, 'streamingSpeechCaptureSupported')
+    .mockReturnValue(true);
   vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true });
   vi.stubGlobal('indexedDB', {});
   const locks = Object.getOwnPropertyDescriptor(navigator, 'locks');

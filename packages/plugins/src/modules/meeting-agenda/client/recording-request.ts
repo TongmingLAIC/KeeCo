@@ -1,11 +1,5 @@
-import type { SpeechAudioSource } from '@keeco/plugins/speech/client/audio-source';
-
-export interface AgendaRecordingRequest {
-  eventId: string;
-  audioSource: 'microphone' | 'system-and-microphone';
-  audio?: SpeechAudioSource;
-  externalOpened: boolean;
-}
+import type { AgendaRecordingRequest } from '@keeco/shared/pluginUI/agendaRecording';
+export type { AgendaRecordingRequest };
 // One explicit click, scoped to the authenticated account and authoritative session.
 // Never persist permission to record: reload/back navigation must not start a microphone.
 let pending:

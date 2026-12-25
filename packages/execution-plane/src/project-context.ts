@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import type { AgentContextContributor } from '@keeco/agent-context';
 import { ReferenceMaterialChangedError } from '@keeco/agent-runtime';
 import type { ProjectContextSnapshot, ProjectWorkspaceFactsSnapshot } from '@keeco/contracts';
-import { pgProjects, projectContextSnapshot, projectWorkspaceFacts } from '@keeco/plugins/sessions';
+import { pgProjects, projectContextSnapshot, projectWorkspaceFacts } from '@keeco/session';
 import { isDeepStrictEqual } from 'node:util';
 import { uncoveredOperations, type ProjectCheckpoint } from './harness/project-operations.js';
 export type { ProjectCheckpoint } from './harness/project-operations.js';

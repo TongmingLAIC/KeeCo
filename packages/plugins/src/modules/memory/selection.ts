@@ -1,8 +1,3 @@
-import {
-  activeSkillContexts,
-  skillContextContributors,
-  type RecallSignals
-} from '../../composition/skill-context.js';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import type { Plugin } from '@keeco/cordis';
 import type {
@@ -19,6 +14,7 @@ import {
   LINKEEMEM_RECALL,
   PRIORITIZED_RECALL,
   sealModelDispatchInput,
+  startHarnessTiming,
   type ContextPolicyService,
   type StrategyPin
 } from '@keeco/harness';
@@ -31,9 +27,9 @@ import { readAgentMemory, type AgentMemorySource, type AgentMemoryContexts } fro
 import {
   collaborationMethod,
   collaborationInstructions,
-  personalRecall
+  personalRecall,
+  type RecallSignals
 } from './personal-recall.js';
-export { hasSkillContext, memorySkillContinuity } from '../../composition/skill-context.js';
 
 export interface MemorySelectionOptions {
   readonly memory: AgentMemorySource | (() => AgentMemorySource | null);
@@ -135,29 +131,14 @@ function boundedMemoryReference(
 }
 
 function recallFor(options: MemorySelectionOptions) {
-  const resolve = async (request: AgentReferenceRequest) => {
+  return async (request: AgentReferenceRequest) => {
     const memory = typeof options.memory === 'function' ? options.memory() : options.memory;
     const text = memory ? await readAgentMemory(memory, request, options.contexts) : null;
     const source = text === null ? null : parseResourceMemoryMaterials(JSON.parse(text));
     const intent = (await options.queryFor?.(request)) ?? '';
     const signals = typeof intent === 'string' ? { prompt: intent, previous: [] } : intent;
-    const contexts = await activeSkillContexts(signals);
-    const plan = personalRecall(source?.materials ?? [], signals, contexts);
+    const plan = personalRecall(source?.materials ?? [], signals);
     return { source, intent, query: signals.prompt, ...plan };
-  };
-  // Share only a concurrent read of the same assembly. Dispatch must open a fresh authorization snapshot.
-  const pending = new WeakMap<AbortSignal, { key: string; read: ReturnType<typeof resolve> }>();
-  return (request: AgentReferenceRequest) => {
-    const { signal, ...facts } = request;
-    if (!signal || !options.queryFor) return resolve(request);
-    const key = sourceDigest(facts);
-    const existing = pending.get(signal);
-    if (existing?.key === key) return existing.read;
-    const read = resolve(request).finally(() => {
-      if (pending.get(signal)?.read === read) pending.delete(signal);
-    });
-    pending.set(signal, { key, read });
-    return read;
   };
 }
 
@@ -165,9 +146,9 @@ function recallFor(options: MemorySelectionOptions) {
  * The trace belongs to the authorized reference snapshot, not a second memory store. */
 export function selectingMemoryContributor(
   selection: Pick<ContextPolicyService, 'select'>,
-  options: MemorySelectionOptions,
-  recall = recallFor(options)
+  options: MemorySelectionOptions
 ): AgentContextContributor {
+  const recall = recallFor(options);
   const maxBytes = options.maxBytes ?? DEFAULT_MEMORY_BYTES;
   const maxReferenceBytes = options.maxReferenceBytes ?? DEFAULT_MEMORY_BYTES;
   if (!Number.isSafeInteger(maxReferenceBytes) || maxReferenceBytes < 0)
@@ -204,102 +185,124 @@ export function selectingMemoryContributor(
       const result = await read(request);
       if (!result) return null;
       const { memory: original, policy, input } = result;
-      const chosen = await selection.select(
-        input,
-        request.signal ?? new AbortController().signal,
-        policy
-      );
-      // Rank governs admission. The retained materials keep their original source order.
-      return boundedMemoryReference(
-        original,
-        {
-          policy,
-          inputDigest: chosen.receipt.inputDigest,
-          sourceDigest: sourceDigest(original),
-          variant: result.variant,
-          queryDigest: result.queryDigest,
-          maxBytes,
-          materials: chosen.materials
-        },
-        chosen.ranked ?? chosen.selected,
-        maxReferenceBytes
-      );
+      const endSelect = startHarnessTiming('memory.select');
+      let chosen;
+      try {
+        chosen = await selection.select(
+          input,
+          request.signal ?? new AbortController().signal,
+          policy
+        );
+      } finally {
+        endSelect?.();
+      }
+      const endAssemble = startHarnessTiming('memory.assemble');
+      try {
+        // Rank governs admission. The retained materials keep their original source order.
+        return boundedMemoryReference(
+          original,
+          {
+            policy,
+            inputDigest: chosen.receipt.inputDigest,
+            sourceDigest: sourceDigest(original),
+            variant: result.variant,
+            queryDigest: result.queryDigest,
+            maxBytes,
+            materials: chosen.materials
+          },
+          chosen.ranked ?? chosen.selected,
+          maxReferenceBytes
+        );
+      } finally {
+        endAssemble?.();
+      }
     },
     async validate(request, content) {
       const result = await read(request);
-      if (!content) {
-        if (!result) return;
-        const { memory: current, policy } = result;
-        // Reassemble newly available memory only if the smallest receipt fits.
-        // All three strategy digests have the same encoded size.
-        const digest = sourceDigest(null);
-        const empty = emptyMemoryReference(
-          current,
-          {
-            policy,
-            maxBytes,
-            inputDigest: digest,
-            sourceDigest: digest,
-            variant: result.variant,
-            queryDigest: digest
-          },
-          current.materials.length
+      const endValidate = startHarnessTiming('memory.validate');
+      try {
+        if (!content) {
+          if (!result) return;
+          const { memory: current, policy } = result;
+          // Reassemble newly available memory only if the smallest receipt fits.
+          // All three strategy digests have the same encoded size.
+          const digest = sourceDigest(null);
+          const empty = emptyMemoryReference(
+            current,
+            {
+              policy,
+              maxBytes,
+              inputDigest: digest,
+              sourceDigest: digest,
+              variant: result.variant,
+              queryDigest: digest
+            },
+            current.materials.length
+          );
+          if (referenceBytes(JSON.stringify(empty)) > maxReferenceBytes) return;
+          throw new ReferenceMaterialChangedError(
+            MEMORY_SOURCE.id,
+            'core_memory_selection_changed'
+          );
+        }
+        if (referenceBytes(content) > maxReferenceBytes)
+          throw new ReferenceMaterialChangedError(
+            MEMORY_SOURCE.id,
+            'core_memory_reference_budget_changed'
+          );
+        const previous = parseResourceMemoryMaterials(JSON.parse(content));
+        const trace = previous.selection;
+        if (!result)
+          throw new ReferenceMaterialChangedError(
+            MEMORY_SOURCE.id,
+            'core_memory_selection_changed'
+          );
+        const { memory: current, policy, input } = result;
+        if (
+          !trace ||
+          trace.sourceDigest !== sourceDigest(current) ||
+          trace.queryDigest !== result.queryDigest ||
+          trace.variant !== result.variant ||
+          trace.policy.id !== policy.id ||
+          trace.policy.version !== policy.version ||
+          trace.maxBytes !== maxBytes
+        )
+          throw new ReferenceMaterialChangedError(
+            'keeco.core-memory',
+            'core_memory_selection_changed'
+          );
+        // Do not rerun a paid/nondeterministic selector during dispatch validation.
+        const selected = new Set(
+          trace.materials.filter((m) => m.disposition === 'selected').map((m) => m.key)
         );
-        if (referenceBytes(JSON.stringify(empty)) > maxReferenceBytes) return;
-        throw new ReferenceMaterialChangedError(MEMORY_SOURCE.id, 'core_memory_selection_changed');
+        const expected = current.materials.filter((m) => selected.has(keyOf(m.source)));
+        const { materials } = input;
+        if (
+          expected.reduce((sum, m) => sum + utf8ByteLength(m.text), 0) > maxBytes ||
+          trace.inputDigest !== sealModelDispatchInput({ strategyInput: input }).requestDigest
+        )
+          throw new Error('core_memory_selection_invalid');
+        const sourceByKey = new Map(materials.map((m) => [m.key, m]));
+        if (
+          selected.size !== expected.length ||
+          trace.materials.length + (trace.omittedMaterialCount ?? 0) !== current.materials.length ||
+          (trace.omittedMaterialCount !== undefined && selected.size !== trace.materials.length) ||
+          new Set(trace.materials.map((m) => m.key)).size !== trace.materials.length ||
+          trace.materials.some((entry) => {
+            const source = sourceByKey.get(entry.key);
+            return !source || entry.revision !== source.revision || entry.digest !== source.digest;
+          })
+        )
+          throw new Error('core_memory_selection_invalid');
+        if (
+          sourceDigest(previous.materials) !== sourceDigest(expected) ||
+          sourceDigest(previous.scope) !== sourceDigest(current.scope)
+        )
+          throw new Error('core_memory_selection_invalid');
+        request.signal?.throwIfAborted();
+      } finally {
+        endValidate?.();
       }
-      if (referenceBytes(content) > maxReferenceBytes)
-        throw new ReferenceMaterialChangedError(
-          MEMORY_SOURCE.id,
-          'core_memory_reference_budget_changed'
-        );
-      const previous = parseResourceMemoryMaterials(JSON.parse(content));
-      const trace = previous.selection;
-      if (!result)
-        throw new ReferenceMaterialChangedError(MEMORY_SOURCE.id, 'core_memory_selection_changed');
-      const { memory: current, policy, input } = result;
-      if (
-        !trace ||
-        trace.sourceDigest !== sourceDigest(current) ||
-        trace.queryDigest !== result.queryDigest ||
-        trace.variant !== result.variant ||
-        trace.policy.id !== policy.id ||
-        trace.policy.version !== policy.version ||
-        trace.maxBytes !== maxBytes
-      )
-        throw new ReferenceMaterialChangedError(
-          'keeco.core-memory',
-          'core_memory_selection_changed'
-        );
-      // Do not rerun a paid/nondeterministic selector during dispatch validation.
-      const selected = new Set(
-        trace.materials.filter((m) => m.disposition === 'selected').map((m) => m.key)
-      );
-      const expected = current.materials.filter((m) => selected.has(keyOf(m.source)));
-      const { materials } = input;
-      if (
-        expected.reduce((sum, m) => sum + utf8ByteLength(m.text), 0) > maxBytes ||
-        trace.inputDigest !== sealModelDispatchInput({ strategyInput: input }).requestDigest
-      )
-        throw new Error('core_memory_selection_invalid');
-      const sourceByKey = new Map(materials.map((m) => [m.key, m]));
-      if (
-        selected.size !== expected.length ||
-        trace.materials.length + (trace.omittedMaterialCount ?? 0) !== current.materials.length ||
-        (trace.omittedMaterialCount !== undefined && selected.size !== trace.materials.length) ||
-        new Set(trace.materials.map((m) => m.key)).size !== trace.materials.length ||
-        trace.materials.some((entry) => {
-          const source = sourceByKey.get(entry.key);
-          return !source || entry.revision !== source.revision || entry.digest !== source.digest;
-        })
-      )
-        throw new Error('core_memory_selection_invalid');
-      if (
-        sourceDigest(previous.materials) !== sourceDigest(expected) ||
-        sourceDigest(previous.scope) !== sourceDigest(current.scope)
-      )
-        throw new Error('core_memory_selection_invalid');
-      request.signal?.throwIfAborted();
     }
   };
 }
@@ -315,18 +318,8 @@ export function createMemoryContextPlugin(
       if (!ctx.get('contextPolicy')) await ctx.plugin(contextPolicyPlugin);
       await ctx.inject(['contextPolicy'], (scope) => {
         const selection = scope.contextPolicy;
-        const recall = recallFor(options);
-        if (options.queryFor) {
-          for (const contributor of skillContextContributors(recall)) {
-            scope.effect(
-              () => options.composer.addContributor(contributor),
-              'memory-context:skill-references'
-            );
-          }
-        }
         scope.effect(
-          () =>
-            options.composer.addContributor(selectingMemoryContributor(selection, options, recall)),
+          () => options.composer.addContributor(selectingMemoryContributor(selection, options)),
           'memory-context:selection'
         );
       });

@@ -1,4 +1,9 @@
 import Fastify from 'fastify';
+import { openIdentityDirectory } from './helpers/identity-directory.js';
+import {
+  configureLocalModelTransport,
+  localDataGateway
+} from '../apps/api/src/local-data-models.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
@@ -130,6 +135,65 @@ async function fixture(scheduler?: FairScheduler) {
     }
   };
 }
+
+it('retries only unbilled inference refusals with fresh authority checks and metered attempts', async () => {
+  const { actor: principal, store, credentials, service, provider } = await fixture();
+  const model = await service.createModel(principal, {
+    providerId: provider.id,
+    modelId: 'review',
+    upstreamModelId: 'review',
+    name: 'Review',
+    protocol: 'openai.chat'
+  });
+  const directory = await openIdentityDirectory();
+  closes.push(() => directory.close());
+  await directory.seedUser({ id: principal.userId, tenantId: principal.tenantId });
+  const db = directory.db;
+  const validations: number[] = [];
+  let checks = 0;
+  const usage = { prompt_tokens: 2, completion_tokens: 2, total_tokens: 4 };
+  configureLocalModelTransport(db, async () => {
+    validations.push(checks);
+    if (validations.length === 3)
+      return Response.json({
+        choices: [{ message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
+        usage
+      });
+    if (validations.length === 4) return Response.json({ usage }, { status: 529 });
+    if (validations.length === 5)
+      return Response.json({}, { status: 529, headers: { 'Retry-After': '600' } });
+    return Response.json({}, { status: 529 });
+  });
+  const retry = await localDataGateway(db, store, credentials, 5000, {
+    refusedInferenceUntil: performance.now() + 20_000
+  });
+  const review = () =>
+    retry({
+      ...principal,
+      modelIdentifier: model.id,
+      request: {
+        protocol: 'openai.chat',
+        signal: AbortSignal.timeout(5000),
+        body: { messages: [{ role: 'user', content: 'check' }], max_tokens: 8 },
+        validateInput: async () => {
+          checks++;
+        }
+      }
+    });
+  const traceCount = async () =>
+    Number(
+      (await db.query('SELECT count(DISTINCT request_id) AS n FROM data_model_traces')).rows[0]?.n
+    );
+  const before = await traceCount();
+  expect(await new Response((await review()).body).json()).toMatchObject({ usage });
+  expect(await traceCount()).toBe(before + 3);
+  expect(validations[2]).toBeGreaterThan(validations[1]!);
+  await expect(review()).rejects.toMatchObject({ status: 529, retryable: false });
+  await expect(review()).rejects.toMatchObject({ status: 529, retryAfterMs: 600_000 });
+  expect(validations).toHaveLength(5);
+  await expect(review()).rejects.toMatchObject({ status: 529 });
+  expect(validations).toHaveLength(8);
+});
 
 async function messagesFixture(reuseProviderMetadata = true) {
   const f = await fixture();

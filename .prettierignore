@@ -49,3 +49,5 @@ packages/linkeemem/index.js
 
 # Hook entry point is POSIX shell, not a source file prettier can parse.
 scripts/git-hooks/pre-commit
+/src/client/.capabilities/
+/packages/plugins/src/composition/bindings/

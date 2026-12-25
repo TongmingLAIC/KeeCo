@@ -1,10 +1,10 @@
 import { canUseBoundResources, toolResource } from './enterprise-tool-access.js';
-import { assetLocalization } from '@keeco/contracts';
+import { assetLocalization, isStandardSkillKey } from '@keeco/contracts';
 import { readResourceIdentity, type UserRecord } from '@keeco/identity';
 import type { Pool } from 'pg';
 import type { StandardPluginService } from '@keeco/plugin-platform';
-import type { AgentLifecycleService, CandidateConfigurationService } from '@keeco/plugins/agents';
-import { AgentPlatformError, isGraphAgentSpec } from '@keeco/plugins/agents';
+import type { AgentLifecycleService, CandidateConfigurationService } from '@keeco/agent-platform';
+import { AgentPlatformError, isGraphAgentSpec } from '@keeco/agent-platform';
 import {
   assertExecutableGraphPlan,
   compileSealedPlan,
@@ -16,7 +16,7 @@ import {
   type SkillArtifactAccess,
   type SkillArtifactByteStream,
   type SkillService
-} from '@keeco/plugins/skills';
+} from '@keeco/skills';
 import {
   type AccountAuthority,
   type AgentPinAuthority,
@@ -164,21 +164,11 @@ export function serviceAccountLivenessAuthorityOf(
  * releaseId pin); the candidate-configuration service supplies the durable
  * release configuration (model/skill/plugin pins) when one exists.
  */
-export type InstalledAgentRuntimeResolution = Awaited<
-  ReturnType<AgentLifecycleService['resolveReleaseConfig']>
-> & {
-  installation: InstalledReleaseView['installation'];
-  configurationActor: string;
-  storeInstallation: NonNullable<InstalledReleaseView['storeInstallation']>;
-  installedSkills: NonNullable<InstalledReleaseView['installedSkills']>;
-};
-export interface InstalledAgentRuntime {
-  resolve(
-    input: Parameters<AgentPinAuthority['resolveInstalledRelease']>[0]
-  ): Promise<InstalledAgentRuntimeResolution | null>;
-  withBindingCommitGuard: NonNullable<AgentPinAuthority['withBindingCommitGuard']>;
-}
-
+import type { InstalledAgentRuntime } from '@keeco/plugins/composition/libraries/publication/agent';
+export type {
+  InstalledAgentRuntime,
+  InstalledAgentRuntimeResolution
+} from '@keeco/plugins/composition/libraries/publication/agent';
 export function agentPinAuthorityOf(
   lifecycle: AgentLifecycleService,
   configurations: CandidateConfigurationService | null,
@@ -431,8 +421,6 @@ function pluginKeysOf(manifest: unknown): string[] {
   return Array.isArray(keys) && keys.every((key) => typeof key === 'string') ? keys : [];
 }
 
-const standardSkillKey = /^standard\.[0-9a-f]{64}$/;
-
 export function skillAuthorityOf(
   service: SkillService,
   installations?: Pick<SkillAuthority, 'resolveInstallation' | 'assertInstallation'>,
@@ -478,6 +466,10 @@ export function skillAuthorityOf(
         status: revision.status,
         revoked: revision.revoked,
         skillStatus: skill.status,
+        ...((skill.createdBy.startsWith('system:') && skill.createdBy.endsWith('-skills')) ||
+        skill.createdBy.startsWith('system:resident-agent:')
+          ? { pluginMember: true as const }
+          : {}),
         ...(revision.externalSource
           ? {
               sourceTrust: 'external' as const,
@@ -487,7 +479,7 @@ export function skillAuthorityOf(
                 artifactDigest: revision.externalSource.artifactDigest
               }
             }
-          : standardSkillKey.test(skill.key)
+          : isStandardSkillKey(skill.key)
             ? { sourceTrust: 'external' as const, standardPlugin: true as const }
             : revision.importedSource || skill.key.startsWith('linkee.')
               ? { sourceTrust: 'hub' as const }
@@ -533,7 +525,7 @@ export function skillAuthorityOf(
       const revision = await service.getRevision(tenantId, revisionId);
       const skill = await service.getSkill(tenantId, { id: revision.skillId });
       return {
-        ...(revision.externalSource || standardSkillKey.test(skill.key)
+        ...(revision.externalSource || isStandardSkillKey(skill.key)
           ? { sourceTrust: 'external' as const }
           : revision.importedSource || skill.key.startsWith('linkee.')
             ? { sourceTrust: 'hub' as const }

@@ -1,7 +1,11 @@
+import { resourceOperation } from '@keeco/plugins/composition/resource-policy';
+import { defaultSessionTool } from '@keeco/plugins/composition/session-policy';
+import { webRepositoryProviders } from '../composition/web/connections-assembly.js';
+import { serviceToolScope } from '@keeco/plugins/composition/session-policy';
 import { workingSetStrategy } from '@keeco/agent-context';
 import { effectiveApprovalMode } from '@keeco/agent-runtime';
 import { adoptedGraphSteerInputIds, hasGraphDriverState } from '@keeco/agent-runtime/graph';
-import { createModelMediaOperation } from '@keeco/plugins/model-routing';
+import { createModelMediaOperation } from '@keeco/plugins/composition/libraries/model/media-operations';
 import type { Principal } from '@keeco/contracts';
 import { assetLocalization } from '@keeco/contracts';
 import { createDocumentContentStore } from '@keeco/document';
@@ -14,6 +18,7 @@ import {
   coreMemoryInputGuard,
   createDebugRunQuota,
   createGoalCompletionPreflight,
+  goalAttachmentFacts,
   createSessionAutoCompaction,
   memoryCallPlugin,
   withCoreMemoryEvidence,
@@ -24,27 +29,17 @@ import {
   readResourceAuthenticatedAccount,
   readResourceIdentity
 } from '@keeco/identity';
-import { createSessionDocumentVerifier } from '@keeco/plugins/documents';
-import { SqlGenuiStore, createGenuiActionHandlers } from '@keeco/plugins/interactions';
-import {
-  createMeetingPlugin,
-  createMeetingStore,
-  meetingProjection,
-  createSessionMeetingEvidenceReader,
-  createSessionMeetingTaskTools,
-  createMeetingTaskPort,
-  meetingServiceToolScope,
-  meetingRunEvidence
-} from '@keeco/plugins/meeting';
+import { createSessionDocumentVerifier } from '@keeco/plugins/composition/libraries/documents/document-reference';
+import { SqlGenuiStore, createGenuiActionHandlers } from '@keeco/genui';
+
 import {
   pgProjectFiles,
   pgProjects,
   SqlProjectMaterials,
   DelegationCommands,
   readProjectWorkspaceState
-} from '@keeco/plugins/sessions';
-import { InternalTodos, deliverTodoReminders, startTodoReminderPump } from '@keeco/plugins/todos';
-import { SqlSessionHandoff } from '@keeco/session';
+} from '@keeco/session';
+import { SqlSessionHandoff, sessionItemVisibleSql } from '@keeco/session';
 import { registerCloudPeerSessions } from '../cloud-peer-sessions.js';
 import { feishuPermissionDirectory } from '../feishu-permission-directory.js';
 import { registerIntentRouterRoutes } from '../intent-router.js';
@@ -58,16 +53,17 @@ import { managementRequestContext } from '../management-credentials.js';
 import { PluginUnavailableError } from '../plugin-errors.js';
 import { RunningAgents } from '../running-agents.js';
 import { sessionActivityIsSettled } from '../session-activity-read.js';
-import { catalogActor, readySessionSelections } from '../session-catalog.js';
+import { catalogActor, readySessionSelections, selectedPluginSkills } from '../session-catalog.js';
 import { createRequestedSessionCompaction } from '../session-context-compaction.js';
 import { createSessionDocumentChangePort } from '../session-document-changes.js';
-import { sessionMeetings } from '../session-meetings.js';
+import { sessionMeetings, recordProvider } from '../session-meetings.js';
 import { registerAccountTodoDeviceRoute } from '../todo-account-device.js';
 import { PgRunStore, isDriverState } from '@keeco/agent-runtime';
 import { DocumentError, type DocumentActor } from '@keeco/document';
 import {
   SessionArtifacts,
   SessionModelMessages,
+  hydrateSessionMessages,
   SqlOfficeCallEvidenceSource,
   SqlSessionMessageEvidenceSource,
   SessionAdvance,
@@ -96,19 +92,19 @@ import {
 import { HighlightsDiscovery, SqlHighlights } from '@keeco/highlights';
 import { enterpriseAgentGraphCheck } from '../enterprise-member-agents.js';
 import { webStarmapAccess } from './starmap-access.js';
-import { StarmapAgentGroups } from '@keeco/plugins/starmap/store';
+import { agentGroupProvider } from '../starmap-agent-groups.js';
 import { DeviceSubjectAuthorizer } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
-import { ConnectionInvokeError } from '@keeco/plugins/connections';
+import { ConnectionInvokeError } from '@keeco/connections';
 import { SqlBudgetReservations } from '@keeco/quota';
 import { pgTransaction, postgresEngine } from '@keeco/storage';
 import { createSessionHighlightsAnalyzer } from '../highlights-analyzer.js';
-import { modelRoutingStore, mountModelRouting } from '../model-routing.js';
+import { modelProvider, modelRoutingStore, mountModelRouting } from '../model-routing.js';
 import { runtimeDecisionPlugin } from '@keeco/execution-plane';
 import { SqlReplyFeedbackStore } from '../feedback-store.js';
-import { createSessionAutomationTools } from '@keeco/automation';
-import { SqlAgentPlatformStore } from '@keeco/plugins/agents';
-import { WorkManagement } from '@keeco/plugins/work-management';
+import { automationProvider } from '@keeco/plugins/composition/automation-provider';
+import { SqlAgentPlatformStore } from '@keeco/agent-platform';
+import { workspaceManagement } from '@keeco/plugins/composition';
 import type { FastifyRequest } from 'fastify';
 import { bundledResidentAgents } from '../bundled-resident-agents.js';
 import { ResidentAgents } from '../resident-agents.js';
@@ -157,7 +153,7 @@ import {
   reconcileSessionDocumentVersions,
   resolveDelegationSessionAnchor,
   storeDerivedSelf
-} from '@keeco/plugins/sessions';
+} from '@keeco/session';
 import { delegationDeviceJudge } from '../delegation-transport.js';
 import { gatewaySessionRequests } from '../management-session-traces.js';
 import { sessionRunPreviewVisibility } from '../session-events.js';
@@ -180,7 +176,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     artifacts,
     assemblyModelCapacity,
     boundSessionEntryRef,
-    captureFeishu,
+    captureAccountPlugin,
     channelSessionBridge,
     cloudHandoffGovernance,
     cloudHandoffStore,
@@ -190,7 +186,6 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     composition,
     computerUseComposable,
     config,
-    connectionCoreStore,
     connectionInteractions,
     connectionService,
     coreMemory,
@@ -200,7 +195,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     discoveredProductTools,
     documentAttachments,
     documentStore,
-    feishuChannel,
+    connectorChannels,
     hasTenantPermission,
     host,
     identity,
@@ -230,6 +225,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     secretsBox,
     service,
     sessionDelegates,
+    deliveryReminder,
     sessionPreviewHub,
     sessionSkills,
     skills,
@@ -241,8 +237,9 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     webTodos,
     workflowSessionProjectionRef
   } = d;
-  if (pool) {
-    const groups = new StarmapAgentGroups(postgresEngine(pool));
+  const groupProvider = agentGroupProvider();
+  if (pool && groupProvider) {
+    const groups = groupProvider.open(postgresEngine(pool));
     d.product.starmapAgentGroups(
       () => groups,
       webStarmapAccess({
@@ -302,41 +299,42 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
       sessions: unifiedSessionStore,
       workspaceId: scope.workspaceId
     });
-    await composition.mount({
-      name: '@keeco/plugins/meeting',
-      projection: meetingProjection,
-      plugin: createMeetingPlugin({
-        ...(skills ? { skills } : {}),
-        store: createMeetingStore(postgresEngine(pool), { failAbandonedAnalysis: true }),
-        sessions: unifiedSessionStore,
-        sessionProjects: (actor, ids) => pgProjects(pool).sessionProjects(actor, ids),
-        validateActor: async (actor) => {
-          const identity = await readResourceIdentity(pool, {
-            ...(actor.accountAuthentication ? { account: actor.accountAuthentication } : {}),
-            user: { id: actor.userId, tenantId: actor.tenantId }
-          });
-          if (!identity || identity.accountId !== actor.accountId)
-            throw Object.assign(new Error('账号认证或成员关系已失效。'), { statusCode: 403 });
-        },
-        verifyAudio: async (actor, id) => {
-          if (!documentAttachments)
-            throw Object.assign(new Error('附件服务暂不可用。'), { statusCode: 503 });
-          return documentAttachments.metadata(actor, id);
-        },
-        tasks: createMeetingTaskPort({
-          service: () => unifiedSessions,
-          ledger: () => d.apiRunLedger!,
-          get admission() {
-            return unifiedSessionAdmission;
+    const records = recordProvider();
+    if (records)
+      await composition.mount(
+        records.register({
+          ...(skills ? { skills } : {}),
+          engine: postgresEngine(pool),
+          failAbandonedAnalysis: true,
+          sessions: unifiedSessionStore,
+          sessionProjects: (actor, ids) => pgProjects(pool).sessionProjects(actor, ids),
+          validateActor: async (actor) => {
+            const identity = await readResourceIdentity(pool, {
+              ...(actor.accountAuthentication ? { account: actor.accountAuthentication } : {}),
+              user: { id: actor.userId, tenantId: actor.tenantId }
+            });
+            if (!identity || identity.accountId !== actor.accountId)
+              throw Object.assign(new Error('账号认证或成员关系已失效。'), { statusCode: 403 });
           },
-          runs: () => runStore,
-          workspaceId: scope.workspaceId,
-          ceiling: async (actor) => ({ tenantId: actor.tenantId, workspaceId: scope.workspaceId })
+          verifyAudio: async (actor, id) => {
+            if (!documentAttachments)
+              throw Object.assign(new Error('附件服务暂不可用。'), { statusCode: 503 });
+            return documentAttachments.metadata(actor, id);
+          },
+          tasks: {
+            service: () => unifiedSessions,
+            ledger: () => d.apiRunLedger!,
+            get admission() {
+              return unifiedSessionAdmission;
+            },
+            runs: () => runStore,
+            workspaceId: scope.workspaceId,
+            ceiling: async (actor) => ({ tenantId: actor.tenantId, workspaceId: scope.workspaceId })
+          }
         })
-      })
-    });
-    const meetings = sessionMeetings(host, () => runtime.context.meeting);
-    d.product.sessionMeetings(meetings);
+      );
+    const meetings = sessionMeetings(host, () => records?.current(runtime.context));
+    if (records) d.product.sessionMeetings(meetings);
     const unifiedSessionAdmission = new PgSessionAdmission(pool);
     unifiedGenuiSurfacesRef.current = {
       store: unifiedSessionStore,
@@ -562,7 +560,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
       );
     }
     const modelRouting =
-      modelCatalog && pool
+      modelProvider && modelCatalog && pool
         ? await mountModelRouting({
             composition,
             app,
@@ -572,11 +570,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
                 { tenantId: actor.tenantId, subjectId: actor.userId, subjectKind: 'user' },
                 'bundle-host'
               );
-              return rows.some(
-                (row) =>
-                  row.revision.packageKey === '@keeco/plugins/model-routing' &&
-                  d.activeSharedBundle(row)
-              );
+              return modelProvider?.installed(rows, d.activeSharedBundle) ?? false;
             },
             context: runtime.context,
             store: await modelRoutingStore({ pool }),
@@ -690,20 +684,17 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
         return notices;
       },
       catalogDelegates: sessionDelegates,
+      pluginSkills: selectedPluginSkills((actor) => sessionSkills.list(actor)),
       namedSkill: async (principal, reference) =>
         (await sessionSkills.get(catalogActor(principal), reference, 'user'))?.versions[0]
           ?.selections ?? [],
       defaultSessionPlugins: async (principal, nativeTools) =>
         readySessionSelections(await d.readCordisCatalog(catalogActor(principal)), nativeTools),
-      serviceToolScope: meetingServiceToolScope,
+      serviceToolScope,
       documentReferenceTools: discoveredProductTools.documentReferenceTools,
       nativeTools: [
         ...discoveredProductTools.ids,
-        ...(identity
-          ? nativeAgentTools.capabilities.filter(
-              (id) => !['research.fetch', 'report.html'].includes(id)
-            )
-          : []),
+        ...(identity ? nativeAgentTools.capabilities.filter(defaultSessionTool) : []),
         // WP07: browser.* join the default session surface exactly when the
         // declaration target mounted above (same composition condition as
         // the provider) — otherwise a provider-less deployment would seal
@@ -800,6 +791,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
           ...(run.input.sessionContext
             ? {
                 sourceInputSeq: run.input.sessionContext.sourceInputSeq,
+                ...goalAttachmentFacts(run.input.sessionContext),
                 answeringInputSeq: run.input.sessionContext.answeringInputSeq,
                 ...(run.input.sessionContext.executionOptions?.taskMode
                   ? { taskMode: run.input.sessionContext.executionOptions.taskMode }
@@ -977,13 +969,13 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     d.applicationPolicy.registerSettings(app);
     const sessionPolicyForRequest = (request: FastifyRequest) =>
       d.applicationPolicy!.forSession(request.sessionPrincipal?.accountAuthentication);
-    const automationStore = pgAutomationStore(pool);
-    const automationSessions = automationStore.sessionMetadata.bind(automationStore);
+    const automationStore = automationProvider ? pgAutomationStore(pool) : undefined;
+    const automationSessions = automationStore?.sessionMetadata.bind(automationStore);
     const projectRepository = pgProjects(pool);
     const projectMaterials = new SqlProjectMaterials(projectRepository);
     d.product.projects(
       {
-        automationSessions,
+        ...(automationSessions ? { automationSessions } : {}),
         projects: projectRepository,
         office: () => (d.officeHost && !d.officeHost.released ? d.officeHost : undefined),
         materials: projectMaterials,
@@ -1036,7 +1028,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     const senderDeviceEngine = postgresEngine(pool, { detached: true });
     const peerSessionRoutes = sessionRouteOptions(host, {
       senderDevice: accountSessionSenderDevice(senderDeviceEngine, true),
-      automationSessions,
+      ...(automationSessions ? { automationSessions } : {}),
       applicationForRequest: sessionPolicyForRequest,
       ...(standardPlugins ? { commandPlugins } : {}),
       ...(agentPlatform
@@ -1051,7 +1043,6 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
       // Material pinning resolves documents through the mounted document
       // authority; without it the material routes honestly report 503.
       projects: projectRepository,
-      ...(skills ? { scenarioSkills: skills } : {}),
       context: sessionContext,
       ...(d.sessionModelCall && assemblyModelCapacity
         ? {
@@ -1097,7 +1088,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     ) => {
       const proof = request.sessionPrincipal?.accountAuthentication;
       if (
-        (provider !== 'github' && provider !== 'gitee') ||
+        !webRepositoryProviders.some((entry) => entry.id === provider) ||
         !nativePluginAdmission ||
         proof?.kind !== 'account-session' ||
         request.headers['x-keeco-credential-audience'] === 'management' ||
@@ -1113,23 +1104,26 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
         repositoryOAuth: {
           prepareConnection,
           configs: repositoryOAuthConfigs,
-          hosting: {
-            github: { ...repositoryDns, ...options.repositoryHosting?.github },
-            gitee: { ...repositoryDns, ...options.repositoryHosting?.gitee }
-          }
+          hosting: Object.fromEntries(
+            webRepositoryProviders.map(({ id }) => [
+              id,
+              { ...repositoryDns, ...options.repositoryHosting?.[id] }
+            ])
+          )
         },
         connections: connectionService,
         projects: pgProjects(pool),
         readToken: readConnectionToken,
         // 新连接面（§6）接管 GET /api/v1/connections 并并入旧行。
-        omitListRoute: true
+        omitListRoute: !!d.webConnection?.connectors
       });
       if (projectRepositoryClones)
         d.product.repositoryClones(connectionService, projectRepositoryClones, 'project');
     }
     // 2026-10-30 设计 §6：新连接面。主体由 §4.1 统一主体服务逐请求解析
     // （会话守卫之上的账号主体）；principal 缺席时路由自行 401。
-    {
+    if (connectionService && d.webConnection?.connectors) {
+      const connectionCoreStore = d.webConnection.connectors.core;
       const connectionsV1Principal = (request: FastifyRequest): Principal | null => {
         // The session guard has already selected the use or management credential
         // and resolved its current enterprise membership for this route.
@@ -1154,7 +1148,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
           credentials: credentialStore,
           authorization: runtime.context.authorization,
           egress: runtime.context.egress,
-          ...(feishuChannel
+          ...(connectorChannels.has('feishu')
             ? {
                 channel: (principal) =>
                   hasTenantPermission(
@@ -1175,8 +1169,8 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
               }
             : {}),
           capture: async (principal, id) => {
-            const pin = await captureFeishu(principal.scope.tenantId, principal.scope.userId);
-            if (pin.installationId !== id) throw new PluginUnavailableError('飞书');
+            const pin = await captureAccountPlugin('feishu', principal.scope);
+            if (!pin || pin.installationId !== id) throw new PluginUnavailableError('飞书');
             return pin;
           }
         });
@@ -1249,26 +1243,23 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
             }
           };
         })(),
-        ...(connectionService
-          ? {
-              legacyList: async (scope) => {
-                const rows = await connectionService.listServices(scope.tenantId, scope.userId);
-                return rows as unknown as Record<string, unknown>[];
-              }
-            }
-          : {})
+        legacyList: async (scope) => {
+          const rows = await connectionService.listServices(scope.tenantId, scope.userId);
+          return rows as unknown as Record<string, unknown>[];
+        }
       });
     }
     const sessionItemProjection = new SessionItemProjection({ store: unifiedSessionStore });
-    await runtime.context.plugin({
-      ...memoryCallPlugin({
-        sessions: unifiedSessionStore,
-        runs: runStore,
-        ledger: d.apiRunLedger!,
-        memory: () => coreMemory
-      }),
-      inject: ['memory']
-    });
+    if (coreMemory)
+      await runtime.context.plugin({
+        ...memoryCallPlugin({
+          sessions: unifiedSessionStore,
+          runs: runStore,
+          ledger: d.apiRunLedger!,
+          memory: () => coreMemory
+        }),
+        inject: ['memory']
+      });
     const peerEventRoutes: import('../session-events.js').SessionEventRouteOptions = {
       applicationForRequest: sessionPolicyForRequest,
       discloseStreamContent: (request, actor, publish) =>
@@ -1368,10 +1359,14 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
             proof,
             actor,
             'projects',
-            ['projects.read', 'projects.files.read'],
+            [resourceOperation('readProject'), resourceOperation('readProjectFiles')],
             () =>
-              d.applicationPolicy!.withResourceAccess(proof, actor, 'files', ['files.read'], () =>
-                read(pgProjectFiles(pool))
+              d.applicationPolicy!.withResourceAccess(
+                proof,
+                actor,
+                'files',
+                [resourceOperation('readFile')],
+                () => read(pgProjectFiles(pool))
               )
           ),
         withResourceRead: (proof, actor, resourceId, read) => {
@@ -1391,7 +1386,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
             proof,
             actor,
             'projects',
-            ['projects.read'],
+            [resourceOperation('readProject')],
             read,
             commitsWrite
           ),
@@ -1605,7 +1600,8 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
       : null;
     if (pool && webTodos) {
       const todoService = webTodos.service;
-      const sharedTodos = new InternalTodos(pool, notifications ?? undefined);
+      const { deliver: deliverTodoReminders, watch: startTodoReminderPump } = webTodos.provider;
+      const sharedTodos = webTodos.provider.shared(pool, notifications ?? undefined);
       if (deviceTrust)
         registerAccountTodoDeviceRoute(app, {
           pool,
@@ -1672,6 +1668,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     const highlightsDiscovery =
       highlightsService && pool
         ? new HighlightsDiscovery(pool, highlightsService, {
+            sessionItemVisibleSql,
             analyzer: d.sessionModelCall
               ? createSessionHighlightsAnalyzer(d.sessionModelCall)
               : null,
@@ -1789,16 +1786,6 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
       })
     });
     d.sessionSurfaceRecovery = sessionSurfaceService;
-    d.meetingOwners = {
-      meetingTask: createSessionMeetingTaskTools(
-        new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list),
-        () => runtime.context.meeting
-      ),
-      meetingEvidence: createSessionMeetingEvidenceReader(
-        new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list),
-        (actor, sessionId, query) => runtime.context.meeting.evidence(actor, sessionId, query)
-      )
-    };
     d.modelToolOwners = nativeModelCall
       ? {
           call: nativeModelCall,
@@ -1820,32 +1807,46 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     const projectTools = documentStore
       ? createProjectToolsAccess(projectMaterials, documentStore)
       : undefined;
+    const workspace = pgProjectFileToolStorage(pool);
     d.nativeSessionCapabilities = {
       planRuntime: {
         store: runStore!,
         sessions: unifiedSessionStore,
         commandId: (tenantId, sessionId, commandKey) =>
-          delegationCommands.resolve(tenantId, sessionId, commandKey)
+          delegationCommands.resolve(tenantId, sessionId, commandKey),
+        workspace,
+        operation: (run, capability, args) => service.sessionPlanOperation(run, capability, args)
       },
-      resourceRunEvidence: meetingRunEvidence(d.meetingOwners),
-      management: new WorkManagement({
+      ...(d.meetingOwners ? { resourceRunEvidence: d.meetingOwners.evidence } : {}),
+      ...workspaceManagement({
         pool,
         permissions: new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list),
         ...(documentStore ? { documents: documentStore } : {}),
+        hydrateMessages: (scope, items) =>
+          hydrateSessionMessages(scope, items, {
+            runs: runStore instanceof PgRunStore ? runStore : new PgRunStore(pool),
+            admission: unifiedSessionAdmission,
+            ledger: d.apiRunLedger!
+          }),
         reconcileMessages: (scope, id) => sessionMessages.reconcile(scope, id)
       }),
-      automations: createSessionAutomationTools({
-        sessionProjects: (actor, ids) => pgProjects(pool).sessionProjects(actor, ids),
-        service: () => runtime.context.get('automation') ?? null,
-        lifecycle: agentLifecycle,
-        resolver: d.executionBinding,
-        workspaceId: config.runtime.workspaceId
-      }),
+      ...(automationProvider
+        ? {
+            automations: automationProvider.sessionTools({
+              sessionProjects: (actor, ids) => pgProjects(pool).sessionProjects(actor, ids),
+              service: () => runtime.context.get('automation') ?? null,
+              lifecycle: agentLifecycle,
+              resolver: d.executionBinding,
+              workspaceId: config.runtime.workspaceId
+            })
+          }
+        : {}),
       intentRouter: runtime.context.intentRouter,
       ...(documentAttachments && d.officeHost
         ? { attachments: createSessionAttachmentReader(documentAttachments, d.officeHost) }
         : {}),
       delegations: sessionDelegation,
+      ...(deliveryReminder ? { deliveryReminder } : {}),
       goalCompletionPreflight: createGoalCompletionPreflight({
         admission: unifiedSessionAdmission,
         goals: unifiedSessionStore
@@ -1863,9 +1864,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
         : {}),
       // Phase 3 file workspace: listing/read/search plus versioned
       // conditional writes, resolved per call from the session's project.
-      ...(pool
-        ? { projectFiles: createProjectFileToolsAccess(pgProjectFileToolStorage(pool)) }
-        : {}),
+      projectFiles: createProjectFileToolsAccess(workspace),
       // Phase 3 process/git tools: only when the operator configured a
       // workspaces directory; otherwise they fail closed per call.
       ...(projectWorkspace

@@ -23,12 +23,14 @@ vi.mock('@keeco/shared/auth', () => ({
 }));
 vi.mock('./runtime', () => ({ useMeetingUIBinding: () => mocks.binding }));
 vi.mock('@keeco/shared/api', () => ({ apiQuery: mocks.read }));
-vi.mock('@keeco/plugins/agenda/client', () => ({
+vi.mock('@keeco/shared/pluginUI/agendaRecording', () => ({
   hasPendingAgendaRecording: () => false,
   MeetingAgendaHandoff: mocks.handoff
 }));
 vi.mock('@keeco/components/advanced/PluginSurface', () => ({ SlotOutlet: () => null }));
-vi.mock('@keeco/plugins/speech/client/api/asrStream', () => ({ fetchSpeechModels: mocks.speech }));
+vi.mock('@keeco/shared/pluginUI/meetingSpeech', () => ({
+  meetingSpeech: { fetchSpeechModels: mocks.speech }
+}));
 vi.mock('./audioJournal', () => ({
   openMeetingAudioStore: mocks.openStore,
   MeetingAudioJournal: class {

@@ -4,9 +4,13 @@ import { HostFeatureBoundary } from '@keeco/components/advanced/HostFeatureBound
 import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import './capabilities/CapabilityOverlays.css';
 import { entityIdSchema } from '@keeco/contracts/interaction/identity';
-import { bundledCatalogWorkspaces } from '@keeco/plugins/catalog/client';
-import { memoryMarketRoute } from '@keeco/plugins/memory/client/marketRoute';
-import { officeMarketRoute } from '@keeco/plugins/office/client/marketRoute';
+import { bundledCatalogWorkspaces } from '@keeco/shared/pluginUI/catalogWorkspaces';
+import {
+  catalogNativeFallback,
+  type CatalogMarketRoute,
+  type CatalogManagementRoute
+} from '@keeco/shared/pluginUI/catalogRoutes';
+import { discoverContributions, uniqueEntries } from '@keeco/shared/pluginUI/discovery';
 import { catalogPackageRedirect } from '../plugins/catalog/managementContributions';
 import { Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@keeco/shared/auth';
@@ -15,7 +19,6 @@ import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { marketRootPath } from '@keeco/shared/menu/marketRoutes';
 import { MobilePluginDetail } from './capabilities/MobilePluginDetail';
 import { MobileCapabilities } from './capabilities/MobileCapabilities';
-import { TemplateUnavailable } from './TemplateUnavailable';
 import {
   MobileInstalledCapabilities,
   MobileMemberDetail
@@ -29,8 +32,26 @@ import { useWorkspaceMainTabs } from '../workspace/WorkspaceMainTabs';
 import { capabilityHref, capabilityMarketPath } from './capabilities/capabilityNavigation';
 import { PluginAuthorizationList } from './PluginAuthorizationList';
 import { PluginLibraryPage } from './PluginLibraryPage';
-import { modelRoutingManagement } from '@keeco/plugins/model-routing/client';
 import { authSubjectId } from '@keeco/shared/auth/subject';
+
+const marketRoutes = discoverContributions<CatalogMarketRoute>(
+  'catalog.marketRoute',
+  import.meta.glob(
+    '../../../../packages/plugins/src/modules/**/client/contributions/catalog.marketRoute.ts',
+    { eager: true, import: 'default' }
+  )
+);
+const managementRoutes = discoverContributions<CatalogManagementRoute>(
+  'catalog.managementRoute',
+  import.meta.glob(
+    '../../../../packages/plugins/src/modules/**/client/contributions/catalog.managementRoute.ts',
+    { eager: true, import: 'default' }
+  )
+);
+const managementLinks = uniqueEntries(
+  'catalog.managementRoute',
+  managementRoutes.map(({ key, href }) => [key, href])
+);
 
 const WorkflowLibraryPage = lazy(() =>
   import('./WorkflowLibraryPage').then((module) => ({ default: module.WorkflowLibraryPage }))
@@ -94,15 +115,16 @@ function CapabilityPageContent({ embedded = false }: { embedded?: boolean }) {
     if (!session || entityIdSchema.safeParse(session).success)
       return <Navigate replace to={`/session${session ? '/' + session : ''}?${query}`} />;
   }
-  if (
-    native &&
-    (location.pathname === '/market/templates' || params.get('section') === 'templates')
-  )
-    return <TemplateUnavailable />;
-  const pluginPage =
-    !management && (memoryMarketRoute(location, params) ?? officeMarketRoute(location, params));
-  if (pluginPage)
-    return <CapabilitiesWorkspace embedded={embedded}>{pluginPage}</CapabilitiesWorkspace>;
+  if (native) {
+    const Fallback = catalogNativeFallback(location.pathname, params.get('section'));
+    if (Fallback) return <Fallback />;
+  }
+  if (!management) {
+    for (const route of marketRoutes) {
+      const page = route(location, params);
+      if (page) return <CapabilitiesWorkspace>{page}</CapabilitiesWorkspace>;
+    }
+  }
   if (mobile && location.pathname === marketRootPath && !params.has('plugin'))
     return <MobileCapabilities key={JSON.stringify([owner, user?.tenantId])} />;
   const category = capabilitySection(capabilityMarketPath(location.pathname))?.key;
@@ -208,11 +230,13 @@ function CapabilityPageContent({ embedded = false }: { embedded?: boolean }) {
   const plugin = category === 'plugins' && params.get('plugin');
   const redirect = plugin && catalogPackageRedirect(plugin);
   if (redirect) return <Navigate replace state={location.state} to={redirect} />;
-  if (management && category === 'plugins' && params.get('plugin') === modelRoutingManagement.key)
-    return <Navigate replace state={location.state} to={modelRoutingManagement.href} />;
-  if (management && category === 'plugins' && params.get('plugin'))
+  if (management && plugin)
     return (
-      <Navigate replace state={location.state} to={capabilityHref(params, {}, '/market/plugins')} />
+      <Navigate
+        replace
+        state={location.state}
+        to={managementLinks.get(plugin) ?? capabilityHref(params, {}, '/market/plugins')}
+      />
     );
   if (management && category === 'plugins') return <PluginAuthorizationList />;
   if (native && category === 'plugins' && params.has('plugin'))

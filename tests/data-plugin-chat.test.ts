@@ -10,7 +10,7 @@ import { newEntityId } from '@keeco/ids';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
 import type { PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
-import { DocxFormatEngine } from '../packages/plugins/src/modules/office/service/src/docx-format.js';
+import { DocxFormatEngine } from '../packages/office/src/docx-format.js';
 import { pptxEngine } from '@keeco/plugins/documents';
 import { dataChatSchemas } from '../packages/plugins/src/modules/data/chat.js';
 import {
@@ -594,7 +594,21 @@ it('prepares all data storage before activating the Bundle', async () => {
 });
 
 async function appliedPlugins(runId: string) {
-  const { rows } = await runtime.runtime.context.sqliteDatabase.query(
+  const database = runtime.runtime.context.sqliteDatabase;
+  // The session projects plugin adoption before run.settled, after the run can already be terminal.
+  await expect
+    .poll(
+      async () => {
+        const result = await database.query(
+          "SELECT 1 FROM session_events WHERE source_kind='run' AND source_id=? AND type='run.settled'",
+          [runId]
+        );
+        return result.rows.length;
+      },
+      { timeout: 10_000 }
+    )
+    .toBe(1);
+  const { rows } = await database.query(
     "SELECT payload FROM session_events WHERE source_kind='run' AND source_id=? AND type='plugin.applied' ORDER BY seq",
     [runId]
   );

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Button, Tooltip } from '@keeco/components/basic';
 import { DocumentPreviewLink } from '@keeco/components/basic/DocumentPreviewLink';
-import { useOfficePreview } from '@keeco/plugins/documents/client/OfficePreview';
+import { useSessionDocuments } from '@keeco/shared/pluginUI/sessionDocuments';
 import { useProjectOpen } from '@keeco/shared/pluginUI/fileNavigation';
 import type { CallFile } from '../callFilePresentation';
 
@@ -25,20 +25,20 @@ export default function ToolFileLink({
   onInspect: () => void;
   onOpenArtifact?: (resourceId: string, versionRef: string) => void;
 }) {
-  const office = useOfficePreview();
+  const documents = useSessionDocuments();
   const workspace = useProjectOpen();
   const path = hint ?? file.path;
   const text = label ?? file.name;
-  if (file.reportId)
+  if (file.links)
     return (
-      <span className="sess-tool-report-links">
+      <span className="sess-tool-file-links">
         <DocumentPreviewLink
           className="sess-tool-file-link"
-          href={`/api/v1/reports/${file.reportId}/preview`}
+          href={file.links.preview}
           title={file.name}
         />
-        <a className="sess-tool-file-link" href={`/api/v1/reports/${file.reportId}/download`}>
-          下载 HTML
+        <a className="sess-tool-file-link" href={file.links.download}>
+          {file.links.label}
         </a>
       </span>
     );
@@ -52,8 +52,8 @@ export default function ToolFileLink({
           event.stopPropagation();
           if (file.resourceId && file.versionRef && onOpenArtifact) {
             onOpenArtifact(file.resourceId, file.versionRef);
-          } else if (file.documentId && office.officeWorkspaceAvailable) {
-            void office.openOfficePreview({ documentId: file.documentId, name: file.name });
+          } else if (file.documentId && documents.available) {
+            void documents.open({ documentId: file.documentId, name: file.name });
           } else if (project && workspace) {
             if (project.change && workspace.openProjectChange)
               workspace.openProjectChange(project.id, project.path);

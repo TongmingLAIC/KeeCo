@@ -1,3 +1,4 @@
+import { timelineEvent } from '../plugins/sessionTimeline';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useContext, type ReactNode } from 'react';
@@ -86,8 +87,7 @@ export default function ProcessDisclosure({
     )
       return true;
     const eventType = payload?.lastEventType;
-    if (eventType === 'model.routing.applied' || eventType === 'question.follow_up_refused')
-      return true;
+    if (timelineEvent(eventType) || eventType === 'question.follow_up_refused') return true;
     if (process?.outcome === 'failed' && ['agent_message', 'plan'].includes(entry.item.kind))
       return true;
     if (entry.item.process?.status === 'waiting') return true;

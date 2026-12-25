@@ -1,0 +1,21 @@
+{
+  "name": "@keeco/computer-use",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@keeco/ids": "0.1.0",
+    "@keeco/interaction-contracts": "0.1.0",
+    "@keeco/interaction-runtime": "0.1.0"
+  }
+}

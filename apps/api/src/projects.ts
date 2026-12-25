@@ -24,20 +24,19 @@ import { groupLocalProjectNavigation, projectNavigationPage } from './project-na
 import type {
   ProjectApplicationGuard,
   ProjectApplicationPermission
-} from '@keeco/plugins/projects';
+} from '@keeco/session/portable';
 import { projectApplicationFailureOf } from './project-application-policy.js';
 import {
   projectNavigationWithSessions,
   readProjectSessions,
   type ProjectSessionAccess
 } from '@keeco/session';
-import type { LocalWorkspaceGit } from '@keeco/plugins/git';
-import type { LocalProjectFolders } from '@keeco/plugins/projects';
+import type { LocalProjectFolders } from '@keeco/plugins/composition/libraries/workspace/folders';
 import type {
   LocalCodeExecution,
   LocalProjectChanges,
   LocalProjectEnvironments
-} from '@keeco/plugins/project-files';
+} from '@keeco/plugins/composition/libraries/workspace/execution';
 import {
   sessionApplicationFailureOf,
   type SessionApplicationGuard
@@ -45,14 +44,16 @@ import {
 import { z } from 'zod';
 import type { Principal } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
-import { rm } from 'node:fs/promises';
+import { lstat, rm } from 'node:fs/promises';
 import {
   DOCUMENT_APPLICATION_OPERATIONS,
-  OFFICE_DEPLOYMENT_INSTALLATION,
   OfficeServiceError,
-  officeHttpEnvelope,
+  officeHttpEnvelope
+} from '@keeco/office';
+import {
+  OFFICE_DEPLOYMENT_INSTALLATION,
   type OfficeInvocationPort
-} from '@keeco/plugins/documents';
+} from '@keeco/plugins/composition/libraries/documents/authorization';
 import { OFFICE_HTTP_ERROR_STATUS } from './office-invoker.js';
 import {
   projectCreateSchema,
@@ -78,7 +79,7 @@ import {
   type ProjectRepository,
   type ProjectActor,
   type ProjectMaterialDocument
-} from '@keeco/plugins/sessions';
+} from '@keeco/session';
 import {
   ProjectSandboxError,
   ProjectWorkspaceManager,
@@ -92,6 +93,19 @@ export type ProjectDocumentSource = (
   request: FastifyRequest
 ) => Promise<ProjectMaterialDocument | null>;
 
+export type WorkspaceVersionControl = Pick<LocalProjectFolders, 'status' | 'diff' | 'log'> & {
+  operationReview: ProjectWorkspaceManager['gitOperationReview'];
+  operate: ProjectWorkspaceManager['gitOperate'];
+  conflict: ProjectWorkspaceManager['gitConflict'];
+  resolveConflict: ProjectWorkspaceManager['gitResolveConflict'];
+  indexReview: ProjectWorkspaceManager['gitIndexReview'];
+  updateIndex: ProjectWorkspaceManager['gitIndexUpdate'];
+  branches: ProjectWorkspaceManager['gitBranches'];
+  changeBranch: ProjectWorkspaceManager['gitBranchChange'];
+  commitReview: ProjectWorkspaceManager['gitCommitPreview'];
+  commit: ProjectWorkspaceManager['gitCommitStaged'];
+};
+
 export function registerProjectRoutes(
   app: FastifyInstance,
   storage: {
@@ -104,11 +118,11 @@ export function registerProjectRoutes(
     workspaceExecution?: Pick<LocalCodeExecution, 'review'>;
     workspaceEnvironments?: LocalProjectEnvironments;
     workspaceChanges?: Pick<LocalProjectChanges, 'observe'>;
-    workspaceGit?: LocalWorkspaceGit;
+    workspaceGit?: WorkspaceVersionControl | undefined;
     folderGitReads?: Pick<LocalProjectFolders, 'status' | 'diff' | 'log'>;
     automationSessions?: import('@keeco/automation').AutomationSessionLookup;
     nativeSources?: Pick<
-      import('@keeco/plugins/external-agents').NativeAgentCatalogLinks,
+      import('@keeco/plugins/composition/libraries/external-protocol').NativeAgentCatalogLinks,
       'sources'
     >;
     materials?: ProjectMaterialStore;
@@ -669,16 +683,27 @@ export function registerProjectRoutes(
       const id = idOf(request);
       const { workspaceFolder } = await projects.remove(actor, id, input);
       if (!workspaceFolder) return { removed: true, workspaceDirectory: null };
+      const { path } = workspaceFolder;
       // Records are already committed; a failed disk removal never rolls them
-      // back. fs.rm with force keeps a retry idempotent for a vanished path.
+      // back. Another folder that took this path belongs to the user.
       try {
-        await rm(workspaceFolder, { recursive: true, force: true, maxRetries: 2 });
-        return { removed: true, workspaceDirectory: { path: workspaceFolder, removed: true } };
+        const stat = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT') throw error;
+        });
+        if (stat) {
+          if (
+            String(stat.dev) !== workspaceFolder.device ||
+            String(stat.ino) !== workspaceFolder.inode
+          )
+            throw new Error('project_folder_replaced');
+          await rm(path, { recursive: true, force: true, maxRetries: 2 });
+        }
+        return { removed: true, workspaceDirectory: { path, removed: true } };
       } catch (cause) {
         return {
           removed: true,
           workspaceDirectory: {
-            path: workspaceFolder,
+            path,
             removed: false,
             error: cause instanceof Error ? cause.message : String(cause)
           }
@@ -721,6 +746,7 @@ export function registerProjectRoutes(
         .strictObject({
           path: projectFilePathSchema,
           expectedVersion: z.coerce.number().int().positive(),
+          sessionId: z.uuidv7().optional(),
           expectedDigest: z
             .string()
             .regex(/^[a-f0-9]{64}$/)
@@ -730,17 +756,40 @@ export function registerProjectRoutes(
       const files = requireFiles();
       if (!files.readBytes)
         throw new ProjectError('project_unavailable', '此文件来源暂不支持内容预览。');
-      const result = await files.readBytes(actor, idOf(request), query.path, query.expectedVersion);
-      if (
-        result.file.version !== query.expectedVersion ||
-        (query.expectedDigest !== undefined && result.file.digest !== query.expectedDigest)
-      )
-        throw new ProjectError('project_file_version_conflict', '文件已变化，请重新读取。');
-      if (result.bytes.byteLength > 30 * 1024 * 1024)
+      const projectId = idOf(request);
+      const { sessionId } = query;
+      const read = async () => {
+        if (sessionId && request.localActor && files.readSessionImage) {
+          const image = await files.readSessionImage(actor, projectId, query.path);
+          if (image) return image;
+        }
+        const result = await files.readBytes!(actor, projectId, query.path, query.expectedVersion);
+        if (
+          result.file.version !== query.expectedVersion ||
+          (query.expectedDigest !== undefined && result.file.digest !== query.expectedDigest)
+        )
+          throw new ProjectError('project_file_version_conflict', '文件已变化，请重新读取。');
+        return result.bytes;
+      };
+      const checkWorkspace = async (sessionId: string) => {
+        const bound = await localFolders?.sessionFolder(actor, sessionId);
+        const rootId = bound?.id ?? (await projects.sessionProjects(actor, [sessionId]))[sessionId];
+        if (rootId !== projectId || !query.expectedDigest)
+          throw new ProjectError('project_denied', '此文件不在当前会话的工作区中。');
+      };
+      const result = sessionId
+        ? await readSessions(request, actor, async () => {
+            await checkWorkspace(sessionId);
+            const content = await read();
+            await checkWorkspace(sessionId);
+            return content;
+          })
+        : await read();
+      if (result.byteLength > 30 * 1024 * 1024)
         throw new ProjectError('project_file_too_large', '文件超过当前预览大小限制。');
       reply.header('X-Content-Type-Options', 'nosniff');
       // Return only after the enclosing guards have revalidated access.
-      return Buffer.from(result.bytes);
+      return Buffer.from(result);
     })
   );
   app.get(

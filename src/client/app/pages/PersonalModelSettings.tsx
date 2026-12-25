@@ -1,6 +1,6 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice, type NoticeTone } from '@keeco/components/basic/StatusNotice';
-import { fetchSpeechModels } from '@keeco/plugins/speech/client/api/asrStream';
+import { optionalContribution } from '@keeco/shared/pluginUI/discovery';
 import { saveSpeechModel } from '@keeco/shared/api/speechModelPreference';
 import { useSpeechModelPreferenceKey } from '@keeco/shared/hooks/useSpeechModelPreferenceKey';
 import { isProviderEndpoint } from '@keeco/contracts/provider-endpoint';
@@ -68,6 +68,13 @@ const addressLabel = (value: string) => {
     return '地址无效';
   }
 };
+const fetchSpeechModels = optionalContribution<() => Promise<readonly { modelId: string }[]>>(
+  'settings.speechModels',
+  import.meta.glob(
+    '../../../../packages/plugins/src/modules/**/client/contributions/settings.speechModels.ts',
+    { eager: true, import: 'default' }
+  )
+);
 export function PersonalModelSettings({
   view = 'all',
   sharedSearch,
@@ -148,7 +155,7 @@ export function PersonalModelSettings({
   };
   const openDefault = () => setChoosing({});
   async function useForSpeech(id: string) {
-    if (!speechPreferenceKey || selectingSpeech) return;
+    if (!fetchSpeechModels || !speechPreferenceKey || selectingSpeech) return;
     setSelectingSpeech(true);
     try {
       if (!(await fetchSpeechModels()).some((model) => model.modelId === id)) {
@@ -435,6 +442,7 @@ export function PersonalModelSettings({
                             </Button>
                           )}
                         {model.nativeProtocols?.includes('dashscope.asr.realtime') &&
+                          fetchSpeechModels &&
                           speechPreferenceKey && (
                             <Button
                               type="text"

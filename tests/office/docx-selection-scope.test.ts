@@ -4,7 +4,7 @@ import {
   selectedDocxMetadata,
   reviewScopeValid,
   type ReviewScope
-} from '../../packages/plugins/src/modules/office/service/src/review-scope.js';
+} from '../../packages/office/src/review-scope.js';
 const scope: ReviewScope = {
   documentId: 'word',
   version: 1,

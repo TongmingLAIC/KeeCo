@@ -4,13 +4,12 @@ import { useFileReadOnlyPresentation } from '../../shared/hooks/useFileReadOnlyP
 import { ContentLoadingIsolation } from '@keeco/components/basic/ContentLoadingBoundary';
 import { useRetainedPortal } from '../../shared/hooks/useRetainedPortal';
 import { Button } from '@keeco/components/basic/Controls';
-import { parseBrowserUrl } from '@keeco/shared/browserAddress';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { FileEditingTab, useDirtyFileTabs } from '@keeco/plugins/documents/client/FileEditingState';
+import { FileEditingTab, useDirtyFileTabs } from '@keeco/components/advanced/FileEditingState';
 import {
-  OfficeViewActive,
-  OfficeViewRestoreFocus
-} from '@keeco/plugins/documents/client/officeViewState';
+  DocumentViewActive,
+  DocumentViewRestoreFocus
+} from '@keeco/shared/pluginUI/sessionDocuments';
 import { useTabReorder } from './useTabReorder';
 import {
   canCloseWorkspaceTab,
@@ -58,16 +57,22 @@ import {
   LibraryBig,
   Bot
 } from 'lucide-react';
+import {
+  OfficeViewActive,
+  OfficeViewRestoreFocus
+} from '@keeco/plugins/documents/client/officeViewState';
 import type { OfficePreviewResize } from '@keeco/plugins/documents/client/OfficePreview';
-import { mainPanelTabKinds, type SessionTab, type SessionTool } from './useWorkspaceTabs';
+import { mainPanelTabKinds, type SessionTab } from './useWorkspaceTabs';
 import '../session/SessionTabs.css';
 import { WorkspaceNewTabButton, type WorkspaceCapabilityItem } from './WorkspaceNewTabButton';
 import { workspaceTabFileName, workspaceTabFileType } from './workspaceTabFileType';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { workspaceTabLabel } from './workspaceTabLabel';
 import { WorkspaceTabVisibility } from './WorkspaceTabVisibility';
-import { workspaceResourceContribution } from './WorkspaceResourceContributions';
+import { tabPresentation } from './workspaceTabRegistry';
+import type { WorkspaceTool } from '@keeco/shared/pluginUI/workspaceTabs';
 import { workspaceResourcePolicy } from './workspaceResourceRegistry';
+import { workspaceResourceContribution } from './WorkspaceResourceContributions';
 import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
 
 const toolIcons = {
@@ -76,16 +81,15 @@ const toolIcons = {
   participants: Users,
   collaboration: ListTree,
   fork: GitBranch,
-  interaction: AppWindow,
-  browser: Globe,
-  computer: Monitor
+  plugin: AppWindow,
+  start: Plus
 };
 
 /* The collapsed pill shows each tab's strip identity icon. */
 function collapsedTabIcon(tab: SessionTab) {
   if (tab.kind === 'resource')
     return workspaceResourceContribution(tab.provider)?.Icon ?? AppWindow;
-  if (tab.kind in toolIcons) return toolIcons[tab.kind as SessionTool];
+  if (tab.kind in toolIcons) return toolIcons[tab.kind as keyof typeof toolIcons];
   switch (tab.kind) {
     case 'plugin':
       return AppWindow;
@@ -168,7 +172,7 @@ export function WorkspaceTabs({
   onRestore?: () => void;
   onEmptyFocus?: () => void;
   onNew?: (full?: boolean) => void;
-  onNewResource?: (kind: 'browser' | 'computer') => void;
+  onNewResource?: (kind: WorkspaceTool) => void;
   onToggleFull?: () => void;
   renderTab: (tab: SessionTab, actionsContainer: HTMLElement | null) => ReactNode;
   documentPane: ReactNode | ((actionsContainer: HTMLElement | null) => ReactNode);
@@ -358,19 +362,14 @@ export function WorkspaceTabs({
           )}
           {stripTabs.map((tab, index) => {
             const label = workspaceTabLabel(tab, tabs);
-            const site =
-              tab.kind === 'interaction-resource' &&
-              tab.resourceKind === 'browser' &&
-              tab.url &&
-              /^https?:\/\//i.test(tab.url)
-                ? parseBrowserUrl(tab.url)
-                : null;
+            const details = tabPresentation(tab, tabs);
+            const site = details.site;
             const fileType = workspaceTabFileType(tab);
             const Icon =
               tab.kind === 'resource'
                 ? (workspaceResourceContribution(tab.provider)?.Icon ?? AppWindow)
                 : tab.kind in toolIcons
-                  ? toolIcons[tab.kind as SessionTool]
+                  ? toolIcons[tab.kind as keyof typeof toolIcons]
                   : tab.kind === 'plugin'
                     ? AppWindow
                     : tab.kind === 'whiteboard'
@@ -417,7 +416,7 @@ export function WorkspaceTabs({
                     ...(onReopen
                       ? [{ key: 'reopen', label: interfaceCopy('重新打开已关闭的标签页') }]
                       : []),
-                    ...(onPin && tab.kind === 'project-file' && tab.preview
+                    ...(onPin && details.preview
                       ? [{ key: 'pin-preview', label: interfaceCopy('保留此标签页') }]
                       : []),
                     ...tabCloseMenu(tabs, tab.key)
@@ -446,7 +445,7 @@ export function WorkspaceTabs({
                       : undefined
                   }
                   data-tab-key={tab.key}
-                  data-preview={(tab.kind === 'project-file' && tab.preview) || undefined}
+                  data-preview={details.preview || undefined}
                   data-dragging={sorting.draggingKey === tab.key || undefined}
                   data-file-type={fileType}
                   data-drop={
@@ -466,7 +465,7 @@ export function WorkspaceTabs({
                   icon={
                     tab.kind === 'document' ||
                     tab.kind === 'file' ||
-                    tab.kind === 'project-file' ||
+                    details.fileName ||
                     tab.kind === 'artifact' ? (
                       <FileTypeIcon name={workspaceTabFileName(tab)} />
                     ) : site ? (
@@ -573,7 +572,7 @@ export function WorkspaceTabs({
         )
           return;
         const address = event.currentTarget.querySelector<HTMLInputElement>(
-          '.sess-tab-panel:not([hidden]) .workspace-browser-location input:enabled'
+          '.sess-tab-panel:not([hidden]) [data-workspace-address] input:enabled'
         );
         if (!address) return;
         event.preventDefault();
@@ -859,7 +858,9 @@ export function WorkspaceTabs({
     </aside>
   );
   const fileReader =
-    selected && ['file', 'project-file', 'artifact', 'document'].includes(selected.kind);
+    selected &&
+    (['file', 'artifact', 'document'].includes(selected.kind) ||
+      !!tabPresentation(selected).fileName);
   const title =
     compact && selected
       ? selected.kind === 'start'

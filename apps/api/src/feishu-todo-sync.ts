@@ -4,8 +4,8 @@ import { z } from 'zod';
 import type { ConnectionCoreStore, ConnectionsHost } from '@keeco/connections';
 import type { PersonalTodo, Principal } from '@keeco/contracts';
 import { credentialKey, type CredentialStore } from '@keeco/credentials';
-import { startTodoReminderPump, type PersonalTodos } from '@keeco/plugins/todos';
-import { personalTodoAccess } from './personal-todos.js';
+import type { PersonalTasks as PersonalTodos } from '@keeco/plugins/composition/libraries/tasks';
+import { personalTodoAccess, taskProvider } from './personal-todos.js';
 import { fingerprint, todoLinks, type Link, type Pair } from './feishu-todo-links.js';
 import {
   compare,
@@ -504,6 +504,9 @@ async function run(
 }
 
 export function registerFeishuTodoSync(app: FastifyInstance, o: Options) {
+  const tasks = taskProvider();
+  if (!tasks) return;
+  const { watch: startTodoReminderPump } = tasks;
   const background = o.backgroundTodos;
   if (background) {
     const lifetime = new AbortController();

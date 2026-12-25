@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { externalAgentSelectionSchema } from './external-agents.js';
 import { projectIdSchema } from './projects.js';
 import { sessionDocumentReferencesSchema } from './session-document.js';
-import { sessionExecutionOptionsSchema } from './execution-options.js';
+import { sessionExecutionOptionsSchema, sessionModelBudgetSchema } from './execution-options.js';
 import { sessionPluginSelectionSchema } from './session-plugins.js';
 import { sessionConnectorSelectionSchema } from './session-connectors.js';
 import { productSessionIdSchema, sessionRunRefSchema } from './session.js';
@@ -116,6 +116,7 @@ export const sessionSubmissionRequestSchema = z
     /** First-send project association; changing an existing association uses its owner API. */
     projectId: projectIdSchema.optional(),
     kind: sessionInputKindSchema,
+    budget: sessionModelBudgetSchema.optional(),
     /** Required for steer: the run being steered (never silently retargeted). */
     targetRunId: sessionRunRefSchema.optional(),
     /** Explicit human recovery of one failed run; the host validates ownership and seals ancestry. */
@@ -223,6 +224,16 @@ export const sessionSubmissionRequestSchema = z
   .refine((body) => Boolean(body.text?.trim()) || body.content !== undefined, {
     message: '必须提供输入内容。'
   })
+  .refine(
+    (body) =>
+      !body.budget ||
+      ((body.kind === 'advance' || body.kind === 'queue') &&
+        !body.targetRunId &&
+        !body.retryRunId &&
+        !body.externalAgent &&
+        !body.agentDebug),
+    { message: '只能为新发起的原生任务设置模型预算。' }
+  )
   .refine((body) => body.kind !== 'steer' || Boolean(body.targetRunId), {
     message: 'steer 必须指定目标 Run。'
   })

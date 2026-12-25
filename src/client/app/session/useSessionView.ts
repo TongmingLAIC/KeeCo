@@ -1,3 +1,5 @@
+import { retainSessionOrigin } from '../plugins/sessionOrigins';
+import { refreshSessionGroups } from '../plugins/sessionMetadata';
 import { isTransientSessionReadError } from './sessionReadRecovery';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 /**
@@ -48,7 +50,7 @@ import type {
 import { seedSessionPreferences } from './sessionDraft';
 import { sessionReturnPath } from './sessionReturnPath';
 import { adoptSessionWorkspace } from '../workspace/workspaceScopeTransfer';
-import { isDesktopHome } from '../desktop/isDesktopHome';
+import { isDesktopHome } from '@keeco/shared/menu/homeDevice';
 import { HomeSessionOpeningContext } from './HomeSessionOpening';
 import { observeProductTasks } from './productTaskObservations';
 import { productMeasurements } from '@keeco/shared/telemetry/product';
@@ -1197,7 +1199,7 @@ export function useSessionView(
         if (actor === entryActor.current && activeSession.current === sessionId)
           onAdmissionBlocked?.(false);
         if (sessionId && state.session?.externalAgent && actor === entryActor.current)
-          window.dispatchEvent(new Event('keeco-projects-changed'));
+          refreshSessionGroups();
         if (!sessionId) {
           if (embeddedRef.current) {
             embeddedRef.current.onCreated(result.sessionId);
@@ -1244,9 +1246,7 @@ export function useSessionView(
               replace: true,
               state: {
                 workspaceContinuation,
-                ...(returnTo && location.state?.purpose === 'automation'
-                  ? { sessionReturnTo: returnTo, purpose: 'automation' }
-                  : {})
+                ...retainSessionOrigin(returnTo, location.state?.purpose)
               }
             }
           );

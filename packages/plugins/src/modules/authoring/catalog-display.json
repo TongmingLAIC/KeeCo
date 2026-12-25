@@ -10,5 +10,16 @@
   },
   "skill-optimizer": {
     "examples": ["比较待办提取技能在截止日期缺失时的输出，提出一版改进指令。"]
+  },
+  "keeco-creation": {
+    "shelf": "keeco",
+    "order": 20,
+    "displayName": "KeeCo 创作",
+    "aliases": ["authoring"],
+    "packageKeys": ["@keeco/plugins/authoring", "keeco-creation"],
+    "generator": {
+      "name": "KeeCo",
+      "order": 0
+    }
   }
 }

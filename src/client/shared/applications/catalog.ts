@@ -10,6 +10,12 @@ export interface ApplicationIdentity {
   mobilePlugin?: true | { requires: string };
 }
 
+export interface MobilePluginLaunch {
+  hostKey: string;
+  application: Pick<ApplicationIdentity, 'name' | 'href'>;
+  requires?: string;
+}
+
 /** One identity for each application across desktop, web navigation and mobile. */
 export const applicationCatalog = {
   kee: {

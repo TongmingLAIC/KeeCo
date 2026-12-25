@@ -1,10 +1,11 @@
 import { canRetainQueryData, queryErrorPresentation } from '@keeco/components/basic/QueryState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useCan } from '@keeco/shared/auth';
-import { ManagementRouteButton } from '@keeco/plugins/console-ui/client/pages/ManagementRouteButton';
+import { ManagementRouteButton } from '@keeco/plugins/libraries/console/client/pages/ManagementRouteButton';
 import { rebaseAdminHref } from '@keeco/shared/menu/consoleRoutes';
 import { PlatformResourceFilters, PlatformResourceName } from './PlatformResourceControls';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
+import { modelCategoryLabel } from '@keeco/shared/catalogPresentation';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { ApiError, type ModelSource, type ModelSpecView } from '@keeco/shared/api';
 import {
@@ -178,7 +179,7 @@ export function referencePriceWindow(price: ReferencePrice): string {
 export function sourceKindLabel(kind: string): string {
   const trimmed = kind.trim();
   if (!trimmed) return '资料';
-  return sourceKindLabels[trimmed.toLowerCase()] ?? trimmed;
+  return sourceKindLabels[trimmed.toLowerCase()] ?? '其他资料来源';
 }
 
 export function priceSourceEntries(
@@ -378,7 +379,7 @@ export default function ModelSpecsPage() {
             actions={
               <UnifiedSearchInput
                 className="platform-resource-search"
-                presentation="resource-filter"
+                presentation="navigation"
                 aria-label="搜索模型、发布方或能力"
                 placeholder="搜索模型规格"
                 value={filters.keyword}
@@ -619,7 +620,7 @@ export default function ModelSpecsPage() {
 }
 
 function primaryCapability(model: CommunityModelAsset) {
-  return published(model.modelFeatures[0] || model.modelTypes[0] || '');
+  return published(modelCategoryLabel(model.modelFeatures[0] || model.modelTypes[0] || ''));
 }
 
 function ServiceInstancesLink() {
@@ -687,7 +688,9 @@ export function AssetDetail({
                     {
                       key: 'types',
                       label: '模型类型',
-                      value: published(asset.modelTypes.join('、'))
+                      value: published(
+                        asset.modelTypes.map((type) => modelCategoryLabel(type)).join('、')
+                      )
                     },
                     {
                       key: 'modalities',
@@ -729,7 +732,11 @@ export function AssetDetail({
                       {
                         key: 'features',
                         label: '模型能力',
-                        value: published(asset.modelFeatures.join('、'))
+                        value: published(
+                          asset.modelFeatures
+                            .map((feature) => modelCategoryLabel(feature))
+                            .join('、')
+                        )
                       }
                     ]}
                   />
@@ -945,7 +952,7 @@ function tokenFact(value: number) {
   return value > 0 ? `${formatOfficialTokenLimit(value)} Token` : '发布方未公布';
 }
 function modalityText(values: string[]) {
-  return values.map((value) => modalityLabels[value] ?? value).join('、');
+  return values.map((value) => modalityLabels[value] ?? '其他模态').join('、');
 }
 function escapeCssIdent(value: string) {
   if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(value);

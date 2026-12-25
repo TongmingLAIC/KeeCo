@@ -14,6 +14,7 @@ export * from './vault-driver.js';
 export * from './caldav-auth.js';
 export * from './caldav-api.js';
 export * from './caldav-connector.js';
+const cliCommand = 'tencent-meeting';
 export type TencentCliCalendarPort = Pick<
   TencentCliAuth,
   'status' | 'calendars' | 'read' | 'assertConnection'
@@ -49,7 +50,7 @@ export function tencentMeetingProviderDefinition(): ProviderDefinition {
     },
     // CLI 凭据是加密档案束，没有 userinfo 端点：主体事实由认证方式
     // 留在尝试秘密里（引擎的降级读取路径）。
-    hooks: {}
+    hooks: { cliCommand }
   };
 }
 
@@ -81,7 +82,7 @@ export function createTencentMeetingConnectionPlugin(options: {
       ctx.connections.connector(
         adaptLegacyConnector(cli.adapter, {
           provider: 'tencent-meeting',
-          hostRequirements: { cli: { name: 'tencent-meeting', versionRange: '*' } }
+          hostRequirements: { cli: { name: cliCommand, versionRange: '*' } }
         })
       );
       ctx.connections.connector(adaptLegacyConnector(caldav, { provider: 'tencent-meeting' }));

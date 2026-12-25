@@ -5,33 +5,77 @@ import {
   PluginAccountRow,
   ConnectAccountRow
 } from '@keeco/components/advanced/market/PluginAccountRow';
-import { ArrowLeft, Link2, RefreshCw, ShieldCheck, UserRound } from 'lucide-react';
-import { useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  AtSign,
+  ChevronRight,
+  ExternalLink,
+  Link2,
+  RefreshCw,
+  ShieldCheck,
+  UserRound
+} from 'lucide-react';
+import { Fragment, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Input, Modal, Select } from '@keeco/components/basic';
+import {
+  Alert,
+  Button,
+  IconButton,
+  Input,
+  ListItemButton,
+  Modal,
+  Select
+} from '@keeco/components/basic';
 import { FormActions } from '@keeco/components/basic/FormLayout';
 import { QueryState } from '@keeco/components/basic/QueryState';
 import {
   PluginAccessPanel,
   PluginOperationList
 } from '@keeco/components/advanced/market/PluginAccessPanel';
-import {
-  browserAuthMethods,
-  isBrowserAuthMethod
-} from '@keeco/plugins/connections/client/connectionRows';
-import { PluginAccountGrant } from '@keeco/plugins/connections/client/PluginServiceAccounts';
-import { GenericConnectionDialog } from '@keeco/plugins/connections/client/GenericConnectionDialog';
+import type { ComponentType } from 'react';
+import type { AuthMethodId } from '@keeco/contracts';
+import type { ConnectionDialogProps } from '@keeco/shared/pluginUI/connectionDialog';
+import { optionalContribution } from '@keeco/shared/pluginUI/discovery';
 import { apiCommand, apiGet } from '../../shared/api/client';
 import type { ApiError } from '@keeco/shared/api/errors';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { formatFullDateTime } from '@keeco/shared/format';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
-import { AUTH_METHOD_IDS, connectionIndexViewSchema } from '@keeco/contracts';
-import type { DeclaredProvider, PluginDeclaration, PluginPermissionChoice } from '@keeco/contracts';
-import { localText, type PluginPackage } from './pluginLibraryPresentation';
+import { connectionIndexViewSchema } from '@keeco/contracts';
+import type {
+  ConnectionIndexView,
+  DeclaredProvider,
+  PluginDeclaration,
+  PluginPermissionChoice
+} from '@keeco/contracts';
+import { connectionIcon, type ConnectionPicker } from '@keeco/shared/pluginUI/catalogDisplay';
+import { localText, packageDisplay, type PluginPackage } from './pluginLibraryPresentation';
 import { PluginConnectionRow } from '@keeco/components/advanced/market/PluginConnectionRow';
 
+type ConnectionControls = {
+  browserAuthMethods: readonly AuthMethodId[];
+  isBrowserAuthMethod(method: string): boolean;
+  reauthorizationMethod(
+    previous: string,
+    methods?: readonly AuthMethodId[]
+  ): AuthMethodId | undefined;
+  GenericConnectionDialog: ComponentType<ConnectionDialogProps>;
+  PluginAccountGrant: ComponentType<{
+    row: ConnectionIndexView;
+    readOnly: boolean;
+    includeAuthorizationScopes: boolean;
+    refresh: () => Promise<void>;
+  }>;
+};
+const controls = optionalContribution<ConnectionControls>(
+  'catalog.connectionControls',
+  import.meta.glob(
+    '../../../../packages/plugins/src/modules/**/client/contributions/catalog.connectionControls.ts',
+    { eager: true, import: 'default' }
+  )
+);
+const GenericConnectionDialog = controls?.GenericConnectionDialog;
 type Capability = PluginDeclaration['capabilities'][number];
 type Provider = { alias: string; providerId: string; manifest: DeclaredProvider };
 type Access = { allowed: boolean; choices: PluginPermissionChoice[]; expiresAt: string | null };
@@ -44,6 +88,190 @@ type AccessPanelProps = {
   title: string;
 };
 type Expiry = { mode: 'none' } | { mode: 'date'; value: string };
+
+function ConnectionMark({ icon }: { icon: string | undefined }) {
+  const src = connectionIcon(icon);
+  return (
+    <span className="connection-picker-mark" aria-hidden>
+      {src ? <img src={src} alt="" /> : <AtSign size={20} />}
+    </span>
+  );
+}
+
+function AddConnectionDialog({
+  picker,
+  providers,
+  onClose,
+  onConnected
+}: {
+  picker: ConnectionPicker;
+  providers: Provider[];
+  onClose(): void;
+  onConnected(account: ConnectionIndexView): void;
+}) {
+  const language = useInterfaceLanguage();
+  const [choice, setChoice] = useState<ConnectionPicker['options'][number]>();
+  const [busy, setBusy] = useState(false);
+  if (!controls || !GenericConnectionDialog) return null;
+  const { browserAuthMethods, isBrowserAuthMethod } = controls;
+  const available = (alias: string) => providers.find((p) => p.alias === alias);
+  const selected = choice && available(choice.provider);
+  const method = selected?.manifest.authMethods.find(isBrowserAuthMethod);
+  const title = localText(picker.action, language);
+  const registration = method && choice?.registration;
+  const alternative = registration?.alternative;
+  const fields =
+    choice?.fields &&
+    Object.fromEntries(
+      Object.entries(choice.fields).map(([name, hint]) => [
+        name,
+        {
+          ...hint,
+          label: localText(hint.label, language),
+          placeholder: localText(hint.placeholder, language),
+          help: localText(hint.help, language),
+          link: hint.link && (
+            <a
+              className="connection-picker-link"
+              href={hint.link.url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {localText(hint.link.label, language)}
+              <ExternalLink size={14} aria-hidden />
+            </a>
+          )
+        }
+      ])
+    );
+  return (
+    <Modal
+      open
+      overlaySize="compact"
+      className="connection-picker-modal"
+      title={
+        choice && selected ? (
+          <span className="connection-picker-title">
+            <IconButton
+              label={copy('返回')}
+              icon={<ArrowLeft size={18} />}
+              disabled={busy}
+              onClick={() => setChoice(undefined)}
+            />
+            <ConnectionMark icon={choice.icon} />
+            {localText(choice.title, language)}
+          </span>
+        ) : (
+          <span className="connection-picker-title">{title}</span>
+        )
+      }
+      footer={null}
+      onCancel={onClose}
+    >
+      {choice && selected ? (
+        <GenericConnectionDialog
+          key={selected.providerId}
+          open
+          contentOnly
+          providerId={selected.providerId}
+          providerTitle={selected.manifest.title}
+          authMethod={method ?? selected.manifest.authMethods[0]}
+          allowedAuthMethods={method ? browserAuthMethods : selected.manifest.authMethods}
+          autoOpenAuthorization={!!method}
+          allowAppSetup={!!registration}
+          registration={
+            registration
+              ? {
+                  label: registration.label,
+                  url: registration.url,
+                  help: localText(registration.help, language),
+                  redirectUri: window.location.origin + '/api/v1/connections/oauth/callback',
+                  renderUnavailable: (register) => (
+                    <div className="connection-picker-unavailable">
+                      <strong>{localText(registration.unavailable, language)}</strong>
+                      <p>{localText(registration.guidance, language)}</p>
+                      <div className="connection-picker-actions">
+                        {register && (
+                          <Button type="text" onClick={register}>
+                            {copy('开发者选项')}
+                          </Button>
+                        )}
+                        {alternative && available(alternative.provider) ? (
+                          <Button
+                            type="primary"
+                            onClick={() =>
+                              setChoice({
+                                ...alternative,
+                                title: choice.title,
+                                description: choice.description,
+                                icon: choice.icon
+                              })
+                            }
+                          >
+                            {localText(alternative.action, language)}
+                          </Button>
+                        ) : (
+                          <Button type="primary" onClick={() => setChoice(undefined)}>
+                            {copy('返回')}
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  )
+                }
+              : undefined
+          }
+          fieldHints={fields}
+          connectionId={null}
+          requestedScopes={Object.keys(selected.manifest.scopes)}
+          scopeTitles={Object.fromEntries(
+            Object.entries(selected.manifest.scopes).map(([scope, v]) => [scope, v.title])
+          )}
+          returnToKind="plugin-detail"
+          onBusyChange={setBusy}
+          onClose={onClose}
+          onConnected={onConnected}
+        />
+      ) : (
+        <div className="connection-picker">
+          {picker.options.map((option) => {
+            const name = localText(option.title, language);
+            const ready = !!available(option.provider);
+            return (
+              <Fragment key={name}>
+                {option.heading && picker.options.length > 1 && (
+                  <span className="connection-picker-heading">
+                    {localText(option.heading, language)}
+                  </span>
+                )}
+                <ListItemButton
+                  variant="option"
+                  disabled={!ready}
+                  onClick={() => setChoice(option)}
+                >
+                  <ConnectionMark icon={option.icon} />
+                  <span className="connection-picker-text">
+                    <strong>{name}</strong>
+                    <small>
+                      {ready ? localText(option.description, language) : copy('连接服务不可用')}
+                    </small>
+                  </span>
+                  <ChevronRight size={16} aria-hidden />
+                </ListItemButton>
+              </Fragment>
+            );
+          })}
+          {picker.note && (
+            <div className="connection-picker-note">
+              <ShieldCheck size={16} aria-hidden />
+              {localText(picker.note, language)}
+            </div>
+          )}
+        </div>
+      )}
+    </Modal>
+  );
+}
 
 const scopeLabels: Partial<Record<string, string>> = {
   'session-browser/read': '可读取你在会话里交给 KeeCo 的标签页内容。',
@@ -275,6 +503,8 @@ function DeclaredPluginAccessEditor(
   }
 ) {
   const { pkg, installationId, capability, description, busy, setBusy, onDone } = props;
+  const language = useInterfaceLanguage();
+  const picker = packageDisplay(pkg)?.connectionPicker;
   const { access, queryKey, base, subject, user } = useOperationAccess(props, true);
   const client = useQueryClient(),
     [draft, setDraft] = useState<PluginPermissionChoice[] | null>(null);
@@ -316,9 +546,11 @@ function DeclaredPluginAccessEditor(
       (a) => a.providerId === provider(i)?.providerId && a.connectionId === choices[i]?.connectionId
     );
   function methodFor(i: number) {
+    if (!controls) return;
+    const { reauthorizationMethod, isBrowserAuthMethod } = controls;
     const bound = selection(i);
-    if (bound) return AUTH_METHOD_IDS.find((id) => id === bound.authMethod);
     const methods = provider(i)?.manifest.authMethods;
+    if (bound) return reauthorizationMethod(bound.authMethod, methods);
     const identities = capability.permissions[i]?.identities;
     if (identities?.includes('app') && !identities.includes('user'))
       return methods?.find((method) => method === 'client-credentials');
@@ -385,6 +617,12 @@ function DeclaredPluginAccessEditor(
   }
   const chosen = connecting === null ? undefined : provider(connecting);
   const method = connecting === null ? undefined : methodFor(connecting);
+  function connected(account: ConnectionIndexView) {
+    if (connecting === null || account.providerId !== chosen?.providerId) return;
+    change(connecting, { connectionId: account.connectionId });
+    setConnecting(null);
+    void accounts.refetch();
+  }
   return (
     <>
       <QueryState
@@ -405,7 +643,7 @@ function DeclaredPluginAccessEditor(
                   const label = scopeLabels[`${p.resourceType}/${p.action}`];
                   return (
                     <div key={i} className="declared-grant-permission">
-                      <p>{label ? copy(label) : `${p.resourceType} · ${p.action}`}</p>
+                      <p>{label ? copy(label) : copy('其他权限')}</p>
                       {p.connection && (
                         <div className="declared-grant-account">
                           <label>
@@ -432,15 +670,17 @@ function DeclaredPluginAccessEditor(
                             disabled={busy || !methodFor(i)}
                             onClick={() => setConnecting(i)}
                           >
-                            {copy(
-                              methodFor(i) === 'secret-input'
-                                ? choices[i]?.connectionId
-                                  ? '更新服务凭据'
-                                  : '配置服务凭据'
-                                : choices[i]?.connectionId
-                                  ? '重新授权'
-                                  : '连接账号'
-                            )}
+                            {picker && !choices[i]?.connectionId
+                              ? localText(picker.action, language)
+                              : copy(
+                                  methodFor(i) === 'secret-input'
+                                    ? choices[i]?.connectionId
+                                      ? '更新服务凭据'
+                                      : '配置服务凭据'
+                                    : choices[i]?.connectionId
+                                      ? '重新授权'
+                                      : '连接账号'
+                                )}
                           </Button>
                         </div>
                       )}
@@ -566,34 +806,52 @@ function DeclaredPluginAccessEditor(
           </div>
         )}
       </QueryState>
-      {connecting !== null && chosen && method && (
-        <GenericConnectionDialog
-          open
-          onClose={() => setConnecting(null)}
-          allowAppSetup={false}
-          authMethod={method}
-          allowedAuthMethods={isBrowserAuthMethod(method) ? browserAuthMethods : [method]}
-          autoOpenAuthorization={isBrowserAuthMethod(method)}
-          providerId={chosen.providerId}
-          providerTitle={chosen.manifest.title}
-          connectionId={choices[connecting]?.connectionId ?? null}
-          requestedScopes={[
-            ...new Set([
-              ...(selection(connecting)?.grantedScopes ?? []),
-              ...(scopes(connecting)[0] ?? [])
-            ])
-          ]}
-          scopeTitles={Object.fromEntries(
-            Object.entries(chosen.manifest.scopes).map(([s, v]) => [s, v.title])
-          )}
-          returnToKind="plugin-detail"
-          onConnected={(account) => {
-            change(connecting, { connectionId: account.connectionId });
-            setConnecting(null);
-            void accounts.refetch();
-          }}
-        />
-      )}
+      {controls &&
+        GenericConnectionDialog &&
+        connecting !== null &&
+        chosen &&
+        method &&
+        (picker && !choices[connecting]?.connectionId ? (
+          <AddConnectionDialog
+            picker={{
+              ...picker,
+              options: picker.options.filter((option) => option.provider === chosen.alias)
+            }}
+            providers={[chosen]}
+            onClose={() => setConnecting(null)}
+            onConnected={connected}
+          />
+        ) : (
+          <GenericConnectionDialog
+            open
+            onClose={() => setConnecting(null)}
+            allowAppSetup={false}
+            authMethod={method}
+            allowedAuthMethods={
+              controls.isBrowserAuthMethod(method) ? controls.browserAuthMethods : [method]
+            }
+            autoOpenAuthorization={controls.isBrowserAuthMethod(method)}
+            providerId={chosen.providerId}
+            providerTitle={chosen.manifest.title}
+            connectionId={choices[connecting]?.connectionId ?? null}
+            requestedScopes={[
+              ...new Set([
+                ...(picker && controls.isBrowserAuthMethod(method)
+                  ? (chosen.manifest.authorizationScopesByMethod?.[method] ??
+                    chosen.manifest.authorizationScopes ??
+                    [])
+                  : []),
+                ...(selection(connecting)?.grantedScopes ?? []),
+                ...(scopes(connecting)[0] ?? [])
+              ])
+            ]}
+            scopeTitles={Object.fromEntries(
+              Object.entries(chosen.manifest.scopes).map(([s, v]) => [s, v.title])
+            )}
+            returnToKind="plugin-detail"
+            onConnected={connected}
+          />
+        ))}
     </>
   );
 }
@@ -601,14 +859,17 @@ function DeclaredPluginAccessEditor(
 export function DeclaredPluginConnections({
   pkg,
   installationId,
-  management = true
+  management = true,
+  catalogOverview = false
 }: {
   pkg: PluginPackage;
   installationId?: string | undefined;
   management?: boolean;
+  catalogOverview?: boolean;
 }) {
   const { user } = useAuth();
   const [alias, setAlias] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const [detailsId, setDetailsId] = useState<string>();
   const language = useInterfaceLanguage();
   const subject = user && authSubjectId(user);
@@ -628,6 +889,12 @@ export function DeclaredPluginConnections({
     enabled: !!user && !!installationId
   });
   const chosen = providers.data?.providers.find((p) => p.alias === alias);
+  const picker = packageDisplay(pkg)?.connectionPicker;
+  const declared = pkg.declaredConnections ?? [];
+  const groups = picker && declared.length ? [declared] : declared.map((d) => [d]);
+  if (!controls || !GenericConnectionDialog)
+    return <StatusNotice tone="warning">{copy('当前入口不可用。')}</StatusNotice>;
+  const { isBrowserAuthMethod, browserAuthMethods, PluginAccountGrant } = controls;
   const browserMethod = chosen?.manifest.authMethods.find(isBrowserAuthMethod);
   const failed = providers.isError || accounts.isError;
   const statuses = {
@@ -650,19 +917,26 @@ export function DeclaredPluginConnections({
   );
   return (
     <div className="plugin-declared-accounts">
-      {pkg.declaredConnections?.map((d) => {
-        const live = providers.data?.providers.find((p) => p.alias === d.id);
+      {groups.map((group) => {
+        const d = group[0]!;
+        const members =
+          providers.data?.providers.filter((p) => group.some((c) => c.id === p.alias)) ?? [];
+        const live = members[0];
         const manifest = live?.manifest ?? ('title' in d ? d : undefined);
         const credentialsOnly =
           manifest?.authMethods.length === 1 && manifest.authMethods[0] === 'secret-input';
         const supportsWebAuth = manifest?.authMethods.some(isBrowserAuthMethod);
-        const connectLabel = credentialsOnly
-          ? '配置服务凭据'
-          : supportsWebAuth
-            ? '去认证'
-            : '连接账号';
+        const connectLabel = picker
+          ? localText(picker.action, language)
+          : copy(credentialsOnly ? '配置服务凭据' : supportsWebAuth ? '去认证' : '连接账号');
+        const connect = () => (picker ? setAdding(true) : setAlias(d.id));
         const rows =
-          accounts.data?.connections.filter((c) => c.providerId === live?.providerId) ?? [];
+          accounts.data?.connections.filter((c) =>
+            members.some((p) => p.providerId === c.providerId)
+          ) ?? [];
+        const title = picker
+          ? localText(pkg.name, language)
+          : (manifest?.title ?? localText(pkg.name, language));
         if (!management) {
           if (!installationId) return null;
           const pending = providers.isPending || accounts.isPending;
@@ -672,7 +946,7 @@ export function DeclaredPluginConnections({
               <UserRound size={18} aria-hidden />
               <div className="plugin-account-description">
                 <strong>
-                  {manifest?.title ?? localText(pkg.name, language)} · {copy('账号')}
+                  {title} · {copy('账号')}
                 </strong>
                 {!failed &&
                   (pending || !visible.length ? (
@@ -695,12 +969,8 @@ export function DeclaredPluginConnections({
                   ))}
               </div>
               {live && !failed && !pending && !visible.length && (
-                <Button
-                  variant="outlined"
-                  icon={<Link2 size={16} />}
-                  onClick={() => setAlias(d.id)}
-                >
-                  {copy(connectLabel)}
+                <Button variant="outlined" icon={<Link2 size={16} />} onClick={connect}>
+                  {connectLabel}
                 </Button>
               )}
             </div>
@@ -708,16 +978,17 @@ export function DeclaredPluginConnections({
         }
         const visible = rows.filter((row) => row.status !== 'revoked');
         const details = visible.find((row) => row.connectionId === detailsId);
-        const title = manifest?.title ?? localText(pkg.name, language);
         const pending = providers.isPending || accounts.isPending;
         return (
           <PluginConnectionSection
             key={d.id}
             label={title}
             title={
-              pkg.declaredConnections!.length > 1
+              groups.length > 1
                 ? title
-                : copy(supportsWebAuth ? '账号认证' : '服务连接')
+                : catalogOverview
+                  ? copy('连接与授权')
+                  : copy(!picker && supportsWebAuth ? '账号认证' : '服务连接')
             }
           >
             {!installationId ? (
@@ -736,22 +1007,32 @@ export function DeclaredPluginConnections({
                   <PluginAccountRow
                     key={row.connectionId}
                     name={row.displayLabel || copy('账号') + ' · ' + row.connectionId.slice(-8)}
-                    status={copy(
-                      row.status !== 'active'
-                        ? statuses[row.status]
-                        : row.expiresAt && Date.parse(row.expiresAt) <= Date.now()
-                          ? '需要重新授权'
-                          : isBrowserAuthMethod(row.authMethod ?? '')
-                            ? '已认证'
-                            : '已连接'
-                    )}
+                    status={[
+                      picker &&
+                        members.find((p) => p.providerId === row.providerId)?.manifest.title,
+                      copy(
+                        row.status !== 'active'
+                          ? statuses[row.status]
+                          : row.expiresAt && Date.parse(row.expiresAt) <= Date.now()
+                            ? '需要重新授权'
+                            : isBrowserAuthMethod(row.authMethod ?? '')
+                              ? '已认证'
+                              : '已连接'
+                      )
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
                     onManage={() => setDetailsId(row.connectionId)}
                   />
                 ))}
                 <ConnectAccountRow
                   prompt={!visible.length}
-                  label={copy(visible.length && !credentialsOnly ? '连接另一个账号' : connectLabel)}
-                  onConnect={() => setAlias(d.id)}
+                  label={
+                    visible.length && !credentialsOnly && !picker
+                      ? copy('连接另一个账号')
+                      : connectLabel
+                  }
+                  onConnect={connect}
                 />
               </>
             )}
@@ -768,6 +1049,7 @@ export function DeclaredPluginConnections({
                   <PluginAccountGrant
                     row={details}
                     readOnly={false}
+                    includeAuthorizationScopes={!!picker}
                     refresh={async () => {
                       await accounts.refetch();
                     }}
@@ -784,6 +1066,17 @@ export function DeclaredPluginConnections({
           <span>{copy('无法读取账号状态')}</span>
           {retry}
         </StatusNotice>
+      )}
+      {picker && adding && installationId && !failed && (
+        <AddConnectionDialog
+          picker={picker}
+          providers={providers.data?.providers ?? []}
+          onClose={() => setAdding(false)}
+          onConnected={() => {
+            setAdding(false);
+            void accounts.refetch();
+          }}
+        />
       )}
       {chosen && (
         <GenericConnectionDialog

@@ -2,6 +2,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Button, DialogSurface } from '@keeco/components/basic';
 import { useEffect, useState } from 'react';
+import { useOfficePrintShortcuts } from './useOfficePrintShortcuts';
 import type { OfficeSlide } from '@keeco/shared/api/types/office';
 import './OfficePptPrintPreview.css';
 
@@ -51,16 +52,7 @@ export function OfficePptPrintPreview({
     };
   }, [slides, renderSlide, retry]);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {
-        event.preventDefault();
-        window.print();
-      }
-    };
-    globalThis.document.addEventListener('keydown', onKeyDown);
-    return () => globalThis.document.removeEventListener('keydown', onKeyDown);
-  }, []);
+  useOfficePrintShortcuts(onClose);
 
   return (
     <DialogSurface

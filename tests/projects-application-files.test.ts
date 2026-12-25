@@ -1,3 +1,4 @@
+import type {} from '@keeco/plugins/git/local';
 import { LocalProjectEnvironments } from '../packages/plugins/dist/modules/project-files/local-environments.js';
 import { createNativeCodeSandbox, createNpmDependencyRuntime } from '@keeco/execution-plane';
 import { execFile } from 'node:child_process';

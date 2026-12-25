@@ -24,13 +24,13 @@ import {
   CapabilityListItem,
   CapabilityListSkeleton
 } from '@keeco/components/advanced/market/CapabilityList';
-import { workflowApi } from '@keeco/plugins/workflows/client/api/workflow';
+import { optionalContribution } from '@keeco/shared/pluginUI/discovery';
+import type { ComponentType } from 'react';
+import type { Workflow as WorkflowSummary } from '@keeco/shared/api/types/workflow';
+import type { WorkflowInstallation } from '@keeco/shared/api/types/workflowInstallations';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import { useAssetDisplay } from '@keeco/shared/assetLocalization';
 import { authSubjectId } from '@keeco/shared/auth/subject';
-import { WorkflowCreateModal } from '@keeco/plugins/authoring/client/agentWorkflow/components/WorkflowCreateModal';
-import { WorkflowReleaseRun } from '@keeco/plugins/authoring/client/agentWorkflow/components/WorkflowReleaseRun';
-import { workflowInstallationApi } from '@keeco/plugins/workflows/client/api/workflowInstallations';
 import { marketWorkflowEditorHref } from '../../shared/menu/marketRoutes';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import workflowIcon from '@keeco/shared/assets/mobile/capabilities/catalog/workflowItem.svg';
@@ -43,8 +43,53 @@ const releaseChannelLabels: Record<string, string> = {
   canary: '灰度版'
 };
 
+type LibraryApi = {
+  workflowApi: { listSelfWorkflows(signal: AbortSignal): Promise<WorkflowSummary[]> };
+  workflowInstallationApi: {
+    list(signal: AbortSignal): Promise<WorkflowInstallation[]>;
+    install(id: string, releaseId: string): Promise<unknown>;
+    update(row: WorkflowInstallation, releaseId: string): Promise<unknown>;
+    remove(row: WorkflowInstallation): Promise<unknown>;
+  };
+};
+type LibraryViews = {
+  WorkflowCreateModal: ComponentType<{
+    open: boolean;
+    onCreated: (row: { id: string }) => void;
+    onCancel: () => void;
+  }>;
+  WorkflowReleaseRun: ComponentType<{
+    installation: WorkflowInstallation;
+    onSessionOpened: () => void;
+  }>;
+};
+const libraryApi = optionalContribution<LibraryApi>(
+  'catalog.workflowData',
+  import.meta.glob(
+    '../../../../packages/plugins/src/modules/**/client/contributions/catalog.workflowData.ts',
+    { eager: true, import: 'default' }
+  )
+);
+const libraryViews = optionalContribution<LibraryViews>(
+  'catalog.workflowViews',
+  import.meta.glob(
+    '../../../../packages/plugins/src/modules/**/client/contributions/catalog.workflowViews.ts',
+    { eager: true, import: 'default' }
+  )
+);
+
 /** Native drafts/releases and personal installation receipts are independent resources. */
 export function WorkflowLibraryPage() {
+  if (!libraryApi || !libraryViews) return <ContentState title={copy('当前入口不可用。')} />;
+  return <WorkflowLibrary {...libraryApi} {...libraryViews} />;
+}
+
+function WorkflowLibrary({
+  workflowApi,
+  workflowInstallationApi,
+  WorkflowCreateModal,
+  WorkflowReleaseRun
+}: LibraryApi & LibraryViews) {
   const mobile = useMobileForm();
   const { user } = useAuth();
   const go = useNavigate();
@@ -199,9 +244,7 @@ export function WorkflowLibraryPage() {
             </div>
             <div>
               <dt>{copy('发布渠道')}</dt>
-              <dd>
-                {releaseChannelLabels[target.latestRelease.channel] ?? target.latestRelease.channel}
-              </dd>
+              <dd>{releaseChannelLabels[target.latestRelease.channel] ?? '其他渠道'}</dd>
             </div>
             <div>
               <dt>{copy('发布日期')}</dt>
@@ -317,7 +360,7 @@ export function WorkflowLibraryPage() {
             {release?.channel && (
               <div>
                 <dt>{copy('发布渠道')}</dt>
-                <dd>{releaseChannelLabels[release.channel] ?? release.channel}</dd>
+                <dd>{releaseChannelLabels[release.channel] ?? '其他渠道'}</dd>
               </div>
             )}
             {release?.createdAt && (

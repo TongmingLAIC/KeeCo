@@ -1,8 +1,13 @@
+import { imageGuidance } from './image-guidance.generated.js';
+import { nativeToolReceiptLocator } from '@keeco/contracts';
+export { nativeToolReceiptLocator };
 import type { DriverTranscriptEntry } from '@keeco/agent-protocol';
 
 /** Exact ledger material from one successful tool call. The locator confers no authority. */
 export interface RunToolEvidence {
   readonly failureInfo?: { readonly name: string; readonly code: string };
+  /** The call ran, but its effect was not verified or is not what was asked. */
+  readonly unproven?: true;
   readonly callId: string;
   readonly tool: string;
   readonly arguments: {
@@ -10,10 +15,6 @@ export interface RunToolEvidence {
     readonly encoding: 'recorded-json' | 'stored-json';
   } | null;
   readonly result: { readonly content: string; readonly encoding: 'text' | 'stored-json' };
-}
-
-export function nativeToolReceiptLocator(callId: string): string {
-  return 'Receipt callId: ' + JSON.stringify(callId);
 }
 
 /** The transcript content of `toolCallId` without the readback locator the native bridge appends to the ledger value. */
@@ -80,10 +81,13 @@ export function nativeToolEvidence(call: {
   tool: string;
   arguments?: Record<string, unknown> | undefined;
   value: unknown;
+  verification?: unknown;
 }): RunToolEvidence {
+  const outcome = (call.verification as { outcome?: unknown } | undefined)?.outcome;
   return {
     callId: call.callId,
     tool: call.tool,
+    ...(outcome && outcome !== 'verified' ? { unproven: true as const } : {}),
     // Native intents retain parsed JSON, not the provider's original JSON string.
     arguments:
       call.arguments === undefined
@@ -93,8 +97,56 @@ export function nativeToolEvidence(call: {
   };
 }
 
-/** Read progress is a hint for the next step. Goal verification uses the original receipts. */
 export function attachmentReadGuidance(entries: readonly DriverTranscriptEntry[]): string[] {
+  const guidance = unreadRangeGuidance(entries);
+  // A prior turn can retain the receipt without replaying its media parts.
+  let attachment = false;
+  const matched = new Set<string>();
+  const callNames = new Map<string, string>();
+  for (const entry of entries) {
+    if (entry.isError) continue;
+    if (entry.role === 'assistant')
+      for (const call of entry.toolCalls ?? []) callNames.set(call.id, call.name);
+    if (
+      entry.contentParts?.some((part) => part.type === 'image' && part.source.kind === 'attachment')
+    )
+      attachment = true;
+    if (entry.role !== 'tool') continue;
+    const { content, toolCallId } = entry;
+    const toolName = entry.toolName ?? (toolCallId && callNames.get(toolCallId));
+    if (toolName)
+      for (const rule of imageGuidance) {
+        if (
+          !rule.tools.includes(toolName) ||
+          (rule.all && !rule.all.every((token) => content.includes(token))) ||
+          (rule.any && !rule.any.some((token) => content.includes(token))) ||
+          (rule.imagePath && !/\.(png|jpe?g|gif|webp|heic|heif)"/iu.test(content))
+        )
+          continue;
+        if (rule.attachment) attachment = true;
+        if (rule.hint) matched.add(rule.hint);
+      }
+    if (
+      content.includes('"attachmentIds"') ||
+      (content.includes('"attachmentId"') && content.includes('"image/'))
+    )
+      attachment = true;
+  }
+  if (attachment || matched.size)
+    guidance.push(
+      '用户要看图片时，在回复里直接展示已授权的图片，每张单独一段，多张连续排列。仅用输入或成功回执中的引用，不加域名、代码围栏或编造 ID。预览无需另存、导出或重复导入，只有明确要求保存时才写入。'
+    );
+  if (attachment)
+    guidance.push(
+      '已有图片用 ![简短说明](/api/v1/agent-attachments/download?attachmentId=UUID)，UUID 用图片的 attachmentId（包括 attachmentIds 中的图片或 preview.attachmentId）。相册 ref、路径、文档 ID 不能当附件 ID。'
+    );
+  for (const rule of imageGuidance)
+    if (rule.hint && matched.delete(rule.hint)) guidance.push(rule.hint);
+  return guidance;
+}
+
+/** Read progress is a hint for the next step. Goal verification uses the original receipts. */
+function unreadRangeGuidance(entries: readonly DriverTranscriptEntry[]): string[] {
   const latest = entries.findLast((entry) => entry.role !== 'user');
   if (latest?.role !== 'tool' || latest.isError || !latest.content.includes('"totalCharacters"'))
     return [];

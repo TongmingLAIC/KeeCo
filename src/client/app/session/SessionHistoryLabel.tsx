@@ -1,6 +1,7 @@
+import { sessionHistory, type HistoryEntry } from '../plugins/sessionHistory';
 import { formatDateTime, relativeTimeLabel } from '@keeco/shared/dateTime';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { sessionTitle } from './sessionTitle';
+import { sessionTitle } from '@keeco/shared/sessionTitle';
 
 function compactDateTime(full: string, relativeDay: boolean): string {
   if (full.length !== 19) return full;
@@ -22,16 +23,16 @@ export function SessionHistoryLabel({
   timeOnly,
   updatedAt
 }: {
-  session: { title: string; scheduledAt?: string | undefined };
+  session: HistoryEntry & { title: string };
   projectName?: string | undefined;
-  /** The row sits under its task, so the run time alone identifies it. */
   timeOnly?: boolean;
   updatedAt?: string | undefined;
 }) {
-  const scheduled = session.scheduledAt ? formatDateTime(session.scheduledAt) : undefined;
-  const time = scheduled && (
-    <time dateTime={session.scheduledAt} title={`${interfaceCopy('计划时间')} ${scheduled}`}>
-      {compactDateTime(scheduled, Boolean(timeOnly))}
+  const metadata = sessionHistory(session);
+  const formatted = metadata?.timestamp ? formatDateTime(metadata.timestamp) : undefined;
+  const time = formatted && (
+    <time dateTime={metadata?.timestamp} title={`${metadata?.timeLabel} ${formatted}`}>
+      {compactDateTime(formatted, Boolean(timeOnly))}
     </time>
   );
   return (

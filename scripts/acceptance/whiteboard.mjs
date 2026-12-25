@@ -10,12 +10,9 @@ import { chromium } from 'playwright';
 import { Context } from '@keeco/cordis';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { newEntityId } from '@keeco/ids';
-import {
-  createWhiteboardPlugin,
-  createSqliteWhiteboardStore,
-  whiteboardTools
-} from '../../packages/plugins/src/modules/whiteboard/index.ts';
-import { mountWhiteboards } from '../../apps/api/src/whiteboards.ts';
+import { ensureTestLocalOwner } from '../../tests/helpers/local-owner.ts';
+import { pluginTool } from '../lib/plugin-tools.mjs';
+const { openWhiteboard, mountWhiteboards, whiteboardTools } = await pluginTool('whiteboard.host');
 
 const output = resolve('.local/whiteboard-acceptance');
 await mkdir(output, { recursive: true });
@@ -24,8 +21,7 @@ const fixture = await mkdtemp(resolve('.local/whiteboard-ui-'));
 const require = createRequire(resolve('src/client/package.json'));
 const { createServer } = await import(require.resolve('vite'));
 const react = (await import(require.resolve('@vitejs/plugin-react'))).default;
-const accountId = newEntityId(),
-  sessionId = newEntityId();
+const sessionId = newEntityId();
 const cookie = `keeco_whiteboard_acceptance=${randomBytes(32).toString('hex')}`;
 let db, fiber, app, vite, browser, page;
 const checks = [];
@@ -43,16 +39,15 @@ const report = {
 };
 try {
   db = await SqliteDatabase.open(join(data, 'board.sqlite'));
-  await db.query('CREATE TABLE identity_accounts(id TEXT PRIMARY KEY)');
-  await db.query('INSERT INTO identity_accounts VALUES(?)', [accountId]);
+  const { ownerId } = await ensureTestLocalOwner(db);
   const root = new Context();
-  fiber = root.plugin(createWhiteboardPlugin(await createSqliteWhiteboardStore(db)));
+  fiber = root.plugin(await openWhiteboard(db));
   await fiber;
   app = Fastify();
   mountWhiteboards(
     app,
     () => root.whiteboard,
-    (request) => (request.headers.cookie === cookie ? accountId : undefined),
+    (request) => (request.headers.cookie === cookie ? ownerId : undefined),
     async (_request, id) => {
       assert.equal(id, sessionId);
     }
@@ -170,7 +165,7 @@ try {
   await page.getByRole('button', { name: '选择', exact: true }).click();
   const firstObject = (
     await root.whiteboard.read(
-      { accountId, source: 'human' },
+      { ownerId, source: 'human' },
       await page.evaluate(() => window.__boardId)
     )
   ).objects[0];
@@ -208,7 +203,7 @@ try {
   );
   checks.push('空画布无引导文案与网格；工具栏撤销和重做恢复真实对象');
   const activeBoardId = await page.evaluate(() => window.__boardId);
-  const snapshot = () => root.whiteboard.read({ accountId, source: 'human' }, activeBoardId);
+  const snapshot = () => root.whiteboard.read({ ownerId, source: 'human' }, activeBoardId);
   const waitMutation = () =>
     page.waitForResponse(
       (r) => r.request().method() === 'POST' && r.url().endsWith(`/whiteboards/${activeBoardId}`)
@@ -349,7 +344,7 @@ try {
   };
   const contributions = whiteboardTools(
     () => root.whiteboard,
-    async () => accountId
+    async () => ownerId
   );
   const call = (id, input) =>
     contributions.find((t) => t.id === id).run(input, run, undefined, { callId: newEntityId() });
@@ -481,14 +476,14 @@ try {
   await page.screenshot({ path: join(output, 'narrow.png') });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390));
   checks.push('390px 窄屏无页面横向溢出');
-  const beforeShare = await root.whiteboard.read({ accountId, source: 'human' }, boardId);
+  const beforeShare = await root.whiteboard.read({ ownerId, source: 'human' }, boardId);
   await page.evaluate(() => {
     window.__fileSizes = [];
     window.__newDraft();
   });
   await page.getByRole('button', { name: '添加到输入框' }).click();
   await page.waitForFunction(() => window.__fileSizes?.[0] > 1000);
-  const afterShare = await root.whiteboard.read({ accountId, source: 'human' }, boardId);
+  const afterShare = await root.whiteboard.read({ ownerId, source: 'human' }, boardId);
   assert.equal(afterShare.version, beforeShare.version);
   assert.deepEqual(afterShare.scopes, beforeShare.scopes);
   checks.push('新会话无需先发消息即可添加绘图附件，不创建隐式智能体授权');
@@ -530,7 +525,7 @@ try {
     })
   );
   const drawingSnapshot = await root.whiteboard.read(
-    { accountId, source: 'human' },
+    { ownerId, source: 'human' },
     await page.evaluate(() => window.__dialogBoard)
   );
   assert.equal(drawingSnapshot.objects[0].width, 295);
@@ -576,7 +571,7 @@ try {
   await composer.press('Enter');
   await canvas.waitFor();
   const compatibilityId = await page.evaluate(() => window.__dialogBoard);
-  const legacy = await root.whiteboard.command({ accountId, source: 'human' }, compatibilityId, {
+  const legacy = await root.whiteboard.command({ ownerId, source: 'human' }, compatibilityId, {
     action: 'apply',
     batch: {
       key: 'legacy-preview',
@@ -614,7 +609,7 @@ try {
     for (let i = 0; i < pixels.length; i += 4) if (pixels[i] < 80 && pixels[i + 3] > 100) ink++;
     return ink > 100;
   });
-  const loadedLegacy = await root.whiteboard.read({ accountId, source: 'human' }, compatibilityId);
+  const loadedLegacy = await root.whiteboard.read({ ownerId, source: 'human' }, compatibilityId);
   assert.deepEqual(loadedLegacy.objects, legacy.objects);
   const dotRect = await canvas.boundingBox();
   const dotSaved = page.waitForResponse(
@@ -623,7 +618,7 @@ try {
   await page.mouse.click(dotRect.x + 300, dotRect.y + 300);
   assert.equal((await dotSaved).status(), 200);
   await page.getByRole('status', { name: '已保存', exact: true }).waitFor({ state: 'attached' });
-  const dotted = await root.whiteboard.read({ accountId, source: 'human' }, compatibilityId);
+  const dotted = await root.whiteboard.read({ ownerId, source: 'human' }, compatibilityId);
   assert.equal(dotted.objects.length, 2);
   assert.deepEqual(dotted.objects[0], legacy.objects[0]);
   assert.equal(dotted.objects[1].brushEngine, 'excalidraw');

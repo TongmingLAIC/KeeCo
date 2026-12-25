@@ -120,7 +120,8 @@ import type {
   ToolExecutionInput,
   ToolExecutionMode,
   ToolExecutionResult,
-  ToolRunContext
+  ToolRunContext,
+  ScheduledToolPreparation
 } from './tools.js';
 import {
   LlmAttemptId,
@@ -957,13 +958,52 @@ async function runGroup(
   };
 
   const inFlight = new Map<number, Promise<number>>();
+  // Questions reach the person one at a time, in model order.
+  let questions: Promise<void> | undefined;
+  const withdrawal = new AbortController();
 
+  /** Resolves once the call is dispatched, settled, or waiting for a person's answer. */
   const startCall = async (index: number): Promise<void> => {
     const call = group[index]!;
     callSeqs[index] = appendToolCall(session, turn, step, call.block);
     started++;
-    const prepared = await ctx.tools[TOOL_RUNTIME_SCHEDULER].prepare(call.exec);
+    const asking = deferred<'asking'>();
+    const answered = deferred<void>();
+    const preparing = ctx.tools[TOOL_RUNTIME_SCHEDULER].prepare(call.exec, {
+      withdrawn: withdrawal.signal,
+      async next() {
+        const previous = questions;
+        questions = answered.promise;
+        asking.resolve('asking');
+        await previous;
+        return previous !== undefined;
+      }
+    });
+    void preparing.then(
+      () => answered.resolve(),
+      () => answered.resolve()
+    );
+    const prepared = await Promise.race([preparing, asking.promise]);
     throwSchedulerFailure();
+    if (prepared !== 'asking') return proceed(index, prepared);
+    inFlight.set(
+      index,
+      preparing
+        .then((decided) => {
+          // Once another call has failed the group, nothing new may start.
+          if (schedulerFailure !== undefined) return index;
+          inFlight.delete(index);
+          proceed(index, decided);
+          return inFlight.get(index) ?? index;
+        })
+        .catch((error: unknown) => {
+          schedulerFailure ??= { error };
+          return index;
+        })
+    );
+  };
+
+  const proceed = (index: number, prepared: ScheduledToolPreparation): void => {
     switch (prepared.kind) {
       case 'dispatch': {
         const promise = ctx.tools[TOOL_RUNTIME_SCHEDULER].dispatch(prepared.exec).then(
@@ -1032,6 +1072,7 @@ async function runGroup(
     }
   } catch (error: unknown) {
     schedulerFailure ??= { error };
+    withdrawal.abort(error);
     await Promise.allSettled(inFlight.values());
     throw schedulerFailure.error;
   }
@@ -1117,6 +1158,7 @@ function appendToolResult(
       ...(result.error?.info ? { error: result.error.info } : {}),
       // The tool's private presentation payload (e.g. a result-time diff),
       // persisted so a UI bridge reproduces the card on replay.
+      ...(result.observation ? { observation: result.observation } : {}),
       ...(result.meta !== undefined ? { meta: result.meta } : {})
     },
     { surfaceOp: 'append', sourceEventSeqs: [callSeq] }
@@ -2077,15 +2119,26 @@ export class ReactLoopAgent implements Agent {
             .flatMap((block) => (block.type === 'text' ? [block.text] : []))
             .join('');
           const recovery = planOutputRecovery({
-            attempted: current.some(
-              (event) =>
-                event.type === 'user/message' &&
-                event.data.source.kind === 'runtime-notice' &&
-                !!event.data.source.outputRecovery
-            ),
+            attempts: current
+              .slice(
+                current.findLastIndex(
+                  (event) => event.type === 'tool/result' && !event.data.message.isError
+                ) + 1
+              )
+              .filter(
+                (event) =>
+                  event.type === 'user/message' &&
+                  event.data.source.kind === 'runtime-notice' &&
+                  !!event.data.source.outputRecovery
+              ).length,
             partialText,
             hasToolCall: toolStarted,
-            priorToolResult: current.some((event) => event.type === 'tool/result'),
+            // Reads leave nothing to repeat. Any other earlier call might have an effect.
+            priorEffect: current.some(
+              (event) =>
+                event.type === 'tool/call' &&
+                this.ctx.tools.get(event.data.name, this)?.sideEffect !== 'none'
+            ),
             completionTokens: live.usage?.outputTokens
           });
           if (recovery) {
@@ -2820,9 +2873,13 @@ export class AgentLoop extends Service implements AgentFactory {
     let disposing: Promise<void> | undefined;
     let publication: Deferred<void> | undefined;
     const machineReady = deferred<void>();
+    let stopped = false;
+    let closed = false;
+    let left = false;
     // Reverse teardown, memoized so every racing owner awaits one quiescence:
     // stop the machine, drain and close the session's write path, leave the
-    // registries, unwind the scope, release bookkeeping.
+    // registries, unwind the scope, release bookkeeping. After a failure the
+    // next call repeats only the steps that did not finish.
     const dispose = (ownerTriggered = false): Promise<void> =>
       (disposing ??= (async () => {
         abort.abort(new Error(`agent "${id}" lifecycle disposed`));
@@ -2841,11 +2898,12 @@ export class AgentLoop extends Service implements AgentFactory {
           /* v8 ignore next -- Cordis effect teardown waits for synchronous setup before observing the machine slot. */
           if (machine === undefined) await machineReady.promise;
           /* v8 ignore next -- setup failure untracks this disposer before resolving without a machine. */
-          if (machine !== undefined) {
+          if (machine !== undefined && !stopped) {
             machine.cancel({ kind: 'disposed' });
             await machine.whenIdle();
             await machine.scope.dispose();
           }
+          stopped = true;
         } catch (error: unknown) {
           failures.push(error);
         }
@@ -2854,22 +2912,29 @@ export class AgentLoop extends Service implements AgentFactory {
         // path. The close drain can be the first operation that surfaces a
         // durability failure, so its error is retained, not logged away.
         try {
-          await handle?.close();
+          if (!closed) await handle?.close();
+          closed = true;
         } catch (error: unknown) {
           failures.push(error);
         }
-        try {
-          detachAgent?.();
-          detachSession?.();
-        } finally {
-          untrack();
-          if (!ownerTriggered) await unfollowOwner();
+        if (!left) {
+          left = true;
+          try {
+            detachAgent?.();
+            detachSession?.();
+          } finally {
+            untrack();
+            if (!ownerTriggered) await unfollowOwner();
+          }
         }
         if (failures.length === 1) throw failures[0];
         if (failures.length > 1) {
           throw new AggregateError(failures, `agent "${id}" disposal failed`);
         }
-      })());
+      })().catch((error: unknown) => {
+        disposing = undefined;
+        throw error;
+      }));
     const untrack = this.ownership.track(dispose);
     let unfollowOwner: () => Promise<void> | void;
     try {

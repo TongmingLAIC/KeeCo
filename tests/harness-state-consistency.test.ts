@@ -32,6 +32,7 @@ import {
   FixtureSessionTable,
   MemoryRunLedger,
   GatedGovernedClient,
+  MemorySessionHandle,
   MemorySessionPersistence,
   createMemoryPersistencePlugin,
   fixtureResolver,
@@ -771,6 +772,113 @@ it('retries the actual session flush before confirming inputs or settling', asyn
     await h.close();
   }
 });
+
+it('confirms a model receipt that a brief storage outage delayed', async () => {
+  const settled = vi.fn(async () => {});
+  const h = await loopFixture(settled);
+  vi.spyOn(h.ledger, 'recordReceipt').mockRejectedValueOnce(
+    Object.assign(new Error('sqlite_request_deadline'), { code: 'sqlite_request_deadline' })
+  );
+  try {
+    await h.orchestrator.deliver(h.runId, newEntityId(), 'one request');
+    await until(() => h.client.inFlight);
+    h.client.release();
+    await until(() => h.orchestrator.bridgedRunIds().length === 0, 3000);
+    expect(settled).toHaveBeenCalledOnce();
+    expect(h.client.calls).toHaveLength(1);
+    expect(h.ledger.correlationsOf(h.runId)).toMatchObject([
+      { dispatchState: 'completed', receipt: { outcome: 'succeeded' } }
+    ]);
+  } finally {
+    await h.close();
+  }
+});
+
+it('hands a run to recovery when its model receipt cannot be written', async () => {
+  const settled = vi.fn(async () => {});
+  const h = await loopFixture(settled);
+  vi.spyOn(h.ledger, 'recordReceipt').mockRejectedValue(new Error('storage unavailable'));
+  try {
+    await h.orchestrator.deliver(h.runId, newEntityId(), 'one request');
+    await until(() => h.client.inFlight);
+    h.client.release();
+    await until(() => h.orchestrator.bridgedRunIds().length === 0, 3000);
+    expect(settled).not.toHaveBeenCalled();
+    expect(h.client.calls).toHaveLength(1);
+    expect(h.run.holdState?.()).toMatchObject({
+      lost: { reason: 'commit-unconfirmed' },
+      lateWrites: [{ cause: expect.stringContaining('storage unavailable') }]
+    });
+    expect(await h.ledger.renewWriter(h.run.ownership)).toBe(false);
+  } finally {
+    await h.close();
+  }
+});
+
+it('releases the writer without a receipt when model entry committed but was not acknowledged', async () => {
+  const settled = vi.fn(async () => {});
+  const h = await loopFixture(settled);
+  const enter = h.ledger.enterModelDispatch.bind(h.ledger);
+  vi.spyOn(h.ledger, 'enterModelDispatch').mockImplementationOnce(async (input) => {
+    if (!(await enter(input))) return false;
+    throw new Error('entry acknowledgement lost');
+  });
+  try {
+    await h.orchestrator.deliver(h.runId, newEntityId(), 'one request');
+    await until(() => h.orchestrator.bridgedRunIds().length === 0, 3000);
+    expect(settled).not.toHaveBeenCalled();
+    expect(h.client.calls).toHaveLength(0);
+    const calls = h.ledger.correlationsOf(h.runId);
+    expect(calls).toMatchObject([{ modelInput: { entry: { phase: 'entered' } } }]);
+    expect(calls[0]?.receipt).toBeUndefined();
+    expect(await h.ledger.renewWriter(h.run.ownership)).toBe(false);
+  } finally {
+    await h.close();
+  }
+});
+
+it('records a failed receipt when the ledger refuses to let a prepared model call start', async () => {
+  const settled = vi.fn(async () => {});
+  const h = await loopFixture(settled);
+  vi.spyOn(h.ledger, 'enterModelDispatch').mockResolvedValue(false);
+  try {
+    await h.orchestrator.deliver(h.runId, newEntityId(), 'one request');
+    await until(() => h.orchestrator.bridgedRunIds().length === 0, 3000);
+    expect(settled).toHaveBeenCalledOnce();
+    expect(h.client.calls).toHaveLength(0);
+    expect(h.ledger.correlationsOf(h.runId)).toMatchObject([
+      { dispatchState: 'completed', receipt: { outcome: 'failed' } }
+    ]);
+  } finally {
+    await h.close();
+  }
+});
+
+it.each(['recovers', 'never closes'] as const)(
+  'frees the execution slot when closing the session log %s',
+  async (mode) => {
+    const h = await loopFixture(async () => {});
+    try {
+      await h.orchestrator.deliver(h.runId, newEntityId(), 'one request');
+      await until(() => h.client.inFlight);
+      const close = vi.spyOn(MemorySessionHandle.prototype, 'close');
+      if (mode === 'recovers') close.mockRejectedValueOnce(new Error('log busy'));
+      else close.mockRejectedValue(new Error('log busy'));
+      h.client.release();
+      await until(() => close.mock.calls.length > 0);
+      expect(h.orchestrator.bridgedRunIds()).toEqual([h.runId]);
+      await until(() => h.orchestrator.bridgedRunIds().length === 0, 6000);
+      expect(close).toHaveBeenCalledTimes(mode === 'recovers' ? 2 : 5);
+      expect(h.orchestrator.settlementDiagnostics().get(h.runId)?.attempts).toBe(
+        mode === 'recovers' ? 0 : 5
+      );
+    } finally {
+      vi.restoreAllMocks();
+      await h.close();
+    }
+  },
+  10_000
+);
 
 it('cancellation clears a latched followup instead of restarting it during drain', async () => {
   const h = await loopFixture();

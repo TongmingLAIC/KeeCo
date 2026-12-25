@@ -10,8 +10,10 @@ import {
   asArray,
   asRecord,
   classifyGeminiFinish,
+  damagedFrame,
   mergeUsage,
   settleTurn,
+  streamErrorReported,
   toolCallIds,
   usageFromUnknown
 } from './parse.js';
@@ -42,19 +44,34 @@ function parseGeminiPayload(
   const candidate = asRecord(asArray(body['candidates'])?.[0]);
   const content = asRecord(candidate?.['content']);
   const parts = asArray(content?.['parts']) ?? [];
+  const usage = usageFromUnknown(body['usageMetadata'], 'gemini');
   let text = '';
   let reasoning = '';
+  const visible: Record<string, unknown>[] = [];
   const toolCalls: { id: string; name: string; arguments: string }[] = [];
 
   for (const raw of parts) {
     const part = asRecord(raw);
     if (!part) continue;
-    if (typeof part['text'] === 'string') {
-      if (part['thought']) reasoning += part['text'];
-      else text += part['text'];
+    if (part.thought) {
+      if (typeof part.text === 'string') reasoning += part.text;
+      continue;
     }
+    visible.push(part);
+    if (typeof part.text === 'string') text += part.text;
     const fn = asRecord(part['functionCall']);
     if (fn) {
+      if (
+        fn.willContinue ||
+        fn.partialArgs !== undefined ||
+        (fn.args !== undefined && !asRecord(fn.args))
+      )
+        throw new ProviderHttpError(
+          'provider_invalid_response',
+          200,
+          'model provider returned incomplete tool arguments',
+          usage
+        );
       toolCalls.push({
         id: callId(fn.id),
         name: typeof fn.name === 'string' ? fn.name : '',
@@ -72,11 +89,10 @@ function parseGeminiPayload(
     typeof candidate['finishReason'] === 'string'
       ? (candidate['finishReason'] as string)
       : undefined;
-  const usage = usageFromUnknown(body['usageMetadata'], 'gemini');
   return {
     content: text || null,
     reasoning: reasoning || undefined,
-    contentParts: outputContent(parts, 'gemini.generate_content'),
+    contentParts: outputContent(visible, 'gemini.generate_content'),
     toolCalls,
     finishRaw,
     usage
@@ -88,14 +104,20 @@ function parseGeminiBody(
   callId: (wireId: unknown) => string
 ): ProviderTurn {
   const parsed = parseGeminiPayload(body, callId);
-  return settleTurn({
-    content: parsed.content,
-    ...(parsed.reasoning ? { reasoning: parsed.reasoning } : {}),
-    contentParts: parsed.contentParts,
-    toolCalls: parsed.toolCalls,
-    finishReason: classifyGeminiFinish(parsed.finishRaw, parsed.toolCalls.length > 0),
-    ...(parsed.usage ? { usage: parsed.usage } : {})
-  });
+  const finishReason = classifyGeminiFinish(parsed.finishRaw, parsed.toolCalls.length > 0);
+  return settleTurn(
+    {
+      content: parsed.content,
+      ...(parsed.reasoning ? { reasoning: parsed.reasoning } : {}),
+      contentParts: parsed.contentParts,
+      toolCalls: finishReason === 'tool_calls' ? parsed.toolCalls : [],
+      finishReason,
+      ...(parsed.usage ? { usage: parsed.usage } : {})
+    },
+    undefined,
+    !parsed.toolCalls.length || !!parsed.finishRaw?.trim(),
+    parsed.finishRaw
+  );
 }
 
 async function consumeGeminiSse(
@@ -110,12 +132,24 @@ async function consumeGeminiSse(
   const media: ModelContentPart[] = [];
   const callsById = new Map<string, ProviderTurn['toolCalls'][number]>();
   let finishRaw: string | undefined;
+  let damaged = false;
   let usage = usageFromUnknown(undefined, 'gemini');
   for await (const frame of frames) {
     const { payload } = frame;
-    if (!payload) continue;
+    if (!payload) {
+      damaged ||= damagedFrame(frame.data);
+      continue;
+    }
+    if (streamErrorReported(payload))
+      throw new ProviderHttpError(
+        'provider_stream_interrupted',
+        200,
+        'model provider did not complete the message',
+        usage
+      );
     usage = mergeUsage(usage, usageFromUnknown(payload['usageMetadata'], 'gemini'));
     if (!asRecord(asArray(payload.candidates)?.[0])) continue;
+    if (finishRaw !== undefined) damaged = true;
     const parsed = parseGeminiPayload(payload, callId);
     const emitted = parsed.contentParts.filter((part) => part.type !== 'text');
     media.push(...emitted);
@@ -154,6 +188,7 @@ async function consumeGeminiSse(
     }
     finishRaw = parsed.finishRaw ?? finishRaw;
   }
+  const finishReason = classifyGeminiFinish(finishRaw, callsById.size > 0);
   return settleTurn(
     {
       content: text || null,
@@ -161,12 +196,13 @@ async function consumeGeminiSse(
       ...(media.length
         ? { contentParts: [...(text ? [{ type: 'text' as const, text }] : []), ...media] }
         : {}),
-      toolCalls: [...callsById.values()],
-      finishReason: classifyGeminiFinish(finishRaw, callsById.size > 0),
+      toolCalls: finishReason === 'tool_calls' ? [...callsById.values()] : [],
+      finishReason,
       ...(usage ? { usage } : {})
     },
     undefined,
-    finishRaw !== undefined
+    !damaged && !!finishRaw?.trim(),
+    finishRaw
   );
 }
 

@@ -29,7 +29,10 @@ import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 import { openConnectedCodingModel } from './connected-coding-model.js';
 import { sqliteEngine } from '@keeco/storage';
 import { localRunLedger } from '../../apps/api/src/local-run-ledger.js';
-import { permissionControl } from '@keeco/plugins/permission-control';
+import { approvalProvider } from '@keeco/plugins/composition/approval-policy';
+
+const permissionControl = approvalProvider()?.policy;
+if (!permissionControl) throw new Error('approval_policy_unavailable');
 
 const evidence = resolve(
   process.env.PERMISSION_REAL_EVIDENCE ?? '.local/permission-unification-real'

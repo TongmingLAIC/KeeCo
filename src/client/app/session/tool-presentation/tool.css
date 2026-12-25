@@ -9,7 +9,7 @@
   flex-direction: column;
   width: 100%;
 }
-.sess-tool-report-links {
+.sess-tool-file-links {
   display: inline-flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -33,8 +33,8 @@ a.sess-tool-provider {
 }
 a.sess-tool-provider:hover,
 a.sess-tool-provider:focus-visible {
-  color: inherit;
-  text-decoration-color: var(--keeco-color-primary, #3265df);
+  color: var(--message-ink, var(--keeco-color-text-body));
+  text-decoration-color: currentColor;
 }
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   a.sess-tool-provider {
@@ -47,12 +47,28 @@ a.sess-tool-provider:focus-visible {
   border-radius: 2px;
 }
 .sess-tool-content {
-  padding-top: 8px;
-  margin-bottom: 8px;
+  padding-block: var(--keeco-space-1);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--keeco-space-2);
   min-width: 0;
-  padding-inline-start: 22px;
+  padding-inline-start: calc(22px + var(--dsh-content-font-delta, 0px));
+  color: var(--message-ink, var(--keeco-color-text-body));
+  font-size: var(--message-detail-size, var(--keeco-font-control));
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.sess-tool-content > dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 5.5em minmax(0, 1fr);
+  gap: var(--keeco-space-1) var(--keeco-space-3);
+}
+.sess-tool-content > dl > dt {
+  color: var(--message-muted, var(--keeco-color-text-secondary));
+}
+.sess-tool-content > dl > dd {
+  margin: 0;
 }
 .sess-tool-attribution {
   display: flex;
@@ -60,13 +76,13 @@ a.sess-tool-provider:focus-visible {
   flex-wrap: wrap;
   gap: 4px 8px;
   margin-inline-start: 4px;
-  color: var(--dsw-alias-label-caption);
-  font-size: var(--keeco-font-caption);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
+  font-size: var(--message-detail-size, var(--keeco-font-control));
   overflow-wrap: anywhere;
 }
 .sess-tool-empty {
-  color: var(--sess-muted);
-  font-size: var(--keeco-font-body);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
+  font-size: var(--message-detail-size, var(--keeco-font-control));
   margin: 0;
 }
 /* A sub-task's steps continue the sequence; only parallel sub-tasks branch. */
@@ -78,7 +94,7 @@ a.sess-tool-provider:focus-visible {
 .sess-tool-children[data-branch] {
   margin-left: 7px;
   padding-left: 16px;
-  border-left: 1px solid var(--sess-border);
+  border-left: 1px solid var(--message-line, var(--keeco-color-split));
 }
 @keyframes sess-tool-sweep {
   50% {
@@ -91,10 +107,7 @@ a.sess-tool-provider:focus-visible {
   min-width: 0;
 }
 .sess-process > :not([hidden]):not(:empty) ~ :not([hidden]):not(:empty) {
-  margin-block-start: var(--dsh-chat-flow-gap, 16px);
-}
-.sess-process > [data-turn-process-answer] {
-  --dsh-chat-flow-gap: 8px;
+  margin-block-start: var(--dsh-chat-flow-gap, var(--keeco-space-2));
 }
 .sess-process-toggle {
   display: inline-flex;
@@ -144,8 +157,8 @@ a.sess-tool-provider:focus-visible {
 }
 .sess-tool-identity {
   margin: 0;
-  color: var(--sess-muted);
-  font-size: var(--keeco-font-content);
+  color: var(--message-muted, var(--keeco-color-text-secondary));
+  font-size: var(--message-detail-size, var(--keeco-font-control));
   overflow-wrap: anywhere;
 }
 
@@ -161,7 +174,7 @@ a.sess-tool-provider:focus-visible {
   white-space: nowrap;
   pointer-events: auto;
   text-decoration: underline dotted;
-  text-decoration-color: var(--dsw-alias-label-tertiary);
+  text-decoration-color: var(--message-muted, var(--keeco-color-text-secondary));
   text-underline-offset: 3px;
   text-decoration-thickness: 1px;
   transition:
@@ -199,10 +212,10 @@ button.sess-tool-file-link {
   overflow-wrap: anywhere;
 }
 .sess-tool-file-failure {
-  margin: 0;
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-label);
-  line-height: var(--keeco-leading-label);
+  margin: var(--keeco-space-1) 0 0;
+  color: var(--keeco-color-danger-on-soft);
+  font-size: var(--message-detail-size, var(--keeco-font-control));
+  line-height: 1.6;
   overflow-wrap: anywhere;
 }
 .sess-tool-file-failure[data-leading] {
@@ -214,14 +227,12 @@ button.sess-tool-file-link {
   display: inline-flex;
   flex: 0 1 auto;
   min-width: 0;
-  color: var(--dsw-alias-label-secondary);
 }
 .sess-tool-subject-text {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--dsh-content-font-size, 14px);
   line-height: calc(24px + var(--dsh-content-font-delta, 0px));
 }
 /* Lines a change added and removed: fixed-width digits so streaming updates never shift the row. */
@@ -232,13 +243,7 @@ button.sess-tool-file-link {
   font-family: var(--keeco-font-mono, ui-monospace, monospace);
   font-variant-numeric: tabular-nums;
 }
-.sess-tool-diff-added {
-  color: var(--keeco-color-success);
-}
-.sess-tool-diff-removed {
-  color: var(--keeco-color-error);
-}
-.sess-tool-file-link:hover {
+.sess-tool-file-link:is(:hover, :focus-visible) {
   text-decoration-color: currentColor;
 }
 .sess-tool-call pre {
@@ -252,7 +257,7 @@ button.sess-tool-file-link {
   margin-top: 12px;
 }
 .sess-tool-result[data-error] {
-  color: var(--keeco-color-text-body);
+  color: var(--keeco-color-danger-on-soft);
 }
 .sess-tool-file-facts {
   display: flex;
@@ -262,6 +267,9 @@ button.sess-tool-file-link {
 }
 .sess-tool-search-result {
   margin: 0 0 12px;
+}
+.sess-tool-search-result a {
+  color: var(--keeco-color-tag);
 }
 .sess-tool-search-result span {
   display: block;

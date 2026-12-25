@@ -32,27 +32,3 @@ export function useClientActivation(account: string) {
   );
   return { request, active };
 }
-
-// Registration approves an installation. Only a current consumer may start its client code.
-export function requestedClients(modules: PluginClientModule[], active: ReadonlySet<string>) {
-  if (!active.size) return [];
-  const providers = new Map<string, PluginClientModule>();
-  for (const item of [...modules].sort(compareClientProviders)) {
-    if (!providers.has(item.moduleId)) providers.set(item.moduleId, item);
-  }
-  const needed = new Set(modules.filter((item) => active.has(item.installationId)));
-  for (const item of needed) {
-    for (const name of item.dependencies) {
-      const provider = providers.get(name);
-      if (provider) needed.add(provider);
-    }
-  }
-  return modules.filter((item) => needed.has(item));
-}
-
-export function compareClientProviders(left: PluginClientModule, right: PluginClientModule) {
-  return (
-    Number(!!left.members?.length) - Number(!!right.members?.length) ||
-    left.installationId.localeCompare(right.installationId)
-  );
-}

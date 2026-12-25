@@ -1,1 +1,1 @@
-export { default } from '../../../../system-shared/client/reviews/clipboard';
+export { default } from '../../../../../libraries/devices/clipboard/client/review';

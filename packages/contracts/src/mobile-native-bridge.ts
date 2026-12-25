@@ -173,7 +173,10 @@ export const mobileSessionGoalPayloads = {
   'session.goals.list': z.strictObject(sessionPath),
   'session.goals.create': sessionGoalCreateRequestSchema
     .extend(sessionPath)
-    .refine((goal) => !goal.calendarWatch && goal.quota?.maxTokens === undefined),
+    .refine(
+      (goal) =>
+        !goal.calendarWatch && goal.quota?.maxTokens === undefined && !goal.quota?.modelSpend
+    ),
   'session.goals.control': sessionGoalControlRequestSchema.extend({
     ...sessionPath,
     goalId: z.uuidv7().lowercase()
@@ -1562,6 +1565,8 @@ export function validateMobileNativeOperationPayload(
     }
     // Forward the original body so schema defaults cannot alter a retry's payload digest.
     const parsed = sessionSubmissionRequestSchema.safeParse(payload);
+    if (parsed.success && parsed.data.budget)
+      return submitFail('Model budgets require a metered host');
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
       const where = issue?.path?.length ? ` at ${issue.path.join('.')}` : '';

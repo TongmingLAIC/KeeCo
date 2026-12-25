@@ -10,11 +10,11 @@ import {
   InMemorySessionAdmission,
   SessionItemProjection
 } from '@keeco/session';
-import { SessionContextService } from '../packages/plugins/src/modules/sessions/service/src/context.js';
+import { SessionContextService } from '../packages/session/src/context.js';
 import {
   codingReceiptForCompaction,
   sessionSummaryProvenance
-} from '../packages/plugins/src/modules/sessions/service/src/summary-provenance.js';
+} from '../packages/session/src/summary-provenance.js';
 
 async function fixture() {
   const core = createMemorySessionCore();

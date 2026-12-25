@@ -5,7 +5,7 @@ import { App } from '@keeco/components/basic';
 import { restoreWordRange } from './OfficeWordText';
 import { SessionTabs } from '../../../../../../src/client/app/session/SessionTabs';
 import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
-import { EditorDraftScope } from './editorDraftStorage';
+import { EditorDraftScope } from '@keeco/shared/pluginUI/editorDraftStorage';
 import { OfficePreviewDock, OfficePreviewProvider, useOfficePreview } from './OfficePreview';
 
 vi.mock('@keeco/plugins/documents/client/api/office', async (importOriginal) => ({

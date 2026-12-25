@@ -1,4 +1,3 @@
-import { z } from 'zod';
 export interface DataTable {
   key: string;
   name: string;
@@ -10,32 +9,8 @@ export interface DataTable {
 }
 const invalidColumn = (name: string) =>
   !name || ['__proto__', 'prototype', 'constructor'].includes(name);
-const sheetsSchema = z.strictObject({
-  format: z.literal('keeco-sheet-extraction'),
-  sheets: z
-    .array(
-      z.strictObject({
-        key: z.string(),
-        name: z.string(),
-        cells: z
-          .array(
-            z.strictObject({
-              cell: z.string().regex(/^[A-Z]+[1-9][0-9]*$/),
-              value: z.string(),
-              type: z.string(),
-              formula: z.string(),
-              calculation: z.string()
-            })
-          )
-          .max(200000)
-      })
-    )
-    .max(100)
-});
-/** Structured values come from the existing Office engine; snapshot text binds them to a digest. */
-export function dataSheetSnapshot(sheets: unknown) {
-  return JSON.stringify(sheetsSchema.parse({ format: 'keeco-sheet-extraction', sheets }));
-}
+import { sheetsSchema } from '../../libraries/workspace/extraction.js';
+export { dataSheetSnapshot } from '../../libraries/workspace/extraction.js';
 export function parseDataTables(name: string, text: string): DataTable[] {
   if (/\.xlsx$/i.test(name)) {
     const payload = sheetsSchema.parse(JSON.parse(text));

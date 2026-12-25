@@ -4,7 +4,7 @@ import { readFile, readdir, rm } from 'node:fs/promises';
 import { execFile, spawn } from 'node:child_process';
 import { release, setPriority } from 'node:os';
 import { promisify } from 'node:util';
-import type { ExecutionLimits } from '@keeco/plugins/shell';
+import type { ExecutionLimits } from '@keeco/plugins/composition/libraries/workspace/shell';
 
 type Row = { uid: number; pid: number; ppid: number; pgid: number; rss: number };
 
@@ -87,13 +87,14 @@ if (process.send && process.argv[2] === '--shell-worker') {
       const running = ownCount
         ? 0
         : (await processes().catch(() => [])).filter((row) => row.uid === uid).length;
+      // The launcher can fork before spawn returns. Its one-shot supervisor sets the inherited priority.
+      setPriority(0, input.limits.niceness);
       const child = spawn(input.executable, input.args, {
         cwd: input.cwd,
         env: { ...input.env, KEECO_PROCESS_LIMIT: String(running + input.limits.processes) },
         detached: true,
         stdio: ['ignore', 'inherit', 'inherit', 'pipe']
       });
-      if (child.pid) setPriority(child.pid, input.limits.niceness);
       let status = '';
       child.stdio[3]!.on('data', (chunk: Buffer) => (status += chunk.toString()));
       let timedOut = false;

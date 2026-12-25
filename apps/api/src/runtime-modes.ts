@@ -4,11 +4,11 @@ import {
   runtimeModeRoutes,
   type RuntimeModeReadiness,
   type RuntimeModeRouteContext
-} from '@keeco/plugins/agents';
+} from '@keeco/agent-platform';
 import { requestActor } from './host.js';
 import { mountHostRoutes } from './host-routes.js';
 
-export { nativeRuntimeModeReadiness } from '@keeco/plugins/agents';
+export { nativeRuntimeModeReadiness } from '@keeco/agent-platform';
 
 export interface RuntimeModeRouteOptions {
   /** A mode the host cannot execute stays listed, unavailable with its reason. */

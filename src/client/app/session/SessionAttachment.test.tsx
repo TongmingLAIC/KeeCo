@@ -6,8 +6,9 @@ import {
   SessionAttachmentPreview
 } from './SessionAttachment';
 import { FileOpenProvider } from '../../shared/pluginUI/fileNavigation';
+import { ApiError } from '../../shared/api/errors';
 import * as sessionAccess from './SessionAccess';
-import * as remoteAttachments from './remoteSessionAttachments';
+import * as remoteAttachments from '../plugins/sessionTransport';
 import * as mobileDevice from '../../shared/api/mobileDevice';
 import * as nativeTransport from '../../shared/api/mobileNativeTransport';
 import { SessionMediaFile } from './SessionMedia';
@@ -46,6 +47,36 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe('Session attachment preview', () => {
+  it('refreshes local images when returning from an editor even if the size did not change', async () => {
+    const photo = {
+      id: 'photo',
+      name: 'photo.png',
+      mediaType: 'image/png',
+      sizeBytes: 3,
+      originalFile: true
+    };
+    api.read
+      .mockResolvedValueOnce({ ...photo, contentDigest: 'sha256:' + 'b'.repeat(64) })
+      .mockResolvedValueOnce({ ...photo, contentDigest: 'sha256:' + 'c'.repeat(64) });
+    api.blob.mockResolvedValueOnce(new Blob(['one'])).mockResolvedValueOnce(new Blob(['two']));
+    createObjectURL.mockReturnValueOnce('blob:first').mockReturnValueOnce('blob:latest');
+    render(
+      <SessionAttachment
+        attachmentId="photo"
+        expectedContent={{ mediaType: 'image/png', sizeBytes: 2, contentDigest: 'a'.repeat(64) }}
+      />
+    );
+    const button = await screen.findByRole('button', { name: 'photo.png' });
+    await waitFor(() =>
+      expect(button.querySelector('img')?.getAttribute('src')).toBe('blob:first')
+    );
+    fireEvent(window, new Event('focus'));
+    await waitFor(() =>
+      expect(button.querySelector('img')?.getAttribute('src')).toBe('blob:latest')
+    );
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:first');
+  });
+
   it('browses uploaded images in message order across a document that still opens in the workspace', async () => {
     const photo = (id: string) => ({
       id,
@@ -195,7 +226,7 @@ describe('Session attachment preview', () => {
     });
     render(<SessionAttachment attachmentId="attachment-1" />);
     fireEvent.click(await screen.findByRole('button', { name: 'source.docx' }));
-    expect(screen.getByTestId('office-preview').textContent).toContain(
+    expect((await screen.findByTestId('office-preview')).textContent).toContain(
       'attachment-1 / source.docx'
     );
     fireEvent.click(screen.getByRole('button', { name: '关闭文档预览' }));
@@ -236,7 +267,9 @@ describe('Session attachment preview', () => {
     api.blob.mockResolvedValue(new Blob(['<h1>Uploaded</h1><script>window.x=1</script>']));
     render(<SessionAttachment attachmentId="page-1" />);
     fireEvent.click(await screen.findByRole('button', { name: 'page.html' }));
-    expect(screen.getByTestId('office-preview').textContent).toContain('page-1 / page.html');
+    expect((await screen.findByTestId('office-preview')).textContent).toContain(
+      'page-1 / page.html'
+    );
     expect(api.blob).not.toHaveBeenCalled();
   });
   it('skips oversized image bytes and withholds download when preview cannot read the image', async () => {
@@ -269,6 +302,16 @@ describe('Session attachment preview', () => {
     );
     expect(
       (await screen.findByRole('button', { name: '附件不可读取' })).hasAttribute('disabled')
+    ).toBe(true);
+    expect(api.blob).not.toHaveBeenCalled();
+  });
+  it('reports inaccessible originals without offering a stale thumbnail', async () => {
+    api.read.mockRejectedValue(new ApiError(409, 'changed'));
+    render(<SessionAttachment attachmentId="original" />);
+    expect(
+      (
+        await screen.findByRole('button', { name: '无法读取原文件，请检查文件位置和访问权限。' })
+      ).hasAttribute('disabled')
     ).toBe(true);
     expect(api.blob).not.toHaveBeenCalled();
   });

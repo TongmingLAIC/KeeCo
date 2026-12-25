@@ -1,4 +1,4 @@
-import type { PluginCatalog } from '@keeco/plugins/agents';
+import type { PluginCatalog } from '@keeco/agent-platform';
 import {
   cordisSessionItems,
   cordisSealedItems,
@@ -295,7 +295,7 @@ export function registerAgentExecutionRoutes(
       configurationRevision: plugin.packageDigest,
       selectable: false,
       removable: false,
-      statusDetail: 'Frozen publication snapshot; current authorization is checked at execution.',
+      statusDetail: '本轮执行已密封；当前授权仍会在每次调用时重新校验。',
       abilities: binding.tools
         .filter((tool) => tool.plugin?.installationId === plugin.installationId)
         .flatMap((tool) => tool.operations.map((operation) => ({ id: operation, kind: 'tool' }))),

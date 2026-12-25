@@ -1,23 +1,24 @@
+import { sessionCatalogOwnsTool } from '../../composition/tool-discovery.js';
+export { sessionCatalogOwnsTool } from '../../composition/tool-discovery.js';
 import { z } from 'zod';
 import {
   catalogResourceQuery,
   catalogReadTool,
   catalogDetailTools,
+  catalogUseTools,
+  isCatalogUseTool,
   sessionCatalogLive,
   sessionCatalogRead,
   isCatalogKindQuery,
   catalogSearchTool,
   catalogSearchTools,
-  planSessionCatalog,
   rankSessionCatalog,
   sessionCatalogProducts,
-  sessionCatalogQuery,
   type CatalogAssetKind,
   type SessionCatalogQuery,
-  type SessionCatalogItem,
-  type SessionCatalogResult
+  type SessionCatalogItem
 } from '@keeco/contracts';
-import type { BoundTool, ModelToolSpec, RunRecord, ToolCapability } from '@keeco/agent-runtime';
+import type { ModelToolSpec, RunRecord } from '@keeco/agent-runtime';
 import { catalogReadIndex } from '@keeco/agent-runtime/portable';
 import { catalogOperations } from './catalog-operations.js';
 import { detailTool, operationPage, type DetailKind } from './resource-details.js';
@@ -27,17 +28,15 @@ import {
   rankToolQuery,
   searchToolCatalog,
   selectToolNames,
-  toolDiscoveryUnavailableMessage
+  toolDiscoveryUnavailableMessage,
+  unloadedTools
 } from './discovery.js';
 
-interface LiveSessionAsset {
-  kind: 'agent' | 'skill';
-  id: string;
-  name: string;
-  description: string;
-  file?: { path: string; expectedVersion: number };
-}
-
+import type {
+  CapabilityDiscoveryCatalog,
+  LiveSessionAsset
+} from '../../libraries/evidence/ports.js';
+export type { CapabilityDiscoveryCatalog } from '../../libraries/evidence/ports.js';
 function liveItem(row: LiveSessionAsset, run: RunRecord) {
   return {
     kind: row.kind,
@@ -51,62 +50,12 @@ function liveItem(row: LiveSessionAsset, run: RunRecord) {
   };
 }
 
-export interface CapabilityDiscoveryCatalog {
-  /** Per-search declaration cap. Exact names and inventory listings are independent. */
-  maxSearchTools?: number;
-  searchAssets?(
-    run: RunRecord,
-    query: SessionCatalogQuery
-  ): Promise<SessionCatalogResult | undefined>;
-  liveSessionAssets?(
-    run: RunRecord,
-    kind?: LiveSessionAsset['kind']
-  ): Promise<readonly LiveSessionAsset[] | undefined>;
-  describeCapability(id: string): ToolCapability | null;
-  filterDiscoverable?(
-    run: RunRecord,
-    ids: readonly string[],
-    deferred?: Map<string, string>,
-    currentCatalog?: readonly LiveSessionAsset[]
-  ): Promise<ReadonlySet<string>>;
-  unavailableReason?(run: RunRecord, id: string): string | undefined;
-}
-
 const maxLoadNames = 20;
 /** A product's first recommended load. Every loaded definition is resent with each
  * later model request, so a large product is opened a few operations at a time. */
 const firstLoadNames = 8;
 /** Matches agent.result's page cap so a limit asked for one discovery tool is valid on the other. */
 const maxLoadLimit = 50;
-
-export function sessionCatalogOwnsTool(
-  item: SessionCatalogItem,
-  pin: BoundTool,
-  moduleForCapability?: (id: string) => string | undefined
-): boolean {
-  if (item.kind !== 'plugin' && item.kind !== 'mcp') return false;
-  const selection = pin.sessionPlugin;
-  const installed = selection && 'installationId' in selection;
-  if (installed && selection.installationId !== item.id) return false;
-  // A Bundle and its MCP servers can share one installation. The sealed
-  // provider, not a tool name or the package key, distinguishes their actions.
-  if (pin.plugin)
-    return (
-      pin.plugin.installationId === item.id &&
-      item.kind === (pin.plugin.provider?.protocol === 'mcp' ? 'mcp' : 'plugin')
-    );
-  // Historical selections can have only an installation pin.
-  if (installed) return true;
-  if (item.kind === 'mcp') return false;
-  const module = moduleForCapability?.(pin.capability);
-  return (
-    !!item.providerKey &&
-    (pin.cordis?.packageKey === item.providerKey ||
-      pin.sessionPluginProduct?.packageKey === item.providerKey ||
-      !!item.nativeOperations?.includes(pin.capability) ||
-      (!!module && !!item.nativeOperations?.some((name) => moduleForCapability?.(name) === module)))
-  );
-}
 
 function setupFor(item: SessionCatalogItem): SessionCatalogItem['setup'] {
   switch (item.status) {
@@ -134,7 +83,7 @@ function setupGuidance(items: SessionCatalogItem[], sources: string[]) {
     items.some(
       (item) => item.setup && item.setup !== 'contact-admin' && item.setup !== 'manage-grant'
     ) &&
-      'For a required item with setup, give its name, current status and supplied url, and guide the user to the indicated action. Recheck after the change before trying to use it.',
+      'For a required item with setup, briefly state its status and next step. Link its name once in Markdown as [name](url) using the exact supplied url. Never display the raw path or query as text or code. Recheck after the change before using it. If work finishes without it, include the missing item and its link in the final reply.',
     items.some((item) => item.status === 'listed' && item.kind !== 'workflow') &&
       'A market listing does not establish installation or access. Check the host catalog for current state.',
     (sources.length || items.some((item) => item.status === 'unavailable')) &&
@@ -194,32 +143,27 @@ const resourceSearch = {
 /** Visible products are descriptive, including products outside this Run's authority. */
 export function productCatalogTool(
   authority: CapabilityDiscoveryCatalog,
-  moduleForCapability?: (id: string) => string | undefined,
-  target?: CatalogAssetKind | { read: DetailKind }
+  target: CatalogAssetKind | { read: DetailKind },
+  moduleForCapability?: (id: string) => string | undefined
 ): BuiltinToolContribution {
   const reading = typeof target === 'object' ? detailTool(target.read) : undefined;
   const kind = typeof target === 'object' ? target.read : target;
-  const id = reading?.id ?? (kind ? catalogSearchTool(kind) : 'catalog.search');
-  const search = kind ? resourceSearch[kind] : undefined;
+  const id = reading?.id ?? catalogSearchTool(kind);
+  const search = resourceSearch[kind];
   return {
     ...(reading ?? {
       id,
-      description:
-        search?.summary.en ??
-        'Find resources by name or purpose. Check host status before declaring a resource missing. Use available actions directly, read only for missing details, tools.load for missing operations. Guide setup if blocked. Market listings grant no access.',
-      ...(search ? { display: { provider: '会话与任务协作', ...search } } : {}),
-      schema: kind ? catalogResourceQuery : sessionCatalogQuery
+      description: search.summary.en,
+      display: { provider: '会话与任务协作', ...search },
+      schema: catalogResourceQuery
     }),
     sideEffect: 'none',
+    parallelRead: true,
     async run(input, run, signal, dispatch) {
       const exact = reading?.schema.parse(input);
-      const query: SessionCatalogQuery =
-        exact && kind
-          ? { kind, source: exact.source, limit: 1, [sessionCatalogRead]: { id: exact.id } }
-          : kind
-            ? { ...catalogResourceQuery.parse(input), kind }
-            : sessionCatalogQuery.parse(input);
-      const requested = planSessionCatalog(query);
+      const query: SessionCatalogQuery = exact
+        ? { kind, source: exact.source, limit: 1, [sessionCatalogRead]: { id: exact.id } }
+        : { ...catalogResourceQuery.parse(input), kind };
       let live: readonly LiveSessionAsset[] | undefined;
       let joined = false;
       if (
@@ -227,7 +171,7 @@ export function productCatalogTool(
         !query.reviewRequests &&
         query.source === 'host' &&
         authority.liveSessionAssets &&
-        (requested.includes('agent') || requested.includes('skill'))
+        (kind === 'agent' || kind === 'skill')
       ) {
         // Keep file targets with the run. Only searchable summaries enter the host's page.
         const contribute: SessionCatalogQuery[typeof sessionCatalogLive] = async (domain) => {
@@ -264,7 +208,7 @@ export function productCatalogTool(
         return !!pin && sessionCatalogOwnsTool(item, pin, moduleForCapability);
       };
       const operations = catalogOperations(
-        requested.includes('plugin') || requested.includes('mcp') ? query : undefined,
+        kind === 'plugin' || kind === 'mcp' ? query : undefined,
         tools,
         owns,
         (tool) => {
@@ -349,24 +293,21 @@ export function productCatalogTool(
             nextAction: 'The revision changed. Search again before using this resource.'
           };
       }
-      const kinds = result.searchedKinds?.filter((kind) => requested.includes(kind)) ?? requested;
-      const scoped = !!(query.kind || query.kinds || result.searchedKinds);
-      let items = result.items.filter((row) => kinds.includes(row.kind));
+      let items = result.items.filter((row) => row.kind === kind);
       let hasMore = result.hasMore;
       let match: 'partial' | 'operations' | undefined = result.match;
       // Exact reads still need current pins. Older hosts cannot merge before pagination.
-      if (!joined && query.source === 'host' && authority.liveSessionAssets) {
-        const delegated = kinds.filter((kind) => kind === 'agent' || kind === 'skill');
-        if (delegated.length) {
-          live = await authority.liveSessionAssets(
-            run,
-            delegated.length === 1 ? delegated[0] : undefined
-          );
-          signal?.throwIfAborted();
-        }
+      if (
+        !joined &&
+        query.source === 'host' &&
+        authority.liveSessionAssets &&
+        (kind === 'agent' || kind === 'skill')
+      ) {
+        live = await authority.liveSessionAssets(run, kind);
+        signal?.throwIfAborted();
         if (!exact && live?.length) {
           const fresh = rankSessionCatalog(
-            live.filter((row) => kinds.includes(row.kind)),
+            live.filter((row) => row.kind === kind),
             query.query
           );
           if (
@@ -406,45 +347,37 @@ export function productCatalogTool(
       let read = detailTarget();
       // A product can match the words even when it still needs setup. Look for
       // callable operations independently and leave each product's status intact.
-      const fitting: string[] = [];
       let ranked: string[] = [];
-      if (
-        query.query &&
-        query.source === 'host' &&
-        (kinds.includes('mcp') || kinds.includes('plugin'))
-      ) {
+      if (query.query && query.source === 'host' && (kind === 'mcp' || kind === 'plugin')) {
         const findOwners = async () => {
           let inventory = result[sessionCatalogProducts];
           if (!inventory) {
             const all = await authority.searchAssets?.(run, {
               source: 'host',
               limit: 50,
-              ...(query.kind ? { kind: query.kind } : scoped ? { kinds } : {})
+              kind
             });
             signal?.throwIfAborted();
             inventory = all?.items ?? [];
           }
           return inventory.filter(
-            (item) =>
-              kinds.includes(item.kind) && item.status === 'ready' && operations.allowsOwner(item)
+            (item) => item.kind === kind && item.status === 'ready' && operations.allowsOwner(item)
           );
         };
         // A restricted lookup may only suggest actions owned by a selected product.
-        const owners = scoped && !items.length && tools.length ? await findOwners() : undefined;
-        const scope = scoped
-          ? tools.filter(
-              (tool) =>
-                (!owners || operations.candidate(tool)) &&
-                (owners ?? items).some((item) => item.status === 'ready' && owns(item, tool))
-            )
-          : tools;
+        const owners = !items.length && tools.length ? await findOwners() : undefined;
+        const scope = tools.filter(
+          (tool) =>
+            (!owners || operations.candidate(tool)) &&
+            (owners ?? items).some((item) => item.status === 'ready' && owns(item, tool))
+        );
         ranked = await operations.rank(
           scope,
           items.slice(0, query.limit),
           !items.length || match === 'partial',
           read?.name
         );
-        fitting.push(...ranked.slice(0, defaultToolSearchLimit));
+        const fitting = ranked.slice(0, defaultToolSearchLimit);
         if (fitting.length && !items.length) {
           const inventory = owners ?? (await findOwners());
           const matched = scope
@@ -463,10 +396,11 @@ export function productCatalogTool(
         const pin = pins.get(capability);
         return page.some((item) => {
           if (item.status !== 'ready') return false;
-          if (item.kind === 'skill')
-            return ['skill.read', 'catalog.consult', 'workspace.files.read'].includes(capability);
-          if (item.kind === 'agent')
-            return capability === 'catalog.consult' || pin?.applicationAgent === item.id;
+          if (item.kind === 'skill' || item.kind === 'agent')
+            return (
+              isCatalogUseTool(item.kind, capability) ||
+              (item.kind === 'agent' && pin?.applicationAgent === item.id)
+            );
           return owns(item, tool);
         });
       });
@@ -502,19 +436,19 @@ export function productCatalogTool(
           };
         }
         const current = live?.find((row) => row.kind === item.kind && row.id === item.id);
-        if (current?.file && permitted.some((t) => t.id === 'workspace.files.read'))
-          return { ...item, use: { tool: 'workspace.files.read', arguments: current.file } };
+        if (current?.file && permitted.some((t) => t.id === catalogUseTools.file))
+          return { ...item, use: { tool: catalogUseTools.file, arguments: current.file } };
         const target =
           (!live || !!current) &&
           run.binding?.catalogCandidates?.some((c) => c.kind === item.kind && c.id === item.id);
         if (
           target &&
           item.kind === 'skill' &&
-          permitted.some((t) => (t.capabilityId ?? t.id) === 'skill.read')
+          permitted.some((t) => (t.capabilityId ?? t.id) === catalogUseTools.instructions)
         )
-          return { ...item, use: { tool: 'skill.read', name: item.id } };
-        if (target && permitted.some((t) => (t.capabilityId ?? t.id) === 'catalog.consult'))
-          return { ...item, use: { tool: 'catalog.consult' } };
+          return { ...item, use: { tool: catalogUseTools.instructions, name: item.id } };
+        if (target && permitted.some((t) => (t.capabilityId ?? t.id) === catalogUseTools.consult))
+          return { ...item, use: { tool: catalogUseTools.consult } };
         const operations = permitted
           .filter((t) =>
             item.kind === 'agent'
@@ -555,21 +489,6 @@ export function productCatalogTool(
           }
         };
       }
-      const owned = new Set(
-        listed.flatMap((item) =>
-          item.use?.tool === 'tools.load'
-            ? [item.use, ...(item.additionalUses ?? [])].flatMap((use) => use.names)
-            : []
-        )
-      );
-      const unowned = scoped
-        ? []
-        : selectToolNames(
-            fitting.filter((id) => !owned.has(id)),
-            tools
-          );
-      const operationAction =
-        'Bound operations also match these words. Use matching operations directly. Call tools.load only for missing names.';
       const setupAction = setupGuidance(listed, result.unavailableSources);
       const mcpAction =
         query.source === 'host' &&
@@ -580,20 +499,15 @@ export function productCatalogTool(
         match === 'operations'
           ? 'No product text matches these words, but bound operations do. Use the matching operations directly or load missing names with tools.load.'
           : match === 'partial'
-            ? 'No entry contains every word; these share some of them. Judge each by its description before using or dismissing it.' +
-              (unowned.length ? ' ' + operationAction : '')
-            : unowned.length
-              ? operationAction
-              : !listed.length && query.query && !result.unavailableSources.length
-                ? 'Nothing matches these words. This is not proof that the capability is absent: retry with one or two different words, omit query to list every entry of the kind, use tools.load for a callable operation, or source=market for installable products.'
-                : undefined;
+            ? 'No entry contains every word. Judge partial matches by their descriptions.'
+            : !listed.length && query.query && !result.unavailableSources.length
+              ? 'Nothing matches these words. This is not proof that the capability is absent: retry with one or two different words, omit query to list every entry of the kind, use tools.load for a callable operation, or source=market for installable products.'
+              : undefined;
       return {
         unavailableSources: result.unavailableSources,
-        ...(result.searchedKinds ? { searchedKinds: kinds } : {}),
         hasMore: hasMore || items.length > query.limit,
         items: listed,
         ...(match ? { match } : {}),
-        ...(unowned.length ? { operations: { tool: 'tools.load' as const, names: unowned } } : {}),
         ...(nextAction || mcpAction || setupAction
           ? { nextAction: [nextAction, mcpAction, setupAction].filter(Boolean).join(' ') }
           : {})
@@ -614,9 +528,10 @@ export function capabilityDiscoveryTool(
   return {
     id: 'tools.load',
     sideEffect: 'none',
+    parallelRead: true,
     streamingRead: true,
     description:
-      'Load callable operations for the next step, including creating, revising or testing resources. Pass names for exact tool names or query for the concrete action and object. Search directly; use overview or module alone only when you need an inventory of names. Combine module with query to load matching operations in one call. Call a loaded tool to perform the work. Use catalog.search to find existing products or resources and their installation status.',
+      'Load callable operations for the next step, including creating, revising or testing resources. Pass names for exact tool names or query for the concrete action and object. Search directly; use overview or module alone only when you need an inventory of names. Combine module with query to load matching operations in one call. Call a loaded tool to perform the work. For existing resources and setup status, use the visible search tool for the resource type.',
     schema: z.strictObject({
       overview: z
         .boolean()
@@ -654,7 +569,7 @@ export function capabilityDiscoveryTool(
         .min(1)
         .max(maxLoadLimit)
         .describe(
-          `Maximum definitions to return (1-${maxLoadLimit}). Omit it to receive only close matches, at most 5.`
+          `Maximum definitions to return (1-${maxLoadLimit}). Omit it to receive only close matches, at most 5. A size budget applies either way; matches beyond it are listed by name in more.`
         )
         .optional()
     }),
@@ -698,23 +613,22 @@ export function capabilityDiscoveryTool(
               })
             : catalog;
         const driver = run.driverState;
-        let knownRead: Promise<string[] | undefined> | undefined;
-        const readKnown = () =>
-          (knownRead ??= Promise.resolve(
-            run.executionKind === 'harness'
-              ? previouslyLoaded?.(run.id)?.catch(() => undefined)
+        // A purpose search ranks against what this Run already holds: loaded
+        // definitions do not take a slot from a new match, and the modules in use
+        // outrank look-alike names elsewhere. Every pass shares one corpus, so an
+        // authorized page keeps the order of the full ranking.
+        const purpose = typeof input['query'] === 'string' && !input['names'];
+        const held =
+          !purpose && !input['names']
+            ? []
+            : run.executionKind === 'harness'
+              ? await previouslyLoaded?.(run.id)?.catch(() => undefined)
               : driver &&
                   typeof driver === 'object' &&
                   'discoveredTools' in driver &&
                   Array.isArray(driver.discoveredTools)
                 ? (driver.discoveredTools as string[])
-                : undefined
-          ));
-        // A purpose search ranks against what this Run already holds: loaded
-        // definitions do not take a slot from a new match, and the modules in use
-        // outrank look-alike names elsewhere. Every pass shares one corpus, so an
-        // authorized page keeps the order of the full ranking.
-        const held = typeof input['query'] === 'string' && !input['names'] ? await readKnown() : [];
+                : undefined;
         _signal?.throwIfAborted();
         const loaded = new Set(held ?? []);
         const inUse = new Set(catalog.filter((tool) => loaded.has(tool.id)).map(owner));
@@ -726,7 +640,6 @@ export function capabilityDiscoveryTool(
             ? { loaded, related: (tool: (typeof catalog)[number]) => inUse.has(owner(tool)) }
             : {})
         };
-        const purpose = typeof input['query'] === 'string' && !input['names'];
         const searchInput = {
           ...(typeof input['query'] === 'string' ? { query: input['query'] } : {}),
           ...(Array.isArray(input['names']) ? { names: input['names'] as string[] } : {}),
@@ -767,23 +680,16 @@ export function capabilityDiscoveryTool(
           }
           offset += page.length;
         }
-        if (ranked && !visible.length && loaded.size) {
-          const heldNames = rankToolQuery(scoped, searchInput, {
-            corpus: scoped,
-            moduleScoped: ranking.moduleScoped,
-            owner,
-            ...(ranking.related ? { related: ranking.related } : {})
-          }).names.filter((id) => loaded.has(id));
-          const permitted = heldNames.length
-            ? await authority.filterDiscoverable?.(run, heldNames, deferred)
-            : undefined;
+        // A previous receipt does not establish current access. Recheck held matches
+        // before mentioning them, even when a new definition fills the search limit.
+        let alreadyLoaded: string[] = [];
+        if (ranked?.held && (!visible.length || !input['overview'])) {
+          const names = visible.length ? ranked.held.slice(0, wanted) : ranked.held;
+          const permitted = await authority.filterDiscoverable?.(run, names, deferred);
           _signal?.throwIfAborted();
-          visible.push(
-            ...heldNames
-              .filter((id) => !permitted || permitted.has(id))
-              .slice(0, wanted)
-              .map((id) => byName.get(id)!)
-          );
+          const allowed = names.filter((id) => !permitted || permitted.has(id)).slice(0, wanted);
+          if (visible.length) alreadyLoaded = allowed;
+          else visible.push(...allowed.map((id) => byName.get(id)!));
         }
         if (matches) matches.hasMore = offset < matched.length;
         if (input['overview']) {
@@ -816,7 +722,9 @@ export function capabilityDiscoveryTool(
           }
           if (unavailable.length) throw new Error(toolDiscoveryUnavailableMessage);
         }
-        const found = purpose
+        const found: ReturnType<typeof searchToolCatalog> & {
+          more?: ReturnType<typeof unloadedTools>;
+        } = purpose
           ? {
               toolDiscovery: 'catalog-v2' as const,
               loadedTools: selectToolNames(
@@ -827,7 +735,12 @@ export function capabilityDiscoveryTool(
               hasMore: matches?.hasMore ?? false
             }
           : (matches ?? searchToolCatalog(candidates, searchInput, ranking));
-        found.hasMore ||= candidates.length > found.loadedTools.length;
+        const kept = new Set(found.loadedTools);
+        const more = unloadedTools(candidates.filter((tool) => !kept.has(tool.id)));
+        if (more.length) {
+          found.hasMore = true;
+          found.more = more;
+        }
         const firstMatch = ranked?.names[0];
         const firstDeferral = firstMatch && deferred.get(firstMatch);
         if (firstDeferral) return { ...found, nextAction: firstDeferral };
@@ -836,9 +749,28 @@ export function capabilityDiscoveryTool(
             ...found,
             nextAction:
               deferredAction ||
-              'No matching operation is loaded. Continue with the supplied material or equivalent authorized general tools. If a required operation is missing, check the catalog only if available and not already checked. Otherwise explain the limitation.'
+              'No matching operation is loaded. Do not repeat the same search. ' +
+                (module ? 'Omit module if you have not checked other modules. ' : '') +
+                'Continue with the supplied material or equivalent authorized tools. Check the resource catalog only if available and not already checked. Otherwise explain the limitation.'
           };
         const single = found.loadedTools.length === 1 ? found.loadedTools[0] : undefined;
+        const repeats = found.loadedTools.filter((name) => loaded.has(name));
+        if (repeats.length || alreadyLoaded.length) {
+          const repeat = single && repeats.length ? single : undefined;
+          const required = repeat && byName.get(repeat)?.inputSchema?.['required'];
+          return {
+            ...found,
+            alreadyLoaded: [...alreadyLoaded, ...repeats],
+            ...(repeat ? { nextTool: repeat } : {}),
+            ...(Array.isArray(required) &&
+            required.length &&
+            required.every((key) => typeof key === 'string')
+              ? { required }
+              : {}),
+            nextAction:
+              'These operations are available now. Do not reload them. Call a matching operation only if you have its required inputs. If none fits, use another authorized source or explain the limitation.'
+          };
+        }
         const query =
           typeof input['query'] === 'string' ? input['query'].trim().toLowerCase() : undefined;
         if (
@@ -848,13 +780,11 @@ export function capabilityDiscoveryTool(
             query?.match(/[\p{L}\p{N}]+/gu)?.includes(single.toLowerCase().split('.').at(-1)!))
         )
           return { ...found, nextTool: single, nextAction: 'Use this loaded operation directly.' };
-        const known = await readKnown();
-        _signal?.throwIfAborted();
-        if (known && found.loadedTools.every((name) => known.includes(name)))
+        if (more.length)
           return {
             ...found,
             nextAction:
-              'These definitions were already loaded. Use the matching operation now. Search again only for a specific missing capability.'
+              'The closest definitions are loaded. Load an operation listed in more by its exact name only when none of them fits.'
           };
         if (single && found.hasMore)
           return {

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   WORKFLOW_NATIVE_NODE_KINDS,
-  fingerprintWorkflowSpecDraft,
   type WorkflowSpec,
   type Expression,
   type WorkflowNodeSpec
-} from '@keeco/plugins/agents/client/lifecycle';
+} from '@keeco/contracts/graph-definition';
+import { fingerprintWorkflowSpecDraft } from '@keeco/shared/api/canonicalGraph';
 import {
   createGuidedWorkflowSpec,
   createInitialWorkflowSpec,

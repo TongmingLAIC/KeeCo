@@ -45,10 +45,13 @@ export const todoDetailsSchema = z
         z
           .strictObject({
             kind: z.enum(['calendar', 'session', 'document', 'attachment', 'url']),
+            attachmentSource: z.enum(['catalog', 'upload']).optional(),
             target: z.string().min(1).max(2000),
             label: z.string().trim().min(1).max(500)
           })
           .superRefine((link, ctx) => {
+            if (link.attachmentSource && link.kind !== 'attachment')
+              ctx.addIssue({ code: 'custom', message: '只有附件可指定文件来源。' });
             if (link.kind === 'url') {
               try {
                 if (!['http:', 'https:'].includes(new URL(link.target).protocol)) throw new Error();
@@ -121,6 +124,26 @@ export const personalTodoUpdateSchema = z.strictObject({
     .optional(),
   repeatScope: z.enum(['this', 'future']).optional()
 });
+/** One entry of a batch: only what it names changes, and the rest is kept from that revision. */
+export const personalTodoChangeSchema = z.strictObject({
+  id: entityId,
+  expectedRevision: z.number().int().positive(),
+  title: personalTodoUpdateSchema.shape.title.describe(
+    'The current title, or the new one to rename it.'
+  ),
+  completed: z.boolean().optional(),
+  details: z.strictObject(todoDetailsSchema.shape).partial().optional(),
+  comment: z.string().trim().min(1).max(5000).optional(),
+  repeatScope: personalTodoUpdateSchema.shape.repeatScope
+});
+export type PersonalTodoChange = z.infer<typeof personalTodoChangeSchema>;
+export const personalTodoChangesSchema = z
+  .array(personalTodoChangeSchema)
+  .min(1)
+  .max(50)
+  .refine((changes) => new Set(changes.map(({ id }) => id)).size === changes.length, {
+    message: '同一条待办在一批里只能出现一次。'
+  });
 export const personalTodoRemoveSchema = z.strictObject({
   expectedRevision: z.number().int().positive()
 });
@@ -153,4 +176,6 @@ export interface PersonalTodo {
 export interface PersonalTodoPage {
   todos: PersonalTodo[];
   nextCursor?: string;
+  /** Everything the owner has, not only this page. */
+  total?: number;
 }

@@ -6,7 +6,7 @@ import type {
   ValueSchema,
   WorkflowNodeSpec
 } from '@keeco/contracts/graph-definition';
-import { emptyGraphWorkflow } from '@keeco/plugins/agents';
+import { emptyGraphWorkflow } from '@keeco/agent-platform';
 
 const key = z.string().regex(/^[a-z][a-z0-9-]{0,62}$/u);
 const field = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u);

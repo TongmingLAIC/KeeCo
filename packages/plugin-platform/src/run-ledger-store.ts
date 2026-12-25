@@ -1,4 +1,3 @@
-import { currentCapabilityId } from '@keeco/contracts';
 import {
   readNativeFinalization,
   runDeadlineExceeded,
@@ -21,12 +20,14 @@ import {
   foldInputProcessing,
   nativeModelBoundary,
   decisionRequestDigest,
+  GOAL_COMPLETION_DECISION,
   TOOL_EXECUTION_DECISION,
   toolReviewEventSeq,
   toolReviewModelRequest,
   sealModelDispatchInput,
   validModelDispatchInput,
   sameModelDispatchInput,
+  cancelledFinishReceipt,
   cancelledStreamedReadReceipt,
   isSessionPlanWaitIntent,
   validNativeModelEntry,
@@ -50,6 +51,7 @@ import {
   type WriterClaim
 } from '@keeco/harness';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
+import { loadModelInputs, storeModelInput } from './model-input-parts.js';
 import { unknownSideEffectFailure } from './unknown-effect.js';
 
 /**
@@ -132,13 +134,15 @@ export interface SqlRunLedgerOptions {
    */
   readonly expiredLeaseRefuses: boolean;
   /** The host's resource owners join `commitResourceResult` on this engine. */
-  readonly resourceCommits?: boolean;
+  readonly canCommitResource?: (capability: string) => boolean;
   /** Writer lease window; keep the default unless a role needs longer. */
   readonly leaseMs?: number;
   /** The clock of leases and timestamps; the database clock when absent. */
   readonly now?: () => Date;
   /** Runs once before the first dispatch, for schema the host applies lazily. */
   readonly prepare?: () => Promise<void>;
+  /** The host's schema has `agent_model_input_parts`; new model inputs share their parts. */
+  readonly modelInputParts?: boolean;
 }
 
 type Row = Record<string, EngineValue>;
@@ -157,6 +161,8 @@ interface CorrelationRow {
   readonly receipt: unknown;
   readonly intent: ToolDispatchIntent | ModelDispatchInput | null;
   readonly intentProof?: string;
+  /** The model intent as the row holds it, for updates that leave its request alone. */
+  readonly stored?: ModelDispatchInput;
 }
 
 interface RunInputRow {
@@ -281,6 +287,7 @@ export class SqlRunLedger implements RunLedgerPort {
   readonly toolBatchRecoveryProtocol = 'native-tool-batch-v1' as const;
   readonly modelInputContinuationProtocol = 'native-input-continuation-v1' as const;
   readonly resourceCommitProtocol?: 'pg-atomic-v1';
+  private readonly canCommitResource?: (capability: string) => boolean;
   readonly commitResourceResult?: (
     record: CallCorrelationRecord & { readonly writerFence: string },
     execute: () => Promise<DispatchReceipt>
@@ -292,6 +299,7 @@ export class SqlRunLedger implements RunLedgerPort {
   private readonly clock: (() => Date) | undefined;
   private readonly prepare: (() => Promise<void>) | undefined;
   private prepared: Promise<void> | undefined;
+  private readonly modelInputParts: boolean;
   private readonly intentProofs = new WeakMap<
     ModelDispatchInput['request'],
     { digest: string; envelope: string }
@@ -307,7 +315,9 @@ export class SqlRunLedger implements RunLedgerPort {
     this.expiredLeaseRefuses = options.expiredLeaseRefuses;
     this.clock = options.now;
     this.prepare = options.prepare;
-    if (options.resourceCommits) {
+    this.modelInputParts = options.modelInputParts === true;
+    if (options.canCommitResource) {
+      this.canCommitResource = options.canCommitResource;
       this.resourceCommitProtocol = 'pg-atomic-v1';
       this.commitResourceResult = (record, execute) => this.resourceResult(record, execute);
     }
@@ -320,6 +330,14 @@ export class SqlRunLedger implements RunLedgerPort {
       this.prepared = undefined;
       throw error;
     }));
+  }
+
+  private async storedInput(
+    tx: StorageTransaction,
+    runId: string,
+    input: ModelDispatchInput
+  ): Promise<object> {
+    return this.modelInputParts ? storeModelInput(tx, runId, input) : input;
   }
 
   /** The ledger clock: the host's when it supplies one, else the database's. */
@@ -415,7 +433,10 @@ export class SqlRunLedger implements RunLedgerPort {
     if (prior && row['intent'] === null && row['missing'] === 0)
       return { ...current, intent: { ...JSON.parse(prior.envelope), request } };
     const digest = row['intent_proof'];
-    return typeof digest === 'string' ? { ...current, intentProof: digest } : current;
+    const proven = typeof digest === 'string' ? { ...current, intentProof: digest } : current;
+    if (current.kind !== 'model' || !current.intent) return proven;
+    const [intent] = await loadModelInputs(on, runId, [current.intent]);
+    return { ...proven, intent: intent!, stored: current.intent as ModelDispatchInput };
   }
 
   private leaseLive(leaseExpiresAt: string | null, now: Date): boolean {
@@ -538,7 +559,8 @@ export class SqlRunLedger implements RunLedgerPort {
       sessionId !== ownership.runtimeSessionId ||
       typeof provider !== 'string' ||
       typeof model !== 'string' ||
-      callId !== `dsh:${sessionId}:review:${seq}`
+      callId !== `dsh:${sessionId}:review:${seq}` ||
+      !(await this.toolInputCurrent(tx, ownership.runId, seq))
     )
       return null;
     const [event, ...later] = await this.sessionLog.events(tx, sessionId, seq);
@@ -554,7 +576,7 @@ export class SqlRunLedger implements RunLedgerPort {
     const { request, binding, providerKind, digest } = event.data;
     const state = request.state;
     if (
-      request.point !== TOOL_EXECUTION_DECISION ||
+      (request.point !== TOOL_EXECUTION_DECISION && request.point !== GOAL_COMPLETION_DECISION) ||
       binding.point.id !== request.point ||
       binding.policy.provider.id !== 'keeco.session-tool-review' ||
       binding.policy.provider.version !== '1' ||
@@ -566,12 +588,19 @@ export class SqlRunLedger implements RunLedgerPort {
       !('evidence' in state) ||
       !state.invocation ||
       typeof state.invocation !== 'object' ||
-      !('approvalRevision' in state.invocation) ||
-      request.occurrence !==
-        `tool:${state.invocation.callId}:${state.invocation.approvalRevision}:${state.invocation.authorityDigest}` ||
+      (request.point === GOAL_COMPLETION_DECISION
+        ? !('runId' in state.invocation) ||
+          state.invocation.runId !== ownership.runId ||
+          request.occurrence.replace(/^delivery:/, 'finish:') !==
+            `finish:${ownership.runId}:${state.invocation.callId}`
+        : !('approvalRevision' in state.invocation) ||
+          request.occurrence !==
+            `tool:${state.invocation.callId}:${state.invocation.approvalRevision}:${state.invocation.authorityDigest}`) ||
       !Array.isArray(state.evidence) ||
       canonicalIntent(input.request) !==
-        canonicalIntent(toolReviewModelRequest(provider, model, sessionId, seq, state))
+        canonicalIntent(
+          toolReviewModelRequest(provider, model, sessionId, seq, state, request.point)
+        )
     )
       return null;
     // The review quotes messages inside text. Revalidate their original resource sources as well.
@@ -683,6 +712,7 @@ export class SqlRunLedger implements RunLedgerPort {
     if (!validModelDispatchInput(input.modelInput) || input.modelInput.entry !== undefined)
       return false;
     input = { ...input, modelInput: structuredClone(input.modelInput) };
+    if (this.prepare) await this.prepareRequestColumns();
     const { ownership } = input;
     return this.exclusive(ownership.runId, async (tx) => {
       const run = (await this.holdRun(tx, ownership.runId, true))
@@ -728,7 +758,7 @@ export class SqlRunLedger implements RunLedgerPort {
       await this.assertLiveHold(tx, ownership);
       await tx.query(
         'UPDATE agent_call_correlations SET intent = ? WHERE run_id = ? AND call_id = ?',
-        [json(revised), ownership.runId, input.callId],
+        [json(await this.storedInput(tx, ownership.runId, revised)), ownership.runId, input.callId],
         'ledger.replacePrepared'
       );
       return true;
@@ -768,7 +798,7 @@ export class SqlRunLedger implements RunLedgerPort {
         !(await this.modelBoundaryExists(tx, ownership, input.callId, intent))
       )
         return false;
-      const entered = { ...intent, entry: { ...intent.entry, phase: 'entered' as const } };
+      const entered = { ...row.stored, entry: { ...row.stored!.entry, phase: 'entered' } };
       await tx.query(
         'UPDATE agent_call_correlations SET intent = ? WHERE run_id = ? AND call_id = ?',
         [json(entered), ownership.runId, input.callId],
@@ -778,13 +808,38 @@ export class SqlRunLedger implements RunLedgerPort {
     });
   }
 
+  private async toolInputCurrent(tx: StorageTransaction, runId: string, seq: number) {
+    if (!Number.isSafeInteger(seq) || seq < 0) throw new Error('invalid_tool_input_boundary');
+    const current = await tx.query(
+      `SELECT 1 FROM agent_runs r WHERE r.id = ? AND r.status = 'running' AND NOT EXISTS (
+         SELECT 1 FROM agent_run_inputs WHERE run_id = r.id AND delivery_boundary = 'tool'
+           AND (session_event_seq IS NULL OR session_event_seq > ?)
+       )`,
+      [runId, seq]
+    );
+    return current.rows.length > 0;
+  }
+
   // ---- dispatch begin ----
+
+  private atomicResourceIntent(intent: CorrelationRow['intent'] | undefined): boolean {
+    return !!(
+      intent &&
+      'resourceCommit' in intent &&
+      intent.resourceCommit === 'pg-atomic-v1' &&
+      !intent.notDispatched &&
+      /^sha256:[a-f0-9]{64}$/.test(intent.schemaDigest) &&
+      intent.executionPin?.capability &&
+      this.canCommitResource?.(intent.executionPin.capability)
+    );
+  }
 
   async beginDispatch(input: {
     readonly ownership: SessionOwnershipRecord;
     readonly callId: string;
     readonly attemptId: string;
     readonly providerOrTool: string;
+    readonly toolProposalSeq?: number;
     readonly kind: 'model' | 'tool';
     readonly intent?: ToolDispatchIntent;
     readonly replayOnly?: boolean;
@@ -795,7 +850,7 @@ export class SqlRunLedger implements RunLedgerPort {
   }): Promise<BeginDispatchResult> {
     if (
       input.intent?.resourceCommit &&
-      (input.kind !== 'tool' || !atomicResourceIntent(input.intent))
+      (input.kind !== 'tool' || !this.atomicResourceIntent(input.intent))
     )
       return { state: 'refused', reason: 'dispatch_resource_protocol_invalid' };
     if (
@@ -861,7 +916,8 @@ export class SqlRunLedger implements RunLedgerPort {
           const observed = this.mapExisting(existing, ownership.writerFence, input);
           if (!(
             input.reviewedResourceInputIds &&
-            (atomicResourceIntent(existing.intent) || isSessionPlanWaitIntent(existing.intent)) &&
+            (this.atomicResourceIntent(existing.intent) ||
+              isSessionPlanWaitIntent(existing.intent)) &&
             (observed.state === 'in-flight' || observed.state === 'external-unknown')
           ))
             return observed;
@@ -872,7 +928,7 @@ export class SqlRunLedger implements RunLedgerPort {
       const row = await this.readCorrelation(tx, ownership.runId, input.callId);
       if (row) {
         if (input.replayOnly) return this.mapExisting(row, ownership.writerFence, input);
-        const atomic = atomicResourceIntent(row.intent);
+        const atomic = this.atomicResourceIntent(row.intent);
         if (
           row.kind === 'tool' &&
           (atomic || isSessionPlanWaitIntent(row.intent)) &&
@@ -959,9 +1015,9 @@ export class SqlRunLedger implements RunLedgerPort {
           )
             return { state: 'refused', reason: 'budget_exhausted' };
           const recovered = {
-            ...recorded,
+            ...row.stored,
             entry: {
-              ...recorded.entry,
+              ...row.stored!.entry,
               attempts: recorded.entry.attempts + 1,
               priorAttempts: [
                 ...recorded.entry.priorAttempts,
@@ -987,6 +1043,16 @@ export class SqlRunLedger implements RunLedgerPort {
       if (input.reviewedResourceInputIds !== undefined)
         return { state: 'refused', reason: 'dispatch_resource_intent_missing' };
       if (input.replayOnly) return { state: 'refused', reason: 'dispatch_receipt_missing' };
+      if (input.kind === 'tool' && input.toolProposalSeq !== undefined) {
+        if (
+          input.intent?.streamedRead &&
+          input.intent.streamedRead.modelCallId !==
+            `dsh:${ownership.runtimeSessionId}:boundary:${input.toolProposalSeq}`
+        )
+          return { state: 'refused', reason: 'dispatch_identity_conflict' };
+        if (!(await this.toolInputCurrent(tx, ownership.runId, input.toolProposalSeq)))
+          return { state: 'refused', reason: 'tool-input-changed' };
+      }
       let superseded: CorrelationRow | undefined;
       if (input.continuedFrom) {
         const link = input.continuedFrom;
@@ -1104,7 +1170,13 @@ export class SqlRunLedger implements RunLedgerPort {
           input.kind,
           ownership.writerFence,
           (await this.now(tx)).toISOString(),
-          evidence ? json(evidence) : null
+          evidence
+            ? json(
+                input.modelInput
+                  ? await this.storedInput(tx, ownership.runId, evidence as ModelDispatchInput)
+                  : evidence
+              )
+            : null
         ],
         input.kind === 'model' ? 'ledger.beginModel' : 'ledger.beginTool'
       );
@@ -1120,7 +1192,10 @@ export class SqlRunLedger implements RunLedgerPort {
           `UPDATE agent_call_correlations SET dispatch_state = 'superseded', intent = ?
             WHERE run_id = ? AND call_id = ?`,
           [
-            json({ ...replaced, entry: { ...replaced.entry, supersededBy: input.callId } }),
+            json({
+              ...superseded.stored,
+              entry: { ...superseded.stored!.entry, supersededBy: input.callId }
+            }),
             ownership.runId,
             superseded.call_id
           ]
@@ -1149,7 +1224,8 @@ export class SqlRunLedger implements RunLedgerPort {
     const rollback = new Error('resource_result_refused');
     try {
       const capability = record.intent?.executionPin?.capability;
-      if (!capability || record.kind !== 'tool') throw new Error('resource_dispatch_required');
+      if (!capability || record.kind !== 'tool' || !this.canCommitResource?.(capability))
+        throw new Error('resource_dispatch_required');
       return await this.engine.resourceResult(capability, record, async (tx) => {
         const receipt = await execute();
         if (receipt.outcome !== 'succeeded') {
@@ -1166,10 +1242,86 @@ export class SqlRunLedger implements RunLedgerPort {
     }
   }
 
+  async recordStreamedReadReceipt(
+    record: CallCorrelationRecord & { readonly writerFence: string },
+    receipt: DispatchReceipt,
+    boundarySeq: number
+  ): Promise<DispatchReceipt> {
+    if (
+      record.intent?.sideEffect !== 'none' ||
+      !record.intent.streamedRead?.modelCallId.endsWith(`:boundary:${boundarySeq}`) ||
+      record.intent.finishProposalSeq !== undefined
+    )
+      throw new Error('invalid_streamed_read');
+    return this.recordProvisionalReceipt(
+      record,
+      receipt,
+      boundarySeq,
+      cancelledStreamedReadReceipt()
+    );
+  }
+
+  async recordFinishReceipt(
+    record: CallCorrelationRecord & { readonly writerFence: string },
+    receipt: DispatchReceipt
+  ): Promise<DispatchReceipt> {
+    const seq = record.intent?.finishProposalSeq;
+    if (
+      seq === undefined ||
+      (record.intent?.executionPin?.capability ?? record.providerOrTool) !== 'agent.finish' ||
+      record.intent?.streamedRead ||
+      receipt.outcome !== 'succeeded'
+    )
+      throw new Error('invalid_finish_proposal');
+    return this.recordProvisionalReceipt(record, receipt, seq, cancelledFinishReceipt());
+  }
+
+  private async recordProvisionalReceipt(
+    record: CallCorrelationRecord & { readonly writerFence: string },
+    receipt: DispatchReceipt,
+    boundarySeq: number,
+    cancelled: DispatchReceipt
+  ): Promise<DispatchReceipt> {
+    return this.exclusive(record.runId, async (tx) => {
+      if (record.kind !== 'tool' || !(await this.holdRun(tx, record.runId, true)))
+        throw new Error('invalid_provisional_receipt');
+      const saved = await this.readCorrelation(tx, record.runId, record.callId);
+      if (
+        !saved ||
+        saved.kind !== 'tool' ||
+        saved.attempt_id !== record.attemptId ||
+        saved.provider_or_tool !== record.providerOrTool ||
+        canonicalIntent(saved.intent) !== canonicalIntent(record.intent)
+      )
+        throw new Error(
+          record.intent?.streamedRead
+            ? 'streamed_read_identity_conflict'
+            : 'finish_identity_conflict'
+        );
+      // An acknowledged result survives a later steer. A lost acknowledgement of a
+      // cancellation must also replay the cancellation, never the private proposal.
+      const omit =
+        saved.receipt === null
+          ? !(await this.toolInputCurrent(tx, record.runId, boundarySeq)) ||
+            !(await this.authorize(tx, record.runId)).ok
+          : canonicalIntent(saved.receipt) === canonicalIntent(cancelled);
+      const committed = omit ? cancelled : receipt;
+      await this.recordIn(tx, record, committed);
+      return committed;
+    });
+  }
+
   async recordReceipt(
     record: CallCorrelationRecord & { readonly writerFence: string },
     receipt: DispatchReceipt
   ): Promise<void> {
+    if (record.intent?.finishProposalSeq !== undefined && receipt.outcome === 'succeeded')
+      throw new Error('finish_fence_required');
+    if (
+      record.intent?.streamedRead &&
+      canonicalIntent(receipt) !== canonicalIntent(cancelledStreamedReadReceipt())
+    )
+      throw new Error('streamed_read_fence_required');
     await this.engine.coordinate(runLedgerKey(record.runId), () =>
       this.engine.transact((tx) => this.recordIn(tx, record, receipt))
     );
@@ -1317,8 +1469,21 @@ export class SqlRunLedger implements RunLedgerPort {
             `ledger.${view}Calls`
           )
         ).rows;
+        const intents = new Map<Row, CorrelationRow['intent']>();
+        for (const runId of new Set(batch.map((call) => call.runId))) {
+          const own = rows.filter((row) => row['run_id'] === runId && row['kind'] === 'model');
+          const inputs = await loadModelInputs(
+            this.engine,
+            runId,
+            own.map((row) => parse<ModelDispatchInput>(row['intent']))
+          );
+          own.forEach((row, index) => intents.set(row, inputs[index]!));
+        }
         for (const row of rows) {
-          const record = this.toRecord(correlation(row));
+          const current = correlation(row);
+          const record = this.toRecord(
+            intents.has(row) ? { ...current, intent: intents.get(row)! } : current
+          );
           const purpose = row['request_purpose'];
           records.push(
             typeof purpose === 'string' ? { ...record, requestPurpose: purpose } : record
@@ -2410,21 +2575,6 @@ export class SqlRunLedger implements RunLedgerPort {
       );
     return input.event;
   }
-}
-
-function atomicResourceIntent(intent: CorrelationRow['intent'] | undefined): boolean {
-  if (
-    !intent ||
-    !('resourceCommit' in intent) ||
-    intent.resourceCommit !== 'pg-atomic-v1' ||
-    intent.notDispatched ||
-    !/^sha256:[a-f0-9]{64}$/.test(intent.schemaDigest)
-  )
-    return false;
-  return (
-    currentCapabilityId(intent.executionPin?.capability ?? '') === 'workspace.files.write' ||
-    intent.executionPin?.capability === 'memory.write'
-  );
 }
 
 function matchesToolIntent(row: CorrelationRow, expected: ToolDispatchIntent): boolean {

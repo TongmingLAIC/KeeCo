@@ -5,7 +5,6 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useMeetingAgendaProject } from '@keeco/plugins/agenda/client';
 import { keeViews } from '@keeco/plugins/kee/client/workspace';
 import {
-  createContext,
   useContext,
   useEffect,
   useMemo,
@@ -15,7 +14,7 @@ import {
   type ReactNode
 } from 'react';
 import { MemoryRouter, UNSAFE_LocationContext, useLocation, useNavigate } from 'react-router-dom';
-import { ProjectDetails } from '../session/ProjectViews';
+import { ProjectDetails } from '@keeco/plugins/projects/client/pages/ProjectViews';
 import CapabilitiesPage from '../pages/CapabilitiesPage';
 import { MainTabSettings } from '../settings/settingsTabContent';
 import { capabilitySection, capabilitySections } from './capabilitySections';
@@ -23,6 +22,15 @@ import { MainTabKee } from './MainTabKee';
 import { MainTabMaterials } from './MainTabMaterials';
 import { useKeeHomeSession } from '../session/residentHomeSession';
 import type { SessionTab } from './useWorkspaceTabs';
+import {
+  WorkspaceActiveMainTabContext,
+  WorkspaceActiveMainTabRegistryContext,
+  WorkspaceMainTabRequestContext,
+  WorkspaceMainTabsContext,
+  type WorkspaceMainTabKind,
+  type WorkspaceMainTabRequest,
+  type WorkspaceMainTabsApi
+} from '@keeco/shared/pluginUI/workspaceMainTabs';
 
 const KEE_VIEW_DEFAULT = 'overview';
 function isKeePanelView(value: string): boolean {
@@ -60,45 +68,16 @@ function isMaterialSection(value: unknown): value is string {
 
 export type WorkspaceMainTab = Extract<
   SessionTab,
-  { kind: 'market' | 'project-details' | 'materials' | 'settings' | 'kee' }
+  { kind: WorkspaceMainTabKind }
 >;
 
-export type WorkspaceMainTabRequest =
-  | { id: number; kind: 'market'; category?: string; seed?: string }
-  | { id: number; kind: 'project-details'; projectId?: string; tab?: string }
-  | { id: number; kind: 'materials'; section?: string }
-  | { id: number; kind: 'settings'; address?: string }
-  | { id: number; kind: 'kee'; view?: string };
-
-export interface WorkspaceMainTabsApi {
-  /** Deep ?market= links and the rail button open the market main tab. */
-  openMarket: (category?: string, seed?: string) => void;
-  /** The retired /projects surface opens the project details main tab. */
-  openProject: (projectId?: string, tab?: string) => void;
-  /** The rail 资料 entry and retired /files-family deep links open the materials main tab. */
-  openMaterials: (section?: string) => void;
-  /** Retired /settings-family routes land on the settings main tab, seeded with the address. */
-  openSettings: (address?: string) => void;
-  /** The rail Kee entry and retired /kee deep links open the KeeBot main tab. */
-  openKee: (view?: string) => void;
-}
-
-const WorkspaceMainTabsContext = createContext<WorkspaceMainTabsApi | undefined>(undefined);
-const WorkspaceMainTabRequestContext = createContext<WorkspaceMainTabRequest | null>(null);
-const WorkspaceActiveMainTabContext = createContext<WorkspaceMainTab['kind'] | null>(null);
-const WorkspaceActiveMainTabRegistryContext = createContext<
-  (kind: WorkspaceMainTab['kind'] | null) => void
->(() => {});
-
-/** Absent outside the unified workspace: standalone hosts keep their own surfaces. */
-export function useWorkspaceMainTabs() {
-  return useContext(WorkspaceMainTabsContext);
-}
-
-/** The foreground session surface's selected main tab, for the rail highlight. */
-export function useWorkspaceActiveMainTab() {
-  return useContext(WorkspaceActiveMainTabContext);
-}
+/** Re-exported for host callers; plugin modules import the shared sink directly. */
+export {
+  useWorkspaceMainTabs,
+  useWorkspaceActiveMainTab,
+  type WorkspaceMainTabRequest,
+  type WorkspaceMainTabsApi
+} from '@keeco/shared/pluginUI/workspaceMainTabs';
 
 /**
  * Workspace-level open requests: the rail and retired /market and /projects
@@ -107,7 +86,7 @@ export function useWorkspaceActiveMainTab() {
  */
 export function WorkspaceMainTabsProvider({ children }: { children: ReactNode }) {
   const [request, setRequest] = useState<WorkspaceMainTabRequest | null>(null);
-  const [activeMainTab, setActiveMainTab] = useState<WorkspaceMainTab['kind'] | null>(null);
+  const [activeMainTab, setActiveMainTab] = useState<WorkspaceMainTabKind | null>(null);
   const sequence = useRef(0);
   const api = useMemo<WorkspaceMainTabsApi>(
     () => ({
@@ -166,7 +145,7 @@ export interface WorkspaceMainTabHostWorkspace {
   patchTab: (key: string, patch: (tab: SessionTab) => SessionTab) => void;
   close: (key: string) => void;
   /** Derived read: this surface's selected main-tab kind, or null. */
-  activeMainTab?: WorkspaceMainTab['kind'] | null;
+  activeMainTab?: WorkspaceMainTabKind | null;
   /** False for a hidden retained surface: it never registers its main tab. */
   foreground?: boolean;
   /** The host's session id: only the KeeBot home session hosts the kee main tab. */

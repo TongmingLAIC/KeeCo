@@ -1,4 +1,5 @@
 import { Context } from '@keeco/cordis';
+import { sha256BytesHex } from '@keeco/contracts/sha256';
 import { openComposition, mobileProfile } from '@keeco/plugins/composition/portable';
 import { SqliteRunStore } from '@keeco/agent-runtime';
 import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
@@ -17,6 +18,8 @@ import {
   mobileAccessRecord,
   mobileAccess,
   mobileDeviceActions,
+  mobileDeviceFileChunk,
+  mobileDeviceImagePreview,
   mobileDevicePayloads,
   mobileSettingChange,
   mobileSettingsSnapshot
@@ -32,6 +35,7 @@ import { DeviceAccessLog, deviceAccessLogTable } from '../apps/mobile/host/devic
 import { applyDeviceDataSchema } from '@keeco/local-schema';
 import { sqliteEngine } from '@keeco/storage/driver';
 import { openTrustedAttachments } from '../apps/mobile/host/trusted-attachment-entries.js';
+import { mobileOriginalAccess } from '../apps/mobile/host/mobile-originals.js';
 import type { TrustedLocalOwnerView } from '../apps/mobile/host/trusted-entries.js';
 import type { TrustedDeviceFacility } from '../apps/mobile/src/trusted-device.js';
 import { nativeBytes } from './helpers/mobile-artifact-native.js';
@@ -197,6 +201,15 @@ it('rejects arbitrary URLs, telephony control codes and unbounded device request
   expect(start('clipboard.read', {})).toBe(false);
   // A folder path stays inside the folder the person granted.
   expect(start('folder.list', { ref: 'f1', path: 'reports/2026' })).toBe(true);
+  expect(start('folder.list', { ref: 'f1', preview: true })).toBe(false);
+  expect(start('file.pick', { importCopy: true })).toBe(false);
+  expect(
+    mobileDevicePayloads['device.start'].safeParse({
+      action: 'media.pick',
+      input: {},
+      importCopy: true
+    }).success
+  ).toBe(false);
   for (const path of ['../other', 'a/../../b', '/etc', 'a//b', 'a\\b', './a'])
     expect(start('folder.fetch', { ref: 'f1', path })).toBe(false);
   for (const [action, input] of [
@@ -345,6 +358,24 @@ it('rejects arbitrary URLs, telephony control codes and unbounded device request
     start('photos.read', { startAt: '2026-10-28T08:00:00Z', endAt: '2026-10-27T08:00:00Z' })
   ).toBe(false);
   expect(start('photo.fetch', { ref: 'opaque' })).toBe(true);
+  expect(start('photo.fetch', { ref: 'opaque', preview: true })).toBe(false);
+  const file = { mode: 'replace', text: 'abc', expectedDigest: '0'.repeat(64) };
+  const targetFile = { action: 'folder.fetch', input: { ref: 'opaque', path: 'notes.txt' } };
+  expect(start(targetFile.action, { ...targetFile.input, file })).toBe(false);
+  for (const request of [
+    { ...targetFile, file, preview: true },
+    { action: 'photo.fetch', input: { ref: 'opaque' }, file },
+    { ...targetFile, file: { ...file, expectedDigest: '' } },
+    { ...targetFile, file: { ...file, text: '字'.repeat(22000) } }
+  ])
+    expect(mobileDevicePayloads['device.start'].safeParse(request).success).toBe(false);
+  expect(
+    mobileDevicePayloads['device.start'].safeParse({
+      action: 'media.pick',
+      input: {},
+      preview: true
+    }).success
+  ).toBe(false);
   expect(start('photo.fetch', { ref: 'opaque', path: '/private/x' })).toBe(false);
   expect(start('status.read', {})).toBe(true);
   expect(start('location.read', { precise: true })).toBe(false);
@@ -467,7 +498,7 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
   let current: TrustedLocalOwnerView | null = account;
   let now = Date.now();
   // Protocol-only facility double. No model is involved and this is not native UI acceptance.
-  const media = Buffer.alloc(90000, 42);
+  let media = Buffer.alloc(90000, 42);
   const calls: { operation: string; input: Record<string, unknown> }[] = [];
   let nativeSequence = 0;
   const nativeActions = new Map<number, string>();
@@ -494,6 +525,8 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
           systemSearchSession: true,
           handoffStops: true,
           foldersSession: true,
+          directFiles: true,
+          linkOriginals: true,
           jobsSession: true,
           assistantSession: true,
           screeningSession: true,
@@ -515,6 +548,11 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
           multiShare: true,
           photoBreakdown: true
         };
+      if (operation === 'original.retain') value = input.index === 0;
+      if (operation === 'original.open') {
+        value = ++nativeSequence;
+        nativeActions.set(nativeSequence, 'original.open');
+      }
       if (operation === 'start') {
         value = ++nativeSequence;
         nativeActions.set(nativeSequence, input.action);
@@ -677,7 +715,6 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
       return JSON.stringify({ value });
     }
   };
-  const artifacts = await openTrustedAttachments(db, nativeBytes().facility, async () => current);
   const composition = openComposition(new Context(), mobileProfile);
   const runs = await SqliteRunStore.open(db);
   const permissions = new CapabilityPermissions(
@@ -707,6 +744,20 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
     (domain, active) => host.setHandoffSession(domain, active)
   );
   const accesses: unknown[] = [];
+  const native = nativeBytes();
+  const artifacts = await openTrustedAttachments(
+    db,
+    native.facility,
+    async () => current,
+    undefined,
+    undefined,
+    mobileOriginalAccess(
+      facility,
+      async () => current,
+      admit,
+      () => () => current === account
+    )
+  );
   const operations: unknown[] = [];
   await applyDeviceDataSchema(db, {
     scopes: deviceScopesTable,
@@ -1042,13 +1093,6 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
       { receipt: { status: 'failed', failureCode: 'weather_unavailable' } }
     ]);
     await iosCall('device.cancel', { id: weatherHistory.id });
-    const picked = await call('device.start', { action: 'file.pick', input: {} });
-    expect(await call('device.poll', { id: picked.id })).toMatchObject({
-      status: 'completed',
-      attachmentId: expect.any(String)
-    });
-    expect(await call('device.poll', { id: picked.id })).toMatchObject({ status: 'completed' });
-    await call('device.cancel', { id: picked.id });
     const contact = await call('device.start', { action: 'contact.pick', input: {} });
     expect(await call('device.poll', { id: contact.id })).toEqual({
       status: 'completed',
@@ -1254,7 +1298,11 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
       status: 'completed',
       records: [{ body: '••••', redacted: true }]
     });
-    const started = () => calls.filter((call) => call.operation === 'start').at(-1)!.input;
+    // Signals are pulled in the background at any time.
+    const started = () =>
+      calls
+        .filter((call) => call.operation === 'start' && call.input.action !== 'signals.pull')
+        .at(-1)!.input;
     // A domain the person has not set reads within its default; the caller can only narrow it.
     expect(started().input).toMatchObject({ startMs: now - 30 * 86400000, serviceOnly: true });
     const perform = async (action: string, input: unknown) => {
@@ -2039,6 +2087,20 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
     const folderSessions = () =>
       calls.filter((c) => c.operation === 'folders.session').map((c) => c.input);
     expect(folderSessions()).toEqual([]);
+    replies.set('file.pick', {
+      status: 'completed',
+      name: 'picked.png',
+      mediaType: 'image/png',
+      sizeBytes: media.length
+    });
+    const picked = await call('device.start', { action: 'file.pick', input: {}, importCopy: true });
+    expect(await call('device.poll', { id: picked.id })).toMatchObject({
+      status: 'completed',
+      attachmentId: expect.any(String)
+    });
+    expect(await call('device.poll', { id: picked.id })).toMatchObject({ status: 'completed' });
+    await call('device.cancel', { id: picked.id });
+    replies.delete('file.pick');
     const beforeShare = operations.length;
     const share = await runOf('device.share.text');
     const list = await runOf('device.folder.list');
@@ -2058,6 +2120,7 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
       { accountScope: owner.ownerId, expiresAt: Date.parse(expiry) }
     ]);
     expect(started()).toMatchObject({ action: 'folder.list', accountScope: owner.ownerId });
+    expect(started().input).not.toHaveProperty('preview');
     expect(await perform('share.receive', {})).toMatchObject({ status: 'failed' });
     expect(operations.slice(beforeShare)).toMatchObject([
       {
@@ -2917,12 +2980,271 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
     expect(stoppedSharing.shared).toBe(false);
     expect(stoppedSharing.actions).not.toContain('share.receive');
     expect(stoppedSharing.actions).not.toContain('file.share');
+    replies.set('file.pick', {
+      status: 'completed',
+      linkOriginals: true,
+      sizeBytes: media.length,
+      name: 'selected.pdf',
+      mediaType: 'application/pdf'
+    });
+    const beforeOriginal = native.blobs.size;
+    const originalJob = await call('device.start', { action: 'file.pick', input: {} });
+    expect(started()).toMatchObject({ linkOriginals: true, accountScope: owner.ownerId });
+    const referenced = await call('device.poll', originalJob);
+    expect(referenced).toEqual({ status: 'completed', attachmentId: expect.any(String) });
+    expect(await call('device.poll', originalJob)).toEqual(referenced);
+    await call('device.cancel', originalJob);
+    expect(native.blobs.size).toBe(beforeOriginal);
+    expect(calls.filter(({ operation }) => operation === 'original.retain')).toHaveLength(1);
+    const reference = String(referenced.attachmentId);
+    expect((await artifacts.attachments.read(actor, reference)).content).toEqual(
+      new Uint8Array(media)
+    );
+    const previous = await artifacts.attachments.metadata(actor, reference);
+    media[0] = 43;
+    expect((await artifacts.attachments.read(actor, reference)).content[0]).toBe(43);
+    const originalBytes = media;
+    const shorter = media.subarray(0, 72000);
+    media = shorter;
+    const attachment = async (action: string, input: unknown) =>
+      (await artifacts.entries.get(action)!(input)) as Record<string, unknown>;
+    expect(await attachment('attachment.metadata', { id: reference })).toMatchObject({
+      sizeBytes: shorter.length,
+      originalFile: true,
+      digest: 'sha256:' + sha256BytesHex(shorter)
+    });
+    expect(
+      await artifacts.readMedia(actor, {
+        kind: 'attachment',
+        attachmentId: reference,
+        mediaType: previous.mediaType,
+        byteSize: previous.sizeBytes,
+        digest: previous.digest
+      })
+    ).toMatchObject({ data: shorter.toString('base64') });
+    const opened = await attachment('attachment.read.open', { id: reference });
+    expect(opened.sizeBytes).toBe(shorter.length);
+    const countOpens = () => calls.filter(({ operation }) => operation === 'original.open').length;
+    const openedCount = countOpens();
+    const bytes = Buffer.from(shorter);
+    media = originalBytes;
+    media[0] = 42;
+    replies.set('original.open', { status: 'completed', sizeBytes: 16 * 1024 * 1024 + 1 });
+    for (const offset of [0, 65536]) {
+      const chunk = await attachment('attachment.read', { readId: opened.readId, offset });
+      expect(chunk.data).toBe(bytes.subarray(offset, offset + 65536).toString('base64'));
+      expect(chunk.done).toBe(offset > 0);
+    }
+    await attachment('attachment.read.close', { readId: opened.readId });
+    expect(countOpens()).toBe(openedCount);
+    await expect(artifacts.attachments.read(actor, reference)).rejects.toMatchObject({
+      code: 'document_not_found'
+    });
+    replies.delete('original.open');
+    expect((await artifacts.attachments.metadata(actor, reference)).sizeBytes).toBe(media.length);
+    current = null;
+    await expect(artifacts.attachments.read(actor, reference)).rejects.toMatchObject({
+      code: 'document_not_found'
+    });
+    current = account;
+    await artifacts.artifacts.remove(actor.tenantId, reference);
+    expect(calls.filter(({ operation }) => operation === 'original.release')).toHaveLength(1);
+    expect(native.blobs.size).toBe(beforeOriginal);
+    replies.set('file.pick', {
+      status: 'completed',
+      linkOriginals: true,
+      files: [
+        { name: 'first.txt', mediaType: 'text/plain', sizeBytes: 50000 },
+        { name: 'second.txt', mediaType: 'text/plain', sizeBytes: 40000 }
+      ]
+    });
+    const noOriginal = { status: 'failed', code: 'file_original_unavailable' };
+    const publishCopy = vi.spyOn(artifacts.attachments, 'publish');
+    expect(await perform('file.pick', {})).toEqual(noOriginal);
+    expect(calls.filter(({ operation }) => operation === 'original.release')).toHaveLength(2);
+    expect(native.blobs.size).toBe(beforeOriginal);
+    replies.delete('file.pick');
+    expect(await perform('file.pick', {})).toEqual(noOriginal);
+    replies.set('file.pick', noOriginal);
+    expect(await perform('file.pick', {})).toEqual(noOriginal);
+    expect(publishCopy).not.toHaveBeenCalled();
+    const copy = {
+      status: 'completed',
+      sizeBytes: media.length,
+      name: 'copy.txt',
+      mediaType: 'text/plain'
+    };
+    replies.set('file.pick', { ...copy, linkOriginals: false });
+    expect(await perform('file.pick', {})).toEqual(noOriginal);
+    expect(publishCopy).not.toHaveBeenCalled();
+    replies.set('file.pick', copy);
+    media[0] = 55;
+    const copyJob = await call('device.start', {
+      action: 'file.pick',
+      input: {},
+      importCopy: true
+    });
+    expect(started()).not.toHaveProperty('linkOriginals');
+    const copied = await call('device.poll', copyJob);
+    await call('device.cancel', copyJob);
+    media[0] = 42;
+    expect(copied.attachmentId).toEqual(expect.any(String));
+    expect(publishCopy).toHaveBeenCalledOnce();
+    expect(native.blobs.size).toBe(beforeOriginal + 1);
+    expect((await artifacts.attachments.read(actor, String(copied.attachmentId))).content[0]).toBe(
+      55
+    );
+    await artifacts.artifacts.remove(actor.tenantId, String(copied.attachmentId));
+    publishCopy.mockRestore();
+    replies.delete('file.pick');
     const starts = calls.filter((call) => call.operation === 'start').length;
     expect(await call('device.start', { action: 'share.receive', input: {} })).toMatchObject({
       ok: false
     });
     expect(calls.filter((call) => call.operation === 'start')).toHaveLength(starts);
     const sessionExpiry = new Date(now + 60000).toISOString();
+    for (const [client, invoke] of [
+      [iosHost, iosCall],
+      [host, call]
+    ] as const) {
+      client.bindOwnerSession(owner.ownerId, sessionExpiry);
+      const listing = await invoke('device.start', {
+        action: 'folder.list',
+        input: { ref: folder.ref }
+      });
+      expect(started()).toMatchObject({
+        action: 'folder.list',
+        accountScope: owner.ownerId,
+        input: { preview: true }
+      });
+      await invoke('device.cancel', listing);
+      const request =
+        client === iosHost
+          ? { action: 'photo.fetch', input: { ref: 'private-photo' } }
+          : { action: 'folder.fetch', input: { ref: folder.ref, path: 'private/image.jpg' } };
+      const preview = () => invoke('device.start', { ...request, preview: true });
+      const publish = vi.spyOn(artifacts.attachments, 'publish');
+      const agreed = {
+        status: 'completed',
+        sizeBytes: media.length,
+        mediaType: 'image/jpeg',
+        name: 'image.jpg'
+      };
+      const { id } = await preview();
+      expect(started()).toMatchObject({ ...request, input: { ...request.input, preview: true } });
+      expect(started()).not.toHaveProperty('approved');
+      expect(started()).not.toHaveProperty('agentRead');
+      replies.set(request.action, { status: 'pending' });
+      expect(await invoke('device.poll', { id, offset: 0 })).toEqual({ status: 'pending' });
+      replies.set(request.action, agreed);
+      const chunk = async (offset: number) =>
+        mobileDeviceImagePreview.parse((await invoke('device.poll', { id, offset })).preview);
+      const head = await chunk(0);
+      expect(head).toMatchObject({ offset: 0, nextOffset: 65536, done: false });
+      const tail = await chunk(head.nextOffset);
+      expect(tail).toMatchObject({ offset: 65536, nextOffset: media.length, done: true });
+      expect(Buffer.concat([head, tail].map(({ data }) => Buffer.from(data, 'base64')))).toEqual(
+        media
+      );
+      expect(calls.at(-1)?.operation).toBe('release');
+      expect(await invoke('device.poll', { id, offset: 0 })).toMatchObject({ ok: false });
+      const history = await perform('accesses.read', { actions: [request.action] });
+      const logged = mobileAccessRecord
+        .array()
+        .parse(history.records)
+        .filter((entry) => entry.receipt?.requestId === id);
+      expect(logged).toMatchObject([
+        { count: 1, receipt: { status: 'completed', source: { kind: 'manual' } } }
+      ]);
+      expect(JSON.stringify(logged)).not.toMatch(/private|image.jpg|preview/);
+      const cancelled = await preview();
+      await invoke('device.poll', cancelled);
+      await invoke('device.cancel', cancelled);
+      expect(calls.at(-1)?.operation).toBe('release');
+      const stale = await preview();
+      await invoke('device.poll', { ...stale, offset: 0 });
+      if (client === iosHost) {
+        client.bindOwnerSession();
+        client.bindOwnerSession(owner.ownerId, sessionExpiry);
+      } else client.revokeFolders();
+      const before = calls.length;
+      expect(await invoke('device.poll', { ...stale, offset: 65536 })).not.toHaveProperty(
+        'preview'
+      );
+      expect(await invoke('device.poll', { ...(await preview()), offset: 1 })).toMatchObject({
+        status: 'failed'
+      });
+      const signedOut = await preview();
+      current = null;
+      expect(await invoke('device.poll', signedOut)).toMatchObject({ ok: false });
+      expect(calls.at(-1)?.operation).toBe('release');
+      current = account;
+      for (const invalid of [{ mediaType: 'video/mp4' }, { sizeBytes: 16 * 1024 * 1024 + 1 }]) {
+        replies.set(request.action, { ...agreed, ...invalid });
+        expect(await invoke('device.poll', { ...(await preview()), offset: 0 })).toMatchObject({
+          status: 'failed'
+        });
+      }
+      expect(calls.slice(before).some((call) => call.operation === 'read')).toBe(false);
+      const original = (file: Record<string, unknown>) =>
+        invoke('device.start', {
+          action: 'folder.fetch',
+          input: { ref: folder.ref, path: 'notes.txt' },
+          file
+        });
+      const digest = 'a'.repeat(64);
+      const metadata = {
+        status: 'completed',
+        name: 'notes.txt',
+        mediaType: 'text/plain',
+        sizeBytes: media.length,
+        digest,
+        writable: client === iosHost,
+        canOpen: client === host
+      };
+      replies.set('folder.fetch', metadata);
+      const handle = await original({ mode: 'read' });
+      const first = mobileDeviceFileChunk.parse((await invoke('device.poll', handle)).file);
+      expect(first).toMatchObject({ digest, offset: 0, nextOffset: 65536, done: false });
+      replies.set('folder.fetch', { ...metadata, digest: 'b'.repeat(64) });
+      expect(await invoke('device.poll', { ...handle, offset: first.nextOffset })).toMatchObject({
+        status: 'failed'
+      });
+      replies.set('folder.fetch', { ...metadata, sizeBytes: 0 });
+      expect(await invoke('device.poll', await original({ mode: 'read' }))).toMatchObject({
+        status: 'completed',
+        file: { digest, done: true, data: '', sizeBytes: 0 }
+      });
+      const replace = { mode: 'replace', expectedDigest: digest, text: '私人内容' };
+      if (client === iosHost) {
+        const save = await original(replace);
+        expect(started()).toMatchObject({
+          input: {
+            file: {
+              mode: 'replace',
+              expectedDigest: digest,
+              data: Buffer.from(replace.text).toString('base64')
+            }
+          }
+        });
+        const saved = { status: 'completed', digest: 'c'.repeat(64) };
+        replies.set('folder.fetch', saved);
+        expect(await invoke('device.poll', save)).toEqual(saved);
+        const records = await perform('accesses.read', { actions: ['folder.fetch'] });
+        expect(JSON.stringify(records)).not.toMatch(/私人内容|notes\.txt|private|a{64}/);
+        expect(await original({ mode: 'open' })).toMatchObject({ ok: false });
+      } else {
+        expect(await original(replace)).toMatchObject({ ok: false });
+        replies.set('folder.fetch', { status: 'opened' });
+        expect(await invoke('device.poll', await original({ mode: 'open' }))).toEqual({
+          status: 'opened'
+        });
+      }
+      replies.delete('folder.fetch');
+      expect(publish).not.toHaveBeenCalled();
+      publish.mockRestore();
+      replies.delete(request.action);
+    }
     const latestBinding = (name: string) =>
       calls.filter((c) => c.operation === name + '.session').at(-1)?.input;
     const nativeInput = () => calls.filter((c) => c.operation === 'start').length;

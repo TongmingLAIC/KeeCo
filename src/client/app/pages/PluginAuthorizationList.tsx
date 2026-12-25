@@ -7,13 +7,12 @@ import filter from '@keeco/shared/assets/mobile/search/actions.svg';
 import next from '@keeco/shared/assets/mobile/chevronRight.svg';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { Button, ContentState, IconButton, UnifiedSearchInput } from '@keeco/components/basic';
 import { CapabilityListSkeleton } from '@keeco/components/advanced/market/CapabilityList';
 import { marketDetailOrigin } from '@keeco/components/advanced/market/MarketDetailBack';
 import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
-import { apiGet } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
@@ -29,13 +28,7 @@ import { MobilePluginControl } from './capabilities/MobilePluginControl';
 import { usePluginCatalog } from './usePluginCatalog';
 import { PluginEnableSwitch } from './PluginEnableSwitch';
 import { PluginMark } from './PluginLibraryMark';
-import {
-  localText,
-  catalogRowMatches,
-  pluginName,
-  type BuiltinOffer,
-  type PluginPackage
-} from './pluginLibraryPresentation';
+import { localText, catalogRowMatches, pluginName } from './pluginLibraryPresentation';
 import { pluginInstallActive, setPluginEnabled } from './pluginEnablement';
 import { pluginAuthorizationRows } from './pluginAuthorizationRows';
 import type { CatalogInstall } from './capabilityInventory';
@@ -106,29 +99,7 @@ export function PluginAuthorizationList() {
   const focused = useRef<HTMLAnchorElement>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const nativeQuery = usePluginCatalog(null, false, native);
-  const authorization = useQuery({
-    enabled: !native,
-    queryKey: ['plugin-installations', authSubjectId(user), user?.tenantId, 'authorization'],
-    retry: false,
-    queryFn: async ({ signal }) => {
-      const [packages, installations] = await Promise.all([
-        apiGet<{ packages: PluginPackage[]; builtins?: BuiltinOffer[] }>(
-          '/api/v1/standard-plugins/packages',
-          { signal }
-        ),
-        apiGet<CatalogInstall[]>('/api/v1/standard-plugins/installations', { signal })
-      ]);
-      return {
-        packages: packages.packages,
-        offers: packages.builtins ?? [],
-        installations: installations.filter(
-          (row) => row.installation.observedState !== 'tombstoned'
-        )
-      };
-    }
-  });
-  const query = native ? nativeQuery : authorization;
+  const query = usePluginCatalog(null, false);
   const rows = query.isSuccess
     ? pluginAuthorizationRows(query.data, { native, mobile })
         .map((row) => ({

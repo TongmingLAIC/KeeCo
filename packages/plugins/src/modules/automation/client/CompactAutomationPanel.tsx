@@ -1,10 +1,10 @@
+import { requirementPresentation } from './requirementPresentation';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CalendarClock } from 'lucide-react';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useAuth } from '@keeco/shared/auth';
-import { presentKeeTaskRequirement } from '@keeco/plugins/kee/client/taskRequirement';
 import { useAutomationTasks, useAutomationRuns } from '@keeco/plugins/automation/client/hooks';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -17,6 +17,7 @@ import {
 import { timezoneLabel } from './automationTimezones';
 import { executionTime, nextOccurrenceText, occurrenceTime } from './AutomationDirectory';
 import { useAutomationUIHost } from './host';
+
 export function CompactAutomationPanel({
   onLocationChange
 }: {
@@ -257,7 +258,7 @@ export function CompactAutomationPanel({
             {/* The desktop detail and mobile manage sheet present the requirement
                 so the Kee attention template boilerplate is stripped; the compact
                 preview must show the same text, not the raw prompt. */}
-            <p>{presentKeeTaskRequirement(selected.prompt)}</p>
+            <p>{requirementPresentation.present(selected.prompt)}</p>
           </div>
         ) : (
           <div className="compact-automation-list">

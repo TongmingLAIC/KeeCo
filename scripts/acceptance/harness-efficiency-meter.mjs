@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { performance } from 'node:perf_hooks';
+import { isProviderHttpError, isTransientProviderRefusal } from '@keeco/model-adapters';
 import { iterateSse } from '@keeco/model-adapters/providers/sse';
 import { monitorWallTime } from '@keeco/monitor';
 import { usageFromWire, inputOf } from './harness-efficiency-usage.mjs';
@@ -349,7 +350,15 @@ export async function observeLocalInference(upstream, options = {}) {
           res.writeHead(403).end();
           return;
         }
-        throw error;
+        // Preserve pre-inference refusals for the caller's governed retry policy.
+        if (!isProviderHttpError(error) || !isTransientProviderRefusal(error)) throw error;
+        const headers = new Headers();
+        if (Number.isFinite(error.retryAfterMs) && error.retryAfterMs > 0)
+          headers.set('retry-after', String(Math.ceil(error.retryAfterMs / 1000)));
+        response = new Response(null, {
+          status: error.code === 'provider_rate_limited' ? 429 : error.status,
+          headers
+        });
       } finally {
         if (record.status === 'pending') {
           if (view) {

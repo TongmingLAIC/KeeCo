@@ -7,7 +7,7 @@ import { type UseQueryResult, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@keeco/components/basic';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
-import type { MemoryScopeView, SaveProjectMemory } from '@keeco/contracts';
+import type { MemoryScope, MemoryScopeView, SaveProjectMemory } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
 import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
@@ -72,6 +72,10 @@ function ScopedDocument<Draft extends { remove?: boolean }>({
       write={write}
     />
   );
+}
+
+function isMemoryScope(value: string): value is MemoryScope {
+  return scopedMemorySections.some((item) => item.value === value);
 }
 
 export default function MemoryPage<Draft extends { remove?: boolean }>({
@@ -167,7 +171,11 @@ export default function MemoryPage<Draft extends { remove?: boolean }>({
                 <Button
                   key={value || 'all'}
                   aria-pressed={(section?.value ?? '') === value}
-                  onClick={() => navigate(scopeHref(value || undefined), { state: location.state })}
+                  onClick={() =>
+                    navigate(scopeHref(isMemoryScope(value) ? value : undefined), {
+                      state: location.state
+                    })
+                  }
                 >
                   {label}
                 </Button>

@@ -1,34 +1,26 @@
 import { expect, test } from 'vitest';
-import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
+import { createPresentation } from '../../packages/office-kernel/src/create.js';
 import {
   applyCommands,
   inspectDocument,
   openDocument
-} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
-import {
-  displayList,
-  renderSvg
-} from '../../packages/plugins/src/modules/office/kernel/src/render.js';
+} from '../../packages/office-kernel/src/document.js';
+import { displayList, renderSvg } from '../../packages/office-kernel/src/render.js';
 import {
   layoutText,
   restoreFontMetrics,
   wrapParagraph,
   type DisplayParagraph
-} from '../../packages/plugins/src/modules/office/kernel/src/text.js';
-import { textOccupancy } from '../../packages/plugins/src/modules/office/kernel/src/model.js';
+} from '../../packages/office-kernel/src/text.js';
+import { textOccupancy } from '../../packages/office-kernel/src/model.js';
 import { pptTextCommands } from '../../packages/plugins/src/modules/office/client/officeTextEdit.js';
 import { draftParagraphs } from '../../packages/plugins/src/modules/office/client/officePptTextLayout.js';
-import { validateCommands } from '../../packages/plugins/src/modules/office/kernel/src/validate-command.js';
-import type { DocumentCommand } from '../../packages/plugins/src/modules/office/kernel/src/protocol.js';
+import { validateCommands } from '../../packages/office-kernel/src/validate-command.js';
+import type { DocumentCommand } from '../../packages/office-kernel/src/protocol.js';
 import type { OfficeElement } from '../../src/client/shared/api/types/office.js';
-import {
-  parseXml,
-  elementsByNs,
-  attr,
-  NS
-} from '../../packages/plugins/src/modules/office/kernel/src/xml.js';
+import { parseXml, elementsByNs, attr, NS } from '../../packages/office-kernel/src/xml.js';
 import { capture, testHost } from './host.js';
-import { zipFromParts } from '../../packages/plugins/src/modules/office/kernel/src/zip.js';
+import { zipFromParts } from '../../packages/office-kernel/src/zip.js';
 
 test.each([-3, -1.5, 0, 1.5, 3, 2.345])(
   'persists character spacing %s pt to all runs and paragraph defaults without changing other styles',

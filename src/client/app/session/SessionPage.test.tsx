@@ -9,7 +9,15 @@ import {
   within
 } from '@testing-library/react';
 import type { SessionCreationView, SessionOptimizationView } from '@keeco/contracts';
-import type { ReactNode } from 'react';
+import { Context } from '@keeco/cordis';
+import { App } from '@keeco/components/basic';
+import { UISurfaceProvider, UISurfaceRegistry } from '@keeco/shared/pluginUI';
+import { createOfficeUIPlugin } from '@keeco/plugins/documents/client/plugin';
+import * as client from '@keeco/shared/api/client';
+import { useContext, type ReactNode } from 'react';
+import { useSessionContribution } from '@keeco/shared/pluginUI/sessionExtensions';
+import { WorkspaceFileReady } from '@keeco/shared/pluginUI/workspace';
+import * as attachments from '../../shared/api/agentAttachments';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { writeWorkspaceLayout } from '../workspace/workspaceTabStorage';
@@ -94,8 +102,8 @@ vi.mock('@keeco/plugins/authoring/client/session/useSessionOptimizations', () =>
     decide: vi.fn()
   })
 }));
-vi.mock('./useRemoteSessionGroups', () => ({
-  useRemoteSessionGroups: (_refresh: number, deviceId?: string) => ({
+vi.mock('@keeco/plugins/connections/client/usePeerSessionDirectory', () => ({
+  usePeerSessionDirectory: (_refresh: number, deviceId?: string) => ({
     data: {
       groups: deviceId
         ? [{ deviceId, state: 'available', canCreateSession: mocks.remoteCreate }]
@@ -132,7 +140,7 @@ vi.mock('react-router-dom', async (original) => ({
   })
 }));
 vi.mock('./sessionApi', async (original) => ({
-  createSessionApi: (await original<typeof import('./sessionApi')>()).createSessionApi,
+  ...(await original<typeof import('./sessionApi')>()),
   describeSessionResource: mocks.describeResource,
   archiveSession: mocks.archive,
   restoreSession: mocks.restore,
@@ -232,7 +240,7 @@ vi.mock('./SessionTimeline', () => ({
 }));
 vi.mock('./ArtifactPane', () => ({ default: () => null }));
 vi.mock('./ParticipantPane', () => ({ default: () => null }));
-vi.mock('./GoalPane', () => ({ default: () => null }));
+vi.mock('../plugins/SessionGoalPane', () => ({ default: () => null }));
 vi.mock('./ForkPane', () => ({ default: () => null }));
 import SessionPage from './SessionPage';
 
@@ -662,14 +670,17 @@ function HomeDestination() {
     </output>
   );
 }
-function openMobileSession(remote: boolean, sessionReturnTo?: string, mobileSwitchSession = false) {
+function openMobileSession(
+  remote: boolean | 'shared',
+  sessionReturnTo?: string,
+  mobileSwitchSession = false
+) {
   mocks.compact = true;
   mocks.historyOpen = false;
   const id = remote ? '01900000-0000-7000-8000-000000000003' : 'session-one';
   const pairing = '01900000-0000-7000-8000-000000000002';
-  const query = remote
-    ? '?' + new URLSearchParams({ device: mobilePeer, pairing, grant: pairing })
-    : '';
+  const grant = remote === 'shared' ? '01900000-0000-7000-8000-000000000004' : pairing;
+  const query = remote ? '?' + new URLSearchParams({ device: mobilePeer, pairing, grant }) : '';
   if (mocks.view.state.session) mocks.view.state.session = { ...mocks.view.state.session, id };
   return render(
     <MemoryRouter
@@ -760,9 +771,10 @@ it('returns to the originating project only after the draft guard accepts', () =
   expect(JSON.parse(screen.getByLabelText('首页位置').textContent!).path).toBe(path);
 });
 
-it.each([false, true])(
-  'opens a fresh local composer directly from the guarded mobile header (remote=%s)',
+it.each([false, true, 'shared'] as const)(
+  'opens a fresh composer on the current device from the guarded mobile header (remote=%s)',
   async (remote) => {
+    mocks.remoteCreate = !!remote;
     openMobileSession(remote);
     const fresh = screen.getByRole('button', { name: '新建会话' });
     mocks.beforeNavigate.mockReturnValueOnce(false);
@@ -773,7 +785,7 @@ it.each([false, true])(
     try {
       fireEvent.click(fresh);
       expect(JSON.parse(screen.getByLabelText('首页位置').textContent!)).toEqual({
-        path: '/',
+        path: remote ? '/?homeDevice=' + mobilePeer : '/',
         fresh: true
       });
       const { createSessionDraft } = await import('./sessionApi');
@@ -788,6 +800,20 @@ it.each([false, true])(
     }
   }
 );
+
+it('disables unauthorized remote creation and keeps local creation explicit', async () => {
+  openMobileSession(true);
+  const fresh = screen.getByRole('button', { name: '新建会话' });
+  expect(fresh.hasAttribute('disabled')).toBe(true);
+  fireEvent.click(fresh);
+  expect(screen.queryByLabelText('首页位置')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
+  fireEvent.click(await screen.findByRole('button', { name: '在本机新建会话' }));
+  expect(JSON.parse(screen.getByLabelText('首页位置').textContent!)).toEqual({
+    path: '/',
+    fresh: true
+  });
+});
 
 it('opens the target device composer from an owner-authorized remote session', async () => {
   mocks.remoteCreate = true;
@@ -1092,6 +1118,7 @@ it('starts a project conversation on the same welcome composer, unlocked once th
     confirm({ project: { id: 'project-one', name: '项目一', lifecycle: 'active' } })
   );
   expect(screen.getByText('新会话欢迎区')).toBeTruthy();
+  expect(mocks.getProject).toHaveBeenCalledTimes(1);
   expect(screen.getByText('可以输入')).toBeTruthy();
 });
 
@@ -1377,6 +1404,74 @@ const authoringPage = () => (
     </Routes>
   </MemoryRouter>
 );
+it('lets a live plugin deliver an attachment in its own tab without an editor or a follow-up step', async () => {
+  const root = new Context();
+  const registry = new UISurfaceRegistry(root);
+  const pluginKey = 'notes';
+  const view = 'export';
+  function Export() {
+    const ready = useContext(WorkspaceFileReady);
+    return (
+      <button
+        onClick={() =>
+          void ready?.({ attachmentId: 'note', name: 'notes.txt', mediaType: 'text/plain' })
+        }
+      >
+        完成导出
+      </button>
+    );
+  }
+  const remove = registry.registerSlot(
+    root,
+    { bundledPluginKey: pluginKey, moduleId: pluginKey, version: '1.0.0', generation: 'one' },
+    { name: 'session.extensions', id: pluginKey },
+    async () =>
+      function Notes(owner) {
+        useSessionContribution(owner, {
+          key: pluginKey,
+          overlay: (
+            <button
+              onClick={() =>
+                owner.workspace?.open({
+                  kind: 'plugin',
+                  pluginKey,
+                  view,
+                  version: 1,
+                  key: 'notes-export',
+                  title: '导出笔记'
+                })
+              }
+            >
+              打开笔记
+            </button>
+          ),
+          workspace: [{ pluginKey, view, render: () => <Export /> }]
+        });
+        return null;
+      }
+  );
+  const read = vi
+    .spyOn(attachments, 'readAgentAttachmentBlob')
+    .mockResolvedValue(new Blob(['笔记正文'], { type: 'text/plain' }));
+  const editor = vi.spyOn(officeApi, 'invokeOffice');
+  try {
+    render(<UISurfaceProvider value={registry}>{authoringPage()}</UISurfaceProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: '打开笔记' }));
+    fireEvent.click(await screen.findByRole('button', { name: '完成导出' }));
+    const tab = await screen.findByRole('tab', { name: 'notes.txt' });
+    expect(tab.getAttribute('aria-selected')).toBe('true');
+    expect(screen.queryByRole('tab', { name: '导出笔记' })).toBeNull();
+    expect(read).toHaveBeenCalledWith('note', expect.anything(), expect.any(Number));
+    expect(editor).not.toHaveBeenCalled();
+    act(() => remove());
+    expect(screen.getByRole('tab', { name: 'notes.txt' })).toBe(tab);
+  } finally {
+    cleanup();
+    read.mockRestore();
+    editor.mockRestore();
+  }
+});
+
 it.each(['agent-creator', 'skill-creator'])(
   'announces the complete %s process in one card without opening tabs or replaying loaded history',
   (command) => {
@@ -1427,6 +1522,149 @@ it.each(['agent-creator', 'skill-creator'])(
     localStorage.clear();
   }
 );
+
+it.each(
+  (['docx', 'xlsx', 'pptx'] as const).flatMap((format) =>
+    ['writing', 'finished'].map((initial) => ({ format, initial }))
+  )
+)('opens the saved $format document in place from a $initial feed', async ({ format, initial }) => {
+  const root = new Context();
+  const registry = new UISurfaceRegistry(root);
+  const fiber = registry
+    .scope(root, {
+      bundledPluginKey: 'keeco.office',
+      moduleId: 'keeco.office',
+      version: '0.1.0',
+      generation: 'office'
+    })
+    .plugin(createOfficeUIPlugin());
+  await fiber;
+  const write = {
+    documentId: 'report-' + format,
+    format,
+    runId: 'run',
+    name: '报告.' + format,
+    version: 1,
+    status: initial
+  };
+  const request = client.apiRequest;
+  const feed = vi
+    .spyOn(client, 'apiRequest')
+    .mockImplementation(async (path, options) =>
+      path === '/api/v1/office/writes/session-one'
+        ? { writes: [{ ...write, startedAt: Date.now() }] }
+        : request(path, options)
+    );
+  const invoke = vi.spyOn(officeApi, 'invokeOffice').mockImplementation(async (operation) => ({
+    documentId: write.documentId,
+    version: write.version,
+    digest: 'digest',
+    format,
+    result:
+      operation === 'render'
+        ? { svg: '<svg xmlns="http://www.w3.org/2000/svg"/>' }
+        : {
+            inspect:
+              format === 'docx'
+                ? {
+                    kind: format,
+                    blocks: [{ blockId: 'p1', type: 'paragraph', text: '最终正文', editable: true }]
+                  }
+                : format === 'xlsx'
+                  ? {
+                      kind: format,
+                      sheets: [
+                        {
+                          sheetId: 's1',
+                          name: '数据',
+                          rowCount: 1,
+                          columnCount: 1,
+                          cells: [{ cell: 'A1', value: '最终正文' }]
+                        }
+                      ]
+                    }
+                  : {
+                      kind: format,
+                      slides: [
+                        {
+                          slideId: 'slide-1',
+                          elements: [
+                            {
+                              elementId: 'title',
+                              kind: 'shape',
+                              name: '报告标题',
+                              text: '最终正文',
+                              capability: 'editableVerified',
+                              paragraphs: [{ paragraphId: 'p1', text: '最终正文' }],
+                              xEmu: 100000,
+                              yEmu: 100000,
+                              cxEmu: 1000000,
+                              cyEmu: 500000
+                            }
+                          ]
+                        }
+                      ]
+                    }
+          }
+  }));
+  const proposals = vi.spyOn(officeApi, 'listOfficeProposals').mockResolvedValue([]);
+  mocks.view.submit = vi.fn().mockResolvedValue({ ok: true });
+  if (initial === 'writing') mocks.view.state.liveRun = { runId: write.runId, status: 'running' };
+  mocks.view.state.items = {
+    write: {
+      itemId: 'write',
+      sessionId: 'session-one',
+      kind: 'call',
+      parentItemId: null,
+      revision: 1,
+      throughCursor: '1',
+      audience: 'members',
+      payload: { tool: 'office.transact', runId: write.runId, status: 'running' }
+    }
+  };
+  try {
+    render(
+      <App>
+        <UISurfaceProvider value={registry}>{authoringPage()}</UISurfaceProvider>
+      </App>
+    );
+    const label = { docx: '编辑第 1 段', xlsx: '数据 A1', pptx: '选择 报告标题' }[format];
+    const editor = await screen.findByLabelText(label, {}, { timeout: 3000 });
+    const tab = screen.getByRole('tab', { name: write.name });
+    expect(tab.getAttribute('aria-selected')).toBe('true');
+    expect(
+      invoke.mock.calls.some(
+        ([op, input]) => op === 'inspect' && input.documentId === write.documentId
+      )
+    ).toBe(true);
+    if (initial === 'writing') {
+      expect(await screen.findByText('智能体写作中')).toBeTruthy();
+      if (format === 'docx') {
+        fireEvent.pointerDown(editor);
+        expect(screen.getByRole('button', { name: '回到写入位置' })).toBeTruthy();
+        const text = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT).nextNode()!;
+        window.getSelection()!.setBaseAndExtent(text, 0, text, 2);
+        fireEvent.pointerUp(editor);
+        expect(await screen.findByRole('button', { name: '让智能体修改' })).toBeTruthy();
+      }
+      write.status = 'finished';
+      await waitFor(() => expect(screen.queryByText('智能体写作中')).toBeNull(), {
+        timeout: 3000
+      });
+    }
+    expect(screen.queryByText('智能体写作中')).toBeNull();
+    expect(screen.getByLabelText(label)).toBe(editor);
+    expect(screen.getByRole('tab', { name: write.name })).toBe(tab);
+    expect(screen.queryByRole('button', { name: '打开当前文档' })).toBeNull();
+    expect(invoke.mock.calls.filter(([, input]) => input.targetVersion)).toHaveLength(0);
+  } finally {
+    cleanup();
+    await fiber.dispose();
+    feed.mockRestore();
+    invoke.mockRestore();
+    proposals.mockRestore();
+  }
+});
 
 it('announces a generated Office file and opens its document tab only after clicking the card', async () => {
   localStorage.clear();
@@ -1647,8 +1885,7 @@ it('uses compact workspace navigation on phones and keeps the conversation mount
   const conversation = screen.getByText('既有正文');
   const opener = screen.getByRole('button', { name: '更多操作' });
   fireEvent.click(opener);
-  const actions = within(await screen.findByRole('dialog', { name: '会话操作' }));
-  fireEvent.click(await actions.findByRole('button', { name: '打开工作区' }));
+  fireEvent.click(await screen.findByRole('button', { name: '打开工作区' }));
   expect(screen.getByRole('navigation', { name: '工具快捷入口' })).toBeTruthy();
   expect(screen.queryByRole('tablist')).toBeNull();
   expect(screen.queryByRole('button', { name: '打开标签页菜单' })).toBeNull();
@@ -1874,7 +2111,7 @@ it.each(['start', 'collapsed'])(
     });
     try {
       const mounted = render(authoringPage());
-      await screen.findByRole('textbox', { name: '编辑第 1 段' }, { timeout: 5_000 });
+      await screen.findByRole('textbox', { name: '编辑第 1 段' });
       fireEvent.click(
         screen.getByRole('button', {
           name: target === 'start' ? '新建标签页' : '收起标签页'
@@ -1943,7 +2180,7 @@ it('does not replay a consumed document URL after remount, but opens it for a ne
   );
   try {
     const first = render(page('initial-link'));
-    await screen.findByRole('textbox', { name: '编辑第 1 段' }, { timeout: 5_000 });
+    await screen.findByRole('textbox', { name: '编辑第 1 段' });
     await act(async () => {});
     // The "+" popup's terminal entry (no terminal container yet) opens the
     // start guide so the remount replays against a guide-held panel.
@@ -1960,7 +2197,7 @@ it('does not replay a consumed document URL after remount, but opens it for a ne
     expect(screen.queryByRole('textbox', { name: '编辑第 1 段' })).toBeNull();
     reopened.unmount();
     render(page('new-link-visit'));
-    await screen.findByRole('textbox', { name: '编辑第 1 段' }, { timeout: 5_000 });
+    await screen.findByRole('textbox', { name: '编辑第 1 段' });
     expect(screen.getByRole('tab', { name: 'first.docx' }).getAttribute('aria-selected')).toBe(
       'true'
     );

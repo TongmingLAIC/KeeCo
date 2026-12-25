@@ -1,0 +1,260 @@
+{
+  "mail": {
+    "section": "apps",
+    "shelf": "apps",
+    "order": 55,
+    "searchAliases": [
+      "邮箱大师",
+      "邮件",
+      "IMAP",
+      "QQ 邮箱",
+      "163",
+      "Gmail",
+      "Outlook",
+      "Microsoft 365"
+    ],
+    "connectionPicker": {
+      "action": {
+        "zh-CN": "添加邮箱",
+        "en": "Add mailbox"
+      },
+      "note": {
+        "zh-CN": "KeeCo 仅按授权读取邮件和保存草稿，不会发送邮件。",
+        "en": "KeeCo can read mail and save drafts with your permission. It can’t send email."
+      },
+      "options": [
+        {
+          "provider": "google-mail",
+          "heading": {
+            "zh-CN": "网页登录",
+            "en": "Sign in using your browser"
+          },
+          "icon": "mail/gmail.svg",
+          "title": "Gmail",
+          "description": {
+            "zh-CN": "Google 个人账号或 Google Workspace",
+            "en": "Google Account or Google Workspace"
+          },
+          "registration": {
+            "url": "https://console.cloud.google.com/auth/clients",
+            "label": "Google Cloud",
+            "help": {
+              "zh-CN": "桌面应用选择公共客户端。Web 应用选择机密客户端，并将下方地址加入已获授权的重定向 URI。两者均需启用 Gmail API。",
+              "en": "Enable the Gmail API. Choose public for a desktop client. For a web client, choose confidential and add the callback below to the authorized redirect URIs."
+            },
+            "unavailable": {
+              "zh-CN": "暂时无法使用 Google 登录",
+              "en": "Google sign-in is currently unavailable"
+            },
+            "guidance": {
+              "zh-CN": "此版本尚未开通 Google 登录。已开启两步验证的账号可以尝试应用专用密码，部分工作或学校账号不支持。",
+              "en": "Google sign-in is not set up for this version. Accounts with 2-Step Verification may use an app password. Some work and school accounts do not support this."
+            },
+            "alternative": {
+              "provider": "mail",
+              "action": {
+                "zh-CN": "使用应用专用密码",
+                "en": "Use an app password"
+              },
+              "fields": {
+                "email": {
+                  "label": {
+                    "zh-CN": "邮箱地址",
+                    "en": "Email address"
+                  },
+                  "placeholder": "name@gmail.com"
+                },
+                "host": {
+                  "fixedValue": "imap.gmail.com"
+                },
+                "password": {
+                  "label": {
+                    "zh-CN": "应用专用密码",
+                    "en": "App password"
+                  },
+                  "placeholder": {
+                    "zh-CN": "粘贴 Google 生成的 16 位密码",
+                    "en": "Paste the 16-character password from Google"
+                  },
+                  "link": {
+                    "label": {
+                      "zh-CN": "生成应用专用密码",
+                      "en": "Create an app password"
+                    },
+                    "url": "https://myaccount.google.com/apppasswords"
+                  },
+                  "help": {
+                    "zh-CN": "在 Google 账号中输入应用名称 KeeCo，创建并复制密码。请勿填写日常登录密码。",
+                    "en": "In your Google Account, enter KeeCo as the app name, then create and copy the password. Do not enter your Google sign-in password."
+                  },
+                  "stripSpaces": true
+                }
+              }
+            }
+          }
+        },
+        {
+          "provider": "microsoft-mail",
+          "icon": "mail/outlook.svg",
+          "title": "Outlook",
+          "description": {
+            "zh-CN": "Microsoft 个人账号或 Microsoft 365",
+            "en": "Microsoft account or Microsoft 365"
+          },
+          "registration": {
+            "url": "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
+            "label": "Microsoft Entra",
+            "help": {
+              "zh-CN": "注册支持个人和组织账号的桌面应用，填写应用程序 ID。如回调地址以 http://127.0.0.1 开头，需在应用清单中登记该地址。",
+              "en": "Register a desktop app for personal and work accounts and enter its application ID. For http://127.0.0.1, add the redirect URI in the app manifest."
+            },
+            "unavailable": {
+              "zh-CN": "暂时无法使用 Microsoft 登录",
+              "en": "Microsoft sign-in is currently unavailable"
+            },
+            "guidance": {
+              "zh-CN": "Outlook 需要 Microsoft 网页授权。此版本尚未开通，请联系 KeeCo 管理员或先添加其他邮箱。",
+              "en": "Outlook requires Microsoft sign-in. It is not set up for this version. Contact your KeeCo administrator or add another mailbox."
+            }
+          }
+        },
+        {
+          "provider": "mail",
+          "heading": {
+            "zh-CN": "使用授权码或应用专用密码",
+            "en": "Use an app password"
+          },
+          "icon": "mail/qq-mail.png",
+          "title": {
+            "zh-CN": "QQ 邮箱",
+            "en": "QQ Mail"
+          },
+          "description": "@qq.com",
+          "fields": {
+            "email": {
+              "label": {
+                "zh-CN": "邮箱地址",
+                "en": "Email address"
+              },
+              "placeholder": "123456@qq.com"
+            },
+            "host": {
+              "fixedValue": "imap.qq.com"
+            },
+            "password": {
+              "label": {
+                "zh-CN": "授权码",
+                "en": "Authorization code"
+              },
+              "placeholder": {
+                "zh-CN": "粘贴 QQ 邮箱生成的授权码",
+                "en": "Paste the code from QQ Mail"
+              },
+              "link": {
+                "label": {
+                  "zh-CN": "打开 QQ 邮箱",
+                  "en": "Open QQ Mail"
+                },
+                "url": "https://mail.qq.com/"
+              },
+              "help": {
+                "zh-CN": "在「设置 → 账号与安全」中开启 IMAP 服务，按提示生成授权码。请勿填写 QQ 密码。",
+                "en": "Go to Settings → Account & Security, enable IMAP and generate a code. Do not enter your QQ password."
+              }
+            }
+          }
+        },
+        {
+          "provider": "mail",
+          "icon": "mail/netease-mail.png",
+          "title": {
+            "zh-CN": "网易 163 邮箱",
+            "en": "NetEase 163 Mail"
+          },
+          "description": "@163.com",
+          "fields": {
+            "email": {
+              "label": {
+                "zh-CN": "邮箱地址",
+                "en": "Email address"
+              },
+              "placeholder": "name@163.com"
+            },
+            "host": {
+              "fixedValue": "imap.163.com"
+            },
+            "password": {
+              "label": {
+                "zh-CN": "授权码",
+                "en": "Authorization code"
+              },
+              "placeholder": {
+                "zh-CN": "粘贴网易邮箱生成的授权码",
+                "en": "Paste the code from NetEase Mail"
+              },
+              "link": {
+                "label": {
+                  "zh-CN": "打开网易邮箱",
+                  "en": "Open NetEase Mail"
+                },
+                "url": "https://mail.163.com/"
+              },
+              "help": {
+                "zh-CN": "在「设置 → POP3/SMTP/IMAP」中开启 IMAP/SMTP，按提示获取授权码。已开启可选「新增授权密码」。",
+                "en": "In Settings → POP3/SMTP/IMAP, enable IMAP/SMTP and get a code. If enabled, create a new authorization password."
+              }
+            }
+          }
+        },
+        {
+          "provider": "mail",
+          "title": {
+            "zh-CN": "其他邮箱",
+            "en": "Other mailbox"
+          },
+          "fields": {
+            "email": {
+              "label": {
+                "zh-CN": "邮箱地址",
+                "en": "Email address"
+              },
+              "placeholder": "name@example.com"
+            },
+            "host": {
+              "label": {
+                "zh-CN": "收件服务器（IMAP）",
+                "en": "Incoming mail server (IMAP)"
+              },
+              "placeholder": "imap.example.com",
+              "help": {
+                "zh-CN": "可在邮箱设置中查找收件服务器地址，支持 SSL/TLS 端口 993。",
+                "en": "Find this address in the IMAP settings of your mailbox. Uses port 993 with TLS."
+              }
+            },
+            "password": {
+              "label": {
+                "zh-CN": "授权码或应用专用密码",
+                "en": "Authorization code or app password"
+              },
+              "placeholder": {
+                "zh-CN": "粘贴邮箱服务商生成的密码",
+                "en": "Paste the code from your mail provider"
+              }
+            }
+          },
+          "description": {
+            "zh-CN": "手动设置 IMAP 服务器",
+            "en": "Enter IMAP server settings"
+          }
+        }
+      ]
+    }
+  },
+  "connector-mail": {
+    "examples": [
+      "列出我最近的 10 封未读邮件。",
+      "打开刚才那封报价邮件，整理交期和付款条件。",
+      "回复这封邮件，询问下周能否交货，存到原邮箱的草稿箱。"
+    ]
+  }
+}

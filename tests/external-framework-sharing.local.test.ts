@@ -236,7 +236,16 @@ it.skipIf(!codex)(
       ] as const) {
         const installed = await f.post(`/api/v1/standard-plugins/builtins/${plugin}/install`, {});
         expect(installed.statusCode, installed.body).toBe(200);
-        const { packageId, id, controlVersion } = installed.json();
+        const { packageId, id } = installed.json();
+        const installation = `/api/v1/standard-plugins/installations/${id}`;
+        let { controlVersion } = installed.json();
+        if (installed.json().observedState === 'active') {
+          const off = await f.post(installation + '/disable', {
+            expectedControlVersion: controlVersion
+          });
+          expect(off.statusCode, off.body).toBe(200);
+          ({ controlVersion } = off.json());
+        }
         const { packages } = (await f.get('/api/v1/standard-plugins/packages')).json();
         const pkg = packages.find((row: { packageId: string }) => row.packageId === packageId);
         expect(pkg?.packageKey).toBe('@keeco/plugins/' + plugin);
@@ -254,7 +263,6 @@ it.skipIf(!codex)(
         expect((await f.post(root + '/link', { ...bundled, action: 'install' })).statusCode).toBe(
           409
         );
-        const installation = `/api/v1/standard-plugins/installations/${id}`;
         const enabled = await f.post(installation + '/enable', {
           expectedControlVersion: controlVersion
         });
@@ -787,7 +795,7 @@ it('uses one installed client at a discovered LinkeeMem address and does not pub
     });
     const discovery = (await f.get('/api/v1/standard-plugins/mcp-registry')).json();
     expect(discovery.entries.filter((r: { name: string }) => r.name === 'LinkeeMem')).toEqual([
-      expect.objectContaining({ kind: 'discovered', managedByMemory: true, url: peer.url })
+      expect.objectContaining({ kind: 'discovered', managedBy: 'keeco.memory', url: peer.url })
     ]);
     const duplicate = await f.post('/api/v1/standard-plugins/mcp-registrations', {
       mcpServers: { 'Detected local memory': { url: peer.url } },

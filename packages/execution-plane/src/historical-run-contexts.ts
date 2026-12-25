@@ -1,5 +1,5 @@
 import type { StorageEngine } from '@keeco/storage';
-import type { AgentMemoryContexts } from '@keeco/plugins/memory';
+import type { AgentMemoryContexts } from '@keeco/plugins/composition/libraries/memory-source';
 
 /** Minimal read boundary for pre-Session memory references. The archive is
  * immutable; aliases and the memory owner still enforce current authorization. */

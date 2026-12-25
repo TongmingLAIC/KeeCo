@@ -6,7 +6,7 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { capabilityHref } from '@keeco/shared/pluginUI/catalogLinks';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { ContentState } from '@keeco/components/basic';
-import { ManagementRouteButton } from '../ManagementRouteButton';
+import { ManagementRouteButton } from '../../../../../libraries/console/client/pages/ManagementRouteButton';
 
 export default function ForbiddenPage() {
   const { logout } = useAuth();

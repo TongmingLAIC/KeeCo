@@ -79,11 +79,6 @@
   }
 }
 
-/* Keep generated document headings visible when the collaboration split narrows. */
-.agent-document-workspace .office-word-paragraph {
-  field-sizing: content;
-}
-
 /* Business content and workspace layout; shared control styling is not overridden. */
 .agent-home-page:not(:has(.agent-home-history)) {
   grid-template-columns: minmax(0, 1fr);

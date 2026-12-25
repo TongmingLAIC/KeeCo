@@ -10,9 +10,9 @@ import type {
   AgentLifecycleService,
   AgentReleaseRecord,
   AgentSpec
-} from '@keeco/plugins/agents';
-import { starmapNativeMemberId } from '@keeco/plugins/starmap/store';
-import { AgentPlatformError } from '@keeco/plugins/agents';
+} from '@keeco/agent-platform';
+import { starmapNativeMemberId } from '@keeco/plugins/composition/libraries/agent-groups';
+import { AgentPlatformError } from '@keeco/agent-platform';
 import {
   assertExecutableGraphPlan,
   compileSealedPlan,

@@ -1,0 +1,95 @@
+.kee-feishu,
+.kee-feishu-body {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.kee-feishu-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--keeco-space-3);
+  padding-block: var(--keeco-space-3);
+}
+
+.kee-feishu-body .kee-feishu-body {
+  padding-block: 0;
+}
+
+.kee-feishu-body > label,
+.kee-feishu-chat-picker > label {
+  display: grid;
+  min-inline-size: 0;
+  align-content: start;
+  gap: var(--keeco-space-1);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+
+.kee-feishu-body > label:has(input[type='checkbox']) {
+  display: flex;
+  align-items: baseline;
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-body);
+}
+
+.kee-feishu-body :is(h3, p) {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.kee-feishu-body h3 {
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-strong);
+}
+
+.kee-feishu-chat-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--keeco-space-2);
+}
+
+.kee-feishu-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+}
+
+.kee-feishu-actions:has(> a) {
+  padding-block-end: var(--keeco-space-2);
+}
+
+.kee-feishu-actions > :last-child {
+  margin-inline-start: auto;
+}
+
+.kee-feishu-preview,
+.kee-feishu-body .kee-feishu-draft {
+  padding: var(--keeco-space-3);
+  background: var(--keeco-color-bg-fill);
+  border-radius: var(--keeco-radius-md);
+}
+
+.kee-feishu-body .kee-feishu-draft {
+  margin-block: var(--keeco-space-2);
+}
+
+.kee-feishu-coverage > li {
+  padding-block: var(--keeco-space-2);
+}
+
+.kee-feishu .kee-row-link > span:first-child {
+  min-inline-size: var(--keeco-space-8);
+}
+
+.kee-feishu .kee-row-link {
+  flex-wrap: wrap;
+}
+
+.kee-feishu-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-3);
+}

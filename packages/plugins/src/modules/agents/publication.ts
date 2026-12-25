@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { SkillPublicationSource } from '../skills/publication.js';
+import type { SkillVerification } from './skill-dependency.js';
 import { newEntityId } from '@keeco/ids';
 import {
   appStoreOwnerSchema,
@@ -77,8 +77,7 @@ export class AgentPublicationSource {
     private readonly catalog: AppStoreCatalog,
     private readonly store: AgentPlatformStore,
     private readonly authority: AgentPublicationAuthority,
-    private readonly skills?: Pick<SkillPublicationSource, 'verifyDependency'> &
-      Partial<Pick<SkillPublicationSource, 'verifyInstalledDependency'>>,
+    private readonly skills?: SkillVerification,
     private readonly options: {
       allowGraphPublication?: boolean;
       allowLocalModelDependencies?: boolean;

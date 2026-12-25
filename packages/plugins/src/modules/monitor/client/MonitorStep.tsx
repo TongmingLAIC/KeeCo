@@ -1,5 +1,7 @@
 import { DataCopyButton, DataViewButton } from '@keeco/components/advanced/DataViewButton';
 import type {
+  HarnessDomain,
+  HarnessObservation,
   MonitorAgentProfile,
   MonitorDecision,
   MonitorModelRequest,
@@ -29,6 +31,37 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { agentName, duration, prices, sessionHref, modelLabel } from './monitorFormat';
+export const domainLabels = {
+  loop: '执行循环',
+  context: '上下文管理',
+  tools: '工具执行',
+  permission: '权限审查',
+  memory: '记忆管理',
+  orchestration: '任务编排',
+  verification: '目标验收',
+  runtime: '运行时'
+} satisfies Record<HarnessDomain, string>;
+
+const guidance = {
+  'reconcile-effect': '外部操作的结果未知。先核对目标系统和回执，避免重复操作。',
+  'refresh-input': '按最新用户要求重新确认这一步。',
+  'reread-memory': '重读当前记忆，核对版本后再合并。不要恢复已删除的内容。',
+  'check-access': '核对当前授权和用户限制，必要时请用户确认。',
+  'check-budget': '核对任务与子任务的已用额度和预留额度。',
+  'check-history': '检查历史记录和访问权限，恢复上下文后再继续。',
+  'review-progress': '检查最近一次有效进展，调整计划后继续。',
+  'check-receipt': '核对已提交的回执和恢复位置，避免重复执行。',
+  'supply-evidence': '补齐缺失的对象、版本或页码证据，再提交验收。',
+  'revise-report': '对照原目标和证据修正结果，保留已完成的操作。',
+  'check-review': '检查验收要求和复核记录，未通过前保持任务未完成。',
+  'check-dependency': '检查子任务的输入版本和依赖，只重做受影响的步骤。'
+} satisfies Record<NonNullable<HarnessObservation['guidance']>, string>;
+
+function guidanceText(step: MonitorStep) {
+  const key = step.harness?.guidance;
+  if (key && guidance[key]) return copy(guidance[key]);
+}
+
 const phases = {
   input: '输入',
   admission: '准入检查',
@@ -98,11 +131,17 @@ const statuses = new Map(
 function statusText(status?: string) {
   if (!status) return;
   const label = statuses.get(status);
-  return label ? copy(label) : status;
+  return label ? copy(label) : copy('其他状态');
 }
 
 export function failureSummary(code: string) {
   switch (code) {
+    case 'memory_conflict':
+      return copy('记忆版本冲突');
+    case 'TOOL_INPUT_CHANGED':
+      return copy('用户要求已更新');
+    case 'EXTERNAL_UNKNOWN':
+      return copy('结果未知');
     case 'deadline_exceeded':
     case 'request_timeout':
       return copy('已超时');
@@ -172,6 +211,8 @@ export function sequence(
         : undefined;
     const child = children.get(step.runId);
     const failed =
+      step.harness?.outcome === 'blocked' ||
+      step.harness?.outcome === 'uncertain' ||
       anomalous(step) ||
       !!step.requests?.some(anomalous) ||
       step.event?.process.status === 'failed';
@@ -261,6 +302,9 @@ const events = new Map(
     'agent.message.interrupted': '回复中断',
     'artifact.available': '生成交付物',
     'context.compaction': '整理上下文',
+    'context.compaction.started': '整理上下文',
+    'context.compaction.progress': '正在整理上下文',
+    'context.compaction.finished': '已整理上下文',
     'context.compacted': '上下文已整理',
     'model.routing.applied': '选择模型',
     'plan.updated': '更新任务计划',
@@ -277,6 +321,10 @@ const events = new Map(
     'memory.used': '读取记忆',
     'question.asked': '等待回答',
     'question.answered': '收到回答',
+    'question.none': '等待回答',
+    'question.dependencies': '等待依赖',
+    'question.run': '等待回答',
+    'checkpoint.saved': '保存检查点',
     'process.updated': '更新执行进度',
     'call.re-dispatched': '重新派发调用'
   })
@@ -306,6 +354,7 @@ const decisionPoints = {
   'session.delegation': '多 Agent 分工',
   'workflow.intent': '工作流意图分支',
   'tool.execution.admit': '工具准入审查',
+  'goal.completion.review': '目标独立复核',
   other: '插件决策'
 } satisfies Record<MonitorDecision['point'], string>;
 
@@ -324,6 +373,12 @@ function providerName(decision: MonitorDecision) {
 }
 
 function decisionResult(decision: MonitorDecision) {
+  if (decision.review && decision.disposition === 'adopted')
+    return copy({ allow: '允许', ask: '待确认', deny: '已拒绝' }[decision.review]);
+  if (decision.verdict && decision.disposition === 'adopted')
+    return copy(
+      { accept: '复核通过', revise: '需要修正', insufficient: '证据不足' }[decision.verdict]
+    );
   return copy(
     {
       adopted: '已采纳',
@@ -379,6 +434,7 @@ export function stepMeta(entry: Entry) {
 }
 
 function stepDescription({ step, status, failed, reply, errorCode }: Entry) {
+  if (step.harness?.outcome === 'uncertain') return copy('结果未知');
   if (step.decision) return decisionResult(step.decision);
   if (errorCode) return failureSummary(errorCode);
   return (
@@ -406,6 +462,9 @@ export function matchesSearch(entry: Entry, term: string) {
       entry.agent && agentName(entry.agent),
       entry.agent?.kind !== 'default' ? entry.agent?.agentId : undefined,
       entry.agent?.kind !== 'default' ? entry.agent?.revisionId : undefined,
+      step.harness?.domain,
+      step.harness && copy(domainLabels[step.harness.domain]),
+      guidanceText(step),
       copy(phases[step.phase]),
       step.phase,
       step.decision?.point,
@@ -594,7 +653,9 @@ export function StepDetail({
   const action = reply
     ? copy('回复与模型调用')
     : failed
-      ? copy('失败原因')
+      ? decision?.verdict
+        ? copy('复核结论')
+        : copy('失败原因')
       : step.phase === 'approval'
         ? copy('授权记录')
         : step.recoveryPoint
@@ -633,6 +694,7 @@ export function StepDetail({
       <section>
         <Details
           rows={[
+            [copy('执行模块'), step.harness && copy(domainLabels[step.harness.domain])],
             [copy('执行智能体'), agentName(agent)],
             reference(copy('智能体 ID'), agent?.kind !== 'default' ? agent?.agentId : undefined),
             reference(
@@ -651,11 +713,12 @@ export function StepDetail({
         {failed && reason && <p className="mon-step-error">{reason}</p>}
         <Details
           rows={[
+            [copy('处理建议'), guidanceText(step)],
             errorReference(step.errorCode),
             [copy('回复顺序'), reply && copy('第 {{number}} 条', { number: reply })],
             [copy('模型'), modelName ? modelLabel(modelName) : undefined],
             [copy('决策提供方'), decision && providerName(decision)],
-            [copy('判断结果'), decision && statusText(decision.status)],
+            [copy('决策状态'), decision && statusText(decision.status)],
             [copy('原因'), decisionReason(decision?.reason)],
             [copy('建议数量'), decision?.suggested],
             [copy('采纳数量'), decision?.selected],

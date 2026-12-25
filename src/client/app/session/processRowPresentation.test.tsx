@@ -62,6 +62,44 @@ describe('row verbs', () => {
     expect(verb({ tool: 'workspace.files.edit', status: 'failed' })).toBe('修改工作区文件');
   });
 
+  it('distinguishes a temporary browser read from opening a retained page', () => {
+    const url = 'https://example.test/';
+    const call = {
+      tool: 'browser.open',
+      toolDisplay: { provider: '浏览器', operation: '打开网页' },
+      activity: {
+        version: 1,
+        source: 'call',
+        identity: 'browser.open',
+        action: 'webOpen',
+        target: url
+      }
+    };
+    const parameters = JSON.stringify({ temporary: true, url });
+    expect(verb({ ...call, status: 'running', receipt: { parameters } })).toBe('临时读取网页');
+    const page = {
+      opened: true,
+      navigation: { url },
+      observation: { parts: [{ mode: 'dom', nodes: [{ role: 'heading' }] }] }
+    };
+    const completed = (value: unknown) => ({
+      ...call,
+      status: 'succeeded',
+      receipt: { output: { isError: false, value } }
+    });
+    const temporary = completed({ ...page, temporary: true, closed: true });
+    const retained = completed({ ...page, resourceId: 'page' });
+    render(
+      <ProcessGroupContext.Provider value={true}>
+        {conversation(temporary)}
+        {conversation(retained)}
+      </ProcessGroupContext.Provider>
+    );
+    expect(screen.getByRole('button', { name: `临时读取网页 ${url}，已完成` })).toBeTruthy();
+    expect(screen.getByRole('button', { name: `打开网页 ${url}，已完成` })).toBeTruthy();
+    expect(callVerb(presentCall(temporary, 'en-US'), 'en-US')).toBe('Read page in the background');
+  });
+
   it('agrees with the counted clause of a call before and after its session activity arrives', () => {
     const live = presentCall(edit);
     const reread = presentCall({

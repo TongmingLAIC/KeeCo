@@ -9,7 +9,7 @@ import {
   type ConstructionSourceRequest,
   type NativeAgentBuildService,
   type ResolutionItem
-} from '@keeco/plugins/agents';
+} from '@keeco/agent-platform';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 /**

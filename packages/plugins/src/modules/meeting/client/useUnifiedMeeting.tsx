@@ -3,10 +3,8 @@ import {
   subscribeSpeechModel,
   saveSpeechModel
 } from '@keeco/shared/api/speechModelPreference';
-import {
-  acquireMeetingAudio,
-  type SpeechAudioSource
-} from '../../speech/client/meetingAudioSource';
+import { meetingSpeech } from '@keeco/shared/pluginUI/meetingSpeech';
+import type { SpeechAudioSource } from '@keeco/shared/pluginUI/speechCapture';
 import { useSystemAudioAvailable } from '@keeco/shared/host/useHostStatus';
 import { useMeetingUIBinding } from './runtime';
 import type { MeetingUIBinding } from './registry';
@@ -22,18 +20,11 @@ import {
   type MeetingSnapshot
 } from '@keeco/contracts';
 import { apiCommand, apiQuery, uploadMeetingAudio } from '@keeco/shared/api';
-import {
-  fetchSpeechModels,
-  speechModelSelections
-} from '@keeco/plugins/speech/client/api/asrStream';
+
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { audioRecordingMimeType } from '@keeco/components/advanced/audioRecordingFormat';
-import {
-  streamingSpeechCaptureSupported,
-  streamingSpeechCaptureUnsupportedMessage,
-  streamingSpeechCaptureErrorMessage
-} from '../../speech/client/streamingSpeechCapture';
+
 import { exportMeetingFile } from './meetingExport';
 import { type SpeechModelChoice } from '@keeco/shared/api/types/asrStream';
 import { MeetingTranscriptionController, type MeetingRecordingResult } from './transcription';
@@ -197,9 +188,13 @@ export function useUnifiedMeeting(
   };
   const speechRead = useRef(0);
   const refreshSpeechModels = async (signal?: AbortSignal) => {
+    if (!meetingSpeech) {
+      setSpeechModelsError(interfaceCopy('语音与录制插件暂不可用'));
+      return [];
+    }
     const revision = ++speechRead.current;
     try {
-      const models = await fetchSpeechModels(signal);
+      const models = await meetingSpeech.fetchSpeechModels(signal);
       if (!current() || signal?.aborted || revision !== speechRead.current) return [];
       setSpeechModels(models);
       setSpeechModelsError('');
@@ -927,17 +922,18 @@ export function useUnifiedMeeting(
       saveAudioSource(requestedSource);
     }
     try {
+      if (!meetingSpeech) throw new Error(interfaceCopy('语音与录制插件暂不可用'));
       if (hostCapability('mobileRuntime')) {
-        if (!streamingSpeechCaptureSupported())
-          throw new Error(streamingSpeechCaptureUnsupportedMessage());
+        if (!meetingSpeech.streamingSpeechCaptureSupported())
+          throw new Error(meetingSpeech.streamingSpeechCaptureUnsupportedMessage());
         if (!audioRecordingMimeType() || !navigator.locks || typeof indexedDB === 'undefined')
           throw new Error(interfaceCopy('当前设备无法安全保存录音，请检查系统和应用更新后重试。'));
         const models = await refreshSpeechModels(abort.signal);
         if (!current() || abort.signal.aborted) return;
         if (
-          !speechModelSelections(models, selectedTranscriptionModel).some(
-            (item) => item.value === selectedTranscriptionModel
-          )
+          !meetingSpeech
+            .speechModelSelections(models, selectedTranscriptionModel)
+            .some((item) => item.value === selectedTranscriptionModel)
         )
           throw new Error(interfaceCopy('所选语音模型暂不可用，请在语音与录制设置中重新选择。'));
         if (!(await journal.current)) throw new Error('录音恢复存储尚未就绪，请重试。');
@@ -951,7 +947,7 @@ export function useUnifiedMeeting(
           throw new Error('当前客户端不支持系统声音录制');
         setAwaitingAudioPermission(true);
         try {
-          preparedAudio = await acquireMeetingAudio(abort.signal, requestedSource);
+          preparedAudio = await meetingSpeech.acquireMeetingAudio(abort.signal, requestedSource);
         } finally {
           if (current()) setAwaitingAudioPermission(false);
         }
@@ -1079,8 +1075,8 @@ export function useUnifiedMeeting(
       setStartError(
         abort.signal.aborted
           ? ''
-          : hostCapability('mobileRuntime')
-            ? streamingSpeechCaptureErrorMessage(cause)
+          : meetingSpeech && hostCapability('mobileRuntime')
+            ? meetingSpeech.streamingSpeechCaptureErrorMessage(cause)
             : cause instanceof Error
               ? cause.message
               : '录音启动失败'

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { SkillInstallationHost } from '@keeco/plugins/composition';
-import type { SkillPublicationSource } from '@keeco/plugins/composition';
+import { SkillInstallationHost } from '@keeco/plugins/composition/bindings/skill.publication';
+import type { SkillPublicationSource } from '@keeco/plugins/composition/bindings/skill.publication';
 import type { AppStoreCatalog, AppStoreInstallations } from '@keeco/plugin-platform/resources';
 import {
   appStorePreparationScopeSchema,

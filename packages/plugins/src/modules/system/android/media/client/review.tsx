@@ -2,7 +2,7 @@ import {
   type Reviews,
   standard,
   playbackResult
-} from '../../../../system-shared/client/reviews/core';
+} from '../../../../../libraries/devices/client/core';
 
 export default {
   'mediaSessions.read': {

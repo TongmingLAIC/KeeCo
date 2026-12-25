@@ -378,8 +378,9 @@ it.each([false, true])(
     const externalCalendars = w.open({ kind: 'local-owner', id: w.owner.ownerId, invocation });
     const original = externalCalendars.sync.bind(externalCalendars);
     const sync = vi.spyOn(externalCalendars, 'sync').mockImplementation(async (...args) => {
-      await original(...args);
+      const detail = await original(...args);
       if (revoke) await w.revoke();
+      return detail;
     });
     const service = createAgendaService({
       store: await openSqliteAgendaStore(w.db()),
@@ -2879,6 +2880,87 @@ it('does not store an installed reminder receipt when its pump stops during sour
       .nativeReminderKey
   ).toBeUndefined();
 });
+
+it('prepares an external change from a fresh read, and stops it once the meeting or its surroundings changed', async () => {
+  const w = await world();
+  if (w.invocation.principal.kind !== 'local-owner') throw new Error('owner fixture required');
+  const host = { kind: 'background' as const, principal: w.invocation.principal };
+  const other = await w.add();
+  let remote: SystemCalendarEvent = { ...event, timeZone: 'Asia/Shanghai' };
+  let participants = ['Ada', 'Lin'];
+  let elsewhere: SystemCalendarEvent[] | undefined = [];
+  w.respond(async (source) => {
+    if (source.sourceId !== other.sourceId)
+      return { label: 'Feishu', events: [remote], cancelledIds: [], participants };
+    if (!elsewhere) throw new Error('calendar unavailable');
+    return { label: 'Team', events: elsewhere, cancelledIds: [] };
+  });
+  const service = createAgendaService({
+    store: await openSqliteAgendaStore(w.db()),
+    manualLocalOnly: true,
+    now: () => new Date(now),
+    externalCalendars: w.open({
+      kind: 'local-owner',
+      id: w.owner.ownerId,
+      invocation: host
+    }),
+    validateAccount: async () => {}
+  });
+  cleanup.push(async () => service.dispose());
+  const api = service.forInvocation(host);
+  await api.syncCalendar(w.owner.ownerId, w.source.sourceId);
+  const seen = (await api.snapshot(w.owner.ownerId)).events[0]!;
+  const request = {
+    sourceId: seen.sourceId,
+    eventId: seen.id,
+    expectedRevisionAt: seen.revisionAt,
+    changes: { time: { kind: 'shift' as const, startMinutes: 60 } }
+  };
+  const prepare = (extra = {}) => api.prepareEvent(w.owner.ownerId, { ...request, ...extra }, true);
+
+  // The provider reports a new read time although nothing in the meeting changed.
+  remote = { ...remote, revisionAt: '2026-11-02T01:30:00.000Z' };
+  const { change, observed } = await prepare();
+  expect(change).toMatchObject({
+    changes: {
+      time: { startsAt: '2026-11-03T03:00:00.000Z', endsAt: '2026-11-03T04:00:00.000Z' }
+    },
+    prepared: { external: true, startsAt: event.startsAt, participants: ['Ada', 'Lin'] }
+  });
+  // Preparing the confirmed call again is how a change during the wait is found.
+  expect((await api.prepareEvent(w.owner.ownerId, change, true)).change).toEqual(change);
+  participants = ['Ada'];
+  expect((await api.prepareEvent(w.owner.ownerId, change, true)).change).not.toEqual(change);
+  participants = ['Ada', 'Lin'];
+
+  elsewhere = [
+    {
+      ...event,
+      externalId: 'overlap',
+      title: 'Budget',
+      startsAt: event.endsAt!,
+      endsAt: '2026-11-03T05:00:00.000Z'
+    }
+  ];
+  await expect(prepare()).rejects.toThrow('Budget');
+  elsewhere = undefined;
+  await expect(prepare()).rejects.toThrow('无法确认新时段是否空闲');
+  expect((await prepare({ onConflict: 'continue' })).change.prepared!.unchecked).toHaveLength(1);
+  elsewhere = [];
+
+  remote = { ...remote, title: 'Renamed by someone else' };
+  await expect(prepare()).rejects.toThrow('已被改动');
+  remote = { ...remote, title: event.title, recurring: true };
+  await expect(prepare()).rejects.toThrow('没有写入');
+
+  // Only the requested time may differ afterwards.
+  const written = { startsAt: '2026-11-03T03:00:00.000Z', endsAt: '2026-11-03T04:00:00.000Z' };
+  const readBack = () => api.readBackEvent(w.owner.ownerId, observed, change.changes);
+  remote = { ...event, ...written, timeZone: 'Asia/Shanghai', revisionAt: now };
+  expect((await readBack()).readBack).toEqual({ unexpected: [] });
+  remote = { ...remote, title: 'Lost title' };
+  expect((await readBack()).readBack).toEqual({ unexpected: ['event.title'] });
+}, 20_000);
 
 /** External changes retain the original execution receipt; local changes report an already saved event. */
 function externalMutationReceipt(result: {

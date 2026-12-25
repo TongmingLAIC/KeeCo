@@ -8,7 +8,7 @@ import type { KnowledgeBase } from '@keeco/shared/api/types/knowledge';
 import { useAuth } from '@keeco/shared/auth';
 import { formatMaterialTime } from '@keeco/shared/domain/fileMetadata';
 import { formatFullDateTime } from '@keeco/shared/domain';
-import { baseStatusLabels, visibilityLabels } from './knowledgePresentation';
+import { baseStatusLabel, visibilityLabel } from './knowledgePresentation';
 import { useKnowledgeBases } from './hooks';
 
 import type { KnowledgeUIHost, KnowledgeSection } from './host';
@@ -65,7 +65,7 @@ export function KnowledgeEntries({
                   // The desktop and compact details surface a provisioning/failed
                   // status; the catalog row must not present a failed base as
                   // healthy.
-                  ` · ${baseStatusLabels[item.status]}`}
+                  ` · ${baseStatusLabel(item.status)}`}
               </small>
             </span>
           </ControlButton>
@@ -136,14 +136,14 @@ export function CompactKnowledgePanel({
               {/* The desktop detail names 可见范围; the compact detail must not
                   drop who can see the base. */}
               {' · '}
-              {visibilityLabels[selected.visibility] ?? selected.visibility}
+              {visibilityLabel(selected.visibility)}
             </small>
             {(selected.status === 'provisioning' || selected.status === 'failed') && (
               // The desktop header and mobile cover show a provisioning/failed
               // status tag; the compact detail must not read a failed base as
               // healthy.
               <small>
-                {interfaceCopy('状态')} · {baseStatusLabels[selected.status]}
+                {interfaceCopy('状态')} · {baseStatusLabel(selected.status)}
               </small>
             )}
             {selected.updatedAt && (

@@ -8,8 +8,9 @@ import { join, resolve } from 'node:path';
 import { createServer } from 'node:net';
 import { chromium } from 'playwright';
 import { configSchema } from '@keeco/config';
-import { SkillHubClient } from '@keeco/skills';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
+import { pluginTool } from '../lib/plugin-tools.mjs';
+const { SkillHubClient } = await pluginTool('skills.community');
 
 const fixture = JSON.parse(
   await readFile(

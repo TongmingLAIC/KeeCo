@@ -1,25 +1,28 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { i18n } from '@keeco/shared/i18n';
+import { AuthContext, type AuthContextValue } from '@keeco/shared/auth/AuthContext';
 import { wordmarkUrl } from '@keeco/shared/productBrand';
 import { PersonalWelcomeFlow } from './PersonalWelcomeFlow';
 import * as apiClient from '@keeco/shared/api/client';
 import { selfMaasProvidersApi } from '@keeco/shared/api';
 
-// These tests cover navigation and form drafts only. No model inference is simulated.
-beforeEach(() => {
+function setViewport(mobile: boolean) {
   vi.stubGlobal(
     'matchMedia',
-    vi.fn(() => ({
-      matches: false,
+    vi.fn((query: string) => ({
+      matches: mobile && query.includes('max-width: 767px'),
       addListener: vi.fn(),
       removeListener: vi.fn(),
       addEventListener: vi.fn(),
       removeEventListener: vi.fn()
     }))
   );
+}
+beforeEach(() => {
+  setViewport(false);
   vi.spyOn(selfMaasProvidersApi, 'list').mockResolvedValue({ data: [] });
 });
 afterEach(() => {
@@ -27,19 +30,26 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
-function mount() {
+function mount(defaultEnterpriseOrigin?: string, defaultEnterpriseName?: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const session = defaultEnterpriseOrigin
+    ? ({
+        user: { kind: 'local-owner', defaultEnterpriseOrigin, defaultEnterpriseName }
+      } as AuthContextValue)
+    : null;
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <PersonalWelcomeFlow
-          signedIn
-          modelState="empty"
-          storageKey="navigation"
-          onDismiss={() => {}}
-          onStart={() => {}}
-        />
-      </MemoryRouter>
+      <AuthContext.Provider value={session}>
+        <MemoryRouter>
+          <PersonalWelcomeFlow
+            signedIn
+            modelState="empty"
+            storageKey="navigation"
+            onDismiss={() => {}}
+            onStart={() => {}}
+          />
+        </MemoryRouter>
+      </AuthContext.Provider>
     </QueryClientProvider>
   );
 }
@@ -82,6 +92,55 @@ it('keeps a preset key draft after going back to personal choices', () => {
   fireEvent.click(screen.getByRole('button', { name: '配置模型' }));
   expect((screen.getByLabelText('API Key') as HTMLInputElement).value).toBe('draft-not-submitted');
 });
+
+it.each([false, true])(
+  'opens packaged site authorization directly and waits for consent (mobile=%s)',
+  async (mobile) => {
+    setViewport(mobile);
+    const browser = vi.spyOn(window, 'open').mockImplementation(() => null);
+    const origin = 'https://enterprise.example.test';
+    const request = vi.spyOn(apiClient, 'apiRequest').mockImplementation(async (path) => {
+      if (path === '/api/v1/account/connection') return { mode: 'local', connections: [] };
+      if (path.endsWith('/start'))
+        return { verificationUrl: origin + '/device/authorize', userCode: 'ABCD-1234-EFGH-5678' };
+      return { state: 'pending' };
+    });
+    mount(origin, '示例中心');
+    const enter = () =>
+      fireEvent.click(
+        screen.getByRole('button', { name: mobile ? '使用企业资源' : '连接企业资源' })
+      );
+    enter();
+    await screen.findByRole('button', { name: '登录并确认' });
+    expect(screen.queryByRole('button', { name: '连接此站点' })).toBeNull();
+    expect(screen.getByRole('heading', { name: '示例中心' })).toBeTruthy();
+    const details = screen.getByRole('button', { name: '查看服务地址' });
+    expect(screen.getByText(origin).hidden).toBe(true);
+    fireEvent.click(details);
+    expect(screen.getByText(origin).hidden).toBe(false);
+    fireEvent.click(details);
+    expect(screen.getByText(origin).hidden).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '使用已有邀请' }));
+    expect(screen.getByLabelText(mobile ? '邀请链接或连接码' : '连接码或企业邀请')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '上一步' }));
+    enter();
+    const login = await screen.findByRole('button', { name: '登录并确认', busy: false });
+    expect(request.mock.calls.every(([path]) => path === '/api/v1/account/connection')).toBe(true);
+    expect(browser).not.toHaveBeenCalled();
+    fireEvent.click(login);
+    await waitFor(() =>
+      expect(browser).toHaveBeenCalledWith(
+        origin + '/device/authorize#code=ABCD-1234-EFGH-5678',
+        '_blank',
+        'noopener,noreferrer'
+      )
+    );
+    expect(request).toHaveBeenCalledWith('/api/v1/account/connection/authorization/start', {
+      method: 'POST',
+      body: { origin }
+    });
+  }
+);
 
 it('accepts a complete enterprise invitation and rejects a bare service address', async () => {
   const origin = 'https://enterprise.example.test';
@@ -146,13 +205,7 @@ it('localizes the welcome choices and updates them without starting model setup'
 });
 
 it('keeps a mobile provider draft on back and rejects invalid organization invitations locally', () => {
-  vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: query.includes('max-width: 767px'),
-    addListener: vi.fn(),
-    removeListener: vi.fn(),
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn()
-  }));
+  setViewport(true);
   mount();
   expect(screen.getByRole('img', { name: 'KeeCo' }).getAttribute('src')).toBe(wordmarkUrl);
   const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));

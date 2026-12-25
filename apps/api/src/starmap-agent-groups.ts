@@ -1,3 +1,7 @@
+import providers, {
+  type AgentGroupProvider
+} from '@keeco/plugins/composition/bindings/agent.groups';
+import { optionalProvider } from '@keeco/plugins/composition/libraries/provider';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
@@ -9,10 +13,13 @@ import {
   type StarmapAgentMember
 } from '@keeco/contracts';
 import {
-  StarmapAgentGroups,
+  type AgentGroupStore,
   StarmapGroupError,
   type StarmapGroupScope
-} from '@keeco/plugins/starmap/store';
+} from '@keeco/plugins/composition/libraries/agent-groups';
+
+export const agentGroupProvider = () =>
+  optionalProvider<AgentGroupProvider>(providers, 'agent.groups');
 
 export interface GroupAccess {
   scope: StarmapGroupScope;
@@ -27,7 +34,7 @@ export interface GroupAccess {
 
 export function registerStarmapGroupRoutes(
   app: FastifyInstance,
-  open: () => Promise<StarmapAgentGroups> | StarmapAgentGroups,
+  open: () => Promise<AgentGroupStore> | AgentGroupStore,
   resolve: (request: FastifyRequest) => Promise<GroupAccess | null>
 ) {
   const withUse = <T>(access: GroupAccess, perform: () => Promise<T>) =>
@@ -39,7 +46,7 @@ export function registerStarmapGroupRoutes(
     (
       manage: boolean,
       work: (
-        groups: StarmapAgentGroups,
+        groups: AgentGroupStore,
         access: GroupAccess,
         request: FastifyRequest,
         reply: FastifyReply

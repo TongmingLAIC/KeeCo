@@ -604,10 +604,26 @@ export function protocolRouteProtocolLabel(protocol: string): string {
       return 'OpenAI Embeddings';
     case 'ark.multimodal.embeddings':
       return '方舟多模态向量';
+    case 'multimodal.embeddings':
+      return '多模态向量';
+    case 'jina.embeddings':
+      return 'Jina 向量';
+    case 'gemini.embeddings':
+      return 'Gemini 向量';
+    case 'llamacpp.embeddings':
+      return 'llama.cpp 向量';
+    case 'volcengine.tts.http':
+      return '火山引擎 2.0';
+    case 'volcengine.tts-3.http':
+      return '火山引擎 3.0';
+    case 'dashscope.audio-tts.http':
+      return '阿里云 Qwen-Audio-TTS';
+    case 'dashscope.tts.http':
+      return '阿里云 Qwen-TTS';
     case 'ark.chat':
       return 'Ark Chat';
     default:
-      return protocol;
+      return '其他协议';
   }
 }
 

@@ -25,7 +25,7 @@ import {
   useKnowledgeChunks,
   useUpdateKnowledgeChunk
 } from '@keeco/plugins/knowledge/client/hooks';
-import { documentTypeLabel, documentStatusLabels, formatBytes } from './knowledgePresentation';
+import { documentTypeLabel, documentStatusLabel, formatBytes } from './knowledgePresentation';
 import { formatFullDateTime } from '@keeco/shared/domain';
 
 /**
@@ -139,8 +139,8 @@ export function KnowledgeChunksDrawer({
             : document.status === 'failed' && document.error
               ? // The document list's status cell shows `status · error`; the
                 // drawer must keep the failure reason too.
-                `${documentStatusLabels[document.status]} · ${document.error}`
-              : documentStatusLabels[document.status]}
+                `${documentStatusLabel(document.status)} · ${document.error}`
+              : documentStatusLabel(document.status)}
         </Typography.Paragraph>
       ) : null}
       <QueryState

@@ -3,9 +3,7 @@ import {
   type StandardActor,
   type StandardPluginService
 } from '@keeco/plugin-platform';
-import type { SqliteDatabase } from '@keeco/storage';
-import type { DiscoveredMcpService } from '@keeco/contracts';
-import { detectLocalLinkeeMem, isLocalLinkeeMem, type openLocalLinkeeMem } from './local-client.js';
+import { detectLocalLinkeeMem, isLocalLinkeeMem } from './local-client.js';
 import { isShippedLinkeeMemDigest } from './offer.js';
 import {
   MemoryStartError,
@@ -15,53 +13,8 @@ import {
   type MemoryServerStatus
 } from '../public.js';
 
-type Owner = { ownerId: string; tenantId: string; userId: string };
-export interface MemoryServerHost {
-  target: Awaited<ReturnType<typeof openLocalLinkeeMem>>;
-  listener: {
-    status(): { listening: boolean; failed: boolean; origin?: string };
-    start(): Promise<unknown>;
-    releaseMemoryListener(): Promise<unknown>;
-    restoreMemoryGrants(): Promise<unknown>;
-  };
-  currentOwner(): Promise<Owner | null>;
-  coordinate: SqliteDatabase['coordinate'];
-  scan(force?: boolean): Promise<{
-    listeners: (DiscoveredMcpService & { protocolVersion?: string })[];
-    scanFailed: boolean;
-  }>;
-  existingClient(actor: StandardActor, id: string, url: string): Promise<string>;
-  availableComponents(
-    actor: StandardActor
-  ): Promise<readonly { installationId: string; componentId: string }[] | undefined>;
-  connectionIssue?(
-    actor: StandardActor,
-    id: string,
-    url: string
-  ): Promise<'connection' | 'authorization' | undefined>;
-  connect(
-    actor: StandardActor,
-    id: string,
-    url: string,
-    consent: boolean,
-    protocolVersion?: string
-  ): Promise<unknown>;
-  hosted: {
-    start(
-      actor: StandardActor,
-      ownerId: string,
-      onStage: (stage: MemoryStartStage) => void
-    ): Promise<void>;
-    origin(): string | undefined;
-    status(actor: StandardActor): Promise<{ libraryId: string; engineOrigin: string } | undefined>;
-    stop(actor: StandardActor): Promise<void>;
-  };
-  available(): boolean;
-  legacyCoreActive(): Promise<boolean>;
-  /** A rollback after a failed start, or the restore at boot, did not converge. */
-  restoreFailed(error: unknown, step: 'resume' | 'restore' | 'rollback'): void;
-}
-
+import type { MemoryServerHost } from '../../../composition/slots/memory.host.js';
+export type { MemoryServerHost };
 const stageFailure: Record<MemoryStartStage, string> = {
   plugin: 'engine_unavailable',
   listener: 'listener_failed',

@@ -476,7 +476,7 @@ export class LocalConnectedModels {
               maxOutputTokens: model.resource.maxOutputTokens ?? null
             }
           },
-          { origin, resolve: governance.goalBudget, reservations }
+          { origin, resolve: governance.goalBudget, reservations, singleInferencePeer: true }
         ).generate(request);
       }
       return remote.generate(
@@ -553,7 +553,7 @@ export class LocalConnectedModels {
                 maxOutputTokens: model.resource.maxOutputTokens ?? null
               }
             },
-            { resolve: governance.goalBudget, reservations }
+            { resolve: governance.goalBudget, reservations, singleInferencePeer: true }
           ).generate(boundedRequest);
         }
         return remote.generate(request);

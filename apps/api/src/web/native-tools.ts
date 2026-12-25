@@ -1,13 +1,17 @@
-import { createAgentCreatorPlugin } from '@keeco/agent-creator';
-import { createAgentOptimizerPlugin } from '@keeco/agent-optimizer';
-import { modelToolContributions } from '@keeco/plugins/model-routing';
-import { createCreatorRegistryPlugin } from '@keeco/creator-runtime';
+import { resourceOperation } from '@keeco/plugins/composition/resource-policy';
+import type { CreatorActor } from '@keeco/creator-runtime';
+import providers, {
+  type WebNativeContribution,
+  type WebNativeLookup
+} from '@keeco/plugins/composition/bindings/web.native';
 import {
   CapabilityPermissions,
   WorkflowTaskTarget,
   createAgentCreationProvenanceReader,
   createCreatorNativeProvenanceReader,
   createNativeAgentToolsPlugin,
+  creatorPluginRegistrations,
+  optimizerPluginRegistrations,
   createPersonalCreatorServices,
   createPersonalOptimizationServices,
   createRunPrincipalReader,
@@ -16,24 +20,12 @@ import {
   type WorkflowSubtaskPort
 } from '@keeco/execution-plane';
 import { pgAccountPluginContext, readResourceIdentity } from '@keeco/identity';
-import { createOptimizationRegistryPlugin } from '@keeco/optimization-runtime';
 import {
   createBusinessToolContributions,
   mountBusinessCapabilities
 } from '@keeco/plugins/composition';
-import { meetingToolContributions } from '@keeco/plugins/meeting';
-import { createNotificationsResourcePlugin } from '@keeco/plugins/notifications';
-import { createProjectsResourcePlugin } from '@keeco/plugins/projects';
-import { pgProjects, createSessionsResourcePlugin } from '@keeco/plugins/sessions';
-import { createPersonalTodosPlugin } from '@keeco/plugins/todos';
-import { createSkillCreatorPlugin } from '@keeco/skill-creator';
-import { createSkillOptimizerPlugin } from '@keeco/skill-optimizer';
 import { publishNativeRunObservation } from '../cordis-native-events.js';
-import {
-  browserNativeToolSpecs,
-  computerNativeToolSpecs,
-  createInteractionPermissionBoundary
-} from '../interaction-compose.js';
+import { createInteractionPermissionBoundary } from '../interaction-compose.js';
 import { PluginUnavailableError } from '../plugin-errors.js';
 import { sessionRuntimeSummaries } from '../session-catalog.js';
 import { workspaceSkillProvider } from '../workspace-skill-provider.js';
@@ -46,10 +38,9 @@ import {
   type NativeAgentTools
 } from '@keeco/execution-plane';
 import { join } from 'node:path';
-import { type NotificationRouteOptions } from '../notifications.js';
+import type { FastifyRequest } from 'fastify';
 import { WebPluginAdmission } from '../web-plugin-admission.js';
 import { webPluginPolicy } from '../web-plugin-policy.js';
-import { pgSessionStore } from '@keeco/plugins/sessions';
 import type { SkillsAndSandboxScope } from './skills-sandbox.js';
 
 /** Declared by a later part; read only once that part has run. */
@@ -60,7 +51,7 @@ type Later = {
 /** @internal */
 export async function composeNativeTools(d: SkillsAndSandboxScope) {
   const {
-    accountBundles,
+    webBundles,
     accountParticipation,
     agentSessionDebug,
     artifacts,
@@ -73,9 +64,7 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
     modelPolicy,
     monitor,
     nativeBundleOwner,
-    nativeBundles,
     nonModelUsage,
-    notifications,
     optimizationRegistry,
     pool,
     researchTools,
@@ -91,8 +80,7 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
     skillHubTarget,
     skills,
     skillsAdmin,
-    standardPlugins,
-    webTodos
+    standardPlugins
   } = d;
   const later = d as unknown as Later;
   if (pool && skills && catalogStore && modelPolicy && d.sessionModelCall) {
@@ -105,18 +93,9 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
             directory: join(config.artifacts.directory, 'creator-code')
           })
         : null;
-    await composition.mount({
-      name: '@keeco/creator-runtime',
-      plugin: createCreatorRegistryPlugin(d.creatorRegistry)
-    });
-    await composition.mount({
-      name: '@keeco/skill-creator',
-      plugin: createSkillCreatorPlugin(retained?.skill)
-    });
-    await composition.mount({
-      name: '@keeco/agent-creator',
-      plugin: createAgentCreatorPlugin(retained?.agent)
-    });
+    await composition.mount(d.authoring.creatorRegistration());
+    for (const registration of creatorPluginRegistrations(retained))
+      await composition.mount(registration);
     d.creatorServices = createPersonalCreatorServices({
       pool,
       creationProofActive: runActorActive,
@@ -127,7 +106,7 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
       modelPolicy,
       modelCall: d.sessionModelCall,
       skills,
-      research: researchTools,
+      ...(researchTools ? { research: researchTools } : {}),
       ...(retained ? { code: retained.code } : {})
     });
     const retainedOptimizers =
@@ -143,21 +122,12 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
       optimizationRegistry.setRecovery(
         async (pin) => (await retainedOptimizers.code.load(pin)).contribution
       );
-      await composition.mount({
-        name: '@keeco/optimization-runtime',
-        plugin: createOptimizationRegistryPlugin(optimizationRegistry)
-      });
-      await composition.mount({
-        name: '@keeco/skill-optimizer',
-        plugin: createSkillOptimizerPlugin(retainedOptimizers?.skill)
-      });
-      await composition.mount({
-        name: '@keeco/agent-optimizer',
-        plugin: createAgentOptimizerPlugin(retainedOptimizers?.agent)
-      });
+      await composition.mount(d.authoring.optimizationRegistration());
+      for (const registration of optimizerPluginRegistrations(retainedOptimizers))
+        await composition.mount(registration);
       d.optimizationServices = createPersonalOptimizationServices({
         pool,
-        research: researchTools,
+        ...(researchTools ? { research: researchTools } : {}),
         registry: optimizationRegistry,
         ...(skillEvaluation ? { evaluation: skillEvaluation.service } : {}),
         models: catalogStore,
@@ -168,11 +138,17 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
       });
     }
   }
-  if (webTodos)
-    await runtime.composition.mount({
-      name: '@keeco/plugins/todos',
-      plugin: createPersonalTodosPlugin(webTodos.service)
-    });
+  const modules: readonly WebNativeContribution<SkillsAndSandboxScope>[] = providers;
+  if (new Set(modules.map((entry) => entry.packageKey)).size !== modules.length)
+    throw new Error('Duplicate web native provider');
+  const lookup: WebNativeLookup<SkillsAndSandboxScope> = (key) => d[key];
+  const separate = new Set(
+    modules.filter((entry) => entry.separateAdmission).map((entry) => entry.packageKey)
+  );
+  for (const module of modules) {
+    const registration = module.startup?.(lookup);
+    if (registration) await runtime.composition.mount(registration);
+  }
   const nativePluginAdmission =
     pool && standardPlugins && accountParticipation
       ? new WebPluginAdmission({
@@ -180,46 +156,13 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
           service: standardPlugins,
           host: nativeBundleOwner,
           sharedReady: d.sharedBundleReady,
-          bundles: [...nativeBundles, ...accountBundles].filter(
-            (bundle) => bundle.supply.packageKey !== '@keeco/plugins/model-routing'
-          ),
+          bundles: webBundles.filter((bundle) => !separate.has(bundle.supply.packageKey)),
           ownerContext: (id) => pgAccountPluginContext(pool, id)
         })
       : null;
   if (pool && nativePluginAdmission) {
-    await composition.mountAll([
-      {
-        name: '@keeco/plugins/sessions',
-        plugin: createSessionsResourcePlugin({
-          service: pgSessionStore(pool),
-          probe: async () => {
-            await pool.query('SELECT id FROM sessions LIMIT 0');
-          }
-        })
-      },
-      {
-        name: '@keeco/plugins/projects',
-        plugin: createProjectsResourcePlugin({
-          service: pgProjects(pool),
-          probe: async () => {
-            await pool.query('SELECT id FROM projects LIMIT 0');
-          }
-        })
-      },
-      ...(notifications
-        ? [
-            {
-              name: '@keeco/plugins/notifications',
-              plugin: createNotificationsResourcePlugin({
-                service: notifications,
-                probe: async () => {
-                  await pool.query('SELECT id FROM app_notifications LIMIT 0');
-                }
-              })
-            }
-          ]
-        : [])
-    ]);
+    const registrations = modules.flatMap((entry) => entry.resource?.(pool, lookup) ?? []);
+    if (registrations.length) await composition.mountAll(registrations);
   }
   const applicationPolicy: ReturnType<typeof webPluginPolicy> | undefined =
     pool && nativePluginAdmission ? webPluginPolicy(pool, nativePluginAdmission) : undefined;
@@ -235,17 +178,19 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
           request.sessionPrincipal?.accountAuthentication,
           actor,
           'files',
-          capability === 'files.list' ? ['files.list', 'files.read'] : ['files.read'],
+          capability === resourceOperation('listFiles')
+            ? [resourceOperation('listFiles'), resourceOperation('readFile')]
+            : [resourceOperation('readFile')],
           read
         )
     : undefined;
   const businessPermissions = pool
     ? new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list)
     : null;
-  const notificationPolicy: NonNullable<NotificationRouteOptions['withReadPolicy']> = async (
-    request,
-    capability,
-    action
+  const notificationPolicy = async <T>(
+    request: FastifyRequest,
+    capability: string,
+    action: () => Promise<T>
   ) => {
     if (!pool || !businessPermissions) throw new Error('notification_policy_unavailable');
     const auth = request.sessionPrincipal?.accountAuthentication;
@@ -284,9 +229,7 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
       contributions: createBusinessToolContributions({
         services: [
           ...(businessModules?.tools ?? []),
-          ...(webTodos?.tools ?? []),
-          ...(pool ? meetingToolContributions(() => d.meetingOwners) : []),
-          ...(pool ? modelToolContributions(() => d.modelToolOwners) : [])
+          ...(pool ? modules.flatMap((entry) => entry.tools?.(lookup) ?? []) : [])
         ],
         ...(pool && businessPermissions
           ? {
@@ -304,12 +247,16 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
               }
             }
           : {}),
-        research: {
-          service: researchTools,
-          pins: () => d.workflowAgentPins,
-          debug: () => agentSessionDebug,
-          store: runStore
-        },
+        ...(researchTools
+          ? {
+              research: {
+                service: researchTools,
+                pins: () => d.workflowAgentPins,
+                debug: () => agentSessionDebug,
+                store: runStore
+              }
+            }
+          : {}),
         ...(pool ? { automation: () => runtime.context.automationCreator ?? null } : {}),
         ...(d.creatorServices
           ? {
@@ -324,7 +271,7 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
                 }),
                 registry: d.creatorRegistry,
                 service: () => d.creatorServices!.service,
-                catalog: (actor) => d.creatorServices!.catalog(actor)
+                catalog: (actor: CreatorActor) => d.creatorServices!.catalog(actor)
               }
             }
           : {}),
@@ -407,22 +354,12 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
         new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list)
       )
     : null;
-  runtime.harness.capabilityCatalog.declareUnavailable(
-    browserNativeToolSpecs(),
-    '浏览器宿主尚未启用，或缺少附件与身份服务。'
-  );
-  runtime.harness.capabilityCatalog.declareUnavailable(
-    computerNativeToolSpecs(),
-    '计算机驱动尚未配置或未通过宿主校验。'
-  );
+  for (const { unavailable } of modules) {
+    if (unavailable)
+      runtime.harness.capabilityCatalog.declareUnavailable(unavailable.specs(), unavailable.reason);
+  }
 
-  // B05: project the native tool inventory and the first-party Office
-  // executor onto the harness generation's ToolRuntime. The run-context
-  // resolver is a REAL binding: the calling agent's DSH session id resolves
-  // the KeeCo run through the agent_session_mappings table (C10 mapping),
-  // then the ledger RunRecord loads from the run store. No session (a
-  // global call) or no mapping fails closed — never executes without
-  // ledger facts (I-04).
+  // No native dispatch without a mapped run and a live account and session.
   const nativeRunResolver = async (input: {
     readonly toolName: string;
     readonly runtimeSessionId: string | null;
@@ -468,10 +405,17 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
     register: (definitions) => runtime.harness.registerCapabilityTools(definitions),
     runFor: nativeRunResolver
   });
-  if (d.officeRuntime) {
+  const prefixes = new Set<string>();
+  for (const entry of modules) {
+    const binding = entry.executor?.(lookup);
+    if (!binding) continue;
+    const { namePrefix, name, executor } = binding;
+    if (!namePrefix || prefixes.has(namePrefix))
+      throw new Error('Invalid or duplicate native executor prefix: ' + namePrefix);
+    prefixes.add(namePrefix);
     runtime.harness.registerCapabilityTools(
       defineExecutorToolDefinitions(
-        d.officeRuntime.executor,
+        executor,
         async (input: {
           readonly toolName: string;
           readonly args: Record<string, unknown>;
@@ -479,53 +423,40 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
           readonly runtimeSessionId: string | null;
           readonly callId: string;
         }) => {
-          // Same real binding: session → mapped run → ledger invocation
-          // context; the operation handler then re-authorizes against the
-          // installation pin exactly as the ledger loop does (C07.15).
           const run = await nativeRunResolver(input);
-          // R08.2: a harness lease may pin only the run's SEALED composition
-          // publication. No placeholder publication, no fake lease — a run
-          // without a sealed publication or without a live generation running
-          // it refuses here, before any Office effect.
+          // A lease may pin only the sealed publication of this run.
           const publicationId = run.composition?.publicationId ?? null;
           if (!publicationId)
             throw new Error(
-              `office_native_context_required: run ${run.id} has no sealed composition publication to pin an Office dispatch`
+              `${namePrefix}_native_context_required: run ${run.id} has no sealed composition publication to pin an ${name} dispatch`
             );
           const generation = runtime.harness.activeGeneration;
           if (!generation || generation.publicationId !== publicationId)
             throw new Error(
-              `office_native_context_required: no active harness generation runs publication ${publicationId} of run ${run.id}`
+              `${namePrefix}_native_context_required: no active harness generation runs publication ${publicationId} of run ${run.id}`
             );
-          // R08.1/R08.3: the logical call id comes from the DSH ToolRunContext
-          // and the attempt id is DERIVED from ledger facts (run + call) —
-          // deterministic and idempotent across retries, never Date.now().
-          const attemptId = `office:${run.id}:${input.callId}`;
+          // Retries of one call share the same attempt identity.
+          const attemptId = `${namePrefix}:${run.id}:${input.callId}`;
           const invocation = invocationOf(
             {
               run,
               call: { id: input.callId },
-              command: { capabilityId: `plugin.${d.officeRuntime!.executor.pluginKey}` }
+              command: { capabilityId: `plugin.${executor.pluginKey}` }
             },
             { id: attemptId, generation: run.leaseGeneration }
           );
-          // First production consumer of the shared invocation binder
-          // (R08.4): one REAL lease covering the full async call — the
-          // caller's cancellation fuses under the lease signal (each layer
-          // may only tighten, §17.3) and the exact-once release runs in the
-          // operation bridge's finally.
           const trusted = await bindTrustedInvocation(runtime.harness, generation, {
             invocation,
             attemptId,
             leaseGeneration: run.leaseGeneration,
             publicationId,
-            bindingId: `office:${run.id}`,
+            bindingId: `${namePrefix}:${run.id}`,
             kind: 'tool',
             extraSignals: [input.signal]
           });
           return { ...trusted, installation: invocation.tool?.plugin ?? null };
         },
-        { namePrefix: 'office' }
+        { namePrefix }
       )
     );
   }

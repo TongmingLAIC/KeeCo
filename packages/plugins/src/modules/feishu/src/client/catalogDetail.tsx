@@ -1,3 +1,5 @@
+import { useContext, type ReactNode } from 'react';
+import { PluginConnectionOverview } from '@keeco/components/advanced/market/PluginAccountRow';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { FeishuMobile } from './FeishuMobile';
 export { FeishuMobile };
@@ -6,6 +8,18 @@ import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { FeishuPluginPermissions } from './FeishuPluginPermissions';
 
 export { FeishuPluginPermissions };
+function FeishuCatalogAccounts({ children }: { children: ReactNode }) {
+  const overview = useContext(PluginConnectionOverview);
+  if (overview) return children;
+  return (
+    <PluginConnectionOverview.Provider
+      value={{ scope: copy('飞书账号'), permission: copy('按需授权') }}
+    >
+      {children}
+    </PluginConnectionOverview.Provider>
+  );
+}
+
 export const feishuCatalogDetail: CatalogDetailProvider = ({
   pkg,
   enabledId,
@@ -19,18 +33,19 @@ export const feishuCatalogDetail: CatalogDetailProvider = ({
       handlesDeclaredAccess: true,
       description: copy('在本机连接飞书，查看我负责的任务和日程。')
     };
+  const accounts = (
+    <FeishuPluginPermissions
+      pkg={pkg}
+      installationId={enabledId}
+      resourceControls={resourceControls}
+      renderCapabilities={renderCapabilities}
+    />
+  );
   return {
     accountLayout: true,
-    accounts: (
-      <FeishuPluginPermissions
-        pkg={pkg}
-        installationId={enabledId}
-        resourceControls={resourceControls}
-        renderCapabilities={renderCapabilities}
-      />
-    ),
+    accounts: enabledId ? <FeishuCatalogAccounts>{accounts}</FeishuCatalogAccounts> : accounts,
     handlesDeclaredAccess: true,
     capabilitiesInDetails: true,
-    description: copy('在会话里查阅消息和邮件、更新文档、创建任务和日程。')
+    description: copy('连接飞书账号，管理授权和查看调用记录。')
   };
 };

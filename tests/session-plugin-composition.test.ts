@@ -462,7 +462,7 @@ it.each(['cordis', 'connector'] as const)(
 
 it('mounts only the requested default installation and shares concurrent loads in its scope', async () => {
   const root = new Context();
-  const agent = { ctx: root };
+  const agent = { ctx: root, session: { workingEvents: () => [] } };
   const scope = createScope(root, agent);
   const selection = (key: string) => ({
     cordis: { sourceNamespace: 'fixture', packageKey: key },

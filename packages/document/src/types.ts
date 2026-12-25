@@ -277,6 +277,7 @@ export interface DocumentRevisionMetadata {
 /** Legacy domain.Attachment: bytes on the attachment data plane. */
 export interface DocumentAttachmentBytes<TBytes extends Uint8Array = Uint8Array> {
   readonly id: string;
+  readonly originalFile?: true;
   /** Canonical immutable byte-store id; the public attachment id may be an alias. */
   readonly artifactId?: string;
   /** Trusted publication/import lookup key, distinct from both entity IDs. */
@@ -287,6 +288,56 @@ export interface DocumentAttachmentBytes<TBytes extends Uint8Array = Uint8Array>
 }
 
 export type DocumentAttachment = DocumentAttachmentBytes<Buffer>;
+
+export interface AttachmentUnderstanding {
+  attachmentId: string;
+  name: string;
+  format: string;
+  contentDigest: string;
+  parserVersion: string;
+  text: string;
+  /** Original format-specific blocks, pages, sheets, cells and coverage facts. */
+  structure: Record<string, unknown>;
+  coverage: 'complete' | 'partial' | 'no-extractable-text';
+  target: Record<string, unknown> | null;
+}
+
+export interface AttachmentTextExtraction {
+  sheets?: {
+    key: string;
+    name: string;
+    cells: { cell: string; value: string; type: string; formula: string; calculation: string }[];
+  }[];
+  text: string;
+  truncated: boolean;
+  parserVersion: string;
+  contentDigest: string;
+  parseDigest: string;
+}
+
+export interface AttachmentReader {
+  understandAttachment(
+    actor: DocumentActor,
+    id: string,
+    target?: Record<string, unknown>,
+    signal?: AbortSignal
+  ): Promise<AttachmentUnderstanding>;
+  renderAttachmentPages(
+    actor: DocumentActor,
+    id: string,
+    range?: { fromPage?: number; count?: number },
+    signal?: AbortSignal
+  ): Promise<{
+    contentDigest: string;
+    pages: readonly {
+      name: string;
+      attachmentId: string;
+      mimeType: string;
+      digest: string;
+      byteSize: number;
+    }[];
+  }>;
+}
 
 export interface DocumentAttachmentsPort<TBytes extends Uint8Array = Uint8Array> {
   /** Owner-scoped optional lookup. Only an absent attachment returns null; authorization failures reject. */

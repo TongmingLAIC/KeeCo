@@ -147,7 +147,6 @@ export function ReadOnlyArtifactPreview({
 export function ArtifactPreview(
   props: Parameters<typeof ReadOnlyArtifactPreview>[0] & {
     historical?: boolean;
-    onOfficeOpen?: () => void;
     onClose: () => void;
   }
 ): JSX.Element {

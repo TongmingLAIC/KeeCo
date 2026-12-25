@@ -73,7 +73,9 @@ async function createInvokeHarness(options: {
       ...(options.withRefresh
         ? {
             refresh: async () => ({
+              kind: 'refreshed',
               credential: { accessToken: 'refreshed-token' },
+              grantedScopes: ['read'],
               expiresAt: new Date(Date.now() + 3_600_000).toISOString()
             })
           }
@@ -92,7 +94,7 @@ async function createInvokeHarness(options: {
         id: 'ping',
         title: 'Ping',
         version: '1.0.0',
-        effect: 'read',
+        effect: 'idempotent',
         requiredScopes: ['read'],
         dataClasses: [],
         resourceType: 'demo.resource',
@@ -190,6 +192,7 @@ describe('ConnectionInvocationService expiry fail-closed guards (SQLite)', () =>
       await expect(
         harness.service.invoke({
           principal: harness.principal,
+          scope: harness.scope,
           connectorId: 'demo-connector',
           operationId: 'ping',
           connectionId: harness.connectionId,
@@ -224,6 +227,7 @@ describe('ConnectionInvocationService expiry fail-closed guards (SQLite)', () =>
     await expect(
       harness.service.invoke({
         principal: harness.principal,
+        scope: harness.scope,
         connectorId: 'demo-connector',
         operationId: 'ping',
         connectionId: harness.connectionId,
@@ -259,6 +263,7 @@ describe('ConnectionInvocationService expiry fail-closed guards (SQLite)', () =>
       await expect(
         harness.service.invoke({
           principal: harness.principal,
+          scope: harness.scope,
           connectorId: 'demo-connector',
           operationId: 'ping',
           connectionId: harness.connectionId,
@@ -306,6 +311,7 @@ describe('ConnectionInvocationService expiry fail-closed guards (SQLite)', () =>
     await expect(
       harness.service.invoke({
         principal: harness.principal,
+        scope: harness.scope,
         connectorId: 'demo-connector',
         operationId: 'ping',
         connectionId: harness.connectionId,
@@ -390,6 +396,7 @@ describe('ConnectionInvocationService expiry fail-closed guards (SQLite)', () =>
 
     const result = await harness.service.invoke({
       principal: harness.principal,
+      scope: harness.scope,
       connectorId: 'demo-connector',
       operationId: 'ping',
       connectionId: harness.connectionId,
@@ -409,9 +416,11 @@ describe('effectiveConnectionStatus expiry fail-closed guard', () => {
     connectorId: 'demo-connector',
     ownerKind: 'account' as const,
     ownerId: 'acct-1',
-    visibility: 'private' as const,
+    visibility: 'personal' as const,
     accountLabel: 'Demo',
     grantedOperations: ['ping'],
+    credential: { accessToken: 'test-token' },
+    credentialRevision: 1,
     status: 'active' as const,
     connectedAt: '2026-10-01T00:00:00.000Z',
     expiresAt: null as string | null

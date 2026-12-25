@@ -6,8 +6,8 @@ import type { FastifyRequest } from 'fastify';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { AgentLifecycleService, openSqliteAgentPlatformStore } from '@keeco/agent-platform';
+import { AgentPublicationSource } from '@keeco/plugins/composition/bindings/agent.publication';
 import {
-  AgentPublicationSource,
   pluginResourceRegistration,
   openComposition,
   sqliteOwnerRegistration
@@ -29,7 +29,7 @@ it('does not publish through captured objects after their Cordis provider is dis
       authorize: async () => false,
       owner: async () => null
     });
-    services.attachAgentSource(source);
+    services.attachAgentSource!(source);
     const publish = agentStorePublisher(
       source,
       store,
@@ -40,7 +40,7 @@ it('does not publish through captured objects after their Cordis provider is dis
     await fiber.dispose();
     await expect(
       Promise.resolve().then(() =>
-        services.verifyInstalledSkillDependency(
+        services.verifyInstalledSkillDependency!(
           { kind: 'account', id: newEntityId() },
           {
             tenantId: newEntityId(),

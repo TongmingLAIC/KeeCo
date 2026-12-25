@@ -21,7 +21,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { ComponentsProvider } from '@keeco/components/basic';
 import { OfficeReadOnlyPreview } from '@keeco/plugins/documents/client/OfficeReadOnlyPreview';
-import { EditorDraftScope } from '@keeco/plugins/documents/client/editorDraftStorage';
+import { EditorDraftScope } from '@keeco/shared/pluginUI/editorDraftStorage';
 import { setupI18n } from '../shared/domain/i18n';
 import '@keeco/components/basic/reset.css';
 import '@keeco/components/basic/foundations.css';

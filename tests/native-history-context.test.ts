@@ -38,7 +38,13 @@ import {
   joinContextSections,
   type SystemPrompt
 } from '@keeco/harness/runtime/context';
-import { createUserMessage } from '@keeco/harness/runtime/types';
+import {
+  createAssistantMessage,
+  createToolResultMessage,
+  createUserMessage,
+  ToolCallId,
+  type Message
+} from '@keeco/harness/runtime/types';
 import { assembleContextFor, type AgentRegistry } from '@keeco/harness/runtime/agent';
 import { Session, SessionId } from '@keeco/harness/runtime/session';
 import { evidenceFixture } from './fixtures/session-evidence.js';
@@ -123,6 +129,91 @@ function runtimeSnapshot(
 }
 
 describe('native shared history policy', () => {
+  it('keeps completed tool batches in the governed prefix without moving a snapshot across user corrections', async () => {
+    const seen: ModelGenerateRequest[] = [];
+    const adapter = new GovernedLlmAdapter({ route: { name: 'fixture' } }, () => ({
+      id: 'fixture',
+      async generate(request) {
+        seen.push(request);
+        return { content: 'done', toolCalls: [] };
+      }
+    }));
+    const send = async (messages: Message[]) => {
+      for await (const _chunk of adapter.stream({
+        provider: 'route',
+        model: 'fixture',
+        messages,
+        system: 'stable',
+        tools: [{ name: 'read', description: 'read', parameters: { type: 'object' } }]
+      })) {
+        /* drain */
+      }
+      const request = seen.at(-1)!;
+      assertContextPackInput(request, request.contextPack!);
+      return request;
+    };
+    const user = (text: string) =>
+      createUserMessage({
+        source: { kind: 'user' },
+        content: [{ type: 'text', text }]
+      });
+    const calls = [ToolCallId('a'), ToolCallId('b')];
+    const reply = createAssistantMessage({
+      source: { provider: 'route', model: 'fixture' },
+      content: calls.map((id) => ({ type: 'tool-call', name: 'read', arguments: '{}', id }))
+    });
+    const results = calls.map((callId) =>
+      createToolResultMessage({
+        callId,
+        isError: false,
+        content: [{ type: 'text', text: 'evidence ' + callId }]
+      })
+    );
+    const snapshot = (text: string) => runtimeSnapshot([{ name: 'project', text }]);
+    const history = [user('compare'), snapshot('old project access'), reply, ...results];
+    const before = await send(history);
+    const changed = await send([...history, snapshot('current project access')]);
+    expect(changed.instructions).toEqual(before.instructions);
+    expect(changed.tools).toEqual(before.tools);
+    expect(changed.transcript.slice(0, 4)).toEqual(before.transcript.slice(0, 4));
+    expect(changed.transcript.map((entry) => entry.role)).toEqual([
+      'user',
+      'assistant',
+      'tool',
+      'tool',
+      'user'
+    ]);
+    expect(changed.transcript.at(-1)?.content).toContain('current project access');
+    expect(JSON.stringify(changed.transcript)).not.toContain('old project access');
+    const correction = await send([...history, user('Only draft, never send.')]);
+    expect(correction.transcript.at(-1)?.content).toBe('Only draft, never send.');
+    const listed = (skills: string, project: string) =>
+      runtimeSnapshot([
+        { name: 'available_skills', text: skills },
+        { name: 'project', text: project }
+      ]);
+    const [task, , ...work] = history;
+    const started = [task!, listed('skill list', 'first folder state'), ...work];
+    const moved = await send([...started, listed('skill list', 'second folder state')]);
+    expect(moved.transcript[1]?.content).toContain('skill list');
+    expect(moved.transcript.at(-1)?.content).toContain('second folder state');
+    expect(moved.transcript.at(-1)?.content).not.toContain('skill list');
+    expect(JSON.stringify(moved.transcript)).not.toContain('first folder state');
+    const replaced = await send([...started, listed('new skill list', 'second folder state')]);
+    expect(replaced.transcript.at(-1)?.content).toContain('new skill list');
+    expect(JSON.stringify(replaced.transcript)).not.toContain('"skill list');
+    expect(replaced.transcript).toHaveLength(5);
+    const cleared = await send([
+      ...history,
+      createUserMessage({
+        source: { kind: 'runtime-context' },
+        content: [{ type: 'text', text: 'Current runtime context: none.' }]
+      })
+    ]);
+    expect(JSON.stringify(cleared.transcript)).not.toContain('old project access');
+    expect(history[1]?.source.kind).toBe('runtime-context');
+  });
+
   it('refreshes a restored text snapshot when its history section gains native roles', async () => {
     const ctx = new Context();
     try {
@@ -232,6 +323,7 @@ describe('native shared history policy', () => {
       });
       f.run.binding = {
         ...f.run.binding!,
+        sessionGuidanceVersion: 2,
         tools: [
           {
             capability: 'office.use',
@@ -372,8 +464,8 @@ describe('native shared history policy', () => {
       for (const request of client.calls) {
         const guidance = request.instructions?.join('\n');
         expect(guidance).toContain('tools.load with names');
-        expect(guidance).toContain('use catalog.search');
-        expect(guidance).toContain('Follow the use or setup action supplied in the catalog result');
+        expect(guidance).toContain('plugins.search');
+        expect(guidance).toContain('Follow the returned use or setup action');
         expect(guidance).toContain('agent.finish after checking');
         expect(
           request.tools.find((tool) => tool.id === 'test.operations')?.inputSchema

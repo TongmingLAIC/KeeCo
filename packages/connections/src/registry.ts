@@ -63,6 +63,8 @@ export type ProviderRefreshResult =
   | { readonly kind: 'expired' | 'unavailable' };
 
 export interface ProviderDefinitionHooks {
+  /** A registered host command identifier, never a command line from the client. */
+  readonly cliCommand?: string;
   /** Historical OAuth scopes do not opt an account into newly introduced effects. */
   readonly defaultDisabledModules?: readonly string[];
   /** Only an explicitly enabled parent can lift a child's default denial. */
@@ -105,6 +107,10 @@ export interface ProviderDefinitionHooks {
   } | null;
   /** Trusted extraction during authentication only; never return secrets or credential fingerprints. */
   connectionLabel?(credential: unknown, account: { subject: string; label: string }): string;
+  /** Check the binding before an app-password renewal can contact a replacement endpoint. */
+  sameSecretAccount?(stored: unknown, submitted: Record<string, unknown>): boolean;
+  validateOAuthRequest?(redirectUri: string, requestedScopes: readonly string[]): void;
+  canonicalOAuthScopes?(grantedScopes: readonly string[]): string[];
   /** Exact connection origins derived inside the trusted owner; never exposed to connector code. */
   connectionOrigins?(credential: unknown): readonly string[];
 
@@ -182,8 +188,12 @@ export interface EgressTransport {
 export interface ProviderDefinition extends ProviderManifest {
   /** Trusted device authorization endpoint authentication; token exchange uses client_secret_post. */
   readonly deviceAuthorizationClientAuth?: 'basic' | 'body';
-  /** 随客户端分发的公开客户端；机密客户端只能经 saveApp 写在云端。 */
-  readonly productApp?: { readonly clientId: string; readonly clientType: 'public' };
+  /** Product IDs and callback addresses come only from the trusted host. */
+  readonly productApp?: {
+    readonly clientId: string;
+    readonly clientType: 'public';
+    readonly redirectUris?: readonly string[];
+  };
   readonly hooks: ProviderDefinitionHooks;
   /** Trusted runtime capabilities, omitted from the browser manifest. */
   readonly transport?: EgressTransport;
@@ -208,6 +218,11 @@ export interface ConnectorDefinition {
   };
   /** 只允许受信内置包（如 CLI 托管）读取秘密。 */
   readonly needsSecret?: boolean;
+  /** The connector calls markEffectStarted itself before its first external write. Without
+   * this, reading the secret already counts as a possible write. */
+  readonly marksOwnWrites?: boolean;
+  /** Only this exact host adapter may use its own web-authorized accounts in a Run. */
+  readonly sessionAccountAdapter?: ConnectorAdapter;
   /** Domain implementation owned by an installed application. Never offered as
    * a standalone connector tool or invoked through generic connector authority. */
   readonly applicationOnly?: boolean;
@@ -580,7 +595,7 @@ export function providerCatalog(
           method !== null &&
           method.available(
             provider,
-            provider.applicationRequired === false ? null : emptyProductApp(provider),
+            provider.applicationRequired === false ? null : productAppView(provider),
             host
           )
       };
@@ -643,7 +658,7 @@ export function confidentialAppsSupported(
   );
 }
 
-function emptyProductApp(provider: ProviderDefinition): ProviderAppView {
+function productAppView(provider: ProviderDefinition): ProviderAppView {
   return {
     appId: '',
     providerId: provider.id,
@@ -651,7 +666,7 @@ function emptyProductApp(provider: ProviderDefinition): ProviderAppView {
     clientType: provider.productApp?.clientType ?? 'public',
     tenantId: null,
     clientId: provider.productApp?.clientId ?? '',
-    redirectUris: [],
+    redirectUris: [...(provider.productApp?.redirectUris ?? [])],
     status: 'active'
   };
 }
@@ -665,6 +680,7 @@ export function adaptLegacyConnector(
   adapter: ConnectorAdapter,
   options: {
     provider?: string;
+    sessionAccounts?: boolean;
     /** 注册表 id 缺省沿用 adapter.id；同提供方多连接器时需要区分。 */
     id?: string;
     hostRequirements?: HostRequirements;
@@ -680,6 +696,7 @@ export function adaptLegacyConnector(
     ...(options.hostRequirements ? { hostRequirements: options.hostRequirements } : {}),
     // 过渡桥按 §13 保留秘密读取：旧适配器直接拿凭据，只有受信内置包如此。
     needsSecret: true,
+    ...(options.sessionAccounts && { sessionAccountAdapter: adapter }),
     operations: adapter.operations.map((operation) => ({
       id: operation.id,
       title: operation.title,

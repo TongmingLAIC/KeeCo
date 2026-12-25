@@ -237,8 +237,8 @@ it('shows when a change-triggered task last checked its source on the phone', ()
             frequency: {
               kind: 'change',
               source: 'feishu',
-              timezone: 'Asia/Shanghai',
-              time: '09:00'
+              time: '09:00',
+              timezone: 'Asia/Shanghai'
             },
             observation: { status: 'waiting', checkedAt }
           }}

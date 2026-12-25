@@ -4,16 +4,14 @@ import { Building2, ChevronDown, Globe2, Link2, Plus, QrCode, Radio, ScanLine } 
 import { desktopConnectionLink, type PeerConnectionsStatus } from '@keeco/contracts';
 import { Button, Dropdown } from '@keeco/components/basic';
 import { ConnectionActionButton } from '@keeco/components/advanced/market/PluginAccountRow';
-import { AccountConnectionCode } from '@keeco/plugins/connections/client/AccountConnectionCode';
-import { PeerConnectDialog } from '@keeco/plugins/connections/client/PeerConnectDialog';
 import {
+  AccountConnectionCode,
+  PeerConnectDialog,
   ConnectionManagement,
-  useConnectionManagement
-} from '@keeco/plugins/connections/client/catalogDetail';
-import {
+  useConnectionManagement,
   AccountConnectionDialog,
   SystemScanDialog
-} from '@keeco/plugins/connections/client/SystemScanDialog';
+} from '@keeco/shared/pluginUI/workspaceConnections';
 import { accountConnectionQueryKey } from '@keeco/shared/hooks/useAccountConnection';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
@@ -50,7 +48,7 @@ export function StarmapConnectionActions({
     void client.invalidateQueries({ queryKey: ['local-peer-connections'] });
   }, [client]);
 
-  const controls = <ConnectionManagement local={local} {...management} />;
+  const controls = management && <ConnectionManagement local={local} {...management} />;
   const settings = standalone ? <div hidden>{controls}</div> : controls;
   if (!local)
     return (
@@ -112,7 +110,7 @@ export function StarmapConnectionActions({
             key: 'devices',
             icon: <Radio size={16} />,
             label: copy('管理设备连接'),
-            onClick: () => management.manage('devices')
+            onClick: () => management?.manage('devices')
           }
         : null,
     {
@@ -120,7 +118,7 @@ export function StarmapConnectionActions({
       label: copy(enterpriseUnavailable ? '管理企业连接' : '连接企业'),
       icon: <Building2 size={16} />,
       onClick: () => {
-        if (enterpriseUnavailable) management.manage('enterprise');
+        if (enterpriseUnavailable) management?.manage('enterprise');
         else setAction('enterprise');
       }
     }
@@ -201,6 +199,7 @@ export function StarmapConnectionActions({
       {action === 'enterprise' && (
         <AccountConnectionDialog
           open
+          enterprise
           title={copy('连接企业')}
           onClose={close}
           onAccountConnected={() => {

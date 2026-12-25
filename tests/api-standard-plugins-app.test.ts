@@ -13,6 +13,7 @@ afterEach(async () => {
 });
 
 const ENDPOINTS = [
+  { method: 'GET', url: '/api/v1/standard-plugins/runtime-capabilities' },
   { method: 'POST', url: '/api/v1/standard-plugins/imports' },
   { method: 'POST', url: '/api/v1/standard-plugins/installations' },
   { method: 'GET', url: '/api/v1/standard-plugins/installations/inst-1' },

@@ -28,6 +28,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
+import { readDefaultEnterprise } from '../../../scripts/release/client-config.mjs';
 import { MOBILE_UI_PRUNED, pruneMobileUi } from './mobile-ui-prune.mjs';
 import { MOBILE_UI_REPLACED, mobileUiReplacements } from './mobile-ui-replacements.mjs';
 
@@ -46,11 +47,18 @@ const stripRemoteFonts = {
   }
 };
 
+const enterprise = await readDefaultEnterprise();
 await build({
   configFile: resolve(repoRoot, 'src/client/vite.config.ts'),
   root: resolve(repoRoot, 'src/client'),
   base: '/',
   mode: 'production',
+  define: {
+    'import.meta.env.KEECO_DEFAULT_ENTERPRISE_ORIGIN':
+      JSON.stringify(enterprise?.defaultEnterpriseOrigin) ?? 'undefined',
+    'import.meta.env.KEECO_DEFAULT_ENTERPRISE_NAME':
+      JSON.stringify(enterprise?.defaultEnterpriseName) ?? 'undefined'
+  },
   plugins: [stripRemoteFonts, mobileUiReplacements(repoRoot)],
   build: {
     outDir,

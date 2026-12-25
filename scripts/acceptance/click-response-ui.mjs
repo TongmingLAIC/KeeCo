@@ -28,7 +28,7 @@ import {queryClient} from '${client}/app/queryClient.ts';
 import {apiGet} from '${client}/shared/api/client.ts';
 import {AuthContext} from '${client}/shared/auth/AuthContext.tsx';
 import {WorkspaceAccountMenu} from '${client}/app/workspace/WorkspaceAccountMenu.tsx';
-import {DocumentNavigationGuard} from '@keeco/plugins/documents/client/DocumentNavigationGuard';
+import {DocumentNavigationGuard} from '@keeco/components/advanced/DocumentNavigationGuard';
 import {App,Button} from '@keeco/components/basic';
 import {setupI18n} from '${client}/shared/i18n.ts';
 import '@keeco/components/basic/reset.css';

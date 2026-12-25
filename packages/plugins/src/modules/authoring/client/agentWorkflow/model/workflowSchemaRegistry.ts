@@ -1,8 +1,5 @@
-import {
-  parseWorkflowSpec,
-  type WorkflowSpec,
-  type NamedSchema
-} from '@keeco/plugins/agents/client/lifecycle';
+import type { WorkflowSpec, NamedSchema } from '@keeco/contracts/graph-definition';
+import { parseWorkflowSpec } from '@keeco/contracts/graph-definition-parser';
 import { isProtectedWorkflowSchemaName } from './agentDraftFactory';
 
 const SCHEMA_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,127}$/;

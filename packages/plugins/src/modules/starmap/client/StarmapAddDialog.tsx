@@ -1,7 +1,7 @@
 import { pluginDialogSlots } from '@keeco/components/advanced/market/PluginWorkspaceDialog';
 import { useState, type ReactNode } from 'react';
 import { Button, Input, ListItemButton, Modal, StatusNotice } from '@keeco/components/basic';
-import { InvitationInputActions } from '../../connections/client/InvitationInputActions';
+import { InvitationInputActions } from '@keeco/shared/pluginUI/workspaceConnections';
 import { CONNECTION_CODE_LIMIT } from '@keeco/contracts';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import building from './assets/Building.svg';

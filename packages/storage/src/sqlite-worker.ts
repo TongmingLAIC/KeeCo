@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { DatabaseSync, backup, type SQLInputValue, type StatementSync } from 'node:sqlite';
 import { chmodSync, openSync, closeSync, statSync } from 'node:fs';
 import { classifySqliteFailure, isSqliteOwnerErrorCode } from './sqlite-errors.js';
+import { tableEffects } from './sqlite-read-cache.js';
 import { setupRevision, SqliteStatements } from './sqlite-statements.js';
 
 const port = parentPort!;
@@ -13,6 +14,15 @@ let totalChangesStmt: StatementSync | undefined;
 
 function totalChanges(): number {
   return Number((totalChangesStmt!.get() as { changes: number | bigint }).changes);
+}
+function describeTables() {
+  return tableEffects(
+    db!
+      .prepare(
+        'SELECT type, name, tbl_name, sql FROM sqlite_schema UNION ALL SELECT type, name, tbl_name, sql FROM sqlite_temp_schema'
+      )
+      .all() as unknown as Parameters<typeof tableEffects>[0]
+  );
 }
 // Without statistics the planner cannot tell that a tenant index matches
 // every row of a single-tenant file, and scans through it.
@@ -127,6 +137,7 @@ port.on(
   (request: {
     id: number;
     measure?: boolean;
+    describe?: boolean;
     close?: boolean;
     backupPath?: string;
     hostFacts?: { diskType?: string };
@@ -354,6 +365,7 @@ port.on(
           id: request.id,
           result: results,
           totalChanges: totalChanges(),
+          ...(request.describe && { effects: describeTables() }),
           ...(request.measure && { workerMs: performance.now() - startedAt })
         });
       } catch (error) {

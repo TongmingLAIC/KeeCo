@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { AgentPlatformError, type NativeAgentBuildService } from '@keeco/plugins/agents';
+import { AgentPlatformError, type NativeAgentBuildService } from '@keeco/agent-platform';
 
 export function registerAgentNativeBuildRoutes(
   app: FastifyInstance,

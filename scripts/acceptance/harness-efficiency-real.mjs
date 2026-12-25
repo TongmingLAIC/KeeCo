@@ -77,7 +77,7 @@ const tasks = [
   {
     id: 'office-route',
     prompts: [
-      '请先用 catalog.search 查询本机插件，kind 填 plugin，query 填“Office 主题”。根据目录找到对应的操作，再实际读取 Office 的 PPTX 内置主题。最后只列两个查到的内置主题 ID。'
+      '请先用 plugins.search 查询本机插件，query 填“Office 主题”。根据目录找到对应的操作，再实际读取 Office 的 PPTX 内置主题。最后只列两个查到的内置主题 ID。'
     ]
   },
   {

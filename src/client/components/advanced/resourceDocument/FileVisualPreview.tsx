@@ -1,10 +1,10 @@
 import { fileReadFailure, type FileAccessFailure } from '@keeco/shared/domain/fileAccess';
-import { OfficePreviewContext } from '@keeco/shared/pluginUI/officePreview';
+import { useFileBytesPreview } from '@keeco/shared/pluginUI/filePreviews';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PdfContent } from './pdf/PdfContent';
-import { useContext, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { applyEdits, format as formatJson } from 'jsonc-parser';
 import { Button, IconButton, StatusNotice } from '@keeco/components/basic';
 import { Maximize, Minus, Plus } from 'lucide-react';
@@ -43,20 +43,14 @@ export function FileVisualPreview({
   mode?: 'preview' | 'source';
   controls?: boolean;
 }) {
-  const OfficeBytesPreview = useContext(OfficePreviewContext);
   const mobile = useMobileForm();
   useInterfaceLanguage();
   const kind = filePreviewKind(name, mediaType);
-  const officeFormat = /\.(doc|xls|ppt)$/i.test(name)
-    ? undefined
-    : kind === 'word'
-      ? 'docx'
-      : kind === 'sheet'
-        ? 'xlsx'
-        : kind === 'slides'
-          ? 'pptx'
-          : undefined;
-  const identity = useMemo(() => ({}), [sourceKey, name, mediaType, sizeBytes, loadBlob]);
+  const BytesPreview = useFileBytesPreview(name, mediaType, kind);
+  const identity = useMemo(
+    () => ({}),
+    [sourceKey, name, mediaType, sizeBytes, loadBlob, BytesPreview]
+  );
   const [attempt, setAttempt] = useState(0);
   const [localMode, setLocalMode] = useState<'preview' | 'source'>('preview');
   const mode = requestedMode ?? (mobile ? 'preview' : localMode);
@@ -86,10 +80,7 @@ export function FileVisualPreview({
     };
     const textual = ['html', 'markdown', 'text', 'table', 'svg'].includes(kind);
     const max = filePreviewByteLimit(kind);
-    if (
-      kind === 'other' ||
-      ((!officeFormat || !OfficeBytesPreview) && ['word', 'sheet', 'slides'].includes(kind))
-    ) {
+    if (!BytesPreview && !textual && !['image', 'pdf', 'audio', 'video'].includes(kind)) {
       fail(interfaceCopy('此文件格式目前无法渲染。'), true);
       return;
     }
@@ -102,14 +93,14 @@ export function FileVisualPreview({
         if (controller.signal.aborted) return;
         if (blob.size > max)
           return fail(interfaceCopy('文件超过当前预览大小限制，无法渲染。'), true);
-        if (textual) {
+        if (textual && !BytesPreview) {
           const text = await blob.text();
           if (!controller.signal.aborted) {
             if (kind === 'svg')
               url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }));
             setState({ identity, content: { text, url } });
           }
-        } else if (kind === 'pdf' || officeFormat) {
+        } else if (kind === 'pdf' || BytesPreview) {
           const bytes = new Uint8Array(await blob.arrayBuffer());
           if (!controller.signal.aborted) setState({ identity, content: { bytes } });
         } else {
@@ -129,17 +120,7 @@ export function FileVisualPreview({
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [
-    identity,
-    kind,
-    officeFormat,
-    OfficeBytesPreview,
-    name,
-    mediaType,
-    sizeBytes,
-    loadBlob,
-    attempt
-  ]);
+  }, [identity, kind, BytesPreview, name, mediaType, sizeBytes, loadBlob, attempt]);
   const fail = (message: string) => {
     setState({ identity, error: message, renderFailure: true });
     failureCallback.current?.(message);
@@ -168,7 +149,7 @@ export function FileVisualPreview({
     return (
       <ContentState layout="fill" loadingSize={40} busy title={interfaceCopy('正在渲染文件…')} />
     );
-  if (OfficeBytesPreview && officeFormat && content.bytes)
+  if (BytesPreview && content.bytes)
     return (
       <Suspense
         fallback={
@@ -180,7 +161,7 @@ export function FileVisualPreview({
           />
         }
       >
-        <OfficeBytesPreview bytes={content.bytes} format={officeFormat} onFailure={fail} />
+        <BytesPreview name={name} mediaType={mediaType} bytes={content.bytes} onFailure={fail} />
       </Suspense>
     );
   const hasSource = ['html', 'markdown', 'svg', 'table'].includes(kind);

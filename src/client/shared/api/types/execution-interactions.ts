@@ -127,6 +127,7 @@ export interface CollaborationApprovalHistoryView {
 }
 
 export interface AgentAttachmentView {
+  originalFile?: true;
   nativeInputReady?: boolean;
   textExtractionStatus?: 'ready' | 'failed' | 'not_required';
   id: string;

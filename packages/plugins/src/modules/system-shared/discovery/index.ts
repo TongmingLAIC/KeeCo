@@ -4,11 +4,14 @@ export { readTarget } from './reads.js';
 import { manualEntries, indirectEntries, referenceLookups } from './handoffs.js';
 import { mapOpen, mapLookup, mapRoute, locationRead, localWeather } from './maps.js';
 import { musicLibrary, playbackReads, playbackChanges } from './media.js';
+import { photoLibraryReads, photoSave } from './selection.js';
 
 const explicitEntries = new Set([
   ...referenceLookups,
   ...manualEntries,
   ...indirectEntries,
+  ...photoLibraryReads,
+  photoSave,
   mapOpen,
   mapLookup,
   mapRoute,

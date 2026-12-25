@@ -8,7 +8,7 @@ import { SettingsCenter } from './SettingsCenter';
 const SettingsPage = lazy(() => import('../pages/SettingsPage'));
 const ModelSettingsPage = lazy(() => import('./ModelSettingsPage'));
 const MobileDeviceData = lazy(() => import('./MobileDeviceData'));
-const NotificationsPage = lazy(() => import('../pages/NotificationsPage'));
+const NotificationsPage = lazy(() => import('@keeco/plugins/notifications/client/NotificationsPage'));
 const ProfilePage = lazy(() => import('../pages/ProfilePage'));
 
 /**

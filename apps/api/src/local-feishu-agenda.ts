@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { isDeepStrictEqual } from 'node:util';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { AppStoreError } from '@keeco/plugin-platform/resources';
@@ -8,7 +9,8 @@ import type {
   AppStoreManifest
 } from '@keeco/contracts';
 import type { ConnectionInvocationService } from '@keeco/connections';
-import { FEISHU_APP_REVISION, type PluginResourceServices } from '@keeco/plugins/composition';
+import { requireCollaboration } from './collaboration-bridge.js';
+import { type PluginResourceServices } from '@keeco/plugins/composition';
 import type { AuthorizationPortService } from '@keeco/identity';
 import type { LocalPluginCredentialAuthority } from './plugin-credential-authority.js';
 import type {
@@ -16,6 +18,10 @@ import type {
   ExternalAppContainers
 } from './plugin-resource-external-containers.js';
 import { createAppStoreAgendaCalendars } from './installed-agenda-calendar-resources.js';
+
+const readEventsSchema = z.object({
+  events: z.array(z.looseObject({ participants: z.array(z.string()).optional() }))
+});
 
 export function feishuAgendaCapabilities(manifest: AppStoreManifest): string[] {
   const operations =
@@ -41,7 +47,9 @@ export async function localFeishuAgenda(options: {
   policy<T>(userId: string, capability: string, task: () => Promise<T>): Promise<T>;
   coordinate<T>(key: string, task: () => Promise<T>): Promise<T>;
 }) {
-  const host = options.store.feishuHost;
+  const bridge = requireCollaboration();
+  const calendar = bridge.calendar(options.store);
+  const host = calendar?.active;
   const owner = await options.owner();
   if (!host || !owner) throw new AppStoreError('app_store_host_unavailable');
   const ownerRef = { kind: 'local-owner' as const, id: owner.ownerId };
@@ -49,7 +57,7 @@ export async function localFeishuAgenda(options: {
     ownerRef,
     'keeco.native-descriptions',
     'feishu',
-    FEISHU_APP_REVISION
+    bridge.revision
   );
   if (!mapping) throw new AppStoreError('app_store_source_drift');
   const itemId = mapping.item.id;
@@ -80,7 +88,7 @@ export async function localFeishuAgenda(options: {
         : invocation.principal;
     if (
       !isDeepStrictEqual(current, owner) ||
-      options.store.feishuHost !== host ||
+      calendar?.active !== host ||
       initiator.kind !== 'local-owner' ||
       initiator.ownerId !== owner!.ownerId ||
       initiator.deviceId !== owner!.deviceId ||
@@ -257,7 +265,7 @@ export async function localFeishuAgenda(options: {
         })
       );
     },
-    async read(invocation, source, range) {
+    async read(invocation, source, range, externalId) {
       if (capabilityOf(invocation) !== 'agenda.events.read') throw denied();
       const use = (await uses(invocation, owner.ownerId)).find(
         (entry) => entry.installationId === source.data.installationId
@@ -297,7 +305,11 @@ export async function localFeishuAgenda(options: {
             operationId: 'read-events',
             operationVersion: operation.version,
             connectionId: reference.recordId,
-            input: { calendarId: source.calendarId, ...range },
+            input: {
+              calendarId: source.calendarId,
+              ...range,
+              ...(externalId ? { eventId: externalId } : {})
+            },
             validateResourceAuthority: async ({ connection }) => {
               await verify();
               if (
@@ -309,9 +321,15 @@ export async function localFeishuAgenda(options: {
             }
           });
           await verify();
-          if (!result.output || typeof result.output !== 'object' || !('events' in result.output))
-            throw new AppStoreError('app_store_host_unavailable');
-          return { label: '飞书日历', events: result.output.events, cancelledIds: [] };
+          const output = readEventsSchema.safeParse(result.output);
+          if (!output.success) throw new AppStoreError('app_store_host_unavailable');
+          const detail = output.data.events.find((event) => event.participants);
+          return {
+            label: '飞书日历',
+            events: output.data.events.map(({ participants: _participants, ...event }) => event),
+            cancelledIds: [],
+            ...(detail ? { participants: detail.participants } : {})
+          };
         })
       );
     }

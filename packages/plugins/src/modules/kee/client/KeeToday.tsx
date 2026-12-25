@@ -203,6 +203,7 @@ function DueList({
  * judgement, and the follow-up digest, each a collapsible count-badged card.
  */
 export function KeeToday({
+  feishu,
   resident,
   running,
   waiting,
@@ -215,6 +216,7 @@ export function KeeToday({
   onOpenView,
   onOpenConversation
 }: {
+  feishu?: ReactNode;
   resident: KeeBinding;
   running: Count;
   waiting: Count;

@@ -233,7 +233,7 @@ it('appends the other categories with their count after the three clauses', () =
 it('keeps capability discovery readable when it is the only kind of tool use', () => {
   expect(
     title(
-      [call('a', 'tools.load'), call('b', 'capabilities.search'), call('c', 'catalog.search')],
+      [call('a', 'tools.load'), call('b', 'capabilities.search'), call('c', 'plugins.search')],
       [['tools', 3]]
     )
   ).toBe('查看可用能力 3 次');

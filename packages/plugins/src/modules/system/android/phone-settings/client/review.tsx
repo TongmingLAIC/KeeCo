@@ -1,5 +1,7 @@
-import type { Reviews } from '../../../../system-shared/client/reviews/core';
-import common, { changeSetting } from '../../../../system-shared/client/reviews/phone-settings';
+import type { Reviews } from '../../../../../libraries/devices/client/core';
+import common, {
+  changeSetting
+} from '../../../../../libraries/devices/phone-settings/client/review';
 export default {
   ...common,
   'settings.open': {

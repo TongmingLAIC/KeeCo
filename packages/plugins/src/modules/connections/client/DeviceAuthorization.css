@@ -130,6 +130,103 @@
   font-size: 13px;
   line-height: 1.8;
 }
+.enterprise-login-root {
+  --keeco-modal-compact-width: 25rem;
+  --login-paper: var(--keeco-mobile-paper, var(--keeco-color-bg-container));
+  --login-ink: var(--keeco-mobile-ink, var(--keeco-catalog-heading));
+  --login-muted: var(--keeco-mobile-secondary, var(--keeco-catalog-secondary));
+}
+.enterprise-login-root .enterprise-login-mask {
+  background: color-mix(in srgb, var(--keeco-color-media-backdrop) 32%, transparent);
+  -webkit-backdrop-filter: blur(2.5px);
+  backdrop-filter: blur(2.5px);
+}
+.enterprise-login-root .enterprise-login.keeco-overlay-modal .enterprise-login-surface {
+  background:
+    linear-gradient(transparent, var(--login-paper)) top / 100% 7rem no-repeat,
+    var(--login-paper) url('@keeco/shared/assets/mobile/settings/light.png') center top / 100% 7rem
+      no-repeat;
+}
+.theme-dark .enterprise-login-root .enterprise-login.keeco-overlay-modal .enterprise-login-surface {
+  background: linear-gradient(var(--keeco-color-primary-soft), var(--login-paper) 7rem);
+}
+.enterprise-login-root .enterprise-login:not(.keeco-overlay-sheet) .enterprise-login-surface {
+  border-radius: var(--keeco-radius-xl);
+  padding: var(--keeco-space-8) var(--keeco-space-8) var(--keeco-space-4);
+}
+.enterprise-login-root .enterprise-login.keeco-overlay-modal .enterprise-login-close {
+  color: var(--login-muted);
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: var(--keeco-radius-round);
+  background: transparent;
+}
+.enterprise-login .local-device-authorization {
+  padding-top: var(--keeco-space-6);
+  text-align: center;
+}
+.enterprise-login-name {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 44px;
+}
+.enterprise-login-name h2 {
+  min-width: 0;
+  margin: 0;
+  color: var(--login-ink);
+  font-size: clamp(var(--keeco-font-title), 6.2vw, var(--keeco-font-display));
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-display);
+  text-wrap: balance;
+}
+.enterprise-login-name:has(.keeco-icon-button) {
+  padding-inline-start: 44px;
+}
+.enterprise-login .enterprise-login-name .keeco-icon-button {
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--login-muted);
+  border-radius: var(--keeco-radius-round);
+}
+.enterprise-login-address {
+  color: var(--login-muted);
+  font-size: var(--keeco-font-body);
+}
+.enterprise-login .local-device-authorization .status-notice--loading {
+  width: fit-content;
+  padding: 0;
+  text-align: start;
+}
+.enterprise-login .local-device-authorization .status-notice--loading,
+.local-device-authorization .local-device-guide {
+  margin: var(--keeco-space-1) auto 0;
+  color: var(--login-muted);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  text-wrap: balance;
+}
+.enterprise-login-root .enterprise-login .enterprise-login-footer {
+  margin-top: var(--keeco-space-2);
+  justify-content: center;
+}
+.enterprise-login-root .enterprise-login:not(.keeco-overlay-sheet) .enterprise-login-footer {
+  margin-top: var(--keeco-space-6);
+}
+.local-device-enterprise-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: var(--keeco-space-2);
+  width: 100%;
+}
+.enterprise-login .local-device-enterprise-actions > .keeco-button:first-child {
+  min-height: 50px;
+}
+.enterprise-login .local-device-enterprise-actions > .keeco-button + .keeco-button {
+  margin-inline-start: 0;
+  min-height: 44px;
+}
 .local-device-actions {
   display: flex;
   align-items: center;

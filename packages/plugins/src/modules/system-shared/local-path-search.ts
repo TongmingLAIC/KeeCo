@@ -1,20 +1,10 @@
-import { z } from 'zod';
+import { localPathQuery, type LocalPathQuery } from '../../libraries/desktop/path-query.js';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { sessionToolContext } from '../tool-context.js';
 import type { BuiltinToolContribution } from '../types.js';
 import { localPathSearchId } from './desktop-file-copy.js';
 import type { DesktopToolDisplay } from './desktop-file-copy.js';
 
-export const localPathQuery = z.strictObject({
-  name: z
-    .string()
-    .trim()
-    .min(1)
-    .max(180)
-    .regex(/^[^./\\\p{Cc}][^/\\\p{Cc}]*$/u),
-  kind: z.enum(['file', 'directory']).optional()
-});
-export type LocalPathQuery = z.infer<typeof localPathQuery>;
 type Actor = { tenantId: string; userId: string };
 type PathSearch = {
   canSearchPaths(actor: Actor, sessionId: string): Promise<boolean>;
@@ -98,6 +88,7 @@ export function localPathSearchTool(
       'Find local files or directories by literal name in this desktop owner’s home when the conversation has no selected folder. Use for requests to locate a folder or file. Returns matching absolute paths and kinds only. A partial result covers only visited locations.',
     schema: localPathQuery,
     sideEffect: 'none',
+    parallelRead: true,
     async run(args, run, signal, dispatch) {
       const ctx = sessionToolContext(run, dispatch);
       const proof = ctx.actor.authorityCeiling.localOwnerAuthentication;

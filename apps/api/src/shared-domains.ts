@@ -30,9 +30,12 @@ import type { FastifyInstance } from 'fastify';
 import { agentAuthoringPrincipal } from './agent-store-publication.js';
 import type { OwnerItems } from '@keeco/execution-plane';
 import type { SqlHighlights } from '@keeco/highlights';
-import { KNOWLEDGE_PERM_CONTENT_MANAGE, type KnowledgeService } from '@keeco/plugins/knowledge';
-import type { SkillsAdmin, SkillsHost } from '@keeco/plugins/skills';
-import type { SessionStore } from '@keeco/plugins/sessions';
+import {
+  knowledgeProvider,
+  type KnowledgeSource
+} from '@keeco/plugins/composition/knowledge-provider';
+import type { SkillsAdmin, SkillsHost } from '@keeco/skills';
+import type { SessionStore } from '@keeco/session/portable';
 import { registerAgentActivityRoutes } from './agent-activity.js';
 import { registerAgentMonitor, type AgentMonitorAccess } from './agent-monitor.js';
 import { registerCapabilityPermissionRoutes } from './capability-permissions.js';
@@ -41,14 +44,13 @@ import { registerConnectorRoutes } from './connectors.js';
 import { registerEnterpriseCodeRoutes } from './enterprise-codes.js';
 import { registerFeishuPermissionRoutes } from './feishu-plugin-permissions.js';
 import { registerGenuiRoutes } from './genui.js';
-import { registerAutomationRoutes } from './automations.js';
+import { automationProvider } from '@keeco/plugins/composition/automation-provider';
+import type { AutomationRouteOptions } from './automations.js';
 import { registerHighlightsRoutes, type HighlightsRouteOptions } from './highlights.js';
 import { dataOwnerOf, requestOwner, type Host, type StoredHost } from './host.js';
-import { registerKnowledgeRoutes } from './knowledge.js';
 import { registerManagementSessionMonitor } from './management-session-monitor.js';
 import { registerModelCatalogRoutes } from './model-catalog.js';
 import { registerModelStorePublication } from './model-store-publication.js';
-import { registerNotificationRoutes } from './notifications.js';
 import { registerOfficeTemplateRoutes } from './office-template-routes.js';
 import { registerOfficeUseWriteRoutes } from './office-use-writes.js';
 import { registerOutboundEnrollmentRoutes } from './outbound-enrollment.js';
@@ -273,21 +275,8 @@ const domains = {
     host: Host,
     options: { host: SkillsHost; admin: SkillsAdmin; store: SessionStore }
   ) => registerSessionSkillRoutes(app, { ...options, resolveActor: host.actor }),
-  /** A null service keeps the routes mounted and answers 503 knowledge_unavailable. */
-  knowledge: (app: FastifyInstance, host: Host, service: KnowledgeService | null) =>
-    registerKnowledgeRoutes(app, {
-      service,
-      resolveActor: async (request) => {
-        const actor = host.actor(request);
-        if (!actor) throw new Error('Knowledge route reached without a signed-in actor');
-        return {
-          ...actor,
-          permissions: (await host.permits(actor, KNOWLEDGE_PERM_CONTENT_MANAGE))
-            ? [KNOWLEDGE_PERM_CONTENT_MANAGE]
-            : []
-        };
-      }
-    }),
+  knowledge: (app: FastifyInstance, host: Host, service: KnowledgeSource | null) =>
+    knowledgeProvider?.routes(app, host, service, (request) => request.resourceActors),
   projects: plain(registerProjectRoutes),
   repositoryClones: plain(registerRepositoryCloneRoutes),
   connectors: (
@@ -309,11 +298,6 @@ const domains = {
       ...options,
       subjectId: (request) => requestOwner(request)?.id
     }),
-  notifications: (
-    app: FastifyInstance,
-    host: Host,
-    options: Omit<Options<typeof registerNotificationRoutes>, 'resolveActor'>
-  ) => registerNotificationRoutes(app, { ...options, resolveActor: host.actor }),
   runtimeModes: plain(registerRuntimeModeRoutes),
   sessionCreator: (
     app: FastifyInstance,
@@ -335,9 +319,9 @@ const domains = {
   automation: (
     app: FastifyInstance,
     host: Host,
-    options: Omit<Options<typeof registerAutomationRoutes>, 'resolveActor'>
+    options: Omit<AutomationRouteOptions, 'resolveActor'>
   ) =>
-    registerAutomationRoutes(app, {
+    automationProvider?.routes(app, {
       ...options,
       resolveActor: (request) => {
         const actor = host.actor(request);
@@ -392,7 +376,7 @@ const domains = {
   uiPluginState(
     app: FastifyInstance,
     host: Host,
-    options: Pick<UIStateOptions, 'snapshot' | 'clientBindings'> & {
+    options: Pick<UIStateOptions, 'snapshot' | 'clientBindings' | 'clientAliases'> & {
       clientAssets: Pick<PluginClientAssets, 'snapshot'> | null;
     }
   ) {
@@ -408,7 +392,7 @@ const domains = {
               subjectId: actor.userId,
               subjectKind: 'user'
             })
-          : [];
+          : { modules: [], replacements: new Set<string>() };
       }
     });
   },

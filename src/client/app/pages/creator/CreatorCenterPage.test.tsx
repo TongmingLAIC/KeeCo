@@ -49,14 +49,20 @@ vi.mock('@keeco/shared/api/client', async (importOriginal) => ({
   apiRequest: vi.fn()
 }));
 vi.mock('@keeco/shared/auth', () => ({ useAuth: () => auth }));
-vi.mock('@keeco/plugins/external-agents/client/hooks/useExternalAgents', () => ({
-  useExternalAgents: vi.fn(() => ({
-    data: { agents: [] },
-    loading: false,
-    settled: true,
-    refresh: async () => {}
-  }))
-}));
+vi.mock(
+  '../../../../../packages/plugins/src/modules/external-agents/client/capabilities/external.agent.catalog',
+  async (original) => ({
+    ...(await original<
+      typeof import('../../../../../packages/plugins/src/modules/external-agents/client/capabilities/external.agent.catalog')
+    >()),
+    useExternalAgents: vi.fn(() => ({
+      data: { agents: [] },
+      loading: false,
+      settled: true,
+      refresh: async () => {}
+    }))
+  })
+);
 vi.mock('@keeco/shared/hooks', () => ({ useSelfModels: () => ({ data: [] }) }));
 // What the page asks to publish, read in place of the publish drawer.
 const published = vi.hoisted(() => ({ target: null as unknown }));

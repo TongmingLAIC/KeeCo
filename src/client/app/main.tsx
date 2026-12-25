@@ -3,7 +3,7 @@ import { Suspense, type ReactNode } from 'react';
 import ReactDOM from 'react-dom/client';
 import { setupI18n } from '@keeco/shared/domain/i18n';
 import { ColdStartupScreen, prepareStartup, StartupFailure, StartupScreen } from './StartupScreen';
-import { isDesktopHome } from './desktop/isDesktopHome';
+import { isDesktopHome } from '@keeco/shared/menu/homeDevice';
 import { desktopHomeRoute, desktopWorkspaceRoute } from './session/preloadSessionRoute';
 
 const banner = prepareStartup(setupI18n().language);

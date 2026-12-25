@@ -26,7 +26,7 @@ import { configSchema } from '@keeco/config';
 import { LocalCodeExecution, type CodeSandboxPort } from '@keeco/plugins/project-files';
 import { newEntityId } from '@keeco/ids';
 import { createLocalCodeSandbox, createProjectFileToolsAccess } from '@keeco/execution-plane';
-import { sqliteProjectFiles } from '@keeco/plugins/sessions';
+import { sqliteProjectFiles, sqliteProjects } from '@keeco/plugins/sessions';
 import { ExternalProjectGrants } from '@keeco/plugins/external-agents';
 import type { PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
@@ -54,7 +54,7 @@ async function boot() {
         localOrigin: 'http://127.0.0.1',
         cookieName: 'isolated_folder_projects'
       },
-      personal: { dataRoot: join(root, 'data') },
+      personal: { dataRoot: join(root, 'data'), workspaceRoot: join(root, 'workspaces') },
       artifacts: { directory: join(root, 'attachments') },
       logging: { level: 'silent' }
     }),
@@ -863,11 +863,14 @@ it('copies observed trees between local directories and database projects withou
   });
   expect(created.statusCode, created.body).toBe(200);
   const targetId = created.json().project.id;
-  const second = await post('/api/v1/projects', {
+  expect(created.json().project.workspaceSource).toBe('configured-root');
+  const second = await sqliteProjects(runtime.runtime.context.sqliteDatabase).create(localOwner, {
     name: '复制目标二',
+    description: '',
     commandKey: 'transfer-target-two'
   });
-  const secondId = second.json().project.id;
+  expect(second.localFolder).toBeUndefined();
+  const secondId = second.id;
   const observed = async (id: string, path: string) => {
     const response = await get(
       `/api/v1/projects/${id}/files/node?path=${encodeURIComponent(path)}`
@@ -940,6 +943,15 @@ it('copies observed trees between local directories and database projects withou
       expectedVersion: 0
     });
     expect(protectedWrite.statusCode, protectedWrite.body).toBe(200);
+    const protectedDefaultWrite = await post(`/api/v1/projects/${targetId}/files/write`, {
+      path: 'protected/.env',
+      content: 'isolated test value',
+      expectedVersion: 0
+    });
+    expect(protectedDefaultWrite.statusCode).toBe(400);
+    await expect(
+      access(join(created.json().project.localFolder.path, 'protected/.env'))
+    ).rejects.toMatchObject({ code: 'ENOENT' });
     const protectedCopy = await copy(
       secondId,
       projectId,
@@ -1052,16 +1064,23 @@ it('pages durable execution history without repeating rows when newer records ar
   }
 });
 
-it('binds, replaces and unlinks a project folder with durable routing and stale-write protection', async () => {
-  const created = await post('/api/v1/projects', {
-    name: '可关联项目',
-    commandKey: 'binding-project'
-  });
-  let project = created.json().project;
+it.each(['default', 'database'])(
+  'binds, replaces and unlinks a folder, restoring %s storage with stale-write protection',
+  verifyFolderRouting
+);
+async function verifyFolderRouting(storage: string) {
+  const input = { name: '可关联项目', description: '', commandKey: `binding-project-${storage}` };
+  let project =
+    storage === 'database'
+      ? await sqliteProjects(runtime.runtime.context.sqliteDatabase).create(localOwner, input)
+      : (await post('/api/v1/projects', input)).json().project;
+  const original = project.localFolder;
+  if (storage === 'default') expect(original.path).toBe(join(root, 'workspaces', input.name));
+  else expect(original).toBeUndefined();
   const id = project.id;
   const url = `/api/v1/projects/${id}`;
-  const first = join(root, 'binding-one');
-  const second = join(root, 'binding-two');
+  const first = join(root, `binding-one-${storage}`);
+  const second = join(root, `binding-two-${storage}`);
   await mkdir(first);
   await mkdir(second);
   await writeFile(join(first, 'same.txt'), 'same');
@@ -1080,7 +1099,7 @@ it('binds, replaces and unlinks a project folder with durable routing and stale-
     project = response.json().project;
   };
   try {
-    // Project-owned database files remain available after unlinking; no source files are moved.
+    // The original store remains intact while explicit folders are in use.
     expect(
       (
         await post(`${url}/files/write`, {
@@ -1122,7 +1141,7 @@ it('binds, replaces and unlinks a project folder with durable routing and stale-
       ownerId: actor.userId,
       title: '关联验证',
       now: new Date(),
-      management: { commandKey: 'binding-session', projectId: id }
+      management: { commandKey: `binding-session-${storage}`, projectId: id }
     });
     const storedFiles = sqliteProjectFiles(context.sqliteDatabase);
     const toolFiles = createProjectFileToolsAccess({
@@ -1206,15 +1225,39 @@ it('binds, replaces and unlinks a project folder with durable routing and stale-
     await boot();
     expect((await get(url)).json().project.localFolder.path).toBe(second);
     await bind(null);
-    expect(project.localFolder).toBeUndefined();
+    expect(project.localFolder).toEqual(original);
     expect((await get(`${url}/files/entry?path=saved.txt`)).json().text).toBe('stored');
     expect((await get(`${url}/files/entry?path=same.txt`)).statusCode).toBe(404);
     expect(await readFile(join(second, 'same.txt'), 'utf8')).toBe('new root');
     await runtime.close();
     await boot();
-    expect((await get(url)).json().project.localFolder).toBeUndefined();
+    expect((await get(url)).json().project.localFolder).toEqual(original);
+    if (original) expect(await readFile(join(original.path, 'saved.txt'), 'utf8')).toBe('stored');
   } finally {
     nextPath = directory;
+  }
+}
+
+it('deletes the default folder with its project unless another folder took its place', async () => {
+  for (const replaced of [false, true]) {
+    const { project } = (
+      await post('/api/v1/projects', { name: '可删除项目', commandKey: newEntityId() })
+    ).json();
+    const { path } = project.localFolder;
+    if (replaced) {
+      await rename(path, path + '-moved');
+      await mkdir(path);
+      await writeFile(join(path, 'mine.txt'), 'mine');
+    }
+    const deleted = await post(`/api/v1/projects/${project.id}/delete`, {
+      expectedRevision: project.revision
+    });
+    expect(deleted.json()).toMatchObject({
+      removed: true,
+      workspaceDirectory: { path, removed: !replaced }
+    });
+    if (replaced) expect(await readFile(join(path, 'mine.txt'), 'utf8')).toBe('mine');
+    else await expect(access(path)).rejects.toMatchObject({ code: 'ENOENT' });
   }
 });
 

@@ -1,4 +1,1 @@
-export const modelOperationIds = {
-  media: 'model.media',
-  embed: 'model.embed'
-} as const;
+export * from '../../libraries/model/tool-contract.js';

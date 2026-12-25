@@ -27,14 +27,10 @@ import {
   themeVariantColors,
   walkElements
 } from '@keeco/office-kernel';
-import { textOccupancy } from '../../packages/plugins/src/modules/office/kernel/src/model.js';
-import '../../packages/plugins/src/modules/office/service/src/node-platform.js';
-import {
-  docxEngine,
-  pptxEngine,
-  xlsxEngine
-} from '../../packages/plugins/src/modules/office/service/src/formats-core.js';
-import { draftTemplateManifest } from '../../packages/plugins/src/modules/office/service/src/service.js';
+import { textOccupancy } from '../../packages/office-kernel/src/model.js';
+import '../../packages/office/src/node-platform.js';
+import { docxEngine, pptxEngine, xlsxEngine } from '../../packages/office/src/formats-core.js';
+import { draftTemplateManifest } from '../../packages/office/src/service.js';
 import {
   convertLegacySlide,
   inspectDocument,
@@ -49,7 +45,7 @@ import {
   paintBrandDocxStyles,
   paintBrandFontNames,
   paintBrandXlsxStyles
-} from '../../packages/plugins/src/modules/office/kernel/src/theme-variants.js';
+} from '../../packages/office-kernel/src/theme-variants.js';
 
 const host = createNodeHost();
 
@@ -1431,12 +1427,7 @@ describe('office theme packages', () => {
 
   it('rearranges from the theme file supplied by the host', () => {
     const marked = recolorStoredPart(
-      readFileSync(
-        new URL(
-          '../../packages/plugins/src/modules/office/kernel/themes/briefing.pptx',
-          import.meta.url
-        )
-      ),
+      readFileSync(new URL('../../packages/office-kernel/themes/briefing.pptx', import.meta.url)),
       'ppt/theme/theme1.xml',
       (xml) => xml.replaceAll('商务汇报', '文件主题')
     );
@@ -1542,21 +1533,11 @@ describe('office theme packages', () => {
 
   it('reads the shipped briefing file', () => {
     const shipped = new Uint8Array(
-      readFileSync(
-        new URL(
-          '../../packages/plugins/src/modules/office/kernel/themes/briefing.pptx',
-          import.meta.url
-        )
-      )
+      readFileSync(new URL('../../packages/office-kernel/themes/briefing.pptx', import.meta.url))
     );
     expect(titleBox(deckFromTheme(shipped, '封面')).yEmu).toBe(114 * 12700);
     const word = new TextDecoder().decode(
-      readFileSync(
-        new URL(
-          '../../packages/plugins/src/modules/office/kernel/themes/briefing.docx',
-          import.meta.url
-        )
-      )
+      readFileSync(new URL('../../packages/office-kernel/themes/briefing.docx', import.meta.url))
     );
     expect(word).toContain('Heading1');
     expect(word).toContain('Heading3');
@@ -1579,10 +1560,7 @@ describe('office theme packages', () => {
   it('gives each shipped Word theme its own list and the studio body two columns', () => {
     const text = (id: string, part: string) => {
       const bytes = readFileSync(
-        new URL(
-          `../../packages/plugins/src/modules/office/kernel/themes/${id}.docx`,
-          import.meta.url
-        )
+        new URL(`../../packages/office-kernel/themes/${id}.docx`, import.meta.url)
       );
       const entry = parseZip(bytes).entries.find((item) => item.name === part);
       if (!entry) throw new Error(`missing ${part}`);
@@ -1605,10 +1583,7 @@ describe('office theme packages', () => {
   it('gives each shipped theme its own table borders', () => {
     const part = (id: string, extension: string, name: string) => {
       const bytes = readFileSync(
-        new URL(
-          `../../packages/plugins/src/modules/office/kernel/themes/${id}.${extension}`,
-          import.meta.url
-        )
+        new URL(`../../packages/office-kernel/themes/${id}.${extension}`, import.meta.url)
       );
       const entry = parseZip(bytes).entries.find((item) => item.name === name);
       if (!entry) throw new Error(`missing ${name}`);
@@ -1661,10 +1636,7 @@ describe('office theme packages', () => {
     };
     for (const [id, want] of Object.entries(expected)) {
       const bytes = readFileSync(
-        new URL(
-          `../../packages/plugins/src/modules/office/kernel/themes/${id}.pptx`,
-          import.meta.url
-        )
+        new URL(`../../packages/office-kernel/themes/${id}.pptx`, import.meta.url)
       );
       const manifest = JSON.parse(
         draftTemplateManifest('pptx', inspectDocument(openDocument(bytes, host)))
@@ -1684,10 +1656,7 @@ describe('office theme packages', () => {
   it('records each picture mask and crop on the theme layout', () => {
     const note = (id: string) => {
       const bytes = readFileSync(
-        new URL(
-          `../../packages/plugins/src/modules/office/kernel/themes/${id}.pptx`,
-          import.meta.url
-        )
+        new URL(`../../packages/office-kernel/themes/${id}.pptx`, import.meta.url)
       );
       return listThemeLayouts(bytes, host).find((item) => item.name === 'picture')?.note;
     };
@@ -1702,10 +1671,7 @@ describe('office theme packages', () => {
   it('gives each shipped Word theme its own quote style', () => {
     const quote = (id: string) => {
       const bytes = readFileSync(
-        new URL(
-          `../../packages/plugins/src/modules/office/kernel/themes/${id}.docx`,
-          import.meta.url
-        )
+        new URL(`../../packages/office-kernel/themes/${id}.docx`, import.meta.url)
       );
       const entry = parseZip(bytes).entries.find((item) => item.name === 'word/styles.xml');
       if (!entry) throw new Error('missing styles');
@@ -1748,10 +1714,7 @@ describe('office theme packages', () => {
   it('gives each shipped Word theme its own type scale', () => {
     const size = (id: string, styleId: string) => {
       const bytes = readFileSync(
-        new URL(
-          `../../packages/plugins/src/modules/office/kernel/themes/${id}.docx`,
-          import.meta.url
-        )
+        new URL(`../../packages/office-kernel/themes/${id}.docx`, import.meta.url)
       );
       const entry = parseZip(bytes).entries.find((item) => item.name === 'word/styles.xml');
       if (!entry) throw new Error('missing styles');
@@ -1823,10 +1786,7 @@ describe('office theme packages', () => {
   it('gives each shipped Word theme its own header and footer alignment', () => {
     const part = (id: string, name: string) => {
       const bytes = readFileSync(
-        new URL(
-          `../../packages/plugins/src/modules/office/kernel/themes/${id}.docx`,
-          import.meta.url
-        )
+        new URL(`../../packages/office-kernel/themes/${id}.docx`, import.meta.url)
       );
       const entry = parseZip(bytes).entries.find((item) => item.name === name);
       if (!entry) throw new Error(`missing ${name}`);
@@ -1973,10 +1933,7 @@ describe('office theme packages', () => {
   it('gives each shipped workbook its own number formats and header rule', () => {
     const styles = (id: string) => {
       const bytes = readFileSync(
-        new URL(
-          `../../packages/plugins/src/modules/office/kernel/themes/${id}.xlsx`,
-          import.meta.url
-        )
+        new URL(`../../packages/office-kernel/themes/${id}.xlsx`, import.meta.url)
       );
       const entry = parseZip(bytes).entries.find((item) => item.name === 'xl/styles.xml');
       if (!entry) throw new Error('missing styles');
@@ -2006,12 +1963,7 @@ describe('office theme packages', () => {
 
   it('fills every layout from the shipped briefing file', () => {
     const shipped = new Uint8Array(
-      readFileSync(
-        new URL(
-          '../../packages/plugins/src/modules/office/kernel/themes/briefing.pptx',
-          import.meta.url
-        )
-      )
+      readFileSync(new URL('../../packages/office-kernel/themes/briefing.pptx', import.meta.url))
     );
     const bytes = themeOverviewDeck(
       shipped,
@@ -2254,10 +2206,7 @@ describe('office theme packages', () => {
   it('gives each shipped theme its own title and body size', () => {
     const layout = (id: string, name: string) => {
       const bytes = readFileSync(
-        new URL(
-          `../../packages/plugins/src/modules/office/kernel/themes/${id}.pptx`,
-          import.meta.url
-        )
+        new URL(`../../packages/office-kernel/themes/${id}.pptx`, import.meta.url)
       );
       for (const entry of parseZip(bytes).entries) {
         if (!entry.name.startsWith('ppt/slideLayouts/slideLayout')) continue;
@@ -2283,12 +2232,7 @@ describe('office theme packages', () => {
     expect(size(layout('plain', 'cover'), 'title')).toBe('2400');
     expect(size(layout('plain', 'bullets'), 'body')).toBe('1600');
     const deck = deckFromTheme(
-      readFileSync(
-        new URL(
-          '../../packages/plugins/src/modules/office/kernel/themes/launch.pptx',
-          import.meta.url
-        )
-      ),
+      readFileSync(new URL('../../packages/office-kernel/themes/launch.pptx', import.meta.url)),
       '发布'
     );
     const slideEntry = parseZip(deck).entries.find(

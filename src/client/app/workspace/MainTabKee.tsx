@@ -5,7 +5,7 @@ import { KeePanel, useKeeBinding } from '@keeco/plugins/kee/client/KeePanel';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import KeeRunningTasks from '../desktop/KeeRunningTasks';
+import KeeRunningTasks from '@keeco/plugins/kee/client/KeeRunningTasks';
 import { useRunningAgents } from '../desktop/useRunningAgents';
 import { useHomeRefresh } from '../desktop/useHomeRefresh';
 

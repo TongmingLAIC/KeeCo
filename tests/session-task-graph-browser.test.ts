@@ -3,13 +3,12 @@ import { chromium, type Browser } from 'playwright';
 import { buildSessionGraphFixture } from './helpers/session-graph-browser.js';
 
 let browser: Browser;
-let script: string;
-let css: string;
+let fixture: Awaited<ReturnType<typeof buildSessionGraphFixture>>;
 
 beforeAll(async () => {
-  ({ script, css } = await buildSessionGraphFixture('tests/fixtures/session-task-graph.tsx'));
+  fixture = await buildSessionGraphFixture('tests/fixtures/session-task-graph.tsx');
   browser = await chromium.launch();
-});
+}, 60_000);
 afterAll(async () => {
   await browser?.close();
 });
@@ -21,15 +20,7 @@ it.each([1100, 390])('opens task details from the card at %i pixels', async (wid
     hasTouch: width === 390
   });
   try {
-    await page.route('http://session.test/', (route) =>
-      route.fulfill({
-        contentType: 'text/html',
-        body: '<!doctype html><meta charset="utf-8"><div id="root"></div>'
-      })
-    );
-    await page.goto('http://session.test/');
-    await page.addStyleTag({ content: css });
-    await page.addScriptTag({ content: script });
+    await fixture.open(page);
     await page.locator('summary').first().click();
     await page.getByRole('tab', { name: '依赖图' }).click();
     const failed = page.getByRole('button', { name: /publish/ });

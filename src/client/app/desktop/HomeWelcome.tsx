@@ -21,6 +21,9 @@ import {
 } from '@keeco/shared/assets/logos';
 import { useAssetDisplay } from '@keeco/shared/assetLocalization';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
+import { ContentLoadingIsolation } from '@keeco/components/basic/ContentLoadingBoundary';
+import type { AgentInputComposerPluginOption } from '@keeco/shared/pluginUI/composer';
+import type { ExecutionPluginCatalogItemView } from '@keeco/shared/api/types';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
@@ -28,14 +31,13 @@ import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { capabilityHref } from '../../shared/pluginUI/catalogLinks';
 import { useHomeDisplayMode } from '../../shared/systemAppearance/homeDisplayMode';
-import { favoriteOwnsPanel, useHomeFavorites } from '../../shared/systemAppearance/homeFavorites';
+import { useHomeFavorites } from '../../shared/systemAppearance/homeFavorites';
 import {
   homeRecentKey,
   homeRecentScope,
   useHomeRecentUsage,
   type HomeRecentEntry
 } from '../../shared/systemAppearance/homeRecentUsage';
-import { homePanelScope, useHomePanels } from '../../shared/pluginUI/homePanels';
 import {
   localText,
   packageKeywords,
@@ -44,22 +46,39 @@ import {
   type PluginPackage
 } from '../pages/pluginLibraryPresentation';
 import { loadStandardPluginPackages } from '../pages/standardPluginPackages';
-import { isLegacyAuthoringSelection } from '../plugins/catalog/authoringIdentity';
+import { isCommandSelection } from '../plugins/catalog/catalogCommands';
 import {
   agentMentionNavigationState,
   type AgentMentionNavigationState
-} from '../agentLaunchNavigation';
-import {
-  sessionPluginIdentity,
-  useSessionPluginCatalog,
-  type SessionPluginMention
-} from '../plugins/catalog/useSessionPlugins';
-import type { SessionComposerSurface } from '../session/SessionComposerAdapter';
-import { useInstalledSessionAgents } from '../session/useSessionSkills';
+} from '../../shared/pluginUI/agentLaunchNavigation';
+import { useSessionPluginCatalog } from '../plugins/catalog/useSessionPlugins';
+import { useSharedSessionLayout } from '../session/SessionLayoutContext';
+import { useInstalledSessionAgents } from '@keeco/plugins/agents/client/useInstalledSessionAgents';
 import { useAgentCatalog } from '@keeco/plugins/agents/client/hooks/catalog';
 import { HomePanels } from './HomePanels';
 import './HomeWelcome.css';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+
+/** Home cards surface the composer's @-mention options when a single installation matches. */
+interface HomePluginMention extends AgentInputComposerPluginOption {
+  packageKey?: string | undefined;
+  installationId?: string | undefined;
+  source?: string | undefined;
+  icon?: string | undefined;
+}
+
+function sessionPluginIdentity(item: ExecutionPluginCatalogItemView) {
+  const selection = item.selection;
+  if (!selection) return;
+  const packageKey =
+    item.packageKey ?? ('cordis' in selection ? selection.cordis.packageKey : undefined);
+  if (!packageKey) return;
+  return {
+    packageKey: storedBuiltinPackageName(packageKey),
+    installationId:
+      'installationId' in selection ? selection.installationId : item.installationHandle
+  };
+}
 
 const meetingMarkStyle = {
   '--meeting-mark': `url("${meetingRecordsLogoUrl}")`,
@@ -92,7 +111,7 @@ export function HomeWelcome({
 }: {
   active?: boolean;
   composer?: ReactNode;
-  pluginMentions?: SessionComposerSurface['pluginMentions'];
+  pluginMentions?: { options: HomePluginMention[]; loading: boolean };
 }) {
   const language = useInterfaceLanguage();
   const display = useAssetDisplay();
@@ -101,15 +120,8 @@ export function HomeWelcome({
   const recent = useHomeRecentUsage(status === 'authenticated' ? homeRecentScope(user) : undefined);
   const [favorites] = useHomeFavorites(subjectId);
   const [mode] = useHomeDisplayMode(subjectId);
-  const offered = useHomePanels({ scopeKey: homePanelScope(subjectId), active });
+  const historyPending = useSharedSessionLayout()?.historyPending;
   const heading = useId();
-  const panels = [
-    ...new Set(
-      favorites.flatMap((favorite) =>
-        offered.filter((panel) => favoriteOwnsPanel(favorite, panel)).map((panel) => panel.id)
-      )
-    )
-  ];
   const hasRecentPlugins = recent.some((item) => item.kind === 'plugin');
   // Mobile recents already resolve through the live session plugin catalog.
   const usePluginDirectory = hostCapability('managedPlugins');
@@ -126,7 +138,7 @@ export function HomeWelcome({
   );
   const directory = useQuery({
     queryKey: ['plugin-installations', subjectId, user?.tenantId, 'home-packages'],
-    queryFn: ({ signal }) => loadStandardPluginPackages(signal),
+    queryFn: ({ signal }) => loadStandardPluginPackages(false, signal),
     enabled:
       active &&
       usePluginDirectory &&
@@ -288,7 +300,7 @@ export function HomeWelcome({
               (pkg && packages.get(identity.packageKey) === pkg)) &&
             (!entry.installationId || identity.installationId === entry.installationId)
         );
-        if (!current || isLegacyAuthoringSelection(current.item.selection)) return null;
+        if (!current || isCommandSelection(current.item.selection)) return null;
         const item = display(current.item);
         const mentions = mentionsFor(current.identity.packageKey, entry.installationId);
         const copy = pluginCardCopy(pkg, language);
@@ -392,7 +404,11 @@ export function HomeWelcome({
             </nav>
           </section>
         )}
-        <HomePanels selection={panels} subjectId={subjectId} active={active} />
+        {favorites.length > 0 && (
+          <ContentLoadingIsolation quiet={!active || !!historyPending}>
+            <HomePanels favorites={favorites} subjectId={subjectId} active={active} />
+          </ContentLoadingIsolation>
+        )}
       </div>
     </div>
   );
@@ -440,7 +456,7 @@ function HomeCapabilityCard({
   icon?: string | ReactElement | undefined;
   description?: string | undefined;
   meta?: ReactNode;
-  mentions?: readonly SessionPluginMention[];
+  mentions?: readonly HomePluginMention[];
   loading?: boolean | undefined;
 }) {
   const mark =

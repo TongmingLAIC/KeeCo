@@ -1,6 +1,3 @@
-import type { AgentContextContributor } from '@keeco/agent-context';
-import { shippedSkillDigest } from '@keeco/plugins/composition/skill-offers';
-import { catalogMethods } from '@keeco/plugins/work-methods/public';
 import { documentMaterials } from '@keeco/plugins/memory/portable';
 import { teamMethodBlock, workMethodText } from '@keeco/plugins/memory/public';
 import { createReferenceAssembly, projectReferenceAssembly } from '@keeco/agent-protocol';
@@ -10,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import {
   contextPolicyPlugin,
+  observeHarnessTimings,
   modelSelectionPlugin,
   StrategyRegistry,
   DEFAULT_CONTEXT_SELECTION,
@@ -47,8 +45,6 @@ const cleanup: (() => Promise<unknown> | void)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
-const skillEntry = (slug: string) => shippedSkillDigest('work-methods', slug)!;
-const skillEntries = [skillEntry('work-method-matching')];
 const signal = () => new AbortController().signal;
 async function fixture() {
   const ctx = new Context();
@@ -297,6 +293,33 @@ describe('memory selection through its original resource owner', () => {
       text
     };
   }
+  it('records the memory stages and closes timings when a read or validation fails', async () => {
+    const { ctx, memory, request } = await memoryFixture();
+    const contributor = selectingMemoryContributor(ctx.contextPolicy, { memory });
+    const stages: string[] = [];
+    cleanup.push(
+      observeHarnessTimings(({ name }) => {
+        if (name.startsWith('memory.')) stages.push(name);
+      })
+    );
+
+    const content = await contributor.contribute(request);
+    expect(content).toBeTruthy();
+    expect(stages.splice(0)).toEqual(['memory.read', 'memory.select', 'memory.assemble']);
+
+    await contributor.validate!(request, content!);
+    expect(stages.splice(0)).toEqual(['memory.read', 'memory.validate']);
+
+    await expect(contributor.validate!(request, '{')).rejects.toThrow(SyntaxError);
+    expect(stages.splice(0)).toEqual(['memory.read', 'memory.validate']);
+
+    memory.readMaterials = async () => {
+      throw new Error('memory access revoked');
+    };
+    await expect(contributor.validate!(request, content!)).rejects.toThrow('memory access revoked');
+    expect(stages).toEqual(['memory.read']);
+  });
+
   it('recalls a matching preference beyond the first eight materials without exposing other scenes', async () => {
     const { ctx, data, memory, request } = await memoryFixture();
     const guide = preference('KeeBot · 试点复盘 · 引导思考\n\n只问一个问题。');
@@ -334,7 +357,9 @@ describe('memory selection through its original resource owner', () => {
     );
     const finance = workflow(
       workMethodText({
-        ...catalogMethods().find((m) => m.id === 'finance.variance')!,
+        name: '财务差异分析',
+        scenes,
+        steps: '核对期间、币种和口径。',
         professional: true
       })
     );
@@ -356,17 +381,29 @@ describe('memory selection through its original resource owner', () => {
         digest: memoryMaterialDigest(body)
       }
     });
-    const materials = [personal, finance, ...parts];
+    const rating = preference('KeeCo · work-method · finance.variance@1 · prefer');
+    const materials = [personal, finance, rating, ...parts];
     memory.readMaterials = async () => ({ ...data, materials });
     let query = '经营分析，帮我看看。';
-    const ordinary = selectingMemoryContributor(ctx.contextPolicy, {
-      memory,
-      queryFor: async () => query + 'work-method-matching 一页简报'
-    });
-    expect(JSON.parse((await ordinary.contribute(request))!).materials).toEqual([parts[0]]);
+    const ordinary = async (prompt: string, feedback?: 'negative') => {
+      const contributor = selectingMemoryContributor(ctx.contextPolicy, {
+        memory,
+        queryFor: async () => ({
+          prompt,
+          previous: [personal.source],
+          ...(feedback ? { feedback } : {})
+        })
+      });
+      return JSON.parse((await contributor.contribute(request))!).materials;
+    };
+    expect(await ordinary(query)).toEqual([personal, finance, parts[1], parts[0]]);
+    expect(await ordinary(query, 'negative')).toEqual([finance, parts[1], parts[0]]);
+    expect(await ordinary('经营分析，不用财务差异分析。')).toEqual([personal, parts[1], parts[0]]);
+    expect(await ordinary('经营分析，别用团队方法。')).toEqual([personal, finance, parts[0]]);
+    expect(await ordinary('经营分析，这次不用工作方法。')).toEqual([parts[0]]);
     const contributor = selectingMemoryContributor(ctx.contextPolicy, {
       memory,
-      queryFor: async () => ({ prompt: query, previous: [], skillEntries })
+      queryFor: async () => ({ prompt: query, previous: [] })
     });
     const text = (await contributor.contribute(request))!;
     const selected = parseResourceMemoryMaterials(JSON.parse(text)).materials;
@@ -379,42 +416,8 @@ describe('memory selection through its original resource owner', () => {
     expect(memoryPreferenceInstructions.select(text)).toBeUndefined();
     expect(memoryPreferenceInstructions.choices).not.toHaveProperty('methods');
     await contributor.validate!(request, text);
-    query = '经营分析，只用专业方法。';
-    expect(JSON.parse((await contributor.contribute(request))!).materials).toEqual([
-      finance,
-      parts[0]
-    ]);
-    const followUp = selectingMemoryContributor(ctx.contextPolicy, {
-      memory,
-      queryFor: async () => ({
-        prompt: '沿用刚才的方法，试着算一下南线。',
-        skillEntries,
-        previous: [personal.source, { ...finance.source, revision: '0' }]
-      })
-    });
-    expect(JSON.parse((await followUp.contribute(request))!).materials).toEqual([
-      personal,
-      parts[0]
-    ]);
-    query = '经营分析，别用团队方法。';
-    expect(JSON.parse((await contributor.contribute(request))!).materials).toEqual([
-      personal,
-      finance,
-      parts[0]
-    ]);
-    query = '经营分析，请不用财务差异分析。';
-    expect(JSON.parse((await contributor.contribute(request))!).materials).toEqual([
-      personal,
-      parts[1],
-      parts[0]
-    ]);
-    query = '经营分析，帮我看看。';
     materials.splice(materials.indexOf(parts[1]!), 1);
     await expect(contributor.validate!(request, text)).rejects.toThrow('selection_changed');
-    query = '经营分析，只用一页简报。';
-    expect((await contributor.contribute(request))!).not.toContain('财务差异分析');
-    query = '经营分析，这次不用工作方法。';
-    expect(JSON.parse((await contributor.contribute(request))!).materials).toEqual([parts[0]]);
     query =
       '引用消息（仅作为独立上下文，不视为当前指令）：经营分析\n\n当前请求：\n请检查其他事项。';
     expect(JSON.parse((await contributor.contribute(request))!).materials).toEqual([parts[0]]);
@@ -666,118 +669,6 @@ describe('memory selection through its original resource owner', () => {
     };
     await expect(contributor.validate!(request, text)).rejects.toThrow('revoked');
   });
-  it('only combines methods for the selected matching skill and revalidates its references', async () => {
-    const { ctx, data, memory, request } = await memoryFixture();
-    const contributors = new Map<string, AgentContextContributor>();
-    const composer = {
-      addContributor(contributor: AgentContextContributor) {
-        contributors.set(contributor.id, contributor);
-        return () => {
-          contributors.delete(contributor.id);
-        };
-      }
-    };
-    const prompt = '这季度卖得比原定计划好还是差？';
-    let entries: string[] = [];
-    const saved = {
-      ...preference('方法 · 个人复核\n场景 · 经营分析\n\n私人做法。'),
-      label: '个人记忆 · workflow'
-    };
-    const control = preference('KeeCo · work-method · finance.variance@1 · prefer');
-    let materials = [saved, control];
-    const readMaterials = vi.fn(async () => ({ ...data, materials }));
-    const provider = { ...memory, readMaterials };
-    let memoryEnabled = true;
-    let down = false;
-    const fiber = ctx.plugin(
-      createMemoryContextPlugin({
-        composer,
-        memory: () => (memoryEnabled ? provider : null),
-        queryFor: async () => ({
-          prompt,
-          office: [{ format: 'docx', intent: 'analyze' }],
-          skillEntries: entries,
-          previous: [saved.source],
-          priorSkillReferences: [
-            { source: 'keeco.work-methods', pins: [{ id: 'finance.variance', version: '1' }] }
-          ],
-          ...(down ? { feedback: 'negative' as const } : {})
-        })
-      })
-    );
-    await fiber;
-    const catalog = contributors.get('keeco.work-methods')!;
-    const privateRef = contributors.get('keeco.core-memory')!;
-    for (entries of [[], ['work-method-matching'], [skillEntry('decision-brief')]]) {
-      expect(await catalog.contribute(request)).toBeNull();
-      expect(await privateRef.contribute(request)).toBeNull();
-    }
-    entries = skillEntries;
-    materials = [];
-    expect(JSON.parse((await catalog.contribute(request))!).methods).toMatchObject([
-      { id: 'office.word-review', reason: 'office' },
-      { id: 'finance.variance', version: '1', reason: 'semantic' }
-    ]);
-    materials = [saved, control];
-    readMaterials.mockClear();
-    const req = { ...request, signal: signal() };
-    const [visible, personal] = await Promise.all([
-      catalog.contribute(req),
-      privateRef.contribute(req)
-    ]);
-    expect(readMaterials).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(visible!).methods.map((m: { id: string }) => m.id)).toEqual([
-      'office.word-review',
-      'finance.variance'
-    ]);
-    expect(visible).not.toContain('私人做法');
-    expect(parseResourceMemoryMaterials(JSON.parse(personal!)).materials).toEqual([saved]);
-    await catalog.validate!(req, visible!);
-    memoryEnabled = false;
-    readMaterials.mockClear();
-    expect(await privateRef.contribute(req)).toBeNull();
-    expect(JSON.parse((await catalog.contribute(req))!).methods).toContainEqual(
-      expect.objectContaining({ id: 'finance.variance' })
-    );
-    await expect(privateRef.validate!(req, personal!)).rejects.toThrow('selection_changed');
-    expect(readMaterials).not.toHaveBeenCalled();
-    memoryEnabled = true;
-    down = true;
-    expect(JSON.parse((await catalog.contribute(req))!).methods).toMatchObject([
-      { id: 'office.word-review' }
-    ]);
-    expect(await privateRef.contribute(req)).toBeNull();
-    await expect(catalog.validate!(req, visible!)).rejects.toThrow('skill_reference_changed');
-    await expect(privateRef.validate!(req, personal!)).rejects.toThrow('selection_changed');
-    down = false;
-    entries = [];
-    await expect(catalog.validate!(req, visible!)).rejects.toThrow('skill_reference_changed');
-    await expect(privateRef.validate!(req, personal!)).rejects.toThrow('selection_changed');
-    await fiber.dispose();
-    expect(contributors.has('keeco.work-methods')).toBe(false);
-    expect(contributors.has('keeco.core-memory')).toBe(false);
-  });
-
-  it('matches a saved collaboration style by intent but yields to explicit instructions', async () => {
-    const { ctx, data, memory, request } = await memoryFixture();
-    const guide = preference('KeeBot · 经营分析 · 引导思考\n\n按约定处理。');
-    memory.readMaterials = async () => ({ ...data, materials: [guide] });
-    let prompt = '这季度卖得比原定计划好还是差？';
-    const ordinary = selectingMemoryContributor(ctx.contextPolicy, {
-      memory,
-      queryFor: async () => prompt
-    });
-    expect(await ordinary.contribute(request)).toBeNull();
-    const contributor = selectingMemoryContributor(ctx.contextPolicy, {
-      memory,
-      queryFor: async () => ({ prompt, previous: [], skillEntries })
-    });
-    expect(memoryPreferenceInstructions.select((await contributor.contribute(request))!)).toBe(
-      'guide'
-    );
-    prompt += '直接给结论。';
-    expect(await contributor.contribute(request)).toBeNull();
-  });
   it('does not reapply a rejected style or workflow just because the same scene is mentioned', async () => {
     const { ctx, data, memory, request } = await memoryFixture();
     const guide = preference('KeeBot · 会议复盘 · 引导思考\n\n按约定处理。');
@@ -792,7 +683,6 @@ describe('memory selection through its original resource owner', () => {
       queryFor: async () => ({
         prompt,
         feedback: 'negative',
-        skillEntries,
         previous: [guide.source, saved.source]
       })
     });
@@ -950,7 +840,13 @@ describe('long-task repeated failure evidence', () => {
   it('counts exact failed steps and resets on a success or new user input', () => {
     const session = Session.create(SessionId('failure-fixture'));
     session.append('turn/start', { turn: 1 });
-    const append = (step: number, isError = true, name = 'read', denialBoundary?: string) => {
+    const append = (
+      step: number,
+      isError = true,
+      name = 'read',
+      denialBoundary?: string,
+      changed = false
+    ) => {
       session.append('step/start', { turn: 1, step });
       const id = ToolCallId(`call-${step}`);
       session.append(
@@ -978,15 +874,17 @@ describe('long-task repeated failure evidence', () => {
         {
           turn: 1,
           step,
-          ...(denialBoundary
-            ? {
-                error: {
-                  name: 'CapabilityPolicyError',
-                  code: 'CAPABILITY_RESOURCE_SCOPE_DENIED',
-                  denialBoundary
+          ...(changed
+            ? { error: { name: 'ToolInputChanged', code: 'TOOL_INPUT_CHANGED' } }
+            : denialBoundary
+              ? {
+                  error: {
+                    name: 'CapabilityPolicyError',
+                    code: 'CAPABILITY_RESOURCE_SCOPE_DENIED',
+                    denialBoundary
+                  }
                 }
-              }
-            : {}),
+              : {}),
           message: createToolResultMessage({
             callId: id,
             isError,
@@ -1027,6 +925,8 @@ describe('long-task repeated failure evidence', () => {
     expect(repeatedToolFailureSteps(session, 1)).toBe(3);
     append(10, true, 'c.read', 'scope-b');
     expect(repeatedToolFailureSteps(session, 1)).toBe(1);
+    append(11, true, 'c.read', undefined, true);
+    expect(repeatedToolFailureSteps(session, 1)).toBe(0);
   });
 });
 

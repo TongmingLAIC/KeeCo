@@ -4,7 +4,7 @@ import {
   validateProjectTreeTransfer,
   validateProjectRootTransfer,
   type ProjectTreeTransfer
-} from '../packages/plugins/src/modules/sessions/service/src/project-tree-transfer.js';
+} from '../packages/session/src/project-tree-transfer.js';
 const snapshot: ProjectTreeTransfer = {
   source: 'src',
   nodes: [

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { NO_RESULT_EVIDENCE } from '@keeco/contracts/operation-result';
 import {
   historyContentDigest,
   runHistorySource,
@@ -6,12 +7,16 @@ import {
   type RunToolEvidence
 } from '@keeco/agent-runtime';
 import { memoryMaterialDigest, type ResourceMemoryMaterials } from '@keeco/memory';
+import { agentRuntimeTools } from '@keeco/plugins/sessions';
 import {
+  authorizeSessionEvidenceCopy,
   coreMemoryInputGuard,
+  sessionEvidenceReceiptValue,
   SessionEvidenceReader,
   withCoreMemoryEvidence
 } from '@keeco/execution-plane';
 import { evidenceFixture } from './fixtures/session-evidence.js';
+import { readObservation } from '../packages/execution-plane/src/harness/tools.js';
 
 async function fixture(native = false, part: 'result' | 'arguments' = 'result') {
   const f = await evidenceFixture();
@@ -166,9 +171,10 @@ async function fixture(native = false, part: 'result' | 'arguments' = 'result') 
 }
 
 describe('historical memory readback source lineage', () => {
-  it.each([false, true])(
-    'preserves canonical metadata indexes in history (native=%s)',
-    async (native) => {
+  it.each(['legacy', 'native', 'observed', 'empty'])(
+    'preserves canonical metadata indexes in history (%s)',
+    async (format) => {
+      const native = format !== 'legacy';
       const f = await fixture(native);
       const value = { part: 'index', rangeUnit: 'entries', offset: 0, calls: [], nextOffset: null };
       const copy: RunToolEvidence = {
@@ -178,8 +184,19 @@ describe('historical memory readback source lineage', () => {
       };
       f.receipts.set(copy.callId, copy);
       f.copyTrace.invocation.arguments = copy.arguments!.content;
+      const observation =
+        format === 'observed'
+          ? readObservation(copy.tool).observation!({ part: 'index' }, value)
+          : format === 'empty'
+            ? NO_RESULT_EVIDENCE
+            : undefined;
       f.copyTrace.result = native
-        ? { isError: false, value, content: [{ type: 'text', text: JSON.stringify(value) }] }
+        ? {
+            isError: false,
+            value,
+            ...(observation && { observation }),
+            content: [{ type: 'text', text: JSON.stringify(value) }]
+          }
         : value;
       f.section.text = JSON.stringify({
         traceReference: f.itemId(f.copy.callId),
@@ -208,6 +225,77 @@ describe('historical memory readback source lineage', () => {
       await expect(guard.validate(request)).rejects.toThrow();
     }
   );
+  it('rejects untrusted metadata or extra content in a native read receipt', () => {
+    const value = { text: 'original' };
+    const block = { type: 'text', text: JSON.stringify(value) };
+    const result = { isError: false, value, content: [block], observation: NO_RESULT_EVIDENCE };
+    for (const change of [
+      { observation: 'unexpected text' },
+      { observation: ['a'.repeat(64)] },
+      { extra: 'unexpected field' },
+      { content: [block, block] },
+      { value: { text: 'changed' } }
+    ]) {
+      const receipt = JSON.stringify({ outcome: 'succeeded', result: { ...result, ...change } });
+      expect(() => sessionEvidenceReceiptValue(receipt)).toThrow(
+        'memory_history_envelope_unsupported'
+      );
+    }
+  });
+  it('rechecks a diagnostic page against the failed call without granting successful evidence', async () => {
+    const f = await fixture(true);
+    const failed: RunToolEvidence = {
+      callId: 'tool:failed',
+      tool: 'project.process.run',
+      arguments: { content: '{}', encoding: 'stored-json' },
+      result: { content: 'Error: original failure', encoding: 'text' }
+    };
+    const readNativeToolFailure = vi.fn(async (): Promise<RunToolEvidence | null> =>
+      structuredClone(failed)
+    );
+    const runs = { ...f.runs, readNativeToolFailure };
+    const reader = agentRuntimeTools({
+      store: runs,
+      catalog: { describeCapability: () => null }
+    }).find((tool) => tool.id === 'agent.result')!;
+    const args = reader.schema.parse({ callId: 'failed', part: 'failure', maxCharacters: 14 });
+    const page = await reader.run(args, f.run);
+    const replay = (value: Record<string, unknown>) => {
+      const ledger = {
+        ...f.copy,
+        arguments: { ...f.copy.arguments!, content: JSON.stringify(args) },
+        result: { ...f.copy.result, content: JSON.stringify(value) }
+      };
+      f.receipts.set(ledger.callId, ledger);
+      const result = {
+        isError: false,
+        content: [{ type: 'text', text: ledger.result.content }],
+        value,
+        observation: readObservation(f.copy.tool).observation!(args, value)
+      };
+      const content = JSON.stringify({ outcome: 'succeeded', result });
+      const copy = {
+        ...f.historical,
+        arguments: ledger.arguments.content,
+        content,
+        digest: historyContentDigest(content)
+      };
+      return authorizeSessionEvidenceCopy(
+        f.run,
+        copy,
+        { runs, reader: () => f.reader },
+        () => true
+      );
+    };
+    await expect(replay(page)).resolves.toBe('unsupported');
+    await expect(replay({ ...page, outcome: 'succeeded' })).rejects.toThrow(
+      'memory_lineage_copy_mismatch'
+    );
+    readNativeToolFailure.mockResolvedValueOnce(failed).mockResolvedValueOnce(null);
+    await expect(replay(page)).rejects.toThrow('memory_lineage_changed');
+    readNativeToolFailure.mockResolvedValue({ ...failed, tool: 'memory.read' });
+    await expect(replay(page)).rejects.toThrow('memory_lineage_part_unavailable');
+  });
   it.each([
     [false, 'receipt'],
     [false, 'arguments'],

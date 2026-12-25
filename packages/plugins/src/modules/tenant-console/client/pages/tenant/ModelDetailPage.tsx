@@ -1078,11 +1078,11 @@ export default function ModelDetailPage({
                               items={[
                                 failedRoute && {
                                   label: '入口协议',
-                                  value: failedRoute.ingressProtocol
+                                  value: protocolRouteProtocolLabel(failedRoute.ingressProtocol)
                                 },
                                 failedRoute && {
                                   label: '上游协议',
-                                  value: failedRoute.upstreamProtocol
+                                  value: protocolRouteProtocolLabel(failedRoute.upstreamProtocol)
                                 },
                                 routeGraph?.routing?.requiredTags?.length && {
                                   label: '必需标签',
@@ -1663,24 +1663,17 @@ const modalityLabels: Record<string, string> = {
 
 export function modalityText(values: readonly string[] | undefined) {
   if (!values?.length) return '—';
-  return values.map((value) => modalityLabels[value] ?? value).join('、');
+  return values.map((value) => modalityLabels[value] ?? '其他模态').join('、');
 }
 
 function modelTagText(record: CatalogView) {
-  const labels = modelDisplayTags(record)
-    .map((tag) => (typeof tag === 'string' ? tag : tag.label))
-    .filter(Boolean);
-  return labels.join(' · ') || '—';
-}
-
-function modelDisplayTags(record: CatalogView) {
   const nonSourceTagRefs = record.tagRefs?.filter(
     (tag) => tag.type !== 'source' && tag.type !== 'context'
   );
-  if (nonSourceTagRefs?.length) return nonSourceTagRefs;
-  return [...(record.modelTypes ?? []), ...(record.modelFeatures ?? [])].filter(
-    (tag): tag is string => Boolean(tag)
-  );
+  const labels = nonSourceTagRefs?.length
+    ? nonSourceTagRefs.map((tag) => tag.label).filter(Boolean)
+    : catalogCapabilityLabels(record);
+  return labels.join(' · ') || '—';
 }
 
 function resolvePriceTiers(record: CatalogView): ModelPriceTier[] {

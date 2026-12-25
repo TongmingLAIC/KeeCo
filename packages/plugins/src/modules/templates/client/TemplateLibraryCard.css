@@ -1,0 +1,172 @@
+.template-library-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 26px;
+  gap: 10px;
+  min-width: 0;
+}
+
+.template-library-cover {
+  grid-area: 1 / 1;
+  container-type: inline-size;
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  aspect-ratio: 14 / 11;
+  border-radius: var(--keeco-radius-lg);
+  outline: 1px solid color-mix(in srgb, var(--keeco-color-media-backdrop) 5%, transparent);
+  outline-offset: -1px;
+}
+
+.template-library-cover[data-format='docx'] {
+  text-align: center;
+}
+
+.template-library-cover > strong,
+.template-library-cover > small,
+.template-library-caption > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.template-library-cover > strong,
+.template-library-cover > small {
+  position: absolute;
+  inset-inline: 6.35%;
+}
+
+.template-library-cover > strong {
+  top: 6.06%;
+  font-size: min(7.94cqw, var(--keeco-font-display));
+  line-height: 11.11cqw;
+  font-weight: var(--keeco-weight-strong);
+}
+
+.template-library-cover > small {
+  top: 21.21%;
+  font-size: clamp(var(--keeco-font-caption), 4.76cqw, var(--keeco-font-body));
+  line-height: 7.14cqw;
+  opacity: 0.9;
+}
+
+.template-library-paper {
+  position: absolute;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  overflow: hidden;
+  transform-origin: top left;
+  background: var(--keeco-color-on-media);
+  border-radius: 1.6cqw;
+  filter: drop-shadow(
+    0 4px 6px color-mix(in srgb, var(--keeco-color-media-backdrop) 17%, transparent)
+  );
+}
+
+.template-library-paper:empty,
+.template-library-paper:has(> svg) {
+  aspect-ratio: 16 / 9;
+}
+
+[data-format='docx'] > .template-library-paper:empty {
+  aspect-ratio: 3 / 4;
+}
+
+.template-library-paper img {
+  display: block;
+  width: 100%;
+}
+
+.template-library-caption {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  font-weight: var(--keeco-weight-medium);
+}
+
+.template-library-caption > svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+
+.template-library-caption > small {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  font-weight: var(--keeco-weight-regular);
+}
+
+.template-library-actions {
+  position: absolute;
+  grid-area: 1 / 1 / 2 / 2;
+  inset: 0;
+  display: grid;
+  grid-template-rows: 1fr auto 1fr;
+  place-items: center;
+  gap: 10px;
+  border-radius: var(--keeco-radius-lg);
+  background: color-mix(in srgb, var(--keeco-color-media-backdrop) 45%, transparent);
+  color: var(--keeco-color-on-media);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--keeco-motion-fast) var(--keeco-ease-standard);
+}
+
+.template-library-card:is(:hover, :focus-within) .template-library-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.template-library-actions > span {
+  padding-inline: var(--keeco-space-2);
+  text-align: center;
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+
+.template-library-actions > .keeco-button {
+  width: min(128px, 90%);
+}
+
+.template-library-actions > .keeco-button:first-of-type {
+  grid-row: 2;
+  min-height: 38px;
+}
+
+.template-library-actions > .keeco-button:last-of-type {
+  grid-row: 3;
+  align-self: start;
+  min-height: 36px;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .template-library-actions {
+    position: static;
+    grid-area: auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--keeco-space-1);
+    opacity: 1;
+    pointer-events: auto;
+    color: var(--keeco-color-text-secondary);
+    background: none;
+  }
+
+  .template-library-actions > span {
+    flex-basis: 100%;
+  }
+
+  .template-library-actions > button.keeco-button:is(:first-of-type, :last-of-type) {
+    flex: auto;
+    width: auto;
+    min-height: var(--keeco-touch-target);
+  }
+}

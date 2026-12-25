@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ProjectView } from '@keeco/contracts';
 import { ApiError } from '@keeco/shared/api';
@@ -14,9 +15,9 @@ import {
 } from './WorkspaceMainTabs';
 import { SessionTabs } from '../session/SessionTabs';
 import { useWorkspaceTabs, type SessionTab } from './useWorkspaceTabs';
-import { ProjectSessionEntry } from '../session/ProjectSessionEntry';
+import { ProjectSessionEntry } from '@keeco/plugins/projects/client/session/ProjectSessionEntry';
 import { writeWorkspaceLayout } from './workspaceTabStorage';
-import ProjectsPage from '../session/ProjectsPage';
+import ProjectsPage from '@keeco/plugins/projects/client/pages/ProjectsPage';
 
 const render = renderWithApplicationUI([]);
 const api = vi.hoisted(() => ({
@@ -147,6 +148,14 @@ function Probe({ action }: { action: 'project' | 'market' | 'kee' }) {
 function RailProbe() {
   const activeMainTab = useWorkspaceActiveMainTab();
   return <output aria-label="激活主标签">{activeMainTab ?? ''}</output>;
+}
+
+/** ProjectSessionEntry's resident-binding read runs on the app QueryClient in production. */
+function WithQueryClient({ children }: { children: ReactNode }) {
+  const [client] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  );
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
 function mount(initialEntry = '/session/one', persist = false) {
@@ -283,14 +292,16 @@ it('restores a persisted market tab through the workspace layout storage', async
 
 it('maps project deep links into the main tab and keeps the conversation route', async () => {
   render(
-    <WorkspaceMainTabsProvider>
-      <MemoryRouter initialEntries={['/session?project=project-a&tab=files']}>
-        <ProjectSessionEntry>
-          <SessionHost />
-        </ProjectSessionEntry>
-        <Address />
-      </MemoryRouter>
-    </WorkspaceMainTabsProvider>
+    <WithQueryClient>
+      <WorkspaceMainTabsProvider>
+        <MemoryRouter initialEntries={['/session?project=project-a&tab=files']}>
+          <ProjectSessionEntry>
+            <SessionHost />
+          </ProjectSessionEntry>
+          <Address />
+        </MemoryRouter>
+      </WorkspaceMainTabsProvider>
+    </WithQueryClient>
   );
   expect(await screen.findByRole('button', { name: '创建默认工作区' })).toBeTruthy();
   expect(screen.getByRole('status', { name: '地址' }).textContent).toBe(
@@ -301,14 +312,16 @@ it('maps project deep links into the main tab and keeps the conversation route',
 
 it('maps a market deep link into the market main tab with its category and seed', async () => {
   render(
-    <WorkspaceMainTabsProvider>
-      <MemoryRouter initialEntries={['/session?market=skills&from=assistant']}>
-        <ProjectSessionEntry>
-          <SessionHost />
-        </ProjectSessionEntry>
-        <Address />
-      </MemoryRouter>
-    </WorkspaceMainTabsProvider>
+    <WithQueryClient>
+      <WorkspaceMainTabsProvider>
+        <MemoryRouter initialEntries={['/session?market=skills&from=assistant']}>
+          <ProjectSessionEntry>
+            <SessionHost />
+          </ProjectSessionEntry>
+          <Address />
+        </MemoryRouter>
+      </WorkspaceMainTabsProvider>
+    </WithQueryClient>
   );
   expect(await screen.findByText('插件目录面板')).toBeTruthy();
   expect(screen.getByRole('tab', { name: '能力市场' }).getAttribute('aria-selected')).toBe('true');
@@ -319,13 +332,15 @@ it('maps a market deep link into the market main tab with its category and seed'
 
 it('keeps compose conversations and resource handoffs outside the main tabs', async () => {
   const compose = render(
-    <WorkspaceMainTabsProvider>
-      <MemoryRouter initialEntries={['/session?project=project-a&compose=1']}>
-        <ProjectSessionEntry>
-          <div>会话页</div>
-        </ProjectSessionEntry>
-      </MemoryRouter>
-    </WorkspaceMainTabsProvider>
+    <WithQueryClient>
+      <WorkspaceMainTabsProvider>
+        <MemoryRouter initialEntries={['/session?project=project-a&compose=1']}>
+          <ProjectSessionEntry>
+            <div>会话页</div>
+          </ProjectSessionEntry>
+        </MemoryRouter>
+      </WorkspaceMainTabsProvider>
+    </WithQueryClient>
   );
   await waitFor(() => expect(compose.container.textContent).toContain('会话页'));
   expect(screen.queryByRole('tab', { name: '项目详情' })).toBeNull();

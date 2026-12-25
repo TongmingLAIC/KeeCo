@@ -21,12 +21,6 @@
     },
     {
       "path": "../agent-runtime"
-    },
-    {
-      "path": "../plugins/src/modules/agents/platform"
-    },
-    {
-      "path": "../plugins/src/modules/skills/service"
     }
   ],
   "exclude": ["src/client"]

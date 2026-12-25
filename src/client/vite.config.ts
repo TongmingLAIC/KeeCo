@@ -1,6 +1,7 @@
+import { prepareCapabilities } from '../../scripts/plugin-capabilities.mjs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, globSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { defineConfig } from 'vite';
@@ -13,13 +14,72 @@ import {
 import { brandingAssetDefines, defaultFaviconUrl, startupStyles } from './brandingAssets.ts';
 import { pdfAssetsPlugin } from './pdfAssets.ts';
 import { appearanceTypographyCss } from './shared/appearanceTypographyCss.ts';
-import { WORKFLOW_EDITOR_VITE_DEDUPE } from '@keeco/plugins/authoring/client/agentWorkflow/canvas/viteDedupe';
 // Vite caches workspace exports until a config dependency changes.
 import '@keeco/plugins/package.json' with { type: 'json' };
 import '../../packages/contracts/package.json' with { type: 'json' };
 
 const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(import.meta.dirname, '../..');
+prepareCapabilities(repoRoot);
+const dedupe = globSync('packages/plugins/src/modules/**/client/vite.dedupe.json', {
+  cwd: repoRoot
+}).flatMap((file) => {
+  const packages: unknown = JSON.parse(readFileSync(path.resolve(repoRoot, file), 'utf8'));
+  if (
+    !Array.isArray(packages) ||
+    !packages.every((value) => typeof value === 'string' && value.length)
+  )
+    throw new Error('Invalid dedupe list: ' + file);
+  return packages as string[];
+});
+function consoleBoundary() {
+  const modules = path.join(repoRoot, 'packages/plugins/src/modules');
+  const isolated = new Set<string>();
+  const permitted = new Set<string>();
+  for (const file of globSync('*/release.json', { cwd: modules })) {
+    const release = path.resolve(modules, file);
+    if (JSON.parse(readFileSync(release, 'utf8')).hostAbi === 'keeco-console-v1')
+      isolated.add(path.dirname(release));
+  }
+  const contributions = (key: string) =>
+    globSync('**/client/contributions/' + key + '.ts', {
+      cwd: modules,
+      exclude: ['**/node_modules/**', '**/dist/**']
+    }).map((file) => path.resolve(modules, file));
+  for (const entry of contributions('console.mount')) {
+    isolated.add(path.resolve(path.dirname(entry), '../..'));
+    permitted.add(entry);
+  }
+  const shared = new Set<string>();
+  const publish = (key: string, entry: string) => {
+    const client = path.dirname(path.dirname(entry));
+    const owner = path.dirname(client);
+    if (isolated.has(owner)) throw Error('Console cannot supply a host entry: ' + key);
+    shared.add(owner);
+    permitted.add(entry);
+    const manifest = path.join(client, 'vite.host.json');
+    if (!existsSync(manifest)) return;
+    const files: unknown = JSON.parse(readFileSync(manifest, 'utf8'))[key] ?? [];
+    if (!Array.isArray(files)) throw Error('Invalid host entry: ' + key);
+    for (const file of files) {
+      if (typeof file !== 'string' || !/^(?:[\w-]+\/)*[\w-]+\.tsx?$/.test(file))
+        throw Error('Invalid host module in ' + manifest);
+      const target = path.resolve(client, file);
+      if (!existsSync(target)) throw Error('Missing host module: ' + target);
+      permitted.add(target);
+    }
+  };
+  for (const entry of contributions('route.managementShell'))
+    publish('route.managementShell', entry);
+  for (const entry of contributions('management.denied')) publish('management.denied', entry);
+  const roots = [...isolated, ...shared].map((owner) => owner + path.sep);
+  return (id: string) => {
+    const file = path.normalize(id.split('?')[0]!);
+    if (!permitted.has(file) && roots.some((root) => file.startsWith(root)))
+      return path.relative(modules, file);
+  };
+}
+
 const sharedRoot = path.join(import.meta.dirname, 'shared');
 const sharedAliases = [
   ['api/runtime', 'api/runtime/index.ts'],
@@ -124,19 +184,10 @@ export default defineConfig(() => {
         name: 'keeco-independent-consoles',
         apply: 'build',
         generateBundle() {
+          const unpublished = consoleBoundary();
           for (const id of this.getModuleIds()) {
-            const module = id
-              .replaceAll('\\', '/')
-              .split('?')[0]!
-              .split('/packages/plugins/src/modules/')[1];
-            if (!module || !/^(?:tenant-console|platform-console|console-ui)\//.test(module))
-              continue;
-            if (
-              !/^console-ui\/client\/(?:index|sitePreferences|pages\/forbidden\/ForbiddenPage|pages\/ManagementRouteButton)\.tsx$/.test(
-                module
-              )
-            )
-              this.error('Console module must be published separately: ' + module);
+            const module = unpublished(id);
+            if (module) this.error('Console module must be published separately: ' + module);
           }
         }
       },
@@ -192,8 +243,12 @@ export default defineConfig(() => {
     resolve: {
       // The prompt material lazy-loads its editor. A second proxy installation
       // would give its provider and our Mention extension different contexts.
-      dedupe: WORKFLOW_EDITOR_VITE_DEDUPE,
+      dedupe: [...new Set(dedupe)],
       alias: [
+        {
+          find: '@keeco/capabilities',
+          replacement: path.resolve(import.meta.dirname, '.capabilities')
+        },
         {
           find: /^@keeco\/components\/(.+)$/,
           replacement: `${path.join(import.meta.dirname, 'components')}/$1`

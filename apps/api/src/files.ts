@@ -66,6 +66,16 @@ export function registerFileRoutes(
         entry: z.infer<typeof nativeEntry>
       ): Promise<{ items: DesktopFileRecord[] }>;
     };
+    writeLocalText?: (
+      request: FastifyRequest,
+      actor: Actor,
+      input: Parameters<SqlFileCatalog['writeLocalText']>[1]
+    ) => Promise<unknown>;
+    localReference?: (
+      request: FastifyRequest,
+      actor: Actor,
+      id: string
+    ) => Promise<{ id: string; name: string; mediaType: string; sizeBytes: number }>;
     localContent?: (
       request: FastifyRequest,
       actor: Actor,
@@ -211,6 +221,30 @@ export function registerFileRoutes(
           nativeEntry.parse(request.query)
         );
       });
+    const writeLocalText = options.writeLocalText;
+    if (writeLocalText) {
+      const change = z.strictObject({
+        id: z.uuidv7(),
+        expectedDigest: z.string().regex(/^[a-f0-9]{64}$/),
+        text: z.string().max(1048576)
+      });
+      routes.post(
+        '/api/v1/files/local-content',
+        { bodyLimit: 6 * 1048576 + 1024 },
+        async (request) =>
+          writeLocalText(request, await options.resolveActor(request), change.parse(request.body))
+      );
+    }
+    const localReference = options.localReference;
+    if (localReference) {
+      routes.post('/api/v1/files/local-reference', async (request, reply) => {
+        const actor = await options.resolveActor(request);
+        const input = z.strictObject({ id: z.uuidv7() }).parse(request.body);
+        const { id, name, mediaType, sizeBytes } = await localReference(request, actor, input.id);
+        reply.header('Cache-Control', 'no-store');
+        return { id, name, mediaType, sizeBytes };
+      });
+    }
     const localContent = options.localContent;
     if (localContent) {
       routes.get('/api/v1/files/local-content', async (request, reply) => {

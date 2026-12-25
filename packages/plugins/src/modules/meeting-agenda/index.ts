@@ -1,3 +1,4 @@
+import type { PersonalCalendars } from '../../composition/slots/personal.connection.js';
 import type { ResourceEvaluator } from '@keeco/identity';
 import { startAgendaReminderPump, type AgendaReminderPort } from './reminder-pump.js';
 import type { Context, Plugin } from '@keeco/cordis';
@@ -23,6 +24,7 @@ declare module '@keeco/cordis' {
 export const MEETING_AGENDA_PLUGIN_VERSION = '0.1.0';
 export function createMeetingAgendaPlugin(
   options: AgendaServiceOptions & {
+    calendarConnections?: ReadonlyMap<string, PersonalCalendars>;
     evaluator?: ResourceEvaluator;
     reminders?: AgendaReminderPort;
     backgroundInvocation?: () => Promise<AgendaInvocation>;
@@ -36,9 +38,10 @@ export function createMeetingAgendaPlugin(
     apply(ctx: Context) {
       if (options.evaluator)
         ctx.effect(() => ctx.authorization.evaluator('agenda', options.evaluator!));
-      const feishu = options.feishu;
-      const tencentMeeting = options.tencentMeeting;
-      const tencentCli = options.tencentCli;
+      const feishu = options.feishu ?? options.calendarConnections?.get('feishu')?.calendar;
+      const calendars = options.calendarConnections?.get('tencent-meeting');
+      const tencentMeeting = options.tencentMeeting ?? calendars?.calendar;
+      const tencentCli = options.tencentCli ?? calendars?.cli;
       const service = createAgendaService({
         ...options,
         ...(feishu ? { feishu } : {}),

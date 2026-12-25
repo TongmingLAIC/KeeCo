@@ -15,7 +15,7 @@ import {
   SessionPolicy,
   type ProjectRepository,
   type SessionStore
-} from '@keeco/plugins/sessions';
+} from '@keeco/session';
 import { z } from 'zod';
 import {
   sessionApplicationFailureOf,

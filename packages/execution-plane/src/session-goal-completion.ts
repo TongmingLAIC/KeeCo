@@ -1,4 +1,5 @@
 import { shippedSessionToolRole } from './session-tool-roles.js';
+import type { ToolExecutionResult } from '@keeco/harness/runtime/tools';
 import { requireDefaultAgentProtocolDeepEqual } from '@keeco/agent-protocol/platform-facilities';
 import {
   historyContentDigest,
@@ -9,6 +10,9 @@ import {
 } from '@keeco/agent-runtime';
 import {
   catalogDiscoveryTools,
+  currentCapabilityId,
+  GOAL_COMPLETION_DECISION,
+  parseReviewAnswer,
   sessionGoalCompletionReportSchema,
   sessionTaskHandoffSchema,
   type SessionGoalCompletion,
@@ -21,23 +25,27 @@ import {
   privateCalendarOwner,
   roleAllows,
   readingPositionOf,
-  goalCompletionEvidence,
+  goalResultFailed,
   goalAdmissionFence,
+  selectedGoalOperation,
   goalRefusalReason,
   isNaturalGoal,
   recordGoalRound,
   settleNaturalGoalAfterTurn,
-  NATURAL_GOAL_DELEGATION_WAIT_MS,
-  type NaturalGoalTurnEffect,
-  type SessionGoalRecord,
-  type SessionGoalRoundOutcome,
   type SessionInputRecord,
   type SessionStore,
   type SessionGoalStore,
   type SessionAdmissionStore,
   type SessionDelegationStore
-} from '@keeco/plugins/sessions';
+} from '@keeco/session/portable';
+import { goalCompletionEvidence } from '@keeco/plugins/composition/libraries/evidence/goal-completion-evidence';
+import {
+  type NaturalGoalTurnEffect,
+  type SessionGoalRecord,
+  type SessionGoalRoundOutcome
+} from '@keeco/session';
 import type { RunFacts } from './session-advance.js';
+import { goalCompletionScope } from './goal-completion-preflight.js';
 
 export interface GoalSettleOptions {
   store: SessionStore;
@@ -68,7 +76,13 @@ type GoalFence = NonNullable<ReturnType<typeof goalAdmissionFence>>;
 type SessionRecord = NonNullable<Awaited<ReturnType<SessionStore['getSession']>>>;
 type FinishValue = {
   status?: string;
-  goalCompletion?: { report?: unknown; evidence?: unknown };
+  summary?: unknown;
+  goalCompletion?: {
+    report?: unknown;
+    evidence?: unknown;
+    review?: { decisionId: string; modelCallId: string };
+    reviewDigest?: string;
+  };
   handoff?: unknown;
 };
 type FinishCheck = 'completed' | 'deferred' | 'unverified';
@@ -79,7 +93,14 @@ export interface RunTools {
   aliases: Map<string, RunToolEvidence | null>;
   /** Latest finalization first. */
   finishes: { callId: string; value: unknown; at: string }[];
-  tools: { tool: string; succeeded: boolean; value: unknown; humanInput?: true }[];
+  tools: {
+    tool: string;
+    succeeded: boolean;
+    value: unknown;
+    humanInput?: true;
+    unproven?: true;
+    observation?: string;
+  }[];
 }
 
 export function collectRunTools(run: RunFacts): RunTools {
@@ -117,17 +138,27 @@ export function collectRunTools(run: RunFacts): RunTools {
     receipts.set(call.callId, null);
     if (call.kind !== 'tool') continue;
     const succeeded = call.dispatchState === 'completed' && call.receipt?.outcome === 'succeeded';
-    const value = (call.receipt?.result as { value?: unknown } | undefined)?.value;
+    const result = call.receipt?.result as ToolExecutionResult | undefined;
+    const value = result?.value;
     tools.push({
       tool: call.providerOrTool,
       ...(asksHuman(call.intent?.executionPin?.capability ?? call.providerOrTool)
         ? { humanInput: true as const }
         : {}),
+      ...(result?.isError || (result?.verification && result.verification.outcome !== 'verified')
+        ? { unproven: true as const }
+        : {}),
+      ...(result?.observation ? { observation: result.observation } : {}),
       succeeded,
       value
     });
     if (!succeeded) continue;
-    const evidence = nativeToolEvidence({ callId: call.callId, tool: call.providerOrTool, value });
+    const evidence = nativeToolEvidence({
+      callId: call.callId,
+      tool: call.providerOrTool,
+      value,
+      verification: result?.verification
+    });
     receipts.set(call.callId, evidence);
     if (call.providerOrTool === 'agent.finish' && call.receiptRecordedAt)
       finishes.push({ callId: call.callId, value, at: call.receiptRecordedAt });
@@ -157,8 +188,33 @@ const FRAMING_TOOLS = new Set([
   'session.evidence.read',
   'session.title'
 ]);
-const didWork = (tools: RunTools['tools']): boolean =>
-  tools.some((call) => !call.humanInput && !FRAMING_TOOLS.has(call.tool));
+const RECENT_OBSERVATIONS = 128;
+
+function trackProgress(tools: RunTools['tools'], seen: Set<string>): boolean {
+  let advanced = false;
+  for (const call of tools) {
+    if (!call.succeeded || call.unproven || call.humanInput || FRAMING_TOOLS.has(call.tool))
+      continue;
+    const tool = currentCapabilityId(call.tool);
+    if (goalResultFailed(call.value, tool)) continue;
+    let digest = call.observation;
+    // A read plan allocates fresh delegation and child run IDs even for identical results.
+    if (tool === 'agent.executePlan') {
+      const plan = call.value as { status?: string; resultDigest?: string } | null;
+      if (plan?.status !== 'succeeded' || typeof plan.resultDigest !== 'string') continue;
+      digest = plan.resultDigest.replace(/^sha256:/, '');
+    }
+    if (digest === undefined) {
+      // Writes and historical successes without an observation retain their original semantics.
+      advanced = true;
+    } else if (/^[a-f0-9]{64}$/.test(digest)) {
+      if (!seen.delete(digest)) advanced = true;
+      seen.add(digest);
+    }
+  }
+  return advanced;
+}
+
 export const askedBlockingQuestion = (tools: RunTools['tools']): boolean =>
   tools.some(
     (call) =>
@@ -168,7 +224,7 @@ export const askedBlockingQuestion = (tools: RunTools['tools']): boolean =>
   );
 
 /** The round this run answered, when the goal engine submitted it. */
-function goalRoundOf(input: SessionInputRecord, run: RunFacts): GoalFence | null {
+function goalRoundOf(input: SessionInputRecord, run: Pick<RunFacts, 'runId'>): GoalFence | null {
   if (
     input.kind !== 'advance' ||
     input.actorType !== 'service' ||
@@ -206,6 +262,30 @@ async function wakeRecorded(
     });
     if (woke || batch.events.length < 200) return woke;
     afterSeq = batch.lastSeq;
+  }
+}
+
+/** The run that set the goal and every round since: work any of them delegated belongs to it. */
+async function goalRuns(
+  options: GoalSettleOptions,
+  goal: SessionGoalRecord,
+  sourceInputSeq: number
+): Promise<Set<string>> {
+  const runs = new Set([options.run.runId]);
+  let afterSeq = sourceInputSeq - 1;
+  for (;;) {
+    const inputs = await options.admission.listInputs(options.scope, options.sessionId, {
+      afterSeq,
+      limit: 1000
+    });
+    for (const input of inputs) {
+      const runId = (input.claim as { claimedByRun?: unknown } | null)?.claimedByRun;
+      if (typeof runId !== 'string') continue;
+      if (input.inputSeq === sourceInputSeq || goalRoundOf(input, { runId })?.goalId === goal.id)
+        runs.add(runId);
+    }
+    if (inputs.length < 1000) return runs;
+    afterSeq = inputs.at(-1)!.inputSeq;
   }
 }
 
@@ -249,7 +329,8 @@ async function completeFromFinish(
               digest
             )
         : undefined,
-      (id) => run.tools?.find((tool) => tool.capability === id)?.sessionRole
+      (id) => run.tools?.find((tool) => tool.capability === id)?.sessionRole,
+      goalCompletionScope(goal, parsed.data, run.goalAttachmentVersions)
     );
   } catch {
     return 'unverified';
@@ -262,14 +343,57 @@ async function completeFromFinish(
     )
   )
     return 'unverified';
+  let reviewDecisionId: string | undefined;
+  if (goal.authorization?.acceptance?.semanticReview) {
+    const review = value.goalCompletion?.review;
+    if (
+      run.executionKind !== 'harness' ||
+      typeof review?.decisionId !== 'string' ||
+      !review.decisionId ||
+      typeof review.modelCallId !== 'string' ||
+      typeof value.summary !== 'string' ||
+      value.goalCompletion?.reviewDigest !==
+        executionValueDigest({
+          ...review,
+          runId: run.runId,
+          callId: finish.callId,
+          summary: value.summary,
+          report: parsed.data,
+          evidence
+        })
+    )
+      return 'unverified';
+    const judgment = run.nativeCalls?.find(
+      (call) =>
+        call.runId === run.runId &&
+        call.kind === 'model' &&
+        call.callId === review.modelCallId &&
+        (call.requestPurpose ?? call.modelInput?.request.purpose) === 'tool-review'
+    );
+    if (judgment?.dispatchState !== 'completed' || judgment.receipt?.outcome !== 'succeeded')
+      return 'unverified';
+    const response = judgment.receipt.result as
+      { text?: unknown; finish?: { kind?: unknown }; toolCalls?: unknown } | undefined;
+    if (
+      response?.finish?.kind !== 'stop' ||
+      !Array.isArray(response.toolCalls) ||
+      response.toolCalls.length ||
+      parseReviewAnswer(GOAL_COMPLETION_DECISION, response.text)?.choice !== 'accept'
+    )
+      return 'unverified';
+    reviewDecisionId = review.decisionId;
+  }
   // A root's finish does not settle work delegated to children or descendants.
   const delegated = (await options.delegations?.listDelegations(scope, sessionId)) ?? [];
-  const descendants = new Set([run.runId]);
+  const settledStates = ['settled', 'failed', 'canceled'];
+  const descendants = delegated.every((task) => settledStates.includes(task.state))
+    ? new Set<string>()
+    : await goalRuns(options, goal, sourceInputSeq);
   for (let changed = true; changed;) {
     changed = false;
     for (const task of delegated) {
       if (!descendants.has(task.parentRunId)) continue;
-      if (!['settled', 'failed', 'canceled'].includes(task.state)) return 'deferred';
+      if (!settledStates.includes(task.state)) return 'deferred';
       if (task.childRunId && !descendants.has(task.childRunId)) {
         descendants.add(task.childRunId);
         changed = true;
@@ -284,6 +408,7 @@ async function completeFromFinish(
     reportedAt: finish.at,
     objectiveDigest: historyContentDigest(goal.objective),
     report: parsed.data,
+    ...(typeof reviewDecisionId === 'string' ? { reviewDecisionId } : {}),
     evidence
   };
   const eventId = `goal:${goal.id}:completed:${run.runId}:${finish.callId}`;
@@ -353,14 +478,31 @@ async function settleNaturalRound(
       // A stop ends the round even when its run had already finished.
       const stopped =
         run.status === 'canceled' || session.dispatchPaused || session.stopEpoch !== goal.stopEpoch;
+      const prior = goal.authorization.round;
+      const recent = prior?.wake === fence.wake - 1 ? prior.observations : undefined;
+      const { controlRevision, policyRevision } = fence;
+      const current =
+        session.controlRevision === controlRevision &&
+        session.policyRevision === policyRevision &&
+        session.nextInputSeq === input.inputSeq + 1;
+      const seen = new Set(
+        current &&
+          recent?.inputSeq === input.inputSeq - 1 &&
+          recent.controlRevision === controlRevision &&
+          recent.policyRevision === policyRevision
+          ? recent.digests
+          : []
+      );
       let outcome: SessionGoalRoundOutcome;
-      let settle: { failureReason?: SessionGoalAttention['reason']; waitUntil?: Date } | undefined;
+      let settle:
+        { failureReason?: SessionGoalAttention['reason']; delegationPending?: boolean } | undefined;
       if (stopped) outcome = 'interrupted';
       else if (run.status === 'failed') {
         outcome = 'failed';
         settle = { failureReason: goalRefusalReason(run.failure?.code ?? '') };
       } else {
         const tools = collectRunTools(run);
+        const advanced = trackProgress(tools.tools, seen);
         const value = tools.finishes[0]?.value as FinishValue | null | undefined;
         const claimsCompletion =
           value?.status === 'completed' &&
@@ -368,12 +510,8 @@ async function settleNaturalRound(
           value.goalCompletion !== null;
         if (value?.status === 'blocked') outcome = 'blocked';
         else if (askedBlockingQuestion(tools.tools)) outcome = 'asked';
-        else if (!claimsCompletion) outcome = didWork(tools.tools) ? 'continued' : 'stalled';
-        else if (
-          session.controlRevision !== fence.controlRevision ||
-          session.policyRevision !== fence.policyRevision ||
-          session.nextInputSeq !== input.inputSeq + 1
-        ) {
+        else if (!claimsCompletion) outcome = advanced ? 'continued' : 'stalled';
+        else if (!current) {
           // A newer input may change the objective; the next round judges the claim again.
           outcome = 'continued';
         } else {
@@ -387,8 +525,7 @@ async function settleNaturalRound(
           });
           if (check === 'completed') return SETTLED;
           outcome = check === 'deferred' ? 'continued' : 'stalled';
-          if (check === 'deferred')
-            settle = { waitUntil: new Date(now.getTime() + NATURAL_GOAL_DELEGATION_WAIT_MS) };
+          if (check === 'deferred') settle = { delegationPending: true };
         }
       }
       const due = await recordGoalRound(
@@ -396,7 +533,21 @@ async function settleNaturalRound(
         scope,
         sessionId,
         goal,
-        { wake: fence.wake, outcome, runId: run.runId },
+        {
+          wake: fence.wake,
+          outcome,
+          runId: run.runId,
+          ...(seen.size
+            ? {
+                observations: {
+                  inputSeq: input.inputSeq,
+                  controlRevision,
+                  policyRevision,
+                  digests: [...seen].slice(-RECENT_OBSERVATIONS)
+                }
+              }
+            : {})
+        },
         now,
         settle
       );
@@ -568,31 +719,31 @@ export async function reconcileSessionGoalCompletion(
     )
       return SETTLED;
     const cmd = decision.arguments;
+    const capability = selectedGoalOperation(goal)?.capability;
     const receipt = run.nativeCalls?.find((call) => {
       if (
         run.executionKind !== 'harness' ||
         call.runId !== run.runId ||
         call.kind !== 'tool' ||
-        call.providerOrTool !== 'agenda.events.update' ||
+        !capability ||
+        call.providerOrTool !== capability ||
         call.dispatchState !== 'completed' ||
         call.receipt?.outcome !== 'succeeded' ||
         !call.intent?.arguments ||
         executionValueDigest(call.intent.arguments) !== executionValueDigest(cmd)
       )
         return false;
-      const value = (
-        call.receipt.result as
-          | {
-              value?: {
-                event?: { id?: string; sourceId?: string; startsAt?: string; endsAt?: string };
-                synchronization?: string;
-              };
-            }
-          | undefined
-      )?.value;
-      const event = value?.event;
+      const result = call.receipt.result as
+        | {
+            value?: {
+              event?: { id?: string; sourceId?: string; startsAt?: string; endsAt?: string };
+            };
+            verification?: { outcome?: string };
+          }
+        | undefined;
+      const event = result?.value?.event;
       return (
-        value?.synchronization === 'complete' &&
+        result?.verification?.outcome === 'verified' &&
         event?.id === cmd.eventId &&
         event.sourceId === cmd.sourceId &&
         Date.parse(event.startsAt ?? '') === Date.parse(cmd.changes.time.startsAt) &&

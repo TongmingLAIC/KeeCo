@@ -4,17 +4,18 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { configSchema } from '@keeco/config';
-import { searchToolCatalog } from '@keeco/plugins/sessions';
 import {
   bundleEntryCatalog,
   moduleCatalog
 } from '../../packages/plugins/dist/composition/catalog-metadata.js';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 import { allocateLoopbackPort } from '../../apps/desktop/dist/config-bootstrap.js';
+import { pluginTool } from '../lib/plugin-tools.mjs';
 
 // These queries use the declarations mounted by a fresh local host. No model,
 // personal database, credentials or frozen copy of the tool catalog is involved.
 export async function inspectCapabilitySearchCatalog() {
+  const { searchToolCatalog } = await pluginTool('tools.search');
   const root = await mkdtemp(join(tmpdir(), 'keeco-capability-catalog-'));
   const port = await allocateLoopbackPort();
   const key = randomBytes(32);

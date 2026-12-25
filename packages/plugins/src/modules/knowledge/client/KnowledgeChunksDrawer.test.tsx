@@ -12,11 +12,11 @@ vi.mock('@keeco/plugins/knowledge/client/hooks', () => ({
 
 const document: KnowledgeDocument = {
   id: 'doc-1',
-  tenantId: 'tenant',
   knowledgeBaseId: 'kb-1',
   name: '产品手册',
   mimeType: 'text/markdown',
   sizeBytes: 1024,
+  tenantId: 'tenant',
   checksum: 'sha256:0',
   uploaderUserId: 'u1',
   status: 'indexed',

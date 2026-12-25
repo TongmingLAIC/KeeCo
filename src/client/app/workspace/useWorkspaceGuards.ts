@@ -1,5 +1,5 @@
 import { useCallback, useRef } from 'react';
-import type { RegisterFileGuard } from '@keeco/plugins/projects/client/workspace/ProjectFileEditor';
+import type { RegisterFileGuard } from '@keeco/shared/pluginUI/sessionWorkspace';
 
 export function useWorkspaceGuards() {
   const guards = useRef(new Map<string, () => boolean | Promise<boolean>>());

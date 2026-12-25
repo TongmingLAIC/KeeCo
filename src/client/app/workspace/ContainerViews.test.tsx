@@ -13,7 +13,6 @@ import type {
   TerminalContainerLayout,
   TerminalSubTab
 } from './workspaceTabStorage';
-import './terminal/terminalResource';
 vi.mock('./WorkspaceResourceContributions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./WorkspaceResourceContributions')>();
   return {

@@ -4,17 +4,17 @@ import {
   applyCommands,
   inspectDocument,
   openDocument
-} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
-import type { DocumentCommand } from '../../packages/plugins/src/modules/office/kernel/src/protocol.js';
+} from '../../packages/office-kernel/src/document.js';
+import type { DocumentCommand } from '../../packages/office-kernel/src/protocol.js';
 import { testHost } from './host.js';
 
 const bytes = readFileSync(
-  new URL('../../packages/plugins/src/modules/office/kernel/templates/weekly.pptx', import.meta.url)
+  new URL('../../packages/office-kernel/templates/weekly.pptx', import.meta.url)
 );
 const source = openDocument(bytes, testHost);
 const view = inspectDocument(source);
 const table = view.slides[5]!.elements.find((e) => e.kind === 'table')!;
-const body = view.slides[3]!.elements.find((e) => e.name === 'Body 事项一')!;
+const body = view.slides[3]!.elements.find((e) => e.name === 'Body 存在问题')!;
 
 it('copies the native element beside its source, preserving styles and allocating a usable alias', () => {
   const batch = applyCommands(
@@ -50,7 +50,6 @@ it('copies the native element beside its source, preserving styles and allocatin
     yEmu: 75,
     text: '原生样式',
     fontSizePt: 13.25,
-    bold: true,
     textColor: body.textColor
   });
   expect(shapes[i]).toEqual(body);

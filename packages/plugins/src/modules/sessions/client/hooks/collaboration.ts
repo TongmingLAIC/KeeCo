@@ -556,7 +556,7 @@ export function useUploadAgentAttachment(
 ) {
   return useMutation<AgentAttachmentView, ApiError, File>({
     ...options,
-    mutationFn: uploadAgentAttachment
+    mutationFn: (file) => uploadAgentAttachment(file)
   });
 }
 

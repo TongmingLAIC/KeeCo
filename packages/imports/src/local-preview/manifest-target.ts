@@ -155,8 +155,10 @@ export function manifestPackageSupply(
 ) {
   const root = assembly.resource;
   const members = [...assembly.parts.values()];
-  const composed = () =>
-    composedManifestSupply(
+  const composed = () => {
+    if (root.spec.requires || root.spec.client)
+      throw new UnsupportedManifestTarget('Runtime requirements need an executable Bundle');
+    return composedManifestSupply(
       files,
       assembly,
       directories,
@@ -168,6 +170,7 @@ export function manifestPackageSupply(
         assembly
       )
     );
+  };
   if (
     Object.keys(root.spec.dependencies ?? {}).length ||
     members.some(
@@ -241,6 +244,8 @@ export function manifestPackageSupply(
         (part.asset.contract.capabilities.length ||
           part.asset.contract.identities.length ||
           part.asset.contract.connections?.length ||
+          root.spec.requires ||
+          root.spec.client ||
           root.spec.permissions ||
           root.spec.publicActions ||
           root.spec.operationGroups))
@@ -436,6 +441,18 @@ export function manifestPackageSupply(
       throw Error('Bundle 1.1 MCP 需要根目录的 mcp.json。');
   }
   const external = (metadata.runtime?.bundle?.patch ?? []).filter((path) => path !== targetPatch);
+  const runtime = metadata.runtime;
+  const requires = root.spec.client?.requires;
+  if (requires && runtime?.client?.requires && !sameValue(requires, runtime.client.requires))
+    throw Error('keeco.runtime.client.requires conflicts with keeco.yaml');
+  const client =
+    requires && !runtime?.client?.requires
+      ? { platform: 'web', ...runtime?.client, requires }
+      : undefined;
+  if (client && assembly.externalDeclaration) {
+    npm.keeco.runtime.client = client;
+    files = files.map((file) => (file.path === 'package.json' ? jsonFile(file.path, npm) : file));
+  }
   const catalog = catalogManifest(npm, assembly);
   if (assembly.externalDeclaration) {
     // The immutable native contract remains authoritative. Both sources must agree before publication.
@@ -445,7 +462,6 @@ export function manifestPackageSupply(
   }
   if (files.some((f) => f.path === targetPatch))
     throw Error('生成的 Cordis patch 与包内文件重名。');
-  const runtime = metadata.runtime;
   const patched = {
     ...catalog,
     ...(Array.isArray(npm.files) ? { files: [...new Set([...npm.files, targetPatch])] } : {}),
@@ -453,6 +469,7 @@ export function manifestPackageSupply(
       ...npm.keeco,
       runtime: {
         ...runtime,
+        ...(client ? { client } : {}),
         schemaVersion: 1,
         bundle: { ...runtime?.bundle, patch: [...external, targetPatch] }
       }

@@ -1,22 +1,9 @@
+import type { ExternalFileApproval } from '../../libraries/external-protocol.js';
+export type { ExternalFileApproval } from '../../libraries/external-protocol.js';
 import { createHash } from 'node:crypto';
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import type { DesktopProvider } from './desktop-protocols.js';
 
-export interface ExternalFileApproval {
-  /** Host-owned approval entity; external request IDs are kept separately. */
-  id: string;
-  externalCallId: string;
-  provider: DesktopProvider | 'codex';
-  requestId: string;
-  toolCallId: string;
-  operation: 'write' | 'edit';
-  path: string;
-  workspace: string;
-  projectGrantId?: string;
-  before: string | null;
-  after: string;
-}
 export type ExternalFileApprover = (
   request: ExternalFileApproval,
   signal: AbortSignal

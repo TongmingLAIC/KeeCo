@@ -50,9 +50,16 @@ function typecheck(directory, config) {
     }
   );
   if (!options || options.errors.length) throw new Error(`Cannot resolve ${path}`);
-  const files = options.fileNames.filter(
-    (file) => file.endsWith('.d.ts') || !isPluginPath(relativeFile(root, file))
-  );
+  // Vite discovers contributions through import.meta.glob. TypeScript needs their
+  // entry points to see module augmentations used by the host.
+  const files = options.fileNames.filter((file) => {
+    const path = relativeFile(root, file);
+    return (
+      file.endsWith('.d.ts') ||
+      !isPluginPath(path) ||
+      (directory === client && path.includes('/client/contributions/'))
+    );
+  });
   if (!files.length) throw new Error(`No system sources in ${config}`);
   // The host still resolves plugin exports and checks every call site. Product
   // body diagnostics belong to the plugin owner; Vite must still bundle the app.

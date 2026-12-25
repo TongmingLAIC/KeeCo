@@ -68,7 +68,7 @@ it('adopts a private Session, protects it and exposes the same installed Agent a
     expect(inventory.statusCode, inventory.body).toBe(200);
     expect(inventory.json()).not.toContainEqual(
       expect.objectContaining({
-        revision: expect.objectContaining({ packageKey: '@keeco/plugins/documents' })
+        revision: expect.objectContaining({ packageKey: '@keeco/plugins/agenda' })
       })
     );
     const sessionId = newEntityId();

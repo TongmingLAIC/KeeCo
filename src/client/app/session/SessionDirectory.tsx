@@ -1,3 +1,4 @@
+import { sessionHistory, type HistoryEntry } from '../plugins/sessionHistory';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronDown, MessageSquare, Plus } from 'lucide-react';
@@ -8,13 +9,13 @@ import {
   SidebarLink
 } from '@keeco/components/advanced/SidebarNavigation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { ProjectMark } from './ProjectAppearance';
-import { ScheduledHistory, HistorySection, historyDateGroups } from './SessionHistoryGroups';
+import { sessionProjects } from '../plugins/sessionProjects';
+import { GroupedHistory, HistorySection, historyDateGroups } from './SessionHistoryGroups';
 import { MobileSessionRow } from './MobileSessionList';
-import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
+import { NativeAgentBadge } from '@keeco/components/advanced/NativeAgentBadge';
 import { SessionHistoryLabel } from './SessionHistoryLabel';
-import { sessionTitle } from './sessionTitle';
-import { mobileSessionTime } from '../desktop/mobileSessionTime';
+import { sessionTitle } from '@keeco/shared/sessionTitle';
+import { mobileSessionTime } from '@keeco/shared/mobileSessionTime';
 import {
   ActivityIndicator,
   higherPriorityActivity,
@@ -32,21 +33,17 @@ export interface DirectoryProject {
   createHref?: string | undefined;
   summary?: ReactNode;
 }
-export interface DirectoryRow {
+export interface DirectoryRow extends HistoryEntry {
   id: string;
   title: string;
   href: string;
   project?: DirectoryProject | undefined;
   updatedAt?: string | undefined;
-  scheduledTask?: boolean | undefined;
-  scheduledTaskId?: string | undefined;
-  scheduledAt?: string | undefined;
-  scheduledTaskName?: string | undefined;
   liveRun?: unknown;
   readOnly?: boolean;
   active?: boolean;
   externalAgent?: NativeAgentSource | undefined;
-  lifecycle?: 'active' | 'archived';
+  lifecycle?: string | undefined;
 }
 
 export function SessionDirectory({
@@ -69,22 +66,22 @@ export function SessionDirectory({
   const grouped = new Map<string, { project: DirectoryProject; sessions: DirectoryRow[] }>();
   for (const project of projects) grouped.set(project.id, { project, sessions: [] });
   const ungrouped: DirectoryRow[] = [];
-  const scheduled: DirectoryRow[] = [];
+  const sections: DirectoryRow[] = [];
   for (const row of rows) {
     if (row.project) {
       const bucket = grouped.get(row.project.id);
       if (bucket) bucket.sessions.push(row);
       else grouped.set(row.project.id, { project: row.project, sessions: [row] });
-    } else if (row.scheduledTask) scheduled.push(row);
+    } else if (sessionHistory(row)?.grouped) sections.push(row);
     else ungrouped.push(row);
   }
-  const renderSession = (session: DirectoryRow, taskName?: string) => {
+  const renderSession = (session: DirectoryRow, groupName?: string) => {
     const activity = liveSessionActivity(session.liveRun);
     const title = sessionTitle(session);
-    const nested = Boolean(session.project || taskName);
+    const nested = Boolean(session.project || groupName);
     const time =
       home &&
-      !session.scheduledAt &&
+      !sessionHistory(session)?.timestamp &&
       session.updatedAt &&
       mobileSessionTime(session.updatedAt, { groupedByDate: !nested });
     const link = (
@@ -101,7 +98,7 @@ export function SessionDirectory({
         }}
       >
         {!nested && <MessageSquare size={15} aria-hidden />}
-        <SessionHistoryLabel session={session} timeOnly={title === taskName} />
+        <SessionHistoryLabel session={session} timeOnly={title === groupName} />
         {time && (
           <small>
             <time dateTime={session.updatedAt}>{time}</time>
@@ -127,7 +124,7 @@ export function SessionDirectory({
       </li>
     );
   };
-  const recentsOnly = home && !grouped.size && !scheduled.length;
+  const recentsOnly = home && !grouped.size && !sections.length;
   return (
     <SidebarDirectory className="session-directory" density={home ? 'touch' : undefined}>
       {!recentsOnly && (grouped.size > 0 || actions) && (
@@ -150,9 +147,9 @@ export function SessionDirectory({
           ))}
         </HistorySection>
       )}
-      <ScheduledHistory
-        entries={scheduled}
-        activeId={scheduled.find((s) => s.active)?.id}
+      <GroupedHistory
+        entries={sections}
+        activeId={sections.find((s) => s.active)?.id}
         renderEntry={renderSession}
         defaultExpanded
       />
@@ -215,11 +212,13 @@ function DirectoryProjectGroup({
           onClick={() => setExpanded(!expanded)}
         >
           <span className="sess-project-tree-mark">
-            <ProjectMark
-              {...(project.appearance ? { appearance: project.appearance } : {})}
-              size={18}
-              state={expanded ? 'expanded' : 'collapsed'}
-            />
+            {sessionProjects && (
+              <sessionProjects.Mark
+                {...(project.appearance ? { appearance: project.appearance } : {})}
+                size={18}
+                state={expanded ? 'expanded' : 'collapsed'}
+              />
+            )}
           </span>
           <span className="sess-project-title">{project.name}</span>
           {activity ? (

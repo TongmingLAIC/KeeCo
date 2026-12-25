@@ -1,0 +1,1218 @@
+@import '@keeco/components/advanced/styles/compatibility/projects.css';
+.sess-project-nav {
+  padding: 8px 0 14px;
+}
+/* The session column's two partitions (最近会话 / 项目会话) separate on a
+   hairline so the project folder tree reads as its own group. */
+.sess-partition-projects {
+  border-top: 1px solid var(--keeco-color-split);
+  margin-top: 2px;
+}
+.sess-project-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px;
+}
+.sess-project-heading h2 {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--sess-muted, #737981);
+  margin: 8px 0;
+}
+.sess-section-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+}
+/* Every section heading (置顶会话/置顶项目/全部项目/独立会话) stays plain: the
+   primary block and bar mean a selected row, never a section or a drop target. */
+.sess-history-row[draggable='true'] {
+  cursor: grab;
+  user-select: none;
+}
+.sess-history-row[draggable='true']:active {
+  cursor: grabbing;
+}
+.sess-history-row {
+  display: flex;
+  align-items: center;
+  position: relative;
+}
+.sess-history-row > .sess-history-entry {
+  flex: 1;
+  min-width: 0;
+}
+.sess-history-more {
+  position: absolute;
+  right: 2px;
+}
+.sess-history-line {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+.sess-history-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+}
+.sess-history-title > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sess-history-run {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.sess-history-title > time {
+  flex: none;
+  color: var(--sess-muted, var(--keeco-color-text-secondary));
+  font-size: var(--keeco-font-caption);
+  font-variant-numeric: tabular-nums;
+}
+/* The row menu overlays the trailing edge; keep the run time clear of it. */
+@media (hover: hover) and (pointer: fine) {
+  .sess-history-row:is(:hover, :focus-within, :has([aria-expanded='true']))
+    .sess-history-title:has(> time) {
+    padding-right: 24px;
+  }
+}
+.sess-history-line > small {
+  color: var(--sess-muted, var(--keeco-color-text-secondary));
+  font-size: var(--keeco-font-caption);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sess-project-subheading {
+  font-size: var(--keeco-font-caption);
+  font-weight: 500;
+  color: var(--sess-muted, var(--keeco-color-text-secondary));
+  margin: 8px 0;
+  padding: 0 8px;
+}
+.sess-project-destination {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sess-project-target {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0;
+}
+.sess-project-target strong {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.sess-project-destination .sess-project-picker-list {
+  max-height: min(320px, 40vh);
+  padding: 0;
+  overflow: auto;
+}
+.sess-project-destination .sess-project-option.keeco-button,
+.sess-project-destination > .sess-text-button.keeco-button {
+  justify-content: flex-start;
+  min-block-size: 44px;
+  gap: var(--keeco-space-3);
+}
+.sess-project-destination .sess-project-option > span:not(.sess-project-mark) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sess-project-destination .sess-project-option > svg:last-child,
+.sess-project-destination .sess-muted {
+  color: var(--keeco-color-popup-muted);
+}
+.sess-project-destination .sess-muted {
+  margin: 0;
+  font-size: var(--keeco-font-caption);
+}
+@media (min-width: 768px) {
+  .sess-project-destination .sess-project-target {
+    display: grid;
+    grid-template-columns: 8rem minmax(0, 1fr);
+    gap: var(--keeco-space-2);
+    align-items: center;
+    min-height: 40px;
+  }
+  .sess-project-destination .sess-project-target > span:first-child {
+    color: var(--keeco-color-popup-muted);
+  }
+}
+.sess-project-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 12px;
+}
+.sess-project-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.sess-project-overview {
+  width: min(100%, 960px);
+  margin: 0 auto;
+  padding: 28px 20px 12px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.sess-project-overview > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.sess-project-overview > header h1 {
+  font-size: 24px;
+  margin: 6px 0 12px;
+  overflow-wrap: anywhere;
+}
+.sess-project-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.sess-project-description {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+  max-height: 240px;
+  overflow: auto;
+}
+.sess-project-assignment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 20px;
+  font-size: 12px;
+  color: var(--sess-muted, #737981);
+}
+.sess-project-assignment [role='alert'] {
+  color: var(--keeco-color-error, #b42318);
+}
+/* Phase 3: file browser and execution workspace panel */
+.sess-project-file-list {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sess-project-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sess-project-entry small {
+  color: var(--sess-muted, #737981);
+}
+.sess-project-path {
+  font-size: 12px;
+}
+.sess-project-file-view {
+  border: 1px solid var(--keeco-color-border, #e3e3e6);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-top: 10px;
+}
+.sess-project-file-view header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.sess-project-file-view pre {
+  max-height: 320px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.sess-project-workspace {
+  margin-top: 18px;
+}
+.sess-project-workspace h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sess-project-workspace-actions {
+  display: flex;
+  gap: 12px;
+  margin: 6px 0;
+}
+.sess-project-diff {
+  max-height: 360px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: var(--keeco-color-bg-fill, #f7f7f8);
+  border-radius: 8px;
+  padding: 10px;
+}
+.sess-project-log {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+@media (max-width: 767px) {
+  .sess-project-overview {
+    padding: 20px 14px 8px;
+  }
+  .sess-project-overview > header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+/* Project navigation and composer share the existing Session palette. */
+.sess-project-row-actions,
+.sess-project-hover-actions,
+.sess-project-tree-row,
+.sess-project-tree-name,
+.sess-project-context,
+.sess-project-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sess-project-trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sess-project-tree-row {
+  position: relative;
+  min-height: 38px;
+  border-radius: var(--keeco-radius-md);
+  gap: 0;
+  /* Resting rows stay neutral so the primary block and bar read as the
+     selected row. Hover feedback follows the toggle hit area (the tree-name
+     button), not the whole row: a soft tint invites the fold, never the
+     selected block. Drag feedback draws its own accent outline (data-drop). */
+  background: transparent;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sess-project-tree-row {
+    transition:
+      background-color 150ms ease-out,
+      box-shadow 150ms ease-out;
+  }
+}
+.sess-project-tree-row:has(.sess-project-tree-name:is(:hover, :focus-visible)) {
+  background: color-mix(in srgb, var(--keeco-color-primary) 7%, transparent);
+}
+.sess-project-tree-row[data-selected='true'] {
+  background: var(--keeco-color-primary-soft);
+  box-shadow: inset 3px 0 0 var(--keeco-color-primary);
+}
+.sess-project-tree-row[data-selected='true']:dir(rtl) {
+  box-shadow: inset -3px 0 0 var(--keeco-color-primary);
+}
+.sess-project-tree-row[data-selected='true'] {
+  color: var(--sess-text);
+}
+.sess-project-tree-row .sess-project-title {
+  font-weight: var(--keeco-weight-medium);
+  color: var(--keeco-color-text-body);
+}
+.sess-project-tree-row[data-selected='true'] .sess-project-title {
+  color: var(--keeco-color-primary-on-soft);
+}
+/* Drop indicators sit after the resting styles so the投放态 keeps priority
+   over the block, the bar (including its :dir(rtl) mirror) and the hover mix. */
+.sess-project-tree-row[data-drop='session'] {
+  background: color-mix(in srgb, var(--sess-accent) 18%, transparent);
+  outline: 2px solid var(--sess-accent);
+  outline-offset: -2px;
+}
+.sess-project-tree-row[data-drop='before'] {
+  box-shadow: inset 0 2px var(--sess-accent);
+}
+.sess-project-tree-row[data-drop='after'] {
+  box-shadow: inset 0 -2px var(--sess-accent);
+}
+.sess-project-tree-name {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  text-align: start;
+  cursor: pointer;
+}
+.sess-project-tree-name > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sess-project-tree-name > svg {
+  flex-shrink: 0;
+}
+.sess-project-tree-name > .sess-list-activity {
+  margin-inline: auto var(--keeco-space-2);
+}
+.sess-project-tree-mark {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.sess-project-tree-mark[data-loading] > .sess-project-mark {
+  visibility: hidden;
+}
+.sess-project-tree-mark > .state-icon--loading {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+}
+.sess-project-tree-name small {
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--sess-muted);
+}
+.sess-project-hover-actions {
+  position: absolute;
+  right: 4px;
+  gap: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.sess-project-tree-row:hover .sess-project-hover-actions,
+.sess-project-tree-row:has(.sess-project-menu-trigger[aria-expanded='true'])
+  .sess-project-hover-actions,
+.sess-project-tree-row:focus-within .sess-project-hover-actions {
+  position: static;
+  opacity: 1;
+  pointer-events: auto;
+}
+/* Keep sidebar commands available on hover and keyboard focus. Section
+   chevrons stay visible at rest: they are the collapse affordance, not a
+   hover-only command. */
+@media (hover: hover) and (pointer: fine) {
+  .sess-history .sess-project-row-actions {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .sess-history .sess-project-heading:is(:hover, :focus-within) .sess-project-row-actions,
+  .sess-history
+    .sess-project-heading:has(.sess-project-row-actions [aria-expanded='true'])
+    .sess-project-row-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .sess-history
+    .sess-project-tree-row:not(:hover):not(:focus-within):not(
+      :has(.sess-project-menu-trigger[aria-expanded='true'])
+    )
+    .sess-project-tree-name
+    > :is(.native-agent-badge, svg:not(.sess-project-tree-chevron)) {
+    display: none;
+  }
+}
+@media (hover: none), (max-width: 767px) {
+  .sess-project-tree-name {
+    min-height: 44px;
+  }
+  .sess-project-hover-actions {
+    position: static;
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+/* Tree children hang from a guide line under the disclosure chevron; the line
+   plus the shared indent carries the project→session hierarchy. The wrapper is
+   a grid track so folding eases both ways (0fr↔1fr); the clip hides the tail
+   margin and keeps the children inert while collapsed. */
+.sess-project-children {
+  display: grid;
+  grid-template-rows: 0fr;
+  margin-inline-start: 15px;
+  padding-inline-start: 7px;
+  border-inline-start: 1px solid var(--keeco-color-split);
+}
+.sess-project-children[data-open] {
+  grid-template-rows: 1fr;
+}
+.sess-project-children-clip {
+  overflow: hidden;
+  min-height: 0;
+  margin-block-end: 8px;
+}
+/* The chevron is the fold affordance: it rotates to 90° when the row is open. */
+.sess-project-tree-chevron {
+  flex-shrink: 0;
+  color: var(--keeco-color-text-tertiary, var(--sess-muted));
+}
+.sess-project-tree-row:has(.sess-project-tree-name:is(:hover, :focus-visible))
+  .sess-project-tree-chevron {
+  color: var(--keeco-color-primary);
+}
+.sess-project-tree-name[aria-expanded='true'] .sess-project-tree-chevron {
+  rotate: 90deg;
+}
+/* Collapsible section groups fade in on expand (and once on first render).
+   Collapse stays instant for the sections; Electron 44+/Chromium 117+ honors
+   @starting-style, older web browsers simply skip the fade. */
+@media (prefers-reduced-motion: no-preference) {
+  .sess-project-children {
+    transition: grid-template-rows 180ms ease-out;
+  }
+  .sess-project-tree-chevron {
+    transition: rotate 150ms ease-out;
+  }
+  #session-history-list,
+  #scheduled-session-list {
+    transition:
+      opacity 150ms ease-out,
+      translate 150ms ease-out;
+  }
+}
+@starting-style {
+  #session-history-list:not([hidden]),
+  #scheduled-session-list:not([hidden]) {
+    opacity: 0;
+    translate: 0 -3px;
+  }
+}
+.sess-project-empty {
+  font-size: 12px;
+  display: block;
+  padding: 8px;
+  line-height: 1.65;
+}
+.sess-project-context {
+  padding: 0;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 0;
+  color: var(--sess-text);
+}
+
+.sess-project-context .sess-project-trigger {
+  min-height: var(--composer-context-control-height, 36px);
+  max-width: 300px;
+}
+
+.sess-project-local-context,
+.sess-project-local-context > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.sess-project-local-context {
+  flex-wrap: wrap;
+}
+.sess-project-local-context .sess-text-button {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+.sess-granted-folders {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-1) var(--keeco-space-3);
+  min-width: 0;
+}
+.sess-granted-folder-access {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.sess-project-git-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container composer-project (max-width: 600px) {
+  .sess-project-context .sess-project-trigger span {
+    min-width: 0;
+  }
+  .sess-project-local-context > span {
+    display: none;
+  }
+  .sess-project-local-context {
+    flex: 1;
+    flex-wrap: nowrap;
+  }
+  .sess-project-local-context .sess-text-button {
+    min-width: 0;
+    white-space: nowrap;
+  }
+}
+.sess-project-create {
+  --keeco-modal-compact-width: 32.75rem;
+}
+.sess-project-create:not(.keeco-overlay-sheet) .sess-project-create-container {
+  border-radius: var(--keeco-radius-xl);
+  outline: 1px solid var(--keeco-color-split);
+  box-shadow: var(--keeco-shadow-modal);
+}
+.sess-project-create .sess-project-create-body {
+  margin-inline: calc(-1 * var(--keeco-space-1));
+  padding-inline: var(--keeco-space-1);
+}
+.sess-project-create .sess-project-create-title {
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-title);
+  line-height: var(--keeco-leading-title);
+  font-weight: var(--keeco-weight-strong);
+}
+.sess-project-create .sess-project-create-close {
+  inset-block-start: var(--keeco-space-4);
+  inset-inline-end: var(--keeco-space-4);
+  color: var(--keeco-color-text-secondary);
+}
+.sess-project-create-root:has(.sess-project-create:not(.keeco-overlay-sheet))
+  .sess-project-create-mask {
+  background: color-mix(in srgb, var(--keeco-color-media-backdrop) 8%, transparent);
+}
+.sess-project-create .sess-project-create-footer {
+  gap: var(--keeco-space-3);
+  margin-block-start: var(--keeco-space-4);
+  padding-block-end: var(--keeco-space-1);
+}
+.sess-project-create-footer .keeco-button {
+  min-width: 82px;
+}
+.sess-project-create-footer .sess-project-create-submit {
+  min-width: 111px;
+}
+.sess-project-create .sess-project-form {
+  gap: var(--keeco-space-8);
+  padding-block: 28px var(--keeco-space-6);
+}
+.sess-project-create .sess-project-name-field {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+}
+.sess-project-create .sess-project-name-field .keeco-input {
+  min-height: 42px;
+}
+.sess-project-create .sess-project-name-field .sess-project-appearance-trigger.keeco-button {
+  width: 66px;
+  min-height: 42px;
+}
+.sess-project-create .sess-project-appearance-trigger > svg {
+  flex: none;
+}
+.sess-project-create
+  .sess-project-appearance-trigger
+  .sess-project-mark[data-project-color='default'] {
+  color: var(--keeco-color-primary-on-soft);
+}
+.sess-project-folder-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-inline-end: var(--keeco-space-1);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-secondary);
+}
+.sess-project-folder-icon[data-primary] {
+  background: var(--keeco-color-info-soft);
+  color: var(--keeco-color-info-on-soft);
+}
+.sess-project-folder-location {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--keeco-color-text-body);
+}
+.sess-project-folder-location strong {
+  font-weight: var(--keeco-weight-medium);
+}
+.sess-project-folder-location .sess-project-folder-path {
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+.sess-project-create-folder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--keeco-space-3);
+}
+.sess-project-field-label {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  font-weight: var(--keeco-weight-medium);
+}
+.sess-project-folder-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--keeco-space-2);
+}
+.sess-project-folder-panel p {
+  margin: 0;
+}
+.sess-project-folder-panel .sess-project-folder-add.keeco-button {
+  min-height: 44px;
+}
+.sess-project-folder-hint {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+  text-wrap: balance;
+}
+.sess-project-folder-panel-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-3);
+}
+.sess-project-folder-panel > .sess-project-folder-selection-value,
+.sess-project-folder-list {
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-lg);
+}
+.sess-project-folder-selection-value {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-height: 62px;
+  padding: var(--keeco-space-2) var(--keeco-space-2) var(--keeco-space-2) var(--keeco-space-3);
+}
+.sess-project-folder-selection-value + .sess-project-folder-selection-value {
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+.sess-project-folder-access.keeco-button {
+  gap: var(--keeco-space-1);
+}
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .sess-project-create .sess-project-form {
+    gap: var(--keeco-space-5);
+    padding-block: var(--keeco-space-4) var(--keeco-space-2);
+  }
+  .sess-project-folder-selection-value {
+    padding-block: var(--keeco-space-2);
+    row-gap: var(--keeco-space-1);
+  }
+  .sess-project-folder-location {
+    display: contents;
+  }
+  .sess-project-folder-location .sess-project-folder-path {
+    grid-area: 2 / 1 / auto / -1;
+  }
+}
+.sess-project-context > .sess-text-button {
+  margin-left: auto;
+}
+.sess-project-context[hidden] {
+  display: none;
+}
+.sess-project-trigger {
+  max-width: 100%;
+}
+.sess-project-trigger span {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.keeco-picker-popover-root .keeco-picker-popover:has(.sess-project-picker) {
+  padding: 0;
+}
+.sess-project-picker {
+  max-height: calc(100dvh - var(--keeco-space-6));
+  overflow-y: auto;
+  padding: 0 7px 10px;
+  color: var(--keeco-color-text-body);
+}
+.sess-project-picker .sess-project-search {
+  min-height: 51px;
+  margin-inline: var(--keeco-space-1);
+  padding: 0;
+  border-color: var(--keeco-color-border);
+}
+.sess-project-picker .sess-project-search-icon {
+  margin-inline-end: var(--keeco-space-3);
+}
+.sess-project-search-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.sess-project-picker .sess-project-picker-list,
+.sess-project-picker .sess-project-picker-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+}
+.sess-project-picker .sess-project-picker-list {
+  padding: var(--keeco-space-2) 0 3px;
+}
+.sess-project-picker .sess-project-option.keeco-button {
+  min-height: 44px;
+  justify-content: flex-start;
+  gap: var(--keeco-space-3);
+}
+.sess-project-picker .sess-project-option > span:not(.sess-project-mark) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sess-project-picker .sess-project-picker-footer {
+  padding-top: 3px;
+}
+.sess-project-picker .sess-project-picker-footer:empty {
+  display: none;
+}
+.sess-project-search {
+  padding: 5px 6px 12px;
+  border-bottom: 1px solid var(--keeco-color-split, #e8eaed);
+}
+.sess-project-picker-list {
+  max-height: min(320px, 45vh);
+  overflow: auto;
+  padding: 6px 0;
+}
+.sess-project-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  text-align: left;
+}
+.sess-project-option > svg {
+  flex-shrink: 0;
+}
+.sess-project-option > span:not(.sess-project-mark, .sess-folder-access) {
+  flex: 1;
+  min-width: 0;
+}
+.sess-project-option strong {
+  font-weight: 500;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sess-project-option small {
+  display: block;
+  color: var(--sess-muted, #737981);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  margin-top: 3px;
+}
+.sess-project-picker-footer {
+  border-top: 1px solid var(--keeco-color-split, #e8eaed);
+  padding-top: 5px;
+}
+.sess-project-primary {
+  margin-left: 8px;
+}
+.sess-project-settings h3 {
+  font-size: 14px;
+}
+.sess-project-settings p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (hover: none) {
+  .sess-project-hover-actions {
+    opacity: 1;
+  }
+}
+@media (max-width: 767px) {
+  .sess-project-overview {
+    padding: 20px 16px 12px;
+  }
+  .sess-project-trigger span {
+    max-width: 190px;
+  }
+}
+
+.sess-project-session-search {
+  width: 100%;
+  margin: 8px 0;
+}
+.sess-project-context-note {
+  font-size: 12px;
+  line-height: 1.6;
+  margin-top: 18px;
+}
+.sess-project-folder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--keeco-space-6);
+  min-width: 0;
+  padding-block: var(--keeco-space-2);
+  container-type: inline-size;
+  container-name: project-folders;
+}
+.sess-project-folder-selection {
+  display: grid;
+  grid-template-columns: minmax(0, 30%) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--keeco-space-3);
+}
+.sess-project-folder-selection dt {
+  color: var(--keeco-color-text-secondary);
+}
+.sess-project-folder-selection dd {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.sess-project-folder-path {
+  overflow-wrap: anywhere;
+  margin: 6px 0 0;
+  color: var(--keeco-color-text-secondary);
+}
+.sess-project-folder-actions {
+  grid-column: 3 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-1);
+}
+@container project-folders (max-width: 600px) {
+  .sess-project-folder-selection-value:has(.sess-project-folder-actions) {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .sess-project-folder-actions {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Project details keep the shared empty state; home cards size to their content. */
+.sess-project-overview {
+  display: flex;
+  flex-direction: column;
+}
+.sess-project-overview > header {
+  flex-shrink: 0;
+}
+/* The session window's tool panel never loads ProjectsPage.css, so the
+   embedded project details header lays out here: a title row (back, mark,
+   name, menu), the meta line, then the view tabs spread horizontally on
+   their own line under the title. */
+.sess-tab-panel .sess-project-overview > .project-detail-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-2) var(--keeco-space-3);
+  padding-block-end: var(--keeco-space-3);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.sess-tab-panel .sess-project-overview > .project-detail-heading .project-section-title {
+  display: none;
+}
+.sess-tab-panel .sess-project-overview .project-detail-identity {
+  display: contents;
+}
+.sess-tab-panel .sess-project-overview .project-detail-identity > .sess-project-mark {
+  flex: none;
+}
+.sess-tab-panel .sess-project-overview .project-detail-identity .sess-project-title {
+  /* Grow on the title row so a long name shrinks in place (ellipsis) instead
+     of wrapping onto its own flex line. */
+  flex: 1 1 0%;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--keeco-font-title);
+  line-height: var(--keeco-leading-title);
+}
+.sess-tab-panel .sess-project-overview .project-detail-meta {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-1) var(--keeco-space-2);
+  color: var(--sess-muted, var(--keeco-color-text-secondary));
+  font-size: var(--keeco-font-caption);
+}
+.sess-tab-panel .sess-project-overview .project-detail-menu {
+  flex: none;
+}
+.sess-tab-panel .sess-project-overview .project-detail-heading > [role='tablist'] {
+  flex: 1 1 100%;
+  margin-inline-start: 0;
+}
+.sess-tab-panel .project-detail-toolbar {
+  margin-block-start: var(--keeco-space-4);
+}
+.sess-tab-panel .project-detail-search {
+  flex: 1 1 12em;
+  min-width: 0;
+  max-width: 17em;
+}
+.sess-project-panel-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  min-height: 280px;
+  margin-top: 20px;
+}
+.sess-project-panel-content > .sess-project-materials,
+.sess-project-panel-content > .memory-document,
+.sess-project-panel-content > .highlights-list,
+.sess-project-panel-content .sess-project-files {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  margin-top: 0;
+  padding-block: 0;
+  border-bottom: 0;
+}
+.sess-project-panel-content .content-state--fill {
+  height: auto;
+  min-height: 280px;
+}
+.sess-project-panel-content .content-state-heading h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.project-session-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  gap: var(--keeco-space-4);
+  max-inline-size: var(--keeco-width-page);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.project-session-list > li {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+.project-session-list .sess-history-row {
+  flex: 1;
+  align-items: stretch;
+}
+.project-session-list .sess-history-row > .sess-history-more {
+  inset-block-start: var(--keeco-space-2);
+  right: var(--keeco-space-2);
+  min-width: calc(var(--keeco-space-8) + var(--keeco-space-2));
+  min-height: calc(var(--keeco-space-8) + var(--keeco-space-2));
+}
+.project-session-card {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
+  color: var(--keeco-color-text-body);
+  text-decoration: none;
+  cursor: pointer;
+}
+.project-session-card:hover {
+  border-color: color-mix(in srgb, var(--keeco-color-primary) 36%, var(--keeco-color-split));
+  background: color-mix(in srgb, var(--keeco-color-primary) 4%, var(--keeco-color-bg-container));
+}
+.project-session-list .project-session-card:focus-visible {
+  border-radius: var(--keeco-radius-lg);
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: 2px;
+}
+.project-session-card-heading {
+  min-block-size: calc(var(--keeco-space-12) + var(--keeco-space-2));
+  padding-block: var(--keeco-space-4);
+  padding-inline: var(--keeco-space-4) calc(var(--keeco-space-12) + var(--keeco-space-1));
+}
+.project-session-card-title {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: var(--keeco-font-section);
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-section);
+}
+.project-session-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-1) var(--keeco-space-2);
+  padding: var(--keeco-space-2) var(--keeco-space-4);
+  border-block-start: 1px solid var(--keeco-color-split);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+.project-session-card-meta .native-agent-badge {
+  color: inherit;
+  font-size: inherit;
+}
+.project-session-card-status {
+  padding-inline: var(--keeco-space-2);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-sm);
+  background: var(--keeco-color-bg-container);
+}
+.project-session-card-meta time {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.project-management-files {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+}
+.project-management-files .workspace-file-editor {
+  height: auto;
+  min-height: 0;
+}
+
+.sess-project-preview-overlay .sess-project-preview-surface {
+  width: min(19rem, calc(100vw - var(--keeco-space-8)));
+  padding: var(--keeco-space-3);
+  border-radius: var(--keeco-radius-lg);
+}
+.sess-project-preview {
+  display: grid;
+  gap: var(--keeco-space-2);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+}
+.sess-project-preview-heading,
+.sess-project-preview-summary,
+.sess-project-preview-summary > span,
+.sess-project-preview-path {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+}
+.sess-project-preview-heading strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-strong);
+}
+.sess-project-preview-sources {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--keeco-space-1);
+}
+.sess-project-preview-pin {
+  margin-inline-start: auto;
+}
+.sess-project-preview-summary {
+  flex-wrap: wrap;
+  column-gap: var(--keeco-space-3);
+}
+.sess-project-preview-path {
+  align-items: flex-start;
+  padding-block-start: var(--keeco-space-2);
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+.sess-project-preview-path svg {
+  margin-block-start: calc((var(--keeco-leading-label) - 14px) / 2);
+}
+.sess-project-preview svg {
+  flex-shrink: 0;
+}
+.sess-project-preview-path span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.sess-rename-form .sess-muted {
+  margin: 0;
+  color: var(--keeco-color-popup-muted);
+  font-size: var(--keeco-font-body);
+}
+
+@media (min-width: 768px) {
+  .sess-project-form.sess-rename-form {
+    gap: var(--keeco-space-6);
+    padding-top: var(--keeco-space-2);
+  }
+  .sess-rename-form label {
+    display: grid;
+    grid-template-columns: 8rem minmax(0, 1fr);
+    gap: var(--keeco-space-2);
+    align-items: center;
+    font-size: var(--keeco-font-body);
+  }
+  .sess-rename-form label input {
+    min-height: 40px;
+  }
+}
+
+.sess-confirm-impact {
+  color: var(--keeco-color-popup-muted);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  margin: var(--keeco-space-3) 0 var(--keeco-space-4);
+}
+.sess-confirm-summary {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 30%) minmax(0, 1fr);
+  color: var(--keeco-color-popup-text);
+}
+.sess-confirm-summary > * {
+  margin: 0;
+  padding-block: var(--keeco-space-3);
+  overflow-wrap: anywhere;
+}
+.sess-confirm-summary > :nth-child(n + 3) {
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+.sess-confirm-summary dt {
+  color: var(--keeco-color-popup-muted);
+  padding-inline-end: var(--keeco-space-2);
+}
+.sess-project-delete-list {
+  margin: var(--keeco-space-2) 0;
+  padding-inline-start: var(--keeco-space-5);
+}
+.sess-project-delete-confirm {
+  display: grid;
+  gap: var(--keeco-space-1);
+}

@@ -2,7 +2,7 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { PluginConnectionRow } from '@keeco/components/advanced/market/PluginConnectionRow';
 import { Button } from '@keeco/components/basic';
 import type { CatalogResourceControls } from '@keeco/shared/pluginUI/catalogDetail';
-import { CredentialSourceAccount } from '@keeco/plugins/connections/client/CredentialReferenceField';
+import { CredentialSourceAccount } from '@keeco/shared/pluginUI/credentialField';
 import {
   PluginResourceContext,
   usePluginResourceClient

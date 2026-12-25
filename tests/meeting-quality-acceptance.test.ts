@@ -101,7 +101,7 @@ it('runs all four published skills, verifies full original evidence receipts and
   const root = await mkdtemp(join(tmpdir(), 'keeco-meeting-quality-skills-'));
   let skipEvidence = false;
   let sequence = 0;
-  const nativeRequests: string[] = [];
+  const instructions = new Map<string, string>();
   const wire = createServer(async (request, response) => {
     const parts: Buffer[] = [];
     for await (const part of request) parts.push(Buffer.from(part));
@@ -110,8 +110,9 @@ it('runs all four published skills, verifies full original evidence receipts and
       tools?: unknown[];
       messages: Array<{ role: string; content: string }>;
     };
+    const requestSkill = /请先阅读「([^」]+)」的技能说明/;
     const skillStart = body.messages.findLastIndex(
-      (message) => message.role === 'user' && message.content.includes('使用所选会议技能')
+      (message) => message.role === 'user' && requestSkill.test(message.content)
     );
     if (skillStart < 0) {
       sendMeetingModelReply(response, body, meetingModelReply(body));
@@ -119,21 +120,26 @@ it('runs all four published skills, verifies full original evidence receipts and
     }
     let call: { name: string; arguments: string } | undefined;
     if (body.tools?.length) {
-      nativeRequests.push(JSON.stringify(body));
-      const last = body.messages
-        .slice(skillStart)
-        .filter((message) => message.role === 'tool')
-        .at(-1);
+      const results = body.messages.slice(skillStart).filter((message) => message.role === 'tool');
+      const last = results.at(-1);
       const page = last ? JSON.parse(meetingToolResultJson(last.content)) : undefined;
       if (!skipEvidence) {
         if (!last)
           call = {
             name: 'tools_load',
-            arguments: JSON.stringify({ names: ['meeting.transcript.read'] })
+            arguments: JSON.stringify({ names: ['skill.read', 'meeting.transcript.read'] })
           };
-        else if (page.section !== 'transcript')
+        else if (results.length === 1)
+          call = {
+            name: 'skill_read',
+            arguments: JSON.stringify({
+              name: requestSkill.exec(body.messages[skillStart]!.content)![1]
+            })
+          };
+        else if (page.instructions) {
+          for (const item of page.instructions) instructions.set(item.revisionId, item.text);
           call = { name: 'meeting_transcript_read', arguments: '{}' };
-        else if (page.next)
+        } else if (page.next)
           call = { name: 'meeting_transcript_read', arguments: JSON.stringify(page.next) };
       }
     }
@@ -196,20 +202,17 @@ it('runs all four published skills, verifies full original evidence receipts and
     expect(result.qualityStatus).toBe('awaiting-content-review');
     expect(result.results).toHaveLength(4);
     for (const item of result.results) {
+      expect(item.skill?.instructionRead).toBe(true);
       expect(item.skill?.readPositions).toEqual(item.transcript.map((source) => source.position));
       expect(item.skill?.readPositions.length).toBeGreaterThan(80);
       expect(item.skill?.output).toContain('固定答复仅测试协议');
-      expect(
-        item.skill?.messages.some((message) => message.text === '我先查找读取转写的工具。')
-      ).toBe(false);
-      expect(item.skill?.messages.at(-1)?.text).toContain('固定答复仅测试协议');
+      expect(item.skill?.messages.map((message) => message.text)).toEqual([
+        '我先查找读取转写的工具。',
+        item.skill?.output
+      ]);
       expect(JSON.stringify(item.skill?.messages)).not.toContain('内部推理不得写入验收报告。');
       const definition = meetingSkillDefinitions.find((skill) => skill.key === item.skill!.key)!;
-      expect(
-        nativeRequests.some((request) =>
-          request.includes(definition.instruction.replaceAll('\n', '\\n'))
-        )
-      ).toBe(true);
+      expect(instructions.get(item.skill!.revisionId)).toBe(definition.instruction);
     }
     skipEvidence = true;
     const failed = await runMeetingQuality(provider, {
@@ -223,6 +226,7 @@ it('runs all four published skills, verifies full original evidence receipts and
     expect(failed.pipelinePassed).toBe(false);
     expect(failed.cleaned).toBe(true);
     expect(failed.failure).toBe('pipeline-failed');
+    expect(failed.results[0]?.skill?.instructionRead).toBe(false);
     expect(failed.results[0]?.skill?.readComplete).toBe(false);
     expect(failed.results[0]?.skill?.readPositions).toEqual([]);
     expect(failed.results[0]?.skill?.output).toContain('固定答复仅测试协议');

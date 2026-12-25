@@ -1,0 +1,66 @@
+{
+  "materialPrefixes": { "whiteboard-image-": "whiteboard" },
+  "reservedDirectories": ["linkeemem"],
+  "renamed": [
+    "agenda",
+    "appweave",
+    "calendar",
+    "computer",
+    "contacts",
+    "data",
+    "device-actions",
+    "device-link",
+    "directory",
+    "documents",
+    "enterprise-link",
+    "feishu",
+    "files",
+    "gitee",
+    "github",
+    "http-request",
+    "klein",
+    "knowledge-subscription",
+    "meeting",
+    "notifications",
+    "photos",
+    "projects",
+    "sessions",
+    "sms",
+    "tencent-meeting",
+    "todos",
+    "whiteboard"
+  ],
+  "withdrawn": [
+    {
+      "packages": ["keeco-command-permission"],
+      "message": "The /permission command is now provided by the Permission control plugin."
+    },
+    {
+      "packages": ["appweave-mcp"],
+      "message": "The AppWeave MCP edition was retired. Use the shipped 灵玑•织语 plugin."
+    },
+    {
+      "packages": ["@keeco/h2h", "h2h", "keeco-h2h"],
+      "message": "The personal companion plugin was retired."
+    },
+    {
+      "packages": ["@keeco/plugins/ios-wallet"],
+      "message": "This device plugin has been retired."
+    },
+    {
+      "packages": ["@keeco/plugins/http-request"],
+      "message": "The generic HTTP plugin was withdrawn. Use web tools for public information or the plugin for the requested service."
+    },
+    {
+      "packages": [
+        "@keeco/lingji-community",
+        "@keeco/bundle-lingji-community",
+        "@keeco/plugins/lingji-community",
+        "@keeco/plugins/folders",
+        "@keeco/plugins/device-link",
+        "@keeco/plugins/enterprise-link"
+      ],
+      "message": "This community plugin was retired. Install Linkee Community and authorize it again."
+    }
+  ]
+}

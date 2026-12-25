@@ -300,7 +300,8 @@ describe('native Feishu calendar', () => {
     async (manifestOnly) => {
       const f = await fixture(manifestOnly);
       expect(await f.connector.invoke('list-calendars', {}, f.exec)).toEqual({
-        calendars: [{ id: 'external-calendar', title: 'Work' }]
+        calendars: [{ id: 'external-calendar', title: 'Work' }],
+        coverage: { total: 1, returned: 1 }
       });
       expect(f.sent.map((request) => request.url)).toEqual([
         `${origin}/open-apis/calendar/v4/calendars?page_size=100`
@@ -326,7 +327,8 @@ describe('native Feishu calendar', () => {
       });
     };
     expect(await f.connector.invoke('list-calendars', {}, f.exec)).toEqual({
-      calendars: [{ id: 'external-calendar', title: 'Work' }]
+      calendars: [{ id: 'external-calendar', title: 'Work' }],
+      coverage: { total: 1, returned: 1 }
     });
     expect(f.sent).toHaveLength(2);
     expect(new URL(f.sent[1]!.url).searchParams.get('page_token')).toBe(cursor);
@@ -408,7 +410,10 @@ describe('native Feishu calendar', () => {
   it.each([{}, { items: null }])('accepts an empty Feishu instance response %j', async (data) => {
     const f = await fixture();
     f.state.respond = async () => Response.json({ code: 0, data });
-    expect(await f.connector.invoke('read-events', window, f.exec)).toEqual({ events: [] });
+    expect(await f.connector.invoke('read-events', window, f.exec)).toEqual({
+      events: [],
+      coverage: { total: 0, returned: 0 }
+    });
     expect(f.sent).toHaveLength(1);
   });
 

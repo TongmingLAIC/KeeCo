@@ -1,5 +1,19 @@
+import { isFileImage } from './sessionImageSources';
 import type { Element, Root, RootContent, Text } from 'hast';
 import { attachmentLinkId } from './SessionMedia';
+import { catalogSetupLocation } from './catalogRequests';
+
+const bareCatalogPath =
+  /((?<![\w./:@?=#%&+\\-])\/market\/[a-z]+\?[\w%+./:@=&~-]+(?<!\.)(?=$|[\s,.;!?"'’”>)\]，。；：！？、）】」》]))/g;
+
+function catalogText(value: string): (Text | Element)[] {
+  return value.split(bareCatalogPath).map((part, index) => {
+    const text: Text = { type: 'text', value: part };
+    return index % 2 && catalogSetupLocation(part)
+      ? { type: 'element', tagName: 'a', properties: { href: part }, children: [text] }
+      : text;
+  });
+}
 
 export function paragraphImages(node?: Element) {
   if (!node || node.tagName !== 'p') return [];
@@ -11,7 +25,8 @@ export function paragraphImages(node?: Element) {
   const photos = content.flatMap((child) => {
     if (child.type !== 'element' || child.tagName !== 'img') return [];
     const src = child.properties.src;
-    return typeof src === 'string' && (attachmentLinkId(src) || /^https?:\/\//i.test(src))
+    return typeof src === 'string' &&
+      (attachmentLinkId(src) || isFileImage(src) || /^https?:\/\//i.test(src))
       ? [{ src, caption: String(child.properties.alt ?? '') }]
       : [];
   });
@@ -60,7 +75,7 @@ export function rehypeSessionMedia() {
           const source = sourceEntry(child);
           if (source) sources.set(JSON.stringify([source.key, source.href]), source);
           if (child.tagName === 'code' && !inLinkOrCode) child.properties.dataInlineCode = true;
-          visit(child, inLinkOrCode || child.tagName === 'a' || child.tagName === 'pre');
+          visit(child, inLinkOrCode || ['a', 'pre', 'code'].includes(child.tagName));
           if (paragraphImages(child).length) {
             if (group) {
               group.children.push(...child.children);
@@ -68,10 +83,15 @@ export function rehypeSessionMedia() {
             }
             group = child;
           } else group = undefined;
-        } else if (child.type !== 'text' || child.value.trim()) group = undefined;
+        } else if (child.type !== 'text' || child.value.trim()) {
+          group = undefined;
+          if (!inLinkOrCode && child.type === 'text' && child.value.includes('/market/')) {
+            children.push(...catalogText(child.value));
+            continue;
+          }
+        }
         children.push(child);
       }
-      // This transform only removes sibling paragraphs. No new node types are inserted.
       parent.children = children as RootContent[];
     }
     visit(tree);

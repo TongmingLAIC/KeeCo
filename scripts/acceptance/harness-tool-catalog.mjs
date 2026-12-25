@@ -2,13 +2,12 @@ import { readFileSync } from 'node:fs';
 import { modelFacingToolSchema } from '@keeco/agent-runtime/portable';
 import { parsePluginPackageMetadata } from '@keeco/contracts';
 import { readBundleDeclaration } from '@keeco/harness/bundle-patch';
-import { createFeishuDomainReaders } from '@keeco/plugins/builtin/connectors/feishu';
+import { collectPluginTools } from '../lib/plugin-tools.mjs';
 import { repositoryProtocols } from '@keeco/plugins/composition/repository-protocols';
-import { gitTools } from '@keeco/plugins/git';
-import { projectContextTools, projectManagementTools } from '@keeco/plugins/projects';
-import { sessionManagementTools } from '@keeco/plugins/session-management';
 import { createRepositoryReadConnector } from '@keeco/repository-hosting';
 import { z } from 'zod';
+
+const catalog = await collectPluginTools('catalog');
 
 export function toolCatalog() {
   const tools = new Map();
@@ -17,16 +16,11 @@ export function toolCatalog() {
     tools.set(name, { source, name, description, parameters: structuredClone(parameters) });
   };
 
-  for (const tool of [
-    ...gitTools(() => null),
-    ...projectContextTools(() => null),
-    ...projectManagementTools(() => undefined),
-    ...sessionManagementTools(() => undefined)
-  ])
+  for (const tool of catalog.flatMap((part) => part.tools ?? []))
     add('builtin', tool.id, tool.description, z.toJSONSchema(tool.schema, { io: 'input' }));
 
-  for (const module of ['appweave', 'data', 'klein', 'knowledge-subscription']) {
-    const url = new URL(import.meta.resolve(`@keeco/plugins/${module}/package.json`));
+  for (const { manifest: url } of catalog) {
+    if (!url) continue;
     const declaration = readBundleDeclaration(
       parsePluginPackageMetadata(JSON.parse(readFileSync(url, 'utf8'))),
       (path) => readFileSync(new URL(path, url))
@@ -38,7 +32,7 @@ export function toolCatalog() {
 
   for (const connector of [
     ...repositoryProtocols.map(createRepositoryReadConnector),
-    ...createFeishuDomainReaders({ identity: 'user', dataClasses: ['personal-read'] })
+    ...catalog.flatMap((part) => part.connectors ?? [])
   ]) {
     for (const operation of connector.operations) {
       const name = `connector.${connector.id}.${operation.id}`;

@@ -3,14 +3,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ResourceViewer as OfficeSnapshotPreview } from './ResourceViewer';
 import { renderWithApplicationUI } from '../test/applicationUI';
 const render = renderWithApplicationUI(['keeco.office']);
-import { readSessionOfficeSnapshot } from './sessionApi';
+import { readSessionResourceSnapshot } from './sessionApi';
 import type { OfficeDocument } from '@keeco/shared/api/types/office';
 
 const open = vi.hoisted(() => vi.fn(async () => true));
 vi.mock('@keeco/plugins/documents/client/OfficePreview', () => ({
   useOfficePreview: () => ({ officeWorkspaceAvailable: true, openOfficePreview: open })
 }));
-vi.mock('./sessionApi', () => ({ readSessionOfficeSnapshot: vi.fn() }));
+vi.mock('./sessionApi', () => ({ readSessionResourceSnapshot: vi.fn() }));
 const digest = 'a'.repeat(64);
 const description = {
   documentId: 'doc',
@@ -39,7 +39,7 @@ const version = (version = 1): OfficeDocument => ({
 });
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(readSessionOfficeSnapshot).mockResolvedValue(version());
+  vi.mocked(readSessionResourceSnapshot).mockResolvedValue(version());
 });
 afterEach(cleanup);
 
@@ -51,7 +51,7 @@ it('keeps explicit zero paragraph spacing and indentation from the saved Word do
     spaceAfterPt: 0,
     lineSpacingPercent: (20 / 12) * 100
   };
-  vi.mocked(readSessionOfficeSnapshot).mockResolvedValue(doc);
+  vi.mocked(readSessionResourceSnapshot).mockResolvedValue(doc);
   render(
     <OfficeSnapshotPreview
       sessionId="session"
@@ -80,10 +80,11 @@ it('shows the exact read-only Word revision and opens its existing live document
   expect(screen.getByText('文档快照 · v1 · 只读')).toBeTruthy();
   expect(document.querySelector('[contenteditable]')).toBeNull();
   expect(screen.queryByRole('button', { name: '保存' })).toBeNull();
-  expect(readSessionOfficeSnapshot).toHaveBeenCalledWith(
+  expect(readSessionResourceSnapshot).toHaveBeenCalledWith(
     'session',
     'document:doc',
     'v1',
+    'word',
     'inspect',
     undefined,
     expect.any(AbortSignal)
@@ -94,7 +95,7 @@ it('shows the exact read-only Word revision and opens its existing live document
 });
 
 it('refuses a live revision returned in place of the requested snapshot', async () => {
-  vi.mocked(readSessionOfficeSnapshot).mockResolvedValue(version(2));
+  vi.mocked(readSessionResourceSnapshot).mockResolvedValue(version(2));
   render(
     <OfficeSnapshotPreview
       sessionId="session"
@@ -109,7 +110,7 @@ it('refuses a live revision returned in place of the requested snapshot', async 
 });
 
 it('recovers from a read failure by requesting the same immutable version', async () => {
-  vi.mocked(readSessionOfficeSnapshot).mockRejectedValueOnce(new Error('offline'));
+  vi.mocked(readSessionResourceSnapshot).mockRejectedValueOnce(new Error('offline'));
   render(
     <OfficeSnapshotPreview
       sessionId="session"
@@ -121,8 +122,8 @@ it('recovers from a read failure by requesting the same immutable version', asyn
   await screen.findByRole('alert');
   fireEvent.click(screen.getByRole('button', { name: '重试读取快照' }));
   await screen.findByText('第一版的原始内容');
-  expect(readSessionOfficeSnapshot).toHaveBeenCalledTimes(2);
-  expect(vi.mocked(readSessionOfficeSnapshot).mock.calls.every((call) => call[2] === 'v1')).toBe(
+  expect(readSessionResourceSnapshot).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(readSessionResourceSnapshot).mock.calls.every((call) => call[2] === 'v1')).toBe(
     true
   );
   expect(open).not.toHaveBeenCalled();
@@ -142,33 +143,36 @@ it('navigates distant spreadsheet regions and worksheets within the same snapsho
       }
     }
   };
-  vi.mocked(readSessionOfficeSnapshot).mockImplementation(async (_s, _r, _v, _op, target) => {
-    if (!target?.target || !('sheetId' in target.target)) return book;
-    const sheetTarget = target.target;
-    const sheet = book.result!.inspect!.sheets!.find(
-      (item) => item.sheetId === sheetTarget.sheetId
-    )!;
-    return {
-      ...book,
-      result: {
-        inspect: {
-          kind: 'xlsx',
-          sheets: [
-            {
-              ...sheet,
-              cells: [
-                {
-                  cell: sheetTarget.rowStart === 51 ? 'AA77' : 'A1',
-                  value: `${sheet.name}第一版原值`,
-                  editable: false
-                }
-              ]
-            }
-          ]
+  vi.mocked(readSessionResourceSnapshot).mockImplementation(
+    async (_s, _r, _v, _kind, _op, target) => {
+      if (!target?.target || typeof target.target !== 'object' || !('sheetId' in target.target))
+        return book;
+      const sheetTarget = target.target as { sheetId: string; rowStart: number };
+      const sheet = book.result!.inspect!.sheets!.find(
+        (item) => item.sheetId === sheetTarget.sheetId
+      )!;
+      return {
+        ...book,
+        result: {
+          inspect: {
+            kind: 'xlsx',
+            sheets: [
+              {
+                ...sheet,
+                cells: [
+                  {
+                    cell: sheetTarget.rowStart === 51 ? 'AA77' : 'A1',
+                    value: `${sheet.name}第一版原值`,
+                    editable: false
+                  }
+                ]
+              }
+            ]
+          }
         }
-      }
-    };
-  });
+      };
+    }
+  );
   render(
     <OfficeSnapshotPreview
       sessionId="session"
@@ -183,10 +187,11 @@ it('navigates distant spreadsheet regions and worksheets within the same snapsho
   });
   fireEvent.click(screen.getByRole('button', { name: '定位' }));
   await waitFor(() =>
-    expect(readSessionOfficeSnapshot).toHaveBeenLastCalledWith(
+    expect(readSessionResourceSnapshot).toHaveBeenLastCalledWith(
       'session',
       'document:doc',
       'v1',
+      'sheet',
       'inspect',
       {
         target: { sheetId: 'sheet1', rowStart: 51, columnStart: 21, rowCount: 50, columnCount: 20 }
@@ -199,7 +204,7 @@ it('navigates distant spreadsheet regions and worksheets within the same snapsho
   await screen.findByText('说明第一版原值');
   expect(document.querySelector('[contenteditable]')).toBeNull();
   expect(screen.getAllByRole('textbox')).toHaveLength(1);
-  expect(vi.mocked(readSessionOfficeSnapshot).mock.calls.every((call) => call[2] === 'v1')).toBe(
+  expect(vi.mocked(readSessionResourceSnapshot).mock.calls.every((call) => call[2] === 'v1')).toBe(
     true
   );
 });
@@ -219,14 +224,16 @@ it('keeps PPT renders pinned and ignores an older page arriving after navigation
       }
     }
   };
-  vi.mocked(readSessionOfficeSnapshot).mockImplementation(async (_s, _r, _v, operation, target) => {
-    if (operation === 'inspect') return deck;
-    if (target?.slideId === 'one')
-      return new Promise((resolve) => {
-        finish = resolve;
-      });
-    return { ...deck, result: { svg: '<svg>旧版第二页</svg>' } };
-  });
+  vi.mocked(readSessionResourceSnapshot).mockImplementation(
+    async (_s, _r, _v, _kind, operation, target) => {
+      if (operation === 'inspect') return deck;
+      if (target?.slideId === 'one')
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      return { ...deck, result: { svg: '<svg>旧版第二页</svg>' } };
+    }
+  );
   render(
     <OfficeSnapshotPreview
       sessionId="session"
@@ -240,15 +247,15 @@ it('keeps PPT renders pinned and ignores an older page arriving after navigation
   const image = await screen.findByRole('img', { name: '快照第 2 页' });
   await act(async () => finish({ ...deck, result: { svg: '<svg>旧版第一页</svg>' } }));
   expect(decodeURIComponent(image.getAttribute('src')!)).toContain('旧版第二页');
-  expect(vi.mocked(readSessionOfficeSnapshot).mock.calls.every((call) => call[2] === 'v1')).toBe(
+  expect(vi.mocked(readSessionResourceSnapshot).mock.calls.every((call) => call[2] === 'v1')).toBe(
     true
   );
 });
 
 it('cancels in-flight Word snapshot embedded image reads when closed', async () => {
   let imageSignal: AbortSignal | undefined;
-  vi.mocked(readSessionOfficeSnapshot).mockImplementation(
-    async (_session, _resource, _version, operation, _target, signal) => {
+  vi.mocked(readSessionResourceSnapshot).mockImplementation(
+    async (_session, _resource, _version, _kind, operation, _target, signal) => {
       if (operation === 'inspect') {
         return {
           ...version(),
@@ -291,4 +298,38 @@ it('cancels in-flight Word snapshot embedded image reads when closed', async () 
   expect(imageSignal?.aborted).toBe(false);
   mounted.unmount();
   expect(imageSignal?.aborted).toBe(true);
+});
+
+it('binds snapshot requests to the session transport and the authorized revision', async () => {
+  const { createSessionApi } = await vi.importActual<typeof import('./sessionApi')>('./sessionApi');
+  const request = vi.fn().mockResolvedValue(version());
+  const { readSessionResourceSnapshot: read } = createSessionApi({
+    apiRequest: request,
+    apiResponse: vi.fn(),
+    apiCommand: vi.fn(),
+    apiGet: vi.fn()
+  });
+  const signal = new AbortController().signal;
+  await read(
+    'session',
+    'document:doc',
+    'v1',
+    'word',
+    'inspect',
+    {
+      resourceId: 'document:other',
+      versionRef: 'v2',
+      operation: 'edit'
+    },
+    signal
+  );
+  expect(request).toHaveBeenCalledExactlyOnceWith('/api/v1/sessions/session/resource-office-view', {
+    method: 'POST',
+    body: { resourceId: 'document:doc', versionRef: 'v1', operation: 'inspect' },
+    signal
+  });
+  await expect(read('session', 'document:doc', 'v1', 'word', 'edit')).rejects.toThrow(
+    'unsupported_snapshot_operation'
+  );
+  expect(request).toHaveBeenCalledTimes(1);
 });

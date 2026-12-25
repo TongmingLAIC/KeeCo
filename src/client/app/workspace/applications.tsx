@@ -1,3 +1,6 @@
+import { uniqueEntries } from '@keeco/shared/pluginUI/discovery';
+import type { WorkspaceApplication } from '@keeco/shared/pluginUI/routes';
+import { workspaceApplications } from '../plugins/workspaceApplications';
 import { applicationCatalog } from '../../shared/applications/catalog';
 import { ApplicationGlyph as SharedApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
 import type { LucideIcon } from 'lucide-react';
@@ -25,26 +28,31 @@ export interface DesktopApplication {
   /** 统一权限菜单注册表图标（管理端大菜单）。 */
   glyph?: MenuIconDescriptor;
   scope?: ApplicationScope;
+  nativeSearch?: WorkspaceApplication['nativeSearch'];
 }
-export const desktopApplications: DesktopApplication[] = (
-  [
-    'kee',
-    'whiteboard',
-    'files',
-    'knowledge',
-    'highlights',
-    'memory',
-    'agents',
-    'matters',
-    'market',
-    'session',
-    'projects',
-    'automation',
-    'conversion',
-    'notifications',
-    'settings'
-  ] as const
-).map((id) => ({ id, ...applicationCatalog[id] }));
+const coreApplications = [
+  { order: 30, id: 'files', identity: applicationCatalog.files },
+  {
+    order: 40,
+    id: 'knowledge',
+    identity: applicationCatalog.knowledge,
+    nativeSearch: { feature: 'knowledge' }
+  },
+  { order: 50, id: 'highlights', identity: applicationCatalog.highlights },
+  { order: 90, id: 'market', identity: applicationCatalog.market },
+  { order: 100, id: 'session', identity: applicationCatalog.session },
+  { order: 150, id: 'settings', identity: applicationCatalog.settings }
+];
+export const desktopApplications: DesktopApplication[] = [
+  ...coreApplications,
+  ...workspaceApplications
+]
+  .sort((a, b) => a.order - b.order)
+  .map(({ id, identity, nativeSearch }) => ({ id, ...identity, nativeSearch }));
+const byId = uniqueEntries(
+  'route.application',
+  desktopApplications.map((item) => [item.id, item] as const)
+);
 
 /**
  * 统一权限菜单注册表（2026-09-30 设计方案 §8.1）投影成桌面应用：
@@ -90,7 +98,7 @@ export function applicationForLocation(
       new URLSearchParams(location.search).get('section') ?? ''
     );
   if (legacySettings || isSettingsManagedPath(pathname)) {
-    return desktopApplications.find((item) => item.id === 'settings')!;
+    return byId.get('settings')!;
   }
   const scope = scopeOfPathname(pathname);
   if (scope) {

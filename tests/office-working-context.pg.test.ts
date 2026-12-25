@@ -116,10 +116,13 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
             documentId?: string;
             otherLedger?: boolean;
             isError?: boolean;
+            envelope?: boolean;
           } = {}
         ) => {
+          const operation = options.operation ?? 'compose';
+          const tool = options.envelope ? 'office.use' : `office.${operation}`;
           const args = {
-            operation: options.operation ?? 'compose',
+            ...(options.envelope ? { operation } : {}),
             arguments: {
               documentId: options.documentId ?? value['documentId'],
               plan: { text: 'OMIT'.repeat(10000) }
@@ -130,19 +133,20 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           if (legacy)
             await pool.query(
               `INSERT INTO agent_calls(id,run_id,task_id,kind,status,capability_id,capability_version,input,idempotency_key,generation,side_effect,result,created_at,updated_at)
-            VALUES($1,$2,'task','tool',$3,'office.use','1.0.0',$4,$1,1,'idempotent',$5,now(),now())`,
+            VALUES($1,$2,'task','tool',$3,$6,'1.0.0',$4,$1,1,'idempotent',$5,now(),now())`,
               [
                 id,
                 kind,
                 options.outcome ?? 'succeeded',
                 { ...args, toolCallId: id, rawArguments: JSON.stringify(args) },
-                value
+                value,
+                tool
               ]
             );
           else
             await pool.query(
               `INSERT INTO agent_call_correlations(run_id,call_id,attempt_id,provider_or_tool,dispatch_state,kind,intent_recorded_at,receipt_recorded_at,intent,receipt)
-            VALUES($1,$2,$2,'office.use','completed','tool',now(),now(),$3,$4)`,
+            VALUES($1,$2,$2,$5,'completed','tool',now(),now(),$3,$4)`,
               [
                 kind,
                 id,
@@ -150,7 +154,8 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
                 {
                   outcome: options.outcome ?? 'succeeded',
                   result: { value, isError: options.isError ?? false }
-                }
+                },
+                tool
               ]
             );
         };
@@ -163,7 +168,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
               digest: digests[i],
               metadata: { text: 'OMIT'.repeat(10000) }
             },
-            { operation: i === 9 ? 'create' : 'compose' }
+            { operation: i === 9 ? 'create' : 'compose', envelope: i % 2 === 0 }
           );
         const valid = { documentId: 'document-9', version: 1, digest: digests[9] };
         await insert('wrong-ledger', { ...valid, documentId: 'foreign' }, { otherLedger: true });
@@ -318,7 +323,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           parentItemId: null,
           audience: 'members',
           throughSeq: 1,
-          payload: { kind: 'tool', runId: kind, callId, tool: 'office.use', sourceInputSeq: 1 },
+          payload: { kind: 'tool', runId: kind, callId, tool: evidence.tool, sourceInputSeq: 1 },
           now: new Date()
         });
         await pool.query("UPDATE agent_runs SET status='succeeded' WHERE id=$1", [kind]);

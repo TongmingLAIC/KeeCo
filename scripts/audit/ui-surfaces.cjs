@@ -1,3 +1,4 @@
+const { collectCapabilities } = require('../plugin-capabilities.mjs');
 const { clientPluginRoots } = require('../lib/plugin-client-roots.cjs');
 /** Read-only source inventory. No application effects, network or database access.
  * Routes are evaluated with inert React/router/component imports; UI is never mounted.
@@ -20,7 +21,19 @@ const files = ['app', 'admin', 'shared', 'components', ...clientPluginRoots(clie
 const pluginExports = JSON.parse(
   fs.readFileSync(path.join(root, 'packages/plugins/package.json'), 'utf8')
 ).exports;
+const capabilities = collectCapabilities(
+  fs
+    .globSync('packages/plugins/src/modules/**/capabilities/*.ts', {
+      cwd: root,
+      exclude: ['**/node_modules/**', '**/dist/**']
+    })
+    .map((file) => file.split(path.sep).join('/'))
+);
 const resolve = (from, spec) => {
+  if (spec.startsWith('@keeco/capabilities/')) {
+    const entry = capabilities.get('client/' + spec.slice('@keeco/capabilities/'.length));
+    return entry ? path.join(root, entry.files[0]) : null;
+  }
   const browserExport = spec.startsWith('@keeco/plugins/')
     ? pluginExports['.' + spec.slice('@keeco/plugins'.length)]?.browser
     : undefined;
@@ -46,21 +59,43 @@ const allowed = new Set([
   'app/routes.tsx',
   'admin/routes.tsx',
   'app/plugins/consoleMounts.ts',
+  'app/plugins/pageRoutes.tsx',
+  'app/plugins/workspaceApplications.ts',
+  'shared/pluginUI/discovery.ts',
   'app/session/preloadSessionRoute.tsx',
   '../../packages/plugins/src/modules/platform-console/client/routes.tsx',
   '../../packages/plugins/src/modules/tenant-console/client/routes.tsx',
-  '../../packages/plugins/src/modules/starmap/client/index.tsx',
-  '../../packages/plugins/src/modules/starmap/identity.ts',
   'app/settings/profileRoutes.tsx',
   'app/workspace/applications.tsx',
   'shared/applications/catalog.ts',
   'app/workspace/menu/registry.ts',
+  '../../packages/plugins/src/libraries/console/client/iconNames.ts',
   '../../packages/plugins/src/modules/platform-console/client/applications.ts',
   '../../packages/plugins/src/modules/tenant-console/client/applications.ts',
   'shared/menu/marketRoutes.ts'
 ]);
+const declarations = files.filter((file) =>
+  /^packages\/plugins\/src\/modules\/.+\/client\/(?:capabilities|contributions)\/[^/]+\.ts$/.test(
+    rel(file)
+  )
+);
+function contributionFiles(file, pattern) {
+  const target = path.resolve(path.dirname(file), pattern);
+  return declarations.filter((entry) => path.matchesGlob(entry, target));
+}
+
 const cache = new Map();
 const loaderSources = new WeakMap();
+function lazySource(factory, file) {
+  const source = factory.toString();
+  const specifier = /require\(["']([^"']+)/.exec(source)?.[1];
+  const member = /default:\s*\([^}]+\)\.(\w+)/.exec(source)?.[1];
+  return {
+    uiName: member ?? specifier?.split('/').at(-1),
+    uiSource: specifier && resolve(loaderSources.get(factory) ?? file, specifier)
+  };
+}
+
 function stub(file) {
   return new Proxy(
     {},
@@ -70,6 +105,7 @@ function stub(file) {
         const fn = () => undefined;
         fn.uiSource = file;
         fn.uiName = String(key === 'default' ? path.basename(file).replace(/\.[^.]+$/, '') : key);
+        fn.Provider = { uiSource: file, uiName: fn.uiName + '.Provider' };
         return fn;
       }
     }
@@ -79,7 +115,29 @@ function load(file) {
   if (cache.has(file)) return cache.get(file).exports;
   const module = { exports: {} };
   cache.set(file, module);
-  const source = fs.readFileSync(file, 'utf8').replaceAll('import.meta.env.DEV', 'false');
+  const source = fs
+    .readFileSync(file, 'utf8')
+    .replaceAll('import.meta.env.DEV', 'false')
+    .replaceAll('import.meta.glob', 'contributionGlob');
+  // Only evaluate route metadata. Lazy imports retain their declaring directory without loading the page.
+  function contributionGlob(pattern, options) {
+    if (
+      !options?.eager ||
+      options.import !== 'default' ||
+      !/\/client\/contributions\/(?:route\.[\w-]+|console\.mount)\.ts$/.test(pattern)
+    )
+      throw new Error('Unsupported route inventory glob: ' + pattern);
+    return Object.fromEntries(
+      contributionFiles(file, pattern).map((entry) => {
+        const declaration = load(entry).default;
+        for (const item of [declaration.value].flat()) {
+          const factory = typeof item === 'function' ? item : item?.load;
+          if (typeof factory === 'function') loaderSources.set(factory, entry);
+        }
+        return [path.relative(path.dirname(file), entry).split(path.sep).join('/'), declaration];
+      })
+    );
+  }
   const code = ts.transpileModule(source, {
     compilerOptions: {
       module: ts.ModuleKind.CommonJS,
@@ -92,13 +150,7 @@ function load(file) {
     if (spec === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'Fragment' };
     if (spec === 'react')
       return {
-        lazy: (factory) => {
-          const specifier = /require\(["']([^"']+)/.exec(factory.toString())?.[1];
-          return {
-            uiName: specifier?.split('/').at(-1),
-            uiSource: specifier && resolve(loaderSources.get(factory) ?? file, specifier)
-          };
-        },
+        lazy: (factory) => lazySource(factory, file),
         useEffect() {}
       };
     if (spec === 'react-router-dom')
@@ -108,8 +160,21 @@ function load(file) {
         Navigate: { uiName: 'Navigate' }
       };
     const target = resolve(file, spec);
-    if (target && allowed.has(path.relative(client, target).split(path.sep).join('/')))
-      return load(target);
+    const ownIdentity =
+      declarations.includes(file) &&
+      target === path.resolve(path.dirname(file), '../../identity.ts');
+    if (
+      target &&
+      (ownIdentity || allowed.has(path.relative(client, target).split(path.sep).join('/')))
+    ) {
+      const imports = load(target);
+      if (target === path.join(client, 'app/session/preloadSessionRoute.tsx'))
+        return {
+          ...imports,
+          workspacePage: (factory) => ({ Component: lazySource(factory, file) })
+        };
+      return imports;
+    }
     return stub(target || spec);
   };
   vm.runInNewContext(
@@ -118,6 +183,7 @@ function load(file) {
       exports: module.exports,
       module,
       require: requireSource,
+      contributionGlob,
       window: { location: { pathname: '/' } }
     },
     { filename: file, timeout: 5000 }
@@ -127,7 +193,7 @@ function load(file) {
   return module.exports;
 }
 const app = load(path.join(client, 'app/routes.tsx'));
-const menus = load(path.join(client, 'app/workspace/menu/fixtures.test-support.ts')).testRegistry;
+const menus = load(path.join(client, 'app/workspace/menu/test/fixtures.ts')).testRegistry;
 const consoles = ['platform', 'tenant'].map((scope) => {
   const dir = path.join(root, 'packages/plugins/src/modules', scope + '-console', 'client');
   const factory = load(path.join(dir, 'routes.tsx'));
@@ -225,6 +291,17 @@ for (const file of files) {
     ) {
       const target = resolve(file, n.arguments[0].text);
       if (target) imports.push(target);
+    }
+    if (
+      ts.isCallExpression(n) &&
+      ts.isPropertyAccessExpression(n.expression) &&
+      n.expression.name.text === 'glob' &&
+      n.expression.expression.getText(sf) === 'import.meta' &&
+      n.arguments.length &&
+      ts.isStringLiteralLike(n.arguments[0]) &&
+      /\/client\/(?:capabilities|contributions)\//.test(n.arguments[0].text)
+    ) {
+      imports.push(...contributionFiles(file, n.arguments[0].text));
     }
     if (ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) {
       const tag = n.tagName.getText(sf);
@@ -537,7 +614,7 @@ if (mdIndex >= 0) {
     '',
     ...unlinked.map((f) => `- ${link(f)}`),
     '',
-    '只从 `app/main.tsx` 追踪静态导入、动态 import 和 re-export。barrel 会高估可达性，运行时插件加载不能由此证明。未连接并不表示无业务价值，不应未经核对移除。',
+    '从应用和控制台入口追踪静态导入、动态 import、re-export 与插件声明的 glob 匹配结果。聚合导出会高估可达性，运行时加载情况需另行验证。',
     '',
     '## 限制',
     '',

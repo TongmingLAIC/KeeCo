@@ -8,6 +8,7 @@ const sourceRoots = [
   'admin',
   'app',
   'shared',
+  '../../packages/plugins/src/libraries/console/client',
   ...['platform-console', 'tenant-console', 'console-ui'].map(
     (key) => '../../packages/plugins/src/modules/' + key + '/client'
   )
@@ -80,7 +81,7 @@ test('standardized pages avoid decorative hero treatments and fixed business lay
       patterns: [/(?:min-width|max-width|width):\s*(?:124|320)px/]
     },
     {
-      file: '../../packages/plugins/src/modules/console-ui/client/pages/shared/analysis/analysis.css',
+      file: '../../packages/plugins/src/libraries/console/client/pages/shared/analysis/analysis.css',
       patterns: [/width:\s*min\([^;]*px/]
     },
     {

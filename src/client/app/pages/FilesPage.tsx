@@ -1,17 +1,16 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
-import { ContentState } from '@keeco/components/basic';
-import { Navigate, useLocation, useSearchParams } from 'react-router-dom';
-import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
-import { FilesScopeResources } from '../workspace/WorkspaceAppPanels';
-import { PersonalFilesBrowser } from '../workspace/PersonalFilesBrowser';
-import { FilesWorkbench } from '../workspace/FilesWorkbench';
-import { MaterialsLibrary } from '../workspace/MaterialsLibrary';
-import { materialSection } from '../workspace/materialSections';
+import { filePanel, materialSection } from '../workspace/materialSections';
 import { useAuth } from '@keeco/shared/auth';
 import { useWorkspaceMainTabs } from '../workspace/WorkspaceMainTabs';
 import { materialsPanelHref } from '../workspace/materialsPanel';
 import { LocalFilesBrowser } from '../workspace/LocalFilesBrowser';
+import { Navigate, useLocation, useSearchParams } from 'react-router-dom';
+import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
+import { ContentState } from '@keeco/components/basic';
+import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
+import { PersonalFilesBrowser } from '../workspace/PersonalFilesBrowser';
+import { FilesWorkbench } from '../workspace/FilesWorkbench';
+import { MaterialsLibrary } from '../workspace/MaterialsLibrary';
 import { useLocalFolders } from '../workspace/LocalFolders';
 import './FilesPage.css';
 
@@ -26,6 +25,7 @@ export function FilesSectionContent() {
   const folders = useLocalFolders();
   const [params] = useSearchParams();
   const section = materialSection('/files', params.toString());
+  const TenantFilesView = section === 'tenant' ? filePanel(section)?.View : undefined;
   const signedIn = status === 'authenticated';
   return !signedIn ? (
     <GuestAccessEmpty description={interfaceCopy('\u767b\u5f55\u540e\u67e5\u770b\u4f60\u7684\u6587\u4ef6\u4e0e\u8d44\u6599')} />
@@ -52,7 +52,7 @@ export function FilesSectionContent() {
     </section>
   ) : section === 'tenant' ? (
     <section className="files-main files-directory-content">
-      <FilesScopeResources key={section} section={section} expanded />
+      {TenantFilesView ? <TenantFilesView key={section} /> : null}
     </section>
   ) : (
     <FilesWorkbench>

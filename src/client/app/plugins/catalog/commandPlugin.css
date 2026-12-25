@@ -1,0 +1,20 @@
+.catalog-command {
+  display: block;
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  color: var(--keeco-color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.catalog-command-examples {
+  display: grid;
+  gap: var(--keeco-space-3);
+  margin-block: var(--keeco-space-4);
+}
+.catalog-command-examples h2 {
+  margin: 0;
+  font-size: var(--keeco-font-section);
+  font-weight: var(--keeco-weight-strong);
+}
+.plugin-detail-title > .catalog-command {
+  flex-basis: 100%;
+}

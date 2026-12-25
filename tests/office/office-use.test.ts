@@ -9,7 +9,8 @@ import { ComputeHost, OfficeService } from '@keeco/office';
 import {
   firstPartyOfficeAuthorizer,
   officeUseWritesTable,
-  openOfficeUseWrites
+  openOfficeUseWrites,
+  officeCollaborationRevisionsTable
 } from '@keeco/plugins/documents';
 import { SqliteDatabase } from '@keeco/storage';
 import { schemaMismatches, sqliteEngine } from '@keeco/storage/driver';
@@ -68,6 +69,9 @@ ${previous}        PRIMARY KEY (tenant_id,owner_id,document_id,run_id))`
         (await db.query('SELECT version,name,previous_version FROM office_use_writes')).rows
       ).toEqual([{ version: 3, name: 'report.docx', previous_version: 0 }]);
       expect(await schemaMismatches(sqliteEngine(db), officeUseWritesTable)).toEqual([]);
+      expect(await schemaMismatches(sqliteEngine(db), officeCollaborationRevisionsTable)).toEqual(
+        []
+      );
     } finally {
       await db.close();
       await rm(directory, { recursive: true, force: true });
@@ -76,7 +80,7 @@ ${previous}        PRIMARY KEY (tenant_id,owner_id,document_id,run_id))`
 );
 
 it.each(['docx', 'pptx', 'xlsx'] as const)(
-  'exposes successive committed %s edits and locks other editors until the run ends',
+  'publishes committed %s edits and groups consecutive saves by run and author',
   async (format) => {
     const directory = await mkdtemp(join(tmpdir(), 'keeco-office-use-'));
     const db = await SqliteDatabase.open(join(directory, 'office.sqlite'));
@@ -86,6 +90,7 @@ it.each(['docx', 'pptx', 'xlsx'] as const)(
       const owner = await ensureTestLocalOwner(db);
       const actor = { tenantId: owner.tenantId, userId: owner.userId };
       const runId = newEntityId();
+      const otherRunId = newEntityId();
       const sessionId = newEntityId();
       const application: ApplicationInvocation = {
         kind: 'agent',
@@ -106,10 +111,15 @@ it.each(['docx', 'pptx', 'xlsx'] as const)(
         withCommitGuard: (action) => action()
       };
       let status: RunStatus = 'running';
+      let otherStatus: RunStatus = 'running';
       const store = new SqliteDocumentStore(db);
       await store.initialize();
       const writes = await openOfficeUseWrites(db, store, async (_actor, id) =>
-        id === runId ? { sessionId, status } : null
+        id === runId
+          ? { sessionId, status }
+          : id === otherRunId
+            ? { sessionId, status: otherStatus }
+            : null
       );
       const service = new OfficeService({
         store,
@@ -126,27 +136,30 @@ it.each(['docx', 'pptx', 'xlsx'] as const)(
         }
       });
       office = service;
-      const model = (operation: string, args: object, key = newEntityId()) =>
+      const model = (operation: string, args: object, run = runId, key = newEntityId()) =>
         service.invokeWithContext(
           {
             actor,
             source: 'model',
             installationId: 'local',
             callId: key,
-            turnId: runId,
-            application
+            turnId: run,
+            application: {
+              ...application,
+              principal: { ...application.principal, runId: run }
+            }
           },
           operation,
           JSON.stringify(args),
           key
         );
-      const edit = (head: Version, commands: object[]) => ({
+      const base = (head: Version) => ({
         documentId: head.documentId,
         baseVersion: head.version,
-        baseDigest: head.digest,
-        commands
+        baseDigest: head.digest
       });
-      const text = '第一轮验收';
+      const edit = (head: Version, commands: object[]) => ({ ...base(head), commands });
+      const text = '第一轮验收正在进行';
       const updated = '第一轮验收已经完成';
       const created = (await model('create', { title: 'OfficeUse', format })) as Version;
       expect(await writes.list(actor, sessionId)).toEqual([]);
@@ -158,7 +171,7 @@ it.each(['docx', 'pptx', 'xlsx'] as const)(
             : { type: 'setTableCell', sheetId: 's1', cell: 'A1', value: text };
       const first = (await model('transact', edit(created, [firstCommand]))) as Version;
       expect(await writes.list(actor, sessionId)).toMatchObject([
-        { documentId: created.documentId, version: first.version, status: 'writing' }
+        { documentId: created.documentId, format, version: first.version, status: 'writing' }
       ]);
       expect(await writes.list({ ...actor, userId: newEntityId() }, sessionId)).toEqual([]);
       const current = (await service.invoke(
@@ -199,8 +212,112 @@ it.each(['docx', 'pptx', 'xlsx'] as const)(
               ];
       const humanWrite = (head: Version) =>
         service.invoke(actor, 'transact', JSON.stringify(edit(head, commands)), newEntityId());
-      await expect(humanWrite(first)).rejects.toMatchObject({ code: 'document_write_locked' });
-      const next = (await model('transact', edit(first, commands))) as Version;
+      const append = [{ type: 'insertParagraph', text: '智能体续写第二节' }];
+      let next: Version;
+      if (format === 'docx') {
+        const saved = (await humanWrite(first)) as Version;
+        const second = (await service.invoke(
+          actor,
+          'transact',
+          JSON.stringify(edit(saved, [{ type: 'insertParagraph', text: '用户补充的说明' }])),
+          newEntityId()
+        )) as Version;
+        expect(second).toMatchObject({
+          collaborationVersions: [
+            { first: 1, last: first.version, author: 'agent' },
+            { first: saved.version, last: second.version, author: 'human' }
+          ]
+        });
+        const undone = (await service.invoke(
+          actor,
+          'undo',
+          JSON.stringify(base(second)),
+          newEntityId()
+        )) as Version;
+        expect(undone).toMatchObject({ restoredVersion: first.version, digest: first.digest });
+        const human = (await service.invoke(
+          actor,
+          'redo',
+          JSON.stringify({
+            ...base(undone),
+            targetVersion: second.version
+          }),
+          newEntityId()
+        )) as Version;
+        expect(human.digest).toEqual(second.digest);
+        expect(await writes.list(actor, sessionId)).toMatchObject([
+          { runId, documentId: first.documentId, version: human.version, status: 'writing' }
+        ]);
+        const blockId = current.metadata.blocks!.find((block) => block.text === text)!.blockId;
+        await expect(
+          model(
+            'transact',
+            edit(first, [{ type: 'setTextBody', blockId, text: '第一轮验收尚未开始' }])
+          )
+        ).rejects.toMatchObject({
+          code: 'version_conflict',
+          message: expect.stringContaining('Inspect the same documentId')
+        });
+        await expect(model('transact', edit(human, append), otherRunId)).rejects.toMatchObject({
+          code: 'document_write_locked'
+        });
+        const latest = (await model('inspect', { documentId: first.documentId })) as Version;
+        expect(latest).toMatchObject({ version: human.version, digest: human.digest });
+        expect(latest).not.toHaveProperty('collaborationVersions');
+        next = (await model(
+          'transact',
+          edit(first, [
+            { type: 'replaceTextRange', blockId, start: 1, count: 1, text: '二' },
+            ...append
+          ])
+        )) as Version;
+        expect(next).toMatchObject({
+          version: human.version + 1,
+          mergedHumanEdits: {
+            changes: expect.arrayContaining([
+              { kind: 'edited', blockId, before: text, after: updated },
+              expect.objectContaining({ kind: 'inserted', after: '用户补充的说明' })
+            ])
+          }
+        });
+        expect(next).not.toHaveProperty('collaborationVersions');
+        await expect(humanWrite(human)).rejects.toMatchObject({ code: 'version_conflict' });
+      } else {
+        const saved = (await humanWrite(first)) as Version;
+        const independent =
+          format === 'xlsx'
+            ? { type: 'setTableCell', sheetId: 's1', cell: 'B2', value: '智能体补充' }
+            : {
+                type: 'setTextBody',
+                elementId: current.metadata.slides![0]!.elements[0]!.elementId,
+                paragraphs: [{ runs: [{ text: '智能体补充' }] }]
+              };
+        expect(saved).toMatchObject({
+          replaySafeAfter: first.version,
+          collaborationVersions: [
+            { first: 1, last: first.version, author: 'agent' },
+            { first: saved.version, last: saved.version, author: 'human' }
+          ]
+        });
+        await expect(
+          model('transact', edit(saved, [independent]), otherRunId)
+        ).rejects.toMatchObject({
+          code: 'document_write_locked'
+        });
+        await expect(
+          model('transact', edit(first, [independent, ...commands]))
+        ).rejects.toMatchObject({
+          code: 'version_conflict',
+          message: expect.stringContaining('Inspect the same documentId')
+        });
+        next = (await model('transact', edit(first, [independent]))) as Version;
+        expect(next).toMatchObject({
+          version: saved.version + 1,
+          mergedHumanEdits: {
+            changes: expect.arrayContaining([expect.objectContaining({ after: updated })])
+          }
+        });
+      }
       expect(await writes.list(actor, sessionId)).toMatchObject([
         { documentId: first.documentId, version: next.version, status: 'writing' }
       ]);
@@ -210,15 +327,54 @@ it.each(['docx', 'pptx', 'xlsx'] as const)(
         JSON.stringify({ documentId: next.documentId }),
         ''
       );
-      expect(JSON.stringify(snapshot)).toContain(updated);
+      expect(JSON.stringify(snapshot)).toContain(
+        format === 'docx' ? '第二轮验收已经完成' : updated
+      );
+      if (format === 'docx') {
+        expect(JSON.stringify(snapshot)).toContain('用户补充的说明');
+        expect(JSON.stringify(snapshot)).toContain('智能体续写第二节');
+      } else {
+        expect(JSON.stringify(snapshot)).toContain('智能体补充');
+        expect(snapshot).toMatchObject({
+          replaySafeAfter: next.version - 1,
+          collaborationVersions: [
+            { first: 1, last: 2, author: 'agent' },
+            { first: 3, last: 3, author: 'human' },
+            { first: 4, last: 4, author: 'agent' }
+          ]
+        });
+      }
       expect(JSON.stringify(snapshot)).toContain('"bold":true');
       status = 'canceling';
-      await expect(humanWrite(next)).rejects.toMatchObject({ code: 'document_write_locked' });
+      await expect(model('transact', edit(next, commands))).rejects.toMatchObject({
+        code: 'version_conflict'
+      });
       status = 'canceled';
+      if (format === 'docx') {
+        next = (await model('transact', edit(next, append), otherRunId)) as Version;
+        otherStatus = 'canceled';
+        const reopened = await openOfficeUseWrites(db, store, async () => null);
+        const versions = reopened.activity.collaborationVersions;
+        expect(await versions(actor, next.documentId, next.version)).toMatchObject([
+          { first: 1, last: 2, author: 'agent' },
+          { first: 3, last: 6, author: 'human' },
+          { first: 7, last: 7, author: 'agent' },
+          { first: 8, last: 8, author: 'agent' }
+        ]);
+        expect(await versions(actor, next.documentId, next.version, 4, runId)).toMatchObject([
+          { first: 5, last: 6, author: 'human' },
+          { first: 7, last: 7, author: 'agent' }
+        ]);
+        expect(
+          await versions({ ...actor, userId: newEntityId() }, next.documentId, next.version)
+        ).toEqual([]);
+      }
       await expect(humanWrite(next)).resolves.toMatchObject({ version: next.version + 1 });
-      expect(await writes.list(actor, sessionId)).toMatchObject([
-        { documentId: first.documentId, version: next.version, status: 'stopped' }
-      ]);
+      expect((await writes.list(actor, sessionId))[0]).toMatchObject({
+        documentId: first.documentId,
+        version: next.version,
+        status: 'stopped'
+      });
     } finally {
       await office?.close();
       await compute.dispose();

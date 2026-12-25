@@ -5,6 +5,8 @@
     "public/logo-mark.png": "edf1d8f14d82c8f195ae1fea933707e835a948eb75854a25dad045eb432f6b17",
     "apps/desktop/resources/icons/keeco.png": "edf1d8f14d82c8f195ae1fea933707e835a948eb75854a25dad045eb432f6b17",
     "apps/desktop/resources/icons/keeco-tray.ico": "145865e1d054ff5c6b697777729726c89236b4d60ca00b903ec1b38a9e16f010",
-    "apps/desktop/resources/icons/keeco-tray.png": "7d57c8e9f7405eaaaebc210e36f4e6364341e480bbcb5c5af8d23ac7094bb42d"
+    "apps/desktop/resources/icons/keeco-tray.png": "7d57c8e9f7405eaaaebc210e36f4e6364341e480bbcb5c5af8d23ac7094bb42d",
+    "apps/desktop/resources/icons/keeco-trayTemplate.png": "58ad7a444c1428b3a742afab901812fb45a09f41dadaf6ca04e41810c1877029",
+    "apps/desktop/resources/icons/keeco-trayTemplate@2x.png": "1577dbea307e1100e830ded57cc68455cdfa6d34b0d9edd8b4564236b13b09f8"
   }
 }

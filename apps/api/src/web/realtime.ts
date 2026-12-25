@@ -10,7 +10,7 @@ import {
   SqlPairingStore
 } from '@keeco/interaction-node';
 import { readInstalledModelServicesFrom } from '@keeco/model-gateway';
-import { RemoteBrowserProvider } from '@keeco/plugins/browser';
+import { RemoteBrowserProvider } from '@keeco/browser-use';
 import { hostBundleRestoreFilter } from '../builtin-bundles.js';
 import {
   registerInteractionNodeAdminRoutes,
@@ -65,7 +65,7 @@ import type { ProductRoutesScope } from './product-routes.js';
 /** @internal */
 export async function mountRealtime(d: ProductRoutesScope) {
   const {
-    accountBundles,
+    webBundles,
     app,
     artifacts,
     asr,
@@ -76,7 +76,6 @@ export async function mountRealtime(d: ProductRoutesScope) {
     databaseModelClient,
     devUi,
     deviceTrust,
-    feishuBundle,
     hasUI,
     interactionAttachments,
     interactionControl,
@@ -88,7 +87,6 @@ export async function mountRealtime(d: ProductRoutesScope) {
     isCatalogAdmin,
     loginDevices,
     monitor,
-    nativeBundles,
     options,
     pool,
     provider,
@@ -702,10 +700,11 @@ export async function mountRealtime(d: ProductRoutesScope) {
   if (standardPlugins) {
     await standardPlugins.restoreProcessResources(
       ['bundle-host'],
-      hostBundleRestoreFilter([...nativeBundles, ...accountBundles, feishuBundle])
+      hostBundleRestoreFilter(webBundles)
     );
     await standardPlugins.restoreProcessResources(['model-service']);
-    readInstalledModelServicesFrom(standardPlugins);
+    const releaseModelServices = readInstalledModelServicesFrom(standardPlugins);
+    app.addHook('onClose', async () => releaseModelServices());
   }
   await app.ready();
   if (!runtime.harness.activeGeneration)

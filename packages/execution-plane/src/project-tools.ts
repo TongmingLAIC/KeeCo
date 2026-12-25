@@ -1,5 +1,5 @@
-import type { ProjectApplicationGuard } from '@keeco/plugins/projects';
-import type { SessionServiceOptions, SqlProjectMaterials } from '@keeco/plugins/sessions';
+import type { ProjectApplicationGuard } from '@keeco/session/portable';
+import type { SessionServiceOptions, SqlProjectMaterials } from '@keeco/session/portable';
 import type { DocumentStore, DocumentConsumerGuard } from '@keeco/document';
 import { DocumentError, documentTextPage } from '@keeco/document/portable';
 

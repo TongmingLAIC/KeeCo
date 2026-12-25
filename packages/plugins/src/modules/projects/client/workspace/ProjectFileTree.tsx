@@ -49,7 +49,7 @@ import {
   copyProjectFileToProject,
   removeProjectFileNode
 } from '@keeco/plugins/projects/client/projectApi';
-import { useEditorDraft } from '@keeco/plugins/documents/client/editorDraftStorage';
+import { useEditorDraft } from '@keeco/shared/pluginUI/editorDraftStorage';
 import { prepareProjectDraftMove } from './projectFileDraftMove';
 import { useProjectOpen } from '@keeco/shared/pluginUI/fileNavigation';
 import { ProjectFileQuickOpen } from './ProjectFileQuickOpen';

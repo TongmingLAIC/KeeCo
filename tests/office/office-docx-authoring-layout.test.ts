@@ -1,16 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { DocxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/docx-format.js';
-import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/src/ooxml-package.js';
+import { DocxFormatEngine } from '../../packages/office/src/docx-format.js';
+import { OoxmlPackage } from '../../packages/office/src/ooxml-package.js';
 
 const engine = new DocxFormatEngine();
 const source = () =>
-  readFileSync(
-    new URL(
-      '../../packages/plugins/src/modules/office/kernel/templates/article.docx',
-      import.meta.url
-    )
-  );
+  readFileSync(new URL('../../packages/office-kernel/templates/article.docx', import.meta.url));
 const xml = (bytes: Uint8Array, name: string) =>
   new TextDecoder().decode(new OoxmlPackage(bytes).part(name));
 type Block = {
@@ -105,15 +100,17 @@ it.each(['compose', 'transact'])(
             ]
           })
         : engine.apply(original, [{ type: 'insertTable', rows: 2, columns: 2 }]);
-    const cells = (result.metadata.blocks as Block[]).filter((block) => block.type === 'cell');
+    const cells = (result.metadata.blocks as Block[])
+      .filter((block) => block.type === 'cell')
+      .slice(-4);
     expect(cells).toHaveLength(4);
     expect(cells[0]).toMatchObject({
       style: 'TableHeader',
-      format: { fontSizePt: 10.5, bold: true, firstLineChars: 0 }
+      format: { fontSizePt: 10, bold: true, firstLineChars: 0 }
     });
     expect(cells[2]).toMatchObject({
       style: 'TableText',
-      format: { fontSizePt: 10.5, firstLineChars: 0, spaceAfterPt: 0 }
+      format: { fontSizePt: 10, firstLineChars: 0, spaceAfterPt: 0 }
     });
     expect(xml(result.document, 'word/document.xml')).toContain('<w:tblStyle w:val="ThemeTable"/>');
     expect(xml(result.document, 'word/document.xml')).toContain('<w:tblHeader/>');
@@ -135,7 +132,7 @@ it('preserves body indentation and heading separation through create-plan and la
   ]);
   const blocks = result.metadata.blocks as Block[];
   expect(blocks.find((block) => block.style === 'Title')?.format).toMatchObject({
-    fontSizePt: 18,
+    fontSizePt: 20,
     align: 'center',
     firstLineChars: 0
   });
@@ -143,14 +140,14 @@ it('preserves body indentation and heading separation through create-plan and la
     expect(blocks.find((block) => block.text === text)?.format).toMatchObject({
       firstLineChars: 2,
       lineSpacingRule: 'exact',
-      lineSpacingPt: 20,
-      spaceAfterPt: 0
+      lineSpacingPt: 22,
+      spaceAfterPt: 3
     });
   expect(blocks.find((block) => block.style === 'Heading1')?.format).toMatchObject({
     firstLineChars: 0,
     bold: true,
-    spaceBeforePt: 12,
-    spaceAfterPt: 6
+    spaceBeforePt: 13,
+    spaceAfterPt: 5
   });
 });
 
@@ -225,15 +222,12 @@ it.each(['compose', 'transact'])(
 
 it('inherits template column proportions without copying template cell content', () => {
   const original = readFileSync(
-    new URL(
-      '../../packages/plugins/src/modules/office/kernel/templates/project-plan.docx',
-      import.meta.url
-    )
+    new URL('../../packages/office-kernel/templates/project-plan.docx', import.meta.url)
   );
-  // The plan's first table has five columns: stage, dates, work, owner and milestone.
   const result = engine.apply(original, [{ type: 'insertTable', rows: 2, columns: 5 }]);
   const grids = xml(result.document, 'word/document.xml').match(/<w:tblGrid>.*?<\/w:tblGrid>/g)!;
-  expect(grids.at(-1)).toBe(grids[0]);
+  // The milestone table is the plan's only one with five columns.
+  expect(grids.at(-1)).toBe(grids[1]);
   const cells = (result.metadata.blocks as Block[])
     .filter((block) => block.type === 'cell')
     .slice(-10);

@@ -17,11 +17,13 @@ import {
 } from '@keeco/model-gateway';
 import {
   createGovernedDispatchModelClient,
+  createGovernedNativeModelCall,
   createGovernedAdHocModelCall,
   modelAuthorityOf
 } from '@keeco/execution-plane';
 import {
   invocationOf,
+  withModelInvocationOrigin,
   modelSemanticDigest,
   bindingClosureDigest,
   isBindingIntact
@@ -865,6 +867,163 @@ describe('Agent uses one routed model gateway', () => {
       'goal:goal-fixture:tokens'
     );
     expect(usage).toMatchObject({ charged: 0, reserved: 4224 });
+  });
+
+  it('charges native and ad hoc tools against one root and protects the last main request', async () => {
+    const f = await setup();
+    const origin = f.request.invocation;
+    const root = { runId: origin.runId, maxModelCalls: 3, maxModelTokens: 5000 };
+    const goalBudget = async () => ({ tenantId: f.actor.tenantId, root });
+    const fetchImpl = vi.fn(async () => response());
+    const native = createGovernedNativeModelCall({ ...f.deps, fetchImpl, goalBudget });
+    const ask = () =>
+      withModelInvocationOrigin(origin, async () => {
+        const res = await native({
+          ...f.actor,
+          modelIdentifier: f.model.id,
+          request: { protocol: 'openai.chat', body: { messages: f.request.transcript } }
+        });
+        await new Response(res.body).text();
+      });
+    const main = f.client(fetchImpl, { goalBudget });
+    const call = createGovernedAdHocModelCall({ ...f.deps, fetchImpl, goalBudget });
+    await ask();
+    expect(f.traces.at(-1)).toMatchObject({
+      traceId: root.runId,
+      requestSummary: { invocation: { callId: origin.callId } }
+    });
+    await expect(
+      call({
+        ...f.actor,
+        modelIdentifier: f.model.id,
+        modelOrigin: origin,
+        generate: { transcript: f.request.transcript, tools: [], stream: false }
+      })
+    ).rejects.toMatchObject({ code: 'auxiliary_model_calls_exhausted' });
+    await main.generate(f.request);
+    await main.generate(f.request);
+    await expect(main.generate(f.request)).rejects.toMatchObject({
+      code: 'run_model_calls_exhausted'
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    const usage = (kind: string) =>
+      f.deps.quotaGuard.reservations!.usage!(f.actor.tenantId, `run:${root.runId}:${kind}`);
+    expect(await usage('calls')).toEqual({ charged: 3, reserved: 0 });
+    expect(await usage('tokens')).toEqual({ charged: 15, reserved: 0 });
+    expect(await usage('calls:auxiliary')).toEqual({ charged: 1, reserved: 0 });
+  });
+
+  it('charges a root and its auxiliary call by actual route receipts and rolls back when spend is exhausted', async () => {
+    const f = await setup();
+    await f.store.updateModel(f.actor.tenantId, f.model.id, {
+      pricing: { currency: 'USD', inputPer1k: '0.001', outputPer1k: '0.002' }
+    });
+    const { runId } = f.request.invocation;
+    const goalBudget = async () => ({
+      tenantId: f.actor.tenantId,
+      root: { runId, maxModelTokens: 9000, modelSpend: { currency: 'USD', maxMicros: 8455 } }
+    });
+    const fetchImpl = vi.fn(async () => response());
+    const client = f.client(fetchImpl, { goalBudget });
+    const reservations = f.deps.quotaGuard.reservations!;
+    const reserve = vi.spyOn(reservations, 'reserve');
+    await client.generate(f.request);
+    const call = createGovernedAdHocModelCall({ ...f.deps, fetchImpl, goalBudget });
+    await call({
+      ...f.actor,
+      modelIdentifier: f.model.id,
+      modelOrigin: f.request.invocation,
+      generate: { transcript: f.request.transcript, tools: [], stream: false }
+    });
+    await expect(
+      client.generate({
+        ...f.request,
+        invocation: { ...f.request.invocation, attemptId: newEntityId() }
+      })
+    ).rejects.toMatchObject({ code: 'run_spend_budget_exhausted' });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(await reservations.usage!(f.actor.tenantId, `run:${runId}:tokens`)).toEqual({
+      charged: 10,
+      reserved: 0
+    });
+    expect(await reservations.usage!(f.actor.tenantId, `run:${runId}:spend:USD`)).toEqual({
+      charged: 14,
+      reserved: 0
+    });
+    const successful = (await f.usage.list(f.actor.tenantId)).filter(
+      (row) => row.status === 'succeeded'
+    );
+    expect(successful).toHaveLength(2);
+    for (const { requestId } of successful)
+      expect(reserve).toHaveBeenCalledWith(
+        expect.objectContaining({
+          bucket: `run:${runId}:spend:USD`,
+          requestId
+        })
+      );
+  });
+
+  it('bills a spend-only goal across runs and releases the last root hold on goal exhaustion', async () => {
+    const f = await setup();
+    const goalId = newEntityId();
+    const exhausted = vi.fn(async () => {});
+    const fetchImpl = vi.fn(async () => response());
+    const client = f.client(fetchImpl, {
+      goalBudget: async ({ runId }) => ({
+        tenantId: f.actor.tenantId,
+        goalId,
+        exhausted,
+        modelSpend: { currency: 'USD', maxMicros: 8455 },
+        root: { runId, maxModelTokens: 5000 }
+      })
+    });
+    const generate = (runId = newEntityId()) =>
+      client.generate({
+        ...f.request,
+        invocation: { ...f.request.invocation, runId, attemptId: newEntityId() }
+      });
+    await expect(generate()).rejects.toMatchObject({ code: 'goal_spend_budget_unverifiable' });
+    await f.store.updateModel(f.actor.tenantId, f.model.id, {
+      pricing: { currency: 'USD', inputPer1k: '0.001', outputPer1k: '0.002' }
+    });
+    await generate();
+    await generate();
+    const lastRunId = newEntityId();
+    await expect(generate(lastRunId)).rejects.toMatchObject({
+      code: 'goal_spend_budget_exhausted'
+    });
+    expect(exhausted).toHaveBeenCalledWith('spend');
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    const reservations = f.deps.quotaGuard.reservations!;
+    expect(await reservations.usage!(f.actor.tenantId, `goal:${goalId}:spend:USD`)).toEqual({
+      charged: 14,
+      reserved: 0
+    });
+    expect(await reservations.usage!(f.actor.tenantId, `run:${lastRunId}:tokens`)).toEqual({
+      charged: 0,
+      reserved: 0
+    });
+  });
+
+  it('blocks a capped run before sending when the model lacks prices in the required currency', async () => {
+    const f = await setup();
+    const sent = vi.fn(async () => response());
+    const client = f.client(sent, {
+      goalBudget: async () => ({
+        tenantId: f.actor.tenantId,
+        root: { runId: f.request.invocation.runId, modelSpend: { currency: 'USD', maxMicros: 100 } }
+      })
+    });
+    await expect(client.generate(f.request)).rejects.toMatchObject({
+      code: 'run_spend_budget_unverifiable'
+    });
+    await f.store.updateModel(f.actor.tenantId, f.model.id, {
+      pricing: { currency: 'CNY', inputPer1k: '0.001', outputPer1k: '0.002' }
+    });
+    await expect(client.generate(f.request)).rejects.toMatchObject({
+      code: 'run_spend_budget_unverifiable'
+    });
+    expect(sent).not.toHaveBeenCalled();
   });
 
   it('does not send a provider file reference to a fallback provider', async () => {

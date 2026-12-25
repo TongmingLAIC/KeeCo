@@ -3,12 +3,11 @@ import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { agendaEventMutationSchema } from '@keeco/contracts';
 import { pgExecutor, pgTransaction, postgresEngine } from '@keeco/storage';
-import type { Context, Plugin } from '@keeco/cordis';
-import { pgProjects, type SessionStore } from '@keeco/plugins/sessions';
-import { createAgendaMeetingPort, createAgendaStore } from '@keeco/plugins/agenda';
-import { createMeetingAgendaPlugin } from '@keeco/plugins/agenda';
+import type { Context } from '@keeco/cordis';
+import { pgProjects, type SessionStore } from '@keeco/session';
+import type { ScheduleProvider } from '@keeco/plugins/composition/bindings/schedule.events';
 import { CapabilityPermissions } from '@keeco/execution-plane';
-import { mountMeetingAgenda } from './meeting-agenda.js';
+import { mountMeetingAgenda, scheduleProvider } from './meeting-agenda.js';
 
 /** Online hosts compose the same agenda service with account-owned PostgreSQL data. */
 export async function mountPgMeetingAgenda(options: {
@@ -17,9 +16,16 @@ export async function mountPgMeetingAgenda(options: {
   context: Context;
   plugins: WebPluginAdmission;
   sessions: SessionStore;
-  mount: (entry: { name: string; plugin: Plugin.Object }) => Promise<unknown>;
+  mount: (entry: ReturnType<ScheduleProvider['register']>) => Promise<unknown>;
   workspaceId: string;
 }) {
+  const schedule = scheduleProvider();
+  if (!schedule) return;
+  const {
+    register: agendaRegistration,
+    store: createAgendaStore,
+    sessions: createAgendaMeetingPort
+  } = schedule;
   const { app, pool, context, sessions, workspaceId } = options;
   const permissions = new CapabilityPermissions(pool);
   const actor = async (accountId: string) => {
@@ -31,9 +37,8 @@ export async function mountPgMeetingAgenda(options: {
     ).rows[0];
     return row ? { accountId, userId: row.id, tenantId: row.tenant_id } : null;
   };
-  await options.mount({
-    name: '@keeco/plugins/agenda',
-    plugin: createMeetingAgendaPlugin({
+  await options.mount(
+    agendaRegistration({
       admission: async (invocation, operation, args, action) => {
         const principal = invocation.principal;
         if (
@@ -115,10 +120,10 @@ export async function mountPgMeetingAgenda(options: {
         workspaceId
       })
     })
-  });
+  );
   mountMeetingAgenda(
     app,
-    () => context.meetingAgenda,
+    () => schedule.current(context),
     (request) => request.sessionPrincipal?.accountId,
     (request) => {
       const session = request.sessionPrincipal;

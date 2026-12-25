@@ -4,7 +4,7 @@ import { realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import type { Toolchain } from '@keeco/plugins/shell';
+import type { Toolchain } from '@keeco/plugins/composition/libraries/workspace/shell';
 
 const present = async (path: string) => (existsSync(path) ? realpath(path) : undefined);
 

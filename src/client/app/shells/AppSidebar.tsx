@@ -1,7 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
 import { publicWordmarkLightUrl, publicWordmarkUrl } from '@keeco/shared/productBrand';
-import { App, Button, KeeCoLogo, Menu } from '@keeco/components/basic';
+import { Button, KeeCoLogo, Menu } from '@keeco/components/basic';
 import { PanelLeft, Plus } from 'lucide-react';
 import {
   useMemo,
@@ -14,7 +14,7 @@ import {
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
 import { useAppFrame } from './AppFrame';
-import { appNavItems, appNavPlanningCopy, appNavSelectedKey, type AppRootNavItem } from './appNav';
+import { appNavItems, appNavSelectedKey, type AppRootNavItem } from './appNav';
 import { AppSearch, AppSearchButton } from './AppSearch';
 import './AppSidebar.css';
 import { UserTaskDefaultsSettings } from './UserTaskDefaultsSettings';
@@ -55,7 +55,6 @@ export function AppSidebar({
 }) {
   useInterfaceLanguage();
   const { profile: branding } = useBranding();
-  const { message } = App.useApp();
   const navigate = useNavigate();
   const location = useLocation();
   const frame = useAppFrame();
@@ -101,29 +100,20 @@ export function AppSidebar({
   };
 
   function activateItem(item: AppRootNavItem) {
-    if (item.to) {
-      navigate(item.to);
-      onNavigate?.();
-      return;
-    }
-    if (item.action) {
-      message.info(appNavPlanningCopy[item.action]);
-      onNavigate?.();
-    }
+    navigate(item.to);
+    onNavigate?.();
   }
 
   const menuItems = useMemo(
     () =>
       appNavItems
-        .filter((item) => item.key !== 'kee' || hostCapability('keeApplication'))
+        .filter((item) => !item.requires || hostCapability(item.requires))
         .map((item) => {
           const Icon = item.icon;
-          const label = item.to ? (
+          const label = (
             <Link to={item.to} aria-label={item.label}>
               {item.label}
             </Link>
-          ) : (
-            item.label
           );
           return {
             key: item.key,

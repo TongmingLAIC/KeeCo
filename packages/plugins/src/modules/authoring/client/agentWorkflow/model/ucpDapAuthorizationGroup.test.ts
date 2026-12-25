@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { WorkflowSpec } from '@keeco/plugins/agents/client/lifecycle';
+import type { WorkflowSpec } from '@keeco/contracts/graph-definition';
 import type { EditorDocument } from '@keeco/shared/api/types/agentLifecycle';
 
 import { createInitialWorkflowSpec } from './agentDraftFactory';

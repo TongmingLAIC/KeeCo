@@ -2,21 +2,20 @@ import { readFileSync } from 'node:fs';
 import { localizedAsset, localizedAssetTags, parseResourceIcon } from '@keeco/contracts';
 import { parseManifest } from '@keeco/imports/manifest';
 import { manifestResourceDisplay } from '@keeco/imports/manifest-assembly';
+import { bundledContent } from './profiles/contributions.js';
 
 // These npm workspaces also publish Agent Plugins content. Their Cordis execution stays host-owned.
-const packages = [
-  'agent-creator',
-  'skill-creator',
-  'agent-optimizer',
-  'skill-optimizer',
-  'bench-skillsbench'
-];
+const keys = new Set<string>();
 export const bundledContentDisplay = new Map(
-  packages.map((key) => {
-    const manifestUrl = new URL(import.meta.resolve('@keeco/' + key + '/keeco.yaml'));
+  bundledContent.map((name) => {
+    const key = name.slice(name.lastIndexOf('/') + 1);
+    if (keys.has(key)) throw Error('Duplicate bundled content key: ' + key);
+    keys.add(key);
+    const manifestUrl = new URL(import.meta.resolve(name + '/keeco.yaml'));
     const { root, resources } = parseManifest(readFileSync(manifestUrl, 'utf8'));
     if (root !== 'Plugin/' + key) throw Error('Unexpected bundled manifest root: ' + root);
-    const display = manifestResourceDisplay(resources.get(root)!.metadata);
+    const resource = resources.get(root)!;
+    const display = manifestResourceDisplay(resource.metadata);
     const ref = parseResourceIcon(display.icon);
     const icon =
       ref &&
@@ -46,6 +45,7 @@ export const bundledContentDisplay = new Map(
       key,
       {
         name: source.name,
+        at: resource.spec.at === true,
         ...(display.references ? { references: display.references } : {}),
         ...(icon ? { icon } : {}),
         summary: source.description,

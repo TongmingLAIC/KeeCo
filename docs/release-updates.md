@@ -1,5 +1,15 @@
 # 发布客户端更新
 
+如需预设企业登录站点，在仓库外准备打包用的 `config.yaml`。填写不带末尾斜杠的 HTTPS 站点根地址，可选填 1 至 80 个字符的单行显示名称。
+
+```yaml
+personal:
+  defaultEnterpriseOrigin: https://company.example.com
+  defaultEnterpriseName: 示例企业
+```
+
+执行 `desktop:package`、Android Gradle 或 iOS 归档命令时，用 `KEECO_CLIENT_CONFIG` 指向该文件的绝对路径。每个环境单独构建和分发，未指定文件的包不预设站点。桌面端仅在首次生成配置时写入地址和名称。用户仍须登录并确认授权。
+
 在发布机上挂载公开 HTTPS 站点的 `/downloads/` 目录。目录须支持同一文件系统内的硬链接、相对符号链接和原子重命名，且只允许发布账号写入。站点应跟随目录内的链接，禁止列目录和直接访问隐藏路径，禁用频道 JSON 缓存，为版本文件启用 Range。跨域部署时对清单允许 Web 应用的来源。
 
 将计划和密钥保存在下载目录和版本库之外。示例中的 `origin` 应与安装包配置一致。只保留本次发布的平台和架构，未列出的目标会沿用已有版本。各平台可用自己的 `notes` 覆盖公共更新说明。`notes` 和 `acceptance` 都会公开，后者请填写实际验收结果。
@@ -59,7 +69,9 @@ npm run release:updates -- --downloads /mnt/downloads --plan /private/plan.json 
 
 命令先写入校验过的不可变文件，再一次切换同频道的桌面和移动清单。`--verify-origin` 会在切换前验证线上文件的 Range 响应和总长度，切换后逐个比对公开清单。首次运行会把原有频道 JSON 转为指向快照的相对符号链接。清单比对或 Android 线上验收失败会恢复整批清单，保留已写入的版本文件。排除故障后可用同一批文件重试。若进程异常中止，先确认没有其他发布进程并检查线上清单和验收状态，再移除残留的 `.keeco-publish-lock` 目录。
 
-未内置更新通道的老版本需要手动安装一次新版。直接分发的桌面包默认内置手动安装通道。要让用户下载后直接重启安装，构建时须提供 `--signed --update-config`，发布时使用该配置中公钥对应的签名密钥。
+每次发布会同步写入 `/downloads/desktop/channels/<channel>/history.json`，供「设置 → 版本与帮助 → 版本历史与下载」使用。历史从首次生成该文件开始记录，按发布时间倒序保留最多 50 条，总大小不超过 128 KiB。商店链接指向当前上架版本。
+
+未内置更新通道的老版本需要手动安装一次新版。直接分发的桌面包默认内置手动安装通道。要让用户下载后确认重启安装，构建时须提供 `--signed --update-config`，发布时使用该配置中公钥对应的签名密钥。
 
 ## GitHub Release 自动同步
 

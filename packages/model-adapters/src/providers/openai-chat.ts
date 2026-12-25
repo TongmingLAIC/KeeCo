@@ -10,7 +10,9 @@ import {
   asArray,
   asRecord,
   classifyFinishReason,
+  damagedFrame,
   settleTurn,
+  streamErrorReported,
   toolCallIds,
   usageFromUnknown
 } from './parse.js';
@@ -34,11 +36,11 @@ import { resolveProviderOptions } from './types.js';
 // next request replays it.
 const newCallId = () => `call_${newEntityId()}`;
 
-/** OpenAI-compatible providers emit reasoning under `reasoning_content` or `reasoning`. */
 function reasoningField(record: Record<string, unknown>): string | undefined {
-  if (typeof record['reasoning_content'] === 'string' && record['reasoning_content'])
-    return record['reasoning_content'];
-  if (typeof record['reasoning'] === 'string' && record['reasoning']) return record['reasoning'];
+  for (const key of ['reasoning_content', 'reasoning']) {
+    const value = record[key];
+    if (typeof value === 'string' && value) return value;
+  }
   return undefined;
 }
 
@@ -89,34 +91,37 @@ function parseOpenAiResponse(
       arguments: typeof fn?.arguments === 'string' ? fn.arguments : '{}'
     };
   });
-  const finish = classifyFinishReason(
-    typeof choice?.['finish_reason'] === 'string' ? (choice['finish_reason'] as string) : undefined,
-    toolCalls.length > 0
-  );
+  const finishRaw =
+    typeof choice?.['finish_reason'] === 'string' ? choice['finish_reason'] : undefined;
   const usage = usageFromUnknown(body['usage'], 'openai');
-  return settleTurn({
-    content:
-      typeof content === 'string'
-        ? content
-        : parts
-            .filter((part) => part.type === 'text')
-            .map((part) => part.text)
-            .join('') || null,
-    ...(parts.length
-      ? {
-          contentParts: [
-            ...(typeof content === 'string' && content
-              ? [{ type: 'text' as const, text: content }]
-              : []),
-            ...parts
-          ]
-        }
-      : {}),
-    ...(reasoning ? { reasoning } : {}),
-    toolCalls,
-    finishReason: finish,
-    ...(usage ? { usage } : {})
-  });
+  return settleTurn(
+    {
+      content:
+        typeof content === 'string'
+          ? content
+          : parts
+              .filter((part) => part.type === 'text')
+              .map((part) => part.text)
+              .join('') || null,
+      ...(parts.length
+        ? {
+            contentParts: [
+              ...(typeof content === 'string' && content
+                ? [{ type: 'text' as const, text: content }]
+                : []),
+              ...parts
+            ]
+          }
+        : {}),
+      ...(reasoning ? { reasoning } : {}),
+      toolCalls,
+      finishReason: classifyFinishReason(finishRaw, toolCalls.length > 0),
+      ...(usage ? { usage } : {})
+    },
+    undefined,
+    true,
+    finishRaw
+  );
 }
 
 async function consumeOpenAiSse(
@@ -135,30 +140,27 @@ async function consumeOpenAiSse(
     Extract<ModelContentPart, { type: 'image' | 'audio' | 'video' | 'file' }> | undefined;
   const calls = new Map<number, { id: string; name: string; arguments: string }>();
   let finishRaw: string | undefined;
+  let damaged = false;
   let done = false;
   let usage = usageFromUnknown(undefined, 'openai');
   for await (const frame of frames) {
-    if (frame.event === 'error')
-      throw new ProviderHttpError(
-        'provider_stream_interrupted',
-        200,
-        'model provider did not complete the stream',
-        usage
-      );
     if (frame.data === '[DONE]') {
       done = true;
       break;
     }
     const { payload } = frame;
-    if (!payload) continue;
-    usage = usageFromUnknown(payload['usage'], 'openai') ?? usage;
-    if (payload['error'])
+    if (!payload) {
+      damaged ||= damagedFrame(frame.data);
+      continue;
+    }
+    if (streamErrorReported(payload))
       throw new ProviderHttpError(
         'provider_stream_interrupted',
         200,
-        'model provider did not complete the stream',
+        'model provider did not complete the message',
         usage
       );
+    usage = usageFromUnknown(payload['usage'], 'openai') ?? usage;
     const choices = asArray(payload['choices']) ?? [];
     for (const rawChoice of choices) {
       const choice = asRecord(rawChoice);
@@ -233,7 +235,7 @@ async function consumeOpenAiSse(
     .map(([, call]) => ({
       ...call,
       id: callId(call.id),
-      arguments: call.arguments || '{}'
+      arguments: call.arguments === '' && finishRaw === 'tool_calls' ? '{}' : call.arguments
     }));
   if (audioPart?.source.kind === 'inline')
     audioPart.source.data = encodeBase64Text(concatBytes(audioChunks));
@@ -247,7 +249,8 @@ async function consumeOpenAiSse(
       ...(usage ? { usage } : {})
     },
     undefined,
-    done || finishRaw !== undefined
+    !damaged && (done || finishRaw !== undefined),
+    finishRaw
   );
 }
 

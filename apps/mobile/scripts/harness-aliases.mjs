@@ -12,18 +12,6 @@ export function harnessAliases(repoRoot) {
       repoRoot,
       'packages/contracts/src/mobile-capability.ts'
     ),
-    '@keeco/plugins/directory/capabilities': resolve(
-      repoRoot,
-      'packages/plugins/src/modules/directory/capabilities.ts'
-    ),
-    '@keeco/plugins/knowledge/capabilities': resolve(
-      repoRoot,
-      'packages/plugins/src/modules/knowledge/capabilities.ts'
-    ),
-    '@keeco/plugins/work-management': resolve(
-      repoRoot,
-      'packages/plugins/src/modules/work-management/specs.ts'
-    ),
     '@keeco/plugin-permissions': resolve(repoRoot, 'packages/plugin-permissions/src/index.ts'),
     '@keeco/harness': resolve(repoRoot, 'packages/harness/src/core.ts'),
     '@keeco/harness/bundle-patch': resolve(repoRoot, 'packages/harness/src/bundle-patch.ts'),

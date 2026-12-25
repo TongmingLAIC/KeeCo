@@ -399,8 +399,8 @@ it('shows xlsx cell protection and reading-order changes in Chinese', () => {
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '数据',
+        rowCount: 1,
         cells: [{ cell: 'A1', value: 'x', format: { locked: true, readingOrder: 0 } }]
       }
     ]
@@ -409,8 +409,8 @@ it('shows xlsx cell protection and reading-order changes in Chinese', () => {
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '数据',
+        rowCount: 1,
         cells: [
           {
             cell: 'A1',
@@ -533,8 +533,8 @@ it('shows xlsx cell format fields like wrap, vert-align, fill pattern and rotati
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '数据',
+        rowCount: 1,
         cells: [{ cell: 'A1', value: 'x', format: { wrapText: true, vertAlign: 'superscript' } }]
       }
     ]
@@ -543,8 +543,8 @@ it('shows xlsx cell format fields like wrap, vert-align, fill pattern and rotati
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '数据',
+        rowCount: 1,
         cells: [
           {
             cell: 'A1',
@@ -650,6 +650,48 @@ it('names the chart kind in Chinese instead of leaking the raw kind code', () =>
   );
   expect(container.textContent).toContain('图表类型：柱形图');
   expect(container.textContent).not.toContain('图表类型：column');
+});
+
+it('names unknown chart kinds, shape presets and image reasons in Chinese instead of leaking raw codes', () => {
+  const after = {
+    slides: [
+      {
+        slideId: 's1',
+        elements: [
+          {
+            elementId: 'c1',
+            kind: 'chart',
+            name: 'Chart 1',
+            capability: 'editableVerified',
+            text: '',
+            paragraphs: [],
+            chart: {
+              kind: 'future_chart' as never,
+              title: '季度趋势',
+              categories: ['Q1'],
+              series: [{ name: '收入', values: [12], color: '#396FC5' }]
+            }
+          },
+          {
+            elementId: 'sh1',
+            kind: 'shape',
+            name: 'Shape 1',
+            capability: 'editableVerified',
+            text: '',
+            paragraphs: [],
+            shapePreset: 'future_shape'
+          }
+        ]
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={{ slides: [] }} after={after} stale={false} />
+  );
+  expect(container.textContent).toContain('图表类型：其他图表');
+  expect(container.textContent).toContain('形状：其他形状');
+  expect(container.textContent).not.toContain('future_chart');
+  expect(container.textContent).not.toContain('future_shape');
 });
 
 it('shows Word paragraph page/column break and checkbox changes in Chinese', () => {
@@ -805,8 +847,8 @@ it('shows spreadsheet cell and Word paragraph border changes in Chinese', () => 
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '表',
+        rowCount: 1,
         cells: [{ cell: 'A1', value: '1', format: { border: 'thin' } }]
       }
     ],
@@ -816,8 +858,8 @@ it('shows spreadsheet cell and Word paragraph border changes in Chinese', () => 
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '表',
+        rowCount: 1,
         cells: [{ cell: 'A1', value: '1', format: { border: 'double' } }]
       }
     ],
@@ -1013,14 +1055,14 @@ it('shows workbook named ranges, calculation mode and cell styles in Chinese', (
 
 it('shows spreadsheet print-setup changes in Chinese', () => {
   const before: OfficeInspectResult = {
-    sheets: [{ sheetId: 's1', name: '表', rowCount: 1, cells: [] }]
+    sheets: [{ sheetId: 's1', name: '表', rowCount: 0, cells: [] }]
   };
   const after: OfficeInspectResult = {
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '表',
+        rowCount: 0,
         cells: [],
         pageOrientation: 'landscape',
         paperSize: 'A3',
@@ -1063,14 +1105,14 @@ it('shows spreadsheet print-setup changes in Chinese', () => {
 
 it('shows spreadsheet tab colour and visibility changes in Chinese', () => {
   const before: OfficeInspectResult = {
-    sheets: [{ sheetId: 's1', name: '数据', rowCount: 1, cells: [], tabColor: '#FF0000' }]
+    sheets: [{ sheetId: 's1', name: '数据', rowCount: 0, cells: [], tabColor: '#FF0000' }]
   };
   const after: OfficeInspectResult = {
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '数据',
+        rowCount: 0,
         cells: [],
         tabColor: '#00FF00',
         hidden: true,
@@ -1091,8 +1133,8 @@ it('shows a spreadsheet hyperlink change instead of dropping it', () => {
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '数据',
+        rowCount: 1,
         cells: [{ cell: 'A1', value: '链接', hyperlink: 'https://a.example' }]
       }
     ]
@@ -1101,8 +1143,8 @@ it('shows a spreadsheet hyperlink change instead of dropping it', () => {
     sheets: [
       {
         sheetId: 's1',
-        rowCount: 1,
         name: '数据',
+        rowCount: 1,
         cells: [{ cell: 'A1', value: '链接', hyperlink: 'https://b.example' }]
       }
     ]
@@ -2001,6 +2043,105 @@ it('shows a Word block section, text segments and an unpreviewable image reason'
   expect(text).not.toContain('不可预览（external）');
 });
 
+it('names unknown layouts, transitions, elements and document codes in Chinese instead of leaking them', () => {
+  const before: OfficeInspectResult = {
+    slides: [
+      {
+        slideId: 's1',
+        elements: [
+          {
+            elementId: 'e1',
+            name: '',
+            kind: 'future-kind',
+            capability: 'editableVerified',
+            text: '',
+            paragraphs: []
+          }
+        ],
+        layout: 'cover',
+        transition: { effect: 'none' }
+      }
+    ]
+  };
+  const after: OfficeInspectResult = {
+    readOnlyCode: 'future_read_only',
+    statistics: { future_stat: 3 } as never,
+    sheets: [
+      {
+        sheetId: 'sheet-1',
+        name: '表',
+        rowCount: 0,
+        cells: [],
+        pageOrientation: 'future_orientation' as never
+      }
+    ],
+    slides: [
+      {
+        slideId: 's1',
+        elements: [
+          {
+            elementId: 'e1',
+            name: '',
+            kind: 'future-kind',
+            capability: 'future_capability' as never,
+            text: '',
+            paragraphs: []
+          }
+        ],
+        layout: 'future_layout',
+        transition: { effect: 'future_effect' as never }
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('版式：其他版式');
+  expect(text).toContain('切换效果：其他效果');
+  expect(text).toContain('第 1 页 · 其他元素');
+  expect(text).toContain('可编辑文字：否（不可编辑）');
+  expect(text).toContain('页面方向：其他方向');
+  expect(text).toContain('其他统计：3');
+  expect(text).not.toContain('future_layout');
+  expect(text).not.toContain('future_effect');
+  expect(text).not.toContain('future-kind');
+  expect(text).not.toContain('future_capability');
+  expect(text).not.toContain('future_orientation');
+  expect(text).not.toContain('future_stat');
+  expect(text).not.toContain('future_read_only');
+});
+
+it('names an unknown unpreviewable image reason in Chinese instead of leaking the raw code', () => {
+  const before: OfficeInspectResult = {
+    blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文' }]
+  };
+  const after: OfficeInspectResult = {
+    blocks: [
+      {
+        blockId: 'p1',
+        type: 'paragraph',
+        text: '正文',
+        images: [
+          {
+            imageId: 'img1',
+            textOffset: 0,
+            alt: '',
+            placement: 'inline',
+            previewable: false,
+            reason: 'future_reason' as never
+          }
+        ]
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  expect(container.textContent).toContain('不可预览（其他原因）');
+  expect(container.textContent).not.toContain('future_reason');
+});
+
 it('shows a slide canvas size and layout catalog change', () => {
   const before: OfficeInspectResult = {
     pageWidthEmu: 9144000,
@@ -2236,6 +2377,23 @@ it('shows a sheet-structure constraint and rename lock change', () => {
   expect(text).toContain('［含外部链接或结构化对象］');
   expect(text).toContain('工作表重命名：否');
   expect(text).not.toContain('［external_or_structured_references］');
+});
+
+it('localizes a PDF read-only code instead of leaking the raw code', () => {
+  // The PDF engine reports readOnlyCode encrypted/signed/unsupported/resource_budget;
+  // the change diff must name them like the PDF editor does, not print the code.
+  const before: OfficeInspectResult = { editable: true };
+  const after: OfficeInspectResult = {
+    editable: false,
+    readOnlyCode: 'signed',
+    readOnlyReason: '已签名 PDF 仅支持阅读，避免编辑破坏签名。'
+  };
+  const { container } = render(
+    <OfficeProposalChanges before={before} after={after} stale={false} purpose="version" />
+  );
+  const text = container.textContent ?? '';
+  expect(text).toContain('已签名');
+  expect(text).not.toContain('只读原因码：signed');
 });
 
 it('shows the page-setup details beyond size and margins', () => {

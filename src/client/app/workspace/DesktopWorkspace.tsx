@@ -15,7 +15,7 @@ import { DesktopWindowProvider } from '@keeco/components/advanced/DesktopWindowC
 import { useAuth } from '@keeco/shared/auth';
 import { useManagementScopes } from '@keeco/shared/auth/useManagementScopes';
 import { hasManagementSurface } from '@keeco/shared/auth/managementSurface';
-import { isDesktopHome } from '../desktop/isDesktopHome';
+import { isDesktopHome } from '@keeco/shared/menu/homeDevice';
 import { menuAccountKey, rememberLastPage } from './menu/preferences';
 import { registryForScopes, type MenuRegistry } from './menu/registry';
 import {

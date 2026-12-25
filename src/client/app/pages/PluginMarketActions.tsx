@@ -7,10 +7,9 @@ import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import type { PluginDetailMenuLink } from '@keeco/shared/pluginUI/catalogDetail';
 import { hostNavigate } from '@keeco/shared/pluginUI/hostNavigate';
 import { useQueryClient } from '@tanstack/react-query';
-import { BookOpen, Ellipsis, MessageCircle, Pin, PinOff, Settings2, Trash2 } from 'lucide-react';
+import { BookOpen, Ellipsis, MessageCircle, Settings2, Trash2 } from 'lucide-react';
 import { useState, type Ref } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import type { useWorkspacePluginShortcut } from '../plugins/useWorkspacePluginShortcut';
 import { standardPluginActionFailure } from '../plugins/catalog/standardFailure';
 import type { CatalogInstall } from './capabilityInventory';
 import { pluginInstallActive } from './pluginEnablement';
@@ -35,7 +34,6 @@ export function PluginMarketActions({
   triggerRef,
   onManage,
   manageLabel,
-  shortcut,
   needsSessionGrant = false,
   hideTrial = false,
   menuLinks = []
@@ -49,7 +47,6 @@ export function PluginMarketActions({
   triggerRef?: Ref<HTMLButtonElement | HTMLAnchorElement>;
   onManage?: () => void;
   manageLabel?: string;
-  shortcut?: ReturnType<typeof useWorkspacePluginShortcut>;
   needsSessionGrant?: boolean;
   /** The card carries its own `使用` button, so the menu drops its trial entry. */
   hideTrial?: boolean;
@@ -111,15 +108,6 @@ export function PluginMarketActions({
         icon,
         onClick: () => go(to, { state: marketDetailOrigin(location) })
       })),
-      shortcut
-        ? {
-            key: 'shortcut',
-            icon: shortcut.checked ? <PinOff size={16} /> : <Pin size={16} />,
-            label: shortcut.checked ? copy('从工作台左下角移除') : copy('在工作台左下角显示'),
-            disabled: busy,
-            onClick: () => shortcut.onChange(!shortcut.checked)
-          }
-        : null,
       removable.length ? { type: 'divider' } : null,
       ...removable.map((row) => ({
         key: row.installation.id,

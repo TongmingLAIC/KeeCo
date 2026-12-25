@@ -723,7 +723,7 @@
 }
 .office-document-statusbar-row > .office-sheet-status-formula-slot {
   flex: 0 0 25%;
-  min-width: 0;
+  min-width: max-content;
 }
 .office-sheet-status-formula-slot .office-sheet-status-formula {
   width: 100%;
@@ -735,13 +735,19 @@
   gap: var(--keeco-space-1);
 }
 .office-sheet-status-formula > form {
-  flex: 0 1 7ch;
-  min-width: 0;
+  flex: 0 0 7ch;
+  min-width: 7ch;
 }
 .office-sheet-status-formula > .office-sheet-formula-value {
-  flex: 1;
-  width: 0;
-  min-width: 0;
+  flex: 1 0 12ch;
+  width: 12ch;
+  min-width: 12ch;
+}
+.office-sheet-status-formula > .keeco-button {
+  flex: none;
+  white-space: nowrap;
+  min-height: 30px;
+  height: 30px;
 }
 .office-sheet-status-formula :is(input, textarea) {
   height: 26px;
@@ -1395,4 +1401,67 @@
   width: 100%;
   height: auto;
   justify-content: flex-start;
+}
+
+.office-document-statusbar:has(.office-writing) {
+  container: writing-status / inline-size;
+}
+
+.office-document-statusbar:has(.office-writing) .office-document-status-actions {
+  display: contents;
+}
+
+.office-writing {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: min-content;
+  order: -1;
+  margin-inline-end: auto;
+  align-items: center;
+  gap: var(--keeco-space-2, 8px);
+  color: var(--keeco-color-runtime, var(--keeco-color-primary));
+  font-size: var(--keeco-font-label, 13px);
+  white-space: nowrap;
+}
+
+.office-writing-section {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--keeco-color-text-secondary);
+}
+
+.office-word-pages [data-word-update] {
+  box-shadow:
+    -6px 0 var(--keeco-color-bg-container),
+    -8px 0 var(--keeco-color-runtime, var(--keeco-color-primary));
+}
+
+@media (pointer: coarse), (max-width: 767px) {
+  .office-document-statusbar:has(.office-writing) {
+    min-height: 52px;
+    max-height: 52px;
+  }
+}
+
+.office-writing button,
+.office-document-statusbar:has(.office-writing) .office-document-status-actions > button {
+  flex: none;
+  white-space: nowrap;
+}
+
+@container writing-status (max-width: 650px) {
+  .office-writing {
+    flex: none;
+    gap: var(--keeco-space-1, 4px);
+  }
+
+  .office-writing-section {
+    max-width: 0;
+  }
+
+  .office-writing-action {
+    display: none;
+  }
 }

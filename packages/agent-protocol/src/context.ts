@@ -61,6 +61,8 @@ export interface RunSessionContext {
   questionResponseMode?: 'continue' | 'respond';
   /** Names recovered from the prior task’s sealed discovery receipts. Visibility only. */
   continuedToolNames?: readonly string[];
+  /** Host-derived visibility belongs to the snapshot, never to the accepted authorization ceiling. */
+  visibleToolNames?: readonly string[];
   /** Server-sealed budget deadline inherited from the entire delegation ancestry. */
   budgetDeadlineAt?: number;
   /** Submission options captured from the durable Session/delegation ceiling. */

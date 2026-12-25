@@ -331,10 +331,9 @@ it('restores delivery constraints from the run ledger and keeps accounts and exe
 });
 it('extracts actual multi-sheet XLSX bytes through the Office engine without rounding original numeric cells', async () => {
   const { zipFromParts } = await import('@keeco/office-kernel');
-  const { XlsxFormatEngine } =
-    await import('../packages/plugins/src/modules/office/service/src/xlsx-format.js');
+  const { XlsxFormatEngine } = await import('../packages/office/src/xlsx-format.js');
   const { attachmentTextFromInspection } =
-    await import('../packages/plugins/src/modules/office/service/src/attachment-text.js');
+    await import('../packages/office/src/attachment-text.js');
   const { dataSheetSnapshot } = await import('../packages/plugins/src/modules/data/tables.js');
   const bytes = (s: string) => new TextEncoder().encode(s);
   const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main',

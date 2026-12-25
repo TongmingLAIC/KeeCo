@@ -1,10 +1,13 @@
+import modelProviderEntries, {
+  type ModelProvider
+} from '@keeco/plugins/composition/bindings/model.provider';
+import { optionalProvider } from '@keeco/plugins/composition/libraries/provider';
 import { isDeepStrictEqual } from 'node:util';
 import {
   migrateLocalOwnerTables,
   personalDataOwnerId,
   type PersonalDataOwner
 } from '@keeco/identity/portable';
-import { modelRoutingProjection } from '@keeco/plugins/model-routing';
 import type { Composition } from '@keeco/plugins/composition';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Context } from '@keeco/cordis';
@@ -20,6 +23,8 @@ import {
   type RetainedModelRoute,
   type ModelSelectionRequest
 } from '@keeco/execution-plane';
+const modelProvider = optionalProvider<ModelProvider>(modelProviderEntries, 'model.provider');
+export { modelProvider };
 
 /** Storage adapters contain only preferences/receipts; the catalog and admission own grants. */
 export async function modelRoutingStore(
@@ -164,6 +169,7 @@ export async function mountModelRouting(options: {
   >;
   defaultModel(actor: CatalogActor): Promise<{ effectiveModelId: string | null }>;
 }) {
+  if (!modelProvider) throw new Error('model_routing_unavailable');
   const { app, store } = options;
   if (!options.context.get('modelSelection')) await options.context.plugin(modelSelectionPlugin);
   const plugin = createModelRoutingPlugin({
@@ -223,13 +229,7 @@ export async function mountModelRouting(options: {
       };
     }
   });
-  await options.composition.mountAll([
-    {
-      name: '@keeco/plugins/model-routing',
-      plugin,
-      projection: modelRoutingProjection
-    }
-  ]);
+  await options.composition.mountAll([modelProvider.register(plugin)]);
   const handle =
     (
       work: (actor: CatalogActor & PersonalDataOwner, request: FastifyRequest) => Promise<unknown>

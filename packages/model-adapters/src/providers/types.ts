@@ -54,7 +54,8 @@ export const KNOWN_PROTOCOLS = [
 
 export type KnownProtocol = (typeof KNOWN_PROTOCOLS)[number];
 
-export type ProviderFinishReason = 'stop' | 'tool_calls' | 'length' | 'refused' | 'cancelled';
+export type ProviderFinishReason =
+  'stop' | 'tool_calls' | 'length' | 'refused' | 'cancelled' | 'interrupted';
 
 export type ProviderUsage = NonNullable<ModelResponse['usage']>;
 

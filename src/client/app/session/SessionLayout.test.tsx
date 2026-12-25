@@ -14,7 +14,7 @@ import SessionLayout from './SessionLayout';
 import { WorkspaceMobileNav } from '../workspace/WorkspaceMobileNav';
 import { type SessionLayoutContext, useSharedSessionLayout } from './SessionLayoutContext';
 import { WorkspaceSidebarHistory } from '../workspace/WorkspaceSessionSidebar';
-import type { RemoteSessionGroup } from './useRemoteSessionGroups';
+import type { RemoteSessionGroup } from '@keeco/plugins/connections/client/usePeerSessionDirectory';
 import { ApiError } from '@keeco/shared/api';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import {
@@ -34,8 +34,8 @@ const historyData = vi.hoisted(() => ({
   nextCursor: undefined as string | undefined,
   pageCursors: [] as string[]
 }));
-vi.mock('./useRemoteSessionGroups', () => ({
-  useRemoteSessionGroups: () => ({
+vi.mock('@keeco/plugins/connections/client/usePeerSessionDirectory', () => ({
+  usePeerSessionDirectory: () => ({
     available: true,
     enabled: true,
     data: { groups: historyData.remoteGroups }
@@ -578,6 +578,24 @@ it('keeps plain K working in the unified shell while its navigation owns Ctrl+K'
   await waitFor(() => expect(locationProbe.where).toBe('/'));
   expect(locationProbe.state).toMatchObject({ newConversation: true });
 });
+it.each(['/?homeDevice=peer', '/session/one?device=peer'])(
+  'does not open a local conversation with K on the mobile device route %s',
+  (entry) => {
+    function LocationProbe() {
+      const location = useLocation();
+      return <output aria-label="当前位置">{location.pathname + location.search}</output>;
+    }
+    render(
+      <MemoryRouter initialEntries={[entry]}>
+        <SessionLayout navigation={<nav />}>
+          <LocationProbe />
+        </SessionLayout>
+      </MemoryRouter>
+    );
+    fireEvent.keyDown(document.body, { key: 'k' });
+    expect(screen.getByLabelText('当前位置').textContent).toBe(entry);
+  }
+);
 it('requires confirmation before a mobile new conversation can discard a home draft', async () => {
   function DraftHome() {
     const layout = useSharedSessionLayout()!;

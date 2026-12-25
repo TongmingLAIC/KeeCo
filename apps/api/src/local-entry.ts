@@ -23,8 +23,8 @@ import { composeRunLedger, composeRunRouting } from './personal/run-ledger.js';
 import { composeRunOrchestration } from './run-orchestration.js';
 import { mountSessionRoutes } from './personal/session-routes.js';
 import { mountAccountRoutes } from './personal/account-routes.js';
-import { type AppWeaveToolchain } from '@keeco/plugins/appweave/host/generated-plugins';
-import { type KleinToolchain } from '@keeco/plugins/klein/host/generated-plugins';
+import type { PersonalConnectionOptions } from '@keeco/plugins/composition/bindings/personal.connection';
+import type { PersonalProducerOptions } from '@keeco/plugins/composition/bindings/personal.producer';
 
 import { MaterialTransfer } from '@keeco/artifacts';
 import { configPath, loadConfig, type AppConfig } from '@keeco/config';
@@ -38,8 +38,8 @@ import {
 import {
   type RepositoryCloneRunner,
   type RepositoryPushTransportFactory
-} from '@keeco/plugins/project-files';
-import { SessionPreviewHub } from '@keeco/plugins/sessions';
+} from '@keeco/plugins/composition/libraries/repository/index';
+import { SessionPreviewHub } from '@keeco/session';
 import {
   SecretsAccess,
   SecretsError,
@@ -352,6 +352,19 @@ export type LocalHostKeyChannel = HostMasterKeyProvider & {
   readonly systemProxyGeneration?: number;
   close(): Promise<void>;
   chooseProjectDirectory?(): Promise<string | null>;
+  resolveOriginalFile?(
+    token: string
+  ): Promise<import('@keeco/contracts/desktop-host').DesktopOriginalFile | null>;
+  confirmOriginalFile?(
+    token: string
+  ): Promise<import('@keeco/contracts/desktop-host').DesktopOriginalFile | null>;
+  refreshOriginalFile?(
+    file: import('@keeco/contracts/desktop-host').DesktopOriginalFile
+  ): Promise<import('@keeco/contracts/desktop-host').DesktopOriginalFile | null>;
+  readOriginalChunk?(
+    file: import('@keeco/contracts/desktop-host').DesktopOriginalFile,
+    offset: number
+  ): Promise<Uint8Array>;
   openManagedDocument?: import('@keeco/contracts').OpenDesktopManagedFile;
   managedFileActions?(): Promise<import('@keeco/contracts').DesktopFileDelivery['action'][]>;
   deliverManagedFile?: import('@keeco/contracts').DeliverDesktopManagedFile;
@@ -366,22 +379,16 @@ export type LocalHostKeyChannel = HostMasterKeyProvider & {
   ): Promise<import('@keeco/contracts').AgendaReminderReceipt>;
 };
 
-export interface PersonalLocalOptions {
+export interface PersonalLocalOptions extends PersonalProducerOptions, PersonalConnectionOptions {
   /** How long the meeting organizer gathers speech before its next update; the product default when absent. */
   readonly meetingOrganizeBatchMs?: number;
   /** Host-owned home for name discovery. Isolated acceptance supplies a temporary home. */
   readonly localPathSearchHome?: string;
-  /** Pinned paths for isolated desktop acceptance; never populated from HTTP. */
-  readonly kleinToolchain?: KleinToolchain;
-  readonly appweaveToolchain?: AppWeaveToolchain;
   /** 宿主形态（§4.5 平台事实）：桌面缺省；移动宿主显式声明。 */
   readonly hostProfile?: 'desktop' | 'mobile';
   readonly onStartupStage?: (stage: LocalHostStartupStage) => void;
   /** Trusted host's read-only protocol adapters (also isolates native profiles in acceptance). */
-  nativeAgentLibrary?: import('@keeco/plugins/external-agents').DesktopExternalAgentLibrary;
-  readonly feishuConnectionApi?: import('@keeco/plugins/feishu').FeishuApi;
-  /** Trusted host seam for isolated CLI acceptance, never populated from config or HTTP. */
-  readonly agendaTencentCliDriver?: import('@keeco/plugins/tencent-meeting').TencentCliDriver;
+  nativeAgentLibrary?: import('@keeco/plugins/composition/libraries/external-protocol').DesktopExternalAgentLibrary;
   /** Trusted host adapter injection for isolated LAN acceptance; never read from config/HTTP. */
   readonly peerNetwork?: import('@keeco/connections').HostNetworkPort;
   readonly peerAdvertisement?: import('@keeco/connections').PeerAdvertisementPort;
@@ -456,10 +463,10 @@ export interface PersonalLocalOptions {
   readonly admissionRuns?: boolean;
   /** Host admission control for bounded conversation plans. */
   readonly sessionPlans?: boolean;
-  readonly sessionGuidanceVersion?: 1 | 2;
+  readonly sessionGuidanceVersion?: 1 | 2 | 3;
   readonly sessionContinuityVersion?: 1;
   readonly reuseModelTransport?: boolean;
-  readonly projectDependencies?: () => import('@keeco/plugins/project-files').ProjectDependencyRuntimePort;
+  readonly projectDependencies?: () => import('@keeco/plugins/composition/libraries/workspace/sandbox').ProjectDependencyRuntimePort;
   /**
    * EC-06a target side (interfaces.md §9.6): present ⇒ this host accepts
    * remote delegation orders over `/api/v1/delegation-orders`. The execution
@@ -735,6 +742,7 @@ export async function main(args: readonly string[] = process.argv.slice(2)): Pro
   // callers stay on the explicit startPersonalLocal option as their own
   // authority and never read this field; absent keeps A1 exactly as before.
   const local = await startPersonalLocal(config, {
+    sessionContinuityVersion: 1,
     ...(hostKey === null
       ? {}
       : {

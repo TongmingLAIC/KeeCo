@@ -10,11 +10,6 @@ import { chromium } from 'playwright';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import {
-  WorkflowAuthoringService,
-  WorkflowLifecycleService,
-  openSqliteAgentPlatformStore
-} from '@keeco/plugins/agents';
-import {
   definition,
   start,
   end,
@@ -22,6 +17,9 @@ import {
   literal
 } from '../../tests/helpers/graph-driver-fixtures.ts';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
+import { pluginTool } from '../lib/plugin-tools.mjs';
+const { WorkflowAuthoringService, WorkflowLifecycleService, openSqliteAgentPlatformStore } =
+  await pluginTool('workflow.authoring');
 
 const root = await mkdtemp(join(tmpdir(), 'keeco-workflow-install-ui-'));
 const evidence = resolve(process.argv[2] ?? '.local/workflow-installation-browser');

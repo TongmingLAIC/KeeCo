@@ -102,6 +102,67 @@ export function literalText(node) {
   return null;
 }
 
+export function publicMembers(source) {
+  const members = new Set();
+  for (const statement of source.statements) {
+    if (ts.isExportDeclaration(statement)) {
+      const names = statement.exportClause;
+      if (names && ts.isNamedExports(names))
+        for (const item of names.elements) members.add(item.name.text);
+    } else if (ts.isExportAssignment(statement)) members.add('default');
+    else if (statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) {
+      if (statement.modifiers.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword))
+        members.add('default');
+      else if (ts.isVariableStatement(statement)) {
+        for (const entry of statement.declarationList.declarations) {
+          if (ts.isIdentifier(entry.name)) members.add(entry.name.text);
+          else for (const item of entry.name.elements) if (item.name) members.add(item.name.text);
+        }
+      } else if (statement.name) members.add(statement.name.text);
+    }
+  }
+  return members;
+}
+
+export function importedSymbols(source, ref) {
+  if (!source) return [];
+  const symbols = new Set();
+  function visit(node) {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      if (node.moduleSpecifier?.text !== ref.specifier || lineOf(source, node) !== ref.line) return;
+      const clause = node.importClause ?? node.exportClause;
+      if (node.importClause?.name) symbols.add('default');
+      const names = clause?.namedBindings ?? clause;
+      if (names?.elements) {
+        for (const item of names.elements) symbols.add((item.propertyName ?? item.name).text);
+      } else if (node.importClause?.namedBindings || ts.isExportDeclaration(node)) symbols.add('*');
+    } else if (
+      ts.isImportTypeNode(node) &&
+      node.argument.literal?.text === ref.specifier &&
+      lineOf(source, node) === ref.line
+    ) {
+      symbols.add(node.qualifier?.getText(source).split('.')[0] ?? '*');
+    } else if (
+      ts.isCallExpression(node) &&
+      node.arguments[0]?.text === ref.specifier &&
+      lineOf(source, node) === ref.line
+    ) {
+      const parent = ts.isAwaitExpression(node.parent) ? node.parent.parent : node.parent;
+      if (ts.isVariableDeclaration(parent) && ts.isObjectBindingPattern(parent.name)) {
+        for (const item of parent.name.elements)
+          symbols.add((item.propertyName ?? item.name).getText(source));
+      } else symbols.add('*');
+    } else if (
+      source.getLineAndCharacterOfPosition(node.pos).line < ref.line &&
+      source.getLineAndCharacterOfPosition(node.end).line >= ref.line - 1
+    )
+      ts.forEachChild(node, visit);
+  }
+  if (ref.kind === 'import' || ref.kind === 'export-from') source.statements.forEach(visit);
+  else visit(source);
+  return [...symbols];
+}
+
 /** Module reference kinds emitted by extractModuleReferences. */
 export const REF_KINDS = [
   'import',
@@ -134,10 +195,13 @@ export function extractModuleReferences(sf) {
     const cooked = literalText(specNode);
     const line = lineOf(sf, node);
     if (!cooked) {
+      let prefix = specNode;
+      while (ts.isBinaryExpression(prefix) && prefix.operatorToken.kind === ts.SyntaxKind.PlusToken)
+        prefix = prefix.left;
       refs.push({
         kind,
         specifier: null,
-        templateHead: null,
+        templateHead: ts.isStringLiteralLike(prefix) ? prefix.text : null,
         literal: false,
         dynamic: false,
         typeOnly,
@@ -161,10 +225,28 @@ export function extractModuleReferences(sf) {
         node.importClause ? 'import' : 'side-effect',
         node,
         node.moduleSpecifier,
-        Boolean(node.importClause?.isTypeOnly)
+        Boolean(
+          node.importClause?.isTypeOnly ||
+          (!node.importClause?.name &&
+            node.importClause?.namedBindings &&
+            ts.isNamedImports(node.importClause.namedBindings) &&
+            node.importClause.namedBindings.elements.length &&
+            node.importClause.namedBindings.elements.every((item) => item.isTypeOnly))
+        )
       );
     } else if (ts.isExportDeclaration(node) && node.moduleSpecifier) {
-      push('export-from', node, node.moduleSpecifier);
+      push(
+        'export-from',
+        node,
+        node.moduleSpecifier,
+        node.isTypeOnly ||
+          Boolean(
+            node.exportClause &&
+            ts.isNamedExports(node.exportClause) &&
+            node.exportClause.elements.length &&
+            node.exportClause.elements.every((item) => item.isTypeOnly)
+          )
+      );
     } else if (
       ts.isImportEqualsDeclaration(node) &&
       node.moduleReference &&

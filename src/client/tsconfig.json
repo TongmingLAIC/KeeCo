@@ -18,6 +18,7 @@
     "noEmit": true,
     "jsx": "react-jsx",
     "paths": {
+      "@keeco/capabilities/*": ["./.capabilities/*"],
       "@keeco/shared": ["./shared/index.ts"],
       "@keeco/shared/api": ["./shared/api/index.ts"],
       "@keeco/shared/api/runtime": ["./shared/api/runtime/index.ts"],
@@ -46,6 +47,7 @@
     "vitest.config.ts",
     "apiProxyTarget.ts",
     "components",
-    "../../packages/plugins/src/modules/**/client"
+    "../../packages/plugins/src/modules/**/client",
+    "../../packages/plugins/src/libraries/**/client"
   ]
 }

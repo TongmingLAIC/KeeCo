@@ -3,6 +3,7 @@ import { Badge, Tooltip } from '@keeco/components/basic';
 import { SidebarLink, SidebarRailButton } from '@keeco/components/advanced/SidebarNavigation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { marketPluginsPath } from '@keeco/shared/menu/marketRoutes';
+import { capabilitiesRoute } from '../session/preloadSessionRoute';
 import { workspaceRailTooltipProps } from './workspaceRailTooltip';
 import { useWorkspaceMainTabs } from './WorkspaceMainTabs';
 
@@ -20,7 +21,8 @@ export function WorkspaceCapabilityMenu({
   updateCount = 0,
   to = marketPluginsPath,
   state,
-  onOpenSession
+  onOpenSession,
+  onOpen
 }: {
   active: boolean;
   /** The expanded sidebar itemizes the entry: icon plus label row. */
@@ -30,6 +32,7 @@ export function WorkspaceCapabilityMenu({
   state?: LinkProps['state'];
   /** Brings the session window forward; the host supplies its activation authority. */
   onOpenSession?: () => void;
+  onOpen?: () => void;
 }) {
   useInterfaceLanguage();
   const mainTabs = useWorkspaceMainTabs();
@@ -84,6 +87,12 @@ export function WorkspaceCapabilityMenu({
         kind="rail"
         to={to}
         state={state}
+        onPointerEnter={capabilitiesRoute.loader}
+        onFocus={capabilitiesRoute.loader}
+        onClick={(event) => {
+          if (!active && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey)
+            onOpen?.();
+        }}
         aria-label={label}
         aria-current={active ? 'page' : undefined}
       >

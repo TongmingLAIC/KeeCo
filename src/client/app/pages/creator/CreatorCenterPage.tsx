@@ -14,7 +14,6 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { apiGet } from '@keeco/shared/api/client';
 import { creatorReviews, type EmployeeReviews } from '@keeco/shared/api/enterpriseCreatorReviews';
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { useAuth } from '@keeco/shared/auth';
@@ -29,7 +28,7 @@ import {
   MultilineInput,
   StatusNotice
 } from '@keeco/components/basic';
-import { agentLifecycleApi } from '@keeco/plugins/authoring/client/api/agentLifecycle';
+import { optionalContribution } from '@keeco/shared/pluginUI/discovery';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { marketAgentEditorHref } from '@keeco/shared/menu/marketRoutes';
@@ -45,7 +44,6 @@ import { CapabilityCatalogHeader } from '../../workspace/CapabilitiesWorkspace';
 import { CatalogAnchorBar } from '../capabilities/InstalledCapabilityManagement';
 import { CapabilityChoiceMenu, type CapabilityChoice } from '../capabilities/CapabilityChoiceMenu';
 import { capabilityHref } from '../capabilities/capabilityNavigation';
-import type { CatalogInstall } from '../capabilityInventory';
 import { loadAuthoredAgents } from '../authoredAgents';
 import { PluginMark } from '../PluginLibraryMark';
 import {
@@ -65,7 +63,16 @@ import {
 import { CreatorPublish, type PublishTarget } from './CreatorPublish';
 import { CreatorSkillEditor, type CreatorSkillTarget } from './CreatorSkillEditor';
 import { agentPackageFiles, downloadPackage, skillPackageFiles } from './workPackages';
-import { loadStandardPluginPackages } from '../standardPluginPackages';
+const getAgentDraft = optionalContribution<
+  (id: string) => Promise<{ spec: unknown; version: number }>
+>(
+  'creator.agentDraft',
+  import.meta.glob(
+    '../../../../../packages/plugins/src/modules/**/client/contributions/creator.agentDraft.ts',
+    { eager: true, import: 'default' }
+  )
+);
+import { usePluginCatalog } from '../usePluginCatalog';
 import '../capabilities/CapabilityCatalog.css';
 import './CreatorCenterPage.css';
 
@@ -279,9 +286,14 @@ export function CreatorCenterPage() {
       setExporting(false);
     }
   };
-  const exportAgent = (agentId: string, name: string, description: string) =>
+  const exportAgent = (
+    getAgentDraft: (id: string) => Promise<{ spec: unknown; version: number }>,
+    agentId: string,
+    name: string,
+    description: string
+  ) =>
     exportWork(async () => {
-      const draft = await agentLifecycleApi.getDraft(agentId);
+      const draft = await getAgentDraft(agentId);
       downloadPackage(
         name,
         agentPackageFiles({
@@ -340,24 +352,9 @@ export function CreatorCenterPage() {
     retry: false
   });
   const skills = useSkillRegistry(!!user, scope, '');
-  const plugins = useQuery({
-    queryKey: ['creator-works-plugins', authSubjectId(user), user?.tenantId],
-    enabled: !!user,
-    staleTime: 0,
-    retry: false,
-    queryFn: async ({ signal }) => {
-      const [catalog, rows] = await Promise.all([
-        loadStandardPluginPackages(signal),
-        apiGet<CatalogInstall[]>('/api/v1/standard-plugins/installations', { signal })
-      ]);
-      return {
-        catalog,
-        installations: rows.filter((row) => row.installation.observedState !== 'tombstoned')
-      };
-    }
-  });
+  const plugins = usePluginCatalog(null, false, !!user);
   const installations = plugins.data?.installations ?? [];
-  const connections = plugins.data?.catalog.connections;
+  const connections = plugins.data?.connections;
   // Web memberships already have an authenticated workspace. The desktop uses the connection plugin.
   const enterprises =
     enterprise.data && (!enterprise.data.desktop || connections?.enterprise)
@@ -386,7 +383,12 @@ export function CreatorCenterPage() {
           ...(canEditAgents
             ? { open: () => go(marketAgentEditorHref(agent.id), { state: origin }) }
             : {}),
-          export: () => void exportAgent(agent.id, view.name, view.description ?? ''),
+          ...(getAgentDraft
+            ? {
+                export: () =>
+                  void exportAgent(getAgentDraft, agent.id, view.name, view.description ?? '')
+              }
+            : {}),
           publish: {
             kind: 'agents' as const,
             sourceId: agent.id,
@@ -425,7 +427,7 @@ export function CreatorCenterPage() {
         icon: <Sparkles size={20} />
       };
     }),
-    ...latestRevisions(plugins.data?.catalog.packages ?? [])
+    ...latestRevisions(plugins.data?.packages ?? [])
       .filter(
         (pkg) => (pkg.generatedBy || pkg.authored) && pluginDirectoryEntry(pkg, installations)
       )
@@ -510,7 +512,6 @@ export function CreatorCenterPage() {
   const savedPlugin = (installError?: string) => {
     setWritingPlugin(false);
     setFailure(installError ?? '');
-    void client.invalidateQueries({ queryKey: ['creator-works-plugins'] });
     void client.invalidateQueries({ queryKey: ['plugin-installations'] });
   };
 
@@ -601,7 +602,7 @@ export function CreatorCenterPage() {
               }
               const menu: CapabilityChoice[] = [];
               const publish = work.publish;
-              if (publish && connections?.community)
+              if (CreatorPublish && publish && connections?.community)
                 menu.push({
                   key: 'community',
                   label: copy('灵玑社区'),
@@ -649,7 +650,7 @@ export function CreatorCenterPage() {
           onPrompt={(kind) => change({ create: kind })}
         />
       )}
-      <CreatorPublish target={publishing} onClose={() => setPublishing(null)} />
+      {CreatorPublish && <CreatorPublish target={publishing} onClose={() => setPublishing(null)} />}
       {reviewing && works.some((work) => work.review?.sourceId === reviewing.work.sourceId) && (
         <CreatorEnterpriseReview
           key={scope + reviewing.work.kind + reviewing.work.workId + reviewing.enterprise.id}

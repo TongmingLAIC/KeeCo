@@ -1,4 +1,4 @@
-import type { WorkflowNativeNodeKind } from '@keeco/plugins/agents/client/lifecycle';
+import type { WorkflowNativeNodeKind } from '@keeco/contracts/graph-definition';
 
 export type WorkflowNodeCatalogGroup =
   '基础' | '智能' | '流程' | '人工协作' | '数据' | '安全' | '插件' | '状态';

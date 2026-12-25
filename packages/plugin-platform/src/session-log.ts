@@ -1,6 +1,7 @@
 import { defineTable, type EngineResult, type EngineValue } from '@keeco/storage/driver';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
 import type { RunSessionLog } from './run-ledger-store.js';
+import { decodeSessionEvent, encodeSessionEvent } from './session-event-codec.js';
 
 /**
  * How a host's session writers own a stored log. `mapping-lease`: a run-bound
@@ -46,7 +47,7 @@ export const sessionAppendKey = (runtimeSessionId: string): string =>
   `runtime-session:${runtimeSessionId}`;
 
 export const parseSessionEvent = (value: EngineValue | undefined): SessionEvent =>
-  JSON.parse(String(value)) as SessionEvent;
+  decodeSessionEvent(String(value));
 
 /**
  * The stored events in `[from, to)`. Intervals keep each result inside the
@@ -132,7 +133,7 @@ export function agentSessionLog(ownership: SessionOwnership): RunSessionLog {
       const appended = await tx.query(
         `INSERT INTO agent_session_events (runtime_session_id, seq, event) VALUES (?, ?, ?)
          ON CONFLICT (runtime_session_id, seq) DO NOTHING`,
-        [runtimeSessionId, seq, JSON.stringify(event)]
+        [runtimeSessionId, seq, encodeSessionEvent(event as SessionEvent)]
       );
       if (appended.changes !== 1) return false;
       const counted = await tx.query(

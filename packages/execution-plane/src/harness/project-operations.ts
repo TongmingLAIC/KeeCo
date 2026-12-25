@@ -6,7 +6,9 @@ import {
 } from '@keeco/agent-runtime';
 import { currentCapabilityId } from '@keeco/contracts';
 import { sha256Hex } from '@keeco/contracts/sha256';
+import { toolResultPolicy } from '@keeco/plugins/composition/tool-results';
 import type { Message } from '@keeco/harness/runtime/types';
+import { workspaceEditor, workspaceReader, workspaceWriter } from '../session-tool-roles.js';
 import { nativeResultText } from './tool-content.js';
 
 type Visible = NonNullable<AgentReferenceRequest['visibleProjectOperations']>;
@@ -20,8 +22,8 @@ export function visibleFileReads(
 ) {
   const targets = new Set<string>();
   for (const call of calls) {
-    const capability = currentCapabilityId(call.name);
-    if (capability !== 'workspace.files.write' && capability !== 'workspace.files.edit') continue;
+    const capability = currentCapabilityId(call.name ?? '');
+    if (capability !== workspaceWriter && capability !== workspaceEditor) continue;
     try {
       const args = JSON.parse(call.arguments);
       if (
@@ -40,7 +42,8 @@ export function visibleFileReads(
   for (const entry of transcript) {
     if (entry.role === 'assistant')
       for (const call of entry.toolCalls ?? [])
-        if (currentCapabilityId(call.name) === 'workspace.files.read') reads.add(call.id);
+        if (workspaceReader && currentCapabilityId(call.name) === workspaceReader)
+          reads.add(call.id);
     const id = entry.toolCallId;
     if (
       entry.role !== 'tool' ||
@@ -84,18 +87,16 @@ export function visibleProjectOperations(runId: string, messages: readonly Messa
     if (message.role !== 'tool' || message.isError || message.source.callId !== message.toolCallId)
       continue;
     const name = currentCapabilityId(calls.get(message.toolCallId) ?? '');
-    const edit = name === 'workspace.files.edit';
-    const write = name === 'workspace.files.write';
-    if (!write && !edit && name !== 'project.process.run') continue;
+    const edit = name === workspaceEditor;
+    const write = name === workspaceWriter;
+    const completedCommand = toolResultPolicy(name)?.completedCommand;
+    if (!write && !edit && !completedCommand) continue;
     try {
       const value = JSON.parse(nativeResultText(message) ?? '') as {
         file?: { path?: string; version?: number };
         replacements?: number;
         historicalEvidence?: unknown;
         truncated?: boolean;
-        id?: string;
-        status?: string;
-        result?: { exitCode?: number };
       };
       if (value.historicalEvidence || value.truncated) continue;
       if (write || edit) {
@@ -111,12 +112,10 @@ export function visibleProjectOperations(runId: string, messages: readonly Messa
           edits.delete(path);
           edits.set(path, digest(runId, `tool:${message.toolCallId}`, path, version, 'committed'));
         }
-      } else if (
-        typeof value.id === 'string' &&
-        value.status === 'completed' &&
-        Number.isSafeInteger(value.result?.exitCode)
-      )
-        commands.push(digest(runId, value.id, value.status, value.result?.exitCode));
+      } else {
+        const command = completedCommand?.(value);
+        if (command) commands.push(digest(runId, command.id, command.status, command.exitCode));
+      }
     } catch {
       // Unknown or paged results leave the authorized checkpoint intact.
     }

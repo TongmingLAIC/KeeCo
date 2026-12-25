@@ -54,12 +54,17 @@ const activityText: Record<string, Record<string, string>> = {
     failed: '停用失败',
     rejected: '停用已拒绝'
   },
-  upgrade: { applied: '升级完成', pending: '升级请求已接受', failed: '升级失败' },
+  upgrade: {
+    applied: '升级完成',
+    pending: '升级请求已接受',
+    failed: '升级失败',
+    rejected: '升级已拒绝'
+  },
   recover: { applied: '恢复完成', pending: '恢复请求已接受', failed: '恢复失败' }
 };
 function activity(kind: string, result: string | null) {
   if (!result) return '处理中';
-  return activityText[kind]?.[result] ?? result;
+  return activityText[kind]?.[result] ?? '操作结果未确认';
 }
 function stamp(value: string, clockOnly = false) {
   const date = new Date(value);

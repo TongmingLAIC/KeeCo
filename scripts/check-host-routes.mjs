@@ -16,12 +16,12 @@
 //   node scripts/check-host-routes.mjs --report   also list the one-host routes
 import { dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { collectApiRoutes, loadApiSources, reachableDeclarations } from './lib/api-routes.mjs';
-
-const HOSTS = {
-  web: { file: 'apps/api/src/app.ts', name: 'buildApp' },
-  local: { file: 'apps/api/src/local-entry.ts', name: 'startPersonalLocal' }
-};
+import {
+  API_HOSTS as HOSTS,
+  collectApiRoutes,
+  loadApiSources,
+  reachableDeclarations
+} from './lib/api-routes.mjs';
 
 const SHELL = 'each host builds its own HTTP shell';
 const IDENTITY = 'a local owner and a managed account are different identity models';
@@ -54,6 +54,7 @@ const PERSONAL =
 const LEGACY = 'reads records only an upgraded Web deployment holds';
 const PENDING = 'a shared product feature the other host does not mount yet';
 const DESKTOP_PLUGIN = 'its plugin manifest declares the capabilities for desktop hosts';
+const PERSONAL_PLUGIN = 'the personal host mounts this plugin through its contribution';
 
 const src = (file, declaration) => `apps/api/src/${file}.ts#${declaration}`;
 
@@ -70,7 +71,6 @@ export const ONE_HOST = {
   ],
   [src('account-contexts', 'registerAccountContextRoutes')]: ['web', IDENTITY],
   [src('account-quotas', 'registerAccountQuotaRoutes')]: ['web', TEAM],
-  [src('agent-authoring-assist', 'registerAgentAuthoringAssistRoutes')]: ['web', PENDING],
   [src('agent-conversations', 'registerAgentConvRoutes')]: ['web', LEGACY],
   [src('agent-release-grants', 'registerAgentReleaseGrantRoutes')]: ['web', TEAM],
   [src('web/platform-routes', 'mountPlatformRoutes')]: ['web', SHELL],
@@ -148,24 +148,18 @@ export const ONE_HOST = {
   [src('device-discovery', 'registerDeviceDiscoveryRoutes')]: ['local', PERSONAL],
   [src('external-agents', 'registerExternalAgentRoutes')]: ['local', PERSONAL],
   [src('external-projects', 'registerExternalProjectRoutes')]: ['local', PERSONAL],
-  [src('feishu-connection', 'mountFeishuConnection')]: ['local', PENDING],
   [src('framework-skill-routes', 'registerFrameworkSkillRoutes')]: [
     'local',
     PERSONAL,
     'skills linked into the agent frameworks installed on this device'
   ],
   [src('keeco-creation', 'registerKeeCoCreationRoutes')]: ['local', PENDING],
-  [src('knowledge-subscription-routes', 'registerKnowledgePlanRoutes')]: ['local', PENDING],
-  [src('knowledge-subscription-routes', 'registerKnowledgeTtsModelsRoute')]: ['local', PENDING],
-  [src('linkee-briefings', 'registerLinkeeBriefings')]: ['local', DESKTOP_PLUGIN],
   [src('local-account-connection', 'registerLocalAccountConnection')]: ['local', PERSONAL],
-  [src('local-account-resources', 'registerLocalAccountResources')]: ['local', PERSONAL],
   [src('local-authoring', 'openLocalAuthoring')]: ['local', PENDING],
   [src('local-creator-reviews', 'registerLocalCreatorReviews')]: ['local', PERSONAL],
-  [src('local-data-chat', 'mountLocalDataChat')]: ['local', DESKTOP_PLUGIN],
   [src('personal/account-routes', 'mountAccountRoutes')]: ['local', SHELL],
+  [src('personal/feishu-work-routes', 'mountFeishuWork')]: ['local', DESKTOP_PLUGIN],
   [src('personal/host-services', 'composeHostServices')]: ['local', SHELL],
-  [src('personal-contacts', 'registerPersonalContactRoutes')]: ['local', PERSONAL],
   [src('local-host-auth', 'registerLocalHostAuth')]: ['local', IDENTITY],
   [src('local-product-routes', 'registerLocalProductRoutes')]: ['local', SHELL],
   [src('local-resource-directory', 'registerLocalResourceVersions')]: ['local', PERSONAL],
@@ -177,10 +171,7 @@ export const ONE_HOST = {
     'local',
     PERSONAL,
     'the external agents the owner runs on this device'
-  ],
-  [src('tencent-meeting-connection', 'mountTencentMeetingConnection')]: ['local', PENDING],
-  [src('user-terminals', 'registerUserTerminalRoutes')]: ['local', PERSONAL],
-  [src('whiteboards', 'mountWhiteboards')]: ['local', DESKTOP_PLUGIN]
+  ]
 };
 
 export async function runHostRouteCheck(rootDir, { twins = TWINS, oneHost = ONE_HOST } = {}) {
@@ -213,6 +204,17 @@ export async function runHostRouteCheck(rootDir, { twins = TWINS, oneHost = ONE_
   const reach = Object.fromEntries(
     Object.entries(HOSTS).map(([host, entry]) => [host, reachableDeclarations(sources, [entry])])
   );
+  const personalRoutes = new Set();
+  for (const contribution of reach.local) {
+    const match =
+      /^(packages\/plugins\/src\/modules\/[^/]+)\/contributions\/personal\.[\w.-]+\.ts#default$/.exec(
+        contribution
+      );
+    if (!match) continue;
+    const [file, name] = contribution.split('#');
+    for (const declaration of reachableDeclarations(sources, [{ file, name }]))
+      if (declaration.startsWith(match[1] + '/host/')) personalRoutes.add(declaration);
+  }
   const modules = new Map();
   for (const route of routes) {
     const key = `${route.file}#${route.topLevelDeclaration}`;
@@ -231,7 +233,9 @@ export async function runHostRouteCheck(rootDir, { twins = TWINS, oneHost = ONE_
   const byReason = new Map();
   let shared = 0;
   for (const [key, { host, routes: registered }] of modules) {
-    const recorded = oneHost[key];
+    const recorded =
+      oneHost[key] ??
+      (host === 'local' && personalRoutes.has(key) ? ['local', PERSONAL_PLUGIN] : undefined);
     if (host === 'both') {
       shared += registered.length;
       if (recorded)

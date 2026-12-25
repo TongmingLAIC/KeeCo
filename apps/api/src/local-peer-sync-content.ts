@@ -5,7 +5,7 @@ import {
   type RunStore,
   type RemoteRunContinuationRef
 } from '@keeco/agent-runtime';
-import type { CoreMemoryPort } from '@keeco/plugins/memory';
+import type { CoreMemoryPort } from '@keeco/memory';
 import type { ScopedMemoryActor } from '@keeco/execution-plane';
 import {
   sessionContentSnapshotSchema,

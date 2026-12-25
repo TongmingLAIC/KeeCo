@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { probeResourceProcess, killResourceWriter } from './helpers/probe-resource-process.js';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
-import { officeRegistration } from '@keeco/plugins';
+import { officeRegistration } from '@keeco/plugins/composition/bindings/office.registration';
 import { PgSessionAdmission, pgSessionStore } from '@keeco/session';
 import { pgExecutor } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
@@ -11,7 +11,7 @@ import {
   type NativeAgentTools,
   PgCoreMemoryProvider
 } from '@keeco/execution-plane';
-import { DocxFormatEngine } from '../packages/plugins/src/modules/office/service/src/docx-format.js';
+import { DocxFormatEngine } from '../packages/office/src/docx-format.js';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 import { bindResourceRun } from './helpers/bound-resource-run.js';
 
@@ -130,14 +130,21 @@ it('rechecks original file, project and memory access across a Web host restart'
       ledger,
       runtimeSessionId,
       ownership
-    } = await bindResourceRun(w, actor, account, projectId, [
-      'project.read',
-      'session.attachment.read',
-      'memory.read',
-      'workspace.files.read',
-      'workspace.files.write',
-      'memory.write'
-    ]);
+    } = await bindResourceRun(
+      w,
+      actor,
+      account,
+      projectId,
+      [
+        'project.read',
+        'session.attachment.read',
+        'memory.read',
+        'workspace.files.read',
+        'workspace.files.write',
+        'memory.write'
+      ],
+      12
+    );
     const calls = [
       await dispatch('session.attachment.read', {
         attachmentId: file.id,
@@ -420,7 +427,7 @@ it('rechecks original file, project and memory access across a Web host restart'
     expect(original?.receipt?.result).toMatchObject({ isError: false, value: committed });
     expect(await fileState()).toEqual([[2, writeArgs.content]]);
     const memoryArgs = { scope: 'personal', text: 'One committed memory update' };
-    const memoryCall = await dispatch('memory.write', memoryArgs);
+    const disabledCall = await dispatch('memory.write', memoryArgs);
     const memoryState = async () =>
       (
         await w.pool.query(
@@ -431,10 +438,14 @@ it('rechecks original file, project and memory access across a Web host restart'
     await editMemory(false);
     const disabled = await memoryState();
     await expect(
-      workerTarget!.invokeTool(memoryCall.capability, memoryArgs, run, undefined, memoryCall)
-    ).rejects.toThrow();
+      workerTarget!.invokeTool(disabledCall.capability, memoryArgs, run, undefined, {
+        ...disabledCall,
+        ownerSnapshot: disabledCall.snapshot!.policy
+      })
+    ).rejects.toThrow('memory_document_disabled');
     expect(await memoryState()).toEqual(disabled);
     await editMemory(true);
+    const memoryCall = await dispatch('memory.write', memoryArgs);
     const priorMemory = await memoryState();
     await killResourceWriter({ world: w, call: memoryCall, point: 'before-commit' });
     expect(await memoryState()).toEqual(priorMemory);

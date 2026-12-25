@@ -9,23 +9,24 @@ import {
   type RecordValue
 } from '@keeco/shared/pluginUI/callValues';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import type { RecordedTool, RecordedToolReceipt } from '@keeco/shared/pluginUI/recordedTool';
+import { officeCallFailure } from './callFailure';
 import { officeActions } from './officeActions';
 
-const usesOfficeEnvelope = (tool: unknown) =>
-  tool === 'office.use' || tool === 'session.office' || tool === 'plugin.keeco-office';
+const officeEnvelopes = ['office.use', 'session.office', 'plugin.keeco-office'];
 
-type OfficeReceipt = { operation: string | undefined; parameters: RecordValue; output: unknown };
+type OfficeReceipt = RecordedToolReceipt & { operation: string | undefined };
 const decodedReceipts = new WeakMap<
   RecordValue,
   { tool: string; raw: string; receipt: OfficeReceipt }
 >();
 
 /** Normalize the two first-party Office transports without changing durable facts. */
-export function officeCallReceipt(value: unknown): OfficeReceipt | undefined {
+function officeCallReceipt(value: unknown): OfficeReceipt | undefined {
   const payload = record(value);
   if (!payload) return;
   const tool = String(payload.tool);
-  const envelope = usesOfficeEnvelope(tool);
+  const envelope = officeEnvelopes.includes(tool);
   const nativeOperation = envelope ? undefined : /^office\.([a-z]+)$/.exec(tool)?.[1];
   if (!envelope && !(nativeOperation && Object.hasOwn(officeActions, nativeOperation))) return;
   // Serialized receipts can include the whole document. Live object receipts may change in place.
@@ -45,48 +46,38 @@ export function officeCallReceipt(value: unknown): OfficeReceipt | undefined {
       : rawOutput && typeof rawOutput.isError === 'boolean' && Object.hasOwn(rawOutput, 'value')
         ? record(rawOutput.value)
         : decodedOutput;
+  const target = (record(decode(rawParameters?.arguments)) ?? rawParameters)?.documentId;
+  const file = record(output);
   const result = {
     operation,
     parameters: { ...rawParameters, ...(operation ? { operation } : {}) },
-    output
+    output,
+    document: {
+      targetId: typeof target === 'string' ? target : undefined,
+      documentId: typeof file?.documentId === 'string' ? file.documentId : undefined,
+      name: officeFileName(file)
+    }
   };
   if (typeof raw === 'string') decodedReceipts.set(payload, { tool, raw, receipt: result });
   return result;
 }
 
-/** Index page narration by its producing model call, only after a confirmed page save. */
-export function savedPageMessages(items: readonly SessionItemView[]): Map<string, string> {
-  const pages = new Map<string, string>();
-  for (const item of items) {
-    const payload = record(item.payload);
-    if (item.kind !== 'call' || !payload?.sourceModelCallId || payload.status !== 'succeeded')
-      continue;
-    if (payload.tool !== 'office.generatepage' && !usesOfficeEnvelope(payload.tool)) continue;
-    const receipt = officeCallReceipt(payload);
-    if (receipt?.operation !== 'generatepage') continue;
-    const metadata = record(record(receipt.output)?.metadata);
-    const pageIndex = metadata?.generatedPage;
-    const outline = record(metadata?.generation)?.pages;
-    if (
-      typeof pageIndex !== 'number' ||
-      !Number.isSafeInteger(pageIndex) ||
-      !Array.isArray(outline)
-    )
-      continue;
-    const page = record(outline[pageIndex - 1]);
-    if (page?.status !== 'completed' || typeof page.title !== 'string') continue;
-    pages.set(
-      JSON.stringify([payload.runId, payload.sourceModelCallId]),
-      interfaceCopy('第 {{v0}} 页 · {{v1}}', { v0: pageIndex, v1: page.title })
-    );
-  }
-  return pages;
+function savedPageLabel(payload: RecordValue) {
+  if (payload.tool !== 'office.generatepage' && !officeEnvelopes.includes(String(payload.tool)))
+    return;
+  const receipt = officeCallReceipt(payload);
+  if (receipt?.operation !== 'generatepage') return;
+  const metadata = record(record(receipt.output)?.metadata);
+  const pageIndex = metadata?.generatedPage;
+  const outline = record(metadata?.generation)?.pages;
+  if (typeof pageIndex !== 'number' || !Number.isSafeInteger(pageIndex) || !Array.isArray(outline))
+    return;
+  const page = record(outline[pageIndex - 1]);
+  if (page?.status !== 'completed' || typeof page.title !== 'string') return;
+  return interfaceCopy('第 {{v0}} 页 · {{v1}}', { v0: pageIndex, v1: page.title });
 }
 
-/** Match only a committed mutation receipt, never a requested document id or prose. */
-export function officeArtifactReceipt(
-  item: SessionItemView
-): { resourceId: string; versionRef: string; digest: string } | undefined {
+function officeFileVersion(item: SessionItemView) {
   const payload = record(item.payload);
   if (
     item.kind !== 'call' ||
@@ -95,8 +86,9 @@ export function officeArtifactReceipt(
     return;
   const office = officeCallReceipt(payload);
   if (!office) return;
-  const parameters = office.parameters;
+  const exported = office.operation === 'export';
   if (
+    !exported &&
     ![
       'create',
       'transact',
@@ -106,12 +98,12 @@ export function officeArtifactReceipt(
       'startgeneration',
       'generatepage',
       'updateoutline'
-    ].includes(String(parameters?.operation))
+    ].includes(String(office.operation))
   )
     return;
   const output = record(office.output);
   if (
-    output?.changed === false ||
+    (!exported && output?.changed === false) ||
     typeof output?.documentId !== 'string' ||
     !Number.isSafeInteger(output.version) ||
     Number(output.version) < 1 ||
@@ -120,34 +112,44 @@ export function officeArtifactReceipt(
     return;
   const digest = output.digest.replace(/^sha256:/, '');
   if (!/^[a-f0-9]{64}$/.test(digest)) return;
+  const name = office.document?.name;
   return {
     resourceId: `document:${output.documentId}`,
     versionRef: `v${output.version}`,
-    digest: `sha256:${digest}`
+    digest: `sha256:${digest}`,
+    // Export identifies an existing version without committing a new document.
+    ...(!exported && name && output.documentId
+      ? {
+          localFile: {
+            documentId: output.documentId,
+            name,
+            ...(typeof output.sizeBytes === 'number' ? { sizeBytes: output.sizeBytes } : {})
+          }
+        }
+      : {})
   };
 }
 /** Resolve a pending edit's target only from confirmed Office receipts in this
  * session. Document locators remain internal; requested titles are not evidence
  * of an existing file's name. */
-export function officeTargetName(
+function officeTargetName(
   item: SessionItemView,
   items: readonly SessionItemView[]
 ): string | undefined {
   const payload = record(item.payload);
   const office = officeCallReceipt(payload);
   if (!office) return;
-  const parameters = office.parameters;
-  const documentId = (record(decode(parameters.arguments)) ?? parameters).documentId;
+  const documentId = office.document?.targetId;
   if (typeof documentId !== 'string') return;
   return officeDocumentName(documentId, item.sessionId, items);
 }
-export function officeFileName(output: RecordValue | undefined): string | undefined {
+function officeFileName(output: RecordValue | undefined): string | undefined {
   if (typeof output?.sourceName === 'string' && output.sourceName) return output.sourceName;
   if (typeof output?.documentId === 'string' && typeof output.name === 'string') return output.name;
 }
 
 /** File name of an Office document from its confirmed receipts in this session. */
-export function officeDocumentName(
+function officeDocumentName(
   documentId: string,
   sessionId: string,
   items: readonly SessionItemView[]
@@ -395,7 +397,13 @@ function officeCommands(value: unknown, language: string): unknown {
     setSlideNumber: interfaceCopy('设置幻灯片编号', {}, language),
     setBrandMark: interfaceCopy('设置品牌标识', {}, language),
     rearrangeTheme: interfaceCopy('调整主题配色', {}, language),
-    convertLegacy: interfaceCopy('转换旧版文档', {}, language)
+    convertLegacy: interfaceCopy('转换旧版文档', {}, language),
+    addPdfNote: interfaceCopy('添加 PDF 批注', {}, language),
+    setPdfNote: interfaceCopy('修改 PDF 批注', {}, language),
+    removePdfNote: interfaceCopy('删除 PDF 批注', {}, language),
+    rotatePdfPage: interfaceCopy('旋转 PDF 页面', {}, language),
+    deletePdfPage: interfaceCopy('删除 PDF 页面', {}, language),
+    insertPdfPage: interfaceCopy('插入 PDF 空白页', {}, language)
   };
   const fields: Record<string, string> = {
     type: '操作',
@@ -705,7 +713,13 @@ function officeCommands(value: unknown, language: string): unknown {
     lineNumberRestart: '行号重新编号',
     pageBorder: '页面边框',
     pageVerticalAlign: '页面垂直对齐',
-    differentFirstPage: '首页不同'
+    differentFirstPage: '首页不同',
+    page: '页码',
+    degrees: '旋转角度',
+    annotationId: '批注标识',
+    clientRef: '批注引用',
+    xPt: '横坐标',
+    yPt: '纵坐标'
   };
   const valueLabels: Record<string, Record<string, string>> = {
     shift: {
@@ -1337,7 +1351,7 @@ const officeRenderPreview = z.object({
   digest: z.string().regex(/^[a-f0-9]{64}$/)
 });
 
-export function officeInputPresentation(input: unknown, language: string): unknown {
+function officeInputPresentation(input: unknown, language: string): unknown {
   const fields = record(input);
   if (!fields) return input;
   return Object.fromEntries(
@@ -1360,7 +1374,7 @@ export function officeInputPresentation(input: unknown, language: string): unkno
   );
 }
 
-export function officeProviderName(name?: string) {
+function officeProviderName(name?: string) {
   if (
     name === 'keeco-office' ||
     name === 'plugin.keeco-office' ||
@@ -1369,17 +1383,17 @@ export function officeProviderName(name?: string) {
   )
     return 'KeeCo-Office';
 }
-export function officeRequestFailure(error: unknown, language: string) {
+function officeRequestFailure(error: unknown, language: string) {
   return error === 'invalid_request'
     ? interfaceCopy('文档调用参数不符合工具要求。', {}, language)
     : undefined;
 }
 
-export function officeOperationLabel(operation: string | undefined, language: string) {
+function officeOperationLabel(operation: string | undefined, language: string) {
   return interfaceCopy(officeActions[operation ?? ''] ?? '处理文档', {}, language);
 }
 
-export function presentOfficeCall(
+function presentOfficeCall(
   input: unknown,
   output: unknown,
   operation: string | undefined,
@@ -1612,10 +1626,41 @@ export function presentOfficeCall(
         text: key === '文件名' ? value : [interfaceCopy(key, {}, language), value].join(' ')
       }))
     },
-    body: documentText && { title: interfaceCopy('文档内容', {}, language), text: documentText }
+    body: documentText
+      ? { title: interfaceCopy('文档内容', {}, language), text: documentText }
+      : undefined
   };
-  return { input, output, documentFacts, documentText, renderPreview, rowDisplay };
+  return {
+    input,
+    output,
+    subject: documentFacts?.['文件名'] as string | undefined,
+    documentFacts,
+    documentText,
+    renderPreview,
+    rowDisplay
+  };
 }
+
+export const officeRecordedTool: RecordedTool = {
+  tools: [...officeEnvelopes, ...Object.keys(officeActions).map((action) => 'office.' + action)],
+  decode: officeCallReceipt,
+  label: officeOperationLabel,
+  present: presentOfficeCall,
+  inputPresentation: officeInputPresentation,
+  providerName: officeProviderName,
+  requestFailure: officeRequestFailure,
+  failure: officeCallFailure,
+  sourceLabel: (kind) => (kind === 'office-document' ? interfaceCopy('Office 文档') : undefined),
+  draft: (tool) => ({
+    fileWrite: tool === 'office.use' || tool === 'plugin.keeco-office',
+    contentKey: 'commands',
+    showTarget: true
+  }),
+  targetName: officeTargetName,
+  fileVersion: officeFileVersion,
+  approval: officeApproval,
+  messageLabel: savedPageLabel
+};
 
 const CONTENT_FIELDS = [
   '正文',
@@ -1656,7 +1701,7 @@ function officeChanges(input: unknown, formatInTitle = false): string[] {
   return lines;
 }
 
-export function officeApproval(
+function officeApproval(
   item: SessionItemView,
   items: readonly SessionItemView[],
   view: { input: unknown; subject?: string; identity: string }
@@ -1691,5 +1736,5 @@ export function officeApproval(
     view.identity === 'confirm'
       ? interfaceCopy('确认后，修改提案会写入{{v0}}', { v0: document })
       : '';
-  return { changes, target, effect };
+  return { category: 'edit', changes, target, effect };
 }

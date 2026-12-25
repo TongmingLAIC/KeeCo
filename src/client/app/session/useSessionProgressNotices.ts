@@ -1,15 +1,13 @@
-import { useTranslation } from 'react-i18next';
+import type { SessionProgressSource } from '@keeco/shared/pluginUI/sessionPanels';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { SessionCreationView, SessionOptimizationView } from '@keeco/contracts';
-import type { PreviewFile } from '@keeco/plugins/documents/client/OfficePreview';
-import { creationNotice, optimizationNotice } from '@keeco/plugins/authoring/client/session';
+import type { SessionDocumentFile } from '@keeco/shared/pluginUI/sessionDocuments';
 
 export type SessionProgressNotice = {
   key: string;
   title: string;
   detail: string;
-  file?: PreviewFile;
+  file?: SessionDocumentFile;
   /** Semantic reminder identity; ordinary progress/version changes do not qualify. */
   attentionKey?: string;
 };
@@ -22,8 +20,7 @@ function readDismissals(scope: string): Record<string, string | null> {
     return Object.fromEntries(
       Object.entries(value).filter(
         ([key, token]) =>
-          /^(creation|optimization|office):/.test(key) &&
-          (token === null || typeof token === 'string')
+          /^[a-z0-9._-]+:/.test(key) && (token === null || typeof token === 'string')
       )
     );
   } catch {
@@ -31,45 +28,13 @@ function readDismissals(scope: string): Record<string, string | null> {
   }
 }
 
-function useJobChanges<T extends { id: string }>(
-  scope: string,
-  loaded: boolean,
-  jobs: T[],
-  onChange: (job: T, initial: boolean) => void
-) {
-  const baseline = useRef<{ scope: string; jobs: Map<string, string> } | undefined>(undefined);
-  useEffect(() => {
-    if (baseline.current?.scope !== scope) baseline.current = undefined;
-    if (!loaded) return;
-    const snapshots = jobs.map((job) => [job.id, JSON.stringify(job)] as const);
-    if (!baseline.current) {
-      baseline.current = { scope, jobs: new Map(snapshots) };
-      jobs.forEach((job) => onChange(job, true));
-      return;
-    }
-    for (let index = 0; index < jobs.length; index++) {
-      const [id, snapshot] = snapshots[index]!;
-      if (baseline.current.jobs.get(id) === snapshot) continue;
-      baseline.current.jobs.set(id, snapshot);
-      onChange(jobs[index]!, false);
-    }
-  }, [scope, loaded, jobs, onChange]);
-}
-
 export function useSessionProgressNotices({
   scope,
-  creations,
-  creationsLoaded,
-  optimizations,
-  optimizationsLoaded
+  sources
 }: {
   scope: string;
-  creations: SessionCreationView[];
-  creationsLoaded: boolean;
-  optimizations: SessionOptimizationView[];
-  optimizationsLoaded: boolean;
+  sources: readonly SessionProgressSource[];
 }) {
-  const { i18n } = useTranslation();
   const initial = (scope: string) => ({
     scope,
     notices: [] as SessionProgressNotice[],
@@ -111,23 +76,25 @@ export function useSessionProgressNotices({
     },
     [scope]
   );
-  useJobChanges(scope, creationsLoaded, creations, (job, initial) => {
-    const notice = creationNotice(job, i18n.language);
-    if (notice) add(notice, initial);
+  const previous = useRef<{ scope: string; groups: Map<string, Map<string, string>> }>({
+    scope,
+    groups: new Map()
   });
-  useJobChanges(scope, optimizationsLoaded, optimizations, (job, initial) =>
-    add(optimizationNotice(job, i18n.language), initial)
-  );
-  const addOffice = useCallback(
-    (file: PreviewFile) =>
-      add({
-        key: `office:${file.documentId}`,
-        title: file.name,
-        detail: '文档已生成',
-        file
-      }),
-    [add]
-  );
+  useEffect(() => {
+    if (previous.current.scope !== scope) previous.current = { scope, groups: new Map() };
+    const groups = previous.current.groups;
+    for (const source of sources) {
+      if (!source.loaded) continue;
+      const prior = groups.get(source.key);
+      const revisions = prior ?? new Map<string, string>();
+      groups.set(source.key, revisions);
+      for (const { revision, notice } of source.entries) {
+        if (revisions.get(notice.key) === revision) continue;
+        revisions.set(notice.key, revision);
+        add(notice, !prior);
+      }
+    }
+  }, [scope, sources, add]);
   const dismiss = useCallback(
     (key?: string) =>
       setState((current) =>
@@ -148,17 +115,20 @@ export function useSessionProgressNotices({
       ),
     [scope]
   );
+  const titles = new Map(
+    sources.flatMap((source) =>
+      source.entries.map(({ notice }) => [notice.key, notice.title] as const)
+    )
+  );
   const notices =
     state.scope === scope
-      ? state.notices.map((notice) => {
-          const creation = creations.find((job) => notice.key === `creation:${job.id}`);
-          const optimization = optimizations.find((job) => notice.key === `optimization:${job.id}`);
-          const title =
-            (creation && creationNotice(creation, i18n.language)?.title) ||
-            (optimization && optimizationNotice(optimization, i18n.language).title) ||
-            notice.title;
-          return { ...notice, title, detail: interfaceCopy(notice.detail) };
-        })
+      ? state.notices
+          .filter((notice) => notice.file || titles.has(notice.key))
+          .map((notice) => ({
+            ...notice,
+            title: titles.get(notice.key) ?? notice.title,
+            detail: interfaceCopy(notice.detail)
+          }))
       : [];
-  return { notices, addOffice, dismiss };
+  return { notices, add, dismiss };
 }

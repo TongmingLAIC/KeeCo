@@ -1,0 +1,21 @@
+{
+  "name": "@keeco/authoring-guidance",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "skills"
+  ],
+  "dependencies": {
+    "@keeco/imports": "0.1.0",
+    "zod": "4.6.6"
+  }
+}

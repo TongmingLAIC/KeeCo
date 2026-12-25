@@ -1,6 +1,9 @@
 import type { McpRegistryEntry } from '@keeco/contracts';
 import type { StandardActor } from '@keeco/plugin-platform';
-import type { McpRegistryProjection } from '../../../composition/mcp-registry.js';
+import type {
+  McpRegistryContribution,
+  McpRegistryProjection
+} from '../../../composition/mcp-registry.js';
 import {
   hostedMemoryDeclaration,
   memoryManagement,
@@ -8,16 +11,29 @@ import {
   type MemoryServerStatus
 } from '../public.js';
 import { isShippedLinkeeMemDigest } from './offer.js';
-import { ownedMemoryLibraryComponent } from './library-registration.js';
+import {
+  memoryLibraryRegistrations,
+  ownedMemoryLibraryComponent,
+  type BrowsableMemoryLibraries
+} from './library-registration.js';
 import { isLocalLinkeeMem, preferredLocalLinkeeMem } from './local-client.js';
 
-export function memoryRegistryProjection(server?: {
-  status(actor: StandardActor): Promise<MemoryServerStatus>;
-}): McpRegistryProjection {
-  return async ({ actor, installations, listeners, installedUrls, entries }) => {
-    const coreInstalled = installations.some(({ revision }) =>
-      isShippedLinkeeMemDigest(revision.digest)
-    );
+export function memoryRegistryContribution(
+  server?: {
+    status(actor: StandardActor): Promise<MemoryServerStatus>;
+  },
+  browsable?: BrowsableMemoryLibraries
+): McpRegistryContribution {
+  const installed = (installations: Parameters<McpRegistryProjection>[0]['installations']) =>
+    installations.some(({ revision }) => isShippedLinkeeMemDigest(revision.digest));
+  const project: McpRegistryProjection = async ({
+    actor,
+    installations,
+    listeners,
+    installedUrls,
+    entries
+  }) => {
+    const coreInstalled = installed(installations);
     const state = coreInstalled ? await server?.status(actor) : undefined;
     const clientOnly = !!state?.endpoint && !!state.installationId;
     const local = listeners.filter(isLocalLinkeeMem);
@@ -88,8 +104,7 @@ export function memoryRegistryProjection(server?: {
         const detectedUrl = listeners.find((item) => item.url === state.endpoint)?.url;
         result.push({
           ...connection,
-          coreMemoryClient: true,
-          memoryLibrary: true,
+          management: { serviceKey: memoryManagement.key, primary: true },
           name: 'LinkeeMem',
           serverOrigin: new URL(state.endpoint).origin,
           ...(detectedUrl ? { detectedUrl } : {})
@@ -97,7 +112,9 @@ export function memoryRegistryProjection(server?: {
       } else
         result.push({
           ...entry,
-          ...(entry.componentId === library?.id ? { memoryLibrary: true as const } : {})
+          ...(entry.componentId === library?.id
+            ? { management: { serviceKey: memoryManagement.key } }
+            : {})
         });
     }
     if (detected && !installedUrls.has(detected.url) && detected.url !== state?.endpoint)
@@ -106,7 +123,7 @@ export function memoryRegistryProjection(server?: {
         name: 'LinkeeMem',
         kind: 'discovered',
         role: 'client',
-        managedByMemory: true
+        managedBy: memoryManagement.key
       });
     result.push(
       ...entries.filter(
@@ -117,5 +134,29 @@ export function memoryRegistryProjection(server?: {
     );
     if (memory) result.push(memory);
     return result;
+  };
+  return {
+    project,
+    registrations: {
+      integration: linkeeMemConnection.serverName,
+      async list(actor, rows) {
+        const state = installed(rows) ? await server?.status(actor) : undefined;
+        return memoryLibraryRegistrations(actor, rows, state, browsable);
+      }
+    },
+    async managedConnection(actor, installations) {
+      if (!installed(installations)) return;
+      const state = await server?.status(actor);
+      if (!state?.installationId) return;
+      const row = installations.find(
+        ({ installation }) => installation.id === state.installationId
+      );
+      if (!row || !ownedMemoryLibraryComponent(actor, row)) return;
+      return {
+        installationId: row.installation.id,
+        serviceKey: memoryManagement.key,
+        ...(state.endpoint ? { endpoint: state.endpoint } : {})
+      };
+    }
   };
 }

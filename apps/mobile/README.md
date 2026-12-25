@@ -796,7 +796,9 @@ the trusted asset; package build outputs are excluded from those inputs.
 
 ## App updates
 
-Settings → About checks the native version and build against
+The app checks at startup and on returning to the foreground after six hours.
+Settings → About lets users check manually, skip a release or restore reminders.
+The native version and build are compared against
 `/downloads/mobile/channels/<channel>/<android-or-ios>.json`. The default
 origin is `https://keeco.tlaic.ac.cn`. Use `KEECO_UPDATE_ORIGIN` and
 `KEECO_UPDATE_CHANNEL` at Android build time to override the origin and channel;

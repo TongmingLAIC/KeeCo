@@ -10,14 +10,15 @@ import {
   type SetStateAction
 } from 'react';
 import { z } from 'zod';
-import { useEditorDraft } from './editorDraftStorage';
+import {
+  DocumentViewActive as OfficeViewActive,
+  DocumentViewRestoreFocus as OfficeViewRestoreFocus
+} from '@keeco/shared/pluginUI/sessionDocuments';
+export { OfficeViewActive, OfficeViewRestoreFocus };
+import { useEditorDraft } from '@keeco/shared/pluginUI/editorDraftStorage';
 
-/** Visibility only; restoring a reading position never grants file access. */
-export const OfficeViewActive = createContext(true);
 /** Only session hosts opt into account-scoped PPT toolbar defaults. */
 export const SessionPptToolbarScope = createContext<string | undefined>(undefined);
-/** Keyboard tab navigation owns focus; passive reading restoration must not take it. */
-export const OfficeViewRestoreFocus = createContext(true);
 const coordinate = z.number().finite().min(0).max(100_000_000);
 export const officeScrollSchema = z.object({ top: coordinate, left: coordinate });
 export const emptyOfficeScroll = { top: 0, left: 0 };

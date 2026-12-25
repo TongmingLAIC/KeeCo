@@ -1,3 +1,5 @@
+import { experienceConversion } from '@keeco/shared/pluginUI/experienceConversion';
+import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { SaveButton } from '@keeco/components/basic/Controls';
@@ -6,7 +8,7 @@ import { BookOpen } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { ApiError, apiProblemCode, createClientIdempotencyKey } from '@keeco/shared/api';
-import { conversionApi } from '@keeco/plugins/conversion/client/api/conversion';
+
 import {
   type ConversionJob,
   type ConversionJobRequest,
@@ -46,6 +48,9 @@ function ScopedExperienceSkillDraft({
   tenantId: string;
   userId: string;
 }) {
+  if (!experienceConversion) return <UnavailableSurface />;
+  const { conversionApi } = experienceConversion;
+
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [open, setOpen] = useState(false);
@@ -167,7 +172,7 @@ function ScopedExperienceSkillDraft({
     poll: async ({ signal }) => {
       const currentJob = jobRef.current;
       if (!currentJob?.id) return 'stop';
-      const next = await conversionApi.getJob(currentJob.id);
+      const next = await conversionApi.getJob(currentJob.id, signal);
       if (signal.aborted || !alive.current || jobRef.current?.id !== currentJob.id) return 'stop';
       const stabilized = keepUnchangedJson(currentJob, next);
       if (stabilized !== currentJob) {

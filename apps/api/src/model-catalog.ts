@@ -1,8 +1,8 @@
 import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
-import {
-  registerArkConnectionRoutes,
-  type ArkModelConnection
-} from '@keeco/plugins/volcengine-ark/service';
+import connectors, {
+  type ModelConnector,
+  type ModelConnectorOptions
+} from '@keeco/plugins/composition/bindings/model.connector';
 import {
   handleCatalogRequest as handle,
   invalidBody,
@@ -47,9 +47,8 @@ import {
 
 const graphBody = protocolRouteGraphSchema;
 
-export interface ModelCatalogRouteOptions {
+export interface ModelCatalogRouteOptions extends ModelConnectorOptions {
   service: ModelCatalogService;
-  arkConnection?: ArkModelConnection;
   videoGateway?: import('@keeco/model-gateway').VideoGateway | null;
   graphs?: ModelGraphStore;
   sourceAuthor?: (
@@ -369,14 +368,18 @@ export function registerModelCatalogRoutes(
     }
   }
 
-  registerArkConnectionRoutes(app, {
-    ark: options.arkConnection,
-    service,
-    actor,
-    addOwnScope: mapCatalogQuery({ scope: 'own' }),
-    captureSourceAuthor,
-    http: { handleCatalogRequest: handle, parseBody, requireQueryId }
-  });
+  for (const register of connectors as readonly ModelConnector[])
+    register(
+      app,
+      {
+        service,
+        actor,
+        addOwnScope: mapCatalogQuery({ scope: 'own' }),
+        captureSourceAuthor,
+        http: { handleCatalogRequest: handle, parseBody, requireQueryId }
+      },
+      options
+    );
 
   const onPOSTModelProvidersDelete: RouteHandlerMethod = async (request, reply) => {
     const who = await actor(request);

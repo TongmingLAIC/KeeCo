@@ -1,3 +1,4 @@
+import { automationProvider } from '@keeco/plugins/composition/automation-provider';
 import type { Composition, RuntimePluginControls } from '@keeco/plugins/composition';
 import {
   ownerReviewAutomation,
@@ -15,10 +16,7 @@ import type {
 } from '@keeco/agent-runtime';
 import {
   openSqliteAutomationStore,
-  createAutomationPlugin,
-  automationProjection,
   createAutomationAccess,
-  createSessionAutomationTools,
   automationRunNotifier,
   AutomationError,
   type AutomationActor,
@@ -37,7 +35,7 @@ import type {
   SessionStore,
   SessionAdmissionStore,
   SessionDelegationStore
-} from '@keeco/plugins/sessions';
+} from '@keeco/session';
 import type { openLocalAgents } from './local-agents.js';
 import { automationCreationSessions, automationProjectGuard } from './automations.js';
 import type { SessionApplicationGuard } from './session-application-policy.js';
@@ -73,6 +71,7 @@ export async function openLocalAutomation(options: {
   route(id: string): Promise<'bridge' | 'legacy' | 'unrouted'>;
   notify?: AutomationNotifySink;
 }) {
+  if (!automationProvider) return undefined;
   const entry = new BoundSessionEntry({
     sessions: options.sessions,
     store: options.store,
@@ -207,28 +206,27 @@ export async function openLocalAutomation(options: {
     workspaceId: options.workspaceId
   });
   const notify = options.notify ? automationRunNotifier(options.notify) : null;
-  const plugin = createAutomationPlugin({
-    authorize: access.checkExecution,
-    store,
-    execution,
-    ...(notify
-      ? {
-          onRunSettled: async (settled) => {
-            if (!review || (await review.allowNotification(settled))) await notify(settled);
+  const registration = automationProvider.registration(
+    {
+      authorize: access.checkExecution,
+      store,
+      execution,
+      ...(notify
+        ? {
+            onRunSettled: async (settled) => {
+              if (!review || (await review.allowNotification(settled))) await notify(settled);
+            }
           }
-        }
-      : {}),
-    onError: (error) =>
-      options.app.log.warn(
-        { err: error },
-        'automation pass failed; persisted work remains recoverable'
-      )
-  });
-  const fiber = await options.composition.mount({
-    name: '@keeco/plugins/automation',
-    plugin: options.controls?.wrap('keeco.automation', plugin) ?? plugin,
-    projection: automationProjection
-  });
+        : {}),
+      onError: (error) =>
+        options.app.log.warn(
+          { err: error },
+          'automation pass failed; persisted work remains recoverable'
+        )
+    },
+    options.controls
+  );
+  const fiber = await options.composition.mount(registration);
   const service = options.context.automation;
   options.app.addHook('onClose', () => fiber.dispose());
   options.routes({
@@ -257,7 +255,7 @@ export async function openLocalAutomation(options: {
     store,
     execution,
     entry,
-    tools: createSessionAutomationTools({
+    tools: automationProvider.sessionTools({
       sessionProjects: (actor, ids) => options.projects.sessionProjects(actor, ids),
       service: () => options.context.get('automation') ?? null,
       lifecycle: options.agents.lifecycle,

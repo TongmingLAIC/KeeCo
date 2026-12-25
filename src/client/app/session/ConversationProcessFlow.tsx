@@ -55,10 +55,11 @@ function ProcessGroup({
   const summary = group.summary;
   const labels = activityLabelsFor(group);
   const statistics = summarizeGroup(group);
-  const hasCalls = group.entries.some(
+  const onlyCalls = group.entries.every(
     (entry) => entry.kind === 'item' && entry.item.kind === 'call'
   );
-  const showCounts = group.closed || (hasCalls && statistics.pending === 0 && !summary.running);
+  const callsComplete = onlyCalls && statistics.pending === 0 && !summary.running;
+  const showCounts = group.closed || callsComplete;
   const activity = showCounts ? statisticsActivity(statistics) : (summary.running ?? 'thinking');
   const label = showCounts ? closedGroupTitle(statistics) : liveActivityLabel(labels, activity);
   const title =
@@ -72,7 +73,7 @@ function ProcessGroup({
   return (
     <ChatProcessGroup
       grouped={grouped && !inlineSingle}
-      defaultOpen={defaultOpen}
+      defaultOpen={defaultOpen && !callsComplete}
       inlineSingle={inlineSingle}
       groupKey={group.key}
       disclosureKey={JSON.stringify([sessionId, 'group', group.key])}
@@ -80,11 +81,7 @@ function ProcessGroup({
       activity={activity}
       title={title}
       collapsedDetail={files && <ChangeFileChips files={files} />}
-      deferDetails={
-        !single &&
-        group.turnClosed &&
-        group.entries.every((entry) => entry.kind === 'item' && entry.item.kind === 'call')
-      }
+      deferDetails={!single && group.turnClosed && onlyCalls}
       trailing={indicator}
       visible={visible}
       label={interfaceCopy('操作组：{{title}}', { title })}

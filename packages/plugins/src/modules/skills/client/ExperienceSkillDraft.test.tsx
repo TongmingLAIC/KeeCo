@@ -1,19 +1,16 @@
 import { webcrypto } from 'node:crypto';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ApiError } from '@keeco/shared/api';
-import { conversionApi } from '@keeco/plugins/conversion/client/api/conversion';
+import { experienceConversion } from '@keeco/shared/pluginUI/experienceConversion';
+const { conversionApi } = experienceConversion!;
 import { type ExperienceSnapshot, type ConversionJob } from '@keeco/shared/api/types/conversion';
 import { ExperienceSkillDraft } from './ExperienceSkillDraft';
 
 const actor = vi.hoisted(() => ({ tenantId: 'tenant-a', id: 'user-a' }));
 vi.mock('@keeco/shared/auth', () => ({ useCurrentUser: () => actor }));
 
-vi.mock('@keeco/plugins/conversion/client/api/conversion', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('@keeco/plugins/conversion/client/api/conversion')>();
-  return {
-    ...actual,
+vi.mock('@keeco/shared/pluginUI/experienceConversion', () => ({
+  experienceConversion: {
     conversionApi: {
       previewExperience: vi.fn(),
       createJob: vi.fn(),
@@ -21,8 +18,8 @@ vi.mock('@keeco/plugins/conversion/client/api/conversion', async (importOriginal
       getSkillDraft: vi.fn(),
       saveSkillDraft: vi.fn()
     }
-  };
-});
+  }
+}));
 
 const snapshot: ExperienceSnapshot = {
   version: 1,
@@ -168,50 +165,41 @@ it('clears reviewed experience when the current user changes', async () => {
   expect(screen.queryByRole('button', { name: '生成草稿' })).toBeNull();
 });
 
-it('backs off unchanged job status polls and stops polling on a permanent 404', async () => {
+it('cancels a slow status request when hidden and stops after a terminal response', async () => {
+  vi.mocked(conversionApi.createJob).mockResolvedValue(job);
+  vi.mocked(conversionApi.getJob)
+    .mockImplementationOnce(
+      (_id, signal) =>
+        new Promise<ConversionJob>((_resolve, reject) => {
+          signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+        })
+    )
+    .mockResolvedValueOnce({ ...job, status: 'completed' });
+  render(<ExperienceSkillDraft matterId="matter-1" />);
+  await open();
+
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
   vi.useFakeTimers();
   try {
-    vi.mocked(conversionApi.createJob).mockResolvedValue(job);
-    vi.mocked(conversionApi.getJob)
-      .mockResolvedValueOnce({ ...job })
-      .mockResolvedValueOnce({ ...job })
-      .mockRejectedValueOnce(new ApiError(404, '任务不存在'));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '生成草稿' })));
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(conversionApi.getJob).toHaveBeenCalledOnce();
+    const requestSignal = vi.mocked(conversionApi.getJob).mock.calls[0]?.[1];
+    expect(requestSignal?.aborted).toBe(false);
 
-    render(<ExperienceSkillDraft matterId="matter-1" />);
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '生成技能草稿' }));
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '生成草稿' }));
-    });
-    expect(conversionApi.getJob).toHaveBeenCalledTimes(0);
+    hidden.mockReturnValue(true);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(requestSignal?.aborted).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(conversionApi.getJob).toHaveBeenCalledOnce();
 
-    // Poll #1 at 2.5s (unchanged -> next at 2.5s), poll #2 at +2.5s (unchanged -> backs off to 5s).
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2500);
-    });
-    expect(conversionApi.getJob).toHaveBeenCalledTimes(1);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2500);
-    });
+    hidden.mockReturnValue(false);
+    await act(async () => fireEvent(document, new Event('visibilitychange')));
     expect(conversionApi.getJob).toHaveBeenCalledTimes(2);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2500);
-    });
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(conversionApi.getJob).toHaveBeenCalledTimes(2);
-
-    // Poll #3 at +2.5s (total 5s) hits 404 -> displays error and stops polling permanently.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2500);
-    });
-    expect(conversionApi.getJob).toHaveBeenCalledTimes(3);
-    expect(screen.getByText('任务不存在')).toBeTruthy();
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(30000);
-    });
-    expect(conversionApi.getJob).toHaveBeenCalledTimes(3);
   } finally {
     vi.useRealTimers();
+    hidden.mockRestore();
   }
 });

@@ -4,12 +4,9 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
-import type { SqlSessionStore } from '../packages/plugins/src/modules/sessions/service/src/session-store.js';
-import {
-  SessionError,
-  type RunBindingInput
-} from '../packages/plugins/src/modules/sessions/service/src/domain.js';
+import { openSqliteSessionStore } from '../packages/session/src/sqlite.js';
+import type { SqlSessionStore } from '../packages/session/src/session-store.js';
+import { SessionError, type RunBindingInput } from '../packages/session/src/domain.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
 import { applySessionDelegationSchema } from '@keeco/local-schema';
 

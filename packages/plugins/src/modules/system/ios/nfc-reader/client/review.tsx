@@ -1,1 +1,1 @@
-export { default } from '../../../../system-shared/client/reviews/nfc-reader';
+export { default } from '../../../../../libraries/devices/nfc-reader/client/review';

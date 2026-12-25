@@ -37,11 +37,6 @@
   .keeco-prompt-choice-arrow {
     background: transparent;
   }
-  > .keeco-button:not(.keeco-prompt-choice) {
-    margin-block-start: var(--keeco-space-5);
-    min-width: 136px;
-    min-height: 38px;
-  }
 }
 .plugin-preview-steps {
   display: grid;

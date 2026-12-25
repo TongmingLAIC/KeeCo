@@ -1,6 +1,7 @@
+import { operationLabels as names } from './contributions/catalog.displayDefaults';
 import './AppWeaveWorkspace.css';
 import { useState, type ComponentProps } from 'react';
-import type { CatalogWorkspace } from '@keeco/plugins/catalog/client';
+import type { CatalogWorkspace } from '@keeco/shared/pluginUI/catalogWorkspaces';
 import { Database, GitBranch, Globe, PackageCheck, ScrollText } from 'lucide-react';
 import { Button, Select, TextArea } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
@@ -24,23 +25,6 @@ import {
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { TaskMaterials, taskMaterials } from './TaskMaterials';
 
-const names: Record<string, string> = {
-  'appweave.capture': '网站录制',
-  'appweave.database.probe': '只读结构探查',
-  'appweave.database.import': '导入数据库结构',
-  'appweave.context.prepare': '提取业务概念',
-  'appweave.semantic.prepare': '实体映射',
-  'appweave.skills.prepare': '技能开发',
-  'appweave.tasks.list': '协作任务',
-  'appweave.task.inspect': '查看任务',
-  'appweave.task.read': '读取任务材料',
-  'appweave.task.write': '提交任务材料',
-  'appweave.task.collect': '收卷',
-  'appweave.task.cancel': '取消任务',
-  'appweave.evidence.read': '调用证据',
-  'appweave.skills.export': '导出技能',
-  'appweave.skills.install': '安装技能'
-};
 const stages: Record<string, [string, string, string]> = {
   record: ['网站录制', '只录制当前会话授权的网站标签。结束后回到会话停止采集并核对证据。', ''],
   evidence: ['采集覆盖与待补证', '先核对实际采集结果，缺少证据的操作不纳入交付。', 'record'],

@@ -7,9 +7,10 @@ import {
   loadSessionAttachmentRefs,
   saveSessionAttachmentRefs
 } from './sessionDraft';
-const api = vi.hoisted(() => ({ get: vi.fn(), upload: vi.fn() }));
+const api = vi.hoisted(() => ({ get: vi.fn(), upload: vi.fn(), discard: vi.fn() }));
 vi.mock('@keeco/shared/api', () => ({
   getAgentAttachment: api.get,
+  discardUnsentOriginal: api.discard,
   uploadAgentAttachment: api.upload
 }));
 afterEach(() => {
@@ -144,7 +145,24 @@ it('retains unavailable restored references for retry instead of deleting them o
   act(() => result.current.removeAttachment(result.current.attachments[0]!.localId));
   expect(result.current.uploadedRefs).toEqual([]);
 });
+it('releases only explicitly removed new originals, keeping submitted files intact', async () => {
+  api.discard.mockResolvedValue({});
+  api.upload
+    .mockResolvedValueOnce({ ...view, originalFile: true })
+    .mockResolvedValueOnce({ ...view, id: 'sent', originalFile: true });
+  const { result } = renderHook(() =>
+    useSessionAttachments({ userId: 'owner', scope: 'project:a', scopeKey: 'a' })
+  );
+  await act(async () => {
+    await result.current.handleFiles([new File(['a'], 'a.txt'), new File(['b'], 'b.txt')]);
+  });
+  const [draft, sent] = result.current.attachments;
+  act(() => result.current.removeAttachment(draft!.localId));
+  act(() => result.current.removeMany([sent!.localId]));
+  expect(api.discard).toHaveBeenCalledExactlyOnceWith(view.id);
+});
 it('does not resurrect a removed file when upload completes', async () => {
+  api.discard.mockResolvedValue({});
   let complete!: (value: unknown) => void;
   api.upload.mockImplementation(
     () =>
@@ -161,9 +179,10 @@ it('does not resurrect a removed file when upload completes', async () => {
   });
   act(() => result.current.removeAttachment(result.current.attachments[0]!.localId));
   await act(async () => {
-    complete(view);
+    complete({ ...view, originalFile: true });
     await uploading;
   });
+  expect(api.discard).toHaveBeenCalledExactlyOnceWith(view.id);
   expect(result.current.attachments).toEqual([]);
   expect(loadSessionAttachmentRefs('owner', 'project:a')).toEqual([]);
 });

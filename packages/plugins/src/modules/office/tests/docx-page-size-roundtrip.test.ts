@@ -1,6 +1,6 @@
 import Ajv from 'ajv';
 import { describe, expect, it } from 'vitest';
-import { DocxFormatEngine } from '../service/src/docx-format';
+import { DocxFormatEngine } from '../../../../../office/src/docx-format';
 
 interface PageLayoutView extends Record<string, unknown> {
   pageSize?: string;

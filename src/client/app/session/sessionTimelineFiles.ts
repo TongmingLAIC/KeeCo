@@ -5,9 +5,10 @@ import {
   type SessionResourceLink
 } from '@keeco/contracts';
 import { isOlderArtifactVersion } from '../../shared/domain/artifactPayload';
-import { officeCallReceipt, officeArtifactReceipt, record } from './callPresentation';
+import { recordedTools } from '../plugins/recordedTools';
+import { record } from './callPresentation';
 import type { SavedProjectFile } from './callFilePresentation';
-import type { PresentationEntry, TurnEntry } from './timelinePresentation';
+import { newestFile, type PresentationEntry, type TurnEntry } from './timelinePresentation';
 import type { SessionItemView } from './types';
 
 export type TimelineFile = Pick<
@@ -72,17 +73,171 @@ export function visibleSessionFiles(
   return deliveries.filter((link) => !removed.has(link.linkId));
 }
 
-interface FileRound {
+export type LocalDocumentSave = {
+  documentId: string;
+  name: string;
+  versionRef: string;
+  sizeBytes?: number;
+};
+
+export interface TimelineRoundData {
   key: string;
   head?: SessionItemView;
   entries: PresentationEntry[];
+  linkedFiles?: readonly TimelineFile[] | undefined;
+}
+
+function fileGroups(rounds: readonly TimelineRoundData[]) {
+  const groups: { rounds: TimelineRoundData[]; runs: Set<string>; target?: string }[] = [];
+  for (const round of rounds) {
+    const input = record(round.head?.payload);
+    const runs = new Set(
+      round.entries.flatMap((entry) => (entry.kind === 'turn' ? (entry.runIds ?? []) : []))
+    );
+    const previous = groups.at(-1);
+    const declared = input?.kind === 'steer' ? (input.targetRunId ?? input.runId) : undefined;
+    const target =
+      typeof declared === 'string'
+        ? declared
+        : runs.size === 1
+          ? runs.values().next().value
+          : undefined;
+    const sameRun = target && previous?.runs.has(target);
+    const steer = input?.kind === 'steer' && (!target || !previous?.runs.size || sameRun);
+    const continued = !input?.kind && sameRun;
+    if (
+      previous &&
+      !input?.rejected &&
+      (steer || continued) &&
+      (!previous.target || !target || previous.target === target)
+    ) {
+      previous.rounds.push(round);
+      if (target) {
+        previous.target = target;
+        previous.runs.add(target);
+      }
+      for (const id of runs) previous.runs.add(id);
+    } else groups.push({ rounds: [round], runs });
+  }
+  return groups;
+}
+
+// A steer starts a new scroll anchor, but all segments still deliver one set of files.
+export function groupSessionFiles(
+  sessionId: string,
+  rounds: TimelineRoundData[],
+  items: readonly SessionItemView[],
+  links: readonly TimelineFile[],
+  liveRunId: string | undefined,
+  localReceipts: ReadonlyMap<string, LocalDocumentSave>
+) {
+  const groups = fileGroups(rounds);
+  const indexed = groups.flatMap(({ rounds }) =>
+    rounds.length === 1 ? rounds : rounds.map((round) => ({ ...round, key: rounds.at(-1)!.key }))
+  );
+  const { byRound, byTurn, projectFilesByTurn } = placeSessionFiles(
+    sessionId,
+    indexed,
+    items,
+    links
+  );
+  for (const { rounds, target } of groups) {
+    const last = rounds.at(-1)!;
+    last.linkedFiles = byRound.get(last.key);
+    if (rounds.length === 1 && !byTurn.size && !projectFilesByTurn.size && !localReceipts.size)
+      continue;
+    const segments: TurnEntry[] = [];
+    for (const round of rounds) {
+      round.entries = round.entries.map((entry) => {
+        if (entry.kind !== 'turn') return entry;
+        const projectFiles = projectFilesByTurn.get(entry);
+        const linkedFiles = byTurn.get(entry);
+        const steered =
+          rounds.length > 1 && (!entry.runIds?.length || !target || entry.runIds.includes(target));
+        if (!steered && !projectFiles && !linkedFiles && !localReceipts.size) return entry;
+        const turn = {
+          ...entry,
+          ...(projectFiles && { projectFiles }),
+          ...(linkedFiles && { linkedFiles })
+        };
+        if (steered) segments.push(turn);
+        else if (localReceipts.size) attachLocalDocuments(sessionId, [turn], turn, localReceipts);
+        return turn;
+      });
+    }
+    if (rounds.length === 1) continue;
+    const end = segments.at(-1);
+    const pending =
+      segments.some((segment) => segment.running) ||
+      (liveRunId &&
+        target === liveRunId &&
+        !segments.some((segment) => segment.process?.runStates?.get(liveRunId)));
+    if (end) {
+      collectFiles(segments, pending ? undefined : end, last.linkedFiles);
+      if (!pending && localReceipts.size)
+        attachLocalDocuments(sessionId, segments, end, localReceipts);
+    }
+    if (end || pending) last.linkedFiles = undefined;
+  }
+  return byRound.get('');
+}
+
+function attachLocalDocuments(
+  sessionId: string,
+  segments: TurnEntry[],
+  end: TurnEntry,
+  receipts: ReadonlyMap<string, LocalDocumentSave>
+) {
+  const latest = new Map<string, LocalDocumentSave>();
+  for (const turn of segments) {
+    for (const entry of turn.process?.entries ?? []) {
+      if (entry.kind !== 'item' || entry.item.sessionId !== sessionId) continue;
+      const saved = receipts.get(entry.item.itemId);
+      if (
+        saved &&
+        !isOlderArtifactVersion(saved.versionRef, latest.get(saved.documentId)?.versionRef)
+      )
+        latest.set(saved.documentId, saved);
+    }
+  }
+  if (latest.size) end.localDocuments = [...latest.values()];
+}
+
+function collectFiles(
+  segments: TurnEntry[],
+  end: TurnEntry | undefined,
+  roundLinks: readonly TimelineFile[] = []
+) {
+  let files: TurnEntry['files'] = [];
+  const linked: TimelineFile[] = [];
+  const projects = new Map<string, SavedProjectFile>();
+  for (const segment of segments) {
+    const notices = [];
+    for (const file of segment.files) {
+      if (file.kind === 'item' && file.item.kind === 'artifact_version') {
+        if (end) files = newestFile(files, file);
+      } else notices.push(file);
+    }
+    segment.files = notices;
+    if (end) {
+      linked.push(...(segment.linkedFiles ?? []));
+      for (const file of segment.projectFiles ?? [])
+        if (file.version >= (projects.get(file.path)?.version ?? 0)) projects.set(file.path, file);
+    }
+    delete segment.linkedFiles;
+    delete segment.projectFiles;
+  }
+  if (!end) return;
+  end.files = [...files, ...end.files];
+  if (linked.length || roundLinks.length) end.linkedFiles = [...linked, ...roundLinks];
+  if (projects.size) end.projectFiles = [...projects.values()];
 }
 
 // The input visibility floor can predate the answering input. Only the answering
 // sequence or an exact producer reference identifies a reply.
 export function placeSessionFiles(
   sessionId: string,
-  rounds: readonly FileRound[],
+  rounds: readonly TimelineRoundData[],
   items: readonly SessionItemView[],
   links: readonly TimelineFile[]
 ) {
@@ -119,17 +274,7 @@ export function placeSessionFiles(
       if (typeof seq === 'number') place('seq:' + seq, round);
     }
     if (item.kind === 'call' && p && ['succeeded', 'completed'].includes(String(p.status))) {
-      const receipt = officeCallReceipt(p);
-      const output = record(receipt?.output);
-      const version =
-        receipt?.operation === 'export' &&
-        typeof output?.documentId === 'string' &&
-        Number.isSafeInteger(output.version) &&
-        Number(output.version) > 0 &&
-        typeof output.digest === 'string' &&
-        /^(?:sha256:)?[a-f0-9]{64}$/.test(output.digest)
-          ? { resourceId: 'document:' + output.documentId, versionRef: 'v' + output.version }
-          : receipt && officeArtifactReceipt(item);
+      const version = recordedTools.fileVersion(item);
       if (version)
         place('file-version:' + JSON.stringify([version.resourceId, version.versionRef]), round);
     }

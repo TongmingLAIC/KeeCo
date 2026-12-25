@@ -5,8 +5,8 @@ import {
   type Reviews,
   standard,
   playbackResult
-} from '../../../../system-shared/client/reviews/core';
-import common from '../../../../system-shared/client/reviews/music';
+} from '../../../../../libraries/devices/client/core';
+import common from '../../../../../libraries/devices/music/client/review';
 const musicControl: NonNullable<Review['describe']> = (_tool, input) => {
   const action = interfaceCopy('控制系统音乐播放');
   const result = mobileDeviceActions['music.control'].safeParse(input);

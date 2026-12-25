@@ -1,1 +1,1 @@
-export { default } from '../../../system-shared/device/mail.js';
+export { default } from '../../../../libraries/devices/mail/actions.js';

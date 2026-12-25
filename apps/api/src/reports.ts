@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { ArtifactError } from '@keeco/artifacts';
 import type { ArtifactActor, ArtifactRouteOptions } from './artifacts.js';
-import { REPORT_MEDIA_TYPE } from '@keeco/plugins/research';
+import { REPORT_MEDIA_TYPE } from '@keeco/plugins/composition/libraries/evidence/report';
 
 type SavedReport = { name: string; html: Buffer };
 export type ReportReadPolicy = (

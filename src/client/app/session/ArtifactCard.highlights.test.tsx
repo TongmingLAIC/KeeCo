@@ -21,6 +21,7 @@ vi.mock('./ArtifactPreview', () => ({
   useResourceObjectUrl: () => ({ url: null })
 }));
 import { ArtifactCard } from './ArtifactCard';
+import { DesktopSessionContext } from './SessionConversationPane';
 import type { SessionItemView } from './types';
 const item: SessionItemView = {
   itemId: 'server-issued-item',
@@ -62,7 +63,12 @@ it('opens Office files without displaying a separate version menu', () => {
     documentVersion: 2
   };
   const open = vi.fn();
-  render(<ArtifactCard item={item} onOpen={open} />);
+  render(
+    <DesktopSessionContext value>
+      <ArtifactCard item={item} onOpen={open} />
+    </DesktopSessionContext>
+  );
+  expect(screen.getByRole('button').querySelector('[data-file-format="word"]')).toBeTruthy();
   expect(screen.queryByRole('button', { name: '报告.docx 的版本操作' })).toBeNull();
   expect(screen.getAllByRole('button')).toHaveLength(1);
   fireEvent.click(screen.getByTitle('打开文件内容'));

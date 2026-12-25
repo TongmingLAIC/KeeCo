@@ -2,8 +2,15 @@ import { createHash } from 'node:crypto';
 import { expect } from 'vitest';
 import { PgSessionAdmission } from '@keeco/session';
 import { newEntityId } from '@keeco/ids';
-import { buildExecutionBinding, type ExecutionPrincipal } from '@keeco/agent-runtime';
+import { PgCoreMemoryProvider } from '@keeco/execution-plane';
+import {
+  buildExecutionBinding,
+  createReferenceAssembly,
+  projectReferenceAssembly,
+  type ExecutionPrincipal
+} from '@keeco/agent-runtime';
 import { PgRunLedgerPort, SqlRunToolApprovalPort } from '@keeco/plugin-platform';
+import { canCommitResource } from '@keeco/plugins/composition/session-policy';
 import type { AccountAuthentication } from '@keeco/identity';
 import type { cloudCredentialWorld } from './cloud-credentials.js';
 import { postgresEngine } from '@keeco/storage';
@@ -13,7 +20,8 @@ export async function bindResourceRun(
   actor: { tenantId: string; userId: string },
   account: AccountAuthentication,
   projectId: string,
-  tools: string[]
+  tools: string[],
+  maxCalls = 11
 ) {
   const admission = new PgSessionAdmission(w.pool);
   const draft = await admission.createDraft(actor.tenantId, actor.userId, 60000, new Date());
@@ -50,7 +58,7 @@ export async function bindResourceRun(
       operations: [capability]
     })),
     skills: [],
-    budget: { maxCalls: 11, maxAttemptsPerCall: 1, runDeadlineMs: 600000 },
+    budget: { maxCalls, maxAttemptsPerCall: 1, runDeadlineMs: 600000 },
     targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
     compilerVersion: 'execution-binding-compiler/v1'
   });
@@ -85,7 +93,7 @@ export async function bindResourceRun(
       }),
     { newAdmission: true }
   );
-  const ledger = new PgRunLedgerPort(w.pool),
+  const ledger = new PgRunLedgerPort(w.pool, { canCommitResource }),
     runtimeSessionId = newEntityId();
   const claimed = await ledger.claimQueuedRun(
     {
@@ -104,6 +112,21 @@ export async function bindResourceRun(
   const ownership = (await ledger.resolveRunForSession(runtimeSessionId))!;
   const run = (await w.runStore!.getRun(runId))!;
   const digest = run.binding!.closureDigest;
+  // A recovered write must use the original proposal's memory, never a fresh read after takeover.
+  const memoryContext = async () => {
+    const memory = new PgCoreMemoryProvider(w.pool);
+    const request = { ...actor, runId, sessionId };
+    const body = await memory.readMaterials(request);
+    const policy = await memory.writePolicy(request);
+    const assembly = createReferenceAssembly(request, [
+      { id: 'keeco.core-memory', version: '2', content: JSON.stringify(body) },
+      { id: 'keeco.memory-write-policy', version: '1', content: JSON.stringify(policy) }
+    ]);
+    const text = projectReferenceAssembly(request, assembly)
+      .transcript.map((entry) => entry.content)
+      .join('\n\n');
+    return { sections: [{ name: 'keeco-context:references', text }], policy };
+  };
   const dispatch = async (
     capability: string,
     args: Record<string, unknown>,
@@ -111,6 +134,7 @@ export async function bindResourceRun(
   ) => {
     const holder = (await ledger.resolveRunForSession(runtimeSessionId))!;
     const current = (await w.runStore!.getRun(runId))!;
+    const snapshot = capability === 'memory.write' ? await memoryContext() : undefined;
     const callId = newEntityId();
     const native = {
       kind: 'native-tool' as const,
@@ -168,7 +192,7 @@ export async function bindResourceRun(
         })
       ).outcome
     ).toBe('decided');
-    return { capability, args, callId, native };
+    return { capability, args, callId, native, ...(snapshot ? { snapshot } : {}) };
   };
   return { accepted, sessionId, runId, run, digest, dispatch, ledger, runtimeSessionId, ownership };
 }

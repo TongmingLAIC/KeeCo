@@ -9,7 +9,7 @@ import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { openSqliteProjectFiles, sqliteProjects } from '@keeco/plugins/sessions';
-import { projectFileNativeTools } from '@keeco/plugins/project-files';
+import { projectFileNativeTools } from '@keeco/plugins/workspace-files';
 import { createProjectFileToolsAccess } from '@keeco/execution-plane';
 import { taskModeAllowsTool } from '../packages/execution-plane/src/harness/task-mode.js';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
@@ -86,9 +86,14 @@ it('uses session-owned real and persisted trees through native tools with confli
       return response.json();
     };
     const actor = { tenantId: bootstrap.owner.tenantId, userId: bootstrap.owner.userId };
-    const persisted = (
-      await post('/api/v1/projects', { name: 'Stored', commandKey: 'tree-tools-stored' })
-    ).project;
+    const context = runtime.runtime.context;
+    const projects = sqliteProjects(context.sqliteDatabase);
+    const persisted = await projects.create(actor, {
+      name: 'Stored',
+      description: '',
+      commandKey: 'tree-tools-stored'
+    });
+    expect(persisted.localFolder).toBeUndefined();
     const chosen = (await post('/api/v1/projects/local-folder/choose', {})).selection;
     const local = (
       await post('/api/v1/projects/local-folder/create', {
@@ -97,9 +102,7 @@ it('uses session-owned real and persisted trees through native tools with confli
         selectionToken: chosen.token
       })
     ).project;
-    const context = runtime.runtime.context;
     const files = await openSqliteProjectFiles(context.sqliteDatabase);
-    const projects = sqliteProjects(context.sqliteDatabase);
     await setLocalPluginAvailability(runtime, headers, bootstrap.owner.ownerId, 'projects', [
       'projects.files.read',
       'projects.files.write'

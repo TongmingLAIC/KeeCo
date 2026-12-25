@@ -1,6 +1,6 @@
 import { Boxes, Globe2, MonitorCog, WalletCards } from 'lucide-react';
 import { describe, expect, it, vi } from 'vitest';
-import { tenantMenu, testRegistry } from './fixtures.test-support';
+import { tenantMenu, testRegistry } from './test/fixtures';
 import { createMenuRegistry, registryForScopes } from './registry';
 import {
   defaultApplicationForScope,
@@ -391,7 +391,7 @@ describe('menu search', () => {
 
 describe('menu preferences and entry locations', () => {
   it('starts with empty menu preferences', () => {
-    expect(defaultMenuPreferences()).toMatchObject({ pinned: [], order: {}, lastPages: {} });
+    expect(defaultMenuPreferences()).toMatchObject({ order: {}, lastPages: {} });
   });
 
   it('builds tenant page locations with the active tenant id', () => {

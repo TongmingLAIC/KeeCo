@@ -1,6 +1,6 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Check, CircleAlert, CircleHelp, Clock3, Loader2, Pause } from 'lucide-react';
-import type { ConversationNode } from '@keeco/session/conversation';
+import type { ConversationNode } from '@keeco/interaction-view/conversation';
 import type { SessionProcess } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { formatContextBytes } from './context-bytes';

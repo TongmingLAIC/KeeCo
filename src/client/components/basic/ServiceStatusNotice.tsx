@@ -3,6 +3,7 @@ import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/inter
 import { retryServiceNow, useServiceUnavailable } from '../../shared/api/serviceAvailability';
 import { readHostBridge, type HostBackendPhase } from '../../shared/host/hostBridge';
 import { hostCapability } from '../../shared/host/hostCapabilities';
+import { useBrowserOffline } from '../../shared/hooks/useBrowserOffline';
 import { Button } from './Controls';
 import { StatusNotice } from './StatusNotice';
 import './ServiceStatusNotice.css';
@@ -31,28 +32,12 @@ function useHostBackendPhase(active: boolean): HostBackendPhase | null {
   return active ? phase : null;
 }
 
-function useBrowserOffline(active: boolean): boolean {
-  const [offline, setOffline] = useState(false);
-  useEffect(() => {
-    if (!active) return;
-    const update = () => setOffline(navigator.onLine === false);
-    update();
-    window.addEventListener('online', update);
-    window.addEventListener('offline', update);
-    return () => {
-      window.removeEventListener('online', update);
-      window.removeEventListener('offline', update);
-    };
-  }, [active]);
-  return active && offline;
-}
-
 /** The single place an outage is stated; the surfaces it interrupted wait for it to end. */
 export function ServiceStatusNotice() {
   useInterfaceLanguage();
   const unavailable = useServiceUnavailable();
   const phase = useHostBackendPhase(unavailable);
-  const offline = useBrowserOffline(unavailable);
+  const offline = useBrowserOffline();
   if (!unavailable) return null;
   const stopped = phase === 'failed' || phase === 'stopped';
   const text = stopped

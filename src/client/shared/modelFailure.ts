@@ -240,6 +240,24 @@ const PROVIDER_FAILURES: readonly {
     }
   },
   {
+    code: 'run_model_calls_exhausted',
+    label: '本次任务的模型调用次数已用完',
+    message: /^(?:run|auxiliary)_model_calls_exhausted$/,
+    get text() {
+      return interfaceCopy(
+        '本次任务的模型调用次数已用完，已完成的步骤保留。发送“继续”可以接着处理。'
+      );
+    }
+  },
+  {
+    code: 'run_token_budget_exhausted',
+    label: '本次任务已达到用量上限',
+    message: /^run_(?:token|spend)_budget_exhausted$/,
+    get text() {
+      return interfaceCopy('本次任务已达到设定的用量上限，已完成的步骤保留。');
+    }
+  },
+  {
     code: 'provider_http_error',
     label: '模型服务拒绝了请求',
     message: /^(?:provider_http_error|model provider HTTP \d{3})$/i,

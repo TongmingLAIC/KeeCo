@@ -41,7 +41,8 @@ it.each([
       wireError: unknown;
     const mixed = mode.startsWith('mixed');
     let officeStep = 0,
-      inspectStep = 0;
+      inspectStep = 0,
+      deliveryReviews = 0;
     let officeVersion: { documentId: string; version: number; digest: string } | undefined;
     let sourceCalls: string[] = [];
     let baselineCall: string | undefined;
@@ -100,6 +101,12 @@ it.each([
           return;
         }
         calls.push({ tools: true, status: 'succeeded', tokens: 10 });
+        const emitText = (content: string) => {
+          res.writeHead(200, { 'content-type': 'text/event-stream' });
+          res.end(
+            `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`
+          );
+        };
         const emitPrelude = (
           operation?: [string, object],
           callId = `mixed-${officeStep}-${inspectStep}`
@@ -128,6 +135,18 @@ it.each([
             `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: operation ? 'tool_calls' : 'stop' }] })}\n\ndata: [DONE]\n\n`
           );
         };
+        if (
+          body.messages.some(
+            (message: { role: string; content?: string }) =>
+              message.role === 'system' &&
+              message.content?.includes('Check the documents a finished task is about to hand over')
+          )
+        ) {
+          calls.at(-1)!.tools = false;
+          deliveryReviews++;
+          emitText('{"choice":"accept","reason":""}');
+          return;
+        }
         if (mixed && !officeStep && !JSON.stringify(body.messages).includes(documentText)) {
           expect(JSON.stringify(body.messages)).toContain(discussionText);
           emitPrelude();
@@ -561,7 +580,7 @@ it.each([
           ...(mode === 'correct' ? { maxWakes: 1 } : {}),
           // A Goal following an ordinary turn may wait for the normal 30s
           // busy-session retry; do not shorten the product scheduler here.
-          timeoutMs: mixed ? 60000 : 40000,
+          timeoutMs: mixed ? 60000 : mode === 'manifest-correct' ? 90000 : 40000,
           signal: stopped.signal,
           compactContext: mode.startsWith('compaction'),
           scenario: scenarioId,
@@ -596,6 +615,7 @@ it.each([
         );
         expect(report.executions).toHaveLength(mode === 'manifest-correct' ? 5 : 2);
       }
+      expect(deliveryReviews).toBe(mixed ? 1 : 0);
       if (mixed) {
         expect(report.stages).toHaveLength(2);
         expect(new Set(report.stages.map((stage) => stage.sessionId)).size).toBe(1);

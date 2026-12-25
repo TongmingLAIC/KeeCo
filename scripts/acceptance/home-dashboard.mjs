@@ -91,35 +91,21 @@ try {
     }
   };
   const settings = () => page.goto(origin + '/settings?section=appearance');
-  const choose = async (name, label) => {
-    const control = page.getByRole('combobox', { name, exact: true });
-    await control.click();
-    const list = await control.getAttribute('aria-controls');
-    const dropdown = page
-      .locator(`[id="${list}"]`)
-      .locator('xpath=ancestor::div[contains(@class, "ant-select-dropdown")][1]');
-    await dropdown
-      .locator('.ant-select-item-option-content')
-      .filter({ hasText: new RegExp(`^${label}$`) })
-      .click();
-    await page.keyboard.press('Escape');
-  };
 
   await openHome();
-  const shortcuts = page.getByRole('navigation', { name: '首页应用' });
-  assert.equal(await shortcuts.count(), 0);
+  assert.equal(await page.locator('.home-welcome nav, .home-welcome [role="status"]').count(), 0);
   assert.equal(await page.locator('[data-home-panel]').count(), 0);
   await page.screenshot({ path: join(evidence, 'empty.png') });
-  await settings();
-  await choose('首页布局', '待办');
-  await choose('首页布局', '日程');
-  await choose('首页布局', '自动化任务概览');
+  await page.goto(origin + '/market/plugins');
+  const favorite = page.getByRole('button', { name: '收藏自动化任务', exact: true });
+  await favorite.focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: '取消收藏自动化任务', exact: true }).waitFor();
   await openHome();
   const panel = page.getByRole('region', { name: '自动化任务概览', exact: true });
   await panel.getByRole('link', { name: '新建任务' }).waitFor();
   await page.screenshot({ path: join(evidence, 'cards-desktop.png') });
-  await shortcuts.getByRole('link', { name: '待办' }).focus();
-  await page.keyboard.press('Enter');
+  await page.goto(origin + '/?homeView=todos');
   const todos = page.getByRole('region', { name: '全部待办' });
   await todos.getByRole('button', { name: '新增待办' }).click();
   const editor = page.getByRole('dialog', { name: '新增待办' });
@@ -147,38 +133,35 @@ try {
   await todos.getByRole('button', { name: '撤销', exact: true }).click();
   await todos.getByRole('checkbox', { name: '准备下周会议资料', checked: false }).waitFor();
   await todos.getByRole('button', { name: '返回首页' }).click();
-  await shortcuts.getByRole('link', { name: '日程' }).click();
+  await page.goto(origin + '/session/agenda');
   await page.waitForURL(origin + '/session/agenda');
   await page.getByRole('heading', { name: '日程', exact: true }).first().waitFor();
   report.checks.push(
-    'home shortcut keyboard navigation, dedicated agenda and todo pages, todo failure retains the draft, retry and completion undo'
+    'favoriting a panel by keyboard, dedicated agenda and todo pages, todo failure retains the draft, retry and completion undo'
   );
 
   await settings();
-  await choose('应用排列方式', '列表');
   await page.locator('.keeco-appearance-theme-card.is-dark').click();
   await openHome();
-  await page.locator('.theme-dark .home-panels-list').waitFor();
+  await page.locator('.theme-dark [data-home-panel]').waitFor();
   await page.screenshot({ path: join(evidence, 'dark-desktop.png') });
   await settings();
   await page.locator('.keeco-appearance-theme-card.is-light').click();
   await openHome();
-  await page.locator('.theme-light .home-panels-list').waitFor();
+  await page.locator('.theme-light [data-home-panel]').waitFor();
   await page.reload();
   await panel.getByRole('link', { name: '新建任务' }).waitFor();
-  report.checks.push('layout, plugin panel and light/dark appearances persist across visits');
+  report.checks.push('the favorited panel and light/dark appearances persist across visits');
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    await panel.getByRole('link', { name: '新建任务' }).waitFor();
+    await page.locator('.mobile-home-shortcuts').waitFor();
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
       true
     );
     await page.screenshot({ path: join(evidence, `mobile-${width}.png`), animations: 'disabled' });
   }
-  report.checks.push(
-    'selected plugin and shortcuts remain visible at 390px and 320px without horizontal overflow'
-  );
+  report.checks.push('mobile navigation fits at 390px and 320px without horizontal overflow');
 
   // Unsupported native history is still shown on the session page itself.
   const me = await api('/api/center/v1/me');

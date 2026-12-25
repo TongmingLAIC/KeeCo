@@ -3,12 +3,6 @@ import type { PluginObject } from '@keeco/plugin-metadata';
 import { z } from 'zod';
 import type { CoreMemoryPort } from '@keeco/memory';
 
-declare module '@keeco/cordis' {
-  interface Context {
-    memory: CoreMemoryHost;
-  }
-}
-
 export const memoryConfigSchema = z.strictObject({});
 
 export type MemoryConfig = z.infer<typeof memoryConfigSchema>;

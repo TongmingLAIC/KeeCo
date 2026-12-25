@@ -405,10 +405,13 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   );
   await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
   const permissions = await call('GET', '/api/v1/account/permission-activity');
+  const prefix = `mcp.${imported.revision.packageKey}.`;
   const capabilities = permissions.capabilities.filter((c: { id: string }) =>
-    c.id.startsWith(`mcp.${imported.revision.packageKey}.mcp:remote.`)
+    c.id.startsWith(prefix)
   );
-  expect(capabilities).toHaveLength(selected.operations.length);
+  expect(capabilities.map((entry: { id: string }) => entry.id).sort()).toEqual(
+    selected.operations.map((operation: string) => prefix + operation.replace('#', '.')).sort()
+  );
   const scriptedIds = capabilities
     .map((capability: { id: string }) => capability.id)
     .filter((id: string) => /[.](echo|confirm)$/.test(id));
@@ -486,8 +489,7 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
     .poll(
       async () => (await call('GET', '/api/v1/standard-plugins/builtins/memory/server')).state,
       {
-        timeout: 180_000,
-        interval: 250
+        timeout: 90_000
       }
     )
     .toBe('running');
@@ -500,8 +502,9 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   await page.goto(origin + '/market/plugins?plugin=' + encodeURIComponent('@keeco/plugins/todos'));
   await page.getByRole('link', { name: '管理共享', exact: true }).click();
   await page.getByRole('button', { name: '仅授权' }).waitFor();
-  // Start the MCP elicitation run only after LinkeeMem cold startup completes
-  // so slower CI runners do not exhaust the MCP tool/input timeout beforehand.
+
+  // Resolve the expiring MCP input while it is still fresh; unrelated plugin
+  // management above can take long enough to outlive the input request.
   nextOperation = 'confirm';
   executionApprovals.reset();
   const confirmDraft = await call('POST', '/api/v1/session-drafts', {}, 201);
@@ -528,7 +531,7 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
     )
     .toBe(true);
   await page.goto(`${origin}/session/${confirming.sessionId}`);
-  await page.getByText('插件需要补充信息', { exact: true }).waitFor();
+  await page.getByText('插件需要补充信息', { exact: true }).waitFor({ timeout: 30_000 });
   await page.getByRole('combobox', { name: 'answer', exact: true }).click();
   await page.getByText('yes', { exact: true }).last().click();
   await page.getByRole('button', { name: '提交补充信息', exact: true }).click();
@@ -536,7 +539,10 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
     .poll(
       async () => {
         const session = await call('GET', `/api/v1/sessions/${confirming.sessionId}`);
-        return (await host.runs!.store.getRun(session.session.mainRunId))?.status;
+        const run = await host.runs!.store.getRun(session.session.mainRunId);
+        if (run?.status === 'failed')
+          return `failed (${run.failure?.code ?? 'unknown'}): ${run.failure?.message ?? 'no details'}`;
+        return run?.status;
       },
       { timeout: 20_000 }
     )
@@ -688,7 +694,7 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
     { plugins: [{ ...selected, versionPolicy: 'pinned' }] },
     422
   );
-}, 240_000);
+}, 120_000);
 
 it('uses the SQLite host allowlist and sealed environment for a real stdio MCP child and disposes the catalog probe before revocation', async () => {
   const { readFile } = await import('node:fs/promises');

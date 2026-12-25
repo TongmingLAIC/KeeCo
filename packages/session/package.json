@@ -1,0 +1,44 @@
+{
+  "name": "@keeco/session",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    "./conversation": {
+      "types": "./dist/conversation.d.ts",
+      "browser": "./src/conversation.ts",
+      "import": "./dist/conversation.js"
+    },
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./project-files": {
+      "types": "./dist/project-file-store.d.ts",
+      "import": "./dist/project-file-store.js"
+    },
+    "./portable": {
+      "types": "./dist/portable.d.ts",
+      "import": "./dist/portable.js"
+    },
+    "./process-projection": {
+      "types": "./dist/process-projection.d.ts",
+      "import": "./dist/process-projection.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@keeco/agent-protocol": "0.1.0",
+    "@keeco/contracts": "0.1.0",
+    "@keeco/interaction-view": "0.1.0",
+    "@keeco/identity": "0.1.0",
+    "@keeco/ids": "0.1.0",
+    "@keeco/storage": "0.1.0",
+    "diff": "9.0.0",
+    "minimatch": "11.0.5",
+    "pg": "8.23.0"
+  }
+}

@@ -1,6 +1,6 @@
 import { collaborationTitleFromMessage } from './channel-conversations.js';
 import type { NativeExecutionSessionProjection } from './agent-runtime-sessions.js';
-import type { SessionAdmissionStore, SessionStore } from '@keeco/plugins/sessions';
+import type { SessionAdmissionStore, SessionStore } from '@keeco/session/portable';
 
 /**
  * US11 native-execution entry (migration map §2): every manually triggered

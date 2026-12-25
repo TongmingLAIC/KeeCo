@@ -1,28 +1,7 @@
 import { Button } from '@keeco/components/basic';
-import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { type AgentCatalogView } from '@keeco/shared/api';
-import { useAgentCatalog } from '@keeco/plugins/agents/client/hooks/catalog';
 import type { AgentLaunchContinuation } from './agentLaunchContinuation';
 import { AgentLaunchStage } from './components/AgentLaunchStage';
-import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
-
-export function useAgentAvailability(key: string) {
-  const signedIn = useSignedIn();
-  const agentsQuery = useAgentCatalog(undefined, { enabled: signedIn });
-  const agent = useMemo(
-    () => (agentsQuery.data ?? []).find((item) => isEnabledAgent(item, key)),
-    [key, agentsQuery.data]
-  );
-  return {
-    agent,
-    isAvailable: Boolean(agent),
-    isLoading: agentsQuery.isLoading,
-    isFetching: agentsQuery.isFetching,
-    error: agentsQuery.error,
-    refetch: agentsQuery.refetch
-  };
-}
 
 export function AgentAccessUnavailable({
   agentName,
@@ -97,11 +76,4 @@ function resolveAgentEntryLoadingCopy(
         title: t('pages.agentCenterAccess.checkingAccess')
       };
   }
-}
-
-function isEnabledAgent(agent: AgentCatalogView, key: string) {
-  return (
-    (agent.key === key || agent.id === key || agent.tenantAgentId === key) &&
-    (agent.tenantStatus ?? agent.status) === 'enabled'
-  );
 }

@@ -9,8 +9,6 @@ import {
   WORKFLOW_API_VERSION,
   WORKFLOW_KIND,
   WORKFLOW_SCHEMA_VERSION,
-  parseAgentSpec,
-  parseWorkflowSpec,
   type AgentNodeSpec,
   type AgentSpec,
   type Expression,
@@ -22,7 +20,8 @@ import {
   type ValueSchema,
   type WorkflowNodeSpec,
   type WorkflowSpec
-} from '@keeco/plugins/agents/client/lifecycle';
+} from '@keeco/contracts/graph-definition';
+import { parseAgentSpec, parseWorkflowSpec } from '@keeco/contracts/graph-definition-parser';
 
 export const TENANT_APPROVAL_POLICY_REF = 'policy://approval/tenant-default';
 export const MEMORY_RECALL_REQUEST_SCHEMA_REF = '#/schemas/MemoryRecallRequest';

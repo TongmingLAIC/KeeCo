@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentAuthoringAssistSuggestion } from '@keeco/contracts';
-import type { AgentSpec } from '@keeco/plugins/agents/client/lifecycle';
+import type { AgentSpec } from '@keeco/contracts/graph-definition';
 import type { AuthorizedModelAuthoringView } from '@keeco/shared/api';
 import { createRunnableAgentSpec } from './agentDraftFactory';
 import { findPrimaryAgentStep } from './conversationalTemplate';

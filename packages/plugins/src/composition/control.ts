@@ -1,3 +1,4 @@
+import aliases from './bindings/control.aliases.js';
 import type { Context, Fiber, Plugin } from '@keeco/cordis';
 import type { PluginRegistration } from './mount.js';
 const activity = new WeakMap<object, () => boolean>();
@@ -38,10 +39,17 @@ export interface RuntimePluginControlStore {
   ): Promise<RuntimePluginState>;
   settle(key: string, revision: number, phase: 'idle' | 'failed'): Promise<void>;
 }
-const pluginControlAliases: Record<string, readonly string[]> = {
-  'keeco-meeting': ['keeco-meeting', 'keeco.meeting'],
-  'keeco-office': ['keeco-office', 'keeco.office']
-};
+const pluginControlAliases = new Map<string, readonly string[]>();
+const controlKeys = new Set<string>();
+const controls: readonly { key: string; aliases: readonly string[] }[] = aliases;
+for (const { key, aliases } of controls) {
+  const keys = [key, ...aliases];
+  for (const name of keys) {
+    if (!name || controlKeys.has(name)) throw Error('Conflicting control key: ' + name);
+    controlKeys.add(name);
+  }
+  pluginControlAliases.set(key, keys);
+}
 
 /**
  * A plugin key is enabled unless a runtime-control row explicitly disables it
@@ -55,7 +63,7 @@ export async function pluginKeyEnabled(
   pluginKey: string,
   options?: { requireActive: boolean }
 ): Promise<boolean> {
-  const keys = pluginControlAliases[pluginKey] ?? [pluginKey];
+  const keys = pluginControlAliases.get(pluginKey) ?? [pluginKey];
   for (const key of keys) {
     let rows: readonly object[];
     try {

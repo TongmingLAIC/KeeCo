@@ -3,7 +3,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useEffect, useState, type JSX } from 'react';
 import { pollWhileVisible } from '@keeco/shared/hooks/pollWhileVisible';
-import { decodeCallValue, officeCallReceipt, record } from './callPresentation';
+import { decodeCallValue, record } from './callPresentation';
 import { previewText, type SessionViewState } from './sessionReducer';
 import type { LiveActivity } from './timelinePresentation';
 import { modelFailureSummary } from '@keeco/shared/modelFailure';
@@ -33,8 +33,7 @@ export function ToolDraftCard({
   void interfaceLanguage;
   const tool = state.previews[itemId]?.tool?.name;
   const view = describeToolDraft(tool, previewText(state, itemId, 'tool'), nameOf);
-  const title =
-    view.target && officeCallReceipt({ tool }) ? `${view.headline} ${view.target}` : view.headline;
+  const title = view.target && view.showTarget ? `${view.headline} ${view.target}` : view.headline;
   const Icon = toolIcon(view.category);
   return (
     <section className="sess-draft sess-dsh" aria-label={title}>

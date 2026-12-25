@@ -2,26 +2,20 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { loadConfig } from '@keeco/config';
 import { createPool } from '@keeco/storage';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  loadIndependentTestDatabase,
+  testDatabaseConfigPath,
+  boundedTestDatabase,
+  dropTestSchema
+} from './helpers/bounded-test-database.js';
 
-it.skipIf(!existsSync('.local/test-database.yaml'))(
+it.skipIf(!existsSync(testDatabaseConfigPath))(
   'migrates grants to the existing native executors without changing history or covering future/external executors',
   async () => {
-    const loaded = await loadConfig('.local/test-database.yaml');
-    if (!loaded.database) throw new Error('Independent test database required');
-    const daily = await loadConfig('config/local.yaml');
-    const endpoint = (value: string) => {
-      const url = new URL(value);
-      return `${url.hostname.replace('localhost', '127.0.0.1')}:${url.port || '5432'}${url.pathname}`;
-    };
-    if (daily.database)
-      expect(endpoint(loaded.database.connectionString)).not.toBe(
-        endpoint(daily.database.connectionString)
-      );
+    const testDatabase = await loadIndependentTestDatabase();
     const schema = `permission_${newEntityId().replaceAll('-', '')}`;
-    const pool = createPool(boundedTestDatabase(loaded.database, schema), () => {});
+    const pool = createPool(boundedTestDatabase(testDatabase, schema), () => {});
     try {
       await pool.query(`CREATE SCHEMA "${schema}"`);
       await pool.query(

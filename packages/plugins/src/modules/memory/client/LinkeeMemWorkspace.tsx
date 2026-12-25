@@ -1,5 +1,5 @@
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
-import { useEffect, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { scopedMemoryApi } from './api/scopedMemory';
@@ -27,8 +27,7 @@ import { HostCapabilityUnavailable } from '@keeco/components/advanced/HostCapabi
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 
 export default function LinkeeMemWorkspace({ librariesOnly }: { librariesOnly: boolean }) {
-  const { user, status } = useAuth();
-  const recentScope = status === 'authenticated' ? homeRecentScope(user) : undefined;
+  const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const requestsLibraries =
     params.has('library') ||
@@ -38,12 +37,6 @@ export default function LinkeeMemWorkspace({ librariesOnly }: { librariesOnly: b
     (params.has('library') || params.get('view') === 'libraries');
   const unsupportedScope =
     !openLibraries && librariesOnly && (params.has('scope') || params.has('section'));
-  useEffect(() => {
-    if (!unsupportedScope)
-      recordHomeUsage(recentScope, [
-        { kind: 'plugin', packageKey: linkeeMemConnection.serverName, entry: 'workspace' }
-      ]);
-  }, [recentScope, unsupportedScope]);
   if (openLibraries) return <MemoryLibraries />;
   if (requestsLibraries && !hostCapability('memoryLibraries'))
     return (

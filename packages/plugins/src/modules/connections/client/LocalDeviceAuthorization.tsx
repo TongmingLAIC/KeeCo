@@ -1,13 +1,13 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ConnectionIdentity } from './ConnectionInvitation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Modal } from '@keeco/components/basic';
-import { ExternalLink } from 'lucide-react';
+import { Alert, Button, IconButton, Modal } from '@keeco/components/basic';
+import { ExternalLink, Info, X } from 'lucide-react';
 import { apiRequest } from '@keeco/shared/api/client';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
-import { ConnectionBrowserButton } from './ConnectionBrowserButton';
+import { ConnectionBrowserButton, useConnectionBrowser } from './ConnectionBrowserButton';
 import './DeviceAuthorization.css';
 
 type Pending = { userCode: string; verificationUrl: string };
@@ -52,23 +52,56 @@ const activeChallengeRefetchGate = (query: {
   if (!query.state.error) return 'always';
   return isTransientNativeHostUnavailable(query.state.error) ? 'always' : false;
 };
+
+function EnterpriseIdentity({ name, origin }: { name?: string; origin: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const id = useId();
+  return (
+    <>
+      <div className="enterprise-login-name">
+        <h2>
+          <bdi>{name ?? interfaceCopy('连接企业')}</bdi>
+        </h2>
+        {name && (
+          <IconButton
+            label={interfaceCopy('查看服务地址')}
+            aria-expanded={expanded}
+            aria-controls={id}
+            icon={<Info size={17} />}
+            onClick={() => setExpanded((value) => !value)}
+          />
+        )}
+      </div>
+      <bdi id={id} className="enterprise-login-address" hidden={!!name && !expanded}>
+        {origin}
+      </bdi>
+    </>
+  );
+}
+
 export function LocalDeviceAuthorization({
   open,
   initialOrigin,
   enterpriseCode,
-  autoStart = true,
+  enterpriseName,
+  checking = false,
+  onUseInvitation,
+  autoStart = !onUseInvitation,
   onClose,
   onConnected
 }: {
   open: boolean;
   initialOrigin: string;
   enterpriseCode?: string;
+  enterpriseName?: string;
+  checking?: boolean;
   autoStart?: boolean;
+  onUseInvitation?(): void;
   onClose(): void;
   onConnected(): void;
 }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
+  useInterfaceLanguage();
+  const browser = useConnectionBrowser();
   const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -139,9 +172,7 @@ export function LocalDeviceAuthorization({
       // issuing a new one. Keep the old state visible if the request fails.
       const challenge = await request<Pending>('start', { origin: initialOrigin });
       setPending(challenge);
-      // For a desktop launch link, the user has just confirmed the site.
-      // The desktop host opens HTTPS links in the system browser.
-      if (!autoStart) window.open(verificationUrl(challenge), '_blank', 'noopener,noreferrer');
+      if (!autoStart) void browser.openBrowser(verificationUrl(challenge));
     });
   useEffect(() => {
     if (open && autoStart && !started.current) {
@@ -152,15 +183,52 @@ export function LocalDeviceAuthorization({
   const expired = ['expired', 'canceled', 'idle'].includes(status.data?.state ?? '');
   return (
     <Modal
+      {...(onUseInvitation && {
+        headerHidden: true,
+        rootClassName: 'enterprise-login-root keeco-startup-brand',
+        className: 'enterprise-login keeco-mobile-confirm',
+        classNames: {
+          mask: 'enterprise-login-mask',
+          container: 'enterprise-login-surface',
+          close: 'enterprise-login-close',
+          footer: 'enterprise-login-footer'
+        },
+        closeIcon: <X size={20} strokeWidth={1.8} />
+      })}
       title={
         <span className="connection-flow-title">
-          {interfaceCopy(enterpriseCode ? '加入企业' : '连接 KeeCo 账号')}
+          {interfaceCopy(
+            onUseInvitation ? '连接企业' : enterpriseCode ? '加入企业' : '连接 KeeCo 账号'
+          )}
         </span>
       }
       open={open}
       overlaySize="compact"
       footer={
-        pending ? (
+        onUseInvitation && !expired ? (
+          <div className="local-device-enterprise-actions">
+            <Button
+              type="primary"
+              presentation="medium-text"
+              mobileAction="primary"
+              block
+              disabled={checking || (busy && !!pending)}
+              loading={checking ? { delay: 200 } : browser.opening || (busy && !pending)}
+              onClick={pending ? () => void browser.openBrowser(verificationUrl(pending)) : start}
+            >
+              {interfaceCopy(pending ? '重新打开浏览器' : error ? '重试' : '登录并确认')}
+            </Button>
+            {pending ? (
+              <Button type="text" loading={busy} onClick={close}>
+                {interfaceCopy('取消本次授权')}
+              </Button>
+            ) : (
+              <Button type="text" disabled={busy} onClick={onUseInvitation}>
+                {interfaceCopy('使用已有邀请')}
+              </Button>
+            )}
+          </div>
+        ) : pending ? (
           <Button
             type={expired ? 'primary' : 'default'}
             className={expired ? undefined : 'keeco-decision-cancel'}
@@ -181,11 +249,20 @@ export function LocalDeviceAuthorization({
       destroyOnHidden
     >
       <div className="local-device-authorization">
-        <ConnectionIdentity
-          kind={enterpriseCode ? 'enterprise' : 'account'}
-          label={interfaceCopy('站点')}
-          name={initialOrigin}
-        />
+        {onUseInvitation ? (
+          <EnterpriseIdentity name={enterpriseName} origin={initialOrigin} />
+        ) : (
+          <ConnectionIdentity
+            kind={enterpriseCode ? 'enterprise' : 'account'}
+            label={interfaceCopy('站点')}
+            name={initialOrigin}
+          />
+        )}
+        {onUseInvitation && !pending && !busy && (
+          <p className="local-device-guide">
+            {interfaceCopy('在浏览器中完成授权后，请返回 KeeCo。')}
+          </p>
+        )}
         {error && <Alert type="error" title={error} />}
         {!pending ? (
           busy && (
@@ -195,7 +272,10 @@ export function LocalDeviceAuthorization({
           )
         ) : (
           <>
-            {!expired && (
+            {!expired && browser.error && (
+              <Alert type="error" title={interfaceCopy(browser.error)} />
+            )}
+            {!expired && !onUseInvitation && (
               <div className="local-device-actions">
                 <ConnectionBrowserButton
                   url={verificationUrl(pending)}

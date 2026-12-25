@@ -1,6 +1,8 @@
 apiVersion: keeco.dev/v1alpha1
 kind: Plugin
 metadata:
+  annotations:
+    keeco.dev/host-service: mobile
   name: meeting
   version: 1.0.0
   icon: icon.svg
@@ -28,6 +30,7 @@ metadata:
       - Recording
       - Meeting notes
 spec:
+  at: true
   patches:
     insert:
       - id: keeco-meeting

@@ -1,3 +1,4 @@
+import { SqliteReadCache, type ReadKey, type TableEffects } from './sqlite-read-cache.js';
 import { Worker } from 'node:worker_threads';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomBytes } from 'node:crypto';
@@ -65,6 +66,7 @@ interface DispatchTiming {
 // indexed state value. Keep worker IPC bounded, while allowing that value to
 // grow to the document host's existing 32 MiB transfer limit.
 const MAX_SQLITE_REQUEST_BYTES = 32 * 1024 * 1024;
+const SUSPENSION_LATENESS_MS = 500;
 const DEFAULT_REQUEST_DEADLINE_MS = 15_000;
 const DEFAULT_MIGRATION_DEADLINE_MS = 120_000;
 const DEFAULT_TRANSACTION_IDLE_MS = 5_000;
@@ -593,12 +595,14 @@ export class SqliteDatabase {
   }
   private sequence = 0;
   // An observation epoch, not a data entity ID. A restart conservatively dirties the backup.
-  private readonly observationEpoch = randomBytes(16).toString('hex');
+  private observationEpoch = randomBytes(16).toString('hex');
   private hasMigrationBaseline = false;
   private freshSetup: 'eligible' | 'active' | undefined;
-  private setupPoint: { point: MigrationPoint; revision: string; identity: string } | undefined;
+  private setupPoint:
+    { point: MigrationPoint; epoch: string; revision: string; identity: string } | undefined;
   private lastTotalChanges = 0;
   private writeGeneration = 0;
+  private readonly reads = new SqliteReadCache();
   /** Host-set write headroom in bytes; 0 = admission off (default). */
   private writeReservationBytes = 0;
   private closed = false;
@@ -615,6 +619,8 @@ export class SqliteDatabase {
       ): void;
       reject(error: Error, savepointStatements?: number): void;
       timer: ReturnType<typeof setTimeout>;
+      writes: boolean;
+      describe?: (effects: TableEffects) => void;
     }
   >();
   private readonly locks = new Map<string, Promise<unknown>>();
@@ -623,8 +629,13 @@ export class SqliteDatabase {
   private waiting = 0;
   private transactions = 0;
   private readonly transacting = new AsyncLocalStorage<{ open: boolean }>();
+  /** Absent while the connection is being replaced. */
+  private worker: Worker | undefined;
+  /** Settles when work may proceed again, either served or refused as {@link unavailable}. */
+  private recovering: Promise<void> | undefined;
+  /** Why work is refused at once while the driver keeps trying to reopen. */
+  private unavailable: SqliteOwnerError | undefined;
   private constructor(
-    private readonly worker: Worker,
     readonly path: string,
     private readonly requestDeadlineMs = DEFAULT_REQUEST_DEADLINE_MS,
     private readonly migrationDeadlineMs = DEFAULT_MIGRATION_DEADLINE_MS,
@@ -673,28 +684,36 @@ export class SqliteDatabase {
     const path = await realpath(full).catch(() =>
       realpath(dirname(full)).then((dir) => resolve(dir, basename(full)))
     );
-    const worker = new Worker(new URL('./sqlite-worker.js', import.meta.url), {
-      workerData: { path },
-      resourceLimits: { maxOldGenerationSizeMb: 128 },
-      execArgv: process.execArgv.filter((argument) => !argument.startsWith('--input-type'))
-    });
     const database = new SqliteDatabase(
-      worker,
       path,
       requestDeadlineMs,
       migrationDeadlineMs,
       options.transactionIdleMs
     );
+    if (await database.startWorker()) database.freshSetup = 'eligible';
+    return database;
+  }
+
+  private openDeadlineMs(): number {
+    return Math.max(DEFAULT_REQUEST_DEADLINE_MS, this.requestDeadlineMs);
+  }
+
+  /** Resolves once the worker owns the database; true when it created the file. */
+  private async startWorker(): Promise<boolean> {
+    const worker = new Worker(new URL('./sqlite-worker.js', import.meta.url), {
+      workerData: { path: this.path },
+      resourceLimits: { maxOldGenerationSizeMb: 128 },
+      execArgv: process.execArgv.filter((argument) => !argument.startsWith('--input-type'))
+    });
     let readyTimer: ReturnType<typeof setTimeout>;
-    const ready = new Promise<void>((resolveReady, reject) => {
+    const ready = new Promise<boolean>((resolveReady, reject) => {
       readyTimer = setTimeout(
         () => reject(new SqliteOwnerError('sqlite_open_deadline')),
-        Math.max(DEFAULT_REQUEST_DEADLINE_MS, requestDeadlineMs)
+        this.openDeadlineMs()
       );
       worker.once('message', (message) => {
-        if (message.fresh) database.freshSetup = 'eligible';
         return message.ready
-          ? resolveReady()
+          ? resolveReady(message.fresh === true)
           : reject(workerError(message.error, message.code ?? message.error, 'sqlite_open_failed'));
       });
       worker.once('error', reject);
@@ -705,18 +724,21 @@ export class SqliteDatabase {
       );
     });
     worker.on('message', (message) => {
-      if (message.id === undefined) return;
-      const waiting = database.pending.get(message.id);
+      if (message.id === undefined || this.worker !== worker) return;
+      const waiting = this.pending.get(message.id);
       if (!waiting) return;
       clearTimeout(waiting.timer);
-      database.pending.delete(message.id);
+      this.pending.delete(message.id);
       if (
         typeof message.totalChanges === 'number' &&
-        message.totalChanges !== database.lastTotalChanges
+        message.totalChanges !== this.lastTotalChanges
       ) {
-        database.lastTotalChanges = message.totalChanges;
-        database.writeGeneration++;
+        this.lastTotalChanges = message.totalChanges;
+        this.writeGeneration++;
+        // Rows changed by a request that did not look like a write.
+        if (!waiting.writes) this.reads.invalidate();
       }
+      if (message.effects) waiting.describe?.(message.effects);
       if (message.snapshotChanged)
         waiting.reject(new SnapshotChanged('sqlite_compare_and_swap_failed'));
       else if (message.error)
@@ -727,16 +749,85 @@ export class SqliteDatabase {
       else
         waiting.resolve({ results: message.result, manifest: message.manifest }, message.workerMs);
     });
-    worker.on('error', (error) => database.fail(error));
-    worker.on('exit', () => database.fail(new SqliteOwnerError('sqlite_owner_closed')));
+    worker.on('error', (error) => {
+      if (this.worker === worker) this.fail(error);
+    });
+    worker.on('exit', () => {
+      if (this.worker === worker) this.fail(new SqliteOwnerError('sqlite_owner_closed'));
+    });
     try {
-      await ready;
-      return database;
+      const fresh = await ready;
+      this.worker = worker;
+      return fresh;
     } catch (error) {
       await worker.terminate();
       throw error;
     } finally {
       clearTimeout(readyTimer!);
+    }
+  }
+
+  /**
+   * A request that outlived its deadline has an unknown outcome and may still
+   * occupy the worker, so the connection is replaced rather than reused. The
+   * gate holds later work for one open deadline; after that work is refused
+   * while reopening continues, so the driver serves again without a restart.
+   */
+  private recover(error: SqliteOwnerError): void {
+    const worker = this.worker!;
+    if (this.closing) {
+      this.fail(error);
+      void worker.terminate();
+      return;
+    }
+    this.worker = undefined;
+    this.rejectPending(error);
+    let release!: () => void;
+    const recovering = new Promise<void>((resolveHeld) => (release = resolveHeld));
+    const proceed = () => {
+      clearTimeout(timer);
+      if (this.recovering === recovering) this.recovering = undefined;
+      release();
+    };
+    let failure = new SqliteOwnerError('sqlite_open_deadline');
+    const timer = setTimeout(() => {
+      this.unavailable = failure;
+      proceed();
+    }, this.openDeadlineMs());
+    void this.reopen(worker, (cause) => {
+      failure = cause;
+      if (this.unavailable) this.unavailable = cause;
+    }).then(proceed);
+    this.recovering = recovering;
+    if (this.gate) return;
+    this.gate = recovering;
+    void recovering.then(() => {
+      if (this.gate === recovering) this.gate = undefined;
+    });
+  }
+
+  /** The old worker holds the owner lock, so nothing can reopen before it has stopped. */
+  private async reopen(old: Worker, failed: (cause: SqliteOwnerError) => void): Promise<void> {
+    await old.terminate().catch(() => undefined);
+    this.observationEpoch = randomBytes(16).toString('hex');
+    this.lastTotalChanges = 0;
+    this.writeGeneration++;
+    this.reads.invalidate();
+    for (let delayMs = 1_000; !this.closed; delayMs = Math.min(delayMs * 2, 30_000)) {
+      try {
+        await this.startWorker();
+        this.unavailable = undefined;
+        // Closing did not wait for a connection that was still opening.
+        if (this.closed) await this.worker!.terminate();
+        return;
+      } catch (error) {
+        failed(
+          error instanceof SqliteOwnerError
+            ? error
+            : new SqliteOwnerError('sqlite_open_failed', String(error))
+        );
+      }
+      await new Promise((next) => setTimeout(next, delayMs).unref());
     }
   }
 
@@ -748,6 +839,10 @@ export class SqliteDatabase {
       error instanceof SqliteOwnerError
         ? error
         : new SqliteOwnerError('sqlite_owner_closed', error.message);
+    this.rejectPending(failure);
+  }
+
+  private rejectPending(failure: SqliteOwnerError) {
     for (const request of this.pending.values()) {
       clearTimeout(request.timer);
       request.reject(failure);
@@ -859,17 +954,37 @@ export class SqliteDatabase {
       }
       if (this.closed) throw new SqliteOwnerError('sqlite_owner_closed');
     }
+    const worker = this.worker;
+    // Otherwise only a transaction open when its connection was replaced gets here without one.
+    if (!worker) throw this.unavailable ?? new SqliteOwnerError('sqlite_transaction_ended');
     const id = ++this.sequence;
-    return new Promise((resolveRequest, reject) => {
-      const timer = setTimeout(() => {
-        this.fail(new SqliteOwnerError('sqlite_request_deadline'));
-        void this.worker.terminate();
-      }, deadlineMs);
+    // Dropped when a write is posted and again when it settles, so no read that
+    // overlaps it can leave an answer behind.
+    const written = statements.filter(mutatesDatabase);
+    const writes = written.length > 0;
+    if (writes) this.reads.written(written);
+    // Inside a transaction the schema may still be rolled back.
+    const describe = writes && !tx ? this.reads.describe(written) : undefined;
+    return new Promise((resolveRequest, rejectRequest) => {
+      const reject = (error: Error) => {
+        if (writes) this.reads.written(written);
+        rejectRequest(error);
+      };
+      const arm = () => {
+        const due = performance.now() + deadlineMs;
+        return setTimeout(() => {
+          const request = this.pending.get(id)!;
+          // A timer this late means the host itself was suspended, not that the request ran long.
+          if (performance.now() - due > SUSPENSION_LATENESS_MS) request.timer = arm();
+          else this.recover(new SqliteOwnerError('sqlite_request_deadline'));
+        }, deadlineMs);
+      };
       this.pending.set(id, {
         resolve: (answer, workerMs) => {
           if (timing && workerMs !== undefined) timing.workerMs = workerMs;
           // Moving SAVEPOINT and RELEASE to the worker saves messages, not SQL.
           if (timing && tx?.savepoint) timing.statements += 2;
+          if (writes) this.reads.written(written);
           resolveRequest(
             guarded
               ? {
@@ -889,10 +1004,13 @@ export class SqliteDatabase {
                 reject(error);
               }
             : reject,
-        timer
+        timer: arm(),
+        writes,
+        ...(describe && { describe })
       });
-      this.worker.postMessage({
+      worker.postMessage({
         id,
+        ...(describe && { describe: true }),
         ...(timing && { measure: true }),
         statements,
         transaction,
@@ -908,12 +1026,39 @@ export class SqliteDatabase {
   }
   async query(sql: string, params: SqliteValue[] = [], label?: string): Promise<SqliteResult> {
     const statements = [{ sql, params }];
+    const key = this.readKey(statements);
+    const known = key === undefined ? undefined : this.reads.get(key);
+    if (known) return known[0]!;
+    const keep = key === undefined ? undefined : this.reads.begin(key);
     const result = (
       await this.measure('query', statements, (timing) => this.send(statements, { timing }), label)
     ).results[0]!;
+    keep?.([result]);
     if (mutatesDatabase(statements[0]!)) this.notifyCommit(statements);
     return result;
   }
+
+  /** Undefined unless a repeated answer would pass every check `send` applies to these reads. */
+  private readKey(statements: readonly SqliteStatement[]): ReadKey | undefined {
+    if (
+      this.gate ||
+      !this.worker ||
+      this.closed ||
+      this.closing ||
+      this.transacting.getStore()?.open ||
+      this.lifecycleRevoked()
+    )
+      return undefined;
+    const guards = (this.commitGuards.getStore() ?? [])
+      .filter((scope) => scope.active)
+      .flatMap((scope) => scope.guards);
+    return this.reads.key(statements, guards.length ? compactCommitGuards(guards) : guards);
+  }
+
+  private lifecycleRevoked(): boolean {
+    return !!this.lifecycleFences.getStore()?.some((fence) => Atomics.load(fence, 0) !== 0);
+  }
+
   transaction(statements: SqliteStatement[]): Promise<SqliteResult[]> {
     return this.executeTransaction(statements, this.requestDeadlineMs);
   }
@@ -954,6 +1099,7 @@ export class SqliteDatabase {
         name === 'begin' ? queuedAt : undefined
       );
     let inFlight = 0;
+    let written = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let expire!: (error: SqliteOwnerError) => void;
     const expired = new Promise<never>((_, reject) => (expire = reject));
@@ -980,10 +1126,24 @@ export class SqliteDatabase {
       idle();
       const run = async (statements: SqliteStatement[], label?: string, savepoint = false) => {
         if (!scope.open) throw new SqliteOwnerError('sqlite_transaction_ended');
+        // Until it writes, the transaction holding the connection reads the committed rows.
+        if (statements.some(mutatesDatabase)) written = true;
+        const key =
+          written || savepoint || this.lifecycleRevoked()
+            ? undefined
+            : this.reads.key(statements, []);
+        const known = key === undefined ? undefined : this.reads.get(key);
+        if (known) {
+          clearTimeout(timer);
+          if (inFlight === 0) idle();
+          return known;
+        }
+        const keep = key === undefined ? undefined : this.reads.begin(key);
         clearTimeout(timer);
         inFlight++;
         try {
           const answer = await phase('run', statements, label, savepoint);
+          keep?.(answer.results);
           mutations.push(...statements.filter(mutatesDatabase));
           return answer.results;
         } finally {
@@ -1014,8 +1174,12 @@ export class SqliteDatabase {
       }
       throw error;
     } finally {
-      if (this.gate === gate) this.gate = undefined;
-      release();
+      const leave = () => {
+        if (this.gate === gate) this.gate = undefined;
+        release();
+      };
+      if (this.recovering) void this.recovering.then(leave);
+      else leave();
     }
   }
 
@@ -1025,9 +1189,17 @@ export class SqliteDatabase {
     rebuild = false,
     expectedRevision?: string
   ): Promise<SqliteResult[]> {
+    const key =
+      rebuild || expectedRevision !== undefined || !statements.length
+        ? undefined
+        : this.readKey(statements);
+    const known = key === undefined ? undefined : this.reads.get(key);
+    if (known) return Promise.resolve(known);
+    const keep = key === undefined ? undefined : this.reads.begin(key);
     return this.measure('transaction', statements, (timing) =>
       this.send(statements, { transaction: true, deadlineMs, rebuild, expectedRevision, timing })
     ).then((answer) => {
+      keep?.(answer.results);
       if (statements.some(mutatesDatabase)) this.notifyCommit(statements);
       return answer.results;
     });
@@ -1173,7 +1345,11 @@ export class SqliteDatabase {
           (await snapshotIdentity(previousPoint.point)) !== previousPoint.identity
         )
           throw new SqliteOwnerError('sqlite_corrupt');
-        const reuse = previousPoint && previousPoint.revision === revision;
+        // A revision counts changes of one connection, so it only compares within its epoch.
+        const reuse =
+          previousPoint &&
+          previousPoint.epoch === this.observationEpoch &&
+          previousPoint.revision === revision;
         if (previousPoint && !reuse) await this.commitMigrationPoint(previousPoint.point);
         const point = reuse ? previousPoint.point : await this.createMigrationPoint();
         const identity = setup
@@ -1221,6 +1397,7 @@ export class SqliteDatabase {
         if (setup) {
           this.setupPoint = {
             point,
+            epoch: this.observationEpoch,
             revision: String(results.at(-1)!.rows[0]!['revision']),
             identity
           };
@@ -1280,13 +1457,13 @@ export class SqliteDatabase {
       // was queued behind it, finishes before the worker is asked to close.
       this.closing = (async () => {
         while (this.gate) await this.gate;
-        await this.send([], { close: true });
+        if (!this.closed && !this.unavailable) await this.send([], { close: true });
       })();
       try {
         await this.closing;
       } finally {
         this.closed = true;
-        await this.worker.terminate();
+        await this.worker?.terminate();
       }
     })().catch((error) => {
       this.closeRequested = undefined;

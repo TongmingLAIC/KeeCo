@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { configSchema, type AppConfig } from '@keeco/config';
+import { ConnectionsService, SqlConnectionCoreStore, WEB_HOST_FACTS } from '@keeco/connections';
+import { apiBundle } from '@keeco/plugins';
+import type { WebConnectionProvider } from '@keeco/plugins/composition/bindings/web.connection';
 import type { createPool } from '@keeco/storage';
+import { assembleChannelAdapters } from '../apps/api/src/composition/web/channel-adapters-assembly.js';
 import {
   assembleConnectionsPlane,
   assembleConnectorProviders,
   type ConnectorProvidersDeps
 } from '../apps/api/src/composition/web/connections-assembly.js';
 import { PluginUnavailableError } from '../apps/api/src/plugin-errors.js';
-import type { PlatformRuntime } from '../apps/api/src/runtime.js';
-import { webFeishuInstallation } from '../apps/api/src/web-feishu-installation.js';
+import { createPlatformRuntime, type PlatformRuntime } from '../apps/api/src/runtime.js';
 
 type Pool = ReturnType<typeof createPool>;
 
@@ -40,6 +43,7 @@ function harness(overrides: {
     authorization: { marker: 'authorization' }
   };
   const runtime = {
+    compositionProfile: apiBundle,
     composition: {
       mount: async (registration: { name: string }) => {
         mounted.push(registration.name);
@@ -67,7 +71,6 @@ function harness(overrides: {
     coreMemory: null,
     credentialStore,
     captureAccountPlugin: async () => undefined,
-    connectionCoreStore: null,
     runtimePluginControls: null,
     accountIdentity: overrides.credentials ? ({ resolve: async () => null } as never) : null
   };
@@ -75,17 +78,15 @@ function harness(overrides: {
     pool: overrides.pool,
     runtime,
     config: testConfig,
-    credentialStore,
+    webConnection: null,
     projectRepositories: null,
     projectRepositoryClones: null,
     repositoryHosting: undefined,
-    feishuChannel: undefined,
+    connectorChannels: new Map(),
     secretsBox: null,
-    captureFeishu: overrides.pool
-      ? webFeishuInstallation(overrides.pool, 'fixture-feishu', () => false)
-      : async () => {
-          throw new PluginUnavailableError('飞书');
-        },
+    captureDirectory: async () => {
+      throw new PluginUnavailableError();
+    },
     runtimePluginControls: null,
     runStore: {} as never,
     runActorActive: async () => true,
@@ -93,8 +94,12 @@ function harness(overrides: {
     apiRunLedger: null
   };
   return {
-    plane: () => assembleConnectionsPlane(planeDeps),
-    providers: () => assembleConnectorProviders(providerDeps),
+    planeDeps,
+    providerDeps,
+    plane: (providers?: readonly WebConnectionProvider[]) =>
+      assembleConnectionsPlane({ ...planeDeps, ...(providers ? { providers } : {}) }),
+    providers: (options: Partial<ConnectorProvidersDeps> = {}) =>
+      assembleConnectorProviders({ ...providerDeps, ...options }),
     mounted,
     mountAllNames,
     deviceTrustForPrincipal,
@@ -107,6 +112,7 @@ describe('assembleConnectionsPlane', () => {
     const h = harness({ pool: null });
     const plane = await h.plane();
     expect(plane.deviceTrust).toBeNull();
+    expect(plane.webConnection).toBeNull();
     expect(plane.cloudNodeId).toBeNull();
     expect(plane.cloudHandoffStore).toBeNull();
     expect(plane.cloudHandoffGovernance).toBeNull();
@@ -141,7 +147,8 @@ describe('assembleConnectionsPlane', () => {
   it('mounts Starmap once after the connections host and auth methods', async () => {
     const { pool } = fakePool([{ id: 'node-1' }]);
     const h = harness({ pool, credentials: true, standardPlugins: true });
-    await h.plane();
+    const plane = await h.plane();
+    expect(plane.webConnection?.operations).toEqual({ marker: 'connection-service' });
     expect(h.mounted).toEqual([
       '@keeco/identity/authorization',
       '@keeco/connections/host-facts',
@@ -155,6 +162,93 @@ describe('assembleConnectionsPlane', () => {
       '@keeco/plugins/starmap'
     ]);
   });
+
+  it.each(['absent', 'disabled', 'operations-only', 'complete'])(
+    'keeps authorization, device trust and messaging active with the connection provider %s',
+    async (mode) => {
+      const { pool } = fakePool([{ id: 'node-1' }]);
+      const h = harness({ pool, credentials: true, standardPlugins: true });
+      const runtime = await createPlatformRuntime(
+        16,
+        {},
+        mode === 'disabled' ? [{ id: 'keeco-connections', disabled: true }] : []
+      );
+      try {
+        const channels = await assembleChannelAdapters({
+          pool,
+          runtime,
+          secretsBox: null,
+          dbSchema: 'keeco',
+          captureAccountPlugin: h.planeDeps.captureAccountPlugin
+        });
+        const operations = new ConnectionsService({ store: null });
+        const replacement: WebConnectionProvider = async () => ({ operations });
+        const plane = await assembleConnectionsPlane({
+          ...h.planeDeps,
+          runtime,
+          credentialStore: channels.credentialStore,
+          ...(mode === 'operations-only'
+            ? { providers: [replacement] }
+            : mode === 'absent'
+              ? { providers: [] }
+              : {})
+        });
+        await assembleConnectorProviders({
+          ...h.providerDeps,
+          runtime,
+          webConnection: plane.webConnection,
+          connectorChannels: channels.connectorChannels
+        });
+        expect(!!plane.webConnection).toBe(mode === 'operations-only' || mode === 'complete');
+        if (mode === 'operations-only') expect(plane.webConnection?.operations).toBe(operations);
+        expect(plane.deviceTrust).not.toBeNull();
+        expect(!!runtime.context.get('connections')).toBe(mode === 'complete');
+        expect(!!runtime.context.get('egress')).toBe(mode === 'complete');
+        expect(runtime.context.get('authorization')).toBeDefined();
+        expect(channels.channelRegistry.providers()).toContain('feishu');
+        const active = runtime.composition
+          .snapshot()
+          .filter((entry) => entry.active)
+          .map((entry) => entry.name);
+        expect(active).toContain('@keeco/plugins/starmap');
+        expect(active.includes('@keeco/plugins/github')).toBe(mode === 'complete');
+      } finally {
+        await runtime.close();
+      }
+    }
+  );
+
+  it('takes storage, operations and host facts from the selected provider and rejects ambiguity before mounting', async () => {
+    const { pool } = fakePool([{ id: 'node-1' }]);
+    const h = harness({ pool, credentials: true });
+    const operations = new ConnectionsService({ store: null });
+    const replacement: WebConnectionProvider = async ({ storage, mount }) => {
+      await mount({
+        name: 'custom-connections',
+        plugin: { name: 'custom-connections', apply() {} }
+      });
+      return {
+        operations,
+        connectors: {
+          core: new SqlConnectionCoreStore(storage),
+          registry: () => null,
+          facts: { ...WEB_HOST_FACTS, loopbackCallback: false }
+        }
+      };
+    };
+    await expect(h.plane([replacement, replacement])).rejects.toThrow(
+      'ambiguous_web_connection_provider'
+    );
+    expect(h.mounted).toEqual([]);
+    const { webConnection } = await h.plane([replacement]);
+    expect(webConnection?.operations).toBe(operations);
+    expect(webConnection?.connectors?.facts.loopbackCallback).toBe(false);
+    expect(h.mounted).toEqual([
+      '@keeco/identity/authorization',
+      'custom-connections',
+      '@keeco/plugins/starmap'
+    ]);
+  });
 });
 
 describe('assembleConnectorProviders', () => {
@@ -163,7 +257,6 @@ describe('assembleConnectorProviders', () => {
     const providers = await h.providers();
     expect(h.mounted).toEqual([]);
     expect(h.mountAllNames).toEqual([]);
-    expect(providers.connectionService).toBeNull();
     expect(providers.connectionInteractions).toBeUndefined();
     expect(providers.connectorRunAuthority).not.toBeNull();
     expect(h.preparedConnectorAuthority.current).toBe(providers.connectorRunAuthority);
@@ -172,14 +265,15 @@ describe('assembleConnectorProviders', () => {
 
   it('mounts repository providers, feishu and the connector run authority', async () => {
     const { pool } = fakePool([{ id: 'node-1' }]);
-    const h = harness({ pool, credentials: true });
-    const providers = await h.providers();
+    const h = harness({ pool });
+    const { webConnection } = await harness({ pool, credentials: true }).plane();
+    const providers = await h.providers({ webConnection });
     expect(h.mounted).toEqual([
       '@keeco/plugins/github',
       '@keeco/plugins/gitee',
       '@keeco/execution-plane/connector-run-authority'
     ]);
     expect(h.mountAllNames).toEqual([['@keeco/plugins/feishu']]);
-    expect(providers.connectionService).toEqual({ marker: 'connection-service' });
+    expect(providers.connectorTarget).not.toBeNull();
   });
 });

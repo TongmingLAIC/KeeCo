@@ -1,0 +1,130 @@
+.sess-goal-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.sess-goal-heading h3,
+.sess-goal-create h4 {
+  margin: 0;
+}
+.sess-goal-heading p,
+.sess-goal-help,
+.sess-goal-empty,
+.sess-goal-schedule,
+.sess-goal-budget p {
+  color: var(--sess-muted);
+  font-size: 12px;
+  margin: 6px 0 0;
+}
+.sess-goal-card {
+  padding: 16px 0;
+  border-top: 1px solid var(--sess-border);
+}
+.sess-goal-card-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.sess-goal-card-heading strong {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.sess-goal-status {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--sess-muted);
+}
+.sess-goal-status[data-status='active'] {
+  color: var(--sess-accent);
+}
+.sess-goal-status[data-status='budget_exhausted'] {
+  color: var(--keeco-color-warning, #b77a35);
+}
+.sess-goal-limits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin: 12px 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.sess-goal-limits dt {
+  color: var(--sess-muted);
+}
+.sess-goal-limits dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+}
+.sess-goal-budget {
+  border-left: 2px solid var(--sess-border);
+  padding-left: 12px;
+  margin-bottom: 12px;
+}
+.sess-goal-create {
+  container-type: inline-size;
+  border-top: 1px solid var(--sess-border);
+  margin-top: 20px;
+  padding-top: 20px;
+}
+.sess-goal-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+@container (max-width: 380px) {
+  .sess-goal-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.sess-goal-create > button {
+  align-self: flex-start;
+}
+.sess-goal-review {
+  margin-block: 12px;
+}
+.sess-goal-review .sess-goal-help {
+  margin: 4px 0 0;
+}
+.sess-goal-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 16px;
+  margin: 16px 0;
+}
+.sess-goal-settings label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sess-goal-attention {
+  margin: 8px 0;
+  color: var(--app-text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.sess-goal-pane[data-mobile-host] {
+  padding-block-end: max(var(--keeco-space-4), var(--safe-area-inset-bottom, 0px));
+}
+
+.sess-goal-pane[data-mobile-host] h2 {
+  margin: 0;
+  font-size: var(--keeco-mobile-section);
+  font-weight: var(--keeco-weight-medium);
+}
+
+.sess-goal-pane[data-mobile-host] .sess-goal-create > button {
+  width: 100%;
+  min-height: 44px;
+}
+
+.sess-goal-pane[data-mobile-host] .sess-goal-help {
+  margin: 0;
+  color: var(--keeco-mobile-secondary);
+  font-size: var(--keeco-mobile-label);
+}

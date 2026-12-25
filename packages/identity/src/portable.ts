@@ -105,3 +105,5 @@ export {
   personalDataOwnerRef,
   type PersonalDataOwner
 } from './personal-data-owner.js';
+
+export * from './device-authorization-flow.js';

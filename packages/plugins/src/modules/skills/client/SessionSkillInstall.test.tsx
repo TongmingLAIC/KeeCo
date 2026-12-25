@@ -1,14 +1,16 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
+import { ApiError } from '@keeco/shared/api/errors';
 import type { SkillHubDetail, SkillHubSearchItem } from '@keeco/shared/api/types/skillHub';
 import { skillHubApi } from './api/skillHub';
-import { SessionSkillInstall } from './SessionSkillInstall';
+import { SessionSkillInstall, type SkillInstallStart } from './SessionSkillInstall';
 
 vi.mock('./api/skillHub', () => ({
   skillHubApi: {
     detail: vi.fn(),
     listSources: vi.fn(),
+    previewPublic: vi.fn(),
     search: vi.fn(),
     searchRepositories: vi.fn()
   }
@@ -33,14 +35,10 @@ const detail: SkillHubDetail = {
   installed: null
 };
 
-function mount() {
+function mount(start: SkillInstallStart = { sourceKey: 'community', remoteAssetId: 'asset-one' }) {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <SessionSkillInstall
-        start={{ sourceKey: 'community', remoteAssetId: 'asset-one' }}
-        scope="session-one"
-        onClose={vi.fn()}
-      />
+      <SessionSkillInstall start={start} scope="session-one" onClose={vi.fn()} />
     </QueryClientProvider>
   );
 }
@@ -48,6 +46,197 @@ function mount() {
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+});
+
+it('explains package incompatibility without offering installation on macOS', async () => {
+  vi.mocked(skillHubApi.previewPublic).mockRejectedValue(
+    new ApiError(422, 'Incompatible platform', {
+      error: {
+        code: 'hub_incompatible_platform',
+        platform: {
+          target: { operatingSystem: 'darwin', clientType: 'desktop' },
+          compatibility: { operatingSystems: ['linux', 'win32'], clientTypes: [] }
+        }
+      }
+    })
+  );
+  mount({
+    packageUrl:
+      'https://linkee.ac.cn/api/skills/package?id=01a1e91c-84a8-7043-ae13-4ea6693db1e3&version=1.0.2'
+  });
+  expect(await screen.findByText(/不支持 macOS，仅支持 Linux \/ Windows/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /确认安装/ })).toBeNull();
+});
+
+it('names an unknown platform in Chinese instead of leaking the raw platform code', async () => {
+  vi.mocked(skillHubApi.previewPublic).mockRejectedValue(
+    new ApiError(422, 'Incompatible platform', {
+      error: {
+        code: 'hub_incompatible_platform',
+        platform: {
+          target: { operatingSystem: 'future_os', clientType: 'desktop' },
+          compatibility: { operatingSystems: ['future_os2'], clientTypes: [] }
+        }
+      }
+    })
+  );
+  mount({
+    packageUrl:
+      'https://linkee.ac.cn/api/skills/package?id=01a1e91c-84a8-7043-ae13-4ea6693db1e3&version=1.0.2'
+  });
+  expect(await screen.findByText(/不支持 其他平台，仅支持 其他平台/)).toBeTruthy();
+});
+
+it('names package findings in the UI language instead of the server message', async () => {
+  vi.mocked(skillHubApi.previewPublic).mockResolvedValue({
+    data: [
+      {
+        id: 'acquisition-one',
+        status: 'previewed',
+        sourceKey: 'community',
+        remoteAssetId: 'asset-one',
+        requestedVersion: '1.0.2',
+        actualVersion: '1.0.2',
+        archiveDigest: null,
+        manifestDigest: null,
+        entryContentDigest: null,
+        integrity: 'snapshot',
+        findings: [
+          {
+            code: 'compatibility_unknown',
+            message: 'Platform compatibility has not been fully declared.',
+            severity: 'warning'
+          },
+          {
+            code: 'file_too_large',
+            message: 'Entry big.bin exceeds the 8 MiB community per-file cap.',
+            severity: 'blocking',
+            details: { path: 'big.bin' }
+          },
+          {
+            code: 'reference_budget_exceeded',
+            message: 'Reference assets exceed the local 4 MiB budget.',
+            severity: 'blocking'
+          }
+        ],
+        failure: null,
+        installable: false,
+        localSkillId: null,
+        localRevisionId: null,
+        publicationDigest: null,
+        createdAt: '2026-12-02T00:00:00+08:00',
+        updatedAt: '2026-12-02T00:00:00+08:00',
+        entryHead: null,
+        files: [],
+        alreadyInstalled: null
+      }
+    ]
+  });
+  mount({
+    packageUrl:
+      'https://linkee.ac.cn/api/skills/package?id=01a1e91c-84a8-7043-ae13-4ea6693db1e3&version=1.0.2'
+  });
+  expect(await screen.findByText('该技能尚未完整声明平台兼容性。')).toBeTruthy();
+  expect(screen.getByText('文件 big.bin 超过社区单文件 8 MiB 限制。')).toBeTruthy();
+  expect(screen.getByText('参考资料超过 4 MiB 导入上限。')).toBeTruthy();
+  expect(
+    screen.queryByText(/Platform compatibility|exceeds the 8 MiB|exceeds the local 4 MiB/)
+  ).toBeNull();
+});
+
+it('names an acquisition failure in the UI language instead of the server message', async () => {
+  vi.mocked(skillHubApi.previewPublic).mockResolvedValue({
+    data: [
+      {
+        id: 'acquisition-two',
+        status: 'failed',
+        sourceKey: 'community',
+        remoteAssetId: 'asset-two',
+        requestedVersion: '1.0.2',
+        actualVersion: null,
+        archiveDigest: null,
+        manifestDigest: null,
+        entryContentDigest: null,
+        integrity: null,
+        findings: [
+          {
+            code: 'hub_archive_unsafe',
+            message: 'Package is not a readable ZIP archive.',
+            severity: 'blocking'
+          }
+        ],
+        failure: {
+          code: 'hub_archive_unsafe',
+          message: 'Package is not a readable ZIP archive.'
+        },
+        installable: false,
+        localSkillId: null,
+        localRevisionId: null,
+        publicationDigest: null,
+        createdAt: '2026-12-02T00:00:00+08:00',
+        updatedAt: '2026-12-02T00:00:00+08:00',
+        entryHead: null,
+        files: [],
+        alreadyInstalled: null
+      }
+    ]
+  });
+  mount({
+    packageUrl:
+      'https://linkee.ac.cn/api/skills/package?id=01a1e91c-84a8-7043-ae13-4ea6693db1e3&version=1.0.2'
+  });
+  expect(
+    (await screen.findAllByText('技能包包含不安全或损坏的文件，已拒绝导入。')).length
+  ).toBeGreaterThan(0);
+  expect(screen.queryByText(/Package is not a readable ZIP archive/)).toBeNull();
+});
+
+it('names an incompatible platform failure in the UI language', async () => {
+  vi.mocked(skillHubApi.previewPublic).mockResolvedValue({
+    data: [
+      {
+        id: 'acquisition-three',
+        status: 'failed',
+        sourceKey: 'community',
+        remoteAssetId: 'asset-three',
+        requestedVersion: '1.0.2',
+        actualVersion: null,
+        archiveDigest: null,
+        manifestDigest: null,
+        entryContentDigest: null,
+        integrity: null,
+        findings: [
+          {
+            code: 'hub_incompatible_platform',
+            message: 'The skill instructions have their own runtime requirements.',
+            severity: 'blocking'
+          }
+        ],
+        failure: {
+          code: 'hub_incompatible_platform',
+          message: 'The skill instructions have their own runtime requirements.'
+        },
+        installable: false,
+        localSkillId: null,
+        localRevisionId: null,
+        publicationDigest: null,
+        createdAt: '2026-12-02T00:00:00+08:00',
+        updatedAt: '2026-12-02T00:00:00+08:00',
+        entryHead: null,
+        files: [],
+        alreadyInstalled: null
+      }
+    ]
+  });
+  mount({
+    packageUrl:
+      'https://linkee.ac.cn/api/skills/package?id=01a1e91c-84a8-7043-ae13-4ea6693db1e3&version=1.0.2'
+  });
+  expect(
+    (await screen.findAllByText('技能说明声明了自身的运行环境要求，请在符合要求的设备上安装。'))
+      .length
+  ).toBeGreaterThan(0);
+  expect(screen.queryByText(/own runtime requirements/)).toBeNull();
 });
 
 it('shows when the upstream skill was last updated', async () => {

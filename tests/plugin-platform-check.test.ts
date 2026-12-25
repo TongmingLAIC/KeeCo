@@ -1,10 +1,16 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it, onTestFinished } from 'vitest';
 import { systemApplications, systemCatalog } from '@keeco/plugins/composition/system-ui';
-import { personalLocalProfile } from '@keeco/plugins/composition';
+import desktopFileProviders from '@keeco/plugins/composition/bindings/desktop.files';
+import {
+  apiProfile,
+  officeScopeProfile,
+  personalLocalProfile,
+  platformProfile
+} from '@keeco/plugins/composition';
 import {
   hostRosters,
   mobileProfile,
@@ -12,7 +18,11 @@ import {
   shippedDeclaration,
   supportsHostPlatform
 } from '@keeco/plugins/composition/portable';
-import { systemFactories as desktopSystemFactories } from '../apps/api/src/desktop-system-factories.generated.js';
+import {
+  desktopProviders,
+  desktopSystemBundles,
+  systemFactories as desktopSystemFactories
+} from '../apps/api/src/desktop-system-factories.generated.js';
 import { systemFactories as desktopFileFactories } from '../apps/api/src/desktop-file-factories.generated.js';
 import { systemFactories as mobileFactories } from '../apps/mobile/host/system-factories.generated.js';
 import {
@@ -112,12 +122,28 @@ it('reads each shipped manifest the way hosts admit its bundle', async () => {
 
 it('derives each host roster from the manifests it admits', async () => {
   const plugins = await readShippedPlugins(repoRoot);
-  for (const host of HOSTS)
-    expect([...hostRosters[host.key]], host.key).toEqual(hostRoster(plugins, host));
+  const profiles = {
+    desktop: [...platformProfile, ...personalLocalProfile, ...officeScopeProfile],
+    mobile: mobileProfile,
+    web: [...platformProfile, ...apiProfile]
+  };
+  for (const host of HOSTS) {
+    const names = hostRosters[host.key as keyof typeof hostRosters];
+    expect([...names], host.key).toEqual(hostRoster(plugins, host));
+    const profile = profiles[host.key as keyof typeof profiles];
+    for (const name of names) {
+      for (const entry of (await readHostBundle(name)).entries) {
+        const matches = profile.filter((row) => row.id === entry.id || row.name === entry.name);
+        expect(matches, host.key + '/' + name).toEqual([
+          expect.objectContaining({ id: entry.id, name: entry.name })
+        ]);
+      }
+    }
+  }
+  expect(Object.keys(mobileFactories).sort()).toEqual([...hostRosters.mobile].sort());
 });
 
 it('starts each shipped system plugin disabled and registers exactly its declared runtime', async () => {
-  const mobile: string[] = [];
   const desktopFiles: string[] = [];
   const desktopNative: string[] = [];
   const catalog: string[] = [];
@@ -132,18 +158,29 @@ it('starts each shipped system plugin disabled and registers exactly its declare
       profile.filter((row) => row.name === supply.packageKey),
       name
     ).toEqual([{ id: entries[0]!.id, name: supply.packageKey, disabled: true }]);
-    if (phone) mobile.push(name);
-    else if (
-      shippedDeclaration(name).capabilities.some(
-        (op) =>
-          op.id === 'local.paths.search' || op.permissions.some((p) => p.resourceType === 'files')
-      )
-    )
+    if (phone) {
+      expect(mobileFactories).toHaveProperty(name);
+      expect(desktopSystemBundles).not.toHaveProperty(name);
+      continue;
+    }
+    const binding = JSON.parse(
+      await readFile(join(repoRoot, dirname(plugin.packageFile), 'desktop-host.json'), 'utf8')
+    );
+    expect(desktopSystemBundles).toHaveProperty(
+      name,
+      binding.mount === 'resource' ? 'every' : 'desktop'
+    );
+    if (binding.mount === 'file') {
+      expect(desktopFileProviders).toHaveLength(1);
+      const profile = desktopFileProviders[0]!.profile(shippedDeclaration(name));
+      expect(profile.owned.length > 0 || !!profile.search, name).toBe(true);
       desktopFiles.push(name);
-    else if (name !== 'calendar') desktopNative.push(name);
+    } else if (binding.mount === 'native') {
+      expect(desktopProviders).toHaveProperty(name, binding.port);
+      desktopNative.push(name);
+    } else expect(binding.mount).toBe('resource');
   }
   expect([...systemApplications, ...systemCatalog].sort()).toEqual(catalog.sort());
-  expect(Object.keys(mobileFactories).sort()).toEqual(mobile.sort());
   expect(Object.keys(desktopSystemFactories).sort()).toEqual(desktopNative.sort());
   expect(Object.keys(desktopFileFactories).sort()).toEqual(desktopFiles.sort());
 });

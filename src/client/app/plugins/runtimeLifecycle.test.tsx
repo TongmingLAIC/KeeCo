@@ -16,7 +16,7 @@ import { createApplicationUI, type UIPluginSnapshot } from './runtime';
 import type { ClientModuleDescriptor } from './clientModules';
 import { Context } from '@keeco/cordis';
 import { pluginMemberViewKey } from '@keeco/shared/pluginUI/members';
-import PermissionActivityRoute from '../permissions/PermissionActivityRoute';
+import permissionPages from '../../../../packages/plugins/src/modules/permission-control/client/contributions/route.pages';
 import { useSessionExtensions } from '../session/useSessionExtensions';
 import type { SessionItemView } from '../session/types';
 import * as api from '@keeco/shared/api/client';
@@ -25,6 +25,28 @@ const permissionActivity = vi.hoisted(() => ({ loaded: false }));
 vi.mock(import('@keeco/plugins/permission-control/client/activity'), async (original) => {
   permissionActivity.loaded = true;
   return original();
+});
+
+it('resolves a nested system plugin by its declared binding and retires it on revocation', async () => {
+  const binding = {
+    pluginKey: 'keeco.system-calendar',
+    version: '1.1.0',
+    active: true,
+    generation: 'one'
+  };
+  const runtime = createApplicationUI({ bindings: [{ ...binding, generation: null }] });
+  try {
+    await runtime.ready;
+    expect(runtime.registry.snapshot()).toHaveLength(0);
+    await runtime.reconcile({ bindings: [binding] });
+    const [launch] = runtime.registry.snapshot();
+    expect(launch).toMatchObject({ id: 'system-calendar.launch', slot: 'plugin.launch' });
+    await runtime.reconcile({ bindings: [{ ...binding, active: false }] });
+    expect(launch!.signal.aborted).toBe(true);
+    expect(runtime.registry.snapshot()).toHaveLength(0);
+  } finally {
+    await runtime.dispose();
+  }
 });
 
 it('loads Office writes only for a matching tool call or a restored writing tab', async () => {
@@ -85,6 +107,7 @@ it('loads Office writes only for a matching tool call or a restored writing tab'
     expect(read).not.toHaveBeenCalled();
     const writing = call('office.use', 'compose');
     view.rerender(tree(writing));
+    await act(() => vi.dynamicImportSettled());
     await waitFor(() => expect(read).toHaveBeenCalledOnce());
     expect(read).toHaveBeenCalledWith('/api/v1/office/writes/alpha', expect.anything());
     view.rerender(tree(writing, 'beta'));
@@ -185,6 +208,7 @@ it('disposes only changed bindings, restores stopped plugins, and rejects unknow
     await runtime.reconcile(state(false));
     expect(route.signal.aborted).toBe(true);
     expect(permissionEntries()).toEqual([]);
+    const { default: PermissionActivityRoute } = await permissionPages.value[0]!.load();
     const disabled = render(
       <MemoryRouter initialEntries={['/permission-control']}>
         <UISurfaceProvider value={runtime.registry}>

@@ -231,7 +231,13 @@ export class LocalOwnerStore {
     const tokenHash = localSessionHash(this.crypto, token);
     const row = (
       await this.engine.query(
-        'SELECT id,owner_id,expires_at FROM host_access_sessions WHERE token_hash=? AND revoked_at IS NULL AND expires_at>?',
+        `SELECT s.id,s.expires_at,h.owner_id,h.tenant_id,h.owner_user_id,h.device_id,h.device_name,
+          u.status AS user_status,t.status AS tenant_status,k.key_hash,k.sealed_key
+        FROM host_access_sessions s JOIN host_owners h ON h.owner_id=s.owner_id AND h.singleton=1
+        JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id
+        JOIN identity_tenants t ON t.id=h.tenant_id
+        LEFT JOIN host_device_keys k ON k.device_id=h.device_id
+        WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>?`,
         [tokenHash, trustTime.effective]
       )
     ).rows[0];
@@ -247,11 +253,9 @@ export class LocalOwnerStore {
       return null;
     }
     if (isExpiredTimestamp(String(row['expires_at']), trustTime.effective)) return null;
-    const owner = await this.current();
-    if (owner) await this.verifyDevice(owner);
-    return owner && owner.ownerId === row['owner_id']
-      ? { owner, session: { id: String(row['id']), expiresAt: String(row['expires_at']) } }
-      : null;
+    const owner = activeOwner(row);
+    await this.verifyDeviceKey(owner, row);
+    return { owner, session: { id: String(row['id']), expiresAt: String(row['expires_at']) } };
   }
 
   private async verifyDevice(owner: LocalOwner): Promise<void> {

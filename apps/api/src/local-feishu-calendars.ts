@@ -1,8 +1,8 @@
 import type { Principal } from '@keeco/contracts';
 import type { CapabilityPermissions } from '@keeco/execution-plane';
 import { AppStoreError } from '@keeco/plugin-platform/resources';
-import type { SqlConnectionCoreStore } from '@keeco/plugins/connections';
-import { FEISHU_APP_REVISION, retainsFeishuConfiguration } from '@keeco/plugins/composition';
+import type { ConnectionCoreStore } from '@keeco/connections';
+import { collaborationBridge } from './collaboration-bridge.js';
 import type { SqlCredentialStore } from '@keeco/credentials';
 import type { FastifyInstance } from 'fastify';
 import {
@@ -23,7 +23,7 @@ export interface LocalFeishuCalendarHost {
   readonly runtime: Awaited<ReturnType<typeof createLocalPlatformRuntime>>;
   readonly credentialStore: SqlCredentialStore;
   readonly credentialAuthority: LocalPluginCredentialAuthority;
-  readonly connectionCore: SqlConnectionCoreStore;
+  readonly connectionCore: ConnectionCoreStore;
   readonly feishuPlugin: LocalPluginAuthority;
   readonly agendaPlugin: LocalPluginAuthority;
   readonly feishuActive: () => boolean;
@@ -41,6 +41,9 @@ export async function mountLocalFeishuCalendars(
   const owner = await owners.current();
   if (!owner) throw new Error('local_owner_required');
   const store = runtime.context.pluginResources;
+  const bridge = collaborationBridge();
+  const calendar = bridge?.calendar(store);
+  if (!bridge || !calendar) return;
   const containers = runtime.context.pluginResourceExternalContainers;
   const authority = host.credentialAuthority;
   const mounted = runtime.context.connections;
@@ -51,7 +54,7 @@ export async function mountLocalFeishuCalendars(
   };
   const bundle = host.feishuPlugin;
   const available = host.feishuActive;
-  const feishuHost = store.attachFeishuHost({
+  const feishuHost = calendar.attach({
     owner: { kind: 'local-owner', id: owner.ownerId },
     target: { kind: 'local-device', host: 'desktop', hostId: owner.deviceId },
     async probe() {
@@ -133,7 +136,7 @@ export async function mountLocalFeishuCalendars(
           const retainedPlan = retained
             ? await store.installations.getPlan(operation.owner, retained.planId)
             : null;
-          const retainedBinding = retainsFeishuConfiguration(operation, plan, retainedPlan);
+          const retainedBinding = bridge.retained(operation, plan, retainedPlan);
           if (additional !== undefined && !retainedBinding) {
             if (!additional || typeof additional !== 'object' || !('secretRef' in additional))
               throw new Error('app_store_configuration_invalid');
@@ -159,7 +162,7 @@ export async function mountLocalFeishuCalendars(
   });
   const resourceOwner = { kind: 'local-owner' as const, id: owner.ownerId };
   try {
-    await store.feishuSource.ensure(resourceOwner);
+    await calendar.ensure(resourceOwner);
   } catch (error) {
     if (
       !(error instanceof AppStoreError) ||
@@ -171,7 +174,7 @@ export async function mountLocalFeishuCalendars(
     resourceOwner,
     'keeco.native-descriptions',
     'feishu',
-    FEISHU_APP_REVISION
+    bridge.revision
   );
   if (!source) throw new Error('app_store_source_drift');
   registerFeishuCalendarSources(app, {

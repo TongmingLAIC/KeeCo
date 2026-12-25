@@ -2,16 +2,17 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { parseAllDocuments } from 'yaml';
 import { mobileFeishuGroup } from '../../packages/contracts/src/mobile-feishu.ts';
-import { mobileInboxReads } from '../../packages/plugins/src/modules/feishu/mobile-inbox.ts';
-import { mobileOfficeReads } from '../../packages/plugins/src/modules/feishu/mobile-office.ts';
 import { inboxQueries } from '../../tests/helpers/mobile-feishu-inbox-queries.ts';
 import { officeQueries } from '../../tests/helpers/mobile-feishu-office-queries.ts';
-import { apply as registerDsh } from '../../packages/plugins/src/modules/feishu/dsh/index.js';
-import {
+import { pluginTool } from '../lib/plugin-tools.mjs';
+const {
+  mobileInboxReads,
+  mobileOfficeReads,
+  apply: registerDsh,
   catalogByName,
-  catalogRoutes
-} from '../../packages/plugins/src/modules/feishu/provider/catalog.ts';
-import { feishuMcpTools } from '../../packages/plugins/src/modules/feishu/provider/mcp-tools.ts';
+  catalogRoutes,
+  feishuMcpTools
+} = await pluginTool('feishu.coverage');
 
 const source = (path) => readFile(new URL('../../' + path, import.meta.url), 'utf8');
 const [plugin, ...skills] = parseAllDocuments(

@@ -34,7 +34,7 @@ export async function installFeishuTestSource(
   };
   const plugin = await hostPluginBinding(host, 'feishu');
   const base = `/api/v1/plugins/installations/${plugin.installationId}/feishu-calendar`;
-  const { item } = await host.runtime.context.pluginResources.feishuSource.ensure({
+  const { item } = await host.runtime.context.pluginResources.feishuSource!.ensure({
     kind: 'local-owner',
     id: owner.ownerId
   });
@@ -112,8 +112,10 @@ export async function installFeishuTestSource(
     committed.installation.id
   );
   const send = vi.fn(async (request: Request) => {
-    expect(request.url).toContain('/calendars/native-calendar/events/instance_view');
     expect(request.headers.get('authorization')).toBe('Bearer isolated-native-credential');
+    if (request.url.includes('/calendars/native-calendar/events/native-external-event?'))
+      return Response.json({ code: 0, data: { event: { attendees: [{ display_name: 'Ada' }] } } });
+    expect(request.url).toContain('/calendars/native-calendar/events/instance_view');
     return Response.json({
       code: 0,
       data: {

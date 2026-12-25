@@ -9,7 +9,7 @@ import {
   type AppStoreSettings
 } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { CredentialReferenceField } from '@keeco/plugins/connections/client/CredentialReferenceField';
+import { CredentialReferenceField } from './credentialField';
 import { resourceConfigurationLabel } from './resourceLabels';
 export { resourceConfigurationLabel } from './resourceLabels';
 

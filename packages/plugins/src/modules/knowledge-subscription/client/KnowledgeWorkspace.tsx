@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { apiGet } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
-import type { AutomationRun } from '@keeco/plugins/automation/client/api';
+import { scheduling, type AutomationRun } from './scheduling';
 import type { SchedulePreference } from './PersonalPlanFields';
 import type { SpeechPrefs } from './KnowledgeSubscriptionPlans';
 import videoClose from '@keeco/shared/assets/mobile/deviceClose.svg';
@@ -29,24 +29,17 @@ import {
   StatusNotice
 } from '@keeco/components/basic';
 import { DocumentPreviewLink } from '@keeco/components/basic/DocumentPreviewLink';
-import {
-  useAutomationRuns,
-  useAutomationTasks,
-  useCreateAutomationTask
-} from '@keeco/plugins/automation/client/hooks';
 import { ScheduleDetails, ScheduleNote } from './KnowledgeSchedule';
-import {
-  formatScheduleCondition,
-  fromAutomationTaskWire
-} from '@keeco/plugins/automation/client/automationTaskModel';
-import { useAgentExecutionResult } from '@keeco/plugins/sessions/client/hooks/executions';
+import { optionalSurface } from '@keeco/shared/pluginUI/optionalSurface';
+import { SessionExecutions, type ExecutionHooks } from '@keeco/shared/pluginUI/sessionExecutions';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { capabilityHref } from '@keeco/shared/pluginUI/catalogLinks';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { LinkeeCard, BriefSearch } from './LinkeeBrief';
+import { KnowledgeBriefHistory } from './KnowledgeBriefHistory';
 import { PersonalBrief } from './PersonalBrief';
-import { currentBrief, planPublication } from './deliveredBrief';
+import { currentBrief, latestPlanPublication, planPublication } from './deliveredBrief';
 import { KnowledgeSources } from './KnowledgeSources';
 import './KnowledgeWorkspace.css';
 
@@ -87,8 +80,17 @@ function displayTime(value?: string) {
   );
 }
 
-function BriefResult({ id }: { id: string }) {
-  const result = useAgentExecutionResult(id, { retry: false });
+type BriefResultViewProps = { id: string };
+const BriefResult = optionalSurface<ExecutionHooks, BriefResultViewProps>(
+  SessionExecutions,
+  BriefResultView
+);
+
+function BriefResultView({
+  provided: SessionExecutions,
+  id
+}: BriefResultViewProps & { provided: ExecutionHooks }) {
+  const result = SessionExecutions.useAgentExecutionResult(id, { retry: false });
   if (result.isError)
     return (
       <StatusNotice
@@ -134,7 +136,9 @@ function ScheduleDraft({
   const [time, setTime] = useState(preference?.time ?? '08:30');
   const [weekdays, setWeekdays] = useState(preference?.weekdays ?? true);
   const [key] = useState(() => createClientIdempotencyKey('automation-create'));
-  const create = useCreateAutomationTask({ onSuccess: close });
+  const useCreate = scheduling?.useCreate ?? (() => undefined);
+  const create = useCreate(close);
+  if (!create) return null;
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   return (
     <div className="knowledge-form">
@@ -226,9 +230,11 @@ export function KnowledgeWorkspace({
     setParams(next, { replace: true, state: location.state });
   }, [view, params, setParams, location.state, plan, start]);
   const [taskId, setTaskId] = useState<string>();
-  const scheduled = useAutomationTasks({ enabled: canSchedule, retry: false });
+  const useTasks = scheduling?.useTasks ?? (() => undefined);
+  const useRuns = scheduling?.useRuns ?? (() => undefined);
+  const scheduled = useTasks(canSchedule);
   const tasks =
-    !canSchedule || scheduled.isError
+    !canSchedule || !scheduled || scheduled.isError
       ? []
       : (scheduled.data?.filter((task) =>
           task.resources?.some(
@@ -236,9 +242,11 @@ export function KnowledgeWorkspace({
           )
         ) ?? []);
   const task = tasks.find((item) => item.id === taskId) ?? tasks[0];
-  const history = useAutomationRuns(task?.id, { enabled: Boolean(task), retry: false });
+  const history = useRuns(task?.id);
   const runs =
-    !task || history.isError ? [] : (history.data?.filter((run) => run.taskId === task.id) ?? []);
+    !task || !history || history.isError
+      ? []
+      : (history.data?.filter((run) => run.taskId === task.id) ?? []);
   const latest = runs.find(
     (run) => run.status === 'succeeded' && (run.agentExecutionId || run.sessionId)
   );
@@ -269,7 +277,19 @@ export function KnowledgeWorkspace({
     gcTime: 0,
     retry: false
   });
-  const published = publication.isError ? null : publication.data;
+  const newest = useQuery({
+    queryKey: ['knowledge-plan-latest-brief', authSubjectId(user), plan?.id],
+    enabled: !!plan && !selectedBrief,
+    queryFn: ({ signal }) => (plan ? latestPlanPublication(plan.id, signal) : null),
+    gcTime: 0,
+    retry: false
+  });
+  const linkedPublication = publication.isError ? null : publication.data;
+  const latestPublication = newest.isError ? null : newest.data;
+  const published =
+    linkedPublication && (!latestPublication || linkedPublication.time! >= latestPublication.time)
+      ? linkedPublication
+      : (latestPublication ?? linkedPublication);
   const brief = published?.document;
   const delivery:
     Pick<AutomationRun, 'id' | 'sessionId' | 'scheduledAt' | 'finishedAt'> | undefined = published
@@ -473,6 +493,8 @@ export function KnowledgeWorkspace({
                     return (
                       <Button
                         key={name}
+                        type="text"
+                        presentation="resource-filter"
                         aria-pressed={active}
                         disabled={!active && selected.length >= 12}
                         onClick={() =>
@@ -506,7 +528,7 @@ export function KnowledgeWorkspace({
         <aside>
           <div className="knowledge-line">
             <h3>{copy('订阅方案')}</h3>
-            <Button presentation="inline-link" type="link" onClick={showSources}>
+            <Button presentation="inline-link" type="link" onClick={plan ? showSources : sources}>
               {copy(plan ? '管理来源' : '配置来源')}
               <Glyph name="manage" />
             </Button>
@@ -579,7 +601,7 @@ export function KnowledgeWorkspace({
                   >
                     {task
                       ? task.enabled
-                        ? formatScheduleCondition(fromAutomationTaskWire(task).frequency)
+                        ? scheduling?.frequency(task)
                         : copy('已暂停')
                       : copy('未设置')}
                     <Glyph name="chevron" />
@@ -615,6 +637,7 @@ export function KnowledgeWorkspace({
           </div>
         </aside>
       </div>
+      <KnowledgeBriefHistory planId={plan?.id} />
       {page === 'sources' && (
         <KnowledgeSources
           plan={plan ?? { name: copy('新建个人订阅'), sources: selected }}
@@ -676,7 +699,7 @@ export function KnowledgeWorkspace({
                 options={tasks.map((item) => ({ label: item.name, value: item.id }))}
               />
             )}
-            {!canSchedule ? (
+            {!canSchedule || !scheduled || !history ? (
               <StatusNotice tone="warning">{copy('当前方案暂不可用于定时任务。')}</StatusNotice>
             ) : scheduled.isError ? (
               <StatusNotice
@@ -730,10 +753,9 @@ export function KnowledgeWorkspace({
   );
 }
 
-export function VideoComposer({
+function VideoComposer({
   plan,
   latest,
-  fixedBrief,
   brief,
   error,
   available,
@@ -744,7 +766,6 @@ export function VideoComposer({
   plan: Pick<SubscriptionPlan, 'name' | 'orientation' | 'focus' | 'sources'>;
   latest: Pick<AutomationRun, 'id' | 'sessionId' | 'scheduledAt' | 'finishedAt'> | undefined;
   error?: string;
-  fixedBrief?: boolean;
   brief?: PluginDeliveryDocument | undefined;
   available: boolean;
   details: string;
@@ -839,9 +860,7 @@ export function VideoComposer({
           </span>
         )}
         <span>·</span>
-        {fixedBrief ? (
-          <span>{copy('使用已交付的简报')}</span>
-        ) : latest?.sessionId || delivery ? (
+        {latest?.sessionId || delivery ? (
           <CatalogSelect
             presentation="knowledge"
             aria-label={copy('制作内容')}
@@ -952,7 +971,7 @@ export function VideoComposer({
         ) : (
           <StatusNotice tone="info" icon={<img alt="" src={videoInfo} />}>
             {copy(
-              delivery || fixedBrief
+              delivery
                 ? '视频在本机制作。将在会话中确认本次操作，完成后可以直接播放或下载。'
                 : '在新会话中确认后，先按此方案生成简报，再在本机制作视频。完成后可以直接播放或下载。'
             )}

@@ -1,7 +1,6 @@
 .work-method-library,
 .work-method-form,
-.work-method-form > label,
-.work-method-preview {
+.work-method-form > label {
   display: grid;
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
@@ -12,15 +11,7 @@
   gap: var(--keeco-space-6);
 }
 
-.work-method-preview h2 {
-  margin: 0;
-  font-size: var(--keeco-font-section);
-  line-height: var(--keeco-leading-section);
-  font-weight: var(--keeco-weight-strong);
-}
-
-.work-method-form > label,
-.work-method-preview {
+.work-method-form > label {
   gap: var(--keeco-space-2);
 }
 
@@ -37,16 +28,6 @@ p.work-method-meta {
 
 .work-method-steps {
   white-space: pre-wrap;
-}
-
-.work-method-preview [role='status'] {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--keeco-space-2);
-}
-
-.work-method-preview [role='status']:empty {
-  display: none;
 }
 
 .work-method-badge {

@@ -1,7 +1,12 @@
 import { DatabaseSync } from 'node:sqlite';
-import type { MonitorStep, SessionItemView } from '@keeco/contracts';
+import {
+  harnessDomains,
+  harnessObservationSchema,
+  type MonitorStep,
+  type SessionItemView
+} from '@keeco/contracts';
 import { SessionEventReader, SqlSessionStore } from '@keeco/session';
-import { applyMonitorTimingSchema } from '@keeco/local-schema';
+import { applyMonitorTimingSchema, applyRunLedgerSchema } from '@keeco/local-schema';
 import { createMonitorTimingStore } from '@keeco/monitor/timings';
 import { readAgentTimeline } from '../apps/api/src/storage/agent-timeline.js';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -19,6 +24,10 @@ const actor = { tenantId: 'tenant', userId: 'user', ownerId: 'owner' };
 const since = '2026-01-01T00:00:00.000Z';
 const end = '2026-01-01T00:00:02.000Z';
 const window = { limit: 50, since, includeUsage: true };
+const usageEvents =
+  'usage_events(id,tenant_id,subject_user_id,account_id,created_at,logical_request_id,request_id,total_tokens,error_code,cost_decimal,cost_micros,currency)';
+const questions =
+  'session_questions(tenant_id,session_id,question_id,asked_by_run,source_input_seq,blocking,status,created_at,answered_at,question)';
 const close: MobileSqliteDriver[] = [];
 afterEach(async () => {
   for (const db of close.splice(0)) await db.close();
@@ -60,14 +69,17 @@ async function fixture() {
     CREATE TABLE sessions(id TEXT,tenant_id TEXT,workspace_id TEXT,lifecycle TEXT,next_input_seq INTEGER,title TEXT,title_source TEXT);
     INSERT INTO sessions VALUES('session','tenant','work','open',8,'private-title','automatic');
     CREATE TABLE session_memberships(session_id TEXT,tenant_id TEXT,principal_type TEXT,principal_id TEXT,status TEXT,history_grant INTEGER, history_from_input_seq INTEGER,role TEXT);
-    CREATE TABLE session_questions(tenant_id TEXT,session_id TEXT,question_id TEXT,asked_by_run TEXT,source_input_seq INTEGER,blocking TEXT,status TEXT,created_at TEXT,answered_at TEXT,question TEXT);
+    CREATE TABLE session_questions(tenant_id TEXT,session_id TEXT,question_id TEXT,asked_by_run TEXT,source_input_seq INTEGER,blocking TEXT,status TEXT,created_at TEXT,answered_at TEXT,question TEXT,answered_by_type TEXT);
+    CREATE TABLE session_inputs(id TEXT,tenant_id TEXT,session_id TEXT,input_seq INTEGER,kind TEXT,status TEXT,claimed_by_run TEXT,adopted_by_run TEXT,created_at TEXT,actor_type TEXT);
     INSERT INTO session_memberships VALUES('session','tenant','human','user','active',0,5,'owner');
     CREATE TABLE session_events(session_id TEXT,seq INTEGER,source_id TEXT,source_kind TEXT,type TEXT,audience TEXT,payload TEXT,occurred_at TEXT,
       event_id TEXT,schema_version INTEGER DEFAULT 1,source_event_id TEXT,actor_type TEXT,actor_id TEXT,
       cause TEXT,item_id TEXT,item_revision INTEGER,PRIMARY KEY(session_id,seq));
-    CREATE TABLE usage_events(id TEXT,tenant_id TEXT,subject_user_id TEXT,account_id TEXT,created_at TEXT,logical_request_id TEXT,request_id TEXT,total_tokens INTEGER,error_code TEXT,cost_decimal TEXT,cost_micros INTEGER,currency TEXT);
+    CREATE TABLE usage_events(id TEXT,tenant_id TEXT,subject_user_id TEXT,account_id TEXT,created_at TEXT,logical_request_id TEXT,request_id TEXT,total_tokens INTEGER,error_code TEXT,cost_decimal TEXT,cost_micros INTEGER,currency TEXT,
+      protocol TEXT DEFAULT 'anthropic.messages',prompt_tokens INTEGER DEFAULT 0,completion_tokens INTEGER DEFAULT 0,usage_detail TEXT DEFAULT '{}');
     CREATE INDEX usage_events_tenant_time_idx ON usage_events(tenant_id, created_at, id);`);
   await applyMonitorTimingSchema(driver);
+  await applyRunLedgerSchema(driver);
   const submit = db.prepare(`INSERT INTO agent_runs
     (id,tenant_id,workspace_id,session_id,run_role,authority,idempotency_key,idempotency_digest,status,input,binding,budget,usage,lease_generation,barrier,driver_state,created_at,updated_at)
     VALUES(?, 'tenant','work','session',?,'local',?,'digest','succeeded',?,?,'{}','{}',1,'{}','{}',?,?)`);
@@ -132,7 +144,7 @@ it('projects only admitted calls for the current owner, history range and worksp
   call('h', 'tool', { sideEffect: 'idempotent' });
   call('i', 'tool', { executionPin: undefined });
   call('j', 'tool', { executionPin: undefined });
-  db.exec(`INSERT INTO usage_events VALUES
+  db.exec(`INSERT INTO ${usageEvents} VALUES
     ('1','tenant','user',NULL,'${end}','attempt:a','u',99,NULL,'0.123456789012',NULL,'CNY'),
     ('2','tenant','user',NULL,'${end}','attempt:a:recovery:1','v',99,NULL,NULL,3,'CNY'),
     ('3','tenant','other',NULL,'${end}','attempt:a','w',99,NULL,'99',NULL,'CNY'),
@@ -195,6 +207,199 @@ it('limits each run, skips usage when unauthorized, and rechecks session visibil
   expect((await readAgentPerformance(engine, actor, 'work', options)).runs).toEqual([]);
 });
 
+it('adds exact currency costs across children, retries and linked continuations without crossing grants or turns', async () => {
+  const { db, engine, run, call } = await fixture();
+  run('answer', 6, 'continuation');
+  run('later', 7, 'continuation');
+  run('assisted');
+  run('child', 6, 'child');
+  run('other', 6, 'continuation', 'different');
+  run('old', 4, 'continuation');
+  db.exec(`
+    UPDATE agent_runs SET input=json_set(input,'$.sessionContext.continuationRunId','run')
+      WHERE id IN ('answer','other','old');
+    UPDATE agent_runs SET parent_run_id='answer' WHERE id='child';
+    CREATE TABLE data_model_traces(id TEXT,request_id TEXT,record TEXT);
+    INSERT INTO data_model_traces VALUES ('aux','aux','{"tenantId":"tenant","userId":"user","startedAt":"${end}","requestSummary":{"invocation":{"runId":"child"}}}');
+    INSERT INTO data_model_traces VALUES ('single','single','{"tenantId":"tenant","userId":"user","startedAt":"${end}","requestSummary":{"invocation":{"runId":"assisted"}}}');
+  `);
+  for (const id of ['run', 'answer', 'child', 'later', 'old', 'other']) {
+    call(id, 'model');
+    db.prepare('UPDATE agent_call_correlations SET run_id=? WHERE call_id=?').run(id, id);
+  }
+  db.exec(`
+    INSERT INTO ${usageEvents} VALUES
+      ('1','tenant','user',NULL,'${end}','attempt:run','a',1,NULL,'0.000000000001',NULL,'USD'),
+      ('2','tenant','user',NULL,'${end}','attempt:run:recovery:1','b',1,NULL,'0.000000000001',NULL,'USD'),
+      ('3','tenant','user',NULL,'${end}','attempt:answer','c',1,NULL,'1.000000000001',NULL,'USD'),
+      ('4','tenant','user',NULL,'${end}','attempt:child','d',1,NULL,NULL,17,'CNY'),
+      ('5','tenant','user',NULL,'${end}',NULL,'aux',1,NULL,'0.02',NULL,'CNY'),
+      ('6','tenant','user',NULL,'${end}','attempt:later','e',1,NULL,'99',NULL,'USD'),
+      ('7','tenant','user',NULL,'${end}','attempt:other','f',1,NULL,'999',NULL,'USD'),
+      ('8','tenant','user',NULL,'${end}','attempt:old','g',1,NULL,'1000',NULL,'USD'),
+      ('9','tenant','user','foreign','${end}','attempt:run','h',1,NULL,'10000',NULL,'USD'),
+      ('10','tenant','user',NULL,'${end}',NULL,'single',1,NULL,'0.001',NULL,'USD');
+    UPDATE usage_events SET prompt_tokens=1;
+  `);
+  const { runs } = await readAgentPerformance(engine, actor, 'work', window);
+  expect(runs.find((row) => row.runId === 'run')?.effort).toMatchObject({
+    requests: 3,
+    assistRequests: 1,
+    resends: 1,
+    unpricedRequests: 0,
+    inputTokens: 5,
+    costs: [
+      { currency: 'CNY', costDecimal: '0.020017000000' },
+      { currency: 'USD', costDecimal: '1.000000000003' }
+    ]
+  });
+  expect(runs.find((row) => row.runId === 'later')?.effort?.costs).toEqual([
+    { currency: 'USD', costDecimal: '99.000000000000' }
+  ]);
+  expect(runs.find((row) => row.runId === 'assisted')?.effort).toMatchObject({
+    requests: 0,
+    assistRequests: 1,
+    inputTokens: 1,
+    costs: [{ currency: 'USD', costDecimal: '0.001000000000' }]
+  });
+});
+
+it('counts a whole task past the call list, keeps missing usage unknown and ignores working files', async () => {
+  const { db, engine, call, run } = await fixture();
+  run('child', 5, 'child');
+  run('hidden', 5, 'child', 'someone');
+  db.exec("UPDATE agent_runs SET parent_run_id='run' WHERE run_role='child'");
+  const file = (id: string, capability: string, path: string) =>
+    call(id, 'tool', {
+      activity: 'fileWrite',
+      sideEffect: 'external-unknown',
+      executionPin: { capability },
+      arguments: { path }
+    });
+  call('001', 'model');
+  file('002', 'workspace.files.write', 'tmp/extract.js');
+  call('003', 'model');
+  file('004', 'workspace.files.write', 'draft.md');
+  call('005', 'model', { request: { purpose: 'tool-review' } });
+  file('006', 'workspace.files.remove_node', 'draft.md');
+  call('007', 'model');
+  file('008', 'workspace.files.write', 'report.md');
+  for (let i = 10; i < 140; i++) call(String(i).padStart(3, '0'), 'tool');
+  call('200', 'model');
+  call('201', 'model');
+  call('202', 'model', { entry: { phase: 'prepared' } });
+  db.exec(`
+    UPDATE agent_call_correlations SET run_id='child' WHERE call_id='007';
+    UPDATE agent_call_correlations SET run_id='hidden' WHERE call_id='201';
+    UPDATE agent_call_correlations SET receipt='{"outcome":"cancelled"}' WHERE call_id='202';
+    UPDATE agent_call_correlations SET receipt=json_set(receipt,'$.result.contextStatistics',
+      json('{"categories":{"systemTools":1000,"mcpTools":24}}')) WHERE call_id='001';
+    UPDATE agent_call_correlations SET receipt=json_set(receipt,'$.result.contextStatistics',
+      json('{"categories":{"systemTools":4000,"mcpTools":96}}')) WHERE call_id='200';
+    CREATE TABLE data_model_traces(id TEXT,request_id TEXT,record TEXT);
+    INSERT INTO usage_events(id,tenant_id,subject_user_id,created_at,logical_request_id,request_id,total_tokens,error_code,prompt_tokens,completion_tokens,usage_detail) VALUES
+      ('1','tenant','user','${end}','attempt:001','a',11,NULL,10,1,'{"cacheReadTokens":4}'),
+      ('2','tenant','user','${end}','attempt:001:recovery:1','b',11,NULL,10,1,'{"cacheReadTokens":4}'),
+      ('3','tenant','user','${end}','attempt:003','c',0,'usage_unavailable',0,0,'{}'),
+      ('4','tenant','user','${end}','attempt:005','d',6,NULL,5,1,'{"cacheReadTokens":0}'),
+      ('5','tenant','user','${end}','attempt:007','e',11,NULL,10,1,'{"cacheReadTokens":4}'),
+      ('6','tenant','user','${end}',NULL,'compaction',8,NULL,7,1,'{"cacheReadTokens":0}'),
+      ('7','tenant','user','${end}',NULL,'elsewhere',99,NULL,99,99,'{}'),
+      ('8','tenant','other','${end}','attempt:200','f',99,NULL,99,99,'{}');
+    INSERT INTO agent_run_tool_approvals(run_id,runtime_session_id,call_id,tool_name,arguments_digest,status,writer_fence,requested_at,expires_at,decided_by) VALUES
+      ('run','s','1','t','d','approved','f','${since}','${end}','user'),
+      ('run','s','2','t','d','approved','f','${since}','${end}','policy:auto');
+    INSERT INTO session_questions(tenant_id,session_id,question_id,asked_by_run,status,answered_by_type) VALUES
+      ('tenant','session','q1','run','answered','human'),('tenant','session','q2','child','answered','agent');
+    INSERT INTO session_inputs(tenant_id,session_id,kind,adopted_by_run,actor_type) VALUES
+      ('tenant','session','steer','run','human'),('tenant','session','steer','run','agent');
+    INSERT INTO session_events(session_id,seq,type,payload) VALUES
+      ('session',1,'session.conversation_restored','{"recovery":{"latest":{"inputSeq":5,"throughInputSeq":6}}}');`);
+  const trace = db.prepare('INSERT INTO data_model_traces VALUES (?,?,?)');
+  for (const [requestId, runId] of [
+    ['compaction', 'run'],
+    ['elsewhere', 'other']
+  ] as const)
+    trace.run(
+      requestId,
+      requestId,
+      JSON.stringify({
+        tenantId: 'tenant',
+        userId: 'user',
+        startedAt: end,
+        requestSummary: { runId }
+      })
+    );
+  const effort = async (includeUsage: boolean) => {
+    const { runs } = await readAgentPerformance(engine, actor, 'work', { ...window, includeUsage });
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ runId: 'run', partial: true });
+    return runs[0]!.effort;
+  };
+  const known = {
+    requests: 4,
+    toolBytes: { first: 1024, peak: 4096 },
+    result: { kind: 'change', name: 'workspace.files.write' },
+    requestsToResult: 3,
+    verified: false,
+    closingRequests: 1,
+    confirmations: 1,
+    answers: 1,
+    followUps: 1,
+    redone: true
+  };
+  expect(await effort(true)).toEqual({
+    ...known,
+    assistRequests: 2,
+    resends: 1,
+    unmetered: 2,
+    inputTokens: 42,
+    outputTokens: 5,
+    cachedTokens: 12,
+    costs: [],
+    unpricedRequests: 5
+  });
+  expect(await effort(false)).toEqual({
+    ...known,
+    assistRequests: 1,
+    resends: null,
+    unmetered: null,
+    inputTokens: null,
+    outputTokens: null,
+    cachedTokens: null
+  });
+  db.exec(`UPDATE agent_call_correlations SET receipt='{"outcome":"failed"}' WHERE call_id='008';
+    DELETE FROM usage_events`);
+  expect(await effort(true)).toMatchObject({
+    result: { kind: 'reply' },
+    requestsToResult: 4,
+    verified: null,
+    closingRequests: null,
+    unmetered: 5,
+    inputTokens: null
+  });
+});
+
+it('counts reading again after a verified write as closing', async () => {
+  const { db, engine, call } = await fixture();
+  const tool = (id: string, capability: string, sideEffect: string) =>
+    call(id, 'tool', { sideEffect, executionPin: { capability } });
+  call('1', 'model');
+  tool('2', 'agenda.events.update', 'external-unknown');
+  call('3', 'model');
+  tool('4', 'agenda.events.read', 'none');
+  call('5', 'model');
+  const effort = async () =>
+    (await readAgentPerformance(engine, actor, 'work', { ...window, includeUsage: false })).runs[0]!
+      .effort;
+  expect(await effort()).toMatchObject({ closingRequests: 1, verified: false });
+  db.exec(`UPDATE agent_call_correlations
+    SET receipt=json_set(receipt,'$.result.verification.outcome','verified') WHERE call_id='2'`);
+  expect(await effort()).toMatchObject({ closingRequests: 2, verified: true });
+  tool('6', 'agenda.events.create', 'external-unknown');
+  expect(await effort()).toMatchObject({ verified: false });
+});
+
 it('requires the live account and sealed membership and meters only matching attempts', async () => {
   const { db, engine, call } = await fixture();
   const web = {
@@ -212,11 +417,12 @@ it('requires the live account and sealed membership and meters only matching att
     CREATE TABLE identity_accounts (id TEXT,status TEXT);
     CREATE TABLE identity_users (id TEXT,tenant_id TEXT,status TEXT);
     CREATE TABLE identity_tenants (id TEXT,status TEXT);
+    CREATE TABLE request_traces (request_id TEXT,tenant_id TEXT,user_id TEXT,created_at TEXT,request_snapshot TEXT);
     INSERT INTO identity_account_memberships VALUES('tenant','user','acct','linked','2025-12-31T00:00:00.000Z','1767139200.000000');
     INSERT INTO identity_accounts VALUES ('acct','active');
     INSERT INTO identity_users VALUES ('user','tenant','active');
     INSERT INTO identity_tenants VALUES ('tenant','active');
-    INSERT INTO usage_events VALUES
+    INSERT INTO ${usageEvents} VALUES
       ('1','tenant','user','acct','${end}',NULL,'attempt:a',42,NULL,'0.1',NULL,'USD'),
       ('2','tenant','user','other','${end}','attempt:a','v',100,NULL,'10',NULL,'USD'),
       ('3','tenant','user','acct','${end}','attempt:another','w',100,NULL,'10',NULL,'USD'),
@@ -287,8 +493,7 @@ it('pages authorized history deterministically by creation time and identifier',
 async function timelineFixture() {
   const base = await fixture();
   base.db.exec(`
-    ALTER TABLE sessions ADD COLUMN next_event_seq INTEGER DEFAULT 22;
-    CREATE TABLE session_inputs(id TEXT,tenant_id TEXT,session_id TEXT,input_seq INTEGER,kind TEXT,status TEXT,claimed_by_run TEXT,adopted_by_run TEXT,created_at TEXT);`);
+    ALTER TABLE sessions ADD COLUMN next_event_seq INTEGER DEFAULT 22;`);
   const read = (
     options: { cursor?: string; limit?: number; runId?: string; includeUsage?: boolean } = {}
   ) =>
@@ -401,11 +606,11 @@ it('returns one authorized run outside the overview window and only measured wai
     INSERT INTO agent_run_events VALUES ('run',1,'start','run.started','2026-01-01T00:00:00.120Z','{}');
     INSERT INTO agent_run_tool_approvals(run_id,runtime_session_id,call_id,tool_name,arguments_digest,status,writer_fence,requested_at,expires_at,decided_at)
       VALUES ('run','s','call','web.fetch','digest','approved','f','2026-01-01T00:00:00.500Z','${end}','2026-01-01T00:00:00.750Z');
-    INSERT INTO session_questions VALUES
+    INSERT INTO ${questions} VALUES
       ('tenant','session','q','run',5,'run','answered','2026-01-01T00:00:01.000Z','${end}','private-body'),
       ('tenant','session','old','run',4,'run','answered','${since}','${end}','private-body'),
       ('tenant','session','async','run',5,'none','answered','${since}','${end}','private-body');
-    INSERT INTO usage_events VALUES ('1','tenant','user',NULL,'${end}','attempt:a','u',99,NULL,'0',NULL,'CNY');`);
+    INSERT INTO ${usageEvents} VALUES ('1','tenant','user',NULL,'${end}','attempt:a','u',99,NULL,'0',NULL,'CNY');`);
   expect(
     (
       await readAgentPerformance(engine, actor, 'work', {
@@ -438,10 +643,101 @@ it('distinguishes measured zero token use from an unavailable report and a missi
   const { db, call, read } = await timelineFixture();
   call('a', 'model');
   db.exec(`UPDATE agent_call_correlations SET receipt='{"outcome":"succeeded"}';
-    INSERT INTO usage_events VALUES ('1','tenant','user',NULL,'${end}','attempt:a','u',0,NULL,NULL,NULL,NULL);`);
+    INSERT INTO ${usageEvents} VALUES ('1','tenant','user',NULL,'${end}','attempt:a','u',0,NULL,NULL,NULL,NULL);`);
   expect((await read({ includeUsage: true }))?.run).toMatchObject({ tokens: 0, costs: [] });
   db.exec("UPDATE usage_events SET error_code='usage_unavailable', cost_micros=0, currency='USD'");
   expect((await read({ includeUsage: true }))?.run).toMatchObject({ tokens: null, costs: [] });
+});
+
+it('keeps failures in telemetry isolated from valid observations and redacts unknown codes', async () => {
+  const { db, engine, read } = await timelineFixture();
+  const report = vi.fn(() => {
+    throw new Error('telemetry offline');
+  });
+  const store = createMonitorTimingStore(engine, report);
+  const point = {
+    runId: 'run',
+    phase: 'context' as const,
+    startedAt: Date.parse(since),
+    elapsedMs: 3
+  };
+  store.timing({ ...point, startedAt: NaN });
+  store.timing({ ...point, elapsedMs: Infinity });
+  store.timing(point);
+  point.runId = 'mutated';
+  store.timing({ ...point, runId: 'run', errorCode: 'private_code' });
+  await store.close();
+  expect(report).toHaveBeenCalledExactlyOnceWith('Failed to retain 2 execution timing(s)');
+  expect(JSON.stringify(db.prepare('SELECT * FROM monitor_run_timings').all())).not.toContain(
+    'private_code'
+  );
+  db.exec(
+    `INSERT INTO monitor_run_timings VALUES ('older','run','memory','${since}',3,'private_legacy',NULL)`
+  );
+  const steps = (await read())!.steps.filter((step) => ['context', 'memory'].includes(step.phase));
+  expect(steps).toHaveLength(3);
+  expect(steps.filter((s) => s.harness?.outcome === 'failed')).toHaveLength(2);
+  expect(JSON.stringify(steps)).not.toContain('private');
+});
+
+it('projects one bounded, versioned observation per visible step across all eight domains', async () => {
+  const { db, call, read } = await timelineFixture();
+  call('m', 'model');
+  db.exec(`INSERT INTO agent_calls(id,run_id,task_id,kind,status,capability_id,input,generation,attempt_count,created_at,updated_at)
+    VALUES ('unknown-write','run','task','tool','unknown','workspace.files.edit','{}',1,1,'${since}','${end}')`);
+  for (const [capability, code] of [
+    ['memory.write', 'memory_conflict'],
+    ['agent.finish', 'goal_attachment_coverage_incomplete'],
+    ['workspace.files.write', 'EXTERNAL_UNKNOWN'],
+    ['web.fetch', 'TOOL_INPUT_CHANGED'],
+    ['session.delegate', 'private_plugin_error'],
+    ['another.plugin', 'goal_review_limit']
+  ] as const) {
+    call(capability, 'tool', { executionPin: { capability } }, true, capability);
+    db.prepare('UPDATE agent_call_correlations SET receipt=? WHERE call_id=?').run(
+      JSON.stringify({
+        outcome: 'failed',
+        result: { isError: true, error: { info: { code, message: 'private-message' } } }
+      }),
+      capability
+    );
+  }
+  db.exec(
+    `INSERT INTO monitor_run_timings VALUES ('context','run','context','${since}',3,NULL,NULL)`
+  );
+  const steps = (await read())!.steps;
+  expect(new Set(steps.map((s) => harnessObservationSchema.parse(s.harness).domain))).toEqual(
+    new Set(harnessDomains)
+  );
+  const observation = (name: string) => steps.find((s) => s.name === name)?.harness;
+  expect(observation('workspace.files.edit')).toMatchObject({
+    outcome: 'uncertain',
+    guidance: 'reconcile-effect'
+  });
+  expect(observation('workspace.files.write')).toMatchObject({
+    outcome: 'uncertain',
+    guidance: 'reconcile-effect'
+  });
+  expect(observation('memory.write')).toMatchObject({
+    domain: 'memory',
+    guidance: 'reread-memory'
+  });
+  expect(observation('web.fetch')).toMatchObject({
+    domain: 'permission',
+    guidance: 'refresh-input'
+  });
+  expect(observation('agent.finish')).toMatchObject({
+    domain: 'verification',
+    guidance: 'supply-evidence'
+  });
+  expect(observation('session.delegate')).toMatchObject({
+    domain: 'orchestration',
+    guidance: 'check-dependency'
+  });
+  expect(observation('another.plugin')).toEqual({ version: 1, domain: 'tools', outcome: 'failed' });
+  expect(JSON.stringify(steps)).not.toContain('private');
+  db.exec("UPDATE session_memberships SET status='removed'");
+  expect(await read()).toBeNull();
 });
 
 it('drains worker timing batches before shutdown and isolates deleted runs', async () => {
@@ -484,12 +780,12 @@ it('joins only visible family, session and wait evidence and never returns priva
     UPDATE agent_runs SET parent_run_id='hidden' WHERE id='hidden-grandchild';
     UPDATE session_memberships SET role='editor';
     INSERT INTO agent_run_events VALUES('run',1,'private-event','run.started','2026-01-01T00:00:00.120Z','{"prompt":"private-context"}');
-    INSERT INTO session_inputs VALUES ('private-input','tenant','session',5,'queue','applied','run',NULL,'${since}');
+    INSERT INTO session_inputs VALUES ('private-input','tenant','session',5,'queue','applied','run',NULL,'${since}','human');
     INSERT INTO agent_run_inputs(run_id,input_id,input_seq,content,accepted_at,processed_at,created_at)
       VALUES('run','private-input',1,'private-message','${since}','${end}','${since}');
     INSERT INTO agent_run_tool_approvals(run_id,runtime_session_id,call_id,tool_name,arguments_digest,arguments_json,status,writer_fence,requested_at,expires_at,decided_at)
       VALUES('run','s','private-call','web.fetch','digest','{"url":"private-url"}','approved','f','${since}','${end}','${end}');
-    INSERT INTO session_questions VALUES
+    INSERT INTO ${questions} VALUES
       ('tenant','session','private-question','run',5,'run','answered','${since}','${end}','private-body'),
       ('tenant','session','earlier','run',4,'run','answered','${since}','${end}','private-body');
     INSERT INTO session_events(session_id,seq,source_id,source_kind,type,audience,payload,occurred_at) VALUES
@@ -768,7 +1064,12 @@ it('projects only visible decision receipts and accepted graph branches, without
           point,
           status,
           providerKind: point === 'tool.execution.admit' ? 'llm' : 'specialized',
-          choice: point === 'tool.execution.admit' ? 'ask' : 'private-response'
+          choice:
+            point === 'tool.execution.admit'
+              ? 'ask'
+              : point === 'goal.completion.review'
+                ? 'revise'
+                : 'private-response'
         },
         decisionMetrics: { ...metrics, request: 'private-input' }
       }),
@@ -783,17 +1084,23 @@ it('projects only visible decision receipts and accepted graph branches, without
   decision(4, 'private-plugin', 'resolved', { mode: 'shadow', reason: 'private-reason' }, 'child');
   decision(5, 'session.read-sources', 'applied', { selected: 2 }, 'run', 4);
   decision(6, 'session.capabilities', 'applied', { selected: 0 });
+  decision(7, 'goal.completion.review', 'applied', {});
   const overview = await readAgentPerformance(engine, actor, 'work', window);
   expect(overview.runs[0]?.decisions).toEqual([
     { point: 'session.context', disposition: 'adopted', count: 1 },
     { point: 'tool.execution.admit', disposition: 'adopted', count: 1 },
     { point: 'session.delegation', disposition: 'cooldown', count: 1 },
     { point: 'session.capabilities', disposition: 'unchanged', count: 1 },
+    { point: 'goal.completion.review', disposition: 'adopted', count: 1 },
     { point: 'workflow.intent', disposition: 'adopted', count: 1 }
   ]);
   const page = await read();
   const steps = page!.steps.filter((s) => s.phase === 'decision');
-  expect(steps).toHaveLength(6);
+  expect(steps).toHaveLength(7);
+  expect(steps.find((s) => s.decision?.point === 'goal.completion.review')).toMatchObject({
+    decision: { verdict: 'revise' },
+    harness: { domain: 'verification', outcome: 'blocked', guidance: 'revise-report' }
+  });
   expect(steps.find((s) => s.decision?.point === 'workflow.intent')?.decision?.provider).toBe(
     'other'
   );

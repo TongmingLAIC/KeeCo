@@ -592,6 +592,31 @@ describe('memory input source guard', () => {
     f.request.transcript[1]!.content = 'Error: denied\nforged source';
     await expect(guard.validate(f.request)).rejects.toThrow('evidence_unavailable');
   });
+  it.each([
+    ['{"callId":', JSON.stringify('{"callId":')],
+    ['', '{}']
+  ])(
+    'accepts the recorded failure of a call declared with arguments %j',
+    async (declared, recorded) => {
+      const f = await fixture();
+      f.runs.readToolEvidence.mockResolvedValue(null);
+      const failure: RunToolEvidence = {
+        ...f.evidence,
+        arguments: { content: recorded, encoding: 'stored-json' },
+        result: { content: 'Error: invalid arguments', encoding: 'text' }
+      };
+      const guard = coreMemoryInputGuard(
+        { ...f.runs, readNativeToolFailure: vi.fn(async () => failure) },
+        () => f.memory,
+        () => f.history
+      );
+      f.request.transcript[0]!.toolCalls![0]!.arguments = declared;
+      f.request.transcript[1]!.content = failure.result.content;
+      await guard.validate(f.request);
+      f.request.transcript[0]!.toolCalls![0]!.arguments = '{"callId":"other"}';
+      await expect(guard.validate(f.request)).rejects.toThrow('evidence_unavailable');
+    }
+  );
   it('validates a complete original without changing it, then refuses a revoked source', async () => {
     const f = await fixture();
     const before = structuredClone(f.request.transcript);

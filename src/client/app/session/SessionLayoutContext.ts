@@ -1,17 +1,14 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import type { useProjectsCatalog } from './ProjectControls';
+import type { SessionNavigationContext, SessionHomeNavigation } from '../plugins/sessionNavigation';
 import type { ActiveSessionActivity } from './SessionActivityIndicator';
 import type { SessionSummary } from './types';
 
-export interface SessionLayoutContext {
-  setProjectFilesOpener?: (open: ((id: string, name: string) => void) | undefined) => void;
-  openProjectFiles?: (id: string, name: string) => void;
+export interface SessionLayoutContext extends SessionNavigationContext {
   recentHistory?: {
     sessions: SessionSummary[];
     activeSession?: SessionSummary | undefined;
-    home?: {
-      catalog: ReturnType<typeof useProjectsCatalog>;
+    home?: SessionHomeNavigation & {
       href?: string;
       scrollTop?: { current: number };
       hasMore: boolean;
@@ -24,11 +21,13 @@ export interface SessionLayoutContext {
   };
   reportHomeDraft?: (hasDraft: boolean) => void;
   requestNewSession?: () => void;
+  railDevicePicker?: ReactNode;
   mobileDeviceHistory?: ReactNode;
   reportWorkspaceOpen?: (open: boolean) => void;
   toggleHistory: () => void;
   beforeNavigate?: () => boolean;
   historyOpen: boolean;
+  historyPending?: boolean;
   historyPanelId: string;
   refreshHistory: () => void;
   setDraftNavigationGuard?: (guard: (() => boolean) | undefined) => void;

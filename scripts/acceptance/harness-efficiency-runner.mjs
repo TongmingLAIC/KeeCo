@@ -18,13 +18,12 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { DesktopExternalAgentLibrary } from '@keeco/plugins/external-agents';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 import { allocateLoopbackPort } from '../../apps/desktop/dist/config-bootstrap.js';
-
 import { observeProcess, profileWindow } from './harness-efficiency-timing.mjs';
 import { reconcileAttempts } from './harness-efficiency-usage.mjs';
+import { pluginTool } from '../lib/plugin-tools.mjs';
 
 // Answers, file contents, tool arguments and error messages stay in the scorer.
 function publicResult(result) {
@@ -117,6 +116,7 @@ export async function runEfficiency({
   prepareFixture,
   verify
 }) {
+  const { DesktopExternalAgentLibrary } = await pluginTool('agents.desktop');
   assert(!prepareFixture || (verify && !isolatedInference));
   assert(sessionGuidanceVersion === 1 || sessionGuidanceVersion === 2);
   assert(sessionContinuityVersion === undefined || sessionContinuityVersion === 1);
@@ -544,9 +544,7 @@ export async function runEfficiency({
             name: c.name,
             sideEffect: intent.sideEffect,
             ...classify(intent),
-            ...(c.name === 'catalog.search'
-              ? { catalogScope: catalogScope(intent.arguments, value) }
-              : {}),
+            catalogScope: catalogScope(c.name),
             ...(isDiscoveryTool(c.name) ? { searchRound: searchRounds.get(c.call_id) } : {}),
             ...(isDiscoveryTool(c.name) &&
             c.name !== 'tools.load' &&

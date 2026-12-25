@@ -236,6 +236,8 @@ export interface AccountMeResponse {
 
 export interface LocalOwnerMeResponse {
   kind: 'local-owner';
+  defaultEnterpriseOrigin?: string;
+  defaultEnterpriseName?: string;
   ownerId: string;
   deviceId: string;
   deviceName: string;

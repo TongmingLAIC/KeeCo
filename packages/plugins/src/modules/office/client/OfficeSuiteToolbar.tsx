@@ -2,8 +2,9 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Select as AntSelect, Button as TextButton } from '@keeco/components/basic';
 import { CircleAlert, CloudCheck, CloudOff, CloudUpload, Redo2, Undo2, ZoomIn } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import type { OfficeSession } from './useOfficeSession';
+import { editingSheetCell } from './officeTypingDraft';
 
 export function OfficeSuiteToolbar({
   session,
@@ -29,7 +30,7 @@ export function OfficeSuiteToolbar({
   children?: ReactNode;
 }) {
   useInterfaceLanguage();
-  const [autoSave, setAutoSave] = useState(true);
+  const { autoSave = true, setAutoSave } = session;
   const locked = Boolean(
     session.busy ||
     session.conflict ||
@@ -40,6 +41,7 @@ export function OfficeSuiteToolbar({
   useEffect(() => {
     if (
       !['all', 'status'].includes(section) ||
+      session.coediting ||
       !autoSave ||
       !session.dirty ||
       session.recovered ||
@@ -56,10 +58,7 @@ export function OfficeSuiteToolbar({
         // Keep the recovery draft, but wait for Enter/Tab/blur before autosaving it.
         if (
           session.document?.format === 'xlsx' &&
-          input instanceof HTMLElement &&
-          input.matches('input, textarea') &&
-          input.closest('.office-grid-editor') &&
-          (input.closest('[data-editing="true"]') || input.closest('.office-formula-bar'))
+          editingSheetCell(input, session.document.documentId)
         )
           return;
         void session.save();
@@ -73,12 +72,14 @@ export function OfficeSuiteToolbar({
     };
   }, [
     section,
+    session.coediting,
     autoSave,
     session.staged,
     session.dirty,
     session.recovered,
     locked,
     session.error,
+    session.document?.documentId,
     session.document?.format
   ]);
   const saveStatus = session.uncertain

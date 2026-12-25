@@ -5,10 +5,6 @@
   max-width: 100%;
   gap: 5px;
   min-height: 44px;
-  background: transparent;
-  color: var(--keeco-mobile-ink);
-  font-size: var(--keeco-font-body);
-  font-weight: var(--keeco-weight-medium);
   height: auto;
 }
 .mobile-device-trigger .mobile-device-online {
@@ -47,12 +43,39 @@
   min-width: 0;
   flex: 1;
 }
-.mobile-device-footer-trigger > .mobile-device-local {
+.session-device-icon,
+.mobile-device-picker button > .session-device-icon {
+  position: relative;
+  display: inline-flex;
   flex: none;
-  width: 21px;
-  height: 21px;
-  background-color: currentColor;
-  mask: url('../../shared/assets/mobile/sidebar/smartphone.svg') center no-repeat;
+}
+.session-device-icon::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: var(--keeco-space-2);
+  height: var(--keeco-space-2);
+  border-radius: var(--keeco-radius-round);
+  background: var(--keeco-state-idle);
+  outline: 2px solid var(--keeco-color-bg-elevated);
+}
+.session-device-icon[data-presence='online']::after {
+  background: var(--keeco-state-running);
+}
+.session-device-icon[data-presence='unknown']::after {
+  background: var(--keeco-state-degraded);
+}
+.session-device-rail-trigger:not(:hover, [aria-expanded='true']) .session-device-icon {
+  color: var(--sess-text);
+}
+:is(.session-device-rail-trigger, .mobile-device-picker button):is(
+    :hover,
+    [aria-expanded='true'],
+    [aria-pressed='true']
+  )
+  .session-device-icon::after {
+  outline-color: var(--keeco-color-primary-soft);
 }
 .mobile-device-footer-trigger > svg {
   flex: none;

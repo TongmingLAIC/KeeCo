@@ -1,5 +1,5 @@
 import type { DeviceFailures } from '@keeco/shared/pluginUI/deviceFailures';
-import common from '../../../../system-shared/client/failures/location';
+import common from '../../../../../libraries/devices/location/client/failures';
 
 export default {
   ...common,

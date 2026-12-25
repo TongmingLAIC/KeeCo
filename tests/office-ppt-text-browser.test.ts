@@ -5,10 +5,7 @@ import { createServer, type Server } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import { resolve } from 'node:path';
-import {
-  renderText,
-  type DisplayParagraph
-} from '../packages/plugins/src/modules/office/kernel/src/text.js';
+import { renderText, type DisplayParagraph } from '../packages/office-kernel/src/text.js';
 import { draftParagraphs } from '../packages/plugins/src/modules/office/client/officePptTextLayout.js';
 
 const documentStart = process.platform === 'darwin' ? 'Meta+ArrowUp' : 'Control+Home';
@@ -677,7 +674,11 @@ beforeAll(async () => {
       '@keeco/components': resolve('src/client/components'),
       '@keeco/shared': resolve('src/client/shared')
     },
-    define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' }
+    define: {
+      'process.env.NODE_ENV': '"production"',
+      'import.meta.env': '{}',
+      'import.meta.url': '"http://localhost/"'
+    }
   });
   const css = await readFile('packages/plugins/src/modules/office/client/OfficeEditor.css', 'utf8');
   const html = `<style>${css}\nbody{margin:0}.office-ppt-scene{width:100%;height:100%}.office-ppt-text-caret{visibility:hidden}output{display:none}</style><div id="root"></div><script>${bundle.outputFiles[0]!.text}</script>`;

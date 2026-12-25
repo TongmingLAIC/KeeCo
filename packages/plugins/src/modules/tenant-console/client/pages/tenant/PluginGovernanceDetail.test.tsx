@@ -120,6 +120,47 @@ describe('插件配置生效', () => {
     expect(screen.queryByRole('button', { name: '编辑配置' })).toBeNull();
   });
 
+  it('把被拒绝的版本升级写成中文而不是原始结果码', () => {
+    const base = detail(false);
+    renderDetail({
+      ...base,
+      history: [
+        {
+          kind: 'upgrade',
+          at: '2026-11-05T02:13:06.000Z',
+          result: 'rejected',
+          actor: '林晓'
+        }
+      ]
+    });
+    expect(screen.getByText('升级已拒绝 · 林晓')).toBeTruthy();
+    expect(screen.queryByText(/rejected/)).toBeNull();
+  });
+
+  it('把未命名或未知的操作结果写成中文而不是原始结果码', () => {
+    const base = detail(false);
+    renderDetail({
+      ...base,
+      history: [
+        {
+          kind: 'recover',
+          at: '2026-11-05T02:13:06.000Z',
+          result: 'rejected',
+          actor: '林晓'
+        },
+        {
+          kind: 'future-operation',
+          at: '2026-11-05T02:14:06.000Z',
+          result: 'mystery',
+          actor: '周航'
+        }
+      ]
+    });
+    expect(screen.getByText('操作结果未确认 · 林晓')).toBeTruthy();
+    expect(screen.getByText('操作结果未确认 · 周航')).toBeTruthy();
+    expect(screen.queryByText(/rejected|mystery/)).toBeNull();
+  });
+
   it('只读的企业安装不提示可以启停', () => {
     const base = detail(false);
     renderDetail({

@@ -3,6 +3,8 @@
     "exchange": {
       "outbound": "messages.sendTelegramMessage",
       "inbound": "message-ingress.decodeTelegramEvent"
-    }
+    },
+    "shelf": "apps",
+    "order": 80
   }
 }

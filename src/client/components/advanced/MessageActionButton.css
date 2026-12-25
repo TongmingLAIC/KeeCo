@@ -1,19 +1,96 @@
-.keeco-message-action.ant-btn {
-  color: var(--ant-color-text-secondary);
-  border-radius: 7px;
+.keeco-message-tools {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  flex-wrap: wrap;
+  transition: opacity var(--keeco-motion-fast) var(--keeco-ease-standard);
 }
-.keeco-message-action.ant-btn:not(:disabled):hover {
-  color: var(--ant-color-text);
-  background: color-mix(in srgb, var(--ant-color-primary) 7%, transparent);
+
+.keeco-message-action.keeco-button.ant-btn {
+  color: var(--keeco-color-text-tertiary);
+  border-radius: var(--keeco-radius-pill);
 }
-.keeco-message-action.ant-btn[data-state='copied'],
-.keeco-message-action.ant-btn[data-state='marked'] {
-  color: var(--ant-color-success);
+@media (max-width: 767px), (pointer: coarse) {
+  [data-tools-pressing] {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  :where(.keeco-message-tools) {
+    border-radius: var(--keeco-radius-md);
+    background: var(--keeco-color-bg-container);
+  }
+
+  .keeco-message-tools {
+    position: fixed;
+    z-index: 100;
+    margin: 0;
+    left: max(var(--keeco-safe-left), var(--tools-x, var(--keeco-space-3)));
+    top: max(var(--keeco-safe-top), var(--tools-y, var(--keeco-space-3)));
+    max-width: calc(100vw - 2 * var(--keeco-space-3));
+    box-shadow: var(--keeco-shadow-popup);
+  }
+
+  .keeco-message-tools:not([data-press-open], :has(:focus-visible)) {
+    pointer-events: none;
+    opacity: 0;
+    transform: scale(0);
+  }
+
+  .keeco-message-tools .keeco-copy-notice {
+    inset-inline: auto;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .keeco-message-tools .keeco-message-action.keeco-button.ant-btn {
+    width: var(--keeco-touch-target);
+    min-height: var(--keeco-touch-target);
+  }
 }
-.keeco-message-action.ant-btn[data-state='failed'] {
-  color: var(--ant-color-error);
+@media (prefers-reduced-motion: reduce) {
+  .keeco-message-tools {
+    transition: none;
+  }
+}
+.keeco-message-action.keeco-button.ant-btn:not(:disabled):hover {
+  color: var(--message-ink, var(--ant-color-text));
+  background: var(--keeco-color-bg-fill);
+}
+.keeco-message-action.keeco-button.ant-btn[data-state='copied'],
+.keeco-message-action.keeco-button.ant-btn[data-state='marked'] {
+  color: var(--keeco-color-text-heading);
+}
+.keeco-message-action.keeco-button.ant-btn[data-state='failed'] {
+  color: var(--keeco-color-error);
 }
 .keeco-message-action-glyph {
   display: inline-flex;
   align-items: center;
+}
+.keeco-copy-notice {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 100%;
+  z-index: 1;
+  width: max-content;
+  max-width: min(13rem, 70vw);
+  border-radius: var(--keeco-radius-sm);
+  padding: var(--keeco-space-1) var(--keeco-space-2);
+  font-size: var(--message-detail-size, var(--keeco-font-control));
+  line-height: 1.4;
+  color: var(--keeco-color-error);
+  background: var(--keeco-color-bg-container);
+  white-space: normal;
+}
+.keeco-message-action[data-state='copied'] .keeco-copy-notice {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
