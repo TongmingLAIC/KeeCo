@@ -25,6 +25,7 @@ import { registerConnectionsV1Routes } from './connections-v1.js';
 import { registerDelegationTransportRoutes } from './delegation-transport.js';
 import { registerDelegationViewRoutes } from './delegation-view.js';
 import { registerInteractionRoutes } from './interaction-routes.js';
+import { registerKeeBotHandoffRoute, type KeeBotHandoffOptions } from './keebot-handoff.js';
 import type { FastifyInstance } from 'fastify';
 import { agentAuthoringPrincipal } from './agent-store-publication.js';
 import type { OwnerItems } from '@keeco/execution-plane';
@@ -203,6 +204,15 @@ const domains = {
   },
   residentAgents: (app: FastifyInstance, host: Host, agents: ResidentAgents) =>
     registerResidentAgentRoutes(app, agents, (request) => residentOwnerOf(host.principal(request))),
+  keeBotHandoff: (
+    app: FastifyInstance,
+    host: Host,
+    options: Omit<KeeBotHandoffOptions, 'ownerForRequest'>
+  ) =>
+    registerKeeBotHandoffRoute(app, {
+      ...options,
+      ownerForRequest: (request) => residentOwnerOf(host.principal(request))
+    }),
   ownerItems: (app: FastifyInstance, host: Host, items: OwnerItems) =>
     registerOwnerItemRoutes(app, items, (request) => residentOwnerOf(host.principal(request))),
   runningAgents: (

@@ -736,6 +736,13 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
         ...(standardPlugins ? { commandPlugins } : {})
       });
     const unifiedSessions = sessionServiceFor(unifiedSessionAdmission);
+    if (d.residentAgents)
+      d.product.keeBotHandoff({
+        service: unifiedSessions,
+        store: unifiedSessionStore,
+        agents: d.residentAgents,
+        workspaceId: scope.workspaceId
+      });
     boundSessionEntryRef.current = new BoundSessionEntry({
       sessions: unifiedSessions,
       store: unifiedSessionStore,

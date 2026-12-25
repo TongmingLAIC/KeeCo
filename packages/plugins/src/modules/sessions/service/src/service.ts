@@ -287,6 +287,10 @@ export type SubmitBody = {
   resourceReferences?: { resourceId: string; versionRef: string }[] | undefined;
   runtimeMode?: { id: string; revision: string } | undefined;
   executionOptions?: SessionExecutionOptions | undefined;
+  /** Trusted provenance a host entry supplies when IT moves a message to
+   *  another session (KeeBot handoff); never part of the public request
+   *  schema and never read from a body. */
+  handoffOrigin?: { sourceSessionId: string } | undefined;
 };
 
 export type ServiceSubmitResult =
@@ -1109,6 +1113,7 @@ export class SessionService {
         ...(body.attachmentVersionIds === undefined
           ? {}
           : { attachmentVersionIds: body.attachmentVersionIds }),
+        ...(body.handoffOrigin ? { handoffOrigin: body.handoffOrigin } : {}),
         now: this.now()
       })
     );
