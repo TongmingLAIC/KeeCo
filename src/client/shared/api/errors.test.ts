@@ -141,6 +141,36 @@ describe('organization sync error code translations', () => {
   });
 });
 
+describe('skill error code translations', () => {
+  it.each([
+    ['invalid_skill', '技能信息无效'],
+    ['skill_source_unavailable', '技能来源暂不可用'],
+    ['skill_forbidden', '没有管理技能的权限'],
+    ['skill_unauthorized', '请先登录后再操作技能'],
+    ['skill_not_found', '技能不存在或当前不可访问'],
+    ['skill_conflict', '技能内容已变化'],
+    ['skill_key_conflict', '技能标识已被占用'],
+    ['skill_unavailable', '技能服务暂不可用'],
+    ['skill_archived', '技能已归档'],
+    ['skill_revoked', '技能修订已停用'],
+    ['skill_bytes_missing', '技能文件缺失'],
+    ['revision_not_found', '技能版本不存在'],
+    ['invalid_revision', '技能版本无效'],
+    ['invalid_manifest', '技能清单无效'],
+    ['invalid_draft', '技能草稿无效'],
+    ['invalid_asset', '技能附件无效'],
+    ['hub_unavailable', '技能社区服务暂不可用'],
+    ['business_operation_not_implemented', '当前部署未提供此功能']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(400, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
