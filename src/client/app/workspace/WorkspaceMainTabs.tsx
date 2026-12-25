@@ -21,6 +21,7 @@ import { MainTabSettings } from '../settings/settingsTabContent';
 import { capabilitySection, capabilitySections } from './capabilitySections';
 import { MainTabKee } from './MainTabKee';
 import { MainTabMaterials } from './MainTabMaterials';
+import { useKeeHomeSession } from '../session/residentHomeSession';
 import type { SessionTab } from './useWorkspaceTabs';
 
 const KEE_VIEW_DEFAULT = 'overview';
@@ -177,6 +178,10 @@ export interface WorkspaceMainTabHostWorkspace {
 export function useWorkspaceMainTabHost(workspace: WorkspaceMainTabHostWorkspace) {
   const request = useContext(WorkspaceMainTabRequestContext);
   const registerActiveMainTab = useContext(WorkspaceActiveMainTabRegistryContext);
+  const navigate = useNavigate();
+  const keeHomeSessionId = useKeeHomeSession().homeSessionId;
+  const keeHomeSessionIdRef = useRef(keeHomeSessionId);
+  keeHomeSessionIdRef.current = keeHomeSessionId;
   const { activeMainTab, foreground } = workspace;
   const latest = useRef(workspace);
   latest.current = workspace;
@@ -241,6 +246,10 @@ export function useWorkspaceMainTabHost(workspace: WorkspaceMainTabHostWorkspace
         title: interfaceCopy('KeeBot'),
         view
       });
+      // 会话窗优先：kee 入口把中央区带到常驻主会话（唯一 KeeBot 会话），
+      // 管理标签保留在工具面板里随取随用。
+      const homeSessionId = keeHomeSessionIdRef.current;
+      if (homeSessionId) navigate('/session/' + homeSessionId);
       return;
     }
     if (request.kind === 'settings') {
