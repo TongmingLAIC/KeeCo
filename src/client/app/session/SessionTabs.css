@@ -152,11 +152,11 @@
 /* The session window's top rows share one height so the conversation header
  * and the dock's tab strip keep their bottom edges on the same line. */
 .unified-workspace {
-  --sess-topbar-h: 26px;
+  --sess-topbar-h: 32px;
 }
 .unified-workspace[data-desktop-conversation] .sess-tabs > .keeco-editor-tab-header {
-  flex-basis: var(--sess-topbar-h, 26px);
-  padding-block: 0;
+  flex-basis: var(--sess-topbar-h, 32px);
+  padding-block: 3px;
   background: var(--sess-surface);
   .keeco-editor-tab-list-shell,
   .keeco-editor-tab-list,
