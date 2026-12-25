@@ -171,6 +171,46 @@ describe('skill error code translations', () => {
   });
 });
 
+describe('knowledge error code translations', () => {
+  it.each([
+    ['tenant_context_required', '工作区'],
+    ['knowledge_unavailable', '知识库服务暂不可用'],
+    ['knowledge_forbidden', '没有访问或修改该知识库的权限'],
+    ['knowledge_name_required', '知识库名称'],
+    ['knowledge_owner_required', '个人知识库需要登录'],
+    ['knowledge_visibility_invalid', '知识库可见范围无效'],
+    ['knowledge_engine_config_immutable', '索引设置绑定后不可修改'],
+    ['knowledge_engine_config_invalid', '引擎配置无效'],
+    ['knowledge_engine_unavailable', '检索引擎暂不可用'],
+    ['knowledge_disabled', '知识库已停用'],
+    ['knowledge_index_unavailable', '索引尚未就绪'],
+    ['knowledge_query_required', '要检索的内容'],
+    ['knowledge_retrieval_failed', '检索失败'],
+    ['knowledge_source_identity_missing', '缺少来源文档'],
+    ['knowledge_result_invalid', '检索结果格式无效'],
+    ['knowledge_document_name_required', '文档名称'],
+    ['knowledge_document_not_found', '文档不存在'],
+    ['chunk_content_required', '内容片段'],
+    ['chunk_content_too_large', '超过长度上限'],
+    ['chunk_id_required', '缺少内容片段标识'],
+    ['resource_not_found', '资源不存在'],
+    ['resource_conflict', '资源已存在'],
+    ['invalid_limit', '数量限制参数无效'],
+    ['upload_file_required', '要上传的文件'],
+    ['upload_name_required', '文档名称'],
+    ['upload_type_unsupported', '不支持该文件类型'],
+    ['upload_read_failed', '读取上传文件失败'],
+    ['upload_too_large', '超过大小上限']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(400, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
