@@ -45,6 +45,7 @@ import {
   Maximize2,
   Minimize2,
   Plus,
+  Settings,
   Target,
   Users,
   ListTree,
@@ -60,10 +61,7 @@ import {
 import type { OfficePreviewResize } from '@keeco/plugins/documents/client/OfficePreview';
 import { mainPanelTabKinds, type SessionTab, type SessionTool } from './useWorkspaceTabs';
 import '../session/SessionTabs.css';
-import {
-  WorkspaceNewTabButton,
-  type WorkspaceCapabilityItem
-} from './WorkspaceNewTabButton';
+import { WorkspaceNewTabButton, type WorkspaceCapabilityItem } from './WorkspaceNewTabButton';
 import { workspaceTabFileName, workspaceTabFileType } from './workspaceTabFileType';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { workspaceTabLabel } from './workspaceTabLabel';
@@ -111,6 +109,8 @@ function collapsedTabIcon(tab: SessionTab) {
       return LibraryBig;
     case 'kee':
       return Bot;
+    case 'settings':
+      return Settings;
     case 'browser-container':
       return Globe;
     case 'terminal-container':
@@ -393,15 +393,17 @@ export function WorkspaceTabs({
                                     ? LibraryBig
                                     : tab.kind === 'kee'
                                       ? Bot
-                                    : tab.kind === 'start'
-                                    ? Plus
-                                    : tab.kind === 'editor-container'
-                                      ? FolderTree
-                                      : tab.kind === 'browser-container'
-                                        ? Globe
-                                        : tab.kind === 'terminal-container'
-                                          ? TerminalSquare
-                                          : FileText;
+                                      : tab.kind === 'settings'
+                                        ? Settings
+                                        : tab.kind === 'start'
+                                          ? Plus
+                                          : tab.kind === 'editor-container'
+                                            ? FolderTree
+                                            : tab.kind === 'browser-container'
+                                              ? Globe
+                                              : tab.kind === 'terminal-container'
+                                                ? TerminalSquare
+                                                : FileText;
             return (
               <EditorTabMenu
                 key={tab.key}
@@ -718,137 +720,141 @@ export function WorkspaceTabs({
       )}
       {!compact && !directoryTab && !collapsedRail && renderHeader()}
       {!collapsedRail && (
-      <div className="sess-tab-workspace">
-        <div className="sess-tab-workspace-content">
-          {!mobileReader && (
-            <EditorActionBar
-              ref={setDocumentActions}
-              role="toolbar"
-              aria-label={interfaceCopy('文档操作')}
-              hidden={!documentActive}
-            />
-          )}
-          {tabs
-            .filter(
-              (tab) =>
-                tab.kind === 'git' ||
-                (!mobileReader &&
-                  (tab.kind === 'file' || tab.kind === 'artifact' || tab.kind === 'project-file'))
-            )
-            .map((tab) => {
-              if (!actionRefs.current.has(tab.key))
-                actionRefs.current.set(tab.key, (node) => {
-                  setFileActions((current) =>
-                    current[tab.key] === node ? current : { ...current, [tab.key]: node }
-                  );
-                });
-              return (
-                <EditorActionBar
-                  key={tab.key}
-                  ref={actionRefs.current.get(tab.key)}
-                  role="toolbar"
-                  aria-label={interfaceCopy('文件操作')}
+        <div className="sess-tab-workspace">
+          <div className="sess-tab-workspace-content">
+            {!mobileReader && (
+              <EditorActionBar
+                ref={setDocumentActions}
+                role="toolbar"
+                aria-label={interfaceCopy('文档操作')}
+                hidden={!documentActive}
+              />
+            )}
+            {tabs
+              .filter(
+                (tab) =>
+                  tab.kind === 'git' ||
+                  (!mobileReader &&
+                    (tab.kind === 'file' || tab.kind === 'artifact' || tab.kind === 'project-file'))
+              )
+              .map((tab) => {
+                if (!actionRefs.current.has(tab.key))
+                  actionRefs.current.set(tab.key, (node) => {
+                    setFileActions((current) =>
+                      current[tab.key] === node ? current : { ...current, [tab.key]: node }
+                    );
+                  });
+                return (
+                  <EditorActionBar
+                    key={tab.key}
+                    ref={actionRefs.current.get(tab.key)}
+                    role="toolbar"
+                    aria-label={interfaceCopy('文件操作')}
+                    hidden={active !== tab.key}
+                  />
+                );
+              })}
+            {tabs.map((tab, index) =>
+              tab.kind !== 'document' ? (
+                <div
+                  className="sess-tab-panel"
+                  role={panelRole}
+                  tabIndex={-1}
+                  id={`${id}-panel-${stripIndex.get(tab.key) ?? `x${index}`}`}
+                  aria-labelledby={
+                    stripIndex.has(tab.key)
+                      ? compact
+                        ? id + '-title'
+                        : `${id}-tab-${stripIndex.get(tab.key)}`
+                      : undefined
+                  }
                   hidden={active !== tab.key}
-                />
-              );
-            })}
-          {tabs.map((tab, index) =>
-            tab.kind !== 'document' ? (
-              <div
-                className="sess-tab-panel"
-                role={panelRole}
-                tabIndex={-1}
-                id={`${id}-panel-${stripIndex.get(tab.key) ?? `x${index}`}`}
-                aria-labelledby={
-                  stripIndex.has(tab.key)
-                    ? compact
-                      ? id + '-title'
-                      : `${id}-tab-${stripIndex.get(tab.key)}`
-                    : undefined
-                }
-                hidden={active !== tab.key}
-                key={tab.key}
-              >
-                {compact && tab.kind === 'start' && active === tab.key && tabs.length > 1 && (
-                  <section
-                    className="workspace-mobile-open-items"
-                    aria-label={interfaceCopy('已打开')}
-                  >
-                    <h2>{interfaceCopy('已打开')}</h2>
-                    {tabs
-                      .filter((item) => item.kind !== 'start')
-                      .map((item) => {
-                        const title = workspaceTabLabel(item, tabs).label;
-                        return (
-                          <div key={item.key}>
-                            <Button type="text" onClick={() => void onSelect(item.key)}>
-                              {dirtyTabs.has(item.key)
-                                ? interfaceCopy('{{v0}} · 未保存', { v0: title })
-                                : title}
-                            </Button>
-                            {canCloseWorkspaceTab(tabs, item.key) && (
-                              <Button
-                                type="text"
-                                aria-label={interfaceCopy('关闭{{v0}}', { v0: title })}
-                                onClick={() => void close(item.key)}
-                              >
-                                <X size={16} aria-hidden />
-                              </Button>
-                            )}
-                          </div>
-                        );
-                      })}
-                  </section>
-                )}
-                <PageErrorBoundary
-                  pageLabel={workspaceTabLabel(tab, tabs).label}
-                  loadingSize={tab.kind === 'file' ? 40 : undefined}
-                  loadingLabel={tab.kind === 'file' ? interfaceCopy('正在读取文件…') : undefined}
-                  resetKey={tab.key}
-                  collectLoadFailures={
-                    compact || tab.kind !== 'interaction-resource' || tab.resourceKind !== 'browser'
-                  }
-                  // Container panes own their inner sub-panel loading surfaces; the nested
-                  // strip must stay reachable (not aria-hidden) while content settles.
-                  loadingBoundary={
-                    tab.kind !== 'editor-container' &&
-                    tab.kind !== 'browser-container' &&
-                    tab.kind !== 'terminal-container'
-                  }
+                  key={tab.key}
                 >
-                  <FileEditingTab tabKey={tab.key}>
-                    <WorkspaceTabVisibility
-                      visible={active === tab.key}
-                      lazy={tab.kind === 'resource'}
+                  {compact && tab.kind === 'start' && active === tab.key && tabs.length > 1 && (
+                    <section
+                      className="workspace-mobile-open-items"
+                      aria-label={interfaceCopy('已打开')}
                     >
-                      {renderTab(tab, fileActions[tab.key] ?? null)}
-                    </WorkspaceTabVisibility>
-                  </FileEditingTab>
-                </PageErrorBoundary>
-              </div>
-            ) : null
-          )}
-          <div
-            className="sess-tab-panel sess-tab-document"
-            hidden={!documentActive}
-            role={documentIndex >= 0 ? panelRole : undefined}
-            id={`${id}-panel-${stripIndex.get(documentTabKey ?? '') ?? `x${documentIndex}`}`}
-            aria-labelledby={
-              documentIndex < 0 || !stripIndex.has(documentTabKey ?? '')
-                ? undefined
-                : compact
-                  ? id + '-title'
-                  : `${id}-tab-${stripIndex.get(documentTabKey ?? '')}`
-            }
-          >
-            <OfficeViewActive.Provider value={documentActive}>
-              <OfficeViewRestoreFocus.Provider value={keyboardTarget !== documentTabKey}>
-                {typeof documentPane === 'function' ? documentPane(documentActions) : documentPane}
-              </OfficeViewRestoreFocus.Provider>
-            </OfficeViewActive.Provider>
+                      <h2>{interfaceCopy('已打开')}</h2>
+                      {tabs
+                        .filter((item) => item.kind !== 'start')
+                        .map((item) => {
+                          const title = workspaceTabLabel(item, tabs).label;
+                          return (
+                            <div key={item.key}>
+                              <Button type="text" onClick={() => void onSelect(item.key)}>
+                                {dirtyTabs.has(item.key)
+                                  ? interfaceCopy('{{v0}} · 未保存', { v0: title })
+                                  : title}
+                              </Button>
+                              {canCloseWorkspaceTab(tabs, item.key) && (
+                                <Button
+                                  type="text"
+                                  aria-label={interfaceCopy('关闭{{v0}}', { v0: title })}
+                                  onClick={() => void close(item.key)}
+                                >
+                                  <X size={16} aria-hidden />
+                                </Button>
+                              )}
+                            </div>
+                          );
+                        })}
+                    </section>
+                  )}
+                  <PageErrorBoundary
+                    pageLabel={workspaceTabLabel(tab, tabs).label}
+                    loadingSize={tab.kind === 'file' ? 40 : undefined}
+                    loadingLabel={tab.kind === 'file' ? interfaceCopy('正在读取文件…') : undefined}
+                    resetKey={tab.key}
+                    collectLoadFailures={
+                      compact ||
+                      tab.kind !== 'interaction-resource' ||
+                      tab.resourceKind !== 'browser'
+                    }
+                    // Container panes own their inner sub-panel loading surfaces; the nested
+                    // strip must stay reachable (not aria-hidden) while content settles.
+                    loadingBoundary={
+                      tab.kind !== 'editor-container' &&
+                      tab.kind !== 'browser-container' &&
+                      tab.kind !== 'terminal-container'
+                    }
+                  >
+                    <FileEditingTab tabKey={tab.key}>
+                      <WorkspaceTabVisibility
+                        visible={active === tab.key}
+                        lazy={tab.kind === 'resource'}
+                      >
+                        {renderTab(tab, fileActions[tab.key] ?? null)}
+                      </WorkspaceTabVisibility>
+                    </FileEditingTab>
+                  </PageErrorBoundary>
+                </div>
+              ) : null
+            )}
+            <div
+              className="sess-tab-panel sess-tab-document"
+              hidden={!documentActive}
+              role={documentIndex >= 0 ? panelRole : undefined}
+              id={`${id}-panel-${stripIndex.get(documentTabKey ?? '') ?? `x${documentIndex}`}`}
+              aria-labelledby={
+                documentIndex < 0 || !stripIndex.has(documentTabKey ?? '')
+                  ? undefined
+                  : compact
+                    ? id + '-title'
+                    : `${id}-tab-${stripIndex.get(documentTabKey ?? '')}`
+              }
+            >
+              <OfficeViewActive.Provider value={documentActive}>
+                <OfficeViewRestoreFocus.Provider value={keyboardTarget !== documentTabKey}>
+                  {typeof documentPane === 'function'
+                    ? documentPane(documentActions)
+                    : documentPane}
+                </OfficeViewRestoreFocus.Provider>
+              </OfficeViewActive.Provider>
+            </div>
           </div>
         </div>
-      </div>
       )}
     </aside>
   );
