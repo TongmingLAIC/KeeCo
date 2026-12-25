@@ -979,6 +979,9 @@ describe('GatewayRequestTracesPage layout', () => {
     expect(routePanel?.textContent).toContain('路由边 · 已选中');
     expect(routePanel?.textContent).toContain('通道 · 失败');
     expect(routePanel?.textContent).toContain('模型供应商返回错误');
+    expect(routePanel?.textContent).toContain('OpenAI Responses');
+    expect(routePanel?.textContent).toContain('OpenAI Chat');
+    expect(routePanel?.textContent).not.toContain('openai.');
     expect(routePanel?.textContent).not.toContain('provider_error');
     expect(document.querySelector('.protocol-route-flow__edge-path--verify-failed')).toBeTruthy();
     expect(document.querySelector('.protocol-route-flow__deny')).toBeTruthy();
