@@ -475,6 +475,86 @@ describe('workflow, construction and native error code translations', () => {
   });
 });
 
+describe('plugin, installation, catalog and channel error code translations', () => {
+  it.each([
+    ['plugin_catalog_unavailable', '插件目录暂不可用'],
+    ['plugin_catalog_query_invalid', '插件目录查询参数无效'],
+    ['plugin_invalid', '插件请求无效'],
+    ['plugin_definition_not_found', '未找到插件定义'],
+    ['plugin_provider_revision_not_found', '未找到插件提供方版本'],
+    ['plugin_resolution_candidate_required', '需要先创建候选版本'],
+    ['plugin_provider_selection_invalid', '插件提供方选择无效'],
+    ['plugin_provider_selection_duplicate', '重复选择'],
+    ['plugin_provider_selection_incomplete', '每个插件绑定都需要'],
+    ['plugin_dependency_unresolved', '插件依赖未解析'],
+    ['plugin_definition_mismatch', '插件定义或内容已变化'],
+    ['plugin_definition_conflict', '插件定义与已保存内容冲突'],
+    ['plugin_provider_conflict', '插件提供方冲突'],
+    ['plugin_resolution_binding_conflict', '插件解析绑定冲突'],
+    ['plugin_provider_revoked', '插件提供方已撤销'],
+    ['plugin_operation_not_allowed', '插件不允许此操作'],
+    ['plugin_materialization_unavailable', '插件装配暂不可用'],
+    ['candidate_configuration_invalid', '候选配置无效'],
+    ['candidate_configuration_target_invalid', '缺少候选版本配置目标'],
+    ['candidate_configuration_not_found', '未找到候选配置'],
+    ['candidate_configuration_resolvers_unavailable', '候选配置解析服务暂不可用'],
+    ['candidate_configuration_binding_conflict', '候选版本已绑定到其他配置'],
+    ['candidate_configuration_artifact_missing', '候选配置缺少产物依赖'],
+    ['artifact_revision_not_found', '未找到产物修订版本'],
+    ['deployment_dependency_unresolved', '部署依赖未解析'],
+    ['plugin_resolution_identity_mismatch', '插件解析与候选配置不匹配'],
+    ['plugin_resolution_duplicate', '插件解析重复'],
+    ['plugin_resolution_unreferenced', '包含未声明的插件解析'],
+    ['plugin_permission_contracted', '插件不再允许已解析的操作'],
+    ['plugin_provider_schema_drift', '插件提供方定义已变化'],
+    ['validation_evidence_invalid', '校验凭证无效'],
+    ['validation_suite_not_required', '校验套件不在此候选版本中'],
+    ['evidence_producer_identity_required', '需要已认证的校验凭证提供方'],
+    ['evidence_producer_suite_forbidden', '无权为此校验套件提供凭证'],
+    ['evidence_binding_conflict', '校验凭证冲突'],
+    ['installation_configuration_unavailable', '安装配置服务暂不可用'],
+    ['installation_configuration_target_invalid', '安装配置目标无效'],
+    ['installation_configuration_unknown', '安装配置包含未知参数'],
+    ['installation_configuration_duplicate', '安装配置包含重复参数'],
+    ['installation_configuration_value_invalid', '安装配置参数值无效'],
+    ['installation_configuration_secret_invalid', '安装配置密钥引用无效'],
+    ['installation_configuration_type_invalid', '安装配置参数类型无效'],
+    ['installation_configuration_not_supported', '已安装版本不支持此配置'],
+    ['installation_configuration_corrupt', '安装配置数据不一致'],
+    ['installation_configuration_generation_conflict', '安装配置代际已变化'],
+    ['installation_manifest_invalid', '已安装产物清单无效'],
+    ['installation_manifest_digest_mismatch', '已安装产物清单摘要不一致'],
+    ['session_plugin_catalog_unavailable', '会话插件目录暂不可用'],
+    ['invalid_catalog_query', '目录查询无效'],
+    ['catalog_unavailable', '目录服务暂不可用'],
+    ['catalog_access_denied', '没有访问此目录的权限'],
+    ['session_composition_invalid', '会话插件组合无效'],
+    ['session_composition_unavailable', '会话插件组合暂不可用'],
+    ['capability_settings_retired', '此能力设置已停用'],
+    ['invalid_task_delegation', '任务委派请求无效'],
+    ['task_authorization_conflict', '任务授权已变化'],
+    ['legacy_conversation_read_only', '旧版会话已只读'],
+    ['channel_identity_unbound', '通道身份尚未绑定'],
+    ['channel_rate_limited', '通道请求过于频繁'],
+    ['invalid_channel_event', '通道事件内容无效']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(400, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it('translates a message-less retired capability route instead of the HTTP label', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(410, 'Gone', { error: { code: 'capability_settings_retired' } });
+    expect(error.message).toContain('已停用');
+    expect(error.message).not.toContain('Gone');
+  });
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
