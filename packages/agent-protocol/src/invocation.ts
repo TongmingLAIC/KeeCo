@@ -271,6 +271,8 @@ export interface InvocationContext {
    */
   readonly modelSemanticDigest: string | null;
   readonly modelRouting?: BoundModel['routing'];
+  /** The sealed binding fixes the session's tool list. Later tools are described in the conversation. */
+  readonly keepsToolList?: true;
   readonly modelParameterProfileDigest?: string;
   readonly modelParameters?: ModelParameterSelections;
   /** Only the verified graph node's persisted generation settings. */

@@ -551,6 +551,8 @@ export interface RunStore {
   readNativeHistoryBoundary?(
     runId: string
   ): Promise<{ withheld?: import('../context-evidence.js').WithheldHistory } | null>;
+  /** The last request of a native Run's own conversation, as its kernel recorded it. */
+  readNativeLastRequest?(runId: string): Promise<Record<string, unknown> | null>;
   /** Successful native calls by last use. Names confer no visibility or execution rights. */
   listNativeUsedTools?(runId: string): Promise<string[]>;
   /** Arguments of the successful native calls of these tools in every Run of the Run's Session. */

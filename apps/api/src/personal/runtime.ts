@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { scheduleProvider } from '../meeting-agenda.js';
 import { profileEntries } from '@keeco/plugins/composition';
 import { mountDesktopSystemPlugins } from '../desktop-system-plugins.js';
@@ -129,10 +130,16 @@ export async function composeRuntime(d: BootScope) {
         subjectKind: 'user' as const,
         subjectId: owner.userId
       };
-      if (!d.permissionPlugin) throw new PluginUnavailableError();
-      const binding = await d.permissionPlugin.resolve(actor);
-      const policy = runtime.context.get('permissionControl');
-      if (!binding || !policy) throw new PluginUnavailableError();
+      if (!d.permissionPlugin) throw new PluginUnavailableError('权限控制插件');
+      let binding = await d.permissionPlugin.resolve(actor);
+      let policy = runtime.context.get('permissionControl');
+      // Every tool depends on this decision, so a plugin that is just being replaced is awaited.
+      for (let waited = 0; (!binding || !policy) && waited < 5_000; waited += 250) {
+        await delay(250);
+        binding = await d.permissionPlugin.resolve(actor);
+        policy = runtime.context.get('permissionControl');
+      }
+      if (!binding || !policy) throw new PluginUnavailableError('权限控制插件');
       const decision = await policy.decide(facts);
       await d.permissionPlugin.assert(actor, binding);
       return decision;

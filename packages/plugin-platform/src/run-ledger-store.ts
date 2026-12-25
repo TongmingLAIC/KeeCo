@@ -29,6 +29,7 @@ import {
   sameModelDispatchInput,
   cancelledFinishReceipt,
   cancelledStreamedReadReceipt,
+  HOST_INTERRUPTED,
   isSessionPlanWaitIntent,
   validNativeModelEntry,
   validNativeInputContinuation,
@@ -51,7 +52,7 @@ import {
   type WriterClaim
 } from '@keeco/harness';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
-import { loadModelInputs, storeModelInput } from './model-input-parts.js';
+import { loadModelInputs, storeModelInput } from '@keeco/agent-runtime';
 import { unknownSideEffectFailure } from './unknown-effect.js';
 
 /**
@@ -2293,16 +2294,36 @@ export class SqlRunLedger implements RunLedgerPort {
       if (pendingInputs.rows.length && !abandoning && !failedAttempt)
         return { settled: false, outcome: 'failed', blocked: 'input-pending' };
       // Execution has finished, so nothing more will arrive for a recorded
-      // unknown outcome. It keeps the run from success.
-      const unknown = (
+      // unknown outcome. It keeps the run from success, unless the host stopped
+      // during a call confined to the workspace and a later workspace call shows
+      // the run went on from its actual state.
+      const unknowns = (
         await tx.query(
-          `SELECT call_id, provider_or_tool, receipt FROM agent_call_correlations
+          `SELECT call_id, provider_or_tool, intent, receipt, receipt_recorded_at
+             FROM agent_call_correlations
             WHERE run_id = ? AND receipt IS NOT NULL AND receipt_outcome = 'external-unknown'
               AND provider_or_tool <> 'bridge-settlement'
-            ORDER BY receipt_recorded_at DESC, call_id DESC LIMIT 1`,
+            ORDER BY receipt_recorded_at DESC, call_id DESC`,
           [runId]
         )
-      ).rows[0];
+      ).rows;
+      const checked = unknowns.length
+        ? (
+            await tx.query(
+              `SELECT intent, receipt_recorded_at FROM agent_call_correlations
+                WHERE run_id = ? AND kind = 'tool' AND receipt_outcome = 'succeeded'
+                ORDER BY receipt_recorded_at DESC, call_id DESC`,
+              [runId]
+            )
+          ).rows.find((row) => parse<ToolDispatchIntent>(row['intent'])?.withinWorkspace)
+        : undefined;
+      const checkedAt = Date.parse(text(checked?.['receipt_recorded_at']) ?? '');
+      const unknown = unknowns.find(
+        (row) =>
+          !parse<ToolDispatchIntent>(row['intent'])?.withinWorkspace ||
+          parse<DispatchReceipt>(row['receipt'])?.reason !== HOST_INTERRUPTED ||
+          !(checkedAt >= Date.parse(text(row['receipt_recorded_at']) ?? ''))
+      );
       const unknownFailure =
         unknown && fallback.forceFailure !== true
           ? unknownSideEffectFailure({

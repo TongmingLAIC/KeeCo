@@ -278,11 +278,12 @@ export function createRunToolApprovalPolicyCore(
           input.toolArguments ?? input.arguments,
           offer
         );
-      } catch {
+      } catch (error) {
         input.signal.throwIfAborted();
+        const cause = error instanceof Error && /^[a-z_]{1,80}$/.test(error.message);
         return {
           kind: 'deny',
-          reason: 'application_call_declaration_required',
+          reason: `执行前未能确认这次调用的授权范围，未执行${cause ? `（${error.message}）` : ''}。`,
           info: {
             name: 'CapabilityPolicyError',
             code: 'APPLICATION_CALL_DECLARATION_REQUIRED',

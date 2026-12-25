@@ -50,7 +50,7 @@ import { utf8ByteLength } from '@keeco/contracts/utf8';
 import type { Fiber } from '@keeco/cordis';
 import type { Volatile } from '@keeco/cosmokit';
 import z from '@keeco/schemastery';
-import { agentEvents, assembleContextFor } from './agent.js';
+import { agentEvents, assembleContextFor, hasFixedToolList } from './agent.js';
 import { nativeModelBoundary } from '../model-input.js';
 import { enforceToolFailureLimit } from './tool-failure-limit.js';
 import type {
@@ -2239,7 +2239,11 @@ export class ReactLoopAgent implements Agent {
     let config: LlmCallConfig;
     let preparedCall: PreparedLlmCall | undefined;
     try {
-      preparedCall = await this.loopCtx.llm.prepareCall(proposedConfig, signal);
+      preparedCall = await this.loopCtx.llm.prepareCall(
+        proposedConfig,
+        signal,
+        hasFixedToolList(this) ? { toolUpdate: 'in-history' } : {}
+      );
       config = preparedCall.config;
     } catch (error: unknown) {
       // Middleware may serve an unregistered route; terminal dispatch still requires an adapter.

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
+import { z } from 'zod';
 import type { ModelGenerateRequest, RunRecord } from '@keeco/agent-runtime';
 import type { ToolApprovalMode } from '@keeco/contracts';
 import { toolReviewApprovalPrefix } from '@keeco/contracts';
@@ -33,6 +34,8 @@ import {
   until
 } from './fixtures/dsh-run-path/helpers.js';
 import { permissionControl } from './helpers/permission-policy.js';
+import { agentRuntimeTools } from '@keeco/plugins/sessions';
+import { runScript } from '../packages/execution-plane/src/script-sandbox.js';
 
 /** In-memory approval transport; the real bridge/runtime still decide when
  * requests are required and whether a tool body may run. No network or DB. */
@@ -348,6 +351,81 @@ function registerReviewer(h: Fixture) {
   h.generation.internalContext().llm.registerAdapter(['unused'], new Reviewer());
   return requests;
 }
+
+function script(h: Fixture) {
+  const tool = agentRuntimeTools({
+    store: { listCalls: async () => [] },
+    catalog: { describeCapability: () => null },
+    script: { tools: ['web.search', 'web.fetch'], run: runScript }
+  }).find((entry) => entry.id === 'tools.script')!;
+  const [definition] = defineNativeToolDefinitions({
+    specs: [
+      {
+        id: tool.id,
+        description: tool.description,
+        schema: z.toJSONSchema(tool.schema) as Record<string, unknown>,
+        sideEffect: 'none'
+      }
+    ],
+    runFor: async () => h.record,
+    invoke: (_id, input, run, signal, dispatch) => tool.run(input, run, signal, dispatch)
+  });
+  h.tools.register(definition!);
+  return (source: string) => h.execute('tools.script', { script: source });
+}
+
+describe('a script calls tools as the model would', () => {
+  it('gives each read its own approval check and receipt, and returns only its value', async () => {
+    const h = await fixture('on_demand');
+    try {
+      const search = native(h, 'none', 'web.search', { n: { type: 'number' } });
+      search.body.mockImplementation(async () => ({ results: ['a', 'b'] }) as never);
+      const write = native(h, 'idempotent', 'files.write');
+      const run = script(h);
+      const done = await run(
+        "const all = await Promise.all([1, 2].map((n) => call('web_search', { n }))); return all.flatMap((r) => r.results).length;"
+      );
+      expect(done).toMatchObject({
+        isError: false,
+        value: { result: 4, calls: [{ tool: 'web_search' }, { tool: 'web_search' }] }
+      });
+      const receipts = await h.ledger.loadCorrelations(h.record.id);
+      expect(
+        receipts.map((call) => [call.callId, call.providerOrTool, call.receipt?.outcome])
+      ).toEqual(
+        expect.arrayContaining([
+          ['tool:call', 'tools.script', 'succeeded'],
+          ['tool:call.1', 'web.search', 'succeeded'],
+          ['tool:call.2', 'web.search', 'succeeded']
+        ])
+      );
+      const refused = await h.execute(
+        'tools.script',
+        { script: "return await call('files.write', {});" },
+        undefined,
+        'second'
+      );
+      expect(refused).toMatchObject({ isError: true });
+      expect(write.body).not.toHaveBeenCalled();
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('refuses a read that needs a person instead of asking from inside the script', async () => {
+    const h = await fixture('always_ask');
+    try {
+      const search = native(h, 'none', 'web.search');
+      const result = await script(h)("return await call('web.search', {});");
+      expect(result).toMatchObject({ isError: true });
+      expect(result.isError && result.error.message).toContain('需要用户确认');
+      expect(search.body).not.toHaveBeenCalled();
+      expect(h.port.rows.size).toBe(0);
+    } finally {
+      await h.close();
+    }
+  });
+});
 
 describe('ctx.approval enforces persisted Run policy across tool adapters', () => {
   it.each(['review', 'approval', 'dispatch'] as const)(

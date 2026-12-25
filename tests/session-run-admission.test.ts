@@ -354,8 +354,8 @@ it.each([1, 2, 3] as const)(
     });
     expect(await read(question)).toBe('low');
     expect(await read(question, 'high')).toBe('high');
-    expect(await read('调研并分析今天的科技新闻')).toBeUndefined();
-    expect(await read('帮我看看今天的日程')).toBeUndefined();
+    expect(await read('调研并分析今天的科技新闻')).toBe('medium');
+    expect(await read('帮我看看今天的日程')).toBe('medium');
     fixture.state.resolvedViews.set(MODEL_A, {
       ...VIEW_A,
       protocolCapabilities: { parameterProfile: reasoningProfile }

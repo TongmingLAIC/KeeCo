@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { expect, it, vi } from 'vitest';
+import { callableToolNames } from '../scripts/acceptance/native-tool-result.mjs';
 import { SessionResources } from '@keeco/session';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
@@ -41,7 +42,7 @@ it('submits a plan from a normal Session and pairs the graph result with the ini
       );
       return;
     }
-    const tools = body.tools?.map((t: { function: { name: string } }) => t.function.name) ?? [];
+    const tools = callableToolNames(body);
     steps.push({ tools, messages: body.messages });
     const planTurn =
       planning &&

@@ -20,6 +20,7 @@ import {
   buildExecutionBinding,
   matchesGoalOperationTool,
   isOnDemandSessionTool,
+  keepsToolList,
   executionValueDigest,
   readRunScope,
   readRunSession,
@@ -313,6 +314,7 @@ export function createAgentRunSessionExecutionPort(options: {
     | 'reserveChildBudget'
     | 'listNativeDiscoveredTools'
     | 'readNativeHistoryBoundary'
+    | 'readNativeLastRequest'
   >;
   workspaceId: string;
   nativeTools: readonly string[];
@@ -1763,6 +1765,40 @@ export function createAgentRunSessionExecutionPort(options: {
             } | null
           )?.questionResponseMode ?? 'continue';
         let continuedToolNames: string[] = [];
+        // Carry the names an earlier Run of the same person found, never tool definitions,
+        // binding grants or provider replay state. The most recent search comes first.
+        const continueTools = async (prior: RunRecord, limit: number) => {
+          const previous = prior.input.sessionContext;
+          if (
+            input.runRole === 'child' ||
+            prior.tenantId !== scope.tenantId ||
+            previous?.sessionId !== session.id ||
+            prior.executionKind !== 'harness' ||
+            prior.input.principal?.workspaceId !== principal.workspaceId ||
+            principal.subject.kind !== 'user' ||
+            prior.input.principal.subject.kind !== 'user' ||
+            prior.input.principal.subject.id !== principal.subject.id ||
+            previous.sourceInputSeq < position.historyFromInputSeq
+          )
+            return;
+          const recent = await options.runStore
+            .listNativeDiscoveredTools?.(prior.id)
+            .catch(() => []);
+          // The host may have added definitions that no search asked for.
+          const request = keepsToolList(prior.binding)
+            ? await options.runStore.readNativeLastRequest?.(prior.id).catch(() => null)
+            : null;
+          const described = Array.isArray(request?.tools)
+            ? (request.tools as { name: string; deferLoading?: true }[]).flatMap((tool) =>
+                tool.deferLoading === true ? [tool.name] : []
+              )
+            : [];
+          continuedToolNames = [
+            ...new Set([...(recent ?? []), ...described, ...(previous.continuedToolNames ?? [])])
+          ]
+            .filter((name) => name.length > 0 && name.length <= 256)
+            .slice(0, limit);
+        };
         if (continuation) {
           const prior = await options.runStore.getRun(continuation);
           if (
@@ -1785,29 +1821,8 @@ export function createAgentRunSessionExecutionPort(options: {
             }
             planRunIds.push(continuation);
             const previous = prior.input.sessionContext;
-            if (
-              !recovery &&
-              input.runRole !== 'child' &&
-              questionResponseMode === 'continue' &&
-              prior.executionKind === 'harness' &&
-              prior.status === 'succeeded' &&
-              prior.input.principal?.workspaceId === principal.workspaceId &&
-              principal.subject.kind === 'user' &&
-              prior.input.principal.subject.kind === 'user' &&
-              prior.input.principal.subject.id === principal.subject.id &&
-              previous.sourceInputSeq >= position.historyFromInputSeq
-            ) {
-              // Prefer the most recent search. Carry names across consecutive questions,
-              // never tool definitions, binding grants or provider replay state.
-              const recent = await options.runStore
-                .listNativeDiscoveredTools?.(prior.id)
-                .catch(() => []);
-              continuedToolNames = [
-                ...new Set([...(recent ?? []), ...(previous.continuedToolNames ?? [])])
-              ]
-                .filter((name) => name.length > 0 && name.length <= 256)
-                .slice(0, 32);
-            }
+            if (!recovery && questionResponseMode === 'continue' && prior.status === 'succeeded')
+              await continueTools(prior, 32);
             for (const id of inheritedPlanIds(previous))
               if (!planRunIds.includes(id)) planRunIds.push(id);
           }
@@ -1977,6 +1992,12 @@ export function createAgentRunSessionExecutionPort(options: {
             };
         }
         const sections = [...(refresh?.sections ?? built.sections)];
+        if (keepsToolList(saved)) {
+          // The definitions stay in the conversation, so every turn keeps their names.
+          const last = built.sections.findLast((section) => section.runId)?.runId;
+          const prior = last ? await options.runStore.getRun(last) : null;
+          if (prior && keepsToolList(prior.binding)) await continueTools(prior, 64);
+        }
         if (truncatedGoalRound)
           sections.push({
             role: 'notice',
@@ -2443,10 +2464,10 @@ export function createAgentRunSessionExecutionPort(options: {
           ...(continuation && planRunIds.includes(continuation) && input.runRole !== 'child'
             ? {
                 continuationRunId: continuation,
-                questionResponseMode,
-                ...(continuedToolNames.length ? { continuedToolNames } : {})
+                questionResponseMode
               }
             : {}),
+          ...(continuedToolNames.length ? { continuedToolNames } : {}),
           ...(goalFence
             ? { goalContinuation: { goalId: goalFence.goalId, wake: goalFence.wake } }
             : {}),

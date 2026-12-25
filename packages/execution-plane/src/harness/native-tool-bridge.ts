@@ -1,5 +1,5 @@
 import { recoveryScope } from './recovery-scope.js';
-import { fitLoadedTools, registerNextTools } from './tool-visibility.js';
+import { fitLoadedTools, loadedDefinitionsText, registerNextTools } from './tool-visibility.js';
 import {
   deferredSessionPlugins,
   loadDiscoveredSessionPlugins
@@ -21,11 +21,18 @@ import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { ownedToolMediaBlocks } from './tool-media.js';
 import { readObservation, rethrowNativeToolError } from './tools.js';
 import { nativeToolDispatchOf, nativeChildWaitOf } from './tool-dispatch-reference.js';
-import { sessionPolicyFor } from '@keeco/plugins/composition/session-policy';
+import { sessionPolicyFor, sessionScriptTools } from '@keeco/plugins/composition/session-policy';
+import { wireName } from './wire.js';
+import type { ScriptCall } from '../script-sandbox.js';
 
 import type { Context } from '@keeco/cordis';
 import type { Agent } from '@keeco/harness/runtime/agent';
-import type { ToolDefinition, ToolExecution } from '@keeco/harness/runtime/tools';
+import type {
+  ToolDefinition,
+  ToolExecution,
+  ToolRunContext,
+  ToolRuntime
+} from '@keeco/harness/runtime/tools';
 import { taskModeAllowsTool } from './task-mode.js';
 import {
   capabilityPresentation,
@@ -48,7 +55,7 @@ import {
 import { reviewGoalCompletion, type ExecutionLease } from '@keeco/harness';
 import { decisionScope } from './decision-principal.js';
 import { deliveryCorrections, type DeliveredDocuments } from '../delivery-review.js';
-import { HarnessError, type ContentBlock } from '@keeco/harness/runtime/types';
+import { HarnessError, type ContentBlock, type ToolCallId } from '@keeco/harness/runtime/types';
 import type { StorageEngine } from '@keeco/storage/driver';
 
 // Scope by Agent object, never by provider arguments or a reusable session id.
@@ -61,10 +68,37 @@ export function enableSessionContinuity(agent: Agent) {
   continuousSessions.add(agent);
 }
 
+const lookupTools: ReadonlySet<string> = new Set(['tools.load', ...catalogDiscoveryTools]);
+
 function canReadBackResult({ agent, parent }: ToolExecution) {
   return (
     !parent && agent?.session.requestHeader()?.tools?.some((tool) => tool.name === 'agent.result')
   );
+}
+
+/** A script's calls pass the same authorization, approval and ledger as the model's own. */
+function nestedCalls(agent: Agent, exec: ToolRunContext): ScriptCall {
+  const tools = agent.ctx.get('tools') as ToolRuntime;
+  let made = 0;
+  return async (requested, args, signal) => {
+    const name = sessionScriptTools.find((id) => id === requested || wireName(id) === requested);
+    if (!name || !tools.get(name, agent))
+      throw new Error(
+        `脚本中不能调用 ${requested}。可用：${sessionScriptTools.filter((id) => tools.get(id, agent)).join('、')}。其他工具请直接调用。`
+      );
+    const result = await tools.execute({
+      callId: `${exec.callId}.${++made}` as ToolCallId,
+      rootCallId: exec.rootCallId,
+      parent: exec.token,
+      unattended: true,
+      agent,
+      name,
+      arguments: args,
+      signal
+    });
+    if (result.isError) throw new Error(result.error.message);
+    return result.value;
+  };
 }
 
 export interface NativeToolSpec {
@@ -104,6 +138,7 @@ export type NativeToolInvoker = (
     readonly native?: import('@keeco/contracts').NativeToolDispatchReference;
     readonly ownerSnapshot?: unknown;
     readonly waitForChild?: <T>(work: () => Promise<T>, signal: AbortSignal) => Promise<T>;
+    readonly nested?: ScriptCall;
     readonly toolCatalog?: readonly ModelToolSpec[];
   }
 ) => Promise<Record<string, unknown>>;
@@ -469,6 +504,11 @@ export function defineNativeToolDefinitions(
         ]
       },
       projectContent(exec, result) {
+        const definitions = result.isError
+          ? undefined
+          : loadedDefinitionsText(exec.agent, exec.parent ? undefined : result.value);
+        if (definitions && lookupTools.has(spec.id))
+          return [...result.content, { type: 'text', text: `\n\n${definitions}` }];
         // Protocol tool-use IDs are not reliably exposed as text by every model.
         // Give work receipts their exact readback locator without changing the
         // canonical value. The native ledger persists this projection for replay;
@@ -476,14 +516,8 @@ export function defineNativeToolDefinitions(
         if (
           result.isError ||
           spec.sessionRole === 'humanInput' ||
-          [
-            'tools.load',
-            ...catalogDiscoveryTools,
-            'agent.plan',
-            'agent.finish',
-            'agent.result',
-            'session.evidence.read'
-          ].includes(spec.id)
+          lookupTools.has(spec.id) ||
+          ['agent.plan', 'agent.finish', 'agent.result', 'session.evidence.read'].includes(spec.id)
         )
           return;
         // The bridge must not shorten away what an executed write failed to prove.
@@ -562,7 +596,7 @@ export function defineNativeToolDefinitions(
             ? AbortSignal.any([exec.signal, lease.cancellation.signal])
             : exec.signal;
           const catalog = catalogDiscoveryTools.includes(spec.id);
-          const lookup = spec.id === 'tools.load' || catalog;
+          const lookup = lookupTools.has(spec.id);
           const toolCatalog = lookup && agent ? discoveryCatalog(agent, run) : undefined;
           const native = (input.dispatchOf ?? nativeToolDispatchOf)(exec);
           const waitForChild =
@@ -581,6 +615,7 @@ export function defineNativeToolDefinitions(
                 }
               : {}),
             ...(waitForChild ? { waitForChild } : {}),
+            ...(spec.id === 'tools.script' && agent ? { nested: nestedCalls(agent, exec) } : {}),
             callId: exec.callId,
             ...(native ? { native } : {}),
             ...(toolCatalog ? { toolCatalog } : {})

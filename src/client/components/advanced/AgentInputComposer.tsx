@@ -101,6 +101,7 @@ import type {
 import type { CollaborationRuntimeStatus } from '@keeco/shared/api/types/collaborationRuntime';
 import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
 import { resolveModelProviderLogo } from '@keeco/shared/brandLogos';
+import { sessionParameterDefaults } from '@keeco/contracts/omniroute/model-parameters';
 import { composerModelParameters } from '../../shared/modelParameters';
 import { composerModelMarks } from '../../shared/composerModelCapabilities';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
@@ -1057,6 +1058,15 @@ export function AgentInputComposer({
       Boolean(control.options?.length)
   );
   const activeParameter = parameterControls.find((control) => control.id === activeParameterId);
+
+  const parameterDefaults = sessionParameterDefaults({ controls: parameterControls });
+
+  function defaultSummary(control: ModelParameterControl) {
+    const level = control.options?.find(
+      (option) => option.value === parameterDefaults[control.id]
+    )?.label;
+    return level ? `${interfaceCopy('默认')}（${level}）` : undefined;
+  }
 
   function parameterSummary(control: ModelParameterControl) {
     const current = parameterValues[control.id];
@@ -2909,7 +2919,7 @@ export function AgentInputComposer({
                                 aria-checked={parameterValues[reasoningControl.id] === undefined}
                                 onClick={() => selectParameter(reasoningControl, undefined)}
                               >
-                                {interfaceCopy('默认')}
+                                {defaultSummary(reasoningControl) ?? interfaceCopy('默认')}
                               </button>
                             )}
                             {reasoningControl.options?.map((option) => (
@@ -2941,7 +2951,11 @@ export function AgentInputComposer({
                             }}
                           >
                             <b>{control.label}</b>
-                            <span>{parameterSummary(control) ?? interfaceCopy('默认')}</span>
+                            <span>
+                              {parameterSummary(control) ??
+                                defaultSummary(control) ??
+                                interfaceCopy('默认')}
+                            </span>
                             <ChevronRight size={16} aria-hidden />
                           </button>
                         ))}
@@ -2973,7 +2987,9 @@ export function AgentInputComposer({
                           setModelMenuView('root');
                         }}
                       >
-                        <span>{interfaceCopy('跟随服务默认')}</span>
+                        <span>
+                          {defaultSummary(activeParameter) ?? interfaceCopy('跟随服务默认')}
+                        </span>
                         {parameterValues[activeParameter.id] === undefined && (
                           <Check size={16} aria-hidden />
                         )}

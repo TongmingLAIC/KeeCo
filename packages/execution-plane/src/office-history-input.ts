@@ -14,7 +14,7 @@ import {
   isOfficeHistoryTool,
   isOfficePreviewTool
 } from '@keeco/plugins/composition/libraries/documents/host/history-tools';
-import { budgetedRunResultView } from './tool-result-preview.js';
+import { isRunResultView } from './tool-result-preview.js';
 import type { RunEvidenceAuthorizer } from './run-evidence.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
@@ -108,10 +108,7 @@ async function validateCurrentOfficeResults(
       !owner ||
       entry.contentParts?.length ||
       !canPreviewOfficeResult(call.name, args, result) ||
-      // A resumed session may have persisted the generic head/tail view before Word previews.
-      (budgetedRunResultView(evidence) !== entry.content &&
-        budgetedRunResultView(evidence, 'text-only') !== entry.content &&
-        budgetedRunResultView(evidence, true) !== entry.content)
+      !isRunResultView(evidence, (view) => view === entry.content)
     )
       throw invalidPreview();
     await owner.authorize(run, evidence, signal);

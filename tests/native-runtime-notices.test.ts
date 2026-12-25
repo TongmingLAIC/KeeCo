@@ -288,7 +288,7 @@ describe('native runtime reminders', () => {
       content: [{ type: 'text', text: 'Find sources.' }]
     });
     const receipt = (marker: string, statusCode = 200) => ({
-      result: { statusCode, body: 'x'.repeat(5000) + marker + 'x'.repeat(5000) }
+      result: { statusCode, body: 'x'.repeat(25_000) + marker + 'x'.repeat(25_000) }
     });
     const reminder = (marker: string) => {
       const values = [receipt('a'), receipt(marker)];

@@ -21,6 +21,7 @@ export const catalogDiscoveryTools: readonly string[] = [
 // The Session driver owns these protocol operations across tool providers.
 export const sessionControlTools: readonly string[] = [
   'tools.load',
+  'tools.script',
   ...catalogDiscoveryTools,
   'catalog.consult',
   'catalog.result',

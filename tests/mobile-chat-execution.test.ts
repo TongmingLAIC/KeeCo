@@ -4,7 +4,10 @@ import { officeQueries } from './helpers/mobile-feishu-office-queries.js';
 import { mobileTestSecrets } from './helpers/mobile-secrets.js';
 import { feishuDay, mobileFeishuReply } from './helpers/mobile-feishu.js';
 import { nativeBytes } from './helpers/mobile-artifact-native.js';
-import { nativeToolResultJson } from '../scripts/acceptance/native-tool-result.mjs';
+import {
+  callableToolNames,
+  nativeToolResultJson
+} from '../scripts/acceptance/native-tool-result.mjs';
 import { receiveMobileTransferredResult } from '@keeco/contracts/mobile-transfer';
 import { sessionContextStatisticsSchema } from '@keeco/contracts';
 import { describe, expect, it, vi } from 'vitest';
@@ -770,12 +773,8 @@ describe.each(['ios', 'android'] as const)('Feishu mobile chat on %s', (platform
             expect(discovery.messages).toContainEqual(
               expect.objectContaining({ role: 'tool', tool_call_id: 'discover' })
             );
-            const definitions = discovery.tools.map(
-              (tool: { function: { name: string } }) => tool.function.name
-            );
-            const first = JSON.parse(http.opened[0]!.body!).tools.map(
-              (tool: { function: { name: string } }) => tool.function.name
-            );
+            const definitions = callableToolNames(discovery);
+            const first = callableToolNames(JSON.parse(http.opened[0]!.body!));
             expect(first).not.toContain('device_calendar_read');
             expect(first).not.toContain('device_calendars_read');
             if (!denied) expect(first).toEqual(expect.arrayContaining(wire));
@@ -1047,9 +1046,7 @@ describe.each(['ios', 'android'] as const)('Feishu mobile chat on %s', (platform
             String(new Date(2026, month, day + 1).getTime() / 1000)
           );
           const request = JSON.parse(http.opened[first + 2]!.body!);
-          expect(
-            request.tools.map((t: { function: { name: string } }) => t.function.name)
-          ).not.toContain('feishu-task_get-my-tasks');
+          expect(callableToolNames(request)).not.toContain('feishu-task_get-my-tasks');
           const result = request.messages.find(
             (row: { tool_call_id?: string }) => row.tool_call_id === 'read'
           );
@@ -1156,9 +1153,7 @@ describe.each(['ios', 'android'] as const)('Feishu mobile chat on %s', (platform
             expect(calls).toEqual([sample.path]);
             const requests = http.opened.map((r) => JSON.parse(r.body!));
             const exposed = requests.map((r) =>
-              r.tools
-                .map((t: { function: { name: string } }) => t.function.name)
-                .filter((t: string) => t.startsWith('feishu-'))
+              callableToolNames(r).filter((name) => name.startsWith('feishu-'))
             );
             expect(exposed[0]).toContain(wire);
             expect(exposed[1]).toContain(wire);
@@ -1433,10 +1428,10 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
           const body = JSON.parse(http.opened[0]!.body!) as {
             tools: { function: { name: string } }[];
           };
-          const names = body.tools.map((tool) => tool.function.name);
+          const names = callableToolNames(body);
           expect(names).toContain('tools_load');
           expect(http.opened[0]!.body!).toMatch(
-            /本次请求开始时的设备本地时间.+?T\d\d:\d\d:\d\d[+-]\d\d:\d\d 星期/
+            /Device local time when this request started: .+?T\d\d:\d\d:\d\d[+-]\d\d:\d\d 星期/
           );
           const device = names.filter((name) => name.startsWith('device_'));
           if (expected) expect(device).toContain(expected);
@@ -1855,7 +1850,7 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
         await waitFor(() => http.opened.length >= 1, 'request with long note and PDF');
         const body = http.opened[0]!.body!;
         expect(body.includes('结尾编号 85619')).toBe(false);
-        expect(body.includes('session_attachment_read')).toBe(true);
+        expect(callableToolNames(JSON.parse(body))).toContain('session_attachment_read');
         expect(body.split('data:application/pdf;base64,' + pdf.toString('base64')).length).toBe(2);
         await waitFor(
           () => http.opened.length === 3,
@@ -2096,7 +2091,7 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
         });
         await waitFor(() => http.opened.length === 8, 'unrelated next turn');
         const nextRequest = JSON.parse(http.opened[7]!.body!);
-        expect(JSON.stringify(nextRequest.tools)).not.toContain('device_photos_read');
+        expect(callableToolNames(nextRequest)).not.toContain('device_photos_read');
         const messages = JSON.stringify(nextRequest.messages);
         for (const part of [question, answer, followUp, marker]) expect(messages).toContain(part);
         for (const page of [1, 2, 3])

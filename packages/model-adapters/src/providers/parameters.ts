@@ -236,6 +236,18 @@ export function parameterProfileDigest(profile: ModelParameterProfile | null): s
   return profile ? `sha256:${portableSha256Hex(JSON.stringify(canonical(profile)))}` : undefined;
 }
 
+/** The same selections with the least reasoning the service offers short of turning it off. */
+export function lowestEffort(
+  profile: ModelParameterProfile | null,
+  selections: ModelParameterSelections
+): ModelParameterSelections {
+  const control = profile?.controls.find(({ id }) => id === 'reasoning.effort');
+  const level = control?.options?.find(({ value }) => value === 'minimal' || value === 'low');
+  return control?.widget === 'select' && control.default === undefined && level
+    ? { ...selections, [control.id]: level.value }
+    : selections;
+}
+
 export function resolveModelParameters(
   profile: ModelParameterProfile | null,
   selections: ModelParameterSelections = {},

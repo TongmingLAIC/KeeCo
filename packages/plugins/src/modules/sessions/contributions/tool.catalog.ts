@@ -23,6 +23,7 @@ export default {
     zh: {
       'catalog.consult': ['委派任务', '将指定资料交给本任务已准入的技能或智能体。'],
       'tools.load': ['发现可用工具', '让智能体查找完成任务所需的工具，了解当前能使用哪些能力。'],
+      'tools.script': ['批量读取并整理', '一次读取多个文件或网页，只把需要的内容带回对话。'],
       'agent.finish': ['完成任务并交付结果', '核对任务完成情况，向你提交最终答复和成果。'],
       'agent.plan': ['制定与更新任务计划', '把任务拆成步骤，并在执行过程中更新进度。'],
       'agent.result': ['读取任务执行结果', '查看工具已经返回的结果，为后续处理提供依据。'],
@@ -80,6 +81,10 @@ export default {
         'Delegate the supplied material to the selected local executor.'
       ],
       'tools.load': ['Discover tools', 'Find authorized tools by purpose or exact name.'],
+      'tools.script': [
+        'Read and combine in bulk',
+        'Read several files or pages at once and bring back only what is needed.'
+      ],
       'agent.finish': [
         'Deliver task results',
         'Check task completion and deliver the final answer and artifacts.'

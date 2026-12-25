@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { configSchema } from '@keeco/config';
 import { emptyTodoDetails } from '@keeco/contracts';
 import { expect, it } from 'vitest';
+import { callableToolNames } from '../scripts/acceptance/native-tool-result.mjs';
 import { createPersonalLocalRoot } from './helpers/personal-local.js';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
@@ -27,9 +28,7 @@ it('reviews a changed owner source without tools and delivers into the home Sess
       return;
     }
     res.writeHead(200, { 'content-type': 'text/event-stream' });
-    const tool = (pattern: RegExp) =>
-      body.tools?.find((entry: { function: { name: string } }) => pattern.test(entry.function.name))
-        ?.function.name as string | undefined;
+    const tool = (pattern: RegExp) => callableToolNames(body).find((name) => pattern.test(name));
     // Only this turn's tool results count; the Session history carries earlier runs', and the
     // runtime context refreshed after them is not a turn.
     const turnStart = body.messages.findLastIndex(
@@ -340,9 +339,7 @@ it('reviews a changed owner source without tools and delivers into the home Sess
       )
       .toMatchObject({ status: 'succeeded' });
     const followed = seen.find((body) => JSON.stringify(body.messages).includes(item.title));
-    expect(
-      (followed!.tools as { function: { name: string } }[]).map((entry) => entry.function.name)
-    ).toEqual([
+    expect(callableToolNames(followed!)).toEqual([
       expect.stringMatching(/items.*read/),
       expect.stringMatching(/items.*remind/),
       expect.stringMatching(/items.*reschedule/)

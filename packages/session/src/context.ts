@@ -498,11 +498,24 @@ export class SessionContextService {
     // evidence from before that question, rather than starting from messages
     // alone. These complete receipts remain explicitly trace data, not new
     // instructions or new execution grants.
+    const callKey = (item: (typeof items)[number], callId = this.payloadOf(item).callId) =>
+      `${String(this.payloadOf(item).runId)} ${String(callId)}`;
+    const scripts = new Set(
+      items
+        .filter((item) => item.kind === 'call' && this.payloadOf(item).tool === 'tools.script')
+        .map((item) => callKey(item))
+    );
+    // The model saw what a script returned, not the calls the script made.
+    const madeByScript = (item: (typeof items)[number]) => {
+      const outer = /^(.+)\.\d+$/.exec(String(this.payloadOf(item).callId))?.[1];
+      return outer !== undefined && scripts.has(callKey(item, outer));
+    };
     const callItems = items
       .filter(
         (item) =>
           item.kind === 'call' &&
           !item.parentItemId &&
+          !madeByScript(item) &&
           this.payloadOf(item).kind !== 'model' &&
           // Keep plans as historical progress and result pages as source
           // evidence. Other run-local control tools stay excluded.

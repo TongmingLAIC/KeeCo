@@ -283,7 +283,7 @@ export interface AgentSkillInstruction {
   text: string;
 }
 
-export const SESSION_TOOL_RESULT_BYTES = 8 * 1024;
+export const SESSION_TOOL_RESULT_BYTES = 40 * 1024;
 export const ATTACHMENT_TURN_BYTES = 96 * 1024;
 
 export interface AgentContextAssemblyRequest {

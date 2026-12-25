@@ -463,7 +463,7 @@ export interface PersonalLocalOptions extends PersonalProducerOptions, PersonalC
   readonly admissionRuns?: boolean;
   /** Host admission control for bounded conversation plans. */
   readonly sessionPlans?: boolean;
-  readonly sessionGuidanceVersion?: 1 | 2 | 3;
+  readonly sessionGuidanceVersion?: import('@keeco/agent-runtime').SessionGuidanceVersion;
   readonly sessionContinuityVersion?: 1;
   readonly reuseModelTransport?: boolean;
   readonly projectDependencies?: () => import('@keeco/plugins/composition/libraries/workspace/sandbox').ProjectDependencyRuntimePort;

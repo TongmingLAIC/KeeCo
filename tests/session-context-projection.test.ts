@@ -744,6 +744,45 @@ describe('US06 context snapshots (authorized facts, budgets, compaction)', () =>
     ]);
   });
 
+  it('keeps what a script returned and leaves out the calls it made', async () => {
+    const c = ctx();
+    const first = await submit(c, 'count the rows');
+    if (!first.ok) throw new Error('submit failed');
+    const runId = 'run-1';
+    const calls = [
+      { callId: 'tool:a', tool: 'tools.script' },
+      { callId: 'tool:a.1', tool: 'workspace.files.read' },
+      // A provider may put a dot in its own ids.
+      { callId: 'tool:b.1', tool: 'workspace.files.read' }
+    ];
+    const context = new SessionContextService({
+      store: c.store,
+      admission: c.admission,
+      runs: {
+        getRun: async () => null,
+        getCall: async (_tenant, _session, _run, callId) => ({ callId, outcome: 'succeeded' })
+      }
+    });
+    await c.store.appendEvents(
+      scope,
+      first.sessionId,
+      calls.map((call) => ({
+        eventId: call.callId,
+        itemId: call.callId,
+        type: 'call.updated',
+        source: { kind: 'run', id: runId, eventId: call.callId },
+        actor: { type: 'service', id: 'run-projection' },
+        payload: { ...call, runId, kind: 'tool', status: 'succeeded', sourceInputSeq: 1 },
+        occurredAt: new Date()
+      }))
+    );
+    await c.projection.advance(scope, first.sessionId);
+    const { sections } = await context.buildSnapshot(scope, first.sessionId);
+    expect(
+      sections.filter(({ role }) => role === 'notice').map(({ sourceItemId }) => sourceItemId)
+    ).toEqual(['tool:a', 'tool:b.1']);
+  });
+
   it('retains the latest successful historical plan within visibility and fork boundaries', async () => {
     const c = ctx();
     const first = await submit(c, 'research');

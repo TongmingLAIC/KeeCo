@@ -1460,7 +1460,8 @@ export interface ToolDefinition extends ToolSchema {
   readonly sideEffect?: 'none' | 'idempotent' | 'external-unknown';
   /** Declared resource requirements. The host and resource owner still authorize each call. */
   readonly permissions?: readonly PluginCapabilityPermission[];
-  /** Declared effects of a call. `network` names the argument that lists the hosts it asks to reach. */
+  /** Every effect a call can have outside the session workspace. `network` names the argument
+   * that lists the hosts it asks to reach; the host blocks any other connection. */
   readonly effects?: { readonly network?: string };
   /** Owner attests that both preparation and the body are non-interactive reads. */
   readonly taskReadScope?: 'session-folder' | 'pinned-instructions';
@@ -1601,6 +1602,8 @@ export interface ToolExecutionInput {
    * rather than a model-direct call. See {@link ToolRuntime.execute}.
    */
   readonly parent?: ToolExecutionToken;
+  /** Nobody is asked about this call: one that needs a person's answer is refused. */
+  readonly unattended?: true;
   /** Required caller-owned cancellation for this invocation. */
   readonly signal: AbortSignal;
 }
@@ -1963,7 +1966,7 @@ export interface ToolRestriction {
 export type ToolGuard = (execution: Readonly<ToolExecution>) => string | undefined;
 
 type ToolAvailabilityGuard = (
-  call: Pick<ToolExecution, 'name' | 'signal' | 'parent'>,
+  call: Pick<ToolExecution, 'name' | 'signal' | 'parent' | 'unattended'>,
   definition: ToolDefinition | undefined
 ) => Promise<Extract<PreToolDecision, { kind: 'deny' }> | undefined>;
 
@@ -2004,10 +2007,10 @@ function snapshotToolValue(toolName: string, candidate: unknown): JsonValue {
 /**
  * Best-effort human-readable message from an arbitrary thrown value: Error
  * instances use `.message`; non-Error objects with a string `message`
- * property (e.g. `throw { message: 'denied' }`) use it too; everything else
- * is stringified.
+ * property (e.g. `throw { message: 'denied' }`) use it too, then an enclosed
+ * `error` and a string `code`; everything else is stringified.
  */
-function errorMessage(error: unknown): string {
+function errorMessage(error: unknown, depth = 0): string {
   try {
     if (error instanceof Error) return error.message;
     if (
@@ -2020,6 +2023,12 @@ function errorMessage(error: unknown): string {
     // A cancelled call rejects with its cancel cause, which has a kind and no message.
     if (typeof error === 'object' && error !== null && 'kind' in error)
       return `interrupted (${String((error as { kind: unknown }).kind)})`;
+    if (typeof error === 'object' && error !== null) {
+      const { error: inner, code } = error as { error?: unknown; code?: unknown };
+      if (inner && depth < 3) return errorMessage(inner, depth + 1);
+      if (typeof code === 'string') return code;
+      return 'the operation failed without giving a reason';
+    }
     return String(error);
   } catch {
     return '<unprintable thrown value>';
@@ -2618,6 +2627,7 @@ export class ToolRuntime extends Service {
     readonly activity?: SessionActivityAction;
     readonly sessionRole?: ToolDefinition['sessionRole'];
     readonly sideEffect: 'none' | 'idempotent' | 'external-unknown';
+    readonly effects?: ToolDefinition['effects'];
     /** The definition prepares its arguments, so a replay has to bind the recorded ones. */
     readonly prepares?: true;
     /** What the model sent, once preparation has replaced it. */
@@ -2638,6 +2648,7 @@ export class ToolRuntime extends Service {
       parameters: input.schema,
       ...(definition.executionPin ? { executionPin: definition.executionPin } : {}),
       sideEffect: definition.sideEffect ?? 'external-unknown',
+      ...(definition.effects ? { effects: definition.effects } : {}),
       ...(definition.prepare ? { prepares: true } : {}),
       ...(this.requestedArguments.has(exec.token)
         ? {
@@ -2836,6 +2847,7 @@ export class ToolRuntime extends Service {
       ...(exec.authority !== undefined ? { authority: Object.freeze({ ...exec.authority }) } : {}),
       ...(agent !== undefined ? { agent } : {}),
       ...(parent !== undefined ? { parent } : {}),
+      ...(exec.unattended ? { unattended: true as const } : {}),
       deferContext(context: UserMessage) {
         deferredContexts.push(context);
       },
@@ -2963,7 +2975,8 @@ export class ToolRuntime extends Service {
               {
                 name: exec.name,
                 signal: exec.signal,
-                ...(exec.parent ? { parent: exec.parent } : {})
+                ...(exec.parent ? { parent: exec.parent } : {}),
+                ...(exec.unattended ? { unattended: true as const } : {})
               },
               visible
             );
@@ -3363,6 +3376,15 @@ export class ToolRuntime extends Service {
     rechecked = false,
     withdrawn?: AbortSignal
   ): Promise<{ decision: PreToolDecision; approvalCancelled: boolean }> {
+    if (exec.unattended)
+      return {
+        decision: {
+          kind: 'deny',
+          reason: '此操作需要用户确认，不能在脚本中执行。请直接调用该工具。',
+          info: { name: 'ApprovalRequiredError', code: 'APPROVAL_REQUIRED' }
+        },
+        approvalCancelled: false
+      };
     const approval = this.ctx.get('approval');
     if (approval === undefined)
       return {

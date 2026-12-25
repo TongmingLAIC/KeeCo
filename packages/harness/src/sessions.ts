@@ -119,6 +119,9 @@ export interface DispatchReceipt {
   readonly reason?: string;
 }
 
+/** The reason of a receipt written for a call whose host stopped before recording one. */
+export const HOST_INTERRUPTED = 'host_interrupted';
+
 /** Result of atomically beginning (or replaying) one dispatch. */
 export type BeginDispatchResult =
   | { readonly state: 'new'; readonly fence: string }
@@ -187,6 +190,8 @@ export interface ToolDispatchIntent {
   /** What the model sent, when the application prepared different arguments from it. */
   readonly requestedArguments?: Record<string, unknown>;
   readonly sideEffect: 'none' | 'idempotent' | 'external-unknown';
+  /** The host confines this call to the session workspace, where its effect can be checked. */
+  readonly withinWorkspace?: true;
 }
 
 /** Only the built-in idempotent graph submission has this recovery contract. */

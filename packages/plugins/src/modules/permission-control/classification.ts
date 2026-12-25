@@ -135,6 +135,7 @@ const classes: Readonly<Record<string, ToolClass>> = {
   'todos.read': 'observe',
   'todos.update': 'personal',
   'tools.load': 'session',
+  'tools.script': 'session',
   'web.fetch': 'observe',
   'web.search': 'observe',
   'workflow.read': 'session',

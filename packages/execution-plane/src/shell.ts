@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import type { Context, Plugin } from '@keeco/cordis';
 import type { SqliteDatabase } from '@keeco/storage/local';
 import { executionValueDigest } from '@keeco/agent-runtime';
@@ -114,7 +115,7 @@ export class LocalShell {
       void job.done.catch(() => {});
       return id;
     });
-    return this.wait(scope, id, request.waitMs);
+    return this.wait(scope, id, request.waitMs, undefined, signal);
   }
   private async execute(
     id: string,
@@ -199,21 +200,22 @@ export class LocalShell {
     scope: ShellScope,
     id: string,
     waitMs = 1000,
-    after: ShellOutputCursor = { stdout: 0, stderr: 0 }
+    after: ShellOutputCursor = { stdout: 0, stderr: 0 },
+    signal?: AbortSignal
   ) {
     await this.lookup(scope, id);
     const job = this.jobs.get(id);
     if (job && waitMs) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
+      const stop = new AbortController();
+      const cancelled = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
       try {
         await Promise.race([
           job.done,
-          new Promise((resolve) => {
-            timer = setTimeout(resolve, waitMs);
-          })
+          // Stopping the Run ends the wait at once; it returns what the command wrote so far.
+          delay(waitMs, undefined, { signal: cancelled }).catch(() => {})
         ]);
       } finally {
-        clearTimeout(timer);
+        stop.abort();
       }
     }
     const row = await this.lookup(scope, id);
@@ -297,7 +299,7 @@ export function createShellPlugin(
               };
             case 'shell.wait': {
               const request = shellWaitSchema.parse(args);
-              return shell.wait(scope, request.executionId, request.waitMs, request.after);
+              return shell.wait(scope, request.executionId, request.waitMs, request.after, signal);
             }
             case 'shell.stop':
               return shell.stop(scope, shellStopSchema.parse(args).executionId);

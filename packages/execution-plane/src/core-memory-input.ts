@@ -22,7 +22,7 @@ import {
   type AgentMemoryContexts
 } from '@keeco/plugins/composition/libraries/memory-source';
 import { coreMemoryRunEvidenceAuthorizer } from './core-memory-evidence.js';
-import { budgetedRunResultView } from './tool-result-preview.js';
+import { isRunResultView } from './tool-result-preview.js';
 import type { SessionEvidenceOptions, SessionEvidenceReader } from './session-evidence.js';
 import {
   authorizeMemoryCopy,
@@ -402,7 +402,7 @@ export function coreMemoryInputGuard(
             : sameJson(evidence.result.content, receiptContent) ||
               (locator &&
                 sourceRun().binding?.sessionContinuityVersion === 1 &&
-                result.content === budgetedRunResultView(evidence)))
+                isRunResultView(evidence, (view) => view === result.content)))
         )
           throw new Error('core_memory_input_evidence_mismatch');
         return evidence.arguments.content;

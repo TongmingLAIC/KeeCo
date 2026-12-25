@@ -1,4 +1,3 @@
-import { SESSION_TOOL_RESULT_BYTES } from '@keeco/agent-runtime/portable';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { pptxInspectionWindow, wordInspectionWindow } from '@keeco/office/portable';
 import { OFFICE_USE_CAPABILITY } from '@keeco/office/task-policy';
@@ -26,19 +25,13 @@ const provider: ToolResultProvider = (tool) => {
     ...(nextTools[tool] ? { nextTools: nextTools[tool] } : {}),
     canPreview: (value, invocation) =>
       !invocation || canPreviewOfficeResult(tool, invocation.args, value),
-    preview({ value, read, totalCharacters, bytes, run, failed }) {
-      if (
-        !run ||
-        run.legacy === true ||
-        !isOfficePreviewTool(tool) ||
-        failed ||
-        bytes <= SESSION_TOOL_RESULT_BYTES
-      )
+    preview({ value, read, totalCharacters, bytes, limit, run, failed }) {
+      if (!run || run.legacy === true || !isOfficePreviewTool(tool) || failed || bytes <= limit)
         return;
       try {
         return (
-          (run.legacy ? null : commandIndex(value, read, totalCharacters)) ??
-          officeReadPreview(value, read, totalCharacters, !run.legacy) ??
+          (run.legacy ? null : commandIndex(value, read, totalCharacters, limit)) ??
+          officeReadPreview(value, read, totalCharacters, limit, !run.legacy) ??
           undefined
         );
       } catch {
@@ -94,7 +87,12 @@ const provider: ToolResultProvider = (tool) => {
   };
 };
 
-function commandIndex(value: unknown, read: Record<string, string>, totalCharacters: number) {
+function commandIndex(
+  value: unknown,
+  read: Record<string, string>,
+  totalCharacters: number,
+  limit: number
+) {
   if (!record(value) || !Array.isArray(value.formatCapabilities)) return;
   const formats = value.formatCapabilities.map((row, index) => {
     if (!record(row)) return;
@@ -128,13 +126,14 @@ function commandIndex(value: unknown, read: Record<string, string>, totalCharact
     },
     formats
   });
-  return utf8ByteLength(view) <= SESSION_TOOL_RESULT_BYTES ? view : undefined;
+  return utf8ByteLength(view) <= limit ? view : undefined;
 }
 
 function officeReadPreview(
   value: unknown,
   read: Record<string, string>,
   totalCharacters: number,
+  limit: number,
   withReferences: boolean
 ) {
   if (!record(value)) return null;
@@ -152,10 +151,11 @@ function officeReadPreview(
       !Array.isArray(data.styles))
   )
     return null;
+  const window = Math.floor((limit * 3) / 4);
   const { metadata, next } =
     format === 'pptx'
-      ? pptxInspectionWindow(data, 0, 0, withReferences)
-      : wordInspectionWindow(data);
+      ? pptxInspectionWindow(data, 0, 0, withReferences, window)
+      : wordInspectionWindow(data, undefined, 0, 0, window);
   const content = JSON.stringify({
     historicalEvidence: {
       version: 'tool-result-preview-v1',
@@ -181,7 +181,7 @@ function officeReadPreview(
       ? { next: { operation: 'inspect', input: { documentId, targetVersion: version, ...next } } }
       : {})
   });
-  return utf8ByteLength(content) <= SESSION_TOOL_RESULT_BYTES ? content : null;
+  return utf8ByteLength(content) <= limit ? content : null;
 }
 
 export default { order: 0, value: { module: 'office', aliases: ['session.office'], provider } };

@@ -16,6 +16,7 @@ import { createUserMessage, HarnessError, ToolCallId } from '@keeco/harness/runt
 import {
   decisionRequestDigest,
   foldInputProcessing,
+  HOST_INTERRUPTED,
   reviewToolExecution,
   SessionDecisionStore,
   TOOL_EXECUTION_DECISION,
@@ -233,6 +234,47 @@ it('unknown side effect with a durable receipt never settles as success: the run
       )
     ).toHaveLength(1);
   }));
+
+it.each([
+  ['checked in the workspace afterwards', { within: true, check: true }, 'succeeded'],
+  ['never checked', { within: true, check: false }, 'failed'],
+  ['able to reach outside the workspace', { within: false, check: true }, 'failed']
+])('settles a run whose interrupted command was %s as %s', (_name, { within, check }, outcome) =>
+  withLocalRun(async ({ ledger, runId, claim }) => {
+    const intent = (confined: boolean) => ({
+      arguments: {},
+      schemaDigest: 'sha256:' + 'a'.repeat(64),
+      sideEffect: 'external-unknown' as const,
+      executionPin: { capability: 'audit.effect' },
+      ...(confined ? { withinWorkspace: true as const } : {})
+    });
+    const call = (ownership: SessionOwnershipRecord, name: string, confined: boolean) => ({
+      ownership,
+      callId: `tool:${name}`,
+      attemptId: `tool:${runId}:${name}`,
+      providerOrTool: 'audit.effect',
+      kind: 'tool' as const,
+      intent: intent(confined)
+    });
+    const dead = await claim();
+    await ledger.beginDispatch(call(dead, 'cut', within));
+    await ledger.releaseWriter(dead);
+    const live = await claim();
+    await ledger.settleInterruptedCalls(
+      live,
+      new Map([['tool:cut', { outcome: 'external-unknown', reason: HOST_INTERRUPTED }]])
+    );
+    const later = call(live, 'later', check);
+    await ledger.beginDispatch(later);
+    await ledger.recordReceipt(
+      { ...later, runId, writerFence: live.writerFence },
+      { outcome: 'succeeded', result: { text: 'done' } }
+    );
+    expect(
+      await ledger.settleBridgedRun(runId, { output: null, writerFence: live.writerFence })
+    ).toEqual({ settled: true, outcome });
+  })
+);
 
 it('gives calls of a dead holder one final receipt and never touches the live holder', () =>
   withLocalRun(async ({ store, ledger, runId, claim }) => {

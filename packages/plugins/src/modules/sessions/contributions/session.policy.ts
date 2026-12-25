@@ -19,8 +19,10 @@ export default {
       { id: 'catalog.consult', sessionRole: 'catalogConsultant' },
       { id: 'agent.executePlan', sessionRole: 'planExecutor' }
     ],
+    start: ['tools.script'],
     conversation: [
       'tools.load',
+      'tools.script',
       ...catalogDiscoveryTools,
       'catalog.result',
       'agent.plan',

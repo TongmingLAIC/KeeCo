@@ -11,6 +11,7 @@ export default {
         'catalog.consult',
         'catalog.result',
         'tools.load',
+        'tools.script',
         'agent.plan',
         'agent.finish',
         'agent.result',

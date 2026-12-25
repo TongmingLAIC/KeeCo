@@ -9,16 +9,19 @@ import {
   sessionFinishView
 } from '@keeco/plugins/composition/finish-policy';
 import { enableSessionContinuity, enableGuidedResultPreviews } from './native-tool-bridge.js';
+import { sessionStartTools } from '@keeco/plugins/composition/session-policy';
 import {
   isBindingIntact,
   isOnDemandSessionTool,
+  keepsToolList,
   nativeSessionInstructions,
   renderHistoryTranscript,
   sessionContextTranscript
 } from '@keeco/agent-runtime';
 import {
   applicationDeclarationOf,
-  supportsFolderWriteRecovery
+  supportsFolderWriteRecovery,
+  workspaceProjectPermission
 } from '../application-permission-port.js';
 /**
  * The single agent loop bridge (handoff C10, B08; §27 R01/R04; §28 F02–F04).
@@ -138,6 +141,7 @@ import {
   ReferenceMaterialChangedError
 } from '@keeco/agent-runtime';
 import type { Context } from '@keeco/cordis';
+import { fixToolList } from '@keeco/harness/runtime/agent';
 import type { Agent, AgentHandle, AgentOptions, AgentRegistry } from '@keeco/harness/runtime/agent';
 import {
   SessionFormatUnsupportedError,
@@ -978,6 +982,8 @@ export class AgentRunBridge {
           enableSessionContinuity(agent);
         if (input.sessionContext && input.executionBinding?.sessionGuidanceVersion === 3)
           enableGuidedResultPreviews(agent);
+        const fixedTools = !!input.sessionContext && keepsToolList(input.executionBinding);
+        if (fixedTools) fixToolList(agent);
         if (this.approvals) {
           agentCtx.tools.guard(() =>
             typeof agentCtx.get('approval')?.check === 'function'
@@ -1075,7 +1081,8 @@ export class AgentRunBridge {
                           pin.capability === tool.executionPin?.capability
                       )
                   )
-                  .map((tool) => tool.name)
+                  .map((tool) => tool.name),
+                fixedTools ? sessionStartTools : undefined
               )
             : undefined;
         let restoreSources: (() => void) | undefined;
@@ -1105,9 +1112,10 @@ export class AgentRunBridge {
         }
         // Shared by history composition and final prompt assembly: ContextPack
         // accounting must describe the same tool definitions the model receives.
-        const continuedNames = input.executionBinding?.onDemandPluginContext
-          ? undefined
-          : input.sessionContext?.continuedToolNames;
+        const continuedNames =
+          input.executionBinding?.onDemandPluginContext && !fixedTools
+            ? undefined
+            : input.sessionContext?.continuedToolNames;
         const readContinued = (names: readonly string[], signal?: AbortSignal) =>
           discoverContinuedTools(
             names,
@@ -1189,8 +1197,14 @@ export class AgentRunBridge {
             binding
           );
           const initialTools = binding.sessionPreset?.initialTools ?? [];
+          // File tools need a folder; a session without one must not offer them.
+          const folderTools =
+            fixedTools && hasPolicy
+              ? sessionStartTools.filter((name) => workspaceProjectPermission(name))
+              : [];
           const controlled = new Set([
             ...controlledPlugins,
+            ...folderTools,
             ...initialTools,
             'catalog.consult',
             ...(skillReader ? [skillReader] : [])
@@ -1229,6 +1243,7 @@ export class AgentRunBridge {
           const selection =
             !next.length &&
             allowSuggestions &&
+            !fixedTools &&
             input.sessionContext &&
             !suggested.length &&
             assembly.signal
@@ -1251,6 +1266,7 @@ export class AgentRunBridge {
           const primary = [...new Set([...(continuedNames ?? []), ...suggested])];
           const requested = [
             ...fileTools,
+            ...folderTools,
             ...pluginNames,
             ...initialTools,
             ...((binding.onDemandPluginContext
@@ -1314,7 +1330,7 @@ export class AgentRunBridge {
           const projected = visibility
             ? visibility.project(eligible, surface?.visible, record, surface?.optional)
             : eligible.map(modelSchema);
-          return offersConditionalFinish && projected.some(settlesTurn)
+          return offersConditionalFinish && (fixedTools || projected.some(settlesTurn))
             ? projected
             : projected.map((schema) =>
                 schema.name === 'agent.finish' ? finishWithoutCondition(schema) : schema
@@ -1339,7 +1355,7 @@ export class AgentRunBridge {
           agentCtx.tools.guardAvailability(async (exec, facts) => {
             const modeAllowed = taskModeAllowsTool(mode, facts);
             const recheckRefusal = isNativeAvailabilityRefusal(hold.toolRecovery?.call);
-            if ((!hold.toolRecovery || recheckRefusal) && !exec.parent) {
+            if ((!hold.toolRecovery || recheckRefusal) && (!exec.parent || exec.unattended)) {
               const ready =
                 facts &&
                 (!facts.executionPin ||
@@ -1525,7 +1541,7 @@ export class AgentRunBridge {
                       input.executionBinding!.sessionGuidanceVersion,
                       canCoordinateMembers
                     ),
-                    input.localTimeAtStart
+                    input.localTimeAtStart && !fixedTools
                       ? `本次请求开始时的设备本地时间（含日期、星期和 UTC 偏移）为 ${input.localTimeAtStart}。以此解析相对时间，无需为此查找工具或访问位置。优先使用已提供的操作。可在同一范围完成的查询尽量合并，只请求必要字段，已有充分信息时停止搜索。`
                       : ''
                   ]
@@ -1576,6 +1592,12 @@ export class AgentRunBridge {
                     'These operations are available, but their definitions did not fit this request. Load the one you need by exact name with tools.load: ' +
                     visibility.omitted.join(', ')
                 });
+              if (fixedTools && input.localTimeAtStart)
+                result.contexts.push({
+                  name: 'keeco-local-time',
+                  interpolate: false,
+                  text: `Device local time when this request started: ${input.localTimeAtStart}. Resolve relative dates against it.`
+                });
               if (surface && input.executionBinding?.onDemandPluginContext) {
                 const skills =
                   skillReader && tools.has(skillReader)
@@ -1588,7 +1610,8 @@ export class AgentRunBridge {
                     [...skills, ...searchableProducts(surface.productSummaries, tools)],
                     [latestUserText(surface.events), surface.query].filter(Boolean).join('\n'),
                     preferred,
-                    tools
+                    tools,
+                    fixedTools
                   )
                 );
               } else if (surface) {
@@ -1615,7 +1638,7 @@ export class AgentRunBridge {
                         }
                       ];
                     });
-                  if (preferred?.kind === kind) {
+                  if (preferred?.kind === kind && !fixedTools) {
                     const position = rows.findIndex((row) => row.id === preferred.id);
                     if (position > 0) rows.unshift(...rows.splice(position, 1));
                   }
@@ -2673,6 +2696,24 @@ export function dispatchCallId(options: GenerateOptions): string {
  * StreamAssembler (F04.1) and recorded exactly once no matter how many
  * terminal chunks a violating adapter emits (F04.2).
  */
+/** Whether every effect of a call stays in the session workspace, where a later call can check it. */
+function withinWorkspace(
+  facts: Pick<NonNullable<ReturnType<ToolRuntime['dispatchFacts']>>, 'effects' | 'executionPin'> & {
+    readonly sideEffect: string;
+  },
+  args: Record<string, unknown>
+): boolean {
+  const capability = facts.executionPin?.capability;
+  if (facts.effects) {
+    const hosts = facts.effects.network === undefined ? undefined : args[facts.effects.network];
+    return hosts === undefined || (Array.isArray(hosts) && hosts.length === 0);
+  }
+  return (
+    supportsFolderWriteRecovery(capability) ||
+    (facts.sideEffect === 'none' && !!capability && !!workspaceProjectPermission(capability))
+  );
+}
+
 /** Every native tool uses the SAME claim-time writer fence as model dispatch.
  * The around-dispatch boundary writes intent before the body and receipt
  * before the loop consumes its result. It includes nested calls, Office and
@@ -2760,6 +2801,13 @@ function attachDurableToolDispatch(
       ...(facts.display ? { display: facts.display } : {}),
       ...(facts.activity ? { activity: facts.activity } : {}),
       sideEffect: facts.sideEffect,
+      ...((
+        original
+          ? original.intent?.withinWorkspace
+          : withinWorkspace(facts, exec.arguments as Record<string, unknown>)
+      )
+        ? { withinWorkspace: true as const }
+        : {}),
       schemaDigest: `sha256:${sha256Hex(JSON.stringify(facts.parameters))}`
     };
     if (exec.agent) await flushCall(hold, exec.agent);

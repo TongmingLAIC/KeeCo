@@ -129,6 +129,18 @@ describe.skipIf(!hasShellSandbox())('local shell', () => {
     expect(await readFile(join(root, 'count'), 'utf8')).toBe('A');
   });
 
+  it('ends a long wait when the Run is stopped, not the command', async () => {
+    const { executionId } = await shell.run(scope, { script: 'echo first; sleep 3', waitMs: 500 });
+    const stop = new AbortController();
+    const started = Date.now();
+    setTimeout(() => stop.abort(), 100);
+    expect(await shell.wait(scope, executionId, 120_000, undefined, stop.signal)).toMatchObject({
+      status: 'running',
+      stdout: { text: 'first\n' }
+    });
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
   it('enforces cwd, credential, symlink and network boundaries in the real sandbox', async () => {
     await writeFile(join(directory, 'private'), 'private');
     await writeFile(join(root, '.env'), 'secret');

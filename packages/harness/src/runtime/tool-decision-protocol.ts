@@ -41,6 +41,10 @@ export function toolReviewEventSeq(evidence: unknown): number | undefined {
     : undefined;
 }
 
+/** A permission review of one call, as opposed to a check of finished work. */
+export const isPermissionReview = (request: { purpose?: string; system?: unknown }): boolean =>
+  request.purpose === 'tool-review' && request.system === instructions;
+
 export function toolReviewModelRequest(
   provider: string,
   model: string,

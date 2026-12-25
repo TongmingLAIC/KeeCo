@@ -5,6 +5,7 @@ export default {
       'agent.search': '查找智能体',
       'agent.read': '读取智能体详情',
       'agent.result': '读取完整结果',
+      'tools.script': '批量读取',
       'session.delegate': '分派子任务',
       'session.delegations': '查看子任务进度',
       'session.resource.read': '读取资料',

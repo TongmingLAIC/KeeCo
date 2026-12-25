@@ -218,6 +218,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
               return () => read().then(checkPeer);
             },
             revalidateSessionRun: (id) => runs.store.revalidateSessionRun!(id),
+            readNativeLastRequest: (id) => runs.store.readNativeLastRequest!(id),
             withBindingCommitGuard: withLocalBindingCommitGuard
           },
           () => d.runtime.agentContext,

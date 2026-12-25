@@ -5,6 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
+import { callableTools } from '../scripts/acceptance/native-tool-result.mjs';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { openSqliteAutomationStore } from '@keeco/automation';
@@ -37,9 +38,7 @@ it.each(['loop', 'graph', 'plugin'])(
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const brief =
         kind === 'plugin' &&
-        body.tools?.find(
-          (tool: { function: { name: string } }) => tool.function.name === 'knowledge_brief'
-        );
+        callableTools(body).find((tool) => tool.function.name === 'knowledge_brief');
       const alreadyCalled = body.messages.some((m: { role: string }) => m.role === 'tool');
       const callBrief = brief && !alreadyCalled;
       const delta = callBrief

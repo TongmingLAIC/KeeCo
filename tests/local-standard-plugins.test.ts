@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
+import { callableTools } from '../scripts/acceptance/native-tool-result.mjs';
 import { startPersonalLocal as startColdPersonalLocal } from '../apps/api/src/local-entry.js';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
@@ -61,7 +62,7 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
     const body = JSON.parse(Buffer.concat(chunks).toString());
     modelRequests.push({
       stream: body.stream === true,
-      tools: body.tools?.map((tool: { function: { name: string } }) => tool.function.name),
+      tools: callableTools(body).map((tool: { function: { name: string } }) => tool.function.name),
       results: body.messages
         ?.filter((message: { role: string }) => message.role === 'tool')
         .slice(-2)
@@ -70,7 +71,7 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
           content: message.content?.slice(0, 800)
         }))
     });
-    const tool = body.tools?.find(
+    const tool = callableTools(body).find(
       (t: {
         function: { description?: string; parameters?: { properties?: { value?: unknown } } };
       }) =>
@@ -83,7 +84,7 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
       (m: { role: string; tool_call_id?: string }) =>
         m.role === 'tool' && m.tool_call_id === `fixture-mcp-${nextOperation}`
     );
-    const discovery = body.tools?.find(
+    const discovery = callableTools(body).find(
       (t: { function: { name: string } }) => t.function.name === 'tools_load'
     );
     const chosen = !hasResult && (tool ?? discovery);

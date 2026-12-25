@@ -3151,16 +3151,24 @@ export class LlmRuntime extends Service {
    * dispatch.
    * @param config - provider/model route and optional request controls.
    * @param signal - optional cancellation for adapter-owned capability lookup.
+   * @param view - how the caller wants later tool declarations carried on any route.
    * @returns a prepared config and its registration-bound stream entry point.
    */
-  async prepareCall(config: LlmCallConfig, signal?: AbortSignal): Promise<PreparedLlmCall> {
+  async prepareCall(
+    config: LlmCallConfig,
+    signal?: AbortSignal,
+    view: Pick<LlmResolvedModelInfo, 'toolUpdate'> = {}
+  ): Promise<PreparedLlmCall> {
     const registration = this.registration(config.provider);
     const adapterCall = await registration.adapter.prepareCall(
       config.provider,
       config.model,
       signal
     );
-    const modelInfo = this.normalizeModelInfo(registration, config.model, adapterCall.model);
+    const modelInfo = {
+      ...this.normalizeModelInfo(registration, config.model, adapterCall.model),
+      ...view
+    };
     const resolved = this.resolveCallWithInfo(config, modelInfo);
     const resolvedConfig = freezeCallConfig(resolved.config);
     const context =

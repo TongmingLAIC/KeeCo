@@ -1,5 +1,6 @@
 import {
   foldInputProcessing,
+  HOST_INTERRUPTED,
   isRunInputProcessed,
   validNativeModelEntry,
   type CallCorrelationRecord,
@@ -97,7 +98,7 @@ const openCalls = (ownership: SessionOwnershipRecord, calls: readonly CallCorrel
 
 /** The final receipt of a call whose holder died. A missing receipt never becomes a success. */
 function interruptedReceipt(call: CallCorrelationRecord): DispatchReceipt {
-  const reason = 'host_interrupted';
+  const reason = HOST_INTERRUPTED;
   if (call.kind === 'model')
     return { outcome: 'cancelled', reason, result: { text: '', reasoning: '', toolCalls: [] } };
   const effect = call.intent?.sideEffect;
@@ -161,7 +162,7 @@ function lostResult(call: CallCorrelationRecord | undefined): string {
   if (!call) return 'This call had not started when the app stopped. Run it if it is still needed.';
   if (call.receipt?.outcome === 'succeeded')
     return 'This call completed before the app stopped, but its result was not kept. Do not repeat an action; read the current state if its result is needed.';
-  if (call.receipt?.reason === 'host_interrupted')
+  if (call.receipt?.reason === HOST_INTERRUPTED)
     return (call.receipt.result as ToolExecutionResult & { isError: true }).error.message;
   return call.receipt?.outcome === 'external-unknown'
     ? 'The outcome of this call is unknown. Check the actual state first and do not repeat it. If it cannot be checked, tell the user.'

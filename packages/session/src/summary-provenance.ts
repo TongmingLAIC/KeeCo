@@ -41,7 +41,9 @@ const codingTools = new Set([
   'git.commit',
   'shell.run',
   'shell.wait',
-  'shell.stop'
+  'shell.stop',
+  // Its result is made of what it read through the tools above.
+  'tools.script'
 ]);
 
 /** A compactor needs to know which operations took place, without receiving historical

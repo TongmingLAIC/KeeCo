@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { stringify } from 'yaml';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
+import { callableTools, callsOf } from '../scripts/acceptance/native-tool-result.mjs';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
@@ -37,13 +38,10 @@ it('imports a private Skill + stdio package and displays its isolated session re
     for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const body = JSON.parse(Buffer.concat(chunks).toString());
     seen.push(body);
-    const tool = body.tools?.find((t: { function: { description?: string } }) =>
+    const tool = callableTools(body).find((t: { function: { description?: string } }) =>
       t.function.description?.includes('Echo portable plugin')
     );
-    const called = (name: string) =>
-      body.messages?.some((m: { tool_calls?: { function: { name: string } }[] }) =>
-        m.tool_calls?.some((c) => c.function.name === name)
-      );
+    const called = (name: string) => callsOf(body).some((call) => call.name === name);
     const result = tool && called(tool.function.name);
     const call = JSON.stringify(body.messages).includes(readPrompt)
       ? body.tools?.length && !called('skill_read')

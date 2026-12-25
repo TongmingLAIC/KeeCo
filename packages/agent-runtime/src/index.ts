@@ -11,6 +11,7 @@ export * from './native-finalization.js';
 export * from './native-discovery.js';
 export * from './domain/toolInput.js';
 export * from './store/port.js';
+export { loadModelInputs, storeModelInput } from './store/model-input-parts.js';
 export type { ModelInputTransition } from './model-input-recovery.js';
 export * from './store/memory.js';
 export * from './store/pg.js';

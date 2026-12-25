@@ -13,7 +13,7 @@ import {
   type RunToolEvidence,
   type SessionToolEvidence
 } from '@keeco/agent-runtime';
-import { budgetedRunResultView } from './tool-result-preview.js';
+import { budgetedRunResultView, isRunResultView } from './tool-result-preview.js';
 import { officeReceipt, isOfficeCommittedTool } from './office-history-context.js';
 import type { RunEvidenceAuthorizer } from './office-run-evidence.js';
 
@@ -339,13 +339,11 @@ export function officeCurrentRunStrategy(
           view && entry.projection === 'historical-fact'
             ? renderHistoricalToolFact(entry.toolCallId, entry.reference, view)
             : view;
-        const matches = (candidate: string | null) =>
-          candidate !== null && historyContentDigest(candidate) === entry.projectedDigest;
+        const matches = (candidate: string) =>
+          historyContentDigest(candidate) === entry.projectedDigest;
         if (
-          !matches(content) &&
-          (entry.projection ||
-            (!matches(budgetedRunResultView(evidence)) &&
-              !matches(budgetedRunResultView(evidence, 'text-only'))))
+          !(content !== null && matches(content)) &&
+          (entry.projection || !isRunResultView(evidence, matches))
         )
           throw new Error('office_current_run_projection_changed');
       }

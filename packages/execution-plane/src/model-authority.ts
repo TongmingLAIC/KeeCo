@@ -20,6 +20,15 @@ import { ModelAuthorityError, type ModelAuthority } from '@keeco/agent-runtime';
  * routing reference; personal provider references retain their ownership pin.
  */
 
+async function hasFailover(
+  store: ModelCatalogStore,
+  model: { readonly tenantId: string; readonly id: string | null }
+): Promise<boolean> {
+  const row = model.id ? await store.getProtocolRouteGraph?.(model.tenantId, model.id) : null;
+  const graph = row?.graph as { routing?: { maxAttempts?: unknown } } | null | undefined;
+  return Number(graph?.routing?.maxAttempts) > 1;
+}
+
 /**
  * Model-gateway adapter: one authorized resolution + the principal's default
  * identifier. Without a credential resolver the adapter REFUSES resolution —
@@ -85,6 +94,7 @@ export function modelAuthorityOf(
           routeProtocol: resolved.route.protocol,
           upstreamModelId: resolved.route.upstreamModelId,
           providerBaseUrl: resolved.provider.baseUrl,
+          failover: await hasFailover(store, resolved.model),
           protocolCapabilities: modelParameterCapabilities(
             resolved,
             ingressProtocol,

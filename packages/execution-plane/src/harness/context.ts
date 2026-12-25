@@ -226,6 +226,20 @@ export function nativeWithheldHistory(
 
 const WITHHELD_NOTICE =
   '此前的部分工具结果和回复，来源已无法核验，已从本轮上下文移除。用户的原话全部保留。需要这些内容时重新读取来源。读不到时，在回答中说明缺少哪部分，不要凭印象补写。';
+
+/** The sections a Run uses, with the reason when some are left out. */
+export function historySections(
+  sections: RunSessionContext['sections'],
+  withheld: WithheldHistory | undefined
+): RunSessionContext['sections'] {
+  return withheld
+    ? [
+        ...sectionsWithoutWithheld(sections, withheld),
+        { role: 'notice', text: WITHHELD_NOTICE, inputId: null }
+      ]
+    : sections;
+}
+
 const SOURCE_RECHECK_MS = 1_000;
 const HISTORY_CUT_BUDGET_MS = 60_000;
 
@@ -283,12 +297,7 @@ export function nativeSessionHistoryContext(
 
   async function draft(input: AssembleInput, withheld?: WithheldHistory) {
     const snapshot = structuredClone(input.snapshot);
-    const sections = withheld
-      ? [
-          ...sectionsWithoutWithheld(snapshot.sections, withheld),
-          { role: 'notice' as const, text: WITHHELD_NOTICE, inputId: null }
-        ]
-      : snapshot.sections;
+    const sections = historySections(snapshot.sections, withheld);
     // The sealed identity rides the return value instead of closure
     // assignment — control-flow analysis cannot narrow closure-written
     // locals at the use site (review 2026-10-09 #1).

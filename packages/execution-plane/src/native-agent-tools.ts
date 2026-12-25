@@ -8,7 +8,8 @@ import { workspaceSources } from '@keeco/plugins/composition/resource-policy';
 import {
   canCommitResource,
   sessionNativeFailure,
-  sessionToolFor
+  sessionToolFor,
+  sessionScriptTools
 } from '@keeco/plugins/composition/session-policy';
 import { toolResourceAccess } from '@keeco/plugins/composition/tool-permissions';
 import { skillReader, catalogConsultant } from './session-tool-roles.js';
@@ -101,6 +102,7 @@ import {
 import { newEntityId } from '@keeco/ids';
 import { HarnessError } from '@keeco/harness/runtime/types';
 import { coreMemoryRunEvidenceAuthorizer } from './core-memory-evidence.js';
+import { runScript } from './script-sandbox.js';
 
 const localPathSearchId = sessionToolFor('localPathSearch');
 const projectSourceTools = workspaceSources
@@ -291,6 +293,7 @@ export class NativeAgentTools implements ExecutionTarget {
         runtime: {
           store,
           catalog: this,
+          script: { tools: sessionScriptTools, run: runScript },
           beforeFinish: async (run, checks) => {
             const owners = this.sessionOwners?.();
             await owners?.beforeCodingFinish?.(run, checks);
@@ -997,6 +1000,7 @@ export class NativeAgentTools implements ExecutionTarget {
       readonly native?: import('@keeco/contracts').NativeToolDispatchReference;
       readonly ownerSnapshot?: unknown;
       readonly waitForChild?: <T>(work: () => Promise<T>, signal: AbortSignal) => Promise<T>;
+      readonly nested?: import('./script-sandbox.js').ScriptCall;
       readonly toolCatalog?: readonly import('@keeco/agent-runtime').ModelToolSpec[];
     }
   ): Promise<Record<string, unknown>> {
