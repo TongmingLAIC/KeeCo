@@ -103,7 +103,7 @@
   }
   .keeco-sidebar-navigation--compact
     .keeco-sidebar-section.keeco-button.ant-btn:is(:hover, :focus-visible) {
-    color: var(--keeco-color-text-secondary);
+    color: var(--keeco-color-text-body);
   }
   .keeco-sidebar-navigation--compact .keeco-sidebar-link--entry {
     min-height: var(--keeco-space-8);
@@ -138,6 +138,7 @@
   }
   .keeco-sidebar-navigation--compact .keeco-sidebar-item-button.keeco-button.ant-btn {
     --ant-btn-border-width: 0;
+    height: auto;
     min-height: var(--keeco-space-8);
   }
   .keeco-sidebar-navigation--compact .keeco-sidebar-item-button--disclosure.keeco-button.ant-btn {

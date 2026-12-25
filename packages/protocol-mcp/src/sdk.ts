@@ -14,6 +14,14 @@ import {
 } from '@modelcontextprotocol/server';
 import { CallToolResultSchema } from '@modelcontextprotocol/core';
 import { z } from 'zod';
+import {
+  MCP_OPERATION_KEY,
+  mcpOperationReference,
+  type McpBusinessOperation,
+  type McpOperationRef
+} from './business-operation.js';
+
+export { MCP_OPERATION_KEY };
 
 export interface McpPeerInfo {
   name: string;
@@ -139,12 +147,14 @@ export function createMcpHttpClient(options: McpHttpClientOptions): McpHttpClien
 
 export interface McpToolContext {
   signal: AbortSignal;
+  readonly businessOperation?: McpOperationRef;
 }
 
 export interface McpToolConfiguration<T extends z.ZodObject> {
   title?: string | undefined;
   description?: string | undefined;
   inputSchema: T;
+  businessOperation?: McpBusinessOperation;
   annotations?: {
     readOnlyHint?: boolean;
     destructiveHint?: boolean;
@@ -182,11 +192,18 @@ export function createMcpToolServer(identity: McpPeerInfo): McpToolServer {
           ...(configuration.description !== undefined
             ? { description: configuration.description }
             : {}),
-          ...(configuration.annotations ? { annotations: configuration.annotations } : {})
+          ...(configuration.annotations ? { annotations: configuration.annotations } : {}),
+          ...(configuration.businessOperation
+            ? { _meta: { [MCP_OPERATION_KEY]: configuration.businessOperation } }
+            : {})
         },
         async (input, context) => {
+          const businessOperation = configuration.businessOperation
+            ? mcpOperationReference(context.mcpReq._meta?.[MCP_OPERATION_KEY])
+            : undefined;
           const result = await handler(input as z.output<typeof configuration.inputSchema>, {
-            signal: context.mcpReq.signal
+            signal: context.mcpReq.signal,
+            ...(businessOperation ? { businessOperation } : {})
           });
           // The public result accepts all content variants; the SDK validates their wire shape.
           return CallToolResultSchema.parse(result);

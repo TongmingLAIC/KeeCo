@@ -1,8 +1,14 @@
 import type { ExecutionCommand, ExecutionReceipt, SideEffect } from '@keeco/contracts';
 import { toolUserArguments } from '../domain/toolInput.js';
 import { PLUGIN_CAPABILITY_PREFIX, pluginCapabilityId } from './target.js';
-import type { ExecutionTarget, ToolCapability } from './target.js';
-import { PRINCIPAL_SOURCES, type InvocationContext } from './binding.js';
+import type { ExecutionRuntimeContext, ExecutionTarget, ToolCapability } from './target.js';
+import {
+  accountProofForPrincipal,
+  PRINCIPAL_SOURCES,
+  type BoundTool,
+  type InvocationContext
+} from './binding.js';
+import type { BusinessOperationProof } from '../store/business-operations.js';
 import { withModelInvocationOrigin } from './model-origin.js';
 
 /**
@@ -29,6 +35,8 @@ import { withModelInvocationOrigin } from './model-origin.js';
 
 /** The trusted execution context a plugin operation handler receives. */
 export interface PluginOperationContext {
+  readonly businessOperation?: ExecutionRuntimeContext['businessOperation'];
+  readonly notDispatched?: () => void;
   /** Core-sealed invocation: run/call/attempt ids, principal, binding digest. */
   readonly invocation: InvocationContext;
   /** The claim's attempt identity, re-verified against the invocation. */
@@ -109,6 +117,10 @@ function isExternalUnknownResult(value: unknown): value is PluginExternalUnknown
 export interface PluginOperation {
   readonly name: string;
   readonly sideEffect: SideEffect;
+  readonly businessOperationForTool?: (
+    tool: BoundTool
+  ) => import('@keeco/contracts').BusinessOperationDeclaration | undefined;
+  readonly operationEvidence?: (value: unknown) => BusinessOperationProof | undefined;
   readonly activity?: import('@keeco/contracts').SessionActivityAction;
   handler(
     context: PluginOperationContext
@@ -124,6 +136,7 @@ export interface PluginOperation {
 export interface PluginOperationExecutor {
   readonly pluginKey: string;
   readonly version: string;
+  readonly wrappedArguments?: true;
   readonly description?: string;
   /**
    * Base JSON schema merged with the `operation` enum for the model. The
@@ -247,6 +260,7 @@ const TRUSTED_CONTEXT_KEYS = [
   'invocation',
   'actor',
   'principal',
+  'accountAuthentication',
   'subject',
   'subjectId',
   'subjectKind',
@@ -381,7 +395,8 @@ export class PluginExecutionTarget implements ExecutionTarget {
 
   describeCapability(capabilityId: string): ToolCapability | null {
     if (!capabilityId.startsWith(PLUGIN_CAPABILITY_PREFIX)) return null;
-    const executor = this.executorFor(capabilityId.slice(PLUGIN_CAPABILITY_PREFIX.length));
+    const pluginKey = capabilityId.slice(PLUGIN_CAPABILITY_PREFIX.length);
+    const executor = this.executorFor(pluginKey);
     if (!executor) return null;
     const operations = executor.operations.map((operation) => operation.name);
     const operationActivities = Object.fromEntries(
@@ -392,6 +407,16 @@ export class PluginExecutionTarget implements ExecutionTarget {
       id: capabilityId,
       version: executor.version,
       sideEffect,
+      ...(executor.wrappedArguments ? { wrappedArguments: true } : {}),
+      businessOperationForTool: (tool, operation) => {
+        const pinned =
+          tool.executorEpoch === undefined
+            ? executor
+            : this.registry?.resolvePinned(pluginKey, tool.executorEpoch);
+        return pinned?.operations
+          .find((entry) => entry.name === operation)
+          ?.businessOperationForTool?.(tool);
+      },
       ...(Object.keys(operationActivities).length ? { operationActivities } : {}),
       sideEffectForInput(input) {
         const operation = input['operation'];
@@ -420,10 +445,14 @@ export class PluginExecutionTarget implements ExecutionTarget {
 
   async execute(
     command: ExecutionCommand,
-    runtime?: { signal?: AbortSignal }
+    runtime?: ExecutionRuntimeContext
   ): Promise<ExecutionReceipt> {
+    const refused = (outcome: 'failed' | 'canceled', extra: Partial<ExecutionReceipt>) => {
+      runtime?.notDispatched?.();
+      return commandReceipt(command, outcome, extra);
+    };
     if (!command.capabilityId.startsWith(PLUGIN_CAPABILITY_PREFIX))
-      return commandReceipt(command, 'failed', {
+      return refused('failed', {
         error: {
           code: 'capability_not_executable',
           message: `Capability ${command.capabilityId} is not a plugin capability on ${this.id}`
@@ -432,7 +461,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
     const pluginKey = command.capabilityId.slice(PLUGIN_CAPABILITY_PREFIX.length);
     let executor = this.executorFor(pluginKey);
     if (!executor)
-      return commandReceipt(command, 'failed', {
+      return refused('failed', {
         error: {
           code: 'capability_not_executable',
           message: `No registered executor for ${command.capabilityId}; first-party plugin executors register here explicitly`
@@ -445,7 +474,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
     // inconsistent one is a refused call, never a degraded one.
     const invocation = command.input['invocation'];
     if (!isRecord(invocation) || typeof invocation['attemptId'] !== 'string')
-      return commandReceipt(command, 'failed', {
+      return refused('failed', {
         error: {
           code: 'invocation_missing',
           message: `${command.capabilityId} executes only with the core-sealed invocation context; call refused`
@@ -456,7 +485,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
       invocation['generation'] !== command.leaseGeneration ||
       invocation['runId'] == null
     )
-      return commandReceipt(command, 'failed', {
+      return refused('failed', {
         error: {
           code: 'invocation_mismatch',
           message: `the invocation context does not match the claimed attempt ${command.attemptId} (generation ${command.leaseGeneration}); call refused`
@@ -470,7 +499,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
     const sealedEpoch = invocation['executorEpoch'];
     if (typeof sealedEpoch === 'number') {
       if (!this.registry || !Number.isInteger(sealedEpoch) || sealedEpoch < 0)
-        return commandReceipt(command, 'failed', {
+        return refused('failed', {
           error: {
             code: 'invocation_mismatch',
             message: `the sealed executor epoch cannot be resolved on ${this.id}; call refused`
@@ -478,7 +507,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
         });
       const pinned = this.registry.resolvePinned(pluginKey, sealedEpoch);
       if (!pinned)
-        return commandReceipt(command, 'failed', {
+        return refused('failed', {
           error: {
             code: 'binding_version_revoked',
             message: `the executor epoch sealed for ${command.capabilityId} is no longer retained; call refused`
@@ -496,7 +525,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
       sealedTool['capability'] !== command.capabilityId ||
       !sealedOperations
     )
-      return commandReceipt(command, 'failed', {
+      return refused('failed', {
         error: {
           code: 'invocation_mismatch',
           message: `the sealed tool fact for ${command.capabilityId} is missing from the invocation context; plugin operations execute only under their sealed binding`
@@ -534,7 +563,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
           ? provider['sourceId'] === installation['installationId']
           : installation['packageKey'] === pluginKey);
     if (!installationOk)
-      return commandReceipt(command, 'failed', {
+      return refused('failed', {
         error: {
           code: 'invocation_mismatch',
           message: `the sealed installation pin does not bind ${command.capabilityId} (package ${pluginKey}); call refused`
@@ -546,7 +575,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
       (key) => key !== 'invocation' && key in userArgs
     );
     if (trustedKeyHit.length > 0)
-      return commandReceipt(command, 'failed', {
+      return refused('failed', {
         error: {
           code: 'reserved_tool_argument',
           message: `plugin arguments may not set trusted-context key(s): ${trustedKeyHit.join(', ')}; actor/tenant/installation/generation come from the sealed invocation only`
@@ -555,7 +584,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
 
     const operation = userArgs['operation'];
     if (typeof operation !== 'string')
-      return commandReceipt(command, 'failed', {
+      return refused('failed', {
         error: {
           code: 'plugin_operation_revoked',
           message: `${command.capabilityId} requires an 'operation' argument; call refused`
@@ -563,14 +592,14 @@ export class PluginExecutionTarget implements ExecutionTarget {
       });
     const declared = executor.operations.find((entry) => entry.name === operation);
     if (!declared)
-      return commandReceipt(command, 'failed', {
+      return refused('failed', {
         error: {
           code: 'plugin_operation_revoked',
           message: `operation ${operation} is not executable on ${command.capabilityId}; allowed: ${executor.operations.map((entry) => entry.name).join(', ')}`
         }
       });
     if (!sealedOperations.includes(operation))
-      return commandReceipt(command, 'failed', {
+      return refused('failed', {
         error: {
           code: 'plugin_operation_revoked',
           message: `operation ${operation} is not within the sealed operations of ${command.capabilityId}; call refused`
@@ -579,7 +608,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
 
     const signal = runtime?.signal ?? null;
     if (signal?.aborted)
-      return commandReceipt(command, 'canceled', {
+      return refused('canceled', {
         effectReport: { sideEffect: declared.sideEffect, completed: false }
       });
     // The remaining trusted fields are validated, not asserted: the service
@@ -608,12 +637,27 @@ export class PluginExecutionTarget implements ExecutionTarget {
     const callId = stringOf(invocation['callId']);
     const bindingDigest = stringOf(invocation['bindingDigest']);
     if (!principalOk || source === undefined || !runId || !callId || bindingDigest === null)
-      return commandReceipt(command, 'failed', {
+      return refused('failed', {
         error: {
           code: 'invocation_missing',
           message: `the invocation context of ${command.capabilityId} is missing recognizable trusted fields (principal/run/call/binding); call refused`
         }
       });
+    let accountAuthentication: InvocationContext['principal']['accountAuthentication'];
+    try {
+      accountAuthentication = accountProofForPrincipal(
+        isRecord(invocationPrincipal) ? invocationPrincipal['accountAuthentication'] : undefined,
+        pKind,
+        source
+      );
+    } catch {
+      return refused('failed', {
+        error: {
+          code: 'invocation_mismatch',
+          message: 'the account proof does not match the sealed principal'
+        }
+      });
+    }
     const invocationContext: InvocationContext = {
       ...(typeof invocation['sessionId'] === 'string'
         ? { sessionId: invocation['sessionId'] }
@@ -624,6 +668,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
       generation: command.leaseGeneration,
       bindingDigest,
       principal: {
+        ...(accountAuthentication ? { accountAuthentication } : {}),
         tenantId: pTenantId,
         workspaceId: pWorkspaceId,
         subjectId: pSubjectId,
@@ -697,8 +742,13 @@ export class PluginExecutionTarget implements ExecutionTarget {
       signal,
       operation,
       input: userArgs,
+      ...(runtime?.businessOperation ? { businessOperation: runtime.businessOperation } : {}),
+      ...(runtime?.notDispatched ? { notDispatched: runtime.notDispatched } : {}),
       installation: invocationContext.tool?.plugin ?? null
     };
+    const checking =
+      invocationContext.tool && declared.businessOperationForTool?.(invocationContext.tool)?.check;
+    const sideEffect = checking ? 'none' : declared.sideEffect;
     try {
       const output = await withModelInvocationOrigin(invocationContext, () =>
         declared.handler(context)
@@ -721,9 +771,13 @@ export class PluginExecutionTarget implements ExecutionTarget {
           // would fabricate success — an absent report is the honest statement.
         });
       }
+      if (checking && runtime?.operationEvidence && declared.operationEvidence) {
+        const evidence = declared.operationEvidence(output);
+        if (evidence) runtime.operationEvidence(evidence);
+      }
       return commandReceipt(command, 'succeeded', {
         output,
-        effectReport: { sideEffect: declared.sideEffect, completed: true }
+        effectReport: { sideEffect, completed: true }
       });
     } catch (error) {
       if (isAbortLike(signal))
@@ -732,14 +786,14 @@ export class PluginExecutionTarget implements ExecutionTarget {
             code: 'plugin_operation_canceled',
             message: 'the run was canceled while the plugin operation was in flight'
           },
-          effectReport: { sideEffect: declared.sideEffect, completed: false }
+          effectReport: { sideEffect, completed: false }
         });
       return commandReceipt(command, 'failed', {
         error: {
           code: error instanceof Error ? error.message.slice(0, 60) : 'plugin_failed',
           message: error instanceof Error ? error.message : 'plugin operation failed'
         },
-        effectReport: { sideEffect: declared.sideEffect, completed: false }
+        effectReport: { sideEffect, completed: false }
       });
     }
   }

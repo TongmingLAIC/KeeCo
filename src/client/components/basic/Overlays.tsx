@@ -1,7 +1,7 @@
 import { CircleCheck, TriangleAlert } from 'lucide-react';
 import { LoadFailureScope } from './LoadFailure';
 import { ContentLoadingBoundary, ContentLoadingIsolation } from './ContentLoadingBoundary';
-import { ButtonDefaultType } from './Controls';
+import { BorderlessButtons, ButtonDefaultType } from './Controls';
 import { createContext, forwardRef, useContext, useEffect, useMemo, useState } from 'react';
 import {
   App as AntApp,
@@ -186,6 +186,7 @@ function ResponsiveModal({
   // consumed without closing while confirmLoading/nondismissible.
   useNativeOverlayBackClaim(open === true, modalBackClosePath(onCancel, confirmLoading, keyboard));
   const lifecycle = useContext(OverlayLifecycleContext);
+  const borderless = useContext(BorderlessButtons);
   const mobile = useMobileForm();
   const [surface, setSurface] = useState<HTMLDivElement | null>(null);
   const [crowded, setCrowded] = useState(false);
@@ -297,12 +298,15 @@ function ResponsiveModal({
         true
       )}
       cancelButtonProps={overlayButtonProps(
-        confirmationTone ? { variant: 'outlined', ...cancelButtonProps } : cancelButtonProps
+        confirmationTone && !borderless
+          ? { variant: 'outlined', ...cancelButtonProps }
+          : cancelButtonProps
       )}
       className={overlayClass(
         'modal',
         [
           className,
+          borderless && 'keeco-overlay-borderless-buttons',
           fullPage && 'keeco-overlay-form',
           floating && 'keeco-overlay-floating',
           sheet && 'keeco-overlay-sheet',

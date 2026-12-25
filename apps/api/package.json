@@ -23,6 +23,7 @@
     "@keeco/cordis": "0.1.0",
     "@keeco/cordis-plugin-loader": "0.1.0",
     "@keeco/credentials": "0.1.0",
+    "@keeco/developer": "0.1.0",
     "@keeco/document": "0.1.0",
     "@keeco/evaluation": "0.1.0",
     "@keeco/execution-plane": "0.1.0",

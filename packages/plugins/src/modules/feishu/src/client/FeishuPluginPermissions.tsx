@@ -4,13 +4,7 @@ import { ServiceAccountReview } from '@keeco/shared/pluginUI/connectionAccounts'
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './FeishuPluginPermissions.css';
-import type {
-  CatalogDetailContext,
-  CatalogResourceControls
-} from '@keeco/shared/pluginUI/catalogDetail';
-import { PluginConnectionRow } from '@keeco/components/advanced/market/PluginConnectionRow';
-import { FeishuCalendarSources } from './FeishuCalendarSources';
-import { FeishuTodoSync } from './FeishuTodoSync';
+import type { CatalogDetailContext } from '@keeco/shared/pluginUI/catalogDetail';
 import { FeishuWorkApplications } from './FeishuWorkApplications';
 import { useSearchParams } from 'react-router-dom';
 import { FeishuWorkConsent } from './FeishuWorkConsent';
@@ -44,7 +38,7 @@ import {
 } from '@keeco/components/advanced/market/PluginAccountRow';
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, ChevronRight, Ellipsis } from 'lucide-react';
+import { ChevronRight, Ellipsis } from 'lucide-react';
 import {
   feishuWorkAccess as workAccess,
   feishuWorkSources,
@@ -83,7 +77,6 @@ import { feishuAuthorizationUrl } from '@keeco/plugins/feishu/authorization-url'
 type Props = {
   pkg: CatalogDetailContext['pkg'];
   renderCapabilities?: CatalogDetailContext['renderCapabilities'];
-  resourceControls?: CatalogResourceControls | undefined;
   installationId?: string | undefined;
 };
 function hasMcpAccount(report: FeishuPermissionReport | undefined, id?: string) {
@@ -212,8 +205,7 @@ function PersonalAccounts({
   installationId,
   owner,
   setup,
-  renderCapabilities,
-  resourceControls
+  renderCapabilities
 }: Props & { owner: string; setup: URLSearchParams | undefined }) {
   if (!connectionAuthorization) return <UnavailableSurface />;
   const {
@@ -318,13 +310,6 @@ function PersonalAccounts({
     .map(messagePermissionChoices)
     .filter((group) => group.entries.length > 0);
   const documentAccess = groups.find((group) => group.id === 'documents');
-  const calendar = groups.find((group) => group.id === 'calendar');
-  const readers = calendar?.entries.filter(
-    (entry) =>
-      ['calendar.list-calendars', 'calendar.read-events'].includes(entry.id) && entry.scopes.length
-  );
-  const readCalendar =
-    calendar && readers?.length === 2 ? { ...calendar, entries: readers } : undefined;
   const [detailGroupId, setDetailGroupId] = useState<string>();
   const detailGroup = groups.find((group) => group.id === detailGroupId);
   const granted = account?.status === 'active' ? account.scopes : [];
@@ -1051,7 +1036,7 @@ function PersonalAccounts({
               mcpOnly
                 ? '按操作检查智能体能使用的工具。发送消息和写入内容需要单独授权。'
                 : managing === 'sync'
-                  ? '选择同步来源，或单独调整日历与任务的读取和修改权限。'
+                  ? '分别授权查看日历、修改日程或查看任务。'
                   : '点开一项查看具体操作和授权范围。读写权限可以分开管理。'
             )}
           </p>
@@ -1112,10 +1097,6 @@ function PersonalAccounts({
         </header>
       )}
       {!overview && accountPicker}
-      {(!tabbed || (managing === 'sync' && account?.status === 'active')) &&
-        !mcpOnly &&
-        installationId &&
-        !locked && <FeishuTodoSync installation={installationId} report={report} />}
       {legacyCalendarAccount && (
         <p>
           {copy(
@@ -1128,42 +1109,6 @@ function PersonalAccounts({
       {selected && scoped.isError && selected.id !== list.data?.selectedId && (
         <LoadFailure title={copy('无法读取授权状态')} onRetry={scoped.refetch} />
       )}
-      {(!tabbed || managing === 'sync') &&
-        !mcpOnly &&
-        resourceControls &&
-        pkg.calendarSource &&
-        installationId &&
-        isLocalOwner(user) &&
-        selected &&
-        account?.status === 'active' &&
-        readCalendar &&
-        (account.disabledModules?.includes('calendar') ? (
-          <StatusNotice as="p" tone="info">
-            {copy('日历已停用，请先检查日历访问权限。')}
-          </StatusNotice>
-        ) : moduleGrant(readCalendar, granted).missing.length ? (
-          <PluginConnectionRow
-            icon={CalendarDays}
-            name={copy('日历来源')}
-            description={copy('只需读取日历与日程，授权后可选择要同步的日历。')}
-          >
-            <Button
-              variant="outlined"
-              disabled={!canChange}
-              onClick={() => requestAccess(readCalendar, undefined, true)}
-            >
-              {copy('授权读取日历和日程')}
-            </Button>
-          </PluginConnectionRow>
-        ) : (
-          <FeishuCalendarSources
-            key={selected.id}
-            controls={resourceControls}
-            itemId={pkg.calendarSource}
-            pluginInstallationId={installationId}
-            connectionId={selected.id}
-          />
-        ))}
       {(!tabbed || mcpOnly) && mcpReady && report && (
         <FeishuMcpAccess
           key={mcpAccessKey(report)}
@@ -1629,7 +1574,6 @@ function PersonalAccounts({
                           />
                         ) : (
                           <FeishuAuthorizationStatus
-                            onCheck={onCheck}
                             account={consent.name}
                             scopes={consent.scopes}
                             message={
@@ -1752,7 +1696,7 @@ function PersonalAccounts({
               },
               {
                 key: 'sync',
-                label: copy('日历与待办'),
+                label: copy('日历与任务'),
                 children: managing === 'sync' && permissionPanel
               },
               ...(mcpGroups.length

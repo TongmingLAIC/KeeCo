@@ -325,6 +325,16 @@ export function rankToolQuery(
   };
 }
 
+/** The full name for an exact, operation or unambiguous short name. */
+export function resolveToolName(tools: readonly ModelToolSpec[], name: string): string | undefined {
+  if (tools.some((tool) => tool.id === name)) return name;
+  const suffix = name.includes('.') ? undefined : `.${name}`;
+  const matches = tools.filter(
+    (tool) => tool.operation === name || (suffix && tool.id.endsWith(suffix))
+  );
+  return matches.length === 1 ? matches[0]!.id : undefined;
+}
+
 /** Deterministic keyword search over the authorized catalog; no model call or side effects. */
 export function searchToolCatalog(
   tools: readonly ModelToolSpec[],
@@ -332,15 +342,10 @@ export function searchToolCatalog(
   context: ToolSearchContext = {}
 ): { toolDiscovery: 'catalog-v2'; loadedTools: string[]; hasMore: boolean } {
   if (input.names) {
-    const allowed = new Set(tools.map((tool) => tool.id));
     const names = input.names.map((name) => {
-      if (allowed.has(name)) return name;
-      const suffix = name.includes('.') ? undefined : `.${name}`;
-      const matches = tools.filter(
-        (tool) => tool.operation === name || (suffix && tool.id.endsWith(suffix))
-      );
-      if (matches.length === 1) return matches[0]!.id;
-      throw new Error(toolDiscoveryUnavailableMessage);
+      const id = resolveToolName(tools, name);
+      if (id === undefined) throw new Error(toolDiscoveryUnavailableMessage([name]));
+      return id;
     });
     return { toolDiscovery: 'catalog-v2', loadedTools: [...new Set(names)], hasMore: false };
   }

@@ -4,10 +4,17 @@ import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
-import { openComposition, type HostBundle } from '@keeco/plugins/composition';
+import {
+  apiProfile,
+  hostRosters,
+  openComposition,
+  workerCapabilityProfile,
+  type HostBundle
+} from '@keeco/plugins/composition';
 import personalBundles from '@keeco/plugins/composition/bindings/personal.bundle';
 import platformServices from '@keeco/plugins/composition/bindings/platform.service';
 import { inheritedMobileStops } from '@keeco/plugins/composition/portable';
+import sessionsPlugin from '@keeco/plugins/sessions';
 import { toBundlePackageSupply } from '@keeco/imports';
 import { assembleManifestPackage, manifestPackageSupply } from '@keeco/imports/local-preview';
 import {
@@ -563,6 +570,57 @@ it('retains the retired iOS wallet installation without restoring or admitting i
   expect(await history()).toEqual(before);
 });
 
+it('keeps directory installations for Web and Worker while retiring local contacts', async () => {
+  const bundle = await readHostBundle('directory');
+  for (const profile of [apiProfile, workerCapabilityProfile])
+    expect(profile).toContainEqual(bundle.entries[0]);
+  expect(hostRosters.desktop).not.toContain('directory');
+  expect(hostRosters.mobile).not.toContain('directory');
+  const actor = { tenantId: newEntityId(), subjectId: newEntityId(), subjectKind: 'user' as const };
+  const store = new InMemoryPluginPlatformStore();
+  const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
+  const old = await previousInstallation(
+    store,
+    actor,
+    artifacts,
+    bundle.supply,
+    'host:' + bundle.supply.packageKey,
+    'enabled'
+  );
+  const composition = openComposition(new Context(), []);
+  try {
+    for (const platform of ['darwin', 'android', 'web']) {
+      const owner: HostBundleOwner = new HostBundleOwner({
+        bundles: platform === 'web' ? [bundle] : [],
+        composition,
+        platform,
+        service: () => service
+      });
+      const service: StandardPluginService = new StandardPluginService(store, {
+        artifacts,
+        authority: { authorize: async () => true },
+        owners: { 'bundle-host': owner }
+      });
+      if (platform === 'web') {
+        expect(await service.listInstallations(actor)).toMatchObject([
+          { installation: { id: old.id } }
+        ]);
+        continue;
+      }
+      expect(await service.listInstallations(actor)).toEqual([]);
+      expect(await service.restoreProcessResources(['bundle-host'])).toEqual({
+        restored: 0,
+        failed: 0
+      });
+      await expect(service.enable(actor, old.id, old.controlVersion)).rejects.toMatchObject({
+        code: 'invalid_package'
+      });
+    }
+  } finally {
+    await composition.dispose();
+  }
+});
+
 async function reducedDeviceActions() {
   const bundle = await readHostBundle('android-device-actions');
   const files = bundle.supply.files
@@ -1002,6 +1060,7 @@ it('isolates account Bundle admission while retaining the host-owned shared serv
       name: bundle.entries[0]!.name!,
       plugin: {
         name: 'shared-sessions',
+        session: sessionsPlugin.session,
         apply(ctx) {
           starts++;
           ctx.effect(() => () => {

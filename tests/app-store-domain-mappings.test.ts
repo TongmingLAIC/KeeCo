@@ -32,13 +32,9 @@ it('routes project permissions and directory reads through their own application
     'projects.git'
   ])
     expect(applicationDomain(permission)).toBe('projects');
-  for (const permission of [
-    'directory.read',
-    'directory.create',
-    'directory.update',
-    'directory.delete'
-  ])
-    expect(applicationDomain(permission)).toBe('directory');
+  expect(applicationDomain('directory.read')).toBe('directory');
+  for (const permission of ['directory.create', 'directory.update', 'directory.delete'])
+    expect(applicationDomain(permission)).toBeUndefined();
   for (const capability of ['organization.people.search', 'organization.teams.search']) {
     expect(applicationPolicyCapability(capability)).toBe('directory.read');
     expect(applicationDomain(capability)).toBe('directory');

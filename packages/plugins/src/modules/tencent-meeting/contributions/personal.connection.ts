@@ -1,5 +1,6 @@
 import { join } from 'node:path';
-import { createTencentMeetingConnectionPlugin, type TencentCliDriver } from '../index.js';
+import type { TencentCliDriver } from '../index.js';
+import { createDesktopTencentMeetingPlugin } from '../host/device.js';
 import { mountTencentMeetingConnection } from '../host/routes.js';
 import type { PersonalConnection } from '../../../composition/slots/personal.connection.js';
 
@@ -15,11 +16,12 @@ export default {
   value: {
     id: 'tencent-meeting',
     aliases: ['tencent-meeting-cli', 'tencent-meeting-calendar'],
-    registration({ directory, actor, option }) {
+    registration({ platform, directory, actor, option }) {
+      if (platform !== 'desktop') return undefined;
       const driver = option('agendaTencentCliDriver');
       return {
         name: '@keeco/plugins/tencent-meeting',
-        plugin: createTencentMeetingConnectionPlugin({
+        plugin: createDesktopTencentMeetingPlugin({
           root: join(directory, 'tencent-meeting-cli'),
           ...(driver ? { driver } : {}),
           actor

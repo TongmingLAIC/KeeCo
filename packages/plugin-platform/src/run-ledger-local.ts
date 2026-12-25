@@ -1,9 +1,15 @@
-import { authorizeSessionMembership, releasedRunSql, type RunRecord } from '@keeco/agent-runtime';
+import {
+  authorizeSessionMembership,
+  releasedRunSql,
+  type ResourceUses,
+  type RunRecord
+} from '@keeco/agent-runtime';
 import type { StorageEngine, StorageTransaction } from '@keeco/storage/driver';
 import { SqlRunLedger, type RunAuthorizationVerdict } from './run-ledger-store.js';
 import { agentSessionLog } from './session-log.js';
 
 export interface LocalRunLedgerOptions {
+  readonly resourceUses?: ResourceUses;
   readonly now?: () => Date;
   /** Writer lease window; keep the default unless a role needs longer. */
   readonly leaseMs?: number;
@@ -103,6 +109,7 @@ export class LocalRunLedger extends SqlRunLedger {
       sessionLog: agentSessionLog('exclusive-file'),
       authorize: authorizeLocalRun,
       expiredLeaseRefuses: false,
+      resourceUses: options.resourceUses,
       ...(options.now ? { now: options.now } : {}),
       ...(options.leaseMs !== undefined ? { leaseMs: options.leaseMs } : {}),
       ...(options.prepare ? { prepare: options.prepare, modelInputParts: true } : {})

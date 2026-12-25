@@ -45,7 +45,7 @@ it('keeps the device picker at the bottom when the last history entry disappears
 });
 
 it.each(['hover', 'focus'] as const)(
-  'keeps both history groups clear of their badges on %s',
+  'makes room for the badge of a flush title and holds a nested one still on %s',
   async (interaction) => {
     const page = await browser.newPage({
       viewport: { width: 1100, height: 800 },
@@ -59,15 +59,17 @@ it.each(['hover', 'focus'] as const)(
         const start = await label.evaluate((node) => node.getBoundingClientRect().left);
         if (interaction === 'hover') await row.hover();
         else await row.focus();
-        const badge = row.locator('.native-agent-badge');
-        expect(await badge.isVisible()).toBe(true);
+        const nested = await row.evaluate((node) => !!node.closest('.sess-project-children'));
+        const shift = () =>
+          label.evaluate((node, from) => node.getBoundingClientRect().left - from, start);
+        await expect.poll(shift).toBe(nested ? 0 : 28);
+        expect(await row.locator('.native-agent-badge img').isVisible()).toBe(true);
         const gap = await row.evaluate((element) => {
           const badge = element.querySelector('.native-agent-badge')!.getBoundingClientRect();
           const text = element.querySelector('.sess-history-line')!.getBoundingClientRect();
           return text.left - badge.right;
         });
         expect(gap).toBeGreaterThanOrEqual(4);
-        expect(await label.evaluate((node) => node.getBoundingClientRect().left)).toBe(start);
         expect((await row.screenshot()).byteLength).toBeGreaterThan(0);
       }
     } finally {

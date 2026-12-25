@@ -102,6 +102,13 @@ it.each([
   }
 );
 
+it('keeps a trial operation in the input without relabeling the host tool', () => {
+  const parameters = { operation: 'project.process.run', input: { quantity: 7 } };
+  expect(
+    presentCall({ tool: 'project.capability.run', receipt: { parameters } }, 'zh-CN')
+  ).toMatchObject({ label: '试用项目能力', input: parameters });
+});
+
 it('reads only a registered phone tool’s own receipt after successful dispatch', () => {
   const tool = 'device.music.status';
   const receipt = { output: { status: 'cancelled' } };
@@ -244,6 +251,35 @@ it('names historical native calls and decodes their failure envelopes without ch
     error: 'external_agent_claude_version_unsupported'
   });
   expect(presentCall({ tool: '', status: 'failed' }).label).toBe('未识别的工具调用');
+});
+
+it('distinguishes an unsent duplicate from the earlier unconfirmed call', () => {
+  const view = presentCall({
+    tool: 'counter.post',
+    status: 'failed',
+    attemptCount: 0,
+    detail: JSON.stringify({
+      output: JSON.stringify({
+        isError: true,
+        error: { message: '结果待核对', info: { code: 'PRIOR_EFFECT_UNCONFIRMED' } }
+      })
+    })
+  });
+  expect(view).toMatchObject({ statusLabel: '未发送', error: '结果待核对' });
+});
+
+it('only presents a previous result as reused when the host confirms zero attempts', () => {
+  const payload = {
+    tool: 'counter.post',
+    status: 'succeeded',
+    receipt: { output: { isError: false, value: { previouslyApplied: true } } }
+  };
+  expect(presentCall({ ...payload, attemptCount: 0 })).toMatchObject({
+    showsCompletionStatus: true,
+    statusLabel: '已核对，未重发',
+    output: '原操作已生效，本次没有重发。'
+  });
+  expect(presentCall({ ...payload, attemptCount: 1 }).statusLabel).toBe('已完成');
 });
 
 it('unwraps native success values without treating content envelopes as business output', () => {

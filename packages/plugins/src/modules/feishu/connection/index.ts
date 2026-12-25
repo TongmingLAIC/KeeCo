@@ -1,4 +1,5 @@
 import type { Context, Plugin } from '@keeco/cordis';
+import { mountAccountProvider } from '@keeco/connections';
 import { createFeishuAuth, type FeishuAuth, type FeishuAuthOptions } from './auth.js';
 import { createFeishuCalendarConnector } from './adapter.js';
 export * from './auth.js';
@@ -28,7 +29,7 @@ export function createFeishuConnectionPlugin(
         store: ctx.credentials,
         connections: ctx.connections
       });
-      ctx.connections.register(createFeishuCalendarConnector(options.api));
+      mountAccountProvider(ctx, 'feishu', [createFeishuCalendarConnector(options.api)]);
       ctx.effect(() => () => auth.dispose());
       ctx.provide('feishuConnection', auth);
     }

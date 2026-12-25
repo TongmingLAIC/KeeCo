@@ -757,10 +757,9 @@ class KeecoDeviceFacilities(private val context: Context? = null) {
                     confirm(host, job, "查询手机日历", format.format(java.util.Date(start)) + " — " + format.format(java.util.Date(end))) {
                         if (host.checkSelfPermission(android.Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED) readCalendar(host, job, start, end, within)
                         else if (KeecoDeviceAccess.state(host, "calendar") == "limited") finish(job, "failed", "permission_denied")
-                        else {
-                            KeecoDeviceAccess.asked(host, arrayOf(android.Manifest.permission.READ_CALENDAR))
-                            permissionResult = { granted -> if (granted && job.alive) readCalendar(host, job, start, end, within) else finish(job, "failed", "permission_denied") }
-                            permissionLauncher?.launch(arrayOf(android.Manifest.permission.READ_CALENDAR)) ?: error("permission")
+                        else launchPermissions(host, job, arrayOf(android.Manifest.permission.READ_CALENDAR)) { granted ->
+                            if (granted) readCalendar(host, job, start, end, within)
+                            else finish(job, "failed", "permission_denied")
                         }
                     }
                 }
@@ -837,25 +836,11 @@ class KeecoDeviceFacilities(private val context: Context? = null) {
                             return finish(job, "failed", "permission_denied")
                         arrayOf(checkNotNull(KeecoDeviceAccess.minimum(name)))
                     }
-                    val launcher = permissionLauncher ?: return finish(job, "failed", "permission_denied")
-                    // The permission group may be granted immediately. Serialize dispatch with release.
-                    synchronized(this) {
-                        if (!job.alive) return
-                        permissionResult = {
-                            if (job.alive) {
-                                val data = if (activity.get() === host && !host.isDestroyed && !host.isFinishing)
-                                    KeecoDeviceAccess.requestedResult(host, name, expand) else null
-                                if (data == null) finish(job, "failed", "permission_denied")
-                                else completeData(job, JSONObject().put("status", "completed").put("data", data))
-                            }
-                        }
-                        try {
-                            launcher.launch(wanted)
-                            KeecoDeviceAccess.asked(host, wanted)
-                        } catch (_: Exception) {
-                            permissionResult = null
-                            finish(job, "failed", "permission_denied")
-                        }
+                    launchPermissions(host, job, wanted, "permission_denied") {
+                        val data = if (activity.get() === host && !host.isDestroyed && !host.isFinishing)
+                            KeecoDeviceAccess.requestedResult(host, name, expand) else null
+                        if (data == null) finish(job, "failed", "permission_denied")
+                        else completeData(job, JSONObject().put("status", "completed").put("data", data))
                     }
                 }
                 "access.select" -> {
@@ -882,9 +867,7 @@ class KeecoDeviceFacilities(private val context: Context? = null) {
                     val current = KeecoDeviceAccess.state(host, name)
                     if (current == "unavailable") settled()
                     else if (wanted.isNotEmpty() && current == "not-determined") {
-                        KeecoDeviceAccess.asked(host, wanted)
-                        permissionResult = { _ -> if (job.alive) settled() }
-                        permissionLauncher?.launch(wanted) ?: error("permission")
+                        launchPermissions(host, job, wanted) { settled() }
                     } else if (KeecoDeviceAccess.manage(host, name)) finish(job, "opened")
                     else finish(job, "failed", "handler_unavailable")
                 }
@@ -962,16 +945,13 @@ class KeecoDeviceFacilities(private val context: Context? = null) {
                         else if (data.permissions.isEmpty()) refuse(host, job, data)
                         else {
                             // After a first refusal the system stops offering the prompt, and only settings can allow it.
-                            val offered = data.permissions.any { host.shouldShowRequestPermissionRationale(it) }
-                            KeecoDeviceAccess.asked(host, data.permissions)
-                            permissionResult = { _ ->
-                                if (job.alive) {
-                                    if (data.granted) next()
-                                    else if (!offered && data.permissions.none { host.shouldShowRequestPermissionRationale(it) }) refuse(host, job, data)
-                                    else finish(job, "failed", "permission_denied")
-                                }
+                            val wanted = data.permissions
+                            val offered = wanted.any { host.shouldShowRequestPermissionRationale(it) }
+                            launchPermissions(host, job, wanted) {
+                                if (data.granted) next()
+                                else if (!offered && wanted.none { host.shouldShowRequestPermissionRationale(it) }) refuse(host, job, data)
+                                else finish(job, "failed", "permission_denied")
                             }
-                            permissionLauncher?.launch(data.permissions) ?: error("permission")
                         }
                     }
                     val ask = { next: () -> Unit ->
@@ -1188,25 +1168,33 @@ class KeecoDeviceFacilities(private val context: Context? = null) {
         }.start()
     }
     private fun phone(value: String) { require(Regex("^\\+?[0-9][0-9 ()-]{0,31}$").matches(value)) }
+    // A permission group may be granted immediately. Serialize dispatch with release.
+    @Synchronized private fun launchPermissions(
+        host: MainActivity, job: Job, wanted: Array<String>, unavailable: String = "handler_unavailable",
+        settled: (Boolean) -> Unit
+    ) {
+        if (!job.alive) return
+        if (permissionResult != null || uiOwner !== job) return finish(job, "failed", "device_busy")
+        val launcher = permissionLauncher ?: return finish(job, "failed", unavailable)
+        permissionResult = { granted -> if (job.alive) settled(granted) }
+        try {
+            launcher.launch(wanted)
+        } catch (_: Exception) {
+            permissionResult = null
+            return finish(job, "failed", unavailable)
+        }
+        KeecoDeviceAccess.asked(host, wanted)
+    }
+
     private fun firstRead(host: MainActivity, job: Job, data: KeecoDeviceData, perform: () -> Unit) {
         synchronized(this) {
             if (!job.alive) return
             val wanted = data.firstReadPermissions()
-            val launcher = permissionLauncher
-            if (launcher == null || wanted.isEmpty() || wanted.any { host.shouldShowRequestPermissionRationale(it) })
+            if (wanted.isEmpty() || wanted.any { host.shouldShowRequestPermissionRationale(it) })
                 return finish(job, "failed", "permission_denied")
-            permissionResult = {
-                if (job.alive) {
-                    if (activity.get() === host && !host.isFinishing && !host.isDestroyed && data.granted) perform()
-                    else finish(job, "failed", "permission_denied")
-                }
-            }
-            try {
-                launcher.launch(wanted)
-                KeecoDeviceAccess.asked(host, wanted)
-            } catch (_: Exception) {
-                permissionResult = null
-                finish(job, "failed", "permission_denied")
+            launchPermissions(host, job, wanted, "permission_denied") {
+                if (activity.get() === host && !host.isFinishing && !host.isDestroyed && data.granted) perform()
+                else finish(job, "failed", "permission_denied")
             }
         }
     }

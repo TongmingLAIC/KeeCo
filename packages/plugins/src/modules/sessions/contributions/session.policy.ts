@@ -1,5 +1,6 @@
 import { catalogDiscoveryTools, goalCompletionErrorCodes } from '@keeco/contracts';
 import { sessionAttachmentReader } from '../attachment-tool.js';
+import { scriptReader } from '../script-capability.js';
 import type { SessionPolicy } from '../../../composition/session-policy.js';
 
 export default {
@@ -16,11 +17,14 @@ export default {
     },
     roles: [
       sessionAttachmentReader,
+      scriptReader,
       { id: 'catalog.consult', sessionRole: 'catalogConsultant' },
       { id: 'agent.executePlan', sessionRole: 'planExecutor' }
     ],
+    start: [scriptReader.id],
     conversation: [
       'tools.load',
+      scriptReader.id,
       ...catalogDiscoveryTools,
       'catalog.result',
       'agent.plan',

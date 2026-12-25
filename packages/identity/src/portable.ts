@@ -107,4 +107,4 @@ export {
 } from './personal-data-owner.js';
 
 export * from './device-authorization-flow.js';
-export { runPrincipalOf } from './run-principal.js';
+export { runPrincipalOf } from './sealed-run-principal.js';

@@ -16,11 +16,10 @@ import { MobileActionBar } from '@keeco/components/mobile/MobileActionBar';
 import { useMobilePageChrome } from '@keeco/components/mobile/MobileShell';
 import { MobileTopBar, type MobileBack } from '@keeco/components/mobile/MobileTopBar';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
-import { MobileProjectProgress, useProjectTodos } from './MobileProjectProgress';
+import { MobileProjectProgress } from './MobileProjectProgress';
 import { materialStatus, ProjectReferences } from '../workspace/ProjectReferenceManager';
 import { useProjectReferences } from '../workspace/useProjectReferences';
 import { ProjectReferencePreview } from '../workspace/ProjectReferencePreview';
-import { todoHref as contributedLink } from '@keeco/shared/pluginUI/workspaceTodos';
 import { useAuth } from '@keeco/shared/auth';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { formatDateTime } from '@keeco/shared/dateTime';
@@ -70,82 +69,39 @@ function usePinnedProjects() {
 function ProjectBanner({
   project,
   href,
-  pinned,
-  todosOpen = false,
-  closeTodos
+  pinned
 }: {
   project: ProjectView;
   href: string;
   pinned: boolean;
-  todosOpen?: boolean;
-  closeTodos?: () => void;
 }) {
-  const todoHref = contributedLink;
-  const { enabled, query, todos } = useProjectTodos([project], 'all');
-  const { isError, hasNextPage } = query ?? {};
   const archived = project.lifecycle === 'archived';
   return (
-    <>
-      <Link className="mobile-project-banner" to={href}>
-        <span className="mobile-project-state">
-          {pinned && !archived && <img src={pinIcon} alt="" />}
-          {interfaceCopy(archived ? '已归档' : pinned ? '置顶项目' : '进行中')}
-          <span>
-            <img src={openIcon} alt="" />
-          </span>
+    <Link className="mobile-project-banner" to={href}>
+      <span className="mobile-project-state">
+        {pinned && !archived && <img src={pinIcon} alt="" />}
+        {interfaceCopy(archived ? '已归档' : pinned ? '置顶项目' : '进行中')}
+        <span>
+          <img src={openIcon} alt="" />
         </span>
-        <strong title={project.name}>{project.name}</strong>
-        {project.description && <span title={project.description}>{project.description}</span>}
-        <MobileProjectProgress todos={todos} sessionCount={project.sessionCount} />
-        {project.updatedAt && (
-          // The desktop project heading dates the project with 创建于 and 更新于;
-          // the phone banner must keep both.
-          <span className="mobile-project-updated">
-            <time dateTime={project.createdAt}>
-              {interfaceCopy('创建于 {{time}}', { time: formatDateTime(project.createdAt) })}
-            </time>
-            {' · '}
-            <time dateTime={project.updatedAt}>
-              {interfaceCopy('更新于 {{time}}', { time: formatDateTime(project.updatedAt) })}
-            </time>
-          </span>
-        )}
-      </Link>
-      {closeTodos && (
-        <BottomSheet title={interfaceCopy('待办')} open={todosOpen} onClose={closeTodos}>
-          {!query || !todoHref || !enabled || isError ? (
-            <ContentState
-              tone="error"
-              title={interfaceCopy('待办读取失败')}
-              actions={
-                query &&
-                enabled && (
-                  <Button onClick={() => void query.refetch()}>{interfaceCopy('重试')}</Button>
-                )
-              }
-            />
-          ) : query.isPending || hasNextPage ? (
-            <ContentState busy title={interfaceCopy('加载中…')} />
-          ) : todos.length ? (
-            <ul className="mobile-project-rows">
-              {todos.map((todo) => (
-                <li key={todo.id}>
-                  <Link to={todoHref(todo.id)}>
-                    <span className="mobile-project-copy">
-                      <strong>{todo.title}</strong>
-                      <small>{interfaceCopy(todo.completed ? '已完成' : '未完成')}</small>
-                    </span>
-                    <img src={nextIcon} alt="" />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <ContentState title={interfaceCopy('暂无待办')} />
-          )}
-        </BottomSheet>
+      </span>
+      <strong title={project.name}>{project.name}</strong>
+      {project.description && <span title={project.description}>{project.description}</span>}
+      <MobileProjectProgress sessionCount={project.sessionCount} />
+      {project.updatedAt && (
+        // The desktop project heading dates the project with 创建于 and 更新于;
+        // the phone banner must keep both.
+        <span className="mobile-project-updated">
+          <time dateTime={project.createdAt}>
+            {interfaceCopy('创建于 {{time}}', { time: formatDateTime(project.createdAt) })}
+          </time>
+          {' · '}
+          <time dateTime={project.updatedAt}>
+            {interfaceCopy('更新于 {{time}}', { time: formatDateTime(project.updatedAt) })}
+          </time>
+        </span>
       )}
-    </>
+    </Link>
   );
 }
 
@@ -271,7 +227,7 @@ export function MobileProjectOverview({
   children: ReactNode;
 }) {
   const pinned = usePinnedProjects().includes(project.id);
-  const [sheet, setSheet] = useState<'todos' | 'references'>();
+  const [referencesOpen, setReferencesOpen] = useState(false);
   const [searching, setSearching] = useState(Boolean(search));
   const actions = [
     { key: 'settings', label: interfaceCopy('项目设置') },
@@ -300,19 +256,12 @@ export function MobileProjectOverview({
           </Dropdown>
         }
       />
-      <ProjectBanner
-        project={project}
-        href={settingsHref}
-        pinned={pinned}
-        todosOpen={sheet === 'todos'}
-        closeTodos={() => setSheet(undefined)}
-      />
+      <ProjectBanner project={project} href={settingsHref} pinned={pinned} />
       <div className="mobile-project-resources">
         {(
           [
             ['folder', '文件', () => onView('files')],
-            ['collection', '参考', () => setSheet('references')],
-            ['task', '待办', () => setSheet('todos')],
+            ['collection', '参考', () => setReferencesOpen(true)],
             ['settings', '项目设置', () => onView('settings')]
           ] as const
         ).map(([icon, label, open]) => (
@@ -373,10 +322,10 @@ export function MobileProjectOverview({
       />
       <BottomSheet
         title={interfaceCopy('项目参考')}
-        open={sheet === 'references'}
-        onClose={() => setSheet(undefined)}
+        open={referencesOpen}
+        onClose={() => setReferencesOpen(false)}
       >
-        {sheet === 'references' &&
+        {referencesOpen &&
           (hostCapability('mobileRuntime') ? (
             <MobileProjectMaterials projectId={project.id} />
           ) : (

@@ -938,6 +938,12 @@ describe('memory input source guard', () => {
         ]
       })
     ).rejects.toThrow();
+    const withheldHistory = { fromSeq: 4, throughSeq: 4 };
+    f.run.input.sessionContext!.sections = [{ ...section, seq: 4 }];
+    await guard.validate({ ...request, transcript: [], withheldHistory });
+    await expect(guard.validate({ ...request, withheldHistory })).rejects.toThrow(
+      'core_memory_input_evidence_unavailable'
+    );
   });
   it('does no source I/O for input without memory or readback tool results', async () => {
     const f = await fixture();

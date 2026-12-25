@@ -53,7 +53,6 @@ import { registerIntentRouterRoutes } from '../intent-router.js';
 import { browserCapabilityIds, computerCapabilityIds } from '../interaction-compose.js';
 import { LocalSessionHandoff, sessionHandoffCapture } from '../local-session-handoff.js';
 import { interruptedPluginRelease } from '../session-plugin-lifecycle.js';
-import { mountPgMeetingAgenda } from '../meeting-agenda-pg.js';
 import { managementRequestContext } from '../management-credentials.js';
 import { PluginUnavailableError } from '../plugin-errors.js';
 import { RunningAgents } from '../running-agents.js';
@@ -62,7 +61,6 @@ import { catalogActor, readySessionSelections, selectedPluginSkills } from '../s
 import { createRequestedSessionCompaction } from '../session-context-compaction.js';
 import { createSessionDocumentChangePort } from '../session-document-changes.js';
 import { sessionMeetings, recordProvider } from '../session-meetings.js';
-import { registerAccountTodoDeviceRoute } from '../todo-account-device.js';
 import { PgRunStore, isDriverState } from '@keeco/agent-runtime';
 import { DocumentError, type DocumentActor } from '@keeco/document';
 import {
@@ -102,7 +100,7 @@ import { DeviceSubjectAuthorizer } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import { ConnectionInvokeError } from '@keeco/connections';
 import { SqlBudgetReservations } from '@keeco/quota';
-import { pgTransaction, postgresEngine } from '@keeco/storage';
+import { postgresEngine } from '@keeco/storage';
 import { createSessionHighlightsAnalyzer } from '../highlights-analyzer.js';
 import { modelProvider, modelRoutingStore, mountModelRouting } from '../model-routing.js';
 import { runtimeDecisionPlugin } from '@keeco/execution-plane';
@@ -212,7 +210,6 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     nativeAgentTools,
     nativeModelCall,
     nativePluginAdmission,
-    notifications,
     optimizationRegistry,
     options,
     peerRunRoutes,
@@ -239,7 +236,6 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     unifiedGenuiSurfacesRef,
     userAuthorization,
     videoGateway,
-    webTodos,
     workflowSessionProjectionRef
   } = d;
   const groupProvider = agentGroupProvider();
@@ -295,15 +291,6 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
       });
       d.product.residentAgents(d.residentAgents);
     }
-    await mountPgMeetingAgenda({
-      plugins: nativePluginAdmission,
-      app,
-      pool,
-      context: runtime.context,
-      mount: (entry) => composition.mount(entry),
-      sessions: unifiedSessionStore,
-      workspaceId: scope.workspaceId
-    });
     const records = recordProvider();
     if (records)
       await composition.mount(
@@ -1071,7 +1058,10 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
       store: unifiedSessionStore,
       admission: unifiedSessionAdmission
     });
-    d.product.sessions(peerSessionRoutes);
+    d.product.sessions({
+      ...peerSessionRoutes,
+      ...(d.apiRunLedger ? { pendingOperations: d.apiRunLedger } : {})
+    });
     d.product.runningAgents({
       service: RunningAgents.postgres(pool)
     });
@@ -1603,71 +1593,6 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     const highlightsService = pool
       ? new SqlHighlights(postgresEngine(pool, { detached: true }), { owner: 'account' })
       : null;
-    if (pool && webTodos) {
-      const { deliver: deliverTodoReminders, watch: startTodoReminderPump } = webTodos.provider;
-      const sharedTodos = webTodos.provider.shared(pool, notifications ?? undefined);
-      if (deviceTrust)
-        registerAccountTodoDeviceRoute(app, {
-          pool,
-          devices: deviceTrust,
-          service: sharedTodos,
-          withPolicy: d.applicationPolicy.withTodos
-        });
-      d.product.personalTodos({
-        shared: sharedTodos,
-        withMeetingAction: (request, subjectId, selection, consume) =>
-          d.applicationPolicy!.withMeetingRead(
-            request.sessionPrincipal?.accountAuthentication,
-            () => meetings.withAction(request, subjectId, selection, consume)
-          ),
-        withPolicy: (request, capabilities, action) =>
-          d.applicationPolicy!.withTodos(
-            request.sessionPrincipal?.accountAuthentication ??
-              request.accountPrincipal?.authentication,
-            capabilities,
-            action
-          ),
-        reminders: Boolean(notifications)
-      });
-      if (notifications) {
-        const stopReminders = startTodoReminderPump(
-          async () => {
-            const owners = await pool.query<{
-              account_id: string;
-              owner_user_id: string;
-              tenant_id: string;
-            }>(
-              `SELECT DISTINCT a.id AS account_id,a.owner_user_id,u.tenant_id FROM identity_accounts a JOIN identity_users u ON u.id=a.owner_user_id JOIN personal_todos t ON t.account_id=a.id WHERE a.status='active' AND u.status='active' AND t.deleted=0 AND t.completed=0`
-            );
-            for (const owner of owners.rows)
-              await deliverTodoReminders({
-                list: (cursor) => sharedTodos.owned(owner.account_id, cursor),
-                deliver: (todo, sourceKey) =>
-                  pgTransaction(pool, async (transaction) => {
-                    const current = await transaction.query(
-                      'SELECT id FROM personal_todos WHERE account_id=$1 AND id=$2 AND revision=$3 AND deleted=0 AND completed=0 FOR UPDATE',
-                      [owner.account_id, todo.id, todo.revision]
-                    );
-                    if (!current.rowCount) return;
-                    await notifications.create({
-                      sourceKey,
-                      tenantId: owner.tenant_id,
-                      userId: owner.owner_user_id,
-                      title: todo.title.slice(0, 160),
-                      body: todo.details?.description.slice(0, 2000) ?? '',
-                      level: 'info',
-                      actionLabel: '查看待办',
-                      actionRoute: '/?homeView=todos&todoId=' + todo.id
-                    });
-                    await sharedTodos.remindAssignee(owner.account_id, todo, sourceKey);
-                  })
-              });
-          },
-          (error) => app.log.warn({ err: error }, 'todo reminder delivery failed')
-        );
-        app.addHook('onClose', stopReminders);
-      }
-    }
     const highlightsDiscovery =
       highlightsService && pool
         ? new HighlightsDiscovery(pool, highlightsService, {

@@ -1,11 +1,19 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Pencil, RefreshCw, Save, X } from 'lucide-react';
-import { App, IconButton, StatusNotice } from '@keeco/components/basic';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Pencil, RefreshCw, X } from 'lucide-react';
+import { App, Button, IconButton, StatusNotice } from '@keeco/components/basic';
 import CodeEditor from '@keeco/components/advanced/CodeEditor';
-import { EditorActionBar } from '@keeco/components/advanced/EditorActionBar';
 import { useFileEditingState } from '@keeco/components/advanced/FileEditingState';
-import { FileTabActions } from '@keeco/components/advanced/FileTabActions';
-import { FileVisualPreview } from '@keeco/components/advanced/resourceDocument/FileVisualPreview';
+import {
+  FileModeSwitch,
+  FileSaveControls,
+  FileControls,
+  type FileViewMode
+} from '@keeco/components/advanced/FileControls';
+import {
+  FileVisualPreview,
+  FileTextPreview,
+  filePreviewKind
+} from '@keeco/components/advanced/resourceDocument/FileVisualPreview';
 import { readCatalogAttachmentBlob } from '@keeco/shared/api/agentAttachments';
 import { readLocalFileEntry, saveLocalFileText } from '@keeco/shared/api/localCatalog';
 import type { FileEntry } from '@keeco/shared/api/types/files';
@@ -26,11 +34,11 @@ type Props = {
       signal: AbortSignal
     ): Promise<{ localDigest: string; sizeBytes: number }>;
   };
-  onFailure?: (message: string, access?: FileAccessFailure) => void;
+  onFailure?: (message: string, access?: FileAccessFailure, retry?: boolean) => void;
   onRead?: (() => void) | undefined;
   registerCloseGuard?:
     ((guard: (() => boolean | Promise<boolean>) | undefined) => void) | undefined;
-  actionsContainer?: HTMLElement | null | undefined;
+  actions?: ReactNode;
 };
 
 export function LocalTextPreview(props: Props) {
@@ -42,12 +50,14 @@ function LocalTextEditor({
   onFailure,
   onRead,
   registerCloseGuard,
-  actionsContainer,
+  actions,
   original
 }: Props) {
   const { modal } = App.useApp();
   const readOnly = useFileReadOnlyPresentation() && !original;
-  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
+  const kind = filePreviewKind(entry.name, entry.mediaType);
+  const switchable = ['markdown', 'html', 'table'].includes(kind);
+  const [mode, setMode] = useState<FileViewMode>(original || switchable ? 'preview' : 'source');
   const [loaded, setLoaded] = useState<{ source: FileEntry; file: FileEntry }>();
   const [draft, setDraft] = useState<Draft>();
   const [busy, setBusy] = useState(false);
@@ -64,7 +74,11 @@ function LocalTextEditor({
       : entry;
   const dirty = Boolean(draft && draft.text !== draft.initial);
   const editable = !readOnly && !!file.localDigest && typeof file.preview === 'string';
+  const editing = mode === 'source';
   useFileEditingState(dirty || busy);
+  useEffect(() => {
+    if (editable) onRead?.();
+  }, [editable, onRead]);
   useEffect(() => () => pending.current?.abort(), []);
 
   const loadBlob = useCallback(
@@ -126,6 +140,7 @@ function LocalTextEditor({
         throw new Error(interfaceCopy('读取失败，当前修改仍保留。'));
       setLoaded({ source: entry, file: latest });
       setDraft(undefined);
+      if (original) setMode('preview');
       setConflict(false);
       setError('');
     } catch (reason) {
@@ -150,6 +165,7 @@ function LocalTextEditor({
       if (controller.signal.aborted) return;
       setLoaded({ source: entry, file: { ...file, localDigest, sizeBytes, preview: text } });
       setDraft(undefined);
+      if (original) setMode('preview');
       setError('');
       if (!original) window.dispatchEvent(new Event(FILE_CATALOG_CHANGED));
     } catch (reason) {
@@ -164,48 +180,51 @@ function LocalTextEditor({
     }
   }
 
+  if (!editable && !draft) {
+    return (
+      <FileVisualPreview
+        sourceKey={file.localDigest ?? entry.id}
+        name={file.name}
+        mediaType={file.mediaType}
+        sizeBytes={file.sizeBytes}
+        loadBlob={loadBlob}
+        actions={actions}
+        {...(onFailure ? { onFailure } : {})}
+        onRead={onRead}
+      />
+    );
+  }
+  const value = draft?.text ?? file.preview!.replace(/\r\n?/g, '\n');
   return (
-    <>
-      {actionsContainer === undefined && (
-        <EditorActionBar ref={setToolbar} aria-label={interfaceCopy('文件操作')} />
-      )}
-      {(draft || editable) && (
-        <FileTabActions container={actionsContainer === undefined ? toolbar : actionsContainer}>
-          {draft ? (
-            <>
-              <IconButton
-                label={interfaceCopy('保存')}
-                title={interfaceCopy('保存 ⌘/Ctrl+S')}
-                disabled={!dirty || busy || conflict || !editable}
-                onClick={save}
-                icon={<Save size={16} />}
-              />
-              <IconButton
-                label={interfaceCopy('取消')}
-                disabled={busy}
-                onClick={async () => {
-                  if (conflict) return reload();
-                  if (!(await canDiscard())) return;
-                  setDraft(undefined);
-                  setError('');
-                }}
-                icon={<X size={16} />}
-              />
-            </>
+    <div
+      className="file-editor"
+      onKeyDownCapture={(event) => {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+          event.preventDefault();
+          void save();
+        }
+      }}
+    >
+      {original ? (
+        <div className="file-visual-toolbar">
+          {editing ? (
+            <IconButton
+              label={interfaceCopy('取消')}
+              disabled={busy}
+              onClick={async () => {
+                if (conflict) return reload();
+                if (!(await canDiscard())) return;
+                setDraft(undefined);
+                setMode('preview');
+                setError('');
+              }}
+              icon={<X size={16} />}
+            />
           ) : (
             <IconButton
               label={interfaceCopy('编辑源文件')}
               disabled={busy}
-              onClick={() => {
-                if (file.preview === undefined || !file.localDigest) return;
-                const text = file.preview.replace(/\r\n?/g, '\n');
-                setDraft({
-                  initial: text,
-                  text,
-                  lineEnding: file.preview.match(/\r\n?|\n/)?.[0] ?? '\n',
-                  digest: file.localDigest
-                });
-              }}
+              onClick={() => setMode('source')}
               icon={<Pencil size={16} />}
             />
           )}
@@ -215,44 +234,61 @@ function LocalTextEditor({
             onClick={reload}
             icon={<RefreshCw size={16} />}
           />
-        </FileTabActions>
-      )}
+        </div>
+      ) : switchable ? (
+        <div className="file-visual-toolbar">
+          <FileModeSwitch mode={mode} onChange={setMode} />
+          {actions && <div className="file-visual-toolbar-end">{actions}</div>}
+        </div>
+      ) : null}
       {error && (
-        <StatusNotice as="p" role="alert" tone="error">
+        <StatusNotice
+          as="p"
+          role="alert"
+          tone="error"
+          actions={
+            !original && (
+              <Button type="text" disabled={busy} onClick={reload}>
+                {interfaceCopy('重新读取文件')}
+              </Button>
+            )
+          }
+        >
           {error}
         </StatusNotice>
       )}
-      {draft ? (
-        <div
-          style={{ height: '100%', minHeight: 0 }}
-          onKeyDownCapture={(event) => {
-            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
-              event.preventDefault();
-              void save();
-            }
-          }}
-        >
+      {(editing || draft) && (
+        <div className="file-editor-body" hidden={!editing}>
           <CodeEditor
             language={sourceLanguage(entry.name)}
-            value={draft.text}
+            value={value}
             options={{ ariaLabel: interfaceCopy('文件编辑器'), readOnly: busy || !editable }}
-            onChange={(value) => {
-              if (busy || !editable || value === undefined) return;
-              setDraft({ ...draft, text: value.replace(/\r\n?/g, '\n') });
+            onChange={(next) => {
+              if (busy || !editable || next === undefined) return;
+              const text = next.replace(/\r\n?/g, '\n');
+              if (text === value) return;
+              setDraft({
+                initial: draft?.initial ?? value,
+                text,
+                lineEnding: draft?.lineEnding ?? file.preview!.match(/\r\n?|\n/)?.[0] ?? '\n',
+                digest: draft?.digest ?? file.localDigest!
+              });
             }}
           />
         </div>
-      ) : (
-        <FileVisualPreview
-          sourceKey={file.localDigest ?? entry.id}
-          name={file.name}
-          mediaType={file.mediaType}
-          sizeBytes={file.sizeBytes}
-          loadBlob={loadBlob}
-          {...(onFailure ? { onFailure } : {})}
-          onRead={onRead}
-        />
       )}
-    </>
+      {!editing && (
+        <div className="file-editor-body">
+          <FileTextPreview name={entry.name} kind={kind} text={value} />
+        </div>
+      )}
+      {dirty ? (
+        <FileSaveControls busy={busy || conflict || !editable} onSave={save} />
+      ) : !switchable && actions ? (
+        <FileControls align="end" aria-label={interfaceCopy('文件操作')}>
+          {actions}
+        </FileControls>
+      ) : null}
+    </div>
   );
 }

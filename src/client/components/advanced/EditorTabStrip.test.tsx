@@ -42,27 +42,19 @@ function scrollableList() {
   return list;
 }
 
-it('reveals edge arrows once tabs overflow and follows the live scroll position', async () => {
+it('marks only the edges with more tabs to scroll to', async () => {
   const list = scrollableList();
-  expect(screen.queryByRole('button', { name: '向左滚动标签页' })).toBeNull();
-  // Tab mutations are one of the signals that re-measure the strip edges.
   await act(async () => {
     list.appendChild(document.createElement('div'));
   });
-  const start = screen.getByRole('button', { name: '向左滚动标签页' });
-  const end = screen.getByRole('button', { name: '向右滚动标签页' });
-  expect(start.getAttribute('data-hidden')).toBe('true');
-  expect(end.hasAttribute('data-hidden')).toBe(false);
-  const scrollBy = vi.fn();
-  Object.defineProperty(list, 'scrollBy', { configurable: true, value: scrollBy });
-  fireEvent.click(end);
-  expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ left: 225, behavior: 'smooth' });
+  expect(list.hasAttribute('data-more-start')).toBe(false);
+  expect(list.hasAttribute('data-more-end')).toBe(true);
   await act(async () => {
     list.scrollLeft = 600;
     list.dispatchEvent(new Event('scroll'));
   });
-  expect(end.getAttribute('data-hidden')).toBe('true');
-  expect(start.hasAttribute('data-hidden')).toBe(false);
+  expect(list.hasAttribute('data-more-start')).toBe(true);
+  expect(list.hasAttribute('data-more-end')).toBe(false);
 });
 
 it('scrolls overflowing tabs with a mouse wheel and contains scrolling at both ends', () => {

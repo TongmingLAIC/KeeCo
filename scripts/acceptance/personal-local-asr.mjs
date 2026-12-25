@@ -13,6 +13,7 @@ import { join, resolve } from 'node:path';
 import { WebSocketServer } from 'ws';
 import { _electron, chromium } from 'playwright';
 import { allocateLoopbackPort } from '../../apps/desktop/dist/config-bootstrap.js';
+import { openComputerTool } from './workspace-tabs.mjs';
 
 const real = process.argv.includes('--real');
 const web = process.argv.includes('--web');
@@ -20,7 +21,6 @@ const visual = process.argv.includes('--visual');
 const durableAudio = process.argv.includes('--durable-audio');
 const captureInterruption = process.argv.includes('--capture-interruption');
 const delayedMicrophone = process.argv.includes('--delayed-microphone');
-const agenda = process.argv.includes('--agenda');
 const uiArg = process.argv.find((argument) => argument.startsWith('--ui-upstream='));
 const uiUpstream = uiArg ? new URL(uiArg.slice('--ui-upstream='.length)) : undefined;
 assert.ok(
@@ -39,18 +39,6 @@ const intelligence = process.argv.includes('--intelligence') || visual;
 const meeting = process.argv.includes('--meeting') || intelligence;
 assert.ok(!intelligence || !real, 'Intelligence acceptance uses an isolated model protocol server');
 assert.ok(
-  !agenda ||
-    (intelligence &&
-      !web &&
-      !real &&
-      !visual &&
-      !durableAudio &&
-      !captureInterruption &&
-      !delayedMicrophone &&
-      !soakMinutes),
-  'Agenda acceptance uses the isolated desktop and complete shared meeting flow'
-);
-assert.ok(
   !durableAudio || (intelligence && !visual),
   'Durable audio checks require full intelligence acceptance'
 );
@@ -67,27 +55,25 @@ const root = await mkdtemp(join(tmpdir(), 'keeco-asr-acceptance-'));
 const data = join(root, 'data');
 const evidence = resolve(
   (web ? '.local/web-' : '.local/') +
-    (agenda
-      ? 'meeting-agenda-live'
-      : delayedMicrophone
-        ? 'meeting-delayed-microphone'
-        : soakMinutes
-          ? `meeting-soak-${soakMinutes}m`
-          : captureInterruption
-            ? 'meeting-capture-interruption'
-            : durableAudio
-              ? 'meeting-durable-audio'
-              : visual
-                ? 'unified-meeting-design'
-                : intelligence
-                  ? 'personal-local-meeting-live'
-                  : meeting
-                    ? real
-                      ? 'personal-local-meeting-real'
-                      : 'personal-local-meeting'
-                    : real
-                      ? 'personal-local-asr-real'
-                      : 'personal-local-asr')
+    (delayedMicrophone
+      ? 'meeting-delayed-microphone'
+      : soakMinutes
+        ? `meeting-soak-${soakMinutes}m`
+        : captureInterruption
+          ? 'meeting-capture-interruption'
+          : durableAudio
+            ? 'meeting-durable-audio'
+            : visual
+              ? 'unified-meeting-design'
+              : intelligence
+                ? 'personal-local-meeting-live'
+                : meeting
+                  ? real
+                    ? 'personal-local-meeting-real'
+                    : 'personal-local-meeting'
+                  : real
+                    ? 'personal-local-asr-real'
+                    : 'personal-local-asr')
 );
 const report = {
   isolated: true,
@@ -97,13 +83,6 @@ const report = {
   microphone: 'synthetic-audio-via-getUserMedia',
   osPermissionPromptTested: false,
   installedPackage: false,
-  ...(agenda
-    ? {
-        agenda: true,
-        notification: 'explicit-native-show-click-fixture',
-        externalLaunch: 'explicit-shell-fixture-no-external-meeting'
-      }
-    : {}),
   ...(uiUpstream ? { uiUpstream: uiUpstream.origin } : {}),
   ...(soakMinutes
     ? { soakMinutes, builtUi: !process.argv.includes('--dev-ui') && !uiUpstream }
@@ -207,25 +186,6 @@ try {
     timeout: 60000
   });
   page = await host.firstWindow();
-  if (agenda) {
-    await host.evaluate(({ Notification, shell, app }) => {
-      if (!app.commandLine.hasSwitch('acceptance')) throw new Error('Isolated host required');
-      globalThis.__agendaAcceptance = { notifications: [], launches: [], failLaunch: true };
-      Notification.isSupported = () => true;
-      Notification.prototype.show = function () {
-        globalThis.__agendaAcceptance.notifications.push(this);
-        this.emit('show');
-      };
-      Notification.prototype.close = function () {};
-      shell.openExternal = async (url) => {
-        if (url !== 'https://meeting.tencent.com/s/isolatedAgendaLive')
-          throw new Error('Unexpected test launch');
-        globalThis.__agendaAcceptance.launches.push(url);
-        if (globalThis.__agendaAcceptance.failLaunch)
-          throw new Error('Explicit isolated launch failure');
-      };
-    });
-  }
   await page.waitForURL(/^http:\/\/127\.0\.0\.1:/);
   if (web) {
     browser = await chromium.launch({
@@ -497,84 +457,13 @@ try {
           (report.uploadObservationErrors ??= []).push(String(cause.message ?? cause));
         }
     });
-    if (agenda) {
-      report.agendaEvent = await page.evaluate(async () => {
-        const command = async (body) => {
-          const response = await fetch('/api/v1/meeting-agenda', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(body)
-          });
-          if (!response.ok) throw new Error(`Agenda command failed: ${response.status}`);
-          return response.json();
-        };
-        const { source } = await command({
-          action: 'create-source',
-          provider: 'tencent-meeting',
-          label: '日程联动隔离来源'
-        });
-        const { event } = await command({
-          action: 'create-event',
-          sourceId: source.id,
-          commandKey: 'isolated-agenda-live-invitation',
-          event: {
-            title: '日程联动隔离例会',
-            text: 'https://meeting.tencent.com/s/isolatedAgendaLive',
-            startsAt: new Date(Date.now() + 60000).toISOString(),
-            endsAt: new Date(Date.now() + 3600000).toISOString()
-          }
-        });
-        return event;
-      });
-      await until(() =>
-        host.evaluate(() => globalThis.__agendaAcceptance.notifications.length > 0)
-      );
-      await host.evaluate(() => {
-        const notification = globalThis.__agendaAcceptance.notifications.find(
-          (item) => item.title === '日程联动隔离例会'
-        );
-        if (!notification) throw new Error('Expected reminder not shown');
-        notification.emit('click');
-      });
-      const card = page.getByRole('dialog', { name: '日程联动隔离例会', exact: true });
-      await card.waitFor();
-      await page.screenshot({ path: join(evidence, 'agenda-notification-card.png') });
-      await card.getByRole('button', { name: '进入会议会话', exact: true }).click();
-      await page.waitForURL(/\/session\/[^/?]+\?meeting=1/);
-      await page.getByRole('region', { name: '日程会议卡片' }).waitFor();
-      await input.fill('原有草稿：');
-      const link = await page.evaluate(async (eventId) => {
-        const snapshot = await (await fetch('/api/v1/meeting-agenda')).json();
-        const event = snapshot.events.find((item) => item.id === eventId);
-        const project = await (await fetch('/api/v1/meeting-agenda/project')).json();
-        const sessions = await (
-          await fetch(`/api/v1/projects/${project.projectId}/sessions`)
-        ).json();
-        return {
-          event,
-          projectId: project.projectId,
-          sessions: sessions.sessions.map((item) => item.id)
-        };
-      }, report.agendaEvent.id);
-      assert.equal(
-        link.event.meetingBinding.sessionId,
-        new URL(page.url()).pathname.split('/').at(-1)
-      );
-      assert.ok(link.sessions.includes(link.event.meetingBinding.sessionId));
-      report.agendaBinding = {
-        projectId: link.projectId,
-        sessionId: link.event.meetingBinding.sessionId
-      };
-      await check('native_reminder_click_opens_plugin_card_and_shared_project_meeting');
-    } else {
-      await page.getByRole('button', { name: '打开扩展菜单', exact: true }).click();
-      assert.equal(await page.getByRole('menuitem', { name: '会议录音', exact: true }).count(), 0);
-      await page.getByRole('button', { name: '打开扩展菜单', exact: true }).click();
-      await page.getByRole('button', { name: '语音与会议', exact: true }).click();
-      await page.getByRole('menuitem', { name: '会议模式', exact: true }).waitFor();
-      await page.screenshot({ path: join(evidence, 'voice-menu.png') });
-      await page.getByRole('menuitem', { name: '会议模式', exact: true }).click();
-    }
+    await page.getByRole('button', { name: '打开扩展菜单', exact: true }).click();
+    assert.equal(await page.getByRole('menuitem', { name: '会议录音', exact: true }).count(), 0);
+    await page.getByRole('button', { name: '打开扩展菜单', exact: true }).click();
+    await page.getByRole('button', { name: '语音与会议', exact: true }).click();
+    await page.getByRole('menuitem', { name: '会议模式', exact: true }).waitFor();
+    await page.screenshot({ path: join(evidence, 'voice-menu.png') });
+    await page.getByRole('menuitem', { name: '会议模式', exact: true }).click();
     if (!real) {
       await page.waitForURL(/\/session\/[^/?]+\?meeting=1/);
       await page.getByRole('button', { name: '开始录音并整理', exact: true }).waitFor();
@@ -637,33 +526,7 @@ try {
         };
       });
     }
-    if (agenda) {
-      const handoff = page.getByRole('region', { name: '日程会议卡片' });
-      await handoff.getByRole('button', { name: '加入并开始录制', exact: true }).click();
-      await handoff.getByRole('alert').waitFor();
-      assert.equal(audioBytes, 0, 'Failed launch must not start ASR capture');
-      const interrupted = await page.evaluate(
-        async () =>
-          (
-            await (
-              await fetch(`/api/v1/sessions/${location.pathname.split('/').at(-1)}/meeting`)
-            ).json()
-          ).meeting
-      );
-      assert.equal(interrupted.status, 'interrupted');
-      report.failedLaunchCaptureId = interrupted.captureIds.at(-1);
-      assert.ok(report.failedLaunchCaptureId);
-      await check('failed_native_launch_does_not_start_shared_capture');
-      await host.evaluate(() => {
-        globalThis.__agendaAcceptance.failLaunch = false;
-      });
-      await handoff.getByRole('button', { name: '加入并开始录制', exact: true }).click();
-      await page.getByRole('button', { name: '暂停', exact: true }).waitFor();
-      await page.screenshot({ path: join(evidence, 'agenda-recording.png') });
-      const launches = await host.evaluate(() => globalThis.__agendaAcceptance.launches);
-      assert.equal(launches.length, 2);
-      await check('native_launch_retry_starts_the_same_shared_recorder');
-    } else await page.getByRole('button', { name: '开始录音并整理', exact: true }).click();
+    await page.getByRole('button', { name: '开始录音并整理', exact: true }).click();
     if (delayedMicrophone) {
       await page.getByText('正在启动录音…', { exact: true }).waitFor();
       assert.equal(await page.getByRole('timer').innerText(), '00:00');
@@ -767,14 +630,13 @@ try {
         await notesTab.getAttribute('aria-controls'),
         await notesPanel.getAttribute('id')
       );
-      await page.getByRole('button', { name: '新建标签页', exact: true }).click();
-      await page.getByRole('tab', { name: '新标签页', exact: true }).waitFor();
+      await openComputerTool(page);
       assert.equal(await page.locator('.sess-meeting-pane').isVisible(), false);
       await until(async () => audioBytes > bytesBeforeTabs);
       assert.equal((await readMeeting()).status, recordingBeforeTabs.status);
       assert.equal((await input.inputValue()).trim(), '保留的会议聊天草稿');
       await page.getByRole('tab', { name: '会议记录', exact: true }).click();
-      await page.getByRole('button', { name: '关闭标签页：新标签页', exact: true }).click();
+      await page.getByRole('button', { name: '关闭标签页：电脑操作', exact: true }).click();
       await page.getByRole('button', { name: '展开为完整视图', exact: true }).click();
       assert.equal(
         await page.locator('.sess-workspace.agent-document-conversation').isVisible(),
@@ -967,19 +829,8 @@ try {
       const saved = await readMeeting();
       assert.equal(saved.sessionId, sessionId);
       assert.equal(saved.audioIds.length, firstCaptureAudioCount + 1);
-      // A failed native launch reserves a capture before opening the application,
-      // but must never contribute audio or transcript to that reservation.
       const firstRecordedCaptureId = saved.audioSegments[0]?.captureId;
       assert.ok(firstRecordedCaptureId);
-      if (agenda) {
-        assert.ok(saved.captureIds.includes(report.failedLaunchCaptureId));
-        assert.ok(
-          saved.audioSegments.every((segment) => segment.captureId !== report.failedLaunchCaptureId)
-        );
-        assert.ok(
-          saved.sources.every((source) => source.captureId !== report.failedLaunchCaptureId)
-        );
-      }
       if (soakMinutes) {
         const segments = saved.audioSegments
           .filter((segment) => segment.captureId === saved.captureIds[0])
@@ -1142,26 +993,6 @@ try {
       assert.deepEqual(restored.digest, saved.digest);
       assert.deepEqual(restored.audioIds, saved.audioIds);
       assert.equal(modelCalls, callsBeforeReload);
-      if (agenda) {
-        const persisted = await page.evaluate(
-          async ({ projectId, eventId }) => {
-            const snapshot = await (await fetch('/api/v1/meeting-agenda')).json();
-            const projectSessions = await (
-              await fetch(`/api/v1/projects/${projectId}/sessions`)
-            ).json();
-            return {
-              binding: snapshot.events.find((event) => event.id === eventId)?.meetingBinding,
-              sessions: projectSessions.sessions.map((session) => session.id)
-            };
-          },
-          { projectId: report.agendaBinding.projectId, eventId: report.agendaEvent.id }
-        );
-        assert.equal(persisted.binding.sessionId, sessionId);
-        assert.deepEqual(persisted.sessions, [sessionId]);
-        assert.equal((await host.evaluate(() => globalThis.__agendaAcceptance.launches)).length, 2);
-        report.agendaRestored = persisted;
-        await check('final_record_remains_in_agenda_project_without_duplicate_launch_or_session');
-      }
       const sessions = await page.evaluate(
         async () => await (await fetch('/api/v1/sessions')).json()
       );

@@ -1,4 +1,5 @@
 import {
+  recordedResourceUses,
   recordedResultFacts,
   recordedResultProducts
 } from '@keeco/plugins/composition/recorded-results';
@@ -295,7 +296,7 @@ export async function workerCommand(
       new SqlCompositionPublicationStore(postgresEngine(pool, { detached: true })),
       executionCompositionScope(config.runtime.tenantId, config.runtime.workspaceId)
     );
-  const kernel = new KernelHost(['tools', 'notifications']);
+  const kernel = new KernelHost(['tools', 'notifications', 'connections']);
   const composition = openComposition(context, profile.entries, undefined, kernel.ports);
   const capabilityCompositions = new Map<Context, Composition>();
   const mountCapability: NonNullable<ExecutionWorkerOptions['mountCapability']> = (
@@ -464,7 +465,11 @@ export async function workerCommand(
   // like the lifecycle surface; absent = every run stays on the legacy
   // ledger loop (explicit either/or, I-12).
   const workerRunLedger = bootstrapPool
-    ? new PgRunLedgerPort(bootstrapPool, { canCommitResource, leaseMs: 30_000 })
+    ? new PgRunLedgerPort(bootstrapPool, {
+        canCommitResource,
+        resourceUses: recordedResourceUses,
+        leaseMs: 30_000
+      })
     : null;
   // P11/V94 (审批继续): durable bridged tool approvals — same pool gate as
   // the ledger. The bridge mounts the approval service on the generation, so

@@ -116,6 +116,9 @@ export function createConnectorRunAuthority(
               t.plugin.installationControlVersion === binding.controlVersion
           );
           if (!bound) return deny();
+          const selected = await options.store.getRunConnection(run.id, parsed.connectorId);
+          if (selected?.kind !== 'local' || selected.connectionId !== request.resource.id)
+            return deny();
           const calls = await options.store.listCalls(run.id, ['dispatched']);
           const call = calls.find(
             (c) =>

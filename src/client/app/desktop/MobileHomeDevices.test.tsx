@@ -422,14 +422,14 @@ it('can leave a checking device without losing the previous home view', () => {
     }
   ];
   render(
-    <MemoryRouter initialEntries={['/?homeView=todos&homeDevice=computer']}>
+    <MemoryRouter initialEntries={['/?homeView=waiting&homeDevice=computer']}>
       <MobileDeviceSessions deviceId="computer" />
     </MemoryRouter>
   );
   expect(screen.getByRole('link', { name: '设备详情' }).textContent).toContain('工作电脑');
   expect(screen.getByRole('status').getAttribute('aria-busy')).toBe('true');
   expect(screen.getByRole('link', { name: '切换到本机' }).getAttribute('href')).toBe(
-    '/?homeView=todos'
+    '/?homeView=waiting'
   );
 });
 

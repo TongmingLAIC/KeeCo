@@ -11,7 +11,11 @@ import {
 } from '@keeco/harness';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
 import type { UserMessage } from '@keeco/harness/runtime/types';
-import { nativeRecoveryCallsSettled, nativeResponseRoute } from './native-recovery-evidence.js';
+import {
+  nativeCallSettled,
+  nativeRecoveryCallsSettled,
+  nativeResponseRoute
+} from './native-recovery-evidence.js';
 import { reducedContextRecoveryInput } from './context-overflow.js';
 
 /** A read-side proof for restoring consumed inbox entries, not dispatch authority.
@@ -189,14 +193,7 @@ export function nativeInputRecoveryPlan(
       successor.modelInput.entry.continuedFrom.requestDigest === call.modelInput.requestDigest
     );
   };
-  const unsettled = calls.filter(
-    (call) =>
-      !superseded(call) &&
-      (call.dispatchState !== 'completed' ||
-        !call.receiptRecordedAt ||
-        !call.receipt ||
-        call.receipt.outcome === 'external-unknown')
-  );
+  const unsettled = calls.filter((call) => !superseded(call) && !nativeCallSettled(call));
   if (unsettled.length > 1) return none;
   const replayBoundary = nativeModelBoundary(boundaryEvents);
   const replay = unsettled.length === 0;

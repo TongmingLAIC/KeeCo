@@ -26,6 +26,7 @@ import type { BuiltinToolContribution } from '../types.js';
 import {
   defaultToolSearchLimit,
   rankToolQuery,
+  resolveToolName,
   searchToolCatalog,
   selectToolNames,
   toolDiscoveryUnavailableMessage,
@@ -71,6 +72,16 @@ function setupFor(item: SessionCatalogItem): SessionCatalogItem['setup'] {
   }
 }
 
+/** Words of a name before its action: `todos.read` is about to-dos, not about reading. */
+function subjectOf(name: string) {
+  const words = name.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  return (words.length > 1 ? words.slice(0, -1) : words).map((word) => word.replace(/s$/, ''));
+}
+function sharesSubject(name: string, candidate: string) {
+  const subject = subjectOf(name);
+  return subjectOf(candidate).some((word) => subject.includes(word));
+}
+
 function setupGuidance(items: SessionCatalogItem[], sources: string[]) {
   const actions = new Set(items.map((item) => item.setup));
   const hints = [
@@ -87,7 +98,7 @@ function setupGuidance(items: SessionCatalogItem[], sources: string[]) {
     items.some((item) => item.status === 'listed' && item.kind !== 'workflow') &&
       'A market listing does not establish installation or access. Check the host catalog for current state.',
     (sources.length || items.some((item) => item.status === 'unavailable')) &&
-      'A missing source or unavailable item does not establish installation, enablement or permission. Report uncertainty for affected items.'
+      'A missing source or unavailable item does not establish installation, enablement or permission. Mention it only when the answer depends on that item.'
   ];
   return hints.filter(Boolean).join(' ');
 }
@@ -640,9 +651,11 @@ export function capabilityDiscoveryTool(
             ? { loaded, related: (tool: (typeof catalog)[number]) => inUse.has(owner(tool)) }
             : {})
         };
+        const given = Array.isArray(input['names']) ? (input['names'] as string[]) : undefined;
+        const unknown = given?.filter((name) => resolveToolName(scoped, name) === undefined) ?? [];
         const searchInput = {
           ...(typeof input['query'] === 'string' ? { query: input['query'] } : {}),
-          ...(Array.isArray(input['names']) ? { names: input['names'] as string[] } : {}),
+          ...(given ? { names: given.filter((name) => !unknown.includes(name)) } : {}),
           ...(typeof input['limit'] === 'number' ? { limit: input['limit'] } : {})
         };
         // Rank once against the complete corpus. Authorization consumes this order
@@ -710,17 +723,41 @@ export function capabilityDiscoveryTool(
         const deferredAction = [...new Set(deferred.values())].join(' ');
         if (searchInput.names && matches) {
           const unavailable = matches.loadedTools.filter((name) => !available.has(name));
-          if (unavailable.length && unavailable.every((name) => deferred.has(name)))
+          matches.loadedTools = candidates.map((tool) => tool.id);
+          const absent = [...unknown, ...unavailable.filter((name) => !deferred.has(name))];
+          if (absent.length) {
+            const reasons = absent.flatMap((name) => {
+              const reason = authority.unavailableReason?.(run, name);
+              return reason ? [`Tool unavailable: ${name}. ${reason}`] : [];
+            });
+            if (!reasons.length) {
+              // Only names this Run may use are suggested.
+              const near = rankToolQuery(
+                scoped,
+                { query: absent.join(' ').replace(/[._-]+/g, ' ') },
+                { corpus: scoped, owner }
+              ).names.filter(
+                (name) => !available.has(name) && absent.some((item) => sharesSubject(item, name))
+              );
+              const page = near.slice(0, defaultToolSearchLimit);
+              const permitted = await authority.filterDiscoverable?.(run, page);
+              _signal?.throwIfAborted();
+              reasons.push(
+                toolDiscoveryUnavailableMessage(
+                  absent,
+                  page.filter((name) => !permitted || permitted.has(name))
+                )
+              );
+            }
+            // The other names still load: one wrong name must not cost another request.
+            if (!candidates.length && !unavailable.some((name) => deferred.has(name)))
+              throw new Error(reasons.join(' '));
             return {
               ...matches,
-              loadedTools: candidates.map((tool) => tool.id),
-              nextAction: deferredAction
+              nextAction: [...reasons, ...(deferredAction ? [deferredAction] : [])].join(' ')
             };
-          for (const name of unavailable) {
-            const reason = authority.unavailableReason?.(run, name);
-            if (reason) throw new Error(`Tool unavailable: ${name}. ${reason}`);
           }
-          if (unavailable.length) throw new Error(toolDiscoveryUnavailableMessage);
+          if (unavailable.length) return { ...matches, nextAction: deferredAction };
         }
         const found: ReturnType<typeof searchToolCatalog> & {
           more?: ReturnType<typeof unloadedTools>;
@@ -779,7 +816,7 @@ export function capabilityDiscoveryTool(
             single.toLowerCase() === query ||
             query?.match(/[\p{L}\p{N}]+/gu)?.includes(single.toLowerCase().split('.').at(-1)!))
         )
-          return { ...found, nextTool: single, nextAction: 'Use this loaded operation directly.' };
+          return { ...found, nextTool: single, nextAction: 'Use this loaded operation.' };
         if (more.length)
           return {
             ...found,

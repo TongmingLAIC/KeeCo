@@ -186,7 +186,6 @@ const english: Readonly<Record<string, string>> = {
   应用: 'Apps',
   应用商店: 'Store',
   通知: 'Notifications',
-  日程: 'Calendar',
   我的: 'Profile',
   '退出 KeeCo': 'Quit KeeCo',
   取消: 'Cancel',

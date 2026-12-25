@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import { executionValueDigest } from '@keeco/agent-runtime';
+import { executionValueDigest, type RunStore } from '@keeco/agent-runtime';
+import { connectorAccount } from '@keeco/execution-plane';
 import {
   createPublicHttpsTransport,
   type ConnectionsHost,
@@ -35,6 +36,7 @@ export interface BundleResourceResolver {
 }
 export interface BundleAccessHost {
   connections(): ConnectionsHost | undefined;
+  runStore?(): Pick<RunStore, 'getRunConnectionPin' | 'bindRunConnection'> | undefined;
   resourceResolver?(resourceType: string, action: string): BundleResourceResolver | undefined;
   principalOf(runId: string): Promise<Principal | null>;
   platform(): StandardPluginService;
@@ -417,6 +419,12 @@ export function declaredBundleAccess(context: StandardResourceContext, host: Bun
     const { capability, choices } = await check();
     const connections = host.connections()?.invocation;
     const pins = new Map<string, ProviderPin>();
+    const subjects = new Map<string, string>();
+    const permission = (index: number) => ({
+      operation: capability.id,
+      index,
+      argumentsDigest: executionValueDigest(args)
+    });
     const current = async (p: PluginCapabilityPermission, i: number) => {
       if (!active || scope.signal.aborted || execution.signal.aborted)
         throw Error('plugin_operation_ended');
@@ -424,6 +432,7 @@ export function declaredBundleAccess(context: StandardResourceContext, host: Bun
       const granted = await check();
       if (!isDeepStrictEqual(granted.choices, choices)) throw Error('plugin_grant_changed');
       if (!ref) {
+        if (p.connection) throw Error('plugin_connection_unavailable');
         if (p.target) {
           const id = choices[i]?.resourceId;
           const resolver = resolverFor(p);
@@ -435,11 +444,14 @@ export function declaredBundleAccess(context: StandardResourceContext, host: Bun
       const provider = await ref.current(actor, pins.get(ref.id));
       if (provider) pins.set(ref.id, provider);
       const principal = await host.principalOf(invocation.runId);
+      const store = host.runStore?.();
       if (
         principal?.kind !== 'agent-run' ||
+        principal.runId !== invocation.runId ||
         principal.scope.tenantId !== actor.tenantId ||
         principal.scope.userId !== actor.subjectId ||
         !connections ||
+        !store ||
         !choices[i]?.connectionId
       )
         throw Error('plugin_connection_unavailable');
@@ -458,10 +470,25 @@ export function declaredBundleAccess(context: StandardResourceContext, host: Bun
       });
       if (
         ready.kind !== 'ready' ||
+        !ready.subject ||
         ready.selection.kind !== 'local' ||
         ready.selection.connectionId !== connectionId
       )
         throw Error('plugin_connection_authorization_required');
+      const held = subjects.get(connectorId);
+      if (held && held !== ready.subject) throw Error('plugin_connection_changed');
+      if (!held) {
+        const account = await connectorAccount(
+          store,
+          connections,
+          invocation.runId,
+          connectorId,
+          context.installationId
+        );
+        if (account.scope.providerId !== ref.id) throw Error('plugin_provider_changed');
+        await account.bindPlugin(invocation, permission(i), connectionId, ready.subject);
+        subjects.set(connectorId, ready.subject);
+      }
       return { principal, connectionId, connectorId };
     };
     for (const [i, p] of capability.permissions.entries()) await current(p, i);
@@ -492,6 +519,16 @@ export function declaredBundleAccess(context: StandardResourceContext, host: Bun
         scope: live.principal.scope,
         operationId: 'use',
         input: args,
+        resolveBinding: async (resolve, subjectOf) => {
+          const selected = await resolve();
+          if (
+            selected.kind !== 'local' ||
+            selected.connectionId !== live.connectionId ||
+            (await subjectOf(live.connectionId)) !== subjects.get(live.connectorId)
+          )
+            throw Error('plugin_connection_changed');
+          return selected;
+        },
         call: {
           callId: invocation.callId,
           runId: invocation.runId,
@@ -501,9 +538,7 @@ export function declaredBundleAccess(context: StandardResourceContext, host: Bun
         },
         bundlePermission: {
           binding,
-          operation: capability.id,
-          index: i,
-          argumentsDigest: executionValueDigest(args)
+          ...permission(i)
         },
         validateResourceAuthority: async () => {
           await current(p, i);

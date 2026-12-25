@@ -3,6 +3,7 @@ import { toolReadback } from '../../composition/tool-readback.js';
 import { sessionAttachmentReader } from './attachment-tool.js';
 export { sessionAttachmentReader, sessionAttachmentReadSchema } from './attachment-tool.js';
 import { authorizePlanEvidence, sessionPlanTools } from './execute-plan.js';
+import { scriptReader } from './script-capability.js';
 import { z } from 'zod';
 import { documentTextPage } from '@keeco/document/portable';
 import {
@@ -34,12 +35,7 @@ import type { BuiltinToolContribution } from '../types.js';
 import { capabilityDiscoveryTool, productCatalogTool } from './capability-discovery.js';
 import { sessionProgressTools } from './progress-tools.js';
 import { goalCompletionEvidence } from './goal-completion-evidence.js';
-import {
-  boundedEvidenceParameters,
-  defaultEvidenceCharacters,
-  evidencePage,
-  runEvidencePage
-} from './evidence-page.js';
+import { boundedEvidenceParameters, evidencePage, runEvidencePage } from './evidence-page.js';
 import { agentResultIndex } from './result-index.js';
 import { toolEvidenceOwner, toolFailureReadbackSupported } from './failure-readback.js';
 
@@ -188,7 +184,7 @@ export function sessionRuntimeTools(options: {
       sideEffect: 'none',
       parallelRead: true,
       description:
-        'Read the exact original historical Office or core-memory receipt (default) or invocation arguments (part=arguments). Reference and digest identify the original receipt; contentDigest optionally verifies the selected complete part. Use values from the history projection. Rechecks current Session and source access; memory must still match currently authorized materials and revisions. Read 4096 UTF-16 code units by default. Use nextOffset and contentDigest for the next page, or supply maxCharacters.',
+        'Read the exact original historical Office or core-memory receipt (default) or invocation arguments (part=arguments). Reference and digest identify the original receipt; contentDigest optionally verifies the selected complete part. Use values from the history projection. Rechecks current Session and source access; memory must still match currently authorized materials and revisions. Use nextOffset and contentDigest for the next page.',
       schema: z.strictObject({
         reference: z.string().min(1),
         part: z.enum(['receipt', 'arguments']).default('receipt'),
@@ -198,12 +194,7 @@ export function sessionRuntimeTools(options: {
           .optional(),
         digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
         offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
-        maxCharacters: z
-          .number()
-          .int()
-          .positive()
-          .max(Number.MAX_SAFE_INTEGER)
-          .default(defaultEvidenceCharacters)
+        maxCharacters: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional()
       }),
       async run(input, run, signal, dispatch) {
         const { owners } = contextOf(resolve, run, dispatch);
@@ -698,7 +689,49 @@ export function sessionRuntimeTools(options: {
   ];
 }
 
-/** `tools.load`, `agent.plan`, `agent.finish`, `agent.result`. */
+function scriptTool(host: NonNullable<AgentRuntimeToolHost['script']>): BuiltinToolContribution {
+  return {
+    id: scriptReader.id,
+    sideEffect: 'none',
+    parallelRead: false,
+    description: `Run JavaScript that makes several reads and returns only what you need. Use it when one result decides the next reads, or when many results must be filtered, counted or joined. Make a single read, or a few independent ones, directly. Read a file you will change directly too: an edit needs its original text in the conversation.
+await call(name, args) runs one tool and returns its result object; it throws when that tool fails. Start independent calls together with Promise.all. End with return <value>: only that value reaches you, so return the lines, fields or numbers the task needs and where they came from, never whole files.
+Call only workspace file reads, web search or page reads already loaded in this task, using their exact names and arguments. Each call has its own permission check. The script has no direct file or network access, timers or imports, and cannot change data or request approval.`,
+    schema: z.strictObject({ script: z.string().min(1).max(20_000).regex(/\S/) }),
+    async run(input, _run, signal, dispatch) {
+      const nested = dispatch?.nested;
+      if (!nested) throw new Error('tools_script_dispatch_required');
+      const calls: { tool: string; failed?: true }[] = [];
+      const fields = new Map<string, string>();
+      const result = await host
+        .run(
+          input['script'] as string,
+          async (name, args, active) => {
+            const entry: (typeof calls)[number] = { tool: name };
+            calls.push(entry);
+            try {
+              const value = await nested(name, args, active);
+              fields.set(name, Object.keys(value ?? {}).join(', '));
+              return value;
+            } catch (error) {
+              entry.failed = true;
+              throw error;
+            }
+          },
+          signal ?? new AbortController().signal
+        )
+        .catch((error: unknown) => {
+          // A wrong guess about a result's shape is the usual mistake; the next attempt needs the names.
+          if (!(error instanceof Error) || signal?.aborted || !fields.size) throw error;
+          const seen = [...fields].map(([tool, names]) => `${tool}: ${names}`).join('；');
+          throw new Error(`${error.message}\n已读到的结果字段：${seen}`, { cause: error });
+        });
+      return { result, calls };
+    }
+  };
+}
+
+/** `tools.load`, `tools.script`, `agent.plan`, `agent.finish`, `agent.result`. */
 export function agentRuntimeTools(options: AgentRuntimeToolHost): BuiltinToolContribution[] {
   const { store } = options;
   const authorizeEvidence = async (
@@ -782,12 +815,13 @@ export function agentRuntimeTools(options: AgentRuntimeToolHost): BuiltinToolCon
       options.moduleForCapability
     ),
     ...sessionProgressTools(options),
+    ...(options.script ? [scriptTool(options.script)] : []),
     {
       id: 'agent.result',
       sideEffect: 'none',
       parallelRead: true,
       description:
-        'Read an original tool receipt. result (default) and arguments accept a current-run call or an original call in server-sealed same-Session history; current membership/source access is rechecked. Historical reads have historical=true and sourceRunId and do not prove current completion. For unsupported historical sources, discover the original operation and read current authorized state; do not retry or enumerate unrelated calls. A historical session.question receipt is publication, not the human answer (use current input). failure and index are current-run only. failure returns native diagnostic text with outcome=failed, never verification evidence; failed resource-owned and derived receipts are unsupported here. index omits callId and returns metadata: offset/nextOffset count entries, limit defaults to 20 (max 50). Use its real call IDs for goalCompletion, never execution/file IDs or invented IDs. goalEvidenceEligible/goalObservationEligible describe receipt eligibility, not proof of a requirement or current source state: read and verify the original source. For result/arguments/failure, callId is a ledger ID or unique provider call ID, never a nested agent.result/session.evidence.read receipt. Resource-owned receipts require current authorization of the original content and revision. Pass contentDigest as expectedDigest on subsequent pages. offset/maxCharacters count UTF-16 code units; follow nextOffset. Default page: 4096 unless limited by the source. stored-json is ledger JSON, not original provider bytes.',
+        'Read an original tool receipt. result (default) and arguments accept a current-run call or an original call in server-sealed same-Session history; current membership/source access is rechecked. Historical reads have historical=true and sourceRunId and do not prove current completion. For unsupported historical sources, discover the original operation and read current authorized state; do not retry or enumerate unrelated calls. A historical session.question receipt is publication, not the human answer (use current input). failure and index are current-run only. failure returns native diagnostic text with outcome=failed, never verification evidence; failed resource-owned and derived receipts are unsupported here. index omits callId and returns metadata: offset/nextOffset count entries, limit defaults to 20 (max 50). Use its real call IDs for goalCompletion, never execution/file IDs or invented IDs. goalEvidenceEligible/goalObservationEligible describe receipt eligibility, not proof of a requirement or current source state: read and verify the original source. For result/arguments/failure, callId is a ledger ID or unique provider call ID, never a nested agent.result/session.evidence.read receipt. Resource-owned receipts require current authorization of the original content and revision. Pass contentDigest as expectedDigest on subsequent pages. offset/maxCharacters count UTF-16 code units; follow nextOffset. stored-json is ledger JSON, not original provider bytes.',
       schema: z
         .strictObject({
           callId: z
@@ -914,7 +948,8 @@ export function agentRuntimeTools(options: AgentRuntimeToolHost): BuiltinToolCon
           input,
           run.binding?.sessionContinuityVersion === 1
         );
-        const callId = input['callId'] as string;
+        // Some models copy the quotes around the id with it.
+        const callId = (input['callId'] as string).replace(/^[\\"'\s]+|[\\"'\s]+$/g, '');
         const failure = input['part'] === 'failure';
         const evidence = failure
           ? await store.readNativeToolFailure?.(run.id, callId)
@@ -939,16 +974,15 @@ export function agentRuntimeTools(options: AgentRuntimeToolHost): BuiltinToolCon
                 return call ? legacyToolEvidence(call) : null;
               })();
         if (!evidence && !failure && options.historicalResult) {
-          const historical = await options.historicalResult(
-            run,
-            { ...parameters, maxCharacters: input['maxCharacters'] ?? defaultEvidenceCharacters },
-            signal
-          );
+          const historical = await options.historicalResult(run, { ...parameters, callId }, signal);
           signal?.throwIfAborted();
           if (historical) return historical;
         }
         signal?.throwIfAborted();
-        if (!evidence) throw new Error('tool_result_not_found');
+        if (!evidence)
+          throw new Error(
+            'tool_result_not_found: no call of this session has this callId. Use the exact id after "Receipt callId" in a result, or list the calls of this run with part=index. Message, run and file ids do not work here.'
+          );
         if (failure && !toolFailureReadbackSupported(evidence.tool))
           throw new Error('tool_failure_readback_unsupported');
         // Readback receipts cannot grant access independently of their source.

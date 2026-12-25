@@ -34,6 +34,7 @@ import {
   nodeRuntimeReadRoots,
   normalizeEgressHost,
   probePlatformIsolation,
+  runtimeHostPlatform,
   stdioProfileId,
   uniquePaths,
   verifiedAdapter,
@@ -65,6 +66,7 @@ export {
   STDIO_PROFILE_ID,
   STDIO_PROFILE_VERSION,
   probePlatformIsolation,
+  runtimeHostPlatform,
   stdioProfileId,
   verifiedAdapter
 };

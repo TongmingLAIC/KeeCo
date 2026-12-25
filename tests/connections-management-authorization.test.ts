@@ -401,14 +401,6 @@ class MemoryCore implements ConnectionCoreStore {
   async markExpiredAttempts() {
     return 0;
   }
-
-  async setPreference() {
-    return undefined;
-  }
-
-  async preferenceOf() {
-    return null;
-  }
 }
 
 async function seedConnection(

@@ -56,7 +56,6 @@ import { LocalDocumentHandoff } from '../local-document-handoff.js';
 import { isPersonalFileArtifact } from '../local-file-ownership.js';
 import { createLocalFileSessionAttachmentReader } from '../local-file-session-attachments.js';
 import { feishuAttachments } from '../feishu-attachments.js';
-import { calendarDecisionGuard } from '../local-goal-calendar.js';
 import { LocalMemoryHandoff } from '../local-memory-handoff.js';
 import { LocalPeerHandoff } from '../local-peer-handoff.js';
 import { localPeerMemorySync } from '../local-peer-memory-sync.js';
@@ -173,6 +172,7 @@ import {
   type PublicationSource
 } from '../local-office-publication-review.js';
 import { officeUseRunReader, officeUseSessionReader } from '../office-use-writes.js';
+import { trialForSession } from '../capability-projects.js';
 import { localProjectContextSource, localWorkspaceTargetGuard } from '../local-project-context.js';
 import { LocalRevisionTasks } from '../local-revision-tasks.js';
 import { officeUseAuthorizer } from '@keeco/plugins/composition/libraries/documents/session-authority';
@@ -277,7 +277,6 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     meta,
     nativeCatalogLinks,
     nativeLibrary,
-    observeCalendar,
     openPluginPlatform,
     options,
     outboundSealer,
@@ -572,8 +571,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       runs.store,
       d.localPermissions,
       d.agendaPrincipalOf,
-      withLocalBindingCommitGuard,
-      observeCalendar ? calendarDecisionGuard(sessions.store, observeCalendar) : undefined
+      withLocalBindingCommitGuard
     );
     const taskContext = memoryQueryFor({
       runs: runs.store,
@@ -842,6 +840,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
               runsCommands: localBuiltins.runsCommands,
               ...(localFolders
                 ? {
+                    trial: async (actor, id) => trialForSession(actor, id, localFolders),
                     grantedFolders: (actor, id) => localFolders.sessionDirectories(actor, id),
                     projectDirectories: (actor, id, revision) =>
                       localFolders.projectDirectories(actor, id, revision)
@@ -2478,6 +2477,31 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         ...(d.projectApplicationGuard ? { projectApplication: d.projectApplicationGuard } : {}),
         ...(localFolders ? { localFolders } : {}),
         workspaceFilesAvailable: () => Boolean(d.runtime.context.get('workspaceFiles')),
+        capabilityAssets: {
+          skills: skillServices.service,
+          plugins: d.pluginPlatform.service,
+          artifacts
+        },
+        async checkCapabilitySession(actor, ownerId, sessionId) {
+          const owner = await d.owners.current();
+          if (
+            owner?.ownerId !== ownerId ||
+            owner.tenantId !== actor.tenantId ||
+            owner.userId !== actor.userId
+          )
+            return null;
+          const members = await sessions.store.listMemberships(actor, sessionId);
+          if (effectiveRole(members, 'human', actor.userId) !== 'owner') return null;
+          const session = await sessions.store.getSession(actor, sessionId);
+          if (
+            session?.ownerType !== 'human' ||
+            session.ownerId !== actor.userId ||
+            session.lifecycle !== 'open' ||
+            session.dispatchPaused
+          )
+            return null;
+          return { nextInputSeq: session.nextInputSeq };
+        },
         get workspaceEnvironments() {
           return d.runtime.context.workspaceEnvironments;
         },
@@ -2948,33 +2972,6 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         ...(localKnowledge?.tools ?? []),
         ...(meetingOwners?.tools ?? []),
         ...(modelToolOwners && modelProvider ? modelProvider.tools(() => modelToolOwners) : []),
-        ...(d.schedule?.tools(
-          d.runtime.context,
-          async (run, capability, input, _callId, native) => {
-            if (!d.localApplicationInvocation) throw new Error('agenda_authority_required');
-            return d.localApplicationInvocation.invocation(run, capability, input, native);
-          },
-          async (run) => {
-            const principal = await d.agendaPrincipalOf(run.id);
-            if (principal?.kind !== 'agent-run' || principal.initiator.kind !== 'local-owner')
-              throw new Error('agenda_authority_required');
-            const read = resourceOperation('readAgenda');
-            const subject = run.input.principal;
-            const offer = run.binding?.tools.some((tool) => tool.capability === read)
-              ? await d.localPermissions?.offer(run, read, {})
-              : null;
-            return {
-              ownerId: principal.initiator.ownerId,
-              invocation: { kind: 'background', principal: principal.initiator },
-              readable:
-                !!offer &&
-                !!subject &&
-                !offer.requiresConfirmation &&
-                !offer.confirmationRequired &&
-                (await d.localPermissions!.allows(permissionSource(subject), offer, run, {}))
-            };
-          }
-        ) ?? []),
         ...d.applicationServices.flatMap(
           (service) =>
             service.tools?.(d.runtime.context, async (run, capability, input, native) => {

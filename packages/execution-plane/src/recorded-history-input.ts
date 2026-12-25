@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { AgentInputGuard } from '@keeco/agent-context';
 import {
+  sectionsWithoutWithheld,
   sessionToolEvidence,
   withoutNativeToolReceipt,
   type AgentInputRequest,
@@ -17,7 +18,7 @@ import {
 import { isRecordedReadback } from './recorded-results.js';
 import type { RunEvidenceAuthorizer } from './run-evidence.js';
 import type { SessionEvidenceReader } from './session-evidence.js';
-import { budgetedRunResultView, canPreviewResult } from './tool-result-preview.js';
+import { canPreviewResult, isRunResultView } from './tool-result-preview.js';
 
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
@@ -149,10 +150,7 @@ async function validateShortenedResults(
       !current ||
       entry.contentParts?.length ||
       !canPreviewResult(call.name, result, { args }) ||
-      // A resumed session may have persisted the generic head/tail view before Word previews.
-      (budgetedRunResultView(evidence) !== entry.content &&
-        budgetedRunResultView(evidence, 'text-only') !== entry.content &&
-        budgetedRunResultView(evidence, true) !== entry.content)
+      !isRunResultView(evidence, (view) => view === entry.content)
     )
       throw invalid();
     await current.authorize(run, evidence, signal);
@@ -205,10 +203,8 @@ export function recordedHistoryInputGuard(
         );
       }
       if (!live) return;
-      const {
-        run,
-        session: { sections }
-      } = live;
+      const { run, session } = live;
+      const sections = sectionsWithoutWithheld(session.sections, request.withheldHistory);
       const summaries = sections.filter((section) => section.role === 'summary');
       const historical = sessionToolEvidence(sections);
       const selected = historical.filter((entry) => held(entry.tool));

@@ -29,7 +29,7 @@ export function createFeishuPlugin(host: FeishuHost & { appAuth: Plugin }): Plug
       if (host.kind === 'desktop' || host.connections) await ctx.plugin(host.appAuth);
       if (host.kind === 'desktop') {
         await ctx.plugin(createFeishuConnectionPlugin(host.connection));
-        await ctx.plugin(createFeishuProviderManifestPlugin(host.resolveSystemProxy));
+        await ctx.plugin(createFeishuProviderManifestPlugin(host.resolveSystemProxy, 'mounted'));
       } else {
         if (host.connections) await ctx.plugin(createFeishuProviderPlugin());
         if (host.channel) await ctx.plugin(host.channel);

@@ -1,13 +1,20 @@
 import { KernelRefusal, type KernelInstallation, type KernelPort } from '@keeco/harness/kernel';
+import { pluginAccountPermission, pluginContractOf } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import type { Call, Json, JobCall, JobOptions, JobPlan, Jobs } from '@keeco/kernel-api';
-import { defineTable, type EngineValue, type StorageEngine } from '@keeco/storage/driver';
+import {
+  defineTable,
+  type EngineValue,
+  type StorageEngine,
+  type StorageTransaction
+} from '@keeco/storage/driver';
 import {
   pluginOf,
   type KernelAdmission,
   type KernelOwner,
   type OpenTransactions
 } from './kernel-admission.js';
+import { planAccount } from './kernel-connections.js';
 
 export const kernelPluginJobsTable = defineTable({
   name: 'kernel_plugin_jobs',
@@ -25,11 +32,23 @@ export const kernelPluginJobsTable = defineTable({
     due_at: { type: 'timestamp', nullable: true },
     attempt: { type: 'integer' },
     lease_id: { type: 'text', nullable: true },
-    lease_until: { type: 'timestamp', nullable: true }
+    lease_until: { type: 'timestamp', nullable: true },
+    account_digest: { type: 'text', nullable: true }
   },
   unique: [['plugin', 'owner_id', 'plan_key']],
   indexes: [{ name: 'kernel_plugin_jobs_due', columns: ['due_at', 'id'] }]
 });
+
+export interface JobAccountAuthority {
+  readonly digest: string | null;
+  readonly id: string;
+  readonly lease: string;
+  readonly job: string;
+  readonly key: string;
+  verify(): Promise<void>;
+  prepareWrite(): Promise<void>;
+  uncertain(error: KernelRefusal): void;
+}
 
 export interface KernelJobsTarget {
   readonly engine: StorageEngine;
@@ -77,24 +96,36 @@ export class KernelJobs implements KernelPort<'jobs'> {
     const plugin = pluginOf(installation);
     const planned = async (
       call: Call,
-      statement: (owner: KernelOwner, now: string) => [string, EngineValue[]]
+      statement: (owner: KernelOwner, now: string) => [string, EngineValue[]],
+      renewing = false
     ) => {
       if (!this.target) throw new KernelRefusal('unavailable', 'Jobs are not ready here.');
       const { engine, admission } = this.target;
+      const apply = async (owner: KernelOwner, tx: StorageTransaction) => {
+        const result = await tx.query(...statement(owner, await tx.now()));
+        if (renewing && !result.rows.length)
+          throw new KernelRefusal('withdrawn', '任务已取消、被替换或到期');
+      };
       const open = this.transactions.of(call);
-      if (open) {
-        await open.tx.query(...statement(open.owner, await open.tx.now()));
-        return;
-      }
+      if (open) return apply(open.owner, open.tx);
       await admission.admit({ plugin, source: installation.calls.sourceOf(call) }, (owner) =>
-        engine.transact(async (tx) => {
-          await tx.query(...statement(owner, await tx.now()));
-        })
+        engine.transact((tx) => apply(owner, tx))
       );
     };
     return {
-      define: (job, handler, options = {}) => {
+      define: (job, handler, provided = {}) => {
+        const options = Object.freeze({ ...provided });
         if (options.everyMinutes !== undefined) minutes(options.everyMinutes);
+        if (
+          options.everyMinutes !== undefined &&
+          options.permission &&
+          pluginAccountPermission(
+            pluginContractOf(installation.entry.fiber),
+            undefined,
+            options.permission
+          )
+        )
+          throw new KernelRefusal('denied', '使用账号的任务需要用户指定账号和执行时间。');
         const id = JSON.stringify([plugin, job]);
         return installation.entry.effect(() => {
           if (this.defined.has(id)) throw new Error(`job ${job} is already defined`);
@@ -102,18 +133,32 @@ export class KernelJobs implements KernelPort<'jobs'> {
           return () => this.defined.delete(id);
         }, `kernel job ${job}`);
       },
-      schedule: async (call, plan) => {
-        if (!this.defined.has(JSON.stringify([plugin, plan.job])))
-          throw new TypeError(`job ${plan.job} is not defined`);
+      schedule: async (call, requested) => {
+        const plan = { ...requested };
+        const defined = this.defined.get(JSON.stringify([plugin, plan.job]));
+        if (!defined) throw new TypeError(`job ${plan.job} is not defined`);
         if (!plan.key || plan.key.length > 200 || plan.key.startsWith('@'))
           throw new TypeError('A plan key has 1 to 200 characters and does not start with @.');
         const first = 'at' in plan.when ? Date.parse(plan.when.at) : null;
         if (Number.isNaN(first)) throw new TypeError('A job is due at an ISO-8601 instant.');
         const every = 'everyMinutes' in plan.when ? minutes(plan.when.everyMinutes) : null;
-        await planned(call, (owner, now) => [
-          UPSERT,
-          values(plugin, owner, plan, every, new Date(first ?? Date.parse(now)).toISOString())
-        ]);
+        const digest = planAccount(installation, call, defined.options.permission, plan.account);
+        const source = installation.calls.sourceOf(call);
+        const renewal =
+          digest && source.origin === 'job' ? (source.evidence as JobAccountAuthority) : undefined;
+        if (renewal && (plan.key !== renewal.key || plan.job !== renewal.job))
+          throw new KernelRefusal('denied', '后台任务只能续订原计划。');
+        await planned(
+          call,
+          (owner, now) => {
+            const due = new Date(first ?? Date.parse(now)).toISOString();
+            const params = values(plugin, owner, plan, every, due, digest);
+            return renewal
+              ? [RENEW, [...params, renewal.id, renewal.lease, now]]
+              : [UPSERT, params];
+          },
+          !!renewal
+        );
       },
       cancel: (call, key) =>
         planned(call, (owner) => [
@@ -223,11 +268,40 @@ export class KernelJobs implements KernelPort<'jobs'> {
     const timer = setTimeout(() => late.abort(), LEASE);
     let failure: unknown;
     let done = false;
+    let armed = false;
+    let uncertain: KernelRefusal | undefined;
+    const evidence: JobAccountAuthority = {
+      id,
+      lease,
+      job,
+      key: String(row['plan_key']),
+      digest: row['account_digest'] === null ? null : String(row['account_digest']),
+      uncertain(error) {
+        uncertain = error;
+      },
+      async verify() {
+        const held = await engine.query(
+          'SELECT 1 FROM kernel_plugin_jobs WHERE id=? AND lease_id=? AND lease_until>?',
+          [id, lease, await engine.now()]
+        );
+        if (!held.rows.length) throw new KernelRefusal('withdrawn', '任务已取消、被替换或到期');
+      },
+      async prepareWrite() {
+        // A crash after the first external send must not make this occurrence due again.
+        const updated = await engine.query(
+          'UPDATE kernel_plugin_jobs SET due_at=NULL WHERE id=? AND lease_id=? AND lease_until>? AND due_at IS NOT NULL RETURNING id',
+          [id, lease, await engine.now()]
+        );
+        if (!updated.rows.length) throw new KernelRefusal('withdrawn', '该任务已结束或已准备提交');
+        armed = true;
+      }
+    };
     try {
       await defined.installation.calls.run(
         {
           ...source,
           origin: 'job',
+          evidence,
           ...(defined.options.permission ? { permission: defined.options.permission } : {}),
           signal: AbortSignal.any([stopping, late.signal])
         },
@@ -238,6 +312,7 @@ export class KernelJobs implements KernelPort<'jobs'> {
           attempt
         }
       );
+      if (uncertain) throw uncertain;
       done = true;
     } catch (error) {
       failure = error;
@@ -259,7 +334,8 @@ export class KernelJobs implements KernelPort<'jobs'> {
           ? null
           : Number(row['every_minutes']);
     const settled = await engine.now();
-    if (!done && stopping.aborted) await settle(now, attempt - 1);
+    if (!done && armed) await settle(null, attempt);
+    else if (!done && stopping.aborted) await settle(now, attempt - 1);
     else if (!done && attempt < MAX_ATTEMPTS)
       await settle(after(settled, Math.min(2 ** (attempt - 1), 60) * MINUTE), attempt);
     else if (every !== null) await settle(after(settled, every * MINUTE), 0);
@@ -274,19 +350,27 @@ export class KernelJobs implements KernelPort<'jobs'> {
 }
 
 const COLUMNS =
-  'id, plugin, owner_id, tenant_id, user_id, plan_key, job, payload, every_minutes, due_at';
+  'id, plugin, owner_id, tenant_id, user_id, plan_key, job, payload, every_minutes, due_at, account_digest';
 const PLAN = `INSERT INTO kernel_plugin_jobs (${COLUMNS}, attempt)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`;
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`;
 const UPSERT = `${PLAN} ON CONFLICT (plugin, owner_id, plan_key) DO UPDATE SET
   ${COLUMNS.split(', ')
     .map((column) => `${column} = excluded.${column}`)
     .join(', ')}, attempt = 0, lease_id = NULL, lease_until = NULL`;
+// A canceled or superseded plan must never be recreated by its previous worker.
+const RENEW = `UPDATE kernel_plugin_jobs SET
+  ${COLUMNS.split(', ')
+    .map((column) => `${column} = ?`)
+    .join(', ')},
+  attempt = 0, lease_id = NULL, lease_until = NULL
+  WHERE id = ? AND lease_id = ? AND lease_until > ? AND due_at IS NOT NULL RETURNING id`;
 const values = (
   plugin: string,
   owner: KernelOwner,
   { key, job, payload = null }: Pick<JobPlan, 'key' | 'job' | 'payload'>,
   every: number | null,
-  dueAt: string
+  dueAt: string,
+  digest: string | null = null
 ): EngineValue[] => [
   newEntityId(),
   plugin,
@@ -297,5 +381,6 @@ const values = (
   job,
   JSON.stringify(payload),
   every,
-  dueAt
+  dueAt,
+  digest
 ];

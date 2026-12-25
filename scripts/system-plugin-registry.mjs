@@ -30,7 +30,7 @@ async function desktopProvider(root, item, capabilities) {
     (binding.mount !== 'file' && resources.size !== 1)
   )
     throw new Error('Desktop host binding does not match permissions: ' + item.name);
-  if (binding.mount === 'native' && !['macos', 'windows'].includes(item.platforms[0]))
+  if (binding.mount === 'native' && !['macos', 'windows', 'linux'].includes(item.platforms[0]))
     throw new Error('Unsupported native host platform: ' + item.name);
   return binding;
 }

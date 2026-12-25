@@ -1,3 +1,4 @@
+import { KernelConnections } from './kernel-connections.js';
 import type { OwnerScopeRef, Principal } from '@keeco/contracts';
 import {
   KernelRefusal,
@@ -13,9 +14,10 @@ import { KernelJobs, type KernelJobsTarget } from './kernel-jobs.js';
 import { KernelRoutes } from './kernel-routes.js';
 import { Installations, type ShippedPlugin } from './kernel-shipped.js';
 import { KernelStorage, type KernelStorageTarget } from './kernel-storage.js';
+import { KernelSystemRecords } from './kernel-system-records.js';
 import { KernelTools } from './kernel-tools.js';
 
-export { KernelJobs, KernelRoutes, KernelStorage, KernelTools };
+export { KernelJobs, KernelRoutes, KernelStorage, KernelSystemRecords, KernelTools };
 export type { AdmissionRequest, KernelAdmission, KernelOwner } from './kernel-admission.js';
 export { kernelPluginJobsTable, type KernelJobsTarget } from './kernel-jobs.js';
 export {
@@ -25,6 +27,7 @@ export {
 } from './kernel-storage.js';
 export type { KernelRouteTarget, ServedRoute } from './kernel-routes.js';
 export type { ShippedPlugin, ShippedTool } from './kernel-shipped.js';
+export type { KernelSystemRecordsTarget } from './kernel-system-records.js';
 export type { KernelTool, KernelToolDispatch, KernelToolTarget } from './kernel-tools.js';
 
 /** Where a host delivers a notification. The owner comes from the Call, never from the plugin. */
@@ -89,17 +92,23 @@ export class KernelHost {
   private readonly installations: Installations;
   private data: (KernelStorageTarget & KernelJobsTarget) | undefined;
   readonly tools: KernelTools;
+  readonly connections: KernelConnections;
   readonly routes: KernelRoutes;
   readonly storage: KernelStorage;
   readonly jobs: KernelJobs;
   readonly notifications: KernelNotifications;
+  readonly systemRecords = new KernelSystemRecords();
   readonly ports: KernelPorts;
   constructor(
     offers: readonly (HostCapability & keyof KernelHost)[],
     readonly shipped: readonly ShippedPlugin[] = []
   ) {
     const installations = (this.installations = new Installations(shipped));
-    this.tools = new KernelTools(installations);
+    this.tools = new KernelTools(
+      installations,
+      ({ needs }) => !needs || this.systemRecords.offers(needs)
+    );
+    this.connections = new KernelConnections(this.transactions, () => this.data?.admission);
     this.routes = new KernelRoutes(installations, () => this.data?.admission);
     this.storage = new KernelStorage(
       this.transactions,
@@ -130,6 +139,12 @@ export class KernelHost {
     this.jobs.connect(data);
     this.installations.prepare = (plugin) => data.admission.prepare?.(plugin) ?? Promise.resolve();
     this.data = data;
+  }
+
+  /** False for a plugin whose every tool needs a system record this device does not offer. */
+  serves(plugin: string): boolean {
+    const tools = this.installations.release(plugin)?.tools ?? [];
+    return !tools.length || tools.some((tool) => this.tools.offered(tool));
   }
 
   /** Enters a plugin from host code that serves other plugins with its operations. */

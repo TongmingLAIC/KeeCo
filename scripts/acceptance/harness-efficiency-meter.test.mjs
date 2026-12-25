@@ -195,6 +195,37 @@ test('observes stream bytes unchanged and separates local refusals from upstream
   assert.equal(meter.calls[0].usage.total, 21);
 });
 
+test('only cancellation after the terminal event preserves the HTTP status', async (t) => {
+  const meter = await observeLocalInference({
+    protocol: 'anthropic.messages',
+    async request({ terminal }) {
+      const body = new globalThis.ReadableStream({
+        start(controller) {
+          const type = terminal ? 'message_stop' : 'message_start';
+          controller.enqueue(
+            new TextEncoder().encode('data: ' + JSON.stringify({ type }) + '\n\n')
+          );
+        }
+      });
+      return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+    }
+  });
+  t.after(() => meter.close());
+  for (const terminal of [false, true]) {
+    const response = await fetch(meter.baseUrl + '/messages', {
+      method: 'POST',
+      headers: { 'x-api-key': meter.apiKey },
+      body: JSON.stringify({ terminal, messages: [] })
+    });
+    const reader = response.body.getReader();
+    await reader.read();
+    await reader.cancel();
+    const record = meter.calls.at(-1);
+    await t.waitFor(() => assert.notEqual(record.endedAt, undefined));
+    assert.equal(record.status, terminal ? 200 : 'canceled');
+  }
+});
+
 test('matches physical attempts by identity in either arrival order and separates missing pricing', () => {
   const usage = usageFromWire(
     {
@@ -272,6 +303,13 @@ test('normalizes disjoint input and output buckets without double-counting reaso
     ).unknownUsage,
     1
   );
+  const reads = check(
+    'anthropic.messages',
+    { input_tokens: 6, cache_read_input_tokens: 3, output_tokens: 4 },
+    { promptTokens: 9, completionTokens: 4, totalTokens: 13, cacheReadTokens: 3 }
+  );
+  assert.equal(reads.ok, true);
+  assert.equal(reads.unknownDetails.cacheWriteTokens, 1);
   const gemini = {
     promptTokenCount: 10,
     candidatesTokenCount: 2,

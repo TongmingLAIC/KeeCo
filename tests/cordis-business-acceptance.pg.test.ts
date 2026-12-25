@@ -910,9 +910,11 @@ describePg('authenticated Cordis business acceptance', () => {
       targetPackageId: v2.packageId,
       expectedControlVersion: first[0]!.controlVersion
     });
-    expect(upgraded.observedState).toBe('installed_disabled');
-    await call('POST', `/api/v1/standard-plugins/installations/${id}/enable`, {
-      expectedControlVersion: upgraded.controlVersion
+    expect(upgraded).toMatchObject({
+      id,
+      packageId: v2.packageId,
+      desiredState: 'enabled',
+      observedState: 'active'
     });
     const stale = await w.send(person.cookie, {
       submissionToken: await w.newDraft(person.cookie),
@@ -931,9 +933,11 @@ describePg('authenticated Cordis business acceptance', () => {
       targetPackageId: v1.packageId,
       expectedControlVersion: second[0]!.controlVersion
     });
-    expect(restored.observedState).toBe('installed_disabled');
-    await call('POST', `/api/v1/standard-plugins/installations/${id}/enable`, {
-      expectedControlVersion: restored.controlVersion
+    expect(restored).toMatchObject({
+      id,
+      packageId: v1.packageId,
+      desiredState: 'enabled',
+      observedState: 'active'
     });
     const third = await selections();
     await run(third, '1.0.0:INNER_RESULT');

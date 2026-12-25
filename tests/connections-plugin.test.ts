@@ -12,7 +12,7 @@ import {
   createConnectorPlugin,
   createInMemoryTestConnector,
   type ManagedConnectorProvider,
-  type ConnectorAdapter
+  type PersonalConnectorDefinition
 } from '@keeco/connections';
 import { describe, expect, it, vi } from 'vitest';
 import { registerConnectorRoutes } from '../apps/api/src/connectors.js';
@@ -84,6 +84,9 @@ describe('unified connections Cordis plugin', () => {
       await provider;
       const account = await connect(ctx.connections.service);
       expect(ctx.connections.catalog()).toHaveLength(1);
+      expect(ctx.connections.registry.connectorOf(handle.adapter.id)).toBe(
+        ctx.connections.service.personalConnectorOf(handle.adapter.id)
+      );
       expect(
         await ctx.connections.invoke(tenant, user, selection(account.connectionId), 'echo', {
           message: 'hello'
@@ -91,6 +94,7 @@ describe('unified connections Cordis plugin', () => {
       ).toMatchObject({ echo: { message: 'hello' } });
       await provider.dispose();
       expect(ctx.connections.catalog()).toEqual([]);
+      expect(ctx.connections.registry.connectorOf(handle.adapter.id)).toBeNull();
       await expect(
         ctx.connections.invoke(tenant, user, selection(account.connectionId), 'echo', {})
       ).rejects.toMatchObject({ code: 'connector_unknown' });
@@ -103,6 +107,24 @@ describe('unified connections Cordis plugin', () => {
           message: 'again'
         })
       ).toMatchObject({ echo: { message: 'again' } });
+    } finally {
+      await ctx.fiber.dispose();
+    }
+  });
+
+  it('refuses secret access without release authority and rolls back partial registrations', async () => {
+    const ctx = new Context();
+    const { adapter } = createInMemoryTestConnector();
+    try {
+      await ctx.plugin(createConnectionsPlugin({ store: new InMemoryCredentialStore() }));
+      expect(() => ctx.connections.connector({ ...adapter, needsSecret: true })).toThrow(
+        /trusted release/
+      );
+      const dispose = ctx.connections.service.registerAdapter(adapter);
+      expect(() => ctx.connections.connector(adapter)).toThrow(/unique/);
+      expect(ctx.connections.registry.connectorOf(adapter.id)).toBeNull();
+      expect(ctx.connections.service.personalConnectorOf(adapter.id)).toBe(adapter);
+      dispose();
     } finally {
       await ctx.fiber.dispose();
     }
@@ -154,7 +176,7 @@ describe('unified connections Cordis plugin', () => {
     expect(() => f.service.registerAdapter(createInMemoryTestConnector().adapter)).toThrow(
       /unique/
     );
-    expect(f.service.adapterOf('test-service')).toBe(f.handle.adapter);
+    expect(f.service.personalConnectorOf('test-service')).toBe(f.handle.adapter);
   });
 
   it('selects an account from the task binding, even when several accounts expose the same tools', async () => {
@@ -241,14 +263,17 @@ describe('unified connections Cordis plugin', () => {
     const arrived = gate<void>();
     let initialCalls = 0;
     const handle = createInMemoryTestConnector();
-    const adapter: ConnectorAdapter = {
+    const adapter: PersonalConnectorDefinition = {
       ...handle.adapter,
-      async invoke(operation, credential, input, context) {
-        if (++initialCalls <= 2) {
-          if (initialCalls === 2) arrived.resolve();
-          await arrived.promise;
+      personalGrant: {
+        ...handle.adapter.personalGrant,
+        async invoke(operation, credential, input, context) {
+          if (++initialCalls <= 2) {
+            if (initialCalls === 2) arrived.resolve();
+            await arrived.promise;
+          }
+          return handle.adapter.personalGrant.invoke(operation, credential, input, context);
         }
-        return handle.adapter.invoke(operation, credential, input, context);
       }
     };
     const service = new ConnectionsService({
@@ -279,12 +304,16 @@ describe('unified connections Cordis plugin', () => {
   it('aborts a pending invocation when the provider is unloaded', async () => {
     const started = gate<void>();
     let signal: AbortSignal | undefined;
-    const adapter: ConnectorAdapter = {
-      ...createInMemoryTestConnector().adapter,
-      async invoke(_operation, _credential, _input, context) {
-        signal = context.signal;
-        started.resolve();
-        return new Promise(() => {});
+    const handle = createInMemoryTestConnector();
+    const adapter: PersonalConnectorDefinition = {
+      ...handle.adapter,
+      personalGrant: {
+        ...handle.adapter.personalGrant,
+        async invoke(_operation, _credential, _input, context) {
+          signal = context.signal;
+          started.resolve();
+          return new Promise(() => {});
+        }
       }
     };
     const service = new ConnectionsService({
@@ -303,11 +332,15 @@ describe('unified connections Cordis plugin', () => {
 
   it('cancels the adapter on timeout and suppresses late results', async () => {
     let signal: AbortSignal | undefined;
-    const adapter: ConnectorAdapter = {
-      ...createInMemoryTestConnector().adapter,
-      async invoke(_op, _cred, _input, context) {
-        signal = context.signal;
-        return new Promise(() => {});
+    const handle = createInMemoryTestConnector();
+    const adapter: PersonalConnectorDefinition = {
+      ...handle.adapter,
+      personalGrant: {
+        ...handle.adapter.personalGrant,
+        async invoke(_op, _cred, _input, context) {
+          signal = context.signal;
+          return new Promise(() => {});
+        }
       }
     };
     const service = new ConnectionsService({
@@ -324,10 +357,14 @@ describe('unified connections Cordis plugin', () => {
 
   it('does not return provider exception secrets from invoke or HTTP connect', async () => {
     const token = 'secret-token-must-not-be-in-responses';
-    const adapter: ConnectorAdapter = {
-      ...createInMemoryTestConnector().adapter,
-      invoke: async () => {
-        throw new Error(token);
+    const handle = createInMemoryTestConnector();
+    const adapter: PersonalConnectorDefinition = {
+      ...handle.adapter,
+      personalGrant: {
+        ...handle.adapter.personalGrant,
+        invoke: async () => {
+          throw new Error(token);
+        }
       }
     };
     const service = new ConnectionsService({
@@ -344,7 +381,7 @@ describe('unified connections Cordis plugin', () => {
       connections: service,
       resolveActor: () => ({ tenantId: tenant, userId: user })
     });
-    vi.spyOn(adapter, 'connect').mockRejectedValue(new Error(token));
+    vi.spyOn(adapter.personalGrant, 'connect').mockRejectedValue(new Error(token));
     try {
       const result = await app.inject({
         method: 'POST',

@@ -90,9 +90,7 @@
     "apps/api/src/feishu-channel-delivery-authority.ts": {
       "@keeco/plugins/libraries/channel-delivery": 1
     },
-    "apps/api/src/feishu-installed-calendars.ts": { "@keeco/plugins/libraries/calendar": 1 },
     "apps/api/src/feishu-installed-platform.ts": { "@keeco/plugins/libraries/calendar": 1 },
-    "apps/api/src/feishu-todo-sync.ts": { "@keeco/plugins/libraries/tasks": 1 },
     "apps/api/src/framework-authored-skill.ts": {
       "@keeco/plugins/libraries/skills": 1,
       "@keeco/skills": 1
@@ -107,7 +105,6 @@
     "apps/api/src/genui.ts": { "@keeco/genui": 1 },
     "apps/api/src/highlights-analyzer.ts": { "@keeco/highlights": 1 },
     "apps/api/src/highlights.ts": { "@keeco/highlights": 1 },
-    "apps/api/src/installed-agenda-calendars.ts": { "@keeco/plugins/libraries/calendar": 1 },
     "apps/api/src/installed-skill-catalog.ts": { "@keeco/skills": 1 },
     "apps/api/src/installed-skill-guide.ts": { "@keeco/skills": 1 },
     "apps/api/src/intent-router.ts": { "@keeco/intent-router": 1 },
@@ -134,7 +131,6 @@
     },
     "apps/api/src/keeco-creation-templates.ts": { "@keeco/agent-platform": 1 },
     "apps/api/src/keeco-creation-workflow.ts": { "@keeco/agent-platform": 1 },
-    "apps/api/src/local-agenda-authority.ts": { "@keeco/plugins/libraries/calendar": 1 },
     "apps/api/src/local-agent-directory.ts": { "@keeco/agent-platform": 1 },
     "apps/api/src/local-agents.ts": { "@keeco/agent-platform": 1 },
     "apps/api/src/local-asr.ts": { "@keeco/asr": 1 },
@@ -211,10 +207,6 @@
       "@keeco/plugins/libraries/evidence": 1
     },
     "apps/api/src/local-folder-write-recovery.ts": { "@keeco/plugins/libraries/workspace": 1 },
-    "apps/api/src/local-goal-calendar.ts": {
-      "@keeco/plugins/libraries/calendar": 1,
-      "@keeco/plugins/libraries/tasks": 1
-    },
     "apps/api/src/local-graph.ts": { "@keeco/agent-platform": 1 },
     "apps/api/src/local-hosted-linkeemem.ts": {
       "@keeco/plugins/libraries/memory-host": 1,
@@ -236,10 +228,6 @@
       "@keeco/plugins/libraries/documents": 1
     },
     "apps/api/src/local-office-publication-review.ts": { "@keeco/office": 1 },
-    "apps/api/src/local-office-working-context.ts": {
-      "@keeco/document": 1,
-      "@keeco/plugins/libraries/documents": 1
-    },
     "apps/api/src/local-peer-delegation.ts": { "@keeco/plugins/libraries/workspace": 1 },
     "apps/api/src/local-peer-handoff.ts": { "@keeco/document": 1 },
     "apps/api/src/local-peer-memory-sync.ts": { "@keeco/memory": 1 },
@@ -278,10 +266,6 @@
       "@keeco/websearch": 1
     },
     "apps/api/src/management-application.ts": { "@keeco/branding": 1 },
-    "apps/api/src/meeting-agenda.ts": {
-      "@keeco/plugins/libraries/calendar": 1,
-      "@keeco/plugins/libraries/provider": 1
-    },
     "apps/api/src/memory-changes.ts": { "@keeco/memory": 1 },
     "apps/api/src/memory-library-console-graph.ts": {
       "@keeco/plugins/libraries/memory-library-content": 1
@@ -323,10 +307,6 @@
     "apps/api/src/personal-analysis.ts": {
       "@keeco/plugins/libraries/analysis": 1,
       "@keeco/plugins/libraries/provider": 1
-    },
-    "apps/api/src/personal-todos.ts": {
-      "@keeco/plugins/libraries/provider": 1,
-      "@keeco/plugins/libraries/tasks": 1
     },
     "apps/api/src/personal/agent-runtime.ts": {
       "@keeco/plugins/libraries/catalog": 1,
@@ -478,7 +458,6 @@
     "apps/api/src/storage/tag-store.ts": { "@keeco/tags": 1 },
     "apps/api/src/tags.ts": { "@keeco/tags": 1 },
     "apps/api/src/template-library-invoker.ts": { "@keeco/plugins/libraries/provider": 1 },
-    "apps/api/src/todo-account-device.ts": { "@keeco/plugins/libraries/tasks": 1 },
     "apps/api/src/web/account-routes.ts": {
       "@keeco/plugins/libraries/community": 1,
       "@keeco/skills": 1
@@ -601,10 +580,7 @@
       "@keeco/plugins/composition/bindings": 1,
       "@keeco/plugins/libraries/provider": 1
     },
-    "packages/execution-plane/src/automation-signals.ts": {
-      "@keeco/highlights": 1,
-      "@keeco/plugins/composition/bindings": 1
-    },
+    "packages/execution-plane/src/automation-signals.ts": { "@keeco/highlights": 1 },
     "packages/execution-plane/src/automation.ts": { "@keeco/agent-platform": 1 },
     "packages/execution-plane/src/builtin-mcp.ts": { "@keeco/plugins/catalog": 1 },
     "packages/execution-plane/src/candidate-resolution.ts": {
@@ -796,8 +772,6 @@
     },
     "packages/execution-plane/src/office-task-permission.ts": { "@keeco/document": 1 },
     "packages/execution-plane/src/office-working-context.ts": {
-      "@keeco/document": 1,
-      "@keeco/office": 1,
       "@keeco/plugins/libraries/documents": 1
     },
     "packages/execution-plane/src/optimization-code.ts": {
@@ -898,12 +872,6 @@
     "packages/execution-plane/src/web-application-call.ts": {
       "@keeco/plugins/composition/resource-policy": 1
     },
-    "packages/execution-plane/src/web-todos.ts": {
-      "@keeco/plugins/composition": 1,
-      "@keeco/plugins/composition/bindings": 1,
-      "@keeco/plugins/libraries/provider": 1,
-      "@keeco/plugins/libraries/tasks": 1
-    },
     "packages/execution-plane/src/worker.ts": {
       "@keeco/agent-platform": 1,
       "@keeco/creator-runtime": 1,
@@ -921,7 +889,6 @@
       "@keeco/plugins/libraries/model": 1,
       "@keeco/plugins/libraries/provider": 1,
       "@keeco/plugins/libraries/repository": 1,
-      "@keeco/plugins/libraries/tasks": 1,
       "@keeco/repository-hosting": 1,
       "@keeco/skills": 1,
       "@keeco/websearch": 1
@@ -936,21 +903,20 @@
     "packages/plugins/src/modules/data/keeco.yaml": { "operations": 42 },
     "packages/plugins/src/modules/device-execution/keeco.yaml": { "operations": 1 },
     "packages/plugins/src/modules/dingtalk/keeco.yaml": { "operations": 2 },
-    "packages/plugins/src/modules/directory/keeco.yaml": { "operations": 8 },
-    "packages/plugins/src/modules/feishu/keeco.yaml": { "operations": 100 },
+    "packages/plugins/src/modules/feishu/keeco.yaml": { "operations": 96 },
     "packages/plugins/src/modules/gitee/keeco.yaml": { "operations": 26 },
     "packages/plugins/src/modules/github/keeco.yaml": { "operations": 26 },
     "packages/plugins/src/modules/klein/keeco.yaml": { "operations": 7 },
     "packages/plugins/src/modules/knowledge-subscription/keeco.yaml": { "operations": 15 },
-    "packages/plugins/src/modules/meeting-agenda/keeco.yaml": { "operations": 4 },
     "packages/plugins/src/modules/meeting/keeco.yaml": { "operations": 18 },
     "packages/plugins/src/modules/model-routing/keeco.yaml": { "operations": 2 },
-    "packages/plugins/src/modules/notifications/keeco.yaml": { "operations": 2 },
     "packages/plugins/src/modules/office/keeco.yaml": { "operations": 31 },
-    "packages/plugins/src/modules/personal-todos/keeco.yaml": { "operations": 3 },
     "packages/plugins/src/modules/projects/keeco.yaml": { "operations": 19 },
     "packages/plugins/src/modules/sessions/keeco.yaml": { "operations": 37 },
     "packages/plugins/src/modules/starmap/keeco.yaml": { "operations": 31 },
+    "packages/plugins/src/modules/system-records/calendar/keeco.yaml": { "operations": 6 },
+    "packages/plugins/src/modules/system-records/contacts/keeco.yaml": { "operations": 5 },
+    "packages/plugins/src/modules/system-records/reminders/keeco.yaml": { "operations": 5 },
     "packages/plugins/src/modules/system/android/accessibility/keeco.yaml": { "operations": 4 },
     "packages/plugins/src/modules/system/android/alarms/keeco.yaml": { "operations": 4 },
     "packages/plugins/src/modules/system/android/app-usage/keeco.yaml": { "operations": 1 },
@@ -1044,8 +1010,8 @@
     "packages/plugins/src/modules/system/ios/wifi-info/keeco.yaml": { "operations": 1 },
     "packages/plugins/src/modules/system/ios/wifi/keeco.yaml": { "operations": 2 },
     "packages/plugins/src/modules/system/linux/files/keeco.yaml": { "operations": 7 },
+    "packages/plugins/src/modules/system/linux/notifications/keeco.yaml": { "operations": 1 },
     "packages/plugins/src/modules/system/linux/share/keeco.yaml": { "operations": 2 },
-    "packages/plugins/src/modules/system/macos/calendar/keeco.yaml": { "operations": 2 },
     "packages/plugins/src/modules/system/macos/computer/keeco.yaml": { "operations": 4 },
     "packages/plugins/src/modules/system/macos/files/keeco.yaml": { "operations": 6 },
     "packages/plugins/src/modules/system/macos/notifications/keeco.yaml": { "operations": 1 },
@@ -1114,15 +1080,6 @@
       "host_owner_legacy_accounts": 1,
       "session_inputs": 2,
       "session_submissions": 2
-    },
-    "packages/plugins/src/modules/notifications/contributions/mobile.host.ts": {
-      "app_notifications": 1
-    },
-    "packages/plugins/src/modules/notifications/contributions/personal.application.ts": {
-      "app_notifications": 1
-    },
-    "packages/plugins/src/modules/notifications/contributions/web.native.ts": {
-      "app_notifications": 1
     },
     "packages/plugins/src/modules/office/template-catalog.ts": {
       "identity_account_memberships": 2
@@ -1200,8 +1157,6 @@
     "apps/api/src/local-peer-delegation.ts": { "session": 3 },
     "apps/api/src/local-revision-tasks.ts": { "session": 1 },
     "apps/api/src/local-session-scope.ts": { "projects": 4 },
-    "apps/api/src/meeting-agenda-pg.ts": { "projects": 1 },
-    "apps/api/src/personal-todos.ts": { "notifications": 2, "todos": 2 },
     "apps/api/src/personal/applications.ts": { "local": 1 },
     "apps/api/src/personal/session-routes.ts": { "session": 3 },
     "apps/api/src/projects.ts": { "projects": 5 },
@@ -1265,7 +1220,6 @@
     "packages/agent-runtime/src/store/sql-store.ts": { "tools": 1 },
     "packages/agent-runtime/src/task-working-state.ts": { "agent": 2 },
     "packages/agent-runtime/src/working-checkpoint.ts": { "agent": 2 },
-    "packages/contracts/src/agenda-routes.ts": { "agenda": 2 },
     "packages/contracts/src/feishu-permissions.ts": { "feishu-minutes": 1, "feishu-task": 1 },
     "packages/contracts/src/knowledge-subscription.ts": { "knowledge": 4 },
     "packages/contracts/src/meeting-routes.ts": { "meeting": 1 },
@@ -1360,7 +1314,6 @@
     "packages/contracts/src/mobile-meeting.ts": { "meeting": 1 },
     "packages/contracts/src/mobile-native-bridge.ts": { "meeting": 1, "project": 2 },
     "packages/contracts/src/mobile-navigation.ts": { "project": 2 },
-    "packages/contracts/src/mobile-personal-applications.ts": { "agenda": 2, "contact": 3 },
     "packages/contracts/src/project-routes.ts": { "project": 2, "projects": 5 },
     "packages/contracts/src/session-catalog.ts": {
       "agent": 4,
@@ -1432,21 +1385,13 @@
     "packages/execution-plane/src/session-result-history.ts": { "session": 1 },
     "packages/execution-plane/src/session-run-port.ts": { "catalog": 1, "session": 2 },
     "packages/execution-plane/src/tool-result-preview.ts": { "agent": 1, "session": 1 },
-    "packages/execution-plane/src/web-todos.ts": { "todos": 2 },
     "packages/harness/src/runtime/tool-failure-limit.ts": { "agent": 1, "tools": 1 },
     "packages/harness/src/sessions.ts": { "agent": 1 },
     "packages/model-adapters/src/model-services/compile.ts": { "model": 1 },
     "packages/model-adapters/src/providers/catalog.ts": { "model": 1 },
     "packages/monitor/src/harness.ts": { "agent": 4, "session": 3 },
-    "packages/monitor/src/performance.ts": {
-      "knowledge": 1,
-      "notifications": 1,
-      "office": 2,
-      "organization": 2,
-      "project": 4
-    },
-    "packages/notifications/src/routes.ts": { "notifications": 2 },
-    "packages/notifications/src/service.ts": { "notifications": 2 },
+    "packages/monitor/src/performance.ts": { "knowledge": 1, "office": 2, "project": 4 },
+    "packages/notifications/src/routes.ts": { "notifications": 1 },
     "packages/plugin-platform/src/run-ledger-store.ts": { "agent": 1 },
     "packages/session/src/activity.ts": { "downloads": 1, "session": 5 },
     "packages/session/src/context.ts": { "agent": 3, "session": 1 },
@@ -1490,7 +1435,6 @@
       "scope": 1,
       "systemSearch": 1
     },
-    "src/client/shared/api/mobileNativePersonal.ts": { "agenda": 2, "contact": 3 },
     "src/client/shared/api/mobileNativeTransport.ts": { "meeting": 1, "project": 2 },
     "src/client/shared/pluginUI/capabilityNames.ts": {
       "mcp": 2,
@@ -1518,7 +1462,7 @@
       "http server": 1,
       "processes": 1
     },
-    "packages/plugins/src/modules/directory": { "database": 1, "http server": 1 },
+    "packages/plugins/src/modules/directory": { "database": 1 },
     "packages/plugins/src/modules/external-agents": {
       "database": 1,
       "file system": 1,
@@ -1542,7 +1486,7 @@
       "http server": 1,
       "processes": 1
     },
-    "packages/plugins/src/modules/notifications": { "database": 1, "http server": 1 },
+    "packages/plugins/src/modules/notifications": { "http server": 1 },
     "packages/plugins/src/modules/office": { "database": 1, "file system": 1 },
     "packages/plugins/src/modules/personal-todos": { "database": 1 },
     "packages/plugins/src/modules/project-files": {
@@ -1591,11 +1535,6 @@
     "apps/api/src/local-document-files.ts": { "local_document_states": 2, "office_templates": 1 },
     "apps/api/src/local-file-overwrite.ts": { "local_code_files": 1 },
     "apps/api/src/local-folder-write-recovery.ts": { "local_folder_write_evidence": 4 },
-    "apps/api/src/local-goal-calendar.ts": {
-      "meeting_agenda_events": 1,
-      "meeting_agenda_sources": 1,
-      "personal_todos": 1
-    },
     "apps/api/src/local-meeting-audio.ts": { "session_meetings": 5 },
     "apps/api/src/local-peer-memory-sync.ts": { "memory_records": 3 },
     "apps/api/src/local-session-capabilities.ts": {
@@ -1613,7 +1552,6 @@
     "apps/api/src/personal/applications.ts": { "session_meetings": 1 },
     "apps/api/src/resource-actor.ts": { "workflow_account_installations": 1 },
     "apps/api/src/session-item-hydration.ts": { "agent_revisions": 1 },
-    "apps/api/src/web/workspace-routes.ts": { "personal_todos": 2 },
     "apps/api/src/workspace-search.ts": {
       "agent_installations": 1,
       "agents": 1,
@@ -1699,27 +1637,20 @@
     "apps/api/src/external-app-channel-credentials.ts": { "feishu": 1 },
     "apps/api/src/feishu-attachments.ts": { "feishu": 1 },
     "apps/api/src/feishu-channel-delivery-authority.ts": { "feishu": 1 },
-    "apps/api/src/feishu-installed-calendars.ts": { "feishu": 1 },
     "apps/api/src/feishu-installed-platform.ts": { "feishu": 1 },
     "apps/api/src/feishu-knowledge.ts": { "feishu": 1 },
     "apps/api/src/feishu-login-config.ts": { "feishu": 1 },
     "apps/api/src/feishu-oauth.ts": { "feishu": 1 },
     "apps/api/src/feishu-permission-directory.ts": { "feishu": 1 },
     "apps/api/src/feishu-plugin-permissions.ts": { "feishu": 1 },
-    "apps/api/src/feishu-todo-links.ts": { "feishu": 1 },
-    "apps/api/src/feishu-todo-merge.ts": { "feishu": 1 },
-    "apps/api/src/feishu-todo-sync.ts": { "feishu": 1 },
     "apps/api/src/feishu-work-cards.ts": { "feishu": 1 },
     "apps/api/src/feishu-work-store.ts": { "feishu": 1 },
     "apps/api/src/feishu-work.ts": { "feishu": 1 },
     "apps/api/src/framework-mcp-install.ts": { "claude-code": 1, "codex": 1, "opencode": 1 },
     "apps/api/src/gateway-native.ts": { "codex": 1 },
-    "apps/api/src/installed-agenda-calendars.ts": { "feishu": 1 },
     "apps/api/src/installed-skill-catalog.ts": { "github": 1 },
     "apps/api/src/local-automation.ts": { "feishu": 1 },
     "apps/api/src/local-connector-migration.ts": { "feishu": 1, "tencent-meeting": 1 },
-    "apps/api/src/local-feishu-agenda.ts": { "feishu": 1 },
-    "apps/api/src/local-feishu-calendars.ts": { "feishu": 1 },
     "apps/api/src/local-mcp-discovery.ts": { "claude-code": 1, "codex": 1, "opencode": 1 },
     "apps/api/src/login-events.ts": { "dingtalk": 1, "feishu": 1, "wecom": 1 },
     "apps/api/src/login-hosts.ts": { "dingtalk": 1, "feishu": 1, "wecom": 1 },
@@ -1731,7 +1662,7 @@
       "openclaw": 1,
       "workbuddy": 1
     },
-    "apps/api/src/personal/applications.ts": { "codex": 1, "feishu": 1 },
+    "apps/api/src/personal/applications.ts": { "codex": 1 },
     "apps/api/src/personal/boot.ts": { "feishu": 1 },
     "apps/api/src/personal/feishu-inbox-review.ts": { "feishu": 1 },
     "apps/api/src/personal/feishu-work-reader-approvals.ts": { "feishu": 1 },
@@ -1747,7 +1678,6 @@
       "hermes-agent": 1,
       "openclaw": 1
     },
-    "apps/api/src/plugin-feishu-calendar-sources.ts": { "feishu": 1 },
     "apps/api/src/plugin-market.ts": { "github": 1 },
     "apps/api/src/plugin-mcp-sharing.ts": { "codex": 1 },
     "apps/api/src/plugin-resource-external-containers.ts": { "feishu": 1 },

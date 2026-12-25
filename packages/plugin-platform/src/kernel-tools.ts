@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Fiber } from '@keeco/cordis';
+import { bindAccountTool } from './kernel-connections.js';
 import type { RunRecord } from '@keeco/agent-runtime';
 import type {
   NativeToolDispatchReference,
@@ -76,12 +77,16 @@ export class KernelTools implements KernelPort<'tools'> {
   >();
   private readonly serving = new Map<string, Handler>();
   private target: KernelToolTarget | undefined;
-  constructor(private readonly installations: Installations) {}
+  constructor(
+    private readonly installations: Installations,
+    /** Whether this host can serve the tool. Read when the registry connects. */
+    readonly offered: (tool: ShippedTool) => boolean = () => true
+  ) {}
 
   connect(target: KernelToolTarget): void {
     if (this.target) throw new Error('kernel tools are already connected');
     const shipped = this.installations.shipped.flatMap(({ packageKey, tools = [] }) =>
-      tools.map((tool) => this.shippedTool(packageKey, tool))
+      tools.filter((tool) => this.offered(tool)).map((tool) => this.shippedTool(packageKey, tool))
     );
     if (shipped.length && !target.proved)
       throw new Error('this host cannot prove the calls to its shipped tools');
@@ -141,6 +146,8 @@ export class KernelTools implements KernelPort<'tools'> {
             this.serving.set(id, handler);
             return () => this.serving.delete(id);
           }, `kernel tool ${id}`);
+        const account = bindAccountTool(installation, id, handler);
+        if (account) return account;
         const declared = declaredTool(entry.fiber, id);
         if (declared.permissions.length)
           throw new KernelRefusal(

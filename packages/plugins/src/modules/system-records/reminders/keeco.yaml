@@ -1,0 +1,172 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: desktop-reminders
+  version: 1.0.0
+  icon: icon.svg
+  title: macOS 提醒事项
+  description: 让智能体直接使用系统的“提醒事项”：查看待办、新建并设置到期提醒、标记完成。到点由系统提醒你，也会同步到你的 iPhone。
+  purpose: tasks
+  section: builtin
+  i18n:
+    en:
+      title: macOS Reminders
+      description: "Let the agent use the Reminders app: view to-dos, create them with a due alert and mark them complete. The system reminds you and syncs them to your iPhone."
+  tags:
+    zh-CN:
+      - 提醒事项
+      - 待办
+    en:
+      - Reminders
+      - To-dos
+spec:
+  patches:
+    insert:
+      - id: keeco-desktop-reminders
+        name: '@keeco/plugins/desktop-reminders'
+  platforms: [macos]
+  permissions:
+    os.reminderLists.list:
+      order: 1
+      resourceType: desktop-reminders
+      title: 查看列表
+      description: 列出“提醒事项”里的列表。
+      group: 提醒事项
+      effect: none
+      hosts: [desktop]
+    os.reminders.list:
+      order: 2
+      resourceType: desktop-reminders
+      title: 查看提醒事项
+      description: 读取未完成或已完成的提醒事项。
+      group: 提醒事项
+      effect: none
+      hosts: [desktop]
+    os.reminders.create:
+      order: 3
+      resourceType: desktop-reminders
+      title: 新建提醒事项
+      description: 新建提醒事项，可以设置日期、时间、优先级和重复。
+      group: 提醒事项
+      effect: external-unknown
+      hosts: [desktop]
+    os.reminders.update:
+      order: 4
+      resourceType: desktop-reminders
+      title: 修改和完成
+      description: 修改提醒事项，或标记为已完成。
+      group: 提醒事项
+      effect: external-unknown
+      hosts: [desktop]
+    os.reminders.delete:
+      order: 5
+      resourceType: desktop-reminders
+      title: 删除提醒事项
+      description: 删除一条提醒事项。
+      group: 提醒事项
+      effect: external-unknown
+      hosts: [desktop]
+  operations:
+    os.reminderLists.list:
+      kind: application
+      activity: resourceRead
+      entry: keeco-desktop-reminders
+      version: 1.0.0
+      title: 查看列表
+      description: 列出“提醒事项”里的列表。
+      operation: os.reminderLists.list
+      availability: host
+      effect: none
+      permissions:
+        desktop-reminders:
+          resourceType: desktop-reminders
+          action: os.reminderLists.list
+    os.reminders.list:
+      kind: application
+      activity: resourceRead
+      entry: keeco-desktop-reminders
+      version: 1.0.0
+      title: 查看提醒事项
+      description: 读取未完成或已完成的提醒事项。
+      operation: os.reminders.list
+      availability: host
+      effect: none
+      permissions:
+        desktop-reminders:
+          resourceType: desktop-reminders
+          action: os.reminders.list
+    os.reminders.create:
+      kind: application
+      entry: keeco-desktop-reminders
+      version: 1.0.0
+      title: 新建提醒事项
+      description: 新建提醒事项，可以设置日期、时间、优先级和重复。
+      operation: os.reminders.create
+      availability: host
+      effect: external-unknown
+      permissions:
+        desktop-reminders:
+          resourceType: desktop-reminders
+          action: os.reminders.create
+    os.reminders.update:
+      kind: application
+      entry: keeco-desktop-reminders
+      version: 1.0.0
+      title: 修改和完成
+      description: 修改提醒事项，或标记为已完成。
+      operation: os.reminders.update
+      availability: host
+      effect: external-unknown
+      permissions:
+        desktop-reminders:
+          resourceType: desktop-reminders
+          action: os.reminders.update
+    os.reminders.delete:
+      kind: application
+      entry: keeco-desktop-reminders
+      version: 1.0.0
+      title: 删除提醒事项
+      description: 删除一条提醒事项。
+      operation: os.reminders.delete
+      availability: host
+      effect: external-unknown
+      permissions:
+        desktop-reminders:
+          resourceType: desktop-reminders
+          action: os.reminders.delete
+  publicActions:
+    os.reminderLists.list:
+      order: 1
+      metadata:
+        i18n:
+          en:
+            title: View lists
+            description: "List the lists in Reminders."
+    os.reminders.list:
+      order: 2
+      metadata:
+        i18n:
+          en:
+            title: View reminders
+            description: "Read open or completed reminders."
+    os.reminders.create:
+      order: 3
+      metadata:
+        i18n:
+          en:
+            title: Create reminders
+            description: "Create a reminder with a date, time, priority and repeat rule."
+    os.reminders.update:
+      order: 4
+      metadata:
+        i18n:
+          en:
+            title: Change and complete
+            description: "Change a reminder or mark it complete."
+    os.reminders.delete:
+      order: 5
+      metadata:
+        i18n:
+          en:
+            title: Delete reminders
+            description: "Delete a reminder."

@@ -1,6 +1,10 @@
 import { isRecordedOfficeUseTool, OFFICE_USE_CAPABILITY } from '@keeco/office/task-policy';
 import type { RecordedResultOwner } from '@keeco/kernel-api';
-import { isOfficeHistoryTool, isOfficePreviewTool } from '../host/history-tools.js';
+import {
+  committedOfficeReceipt,
+  isOfficeHistoryTool,
+  isOfficePreviewTool
+} from '../host/history-tools.js';
 
 const retired = (tool: string) => tool === 'plugin.keeco-office';
 const saving = [
@@ -15,6 +19,7 @@ const saving = [
   'generatepage',
   'updateoutline'
 ];
+const reading = new Set(['inspect', 'export', 'render']);
 const text = (value: unknown, length: number) =>
   typeof value === 'string' && value.length <= length ? value : undefined;
 
@@ -50,6 +55,24 @@ export default {
           digest: digest.replace(/^sha256:/, '')
         };
       }
+    },
+    uses(tool, args, result) {
+      const receipt = committedOfficeReceipt(tool, args, { outcome: 'succeeded', result });
+      if (!receipt) return [];
+      const operation = String(receipt.invocation.operation);
+      const { documentId, version, digest } = receipt.result;
+      return [
+        {
+          ref: {
+            kind: 'document',
+            id: String(documentId),
+            version: String(version),
+            digest: String(digest)
+          },
+          role: reading.has(operation) ? 'read' : 'changed',
+          operation
+        }
+      ];
     },
     reference(tool, result) {
       if (!isRecordedOfficeUseTool(tool) && !retired(tool)) return;

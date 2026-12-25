@@ -92,17 +92,25 @@ async function pluginHost() {
   registerStandardPluginRoutes(app, { service, resolveActor: () => actor });
   const post = (path: string, payload: Record<string, unknown>) =>
     app.inject({ method: 'POST', url: '/api/v1/standard-plugins' + path, payload });
+  let release: (() => void) | undefined;
+  const register = () => {
+    const previous = release;
+    release = readInstalledModelServicesFrom(service);
+    previous?.();
+    return release;
+  };
   async function close() {
+    release?.();
     modelServiceDirectory.configure(actor.tenantId, { installed: [], disabled: [] });
     await app.close();
     await db.close();
     await rm(temporary, { recursive: true, force: true });
   }
-  return { app, actor, service, permissions, post, close };
+  return { app, actor, service, permissions, post, register, close };
 }
 
 it('installs a Model service for the organization and registers it only while enabled after review', async () => {
-  const { actor, service, post, close } = await pluginHost();
+  const { actor, register, post, close } = await pluginHost();
   const address = 'https://inference.acme.example/v1';
   try {
     const imported = await post('/imports', {
@@ -159,7 +167,7 @@ it('installs a Model service for the organization and registers it only while en
 
     // Another process of the same host learns of the installation from the platform.
     modelServiceDirectory.configure(actor.tenantId, { installed: [] });
-    readInstalledModelServicesFrom(service);
+    const detach = register();
     await syncModelServicePolicy(policies, actor.tenantId);
     expect(matchModelServiceEndpoint(address, actor.tenantId)?.service.id).toBe(
       'Model/acme/inference'
@@ -168,6 +176,11 @@ it('installs a Model service for the organization and registers it only while en
       matchModelServiceRoute(address, 'openai.chat', actor.tenantId)?.parameterProfiles
     ).toMatchObject([{ models: ['acme-pro'], profile: { revision: 'acme-chat-1' } }]);
     const held = modelServiceDirectory.installed(actor.tenantId);
+    detach();
+    expect(matchModelServiceEndpoint(address, actor.tenantId)).toBeUndefined();
+    register();
+    await syncModelServicePolicy(policies, actor.tenantId);
+    expect(modelServiceDirectory.installed(actor.tenantId)).toEqual(held);
 
     const disabled = await post(`/installations/${installation.id}/disable`, {
       expectedControlVersion: enabled.json().controlVersion
@@ -177,12 +190,33 @@ it('installs a Model service for the organization and registers it only while en
 
     // A process still holding the registration drops it once it reads the platform again.
     modelServiceDirectory.configure(actor.tenantId, { installed: held });
-    readInstalledModelServicesFrom(service);
+    register();
     await syncModelServicePolicy(policies, actor.tenantId);
     expect(matchModelServiceEndpoint(address, actor.tenantId)).toBeUndefined();
   } finally {
     await close();
   }
+  await expect(syncModelServicePolicy(policies, actor.tenantId, true)).resolves.toBeUndefined();
+});
+
+it('keeps a replacement source authoritative until it closes', async () => {
+  const tenant = newEntityId();
+  const source = {
+    async activeComponents(): Promise<never> {
+      throw Error('plugin storage unavailable');
+    }
+  };
+  const previous = readInstalledModelServicesFrom(source);
+  const current = readInstalledModelServicesFrom(source);
+  previous();
+  try {
+    await expect(syncModelServicePolicy(policies, tenant)).rejects.toThrow(
+      'plugin storage unavailable'
+    );
+  } finally {
+    current();
+  }
+  await expect(syncModelServicePolicy(policies, tenant, true)).resolves.toBeUndefined();
 });
 
 it('approves the exact Atlas script and restores its executable routes without publishing code', async () => {
@@ -201,7 +235,7 @@ it('approves the exact Atlas script and restores its executable routes without p
     )
   );
   expect(changed.digest).not.toBe(preview.digest);
-  const { app, actor, service, permissions, post, close } = await pluginHost();
+  const { app, actor, service, register, permissions, post, close } = await pluginHost();
   const address = 'https://api.atlas.example/v1';
   const current = () => matchModelServiceRoute(address, 'model.extension', actor.tenantId);
   const safe = (body: string) => {
@@ -294,7 +328,7 @@ it('approves the exact Atlas script and restores its executable routes without p
     expect(matchModelServiceEndpoint(address, newEntityId())).toBeUndefined();
 
     modelServiceDirectory.configure(actor.tenantId, { installed: [] });
-    readInstalledModelServicesFrom(service);
+    register();
     const services = await get('/api/self/v1/maas/model-services');
     expect(services.data.installed).toMatchObject([{ service: { id: 'Model/example/atlas' } }]);
     const route = current()!;

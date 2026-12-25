@@ -1,0 +1,33 @@
+{
+  "name": "@keeco/developer",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "keeco": {
+    "tier": "kernel"
+  },
+  "type": "module",
+  "bin": {
+    "keeco": "./bin/keeco.mjs"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "bin",
+    "dist"
+  ],
+  "dependencies": {
+    "@keeco/agent-runtime": "0.1.0",
+    "@keeco/connections": "0.1.0",
+    "@keeco/contracts": "0.1.0",
+    "@keeco/ids": "0.1.0",
+    "@keeco/imports": "0.1.0",
+    "acorn": "8.18.0",
+    "yaml": "2.9.1",
+    "zod": "4.6.6"
+  }
+}

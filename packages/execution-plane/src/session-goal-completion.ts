@@ -450,7 +450,6 @@ async function completeFromFinish(
   return 'completed';
 }
 
-/** Record one round of a natural goal; only a stop, a blocking question, a blocked report, two idle rounds or three failed rounds pause it. */
 async function settleNaturalRound(
   options: GoalSettleOptions,
   input: SessionInputRecord,
@@ -502,7 +501,9 @@ async function settleNaturalRound(
       let outcome: SessionGoalRoundOutcome;
       let settle:
         { failureReason?: SessionGoalAttention['reason']; delegationPending?: boolean } | undefined;
-      if (stopped) outcome = 'interrupted';
+      // Retrying an unconfirmed effect in another run could perform it twice. Only an explicit resume may restart the goal.
+      if (stopped || (run.status === 'failed' && run.failure?.code === 'unknown_side_effect'))
+        outcome = 'interrupted';
       else if (run.status === 'failed') {
         outcome = 'failed';
         settle = { failureReason: goalRefusalReason(run.failure?.code ?? '') };

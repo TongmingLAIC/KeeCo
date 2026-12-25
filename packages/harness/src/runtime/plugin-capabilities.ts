@@ -1,6 +1,7 @@
 import type { Fiber } from '@keeco/cordis';
 import {
   canonicalPluginContract as canonical,
+  pluginAccountOperation,
   pluginContractOf,
   PluginCapabilityMismatch,
   type PluginDeclaration
@@ -34,14 +35,18 @@ export function verifyPluginCapabilities(
       if (!root) throw new PluginCapabilityMismatch('Missing capability entry: ' + cap.entry);
       if (cap.availability === 'host') continue;
       let present = false;
-      if (cap.kind === 'session')
-        present = sessionCapabilities(root.entry!.options.name).includes(cap.id);
-      if (cap.kind === 'connector') {
+      const account = pluginAccountOperation(cap);
+      if (account) {
         const connections = root.ctx.get('connections' as never) as
           | { ownsOperation?(entry: object, connector: string, operation: string): boolean }
           | undefined;
-        present = !!connections?.ownsOperation?.(root.entry!, cap.connector!, cap.operation!);
-      }
+        present = !!connections?.ownsOperation?.(
+          root.entry!,
+          account.connectorId,
+          account.operationId
+        );
+      } else if (cap.kind === 'session')
+        present = sessionCapabilities(root.entry!.options.name).includes(cap.id);
       if ((cap.kind === 'service' || cap.kind === 'application') && cap.service && cap.operation) {
         const owned = [
           root,

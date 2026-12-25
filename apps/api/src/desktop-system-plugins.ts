@@ -12,7 +12,8 @@ import type { LocalPluginAdmission } from './local-plugin-authority.js';
 import { PluginUnavailableError } from './plugin-errors.js';
 
 type Owner = { ownerId: string; deviceId: string; userId: string; tenantId: string };
-type Platform = 'macos' | 'windows';
+const platforms = ['macos', 'windows', 'linux'] as const;
+type Platform = (typeof platforms)[number];
 type Domain = keyof typeof systemFactories;
 type Provider = (typeof desktopNativePorts)[number];
 type Cleanup = () => void | Promise<void>;
@@ -70,7 +71,7 @@ async function mountProvider(
     }
   ]);
 
-  const gate: DesktopServiceGate = {
+  const gate: DesktopServiceGate<Platform> = {
     platform,
     available,
     enabled: () => !!active || (!activated && !host.installationId(packageKey)),
@@ -122,25 +123,27 @@ async function mountProvider(
 }
 
 export async function mountDesktopSystemPlugins(host: DesktopHost) {
-  const platform = hostOperatingSystem(host.platform);
-  const gates: Partial<Record<Provider, DesktopServiceGate>> = {};
+  const system = hostOperatingSystem(host.platform);
+  const platform = platforms.find((name) => name === system);
+  const gates: Partial<Record<Exclude<Provider, 'notifications'>, DesktopServiceGate>> & {
+    notifications?: DesktopServiceGate<Platform>;
+  } = {};
   const offerProbes = new Map<string, () => Promise<boolean>>();
   const refresh = new Map<string, () => void>();
   const channel = host.channel;
-  if (channel && (platform === 'macos' || platform === 'windows')) {
+  if (channel && platform) {
     const probes: Record<Provider, () => Promise<boolean>> = {
       computer: async () => host.nativeComputer,
       terminal: async () => (await channel.userTerminalsAvailable?.()) === true,
       audio: async () => (await channel.systemAudioAvailable?.()) === true,
-      notifications: async () =>
-        !!channel.syncAgendaReminders &&
-        (!channel.agendaRemindersAvailable || (await channel.agendaRemindersAvailable()))
+      notifications: async () => (await channel.systemNotificationsAvailable?.()) === true
     };
     for (const domain of Object.keys(systemFactories) as Domain[]) {
       const provider = desktopProviders[domain];
       const mounted = await mountProvider(host, platform, domain, probes[provider]);
       if (mounted) {
-        gates[provider] = mounted.gate;
+        if (provider === 'notifications') gates.notifications = mounted.gate;
+        else if (platform !== 'linux') gates[provider] = { ...mounted.gate, platform };
         refresh.set(mounted.packageKey, mounted.changed);
         offerProbes.set(domain, probes[provider]);
       }

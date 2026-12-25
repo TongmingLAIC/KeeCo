@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 300" width="1120" height="300" role="img" aria-labelledby="title detail" font-family="-apple-system, BlinkMacSystemFont, &quot;PingFang SC&quot;, &quot;Microsoft YaHei&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif">
+  <title id="title">灵玑与 KeeCo 的四层职责</title>
+  <desc id="detail">应用框架向独立应用提供公共契约，依托智能体框架已有的会话、规划和执行能力。</desc>
+  <rect x="0" y="0" width="1120" height="300" rx="0" fill="#FFFFFF"/>
+  <rect x="2" y="4" width="1116" height="66" rx="10" fill="#EDF3F6"/>
+  <rect x="2" y="4" width="291" height="66" rx="10" fill="#153449"/>
+  <text x="148" y="46" font-size="25" font-weight="600" fill="#FFFFFF" text-anchor="middle">AI 原生应用生态</text>
+  <path d="M545 22v30 M813 22v30" fill="none" stroke="#C7D8DF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="420" y="45" font-size="23" font-weight="500" fill="#153449" text-anchor="middle">独立开发与发行</text>
+  <text x="680" y="45" font-size="23" font-weight="500" fill="#153449" text-anchor="middle">专业应用</text>
+  <text x="966" y="45" font-size="23" font-weight="500" fill="#153449" text-anchor="middle">应用间协作</text>
+  <rect x="2" y="79" width="1116" height="66" rx="10" fill="#E4F4EF"/>
+  <rect x="2" y="79" width="291" height="66" rx="10" fill="#007568"/>
+  <text x="148" y="121" font-size="25" font-weight="600" fill="#FFFFFF" text-anchor="middle">KeeCo 应用框架</text>
+  <path d="M545 97v30 M813 97v30" fill="none" stroke="#C7D8DF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="420" y="120" font-size="23" font-weight="600" fill="#007568" text-anchor="middle">统一应用模型</text>
+  <text x="680" y="120" font-size="23" font-weight="600" fill="#007568" text-anchor="middle">跨应用组合契约</text>
+  <text x="966" y="120" font-size="23" font-weight="600" fill="#007568" text-anchor="middle">业务状态与结果一致性</text>
+  <rect x="2" y="154" width="1116" height="66" rx="10" fill="#EDF3F6"/>
+  <rect x="2" y="154" width="291" height="66" rx="10" fill="#153449"/>
+  <text x="148" y="196" font-size="25" font-weight="600" fill="#FFFFFF" text-anchor="middle">KeeCo 智能体框架</text>
+  <path d="M545 172v30 M813 172v30" fill="none" stroke="#C7D8DF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="420" y="195" font-size="23" font-weight="500" fill="#153449" text-anchor="middle">会话与上下文</text>
+  <text x="680" y="195" font-size="23" font-weight="500" fill="#153449" text-anchor="middle">规划与执行</text>
+  <text x="966" y="195" font-size="23" font-weight="500" fill="#153449" text-anchor="middle">模型与工具调度</text>
+  <rect x="2" y="229" width="1116" height="66" rx="10" fill="#EDF3F6"/>
+  <rect x="2" y="229" width="291" height="66" rx="10" fill="#153449"/>
+  <text x="148" y="271" font-size="25" font-weight="600" fill="#FFFFFF" text-anchor="middle">灵玑 OS</text>
+  <path d="M545 247v30 M813 247v30" fill="none" stroke="#C7D8DF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="420" y="270" font-size="23" font-weight="500" fill="#153449" text-anchor="middle">运行环境</text>
+  <text x="680" y="270" font-size="23" font-weight="500" fill="#153449" text-anchor="middle">系统资源</text>
+  <text x="966" y="270" font-size="23" font-weight="500" fill="#153449" text-anchor="middle">基础服务</text>
+</svg>

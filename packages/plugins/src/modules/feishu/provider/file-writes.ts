@@ -180,6 +180,11 @@ export function createFeishuFileWriter(options: FeishuFileWriteBinding): Connect
         requiredScopes: ['space:document:move'],
         dataClasses: [...dataClasses, 'external-write'],
         resourceType: 'feishu.file-move',
+        businessOperation: {
+          scope: 'feishu.file-move',
+          objectFields: ['fileToken'],
+          checkTool: ''
+        },
         inputSchema: z.toJSONSchema(selectionSchema),
         timeoutMs: 30_000
       }

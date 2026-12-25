@@ -6,6 +6,7 @@ import type { ConnectionInteractionView } from '@keeco/contracts';
 import { AuthContext, type AuthContextValue } from '@keeco/shared/auth/AuthContext';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { SessionConnectionRequiredCard } from '@keeco/shared/pluginUI/workspaceConnections';
+import { withConnectionClock } from '@keeco/shared/pluginUI/connectionDeadline';
 import { ConnectionPluginSetup, SessionPluginSetup } from './SessionPluginSetup';
 
 vi.mock('@keeco/shared/api/client', async (original) => ({
@@ -210,7 +211,7 @@ it.each(['owner change', 'expiry'])(
   }
 );
 
-it('preserves an existing account choice after enabling instead of starting another consent', async () => {
+it('preserves the account choice through plugin setup when the client clock is ahead of the server', async () => {
   const open = vi.spyOn(window, 'open').mockReturnValue(null);
   get.mockResolvedValue(catalog('installed_disabled'));
   command.mockImplementation(async () => {
@@ -218,21 +219,53 @@ it('preserves an existing account choice after enabling instead of starting anot
     return {};
   });
   render(
-    setup()('local', undefined, {
-      ...request,
-      requirement: {
-        ...request.requirement,
-        reason: 'choose',
-        candidates: [
-          { kind: 'local', connectionId: 'existing', label: '工作账号', serviceAuthorization: true }
-        ]
-      }
-    })
+    setup()(
+      'local',
+      undefined,
+      withConnectionClock(
+        {
+          ...request,
+          expiresAt: '2000-01-01T00:01:00Z',
+          requirement: {
+            ...request.requirement,
+            reason: 'choose',
+            candidates: [
+              {
+                kind: 'local',
+                connectionId: 'existing',
+                label: '工作账号',
+                serviceAuthorization: true
+              }
+            ]
+          }
+        },
+        () => Date.parse('2000-01-01T00:00:00Z')
+      )
+    )
   );
   fireEvent.click(await screen.findByRole('button', { name: '启用并继续' }));
   await screen.findByRole('radio', { name: '工作账号' });
   expect(open).not.toHaveBeenCalled();
   expect(command).toHaveBeenCalledOnce();
+  expect(respond).not.toHaveBeenCalled();
+});
+
+it('blocks an expired action even when the local clock is behind the server', async () => {
+  let now = Date.parse(request.expiresAt) - 60_000;
+  const open = vi.spyOn(window, 'open').mockReturnValue(null);
+  get.mockResolvedValue(catalog('installed_disabled'));
+  render(
+    setup()(
+      'local',
+      undefined,
+      withConnectionClock(request, () => now)
+    )
+  );
+  const button = await screen.findByRole('button', { name: '启用并继续' });
+  now += 60_000;
+  fireEvent.click(button);
+  expect(open).not.toHaveBeenCalled();
+  expect(command).not.toHaveBeenCalled();
   expect(respond).not.toHaveBeenCalled();
 });
 

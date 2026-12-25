@@ -87,7 +87,6 @@ try {
     throw Error('Online account view must declare unavailable local host facilities');
   const accountRoutes = [];
   for (const [url, expected] of [
-    ['/api/v1/personal-todos', 200],
     ['/api/v1/running-agents', 200],
     ['/api/v1/meeting-research', 200],
     ['/api/v1/session-aliases/assistant/missing-test-reference', 404]

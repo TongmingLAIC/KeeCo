@@ -1,7 +1,14 @@
-import { sessionResourceGuide } from '../plugins/useSessionResources';
-import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  within
+} from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { SessionTabs, SessionTabStart } from './SessionTabs';
+import { SessionTabs } from './SessionTabs';
 import { useSessionTabs } from './useSessionTabs';
 import { ContentLoadingBoundary } from '@keeco/components/basic/ContentLoadingBoundary';
 import { ContentState } from '@keeco/components/basic/ContentState';
@@ -43,41 +50,6 @@ it('keeps a restored conversation usable while a retained file pane is loading',
   );
   expect(document.querySelector('.sess-tab-document[hidden] [aria-busy=true]')).toBeTruthy();
   expect(screen.getByLabelText('消息输入').closest('[inert],[aria-hidden=true]')).toBeNull();
-});
-
-it('opens mobile goals and files without offering unavailable project tools', () => {
-  const onOpen = vi.fn();
-  const onFile = vi.fn();
-  const onProject = vi.fn();
-  const view = render(
-    <SessionTabStart
-      hasSession
-      localMobile
-
-      onOpen={onOpen}
-      onOpenFile={onFile}
-      primaryAction={{ label: '项目文件', onClick: onProject }}
-    />
-  );
-  fireEvent.click(screen.getByRole('button', { name: '目标与续行' }));
-  expect(onOpen).toHaveBeenCalledWith('goals');
-  fireEvent.click(screen.getByRole('button', { name: '项目文件' }));
-  expect(onProject).toHaveBeenCalledOnce();
-  fireEvent.click(screen.getByRole('button', { name: '打开文档' }));
-  expect(onFile).toHaveBeenCalledOnce();
-  expect(screen.queryByText('变更')).toBeNull();
-  expect(screen.queryByText('更多工具')).toBeNull();
-  view.rerender(
-    <SessionTabStart
-      hasSession
-      localMobile
-      goalsAvailable={false}
-
-      onOpen={onOpen}
-      onOpenFile={onFile}
-    />
-  );
-  expect(screen.queryByText('目标与续行')).toBeNull();
 });
 
 it('focuses only the active browser address and restores the latest page after Escape', () => {
@@ -133,35 +105,31 @@ it('focuses only the active browser address and restores the latest page after E
   expect(navigate).not.toHaveBeenCalled();
 });
 
-it('hides duplicate add and close affordances on the sole guide, keeping collapse available', () => {
+it('lists what is open in a sheet on phones, where there is no tab strip', async () => {
+  viewport.compact = true;
+  const onOpenChange = vi.fn();
   const props = {
-    tabs: [{ key: 'start:1', kind: 'start' as const, title: '新标签页' }],
-    active: 'start:1',
+    tabs: [
+      { key: 'goals', kind: 'goals' as const, title: '目标与续行' },
+      { key: 'changes', kind: 'changes' as const, title: '产物与变更' }
+    ],
+    active: null,
     full: false,
     onSelect: vi.fn(),
     onClose: vi.fn(),
-    onCloseMany: vi.fn(),
-    onNew: vi.fn(),
     onHide: vi.fn(),
     renderTab: () => null,
     documentPane: null
   };
-  const mounted = render(<SessionTabs {...props} />);
-  expect(screen.queryByRole('button', { name: '新建标签页' })).toBeNull();
-  expect(screen.queryByRole('button', { name: '关闭标签页：新标签页' })).toBeNull();
-  fireEvent.keyDown(screen.getByRole('tab'), { key: 'Delete' });
-  expect(props.onCloseMany).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: '收起标签页' }));
-  expect(props.onHide).toHaveBeenCalledOnce();
-  mounted.rerender(
-    <SessionTabs
-      {...props}
-      tabs={[{ key: 'browser', kind: 'browser', title: '浏览器' }]}
-      active="browser"
-    />
-  );
-  expect(screen.getByRole('button', { name: '新建标签页' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: '关闭标签页：浏览器' })).toBeTruthy();
+  const mounted = render(<SessionTabs {...props} openItems={{ open: false, onOpenChange }} />);
+  expect(screen.queryByRole('dialog', { name: '已打开' })).toBeNull();
+  mounted.rerender(<SessionTabs {...props} openItems={{ open: true, onOpenChange }} />);
+  const sheet = within(await screen.findByRole('dialog', { name: '已打开' }));
+  fireEvent.click(sheet.getByRole('button', { name: '关闭产物与变更' }));
+  expect(props.onClose).toHaveBeenCalledWith('changes');
+  fireEvent.click(sheet.getByRole('button', { name: '目标与续行' }));
+  expect(props.onSelect).toHaveBeenCalledWith('goals');
+  expect(onOpenChange).toHaveBeenLastCalledWith(false);
 });
 
 it('retries a failed browser restore and a disconnected session from the same notice', () => {
@@ -209,7 +177,7 @@ it('keeps the conversation and other tabs usable when one tab fails to render', 
         <input aria-label="会话草稿" defaultValue="保留草稿" />
         <SessionTabs
           tabs={[
-            { key: 'bad', kind: 'start', title: '故障标签' },
+            { key: 'bad', kind: 'changes', title: '故障标签' },
             { key: 'good', kind: 'goals', title: '目标' }
           ]}
           active="bad"
@@ -233,7 +201,7 @@ it('keeps the conversation and other tabs usable when one tab fails to render', 
   }
 });
 
-it('switches to an existing document with the keyboard without consuming the guide', async () => {
+it('switches to an existing document with the keyboard', async () => {
   function Workspace() {
     const tabs = useSessionTabs('keyboard-replace');
     return (
@@ -246,7 +214,7 @@ it('switches to an existing document with the keyboard without consuming the gui
               title: '阅读.docx',
               file: { documentId: 'word', name: '阅读.docx' }
             });
-            tabs.newTab();
+            tabs.openTool('goals');
           }}
         >
           准备标签
@@ -264,10 +232,10 @@ it('switches to an existing document with the keyboard without consuming the gui
   }
   render(<Workspace />);
   fireEvent.click(screen.getByRole('button', { name: '准备标签' }));
-  const start = screen.getByRole('tab', { name: '新标签页' });
-  start.focus();
-  await act(async () => fireEvent.keyDown(start, { key: 'ArrowLeft' }));
-  expect(start.isConnected).toBe(true);
+  const goals = screen.getByRole('tab', { name: '目标与续行' });
+  goals.focus();
+  await act(async () => fireEvent.keyDown(goals, { key: 'ArrowLeft' }));
+  expect(goals.isConnected).toBe(true);
   expect(document.activeElement).toBe(screen.getByRole('tab', { name: '阅读.docx' }));
 });
 
@@ -276,7 +244,6 @@ it('keeps tab navigation and actions reachable when widening the workspace', () 
     tabs: [{ key: 'goals', kind: 'goals' as const, title: '目标与续行' }],
     active: 'goals',
     full: false,
-    onNew: vi.fn(),
     onSelect: vi.fn(),
     onClose: vi.fn(),
     onHide: vi.fn(),
@@ -285,16 +252,11 @@ it('keeps tab navigation and actions reachable when widening the workspace', () 
     resize: { width: 400, min: 360, max: 800, onResize: vi.fn(), onReset: vi.fn() }
   };
   const mounted = render(<SessionTabs {...props} />);
-  const list = screen.getByRole('tablist', { name: '协作内容' });
-  let available = 291;
-  Object.defineProperty(list, 'clientWidth', { get: () => available });
-  Object.defineProperty(list, 'scrollWidth', { get: () => 454 });
-  list.parentElement!.style.columnGap = '4px';
-  mounted.rerender(<SessionTabs {...props} resize={{ ...props.resize, width: 456 }} />);
-  const menu = screen.getByRole('button', { name: '打开标签页菜单' });
-  menu.getBoundingClientRect = () => ({ width: 32 }) as DOMRect;
-  available = 435;
-  mounted.rerender(<SessionTabs {...props} resize={{ ...props.resize, width: 600 }} />);
+  expect(screen.queryByRole('button', { name: '打开标签页菜单' })).toBeNull();
+  const tabs = [...props.tabs, { key: 'changes', kind: 'changes' as const, title: '产物与变更' }];
+  mounted.rerender(<SessionTabs {...props} tabs={tabs} resize={{ ...props.resize, width: 456 }} />);
+  expect(screen.getByRole('button', { name: '打开标签页菜单' })).toBeTruthy();
+  mounted.rerender(<SessionTabs {...props} tabs={tabs} resize={{ ...props.resize, width: 600 }} />);
   expect(screen.getByRole('button', { name: '打开标签页菜单' })).toBeTruthy();
 });
 
@@ -421,12 +383,7 @@ it('clears tabs between conversations and leaves full view when the last tab clo
   const { result, rerender } = renderHook(({ scope }) => useSessionTabs(scope), {
     initialProps: { scope: 'one' }
   });
-  act(() => result.current.newTab(true));
-  act(() =>
-    result.current.openTool('browser', {
-      replaceTab: result.current.captureTarget(result.current.active!)
-    })
-  );
+  act(() => result.current.openTool('browser', { full: true }));
   expect(result.current.full).toBe(true);
   act(() => result.current.close(result.current.active!));
   expect(result.current.full).toBe(false);
@@ -449,7 +406,6 @@ it('keeps panel drafts mounted while switching and hiding; supports keyboard tab
           onSelect={tabs.select}
           onClose={tabs.close}
           onHide={tabs.hide}
-          onNew={tabs.newTab}
           onToggleFull={tabs.toggleFull}
           documentPane={null}
           renderTab={(tab) => <input aria-label={tab.title + '草稿'} defaultValue="" />}
@@ -481,14 +437,13 @@ it('bounds separator keyboard resizing and supports reset', () => {
     onReset = vi.fn();
   render(
     <SessionTabs
-      tabs={[{ key: 'start', kind: 'start', title: '新标签页' }]}
-      active="start"
+      tabs={[{ key: 'goals', kind: 'goals', title: '目标与续行' }]}
+      active="goals"
       full={false}
       resize={{ width: 600, min: 360, max: 800, onResize, onReset }}
       onSelect={() => {}}
       onClose={() => {}}
       onHide={() => {}}
-      onNew={() => {}}
       onToggleFull={() => {}}
       documentPane={null}
       renderTab={() => null}
@@ -505,90 +460,11 @@ it('bounds separator keyboard resizing and supports reset', () => {
   expect(onReset).toHaveBeenCalledOnce();
 });
 
-it('opens shortcuts on demand without loading runtime artifacts on the home', async () => {
-  const fetch = vi.spyOn(globalThis, 'fetch');
-  const onOpen = vi.fn();
-  const onOpenFile = vi.fn();
-  try {
-    render(
-      <SessionTabStart
-        hasSession
-        {...sessionResourceGuide?.(onOpen)}
-        onOpen={onOpen}
-        onOpenFile={onOpenFile}
-      />
-    );
-    expect(screen.getByRole('region', { name: '标签页首页' })).toBeTruthy();
-    expect(screen.queryByRole('heading')).toBeNull();
-    expect(screen.queryByRole('menu')).toBeNull();
-    expect(screen.queryByRole('button', { name: '收藏夹' })).toBeNull();
-    expect(screen.queryByLabelText('本次对话的产物')).toBeNull();
-    expect(fetch).not.toHaveBeenCalled();
-    expect(onOpen).not.toHaveBeenCalled();
-    for (const [label, kind] of [
-      ['变更', 'changes'],
-      ['浏览器', 'browser'],
-      ['电脑操作', 'computer'],
-      ['目标与续行', 'goals'],
-      ['会话分支', 'fork'],
-      ['参与与权限', 'participants']
-    ]) {
-      if (kind === 'changes' || kind === 'browser')
-        fireEvent.click(screen.getByRole('button', { name: label }));
-      else {
-        fireEvent.click(screen.getByRole('button', { name: '更多工具' }));
-        fireEvent.click(await screen.findByRole('menuitem', { name: label }));
-      }
-      expect(onOpen).toHaveBeenLastCalledWith(kind);
-    }
-    fireEvent.click(screen.getByRole('button', { name: '打开文档' }));
-    expect(onOpenFile).toHaveBeenCalledOnce();
-  } finally {
-    fetch.mockRestore();
-  }
-});
-
-it('keeps document tools without exposing browser or computer controls on a host without interaction resources', async () => {
-  viewport.compact = true;
-  const onOpenFile = vi.fn();
-  render(
-    <SessionTabStart
-      hasSession
-
-      onOpen={vi.fn()}
-      onOpenFile={onOpenFile}
-    />
-  );
-  expect(screen.queryByRole('button', { name: '浏览器' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '打开文档' }));
-  expect(onOpenFile).toHaveBeenCalledOnce();
-  fireEvent.click(screen.getByRole('button', { name: '更多工具' }));
-  expect(await screen.findByRole('menuitem', { name: '目标与续行' })).toBeTruthy();
-  expect(screen.queryByRole('menuitem', { name: '电脑操作' })).toBeNull();
-});
-
-it('hides unavailable shortcuts for drafts', async () => {
-  const props = { onOpen: vi.fn(), onOpenFile: vi.fn() };
-  const view = render(<SessionTabStart {...props} hasSession={false} />);
-  expect(screen.queryByRole('button', { name: '收藏夹' })).toBeNull();
-  for (const name of ['目标与续行', '会话分支', '参与与权限']) {
-    expect(screen.queryByRole('button', { name })).toBeNull();
-  }
-  expect(screen.getAllByRole('button').every((button) => !button.hasAttribute('disabled'))).toBe(
-    true
-  );
-  view.rerender(<SessionTabStart {...props} hasSession />);
-  fireEvent.click(screen.getByRole('button', { name: '更多工具' }));
-  expect(await screen.findByRole('menuitem', { name: '参与与权限' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('menuitem', { name: '目标与续行' }));
-  expect(props.onOpen).toHaveBeenCalledWith('goals');
-});
-
 it('releases drag interaction on cancellation, lost capture and full view without further resizing', () => {
   const onResize = vi.fn();
   const props = {
-    tabs: [{ key: 'start', kind: 'start' as const, title: '新标签页' }],
-    active: 'start',
+    tabs: [{ key: 'goals', kind: 'goals' as const, title: '目标与续行' }],
+    active: 'goals',
     full: false,
     resize: { width: 600, min: 360, max: 800, onResize, onReset: vi.fn() },
     onSelect: vi.fn(),
@@ -709,7 +585,7 @@ it('runs a background tab context command against that tab without selecting it'
     onCloseMany = vi.fn();
   render(
     <SessionTabs
-      tabs={['a', 'b', 'c'].map((key) => ({ key, kind: 'start', title: key }))}
+      tabs={['a', 'b', 'c'].map((key) => ({ key, kind: 'goals', title: key }))}
       active="a"
       full={false}
       onSelect={onSelect}
@@ -847,29 +723,6 @@ it('allows closes in a new conversation while an old close waits, without releas
   expect(wait).toHaveBeenCalledTimes(2);
   await act(async () => finishes[1]!());
   expect(screen.queryByRole('tab')).toBeNull();
-});
-
-it('opens project files and changes directly and keeps session artifacts separately reachable', async () => {
-  const onOpen = vi.fn();
-  const files = vi.fn();
-  const changes = vi.fn();
-  render(
-    <SessionTabStart
-      hasSession
-      onOpen={onOpen}
-      onOpenFile={vi.fn()}
-      primaryAction={{ label: '项目文件', onClick: files }}
-      openChanges={changes}
-    />
-  );
-  fireEvent.click(screen.getByRole('button', { name: '项目文件' }));
-  fireEvent.click(screen.getByRole('button', { name: '变更' }));
-  expect(files).toHaveBeenCalledOnce();
-  expect(changes).toHaveBeenCalledOnce();
-  expect(onOpen).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('更多工具'));
-  fireEvent.click(await screen.findByRole('menuitem', { name: '会话产物' }));
-  expect(onOpen).toHaveBeenCalledWith('changes');
 });
 
 it('retains the same editor and draft when moving between desktop tabs and the phone drawer', () => {

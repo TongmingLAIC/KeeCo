@@ -1,4 +1,5 @@
 import { recordedResultProducts } from '@keeco/plugins/composition/recorded-results';
+import { verifiedProjectCases } from './capability-projects.js';
 import { openCodingDelivery, verifyLocalCodingFinish } from './local-coding-finish.js';
 import { HarnessError } from '@keeco/harness/runtime/types';
 import { localSessionDeliveryAccess } from './local-session-delivery-access.js';
@@ -66,7 +67,12 @@ export async function openLocalSessionCapabilities(options: {
   sessions: SessionService;
   observeCalendar?: GoalCalendarObserver;
   execution: SessionExecutionPort;
-  runs(): Pick<import('@keeco/agent-runtime').RunStore, 'getRun' | 'listNativeToolResults'>;
+  runs(): Pick<
+    import('@keeco/agent-runtime').RunStore,
+    'getRun' | 'listNativeToolResults' | 'revalidateSessionRun'
+  >;
+  permissions():
+    Pick<import('@keeco/execution-plane').CapabilityPermissions, 'assertCall'> | undefined;
   artifacts: ArtifactService;
   documents?: DocumentStore;
   /** The file catalog's live document names; a rename never rewrites a revision. */
@@ -379,7 +385,14 @@ export async function openLocalSessionCapabilities(options: {
       sessionId,
       run.id,
       checks,
-      context.get('workspaceFiles')
+      context.get('workspaceFiles'),
+      () =>
+        verifiedProjectCases(run, rootId, {
+          folders: context.get('localProjectFolders'),
+          files: context.get('workspaceFiles'),
+          runs: options.runs(),
+          permissions: options.permissions()
+        })
     );
     if ((await options.codingRoot(actor, sessionId)) !== rootId)
       throw new HarnessError(

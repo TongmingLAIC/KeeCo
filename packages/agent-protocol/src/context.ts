@@ -78,7 +78,49 @@ export interface RunSessionContext {
     meetingSource?: import('@keeco/contracts').MeetingContextSource;
     contentParts?: readonly import('./messages.js').ModelContentPart[];
     inputId: string | null;
+    /** Position in the Session log; 0 for facts the host adds and for inherited history. */
+    seq?: number;
   }[];
+}
+
+/** Generated history that a Run leaves out because a source in it failed its check. */
+export interface WithheldHistory {
+  readonly fromSeq: number;
+  readonly throughSeq: number;
+}
+
+type HistorySection = RunSessionContext['sections'][number];
+
+function generatedHistory(section: HistorySection): boolean {
+  if (section.role === 'input' || section.seq === undefined) return false;
+  return section.role !== 'notice' || section.seq > 0 || section.text.includes('"traceReference"');
+}
+
+/** Later replies and copies may quote a source, so they leave together with it.
+ * The user's own messages and the host's facts for this Run always stay. */
+export function sectionsWithoutWithheld<S extends HistorySection>(
+  sections: readonly S[],
+  withheld: WithheldHistory | undefined
+): readonly S[] {
+  return withheld
+    ? sections.filter(
+        (section) =>
+          !generatedHistory(section) ||
+          section.seq! < withheld.fromSeq ||
+          section.seq! > withheld.throughSeq
+      )
+    : sections;
+}
+
+/** Every place generated history can be cut, from leaving out everything to only the newest part. */
+export function historyCuts(sections: RunSessionContext['sections']): WithheldHistory[] {
+  const seqs = sections.filter(generatedHistory).map((section) => section.seq!);
+  const throughSeq = Math.max(...seqs);
+  // Conversation order can differ from log order. A cut covers both.
+  const starts = new Set<number>();
+  let fromSeq = Infinity;
+  for (const seq of seqs.reverse()) starts.add((fromSeq = Math.min(fromSeq, seq)));
+  return [...starts].sort((a, b) => a - b).map((start) => ({ fromSeq: start, throughSeq }));
 }
 
 /** Replay evidence as evidence, never as a new human instruction. */
@@ -241,7 +283,7 @@ export interface AgentSkillInstruction {
   text: string;
 }
 
-export const SESSION_TOOL_RESULT_BYTES = 8 * 1024;
+export const SESSION_TOOL_RESULT_BYTES = 40 * 1024;
 export const ATTACHMENT_TURN_BYTES = 96 * 1024;
 
 export interface AgentContextAssemblyRequest {

@@ -1,6 +1,8 @@
 import {
   ConnectorInvokeError,
-  type ConnectorAdapter,
+  personalOperations,
+  requirePersonalGrant,
+  type PersonalConnectorDefinition,
   type ConnectorInvokeContext,
   type ConnectorOperation,
   type ConnectorRefreshResult
@@ -30,7 +32,7 @@ export interface TestConnectorController {
 }
 
 export interface TestConnectorHandle {
-  readonly adapter: ConnectorAdapter;
+  readonly adapter: PersonalConnectorDefinition;
   readonly controller: TestConnectorController;
 }
 
@@ -113,66 +115,73 @@ export function createInMemoryTestConnector(): TestConnectorHandle {
       throw new ConnectorInvokeError('test_token_expired', 'token was rotated out', true);
   };
 
-  const adapter: ConnectorAdapter = {
+  const adapter: PersonalConnectorDefinition = {
     id: TEST_CONNECTOR_ID,
-    title: 'Test Service (dev/test only)',
-    operations,
-    async connect(input: Record<string, unknown>) {
-      // The "consent" handshake: a pairing code stands in for a real OAuth
-      // redirect; refusal is testable with code 'deny'.
-      if (input['consentCode'] === 'deny')
-        throw new ConnectorInvokeError('test_consent_denied', 'the test account refused consent');
-      return mint();
-    },
-    async refresh(credential): Promise<ConnectorRefreshResult> {
-      refreshCounter += 1;
-      if (expireNextRefresh) {
-        expireNextRefresh = false;
-        return { kind: 'expired' };
-      }
-      if (!isCredential(credential))
+    provider: TEST_CONNECTOR_ID,
+    version: '1.0.0',
+
+    operations: personalOperations(TEST_CONNECTOR_ID, operations),
+    invoke: requirePersonalGrant,
+    personalGrant: {
+      title: 'Test Service (dev/test only)',
+
+      async connect(input: Record<string, unknown>) {
+        // The "consent" handshake: a pairing code stands in for a real OAuth
+        // redirect; refusal is testable with code 'deny'.
+        if (input['consentCode'] === 'deny')
+          throw new ConnectorInvokeError('test_consent_denied', 'the test account refused consent');
+        return mint();
+      },
+      async refresh(credential): Promise<ConnectorRefreshResult> {
+        refreshCounter += 1;
+        if (expireNextRefresh) {
+          expireNextRefresh = false;
+          return { kind: 'expired' };
+        }
+        if (!isCredential(credential))
+          throw new ConnectorInvokeError(
+            'test_bad_credential',
+            'credential is not a test-service token'
+          );
+        return { kind: 'refreshed', credential: mint(), expiresAt: null };
+      },
+      async invoke(
+        operation: string,
+        credential: unknown,
+        input: Record<string, unknown>,
+        context: ConnectorInvokeContext
+      ): Promise<Record<string, unknown>> {
+        invokeCounter += 1;
+        lastInput = input;
+        if (pendingInvokeFailure) {
+          const code = pendingInvokeFailure;
+          pendingInvokeFailure = null;
+          throw new ConnectorInvokeError(code, `injected test failure (${code})`);
+        }
+        requireLiveToken(credential);
+        if (operation === 'echo') return { echo: input };
+        if (operation === 'submit') return { accepted: true, sequence: invokeCounter };
+        if (operation === 'wait') {
+          // Honor §151 cancel: resolve on the caller's signal, never spin.
+          await new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(() => resolve(), 120_000);
+            const signal = context.signal;
+            if (signal) {
+              const onAbort = () => {
+                clearTimeout(timer);
+                reject(new ConnectorInvokeError('test_aborted', 'wait was aborted'));
+              };
+              if (signal.aborted) onAbort();
+              else signal.addEventListener('abort', onAbort, { once: true });
+            }
+          });
+          return { waited: true };
+        }
         throw new ConnectorInvokeError(
-          'test_bad_credential',
-          'credential is not a test-service token'
+          'test_unknown_operation',
+          `unknown test operation ${operation}`
         );
-      return { kind: 'refreshed', credential: mint(), expiresAt: null };
-    },
-    async invoke(
-      operation: string,
-      credential: unknown,
-      input: Record<string, unknown>,
-      context: ConnectorInvokeContext
-    ): Promise<Record<string, unknown>> {
-      invokeCounter += 1;
-      lastInput = input;
-      if (pendingInvokeFailure) {
-        const code = pendingInvokeFailure;
-        pendingInvokeFailure = null;
-        throw new ConnectorInvokeError(code, `injected test failure (${code})`);
       }
-      requireLiveToken(credential);
-      if (operation === 'echo') return { echo: input };
-      if (operation === 'submit') return { accepted: true, sequence: invokeCounter };
-      if (operation === 'wait') {
-        // Honor §151 cancel: resolve on the caller's signal, never spin.
-        await new Promise<void>((resolve, reject) => {
-          const timer = setTimeout(() => resolve(), 120_000);
-          const signal = context.signal;
-          if (signal) {
-            const onAbort = () => {
-              clearTimeout(timer);
-              reject(new ConnectorInvokeError('test_aborted', 'wait was aborted'));
-            };
-            if (signal.aborted) onAbort();
-            else signal.addEventListener('abort', onAbort, { once: true });
-          }
-        });
-        return { waited: true };
-      }
-      throw new ConnectorInvokeError(
-        'test_unknown_operation',
-        `unknown test operation ${operation}`
-      );
     }
   };
 

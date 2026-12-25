@@ -199,6 +199,9 @@ export const CAPACITY_OCCUPYING_STATUSES: readonly ResourceStatus[] = [
   'quarantined'
 ];
 
+/** A page nobody used for this long may give its place to a new one. */
+const IDLE_PAGE_MS = 30 * 60_000;
+
 export class BrowserUseService {
   private readonly resources: ResourceManager;
   private readonly leases: LeaseManager;
@@ -411,12 +414,13 @@ export class BrowserUseService {
           input.signal?.throwIfAborted();
           return this.open(input);
         }
+        if (await this.closeIdlePage(admitted.dispatch.subjectId)) return this.open(input);
         return {
           opened: false,
           dispatchRefused: true,
           error: {
             code: 'capacity_exceeded',
-            message: `This node is at capacity (${live}/${this.deps.capacity.maxLive}). Leave existing tabs open. Use available evidence or another authorized source.`,
+            message: `All ${this.deps.capacity.maxLive} pages of this node are in use, so nothing was opened. Leave existing tabs open. Continue in a page this session already has, or read a public page with web.fetch.`,
             recovery: input.temporary ? 'stop' : 'retry'
           }
         };
@@ -482,6 +486,34 @@ export class BrowserUseService {
         }
       };
     return { ...result, closed: true };
+  }
+
+  /** Closes the page of this person that was unused for longest. A page they ever controlled,
+   * an attached browser and a page some Run still holds always stay. */
+  private async closeIdlePage(subjectId: string): Promise<boolean> {
+    const { store, node } = this.deps;
+    const now = Date.now();
+    const pages = await store.listResourcesByOwner(subjectId, {
+      kind: 'browser',
+      statuses: ['ready', 'active']
+    });
+    let oldest: { id: string; usedAt: number } | undefined;
+    for (const page of pages) {
+      if (page.nodeId !== node.nodeId || page.launchSpec.launchMode !== 'isolated') continue;
+      const leases = await store.listResourceLeases(page.id);
+      if (!leases.length || leases.some((lease) => lease.holder.kind !== 'run')) continue;
+      const usedAt = Math.max(
+        Date.parse(page.updatedAt),
+        ...leases.map((lease) =>
+          Date.parse(lease.releasedAt ?? lease.revokedAt ?? lease.deadlineAt)
+        )
+      );
+      if (now - usedAt >= IDLE_PAGE_MS && (!oldest || usedAt < oldest.usedAt))
+        oldest = { id: page.id, usedAt };
+    }
+    if (!oldest) return false;
+    const closed = await this.resources.close({ resourceId: oldest.id, reason: 'idle_timeout' });
+    return closed.status === 'closed';
   }
 
   private async activate(

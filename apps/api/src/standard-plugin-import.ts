@@ -107,7 +107,6 @@ export interface StandardPluginRoutesOptions extends StandardPluginHosts {
     scope(actor: StandardActor): Promise<'tenant' | 'user'>;
     presentation?(actor: StandardActor): Promise<{
       localAccounts?: boolean;
-      calendarSource?: string;
       enterpriseId?: string;
       onlineConfigurationKey?: string;
       configurationTenantId?: string;

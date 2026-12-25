@@ -8,6 +8,7 @@ import { templateExcerpt } from './template-excerpt.js';
 import {
   modelWriteReceipt,
   pptxInspectionWindow,
+  READING_WINDOW_BYTES,
   withIssues,
   wordInspectionWindow
 } from './model-view.js';
@@ -2752,7 +2753,8 @@ export class OfficeService {
               result.metadata,
               target ? String(target.blockId) : undefined,
               args.offset,
-              args.contentOffset
+              args.contentOffset,
+              READING_WINDOW_BYTES
             ),
             target
           );
@@ -2781,7 +2783,15 @@ export class OfficeService {
       const inspected =
         format === 'pptx' && unscopedModel ? withIssues(result.metadata) : result.metadata;
       if (format === 'pptx' && unscopedModel && args.offset !== undefined)
-        return textResponse(pptxInspectionWindow(inspected, args.offset, args.contentOffset, true));
+        return textResponse(
+          pptxInspectionWindow(
+            inspected,
+            args.offset,
+            args.contentOffset,
+            true,
+            READING_WINDOW_BYTES
+          )
+        );
       const selected =
         format === 'pptx' && reviews.length
           ? selectedPptxMetadata(result.metadata, reviews)

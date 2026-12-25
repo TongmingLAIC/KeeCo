@@ -92,6 +92,7 @@ export interface ManifestResource {
     publicActions?: Record<string, Fields>;
     identities?: Record<string, Fields>;
     connections?: Record<string, Fields>;
+    network?: string[];
     credentials?: Record<
       string,
       {

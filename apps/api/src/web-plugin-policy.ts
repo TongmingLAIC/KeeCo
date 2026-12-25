@@ -90,42 +90,6 @@ export function webPluginPolicy(pool: Pool, plugins: WebPluginAdmission) {
       return result;
     });
   };
-  const withTodos = async <T>(
-    proof: ResourceAuthentication | undefined,
-    required: readonly string[],
-    action: () => Promise<T>
-  ) => {
-    const todos = required.filter((capability) => capability.startsWith('todos.'));
-    const notices = required.filter((capability) => capability.startsWith('notifications.'));
-    if (!todos.length || todos.length + notices.length !== required.length)
-      throw new Error('invalid_todo_policy');
-    if (!proof)
-      throw Object.assign(new Error('todos_invocation_required'), {
-        statusCode: 403,
-        todoPublicMessage: '待办调用缺少受信主体。'
-      });
-    const checks = [await policyFor(proof, 'todos', todos)];
-    if (notices.length) checks.push(await policyFor(proof, 'notifications', notices));
-    return pgTransaction(pool, async (client) => {
-      for (const check of checks) await check(client, true);
-      const result = await action();
-      for (const check of checks) await check(client, true);
-      return result;
-    });
-  };
-  const withNotifications = async <T>(
-    proof: ResourceAuthentication | undefined,
-    capability: string,
-    action: () => Promise<T>
-  ) => {
-    const check = await policyFor(proof, 'notifications', [capability]);
-    return pgTransaction(pool, async (client) => {
-      await check(client, true);
-      const result = await action();
-      await check(client, true);
-      return result;
-    });
-  };
   const withResourceAccess = async <T>(
     proof: ResourceAuthentication | undefined,
     actor: { tenantId: string; userId: string },
@@ -179,8 +143,6 @@ export function webPluginPolicy(pool: Pool, plugins: WebPluginAdmission) {
   return {
     forSession,
     discloseSession,
-    withTodos,
-    withNotifications,
     withMeetingRead,
     withResourceAccess,
     registerSettings

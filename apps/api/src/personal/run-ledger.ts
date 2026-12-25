@@ -1,9 +1,16 @@
-import { withRecordedResultOwners } from '@keeco/plugins/composition/recorded-results';
+import {
+  recordedResourceUses,
+  withRecordedResultOwners
+} from '@keeco/plugins/composition/recorded-results';
 import { unmountedSourceValidators } from '../local-data-model-sources.js';
 import { profileEntries } from '@keeco/plugins/composition';
 import { ownerItemSessionOwnedTools } from '../owner-item-tools.js';
 import { localizedAssetField } from '@keeco/contracts';
-import { createSkillMetadataSource, sessionCompactionEvents } from '@keeco/execution-plane';
+import {
+  createSkillMetadataSource,
+  sessionCompactionEvents,
+  sessionHistoryWithheldEvents
+} from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
 import {
   applyMonitorTimingSchema,
@@ -21,6 +28,7 @@ import {
   coreMemoryHistoryAuthority,
   createGoalModelBudgetResolver,
   createGovernedDispatchModelClient,
+  createOfficeWorkingResourceContributor,
   createBridgedRunRouter,
   createPersonalLocalModelClient,
   createPersonalLocalSessionPreviewPort,
@@ -48,12 +56,11 @@ import { SqlRunToolApprovalPort, type LocalRunLedger } from '@keeco/plugin-platf
 import { localRunLedger } from '../local-run-ledger.js';
 import { isDataSelection } from '../personal-analysis.js';
 import { SessionPreviewHub } from '@keeco/session';
-import { sqliteEngine } from '@keeco/storage/driver';
+import { sqliteCommitFence, sqliteEngine } from '@keeco/storage/driver';
 import { resolveSealedSessionModule } from '../cordis-session-binding.js';
 import { localModelGovernance } from '../local-data-models.js';
 import { createLocalMemoryMaintenanceAuthorizer } from '../local-memory-maintenance-evidence.js';
 import { createLocalOfficeMaintenanceAuthorizer } from '../local-office-maintenance-evidence.js';
-import { createLocalOfficeWorkingResourceContributor } from '../local-office-working-context.js';
 import { createLocalRunCompaction } from '../local-session-compaction.js';
 import { officeUseAuthorizer } from '@keeco/plugins/composition/libraries/documents/session-authority';
 import { openLocalWorkflowExecution } from '../local-workflow-execution.js';
@@ -95,7 +102,8 @@ export async function composeRunLedger(d: SessionPluginsScope) {
     await applyRunLedgerSchema(d.database);
     await applyMonitorTimingSchema(d.database);
     const runs = d.runtime.context.personalLocalRuns;
-    const localLedger = d.localFolderRunLedger ?? localRunLedger(d.database);
+    const localLedger =
+      d.localFolderRunLedger ?? localRunLedger(d.database, { resourceUses: recordedResourceUses });
     const unmounted = unmountedSourceValidators(() => d.runtime.context.personalLocalRuns?.store);
     const validateNativeFileModelInputs = createLocalFileModelInputValidator({
       metadataMany: fileMetadataMany,
@@ -212,6 +220,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
               return () => read().then(checkPeer);
             },
             revalidateSessionRun: (id) => runs.store.revalidateSessionRun!(id),
+            readNativeLastRequest: (id) => runs.store.readNativeLastRequest!(id),
             withBindingCommitGuard: withLocalBindingCommitGuard
           },
           () => d.runtime.agentContext,
@@ -488,7 +497,8 @@ export async function composeRunRouting(
               connected: d.connectedModels,
               observe: sessionCompactionEvents(sessions.store)
             })
-          : undefined
+          : undefined,
+        sessionHistoryWithheldEvents(sessions.store)
       ),
       instructions: {
         instructionsFor: async (binding, context) => {
@@ -802,13 +812,19 @@ export async function composeRunRouting(
         `local-${owner.kind}-history-input`
       );
     if (d.sessionDocuments) {
-      const officeWorkingResources = await createLocalOfficeWorkingResourceContributor({
-        db: d.database,
-        runs: runsLedger.store,
-        documents: d.sessionDocuments,
-        documentAccess,
-        history: d.localSessionEvidence
-      });
+      const engine = sqliteEngine(d.database);
+      const officeWorkingResources = createOfficeWorkingResourceContributor(
+        engine,
+        runsLedger.store,
+        d.sessionDocuments,
+        {
+          authorize: officeUseAuthorizer(engine),
+          access: documentAccess,
+          fence: sqliteCommitFence(d.database),
+          consume: (task) => d.database.withReadConsumerGuard(task)
+        },
+        d.localSessionEvidence
+      );
       d.runtime.context.effect(
         () => d.runtime.agentContext.addContributor(officeWorkingResources),
         'local-office-working-resources'

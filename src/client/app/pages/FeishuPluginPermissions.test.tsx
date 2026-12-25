@@ -86,12 +86,11 @@ const pkg = {
   originalVersion: '1',
   digest: 'release',
   components: [],
-  calendarSource: 'calendar-source',
   publicActions: pluginPublicActions(declaration.capabilities, declaration.publicActions),
   declaredCapabilities: declaration.capabilities,
   capabilityGroups: declaration.capabilityGroups
 };
-function show(withSources = false, withCapabilities = false, route?: string) {
+function show(withCapabilities = false, route?: string) {
   return render(
     <ConfigProvider theme={{ token: { motion: false } }}>
       <MemoryRouter initialEntries={[route ?? '/']}>
@@ -103,11 +102,6 @@ function show(withSources = false, withCapabilities = false, route?: string) {
               installationId="installed"
               pkg={pkg}
               renderCapabilities={withCapabilities ? (groups) => groups?.join(' ') : undefined}
-              resourceControls={
-                withSources
-                  ? { Actions: () => <span>选择来源</span>, Settings: () => null }
-                  : undefined
-              }
             />
           </QueryClientProvider>
         </PluginConnectionOverview.Provider>
@@ -190,7 +184,7 @@ it('keeps the account card focused on permissions and connection management', as
   expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
     '预读与预审',
     '文档与资料',
-    '日历与待办',
+    '日历与任务',
     '工具权限'
   ]);
   expect(screen.queryByRole('button', { name: '管理 MCP 权限' })).toBeNull();
@@ -229,7 +223,7 @@ it('requires personal account consent before offering MCP operations', async () 
 
 it('opens just the MCP permissions from the feature card and returns to the full list', async () => {
   vi.mocked(apiGet).mockResolvedValue(mcpReport([]));
-  show(false, true);
+  show(true);
   await screen.findByRole('button', { name: '管理连接' });
   fireEvent.click(screen.getByRole('button', { name: /飞书 MCP/ }));
   const feature = await screen.findByRole('dialog', { name: '飞书 MCP' });
@@ -311,7 +305,7 @@ async function showMcpCatalog(
     }
 ) {
   vi.mocked(apiGet).mockResolvedValue(report);
-  show(false, true);
+  show(true);
   await screen.findByRole('button', { name: '管理连接' });
   const card = screen.getByRole('button', { name: /飞书 MCP/ });
   expect(card.textContent).toContain(`/ ${report.mcpCatalog.length} 项可调用`);
@@ -710,7 +704,7 @@ it('shows a single personal connection action and lets an unconnected user inspe
   expect(screen.getByRole('switch', { name: '日历访问权限' }).getAttribute('aria-checked')).toBe(
     'false'
   );
-  expect(screen.getByText(/查看日历列表.*查看日程.*修改日程.*删除日程/)).toBeTruthy();
+  expect(screen.getByText(/查看日历列表.*查看日程.*更新飞书日程.*删除飞书日程/)).toBeTruthy();
   fireEvent.click(connect);
   await confirmReview();
   expect((await screen.findByRole('status')).textContent?.trim()).toBe('offline_access');
@@ -739,7 +733,7 @@ it('lets users inspect all published modules before connecting, without opening 
   await showManagement();
   await screen.findByRole('button', { name: '去认证' });
   const modules = [
-    ['日历', ['查看日历列表', '查看日程', '修改日程', '删除日程']],
+    ['日历', ['查看日历列表', '查看日程', '更新飞书日程', '删除飞书日程']],
     ['文档', ['阅读文档', '查看文档段落']],
     ['文档写入', ['新建文档', '追加文档段落', '替换文档段落']],
     ['知识库', ['查看知识空间', '解析知识库链接', '浏览知识库目录']],
@@ -1241,49 +1235,6 @@ it('can disable partial task access without first granting the remaining actions
   expect(window.open).not.toHaveBeenCalled();
 });
 
-it('offers calendar sync without requesting write access or reading calendar sources before consent', async () => {
-  vi.mocked(apiGet).mockResolvedValue(base);
-  show(true);
-  fireEvent.click(await screen.findByRole('button', { name: '管理连接' }));
-  fireEvent.click(await screen.findByRole('button', { name: '授权读取日历和日程' }));
-  expect((await screen.findByRole('status')).textContent?.trim()).toBe(
-    'user-1 calendar:calendar.event:read offline_access'
-  );
-  expect(apiGet).not.toHaveBeenCalledWith(
-    expect.stringContaining('/feishu-calendar/'),
-    expect.anything()
-  );
-});
-it('binds calendar selection to an active, readable account and hides it while locally disabled', async () => {
-  const get = vi.mocked(apiGet);
-  get.mockImplementation(async (path) => {
-    if (path.endsWith('/feishu-permissions'))
-      return {
-        ...base,
-        account: {
-          ...base.account,
-          scopes: [...base.account.scopes, 'calendar:calendar.event:read']
-        }
-      };
-    if (path.endsWith('/items/calendar-source')) return { item: { id: 'calendar-source' } };
-    if (path.endsWith('/feishu-calendar/installations')) return [];
-    throw Error(path);
-  });
-  show(true);
-  expect(await screen.findByRole('button', { name: '管理连接' })).toBeTruthy();
-  expect(get).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole('button', { name: '管理连接' }));
-  expect(await screen.findByText('选择来源')).toBeTruthy();
-  cleanup();
-  get
-    .mockReset()
-    .mockResolvedValue({ ...base, account: { ...base.account, disabledModules: ['calendar'] } });
-  show(true);
-  fireEvent.click(await screen.findByRole('button', { name: '管理连接' }));
-  expect(await screen.findByText('日历已停用，请先检查日历访问权限。')).toBeTruthy();
-  expect(get).toHaveBeenCalledTimes(1);
-});
-
 it('checks an outstanding Feishu browser grant and retries only after an explicit request', async () => {
   const actual = await vi.importActual<typeof dialogs>(
     '@keeco/plugins/connections/client/GenericConnectionDialog'
@@ -1335,7 +1286,7 @@ it('checks an outstanding Feishu browser grant and retries only after an explici
 
 it('reviews a single account in the plugin detail before opening permissions or disconnecting', async () => {
   vi.mocked(apiGet).mockResolvedValue(base);
-  show(false, true);
+  show(true);
   fireEvent.click(await screen.findByRole('button', { name: '管理连接' }));
   const review = within(await screen.findByRole('dialog', { name: '管理连接 · 飞书' }));
   expect(review.getByText('张明')).toBeTruthy();
@@ -1359,7 +1310,7 @@ it('reviews document access on the current Feishu account, supports cancellation
     .mockImplementation(async () => {
       disabledModules = ['documents'];
     });
-  show(false, true);
+  show(true);
   fireEvent.click(await screen.findByRole('button', { name: '管理连接' }));
   const open = async () => {
     fireEvent.click(await screen.findByRole('button', { name: '关闭文档访问' }));
@@ -1504,7 +1455,7 @@ it('requests the missing work reads together and enables only reviewed tools aft
     mcpAuto: false
   });
   vi.mocked(apiGet).mockResolvedValue(report(existing, [...enabled, ...extra]));
-  show(false, true);
+  show(true);
   for (const name of [/群消息/, /飞书邮件/, /我的审批/])
     fireEvent.click(await screen.findByRole('checkbox', { name }));
   expect(screen.queryByRole('link', { name: '在 KeeBot 设置预读' })).toBeNull();
@@ -1597,7 +1548,7 @@ it.each(['personal', 'purchase'])(
         };
       throw Error(path);
     });
-    show(false, true);
+    show(true);
     fireEvent.click(await screen.findByText('自建应用与采购预审'));
     fireEvent.click(
       await screen.findByRole('button', { name: purchase ? '授权采购预审' : '使用自建应用连接' })
@@ -1626,7 +1577,7 @@ it.each(['personal', 'purchase'])(
 
 it('keeps the selected work sources when inspecting document access, sync or tools in the plugin', async () => {
   vi.mocked(apiGet).mockResolvedValue(mcpReport(['docx:document']));
-  show(true, true, '/market/plugins?setup=work&connectionId=user-1&sources=mail');
+  show(true, '/market/plugins?setup=work&connectionId=user-1&sources=mail');
   const mail = () => screen.getByRole('checkbox', { name: /飞书邮件/ }) as HTMLInputElement;
   await screen.findByRole('tab', { name: '预读与预审' });
   expect(mail().checked).toBe(true);
@@ -1640,8 +1591,8 @@ it('keeps the selected work sources when inspecting document access, sync or too
   const details = within(await screen.findByRole('dialog', { name: '文档访问权限' }));
   expect(details.getByRole('button', { name: '仅在 KeeCo 停用' })).toBeTruthy();
   fireEvent.click(details.getByRole('button', { name: /关闭|Close/ }));
-  fireEvent.click(screen.getByRole('tab', { name: '日历与待办' }));
-  expect(await screen.findByRole('button', { name: '授权读取日历和日程' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: '日历与任务' }));
+  expect(await screen.findByRole('button', { name: '查看日历访问权限详情' })).toBeTruthy();
   fireEvent.click(screen.getByRole('tab', { name: '工具权限' }));
   expect(await screen.findByRole('region', { name: 'MCP 权限' })).toBeTruthy();
   fireEvent.click(screen.getByRole('tab', { name: '预读与预审' }));
@@ -1653,7 +1604,7 @@ it('keeps the selected work sources when inspecting document access, sync or too
 
 it('does not preselect a different account when the linked one disappeared', async () => {
   vi.mocked(apiGet).mockResolvedValue(mcpReport([]));
-  show(false, true, '/market/plugins?setup=work&connectionId=gone&sources=mail');
+  show(true, '/market/plugins?setup=work&connectionId=gone&sources=mail');
   await screen.findByText('原飞书账号已不可用，请重新选择。');
   expect(screen.getByRole('combobox', { name: '选择飞书账号' })).toBeTruthy();
   expect(screen.queryByRole('checkbox', { name: /飞书邮件/ })).toBeNull();
@@ -1666,7 +1617,7 @@ it('separates an expired account from missing work grants', async () => {
     ...report,
     account: { ...report.account, status: 'expired' }
   });
-  show(false, true, '/market/plugins');
+  show(true, '/market/plugins');
   const expired = { ...report, account: { ...report.account, status: 'expired' } };
   vi.mocked(apiCommand).mockResolvedValueOnce(expired);
   fireEvent.click(await screen.findByRole('button', { name: '管理权限' }));
@@ -1682,10 +1633,10 @@ it('separates an expired account from missing work grants', async () => {
 
 it('presents partial calendar access as a list of operations without launching consent', async () => {
   vi.mocked(apiGet).mockResolvedValue(mcpReport(['calendar:calendar:read']));
-  show(true, true, '/market/plugins');
+  show(true, '/market/plugins');
   fireEvent.click(await screen.findByRole('button', { name: '管理连接' }));
   fireEvent.click(await screen.findByRole('button', { name: '功能设置' }));
-  fireEvent.click(await screen.findByRole('tab', { name: '日历与待办' }));
+  fireEvent.click(await screen.findByRole('tab', { name: '日历与任务' }));
   const calendar = await screen.findByRole('button', { name: '查看日历访问权限详情' });
   expect(calendar.textContent).toMatch(/已授权 1\/4 项/);
   fireEvent.click(calendar);
@@ -1702,7 +1653,6 @@ it('returns a procurement request to the app grant before showing the personal s
     mcpCatalog: approvals
   });
   show(
-    false,
     true,
     '/market/plugins?setup=work&connectionId=user-1&sources=approval&purchase=1&grant=app'
   );
@@ -1719,7 +1669,7 @@ it('keeps work permission scope and account in the real browser failure review',
   connectionDialog.actual = actual.GenericConnectionDialog;
   vi.mocked(apiGet).mockResolvedValue(mcpReport(['im:chat:read']));
   vi.mocked(apiCommand).mockRejectedValueOnce(new Error('无法授予'));
-  show(false, true, '/market/plugins?setup=work&connectionId=user-1&sources=chat');
+  show(true, '/market/plugins?setup=work&connectionId=user-1&sources=chat');
   fireEvent.click(await screen.findByRole('button', { name: '前往飞书授权' }));
   const failure = within(await screen.findByRole('dialog', { name: '飞书授权未完成' }));
   expect(failure.getByText('张明')).toBeTruthy();

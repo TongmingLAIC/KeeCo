@@ -25,22 +25,6 @@ export const applicationCatalog = {
     icon: spectrumIcons.agent,
     href: '/kee'
   },
-  agenda: {
-    get name() {
-      return interfaceCopy('日程');
-    },
-    description: '',
-    icon: spectrumIcons.calendar,
-    href: '/session/agenda'
-  },
-  todos: {
-    get name() {
-      return interfaceCopy('待办');
-    },
-    description: '',
-    icon: spectrumIcons.task,
-    href: '/?homeView=todos'
-  },
   whiteboard: {
     get name() {
       return interfaceCopy('白板');

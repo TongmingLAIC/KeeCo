@@ -1,5 +1,5 @@
-import { FileImage, FileSpreadsheet, FileText, Folder, PanelTop } from 'lucide-react';
 import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
+
 type FileFormat =
   | 'archive'
   | 'audio'
@@ -98,18 +98,16 @@ export function FileTypeIcon({
   extension: declaredExtension,
   mediaType,
   folder = false,
-  line = false,
   expanded = false
 }: {
   name: string;
-  size?: 16 | 24 | 48;
+  size?: 16 | 20 | 24 | 48;
   /** Authoritative format for resources whose display title has no extension. */
   extension?: string;
   /** Trusted resource metadata takes precedence over an editable filename. */
   mediaType?: string;
   folder?: boolean;
   expanded?: boolean;
-  line?: boolean;
 }) {
   const basename = name.split(/[\\/]/).at(-1) ?? '';
   const extension = (
@@ -125,26 +123,6 @@ export function FileTypeIcon({
       : 'folder'
     : (match?.[1] ?? 'unknown');
   const type = folder ? 'folder' : (match?.[2] ?? 'file');
-  if (line) {
-    const Icon = folder
-      ? Folder
-      : type === 'sheet'
-        ? FileSpreadsheet
-        : type === 'slides'
-          ? PanelTop
-          : type === 'image'
-            ? FileImage
-            : FileText;
-    return (
-      <Icon
-        size={size}
-        strokeWidth={1.6}
-        data-file-type={type}
-        data-file-format={format}
-        aria-hidden
-      />
-    );
-  }
   return (
     <SpectrumIcon
       name={format === 'folder' || format === 'folder-open' ? format : `file-${format}`}

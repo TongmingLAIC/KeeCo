@@ -1,0 +1,181 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: desktop-contacts
+  version: 1.0.0
+  icon: icon.svg
+  title: 系统通讯录
+  description: 让智能体直接使用这台电脑自己的通讯录。在 macOS 上可以按姓名或电话查找联系人，也可以新建、补充和删除；在 Windows 和 Linux 上会把填好的联系人交给你的通讯录应用，由你保存。
+  purpose: tasks
+  section: builtin
+  i18n:
+    en:
+      title: System contacts
+      description: "Let the agent use this computer's own contacts. On macOS it can find people by name or phone number, and create, extend and delete cards. On Windows and Linux it opens a filled-in card in your contacts app for you to save."
+  tags:
+    zh-CN:
+      - 通讯录
+      - 联系人
+    en:
+      - Contacts
+      - People
+spec:
+  patches:
+    insert:
+      - id: keeco-desktop-contacts
+        name: '@keeco/plugins/desktop-contacts'
+  platforms: [macos, windows, linux]
+  permissions:
+    os.contacts.list:
+      order: 1
+      resourceType: desktop-contacts
+      title: 查找联系人
+      description: 按姓名或电话在系统通讯录里查找联系人。
+      group: 系统通讯录
+      effect: none
+      hosts: [desktop]
+    os.contacts.create:
+      order: 2
+      resourceType: desktop-contacts
+      title: 新建联系人
+      description: 在系统通讯录里新建联系人。
+      group: 系统通讯录
+      effect: external-unknown
+      hosts: [desktop]
+    os.contacts.update:
+      order: 3
+      resourceType: desktop-contacts
+      title: 补充联系人
+      description: 修改联系人的单位，或添加电话和邮箱。
+      group: 系统通讯录
+      effect: external-unknown
+      hosts: [desktop]
+    os.contacts.delete:
+      order: 4
+      resourceType: desktop-contacts
+      title: 删除联系人
+      description: 删除系统通讯录里的一个联系人。
+      group: 系统通讯录
+      effect: external-unknown
+      hosts: [desktop]
+    os.contacts.open:
+      order: 5
+      resourceType: desktop-contacts
+      title: 在通讯录应用中新建
+      description: 用默认通讯录应用打开填好的联系人，由你确认并保存。
+      group: 系统通讯录
+      effect: external-unknown
+      hosts: [desktop]
+  operations:
+    os.contacts.list:
+      kind: application
+      activity: resourceRead
+      entry: keeco-desktop-contacts
+      version: 1.0.0
+      title: 查找联系人
+      description: 按姓名或电话在系统通讯录里查找联系人。
+      operation: os.contacts.list
+      availability: host
+      effect: none
+      permissions:
+        desktop-contacts:
+          resourceType: desktop-contacts
+          action: os.contacts.list
+    os.contacts.create:
+      kind: application
+      entry: keeco-desktop-contacts
+      version: 1.0.0
+      title: 新建联系人
+      description: 在系统通讯录里新建联系人。
+      operation: os.contacts.create
+      availability: host
+      effect: external-unknown
+      permissions:
+        desktop-contacts:
+          resourceType: desktop-contacts
+          action: os.contacts.create
+    os.contacts.update:
+      kind: application
+      entry: keeco-desktop-contacts
+      version: 1.0.0
+      title: 补充联系人
+      description: 修改联系人的单位，或添加电话和邮箱。
+      operation: os.contacts.update
+      availability: host
+      effect: external-unknown
+      permissions:
+        desktop-contacts:
+          resourceType: desktop-contacts
+          action: os.contacts.update
+    os.contacts.delete:
+      kind: application
+      entry: keeco-desktop-contacts
+      version: 1.0.0
+      title: 删除联系人
+      description: 删除系统通讯录里的一个联系人。
+      operation: os.contacts.delete
+      availability: host
+      effect: external-unknown
+      permissions:
+        desktop-contacts:
+          resourceType: desktop-contacts
+          action: os.contacts.delete
+    os.contacts.open:
+      kind: application
+      entry: keeco-desktop-contacts
+      version: 1.0.0
+      title: 在通讯录应用中新建
+      description: 用默认通讯录应用打开填好的联系人，由你确认并保存。
+      operation: os.contacts.open
+      availability: host
+      effect: external-unknown
+      permissions:
+        desktop-contacts:
+          resourceType: desktop-contacts
+          action: os.contacts.open
+  publicActions:
+    os.contacts.list:
+      order: 1
+      requirements: 在 macOS 上可用。
+      metadata:
+        i18n:
+          en:
+            title: Find contacts
+            description: "Find people in the system contacts by name or phone number."
+            requirements: Available on macOS.
+    os.contacts.create:
+      order: 2
+      requirements: 在 macOS 上可用。
+      metadata:
+        i18n:
+          en:
+            title: Create contacts
+            description: "Create a card in the system contacts."
+            requirements: Available on macOS.
+    os.contacts.update:
+      order: 3
+      requirements: 在 macOS 上可用。
+      metadata:
+        i18n:
+          en:
+            title: Extend contacts
+            description: "Change a person's organization, or add a phone number or email address."
+            requirements: Available on macOS.
+    os.contacts.delete:
+      order: 4
+      requirements: 在 macOS 上可用。
+      metadata:
+        i18n:
+          en:
+            title: Delete contacts
+            description: "Delete one card from the system contacts."
+            requirements: Available on macOS.
+    os.contacts.open:
+      order: 5
+      requirements: 在 Windows 和 Linux 上可用。
+      metadata:
+        i18n:
+          en:
+            title: Create in the contacts app
+            description: "Open a filled-in card in the default contacts app for you to check and save."
+            requirements: Available on Windows and Linux.

@@ -814,8 +814,6 @@ export async function composeBoot(d: Entry) {
     personalPlugins,
     documentsPlugin: authority('documents'),
     meetingPlugin: authority('meeting'),
-    agendaPlugin: authority('agenda'),
-    calendarPlugin: authority('calendar'),
     localHostPlugin,
     feishuPlugin: authority('feishu'),
     captureConnectionProvider,

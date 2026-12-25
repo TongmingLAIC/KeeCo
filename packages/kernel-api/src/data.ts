@@ -56,7 +56,6 @@ export interface NewFile {
 
 export interface Resources {
   kind(id: string, handler: ResourceHandler): Dispose;
-  record(call: Call, use: ResourceUse): Promise<void>;
 }
 
 /** The kernel stores these fields and never the object they point at. */
@@ -69,6 +68,8 @@ export interface ResourceRef {
 export interface ResourceUse {
   readonly ref: ResourceRef;
   readonly role: 'read' | 'changed' | 'delivered';
+  /** The plugin's own name for what the call did. */
+  readonly operation?: string;
 }
 export interface ResourceHandler {
   /**
@@ -112,6 +113,11 @@ export interface RecordedResultOwner {
     /** The version a result names. Whoever stores the object confirms it before it is listed. */
     read(result: unknown): RecordedProduct | null;
   };
+  /**
+   * The objects a successful call used. The kernel keeps them beside the receipt, so that nobody
+   * has to read the result again to find them.
+   */
+  uses?(tool: string, args: unknown, result: unknown): readonly ResourceUse[];
   /** Repeated beside the result in later turns: the saved object it names. */
   reference?(
     tool: string,

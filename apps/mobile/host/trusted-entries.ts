@@ -11,8 +11,7 @@ import { registerDeviceBundles, type DeviceBundleAdmission } from './trusted-dev
 import type {
   MobileDocumentReader,
   MobileBackground,
-  MobileEntries,
-  MobileNotifier
+  MobileEntries
 } from '@keeco/plugins/composition/bindings/mobile.host';
 import { openTrustedBuiltin } from './trusted-builtin-plugin.js';
 import {
@@ -53,6 +52,7 @@ import {
 } from '@keeco/plugins/composition/portable';
 import { KernelHost } from '@keeco/plugin-platform/kernel';
 import { serveKernelEntries } from './trusted-kernel.js';
+import { openNotifications, openTrustedNotifications } from './trusted-notifications.js';
 import { openRuntimeServices } from './trusted-runtime.js';
 import { RouteError } from '@keeco/contracts/host-route';
 import { z } from 'zod';
@@ -680,7 +680,6 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               ...enterpriseConnections,
               owner: async () => (await resolveCurrent())?.ownerId ?? null
             };
-            let notify: MobileNotifier | undefined;
             for (const profile of mobileProfiles.values())
               if (profile.accountEntries) contribute(profile.accountEntries(accounts));
             if (facilities.socket) sockets = mobileSocketDialer(facilities.socket);
@@ -788,7 +787,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                     );
                   },
                   async arrived(owner, count) {
-                    await notify?.(opened, {
+                    await openNotifications(opened).create({
                       tenantId: owner.tenantId,
                       userId: owner.userId,
                       title: '手机上有新内容',
@@ -1023,15 +1022,9 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                   (domain, enabled) => device?.setHandoffSession(domain, enabled)
                 );
               for (const connection of connections) contribute(await connection.mount(plugins));
-              for (const [domain, profile] of mobileProfiles) {
-                if (!profile.notify || !plugins.supports(domain)) continue;
-                if (notify) throw new Error('Duplicate mobile notification provider');
-                notify = profile.notify;
-              }
-              if (notify) {
-                const deliver = notify;
-                kernel.notifications.connect({ create: (message) => deliver(opened, message) });
-              }
+              const notifications = await openTrustedNotifications(opened, resolveCurrent);
+              kernel.notifications.connect(notifications.service);
+              contribute(notifications.entries);
               for (const [domain, { local }] of mobileProfiles) {
                 if (!local || !plugins.supports(domain)) continue;
                 const { admit } = await openTrustedBuiltin({
@@ -1043,7 +1036,9 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                 });
                 const application = local.open({
                   admit,
-                  ...(notify ? { notify } : {}),
+                  notify: async (driver, message) => {
+                    await openNotifications(driver).create(message);
+                  },
                   ...(facilities.reminders ? { reminders: facilities.reminders } : {})
                 });
                 if (application.background) background.add(application.background);

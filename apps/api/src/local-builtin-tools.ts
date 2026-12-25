@@ -1,3 +1,8 @@
+import {
+  hasCapabilityTrial,
+  trialForSession,
+  verificationForSession
+} from './capability-projects.js';
 import { resourceOperation } from '@keeco/plugins/composition/resource-policy';
 import { desktopWorkspaceTools } from './desktop-workspace-tools.js';
 import { assertLocalOverwrite } from './local-file-overwrite.js';
@@ -597,6 +602,16 @@ export async function mountLocalBuiltinTools(input: {
       projects,
       parsesDocuments: input.parsesDocuments,
       service: (name) => context.get(name),
+      ...(localFolders
+        ? {
+            trial: {
+              active: (sessionId, seq) => hasCapabilityTrial(localFolders, sessionId, seq),
+              verification: (actor, sessionId) =>
+                verificationForSession(actor, sessionId, localFolders, workspaceFiles),
+              resolve: async (actor, sessionId) => trialForSession(actor, sessionId, localFolders)
+            }
+          }
+        : {}),
       codingRoot,
       workspaceTarget,
       access: (actor, id) => localFolders.access(actor, id),
@@ -610,7 +625,7 @@ export async function mountLocalBuiltinTools(input: {
         )
           return false;
         if (!call) return Boolean(await permissions.offer(run, capability, args));
-        await permissions.assertCall(run, capability, args, call.callId);
+        await permissions.assertCall(run, capability, args, call.callId, undefined, call.workspace);
         return true;
       }
     });

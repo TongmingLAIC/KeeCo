@@ -27,7 +27,7 @@ export async function connectKernelData(
     proof: async (owner) => (await host.principal(owner)).localOwnerAuthentication
   });
   for (const { packageKey, migrate } of kernel.shipped) {
-    await migrate(database);
+    await migrate?.(database);
     host.authorization.evaluator(kernelResourceType(packageKey), admission.evaluator(packageKey));
   }
   kernel.connect({

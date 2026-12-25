@@ -35,11 +35,11 @@ type PortMethods = {
 /** True marks a method that acts for a caller, so its first argument must be a live Call. */
 const portMethods: PortMethods = {
   authorization: { check: true, request: true, people: true },
-  connections: { provide: false, resolve: true, invoke: true, open: true },
+  connections: { provider: false, accounts: true, open: true },
   channels: { provide: false, send: true },
   storage: { collection: false, transaction: true },
   files: { read: true, write: true },
-  resources: { kind: false, record: true },
+  resources: { kind: false },
   tools: { bind: false },
   systemPrompt: { section: false, context: false },
   sessions: { start: true, send: true, read: true, onSettled: false, provideAgent: false },
@@ -47,7 +47,8 @@ const portMethods: PortMethods = {
   jobs: { define: false, schedule: true, cancel: true },
   routes: { mount: false },
   notifications: { send: true },
-  device: { run: true, folder: true, audio: true, computer: true }
+  device: { run: true, folder: true, audio: true, computer: true },
+  systemRecords: { access: true, run: true }
 };
 
 /** What a host states about a call. A plugin sees the principal, the origin and the signal only. */
@@ -62,6 +63,14 @@ export type CallSource = Pick<Call, 'principal' | 'origin'> & {
 /** The calls one installation is serving. Nothing outside this set is accepted as a Call. */
 export class KernelCalls {
   private readonly live = new WeakMap<object, CallSource>();
+  private readonly cleanups = new WeakMap<object, Set<() => void>>();
+
+  onSettled(call: Call, close: () => void): void {
+    this.assertLive(call);
+    const cleanups = this.cleanups.get(call) ?? new Set<() => void>();
+    cleanups.add(close);
+    this.cleanups.set(call, cleanups);
+  }
   constructor(private readonly stopped: AbortSignal) {}
 
   run<T>(source: CallSource, body: (call: Call) => T | Promise<T>): Promise<T>;
@@ -88,6 +97,8 @@ export class KernelCalls {
       return await body(call as never);
     } finally {
       this.live.delete(call);
+      for (const close of this.cleanups.get(call) ?? []) close();
+      this.cleanups.delete(call);
     }
   }
 

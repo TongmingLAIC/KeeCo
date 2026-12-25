@@ -5,23 +5,21 @@ metadata:
   version: 1.0.0
   icon: icon.svg
   title: macOS 系统通知
-  description: 在系统通知中心显示日程提醒。关闭插件会清除待发送的桌面提醒，KeeCo 内的消息仍可使用。
+  description: KeeCo 有新通知时，在系统通知中心显示提醒。关闭插件后不再弹出，通知仍可在 KeeCo 内查看。
   purpose: integrations
   section: builtin
   i18n:
     en:
       title: macOS system notifications
-      description: Show agenda reminders in the system notification center. Turning this off clears pending desktop reminders and leaves messages in KeeCo available.
+      description: Show new KeeCo notifications in the system notification center. Turning this off stops the pop-ups and leaves the notifications available in KeeCo.
   tags:
     zh-CN:
       - macOS
       - 通知
-      - 日程
       - 提醒
     en:
       - macOS
       - Notifications
-      - Agenda
       - Reminders
 spec:
   patches:
@@ -35,8 +33,8 @@ spec:
       kind: application
       entry: keeco-system-macos-notifications
       version: 1.0.0
-      title: 发送系统提醒
-      description: 通过操作系统发送当前账户的日程提醒。
+      title: 显示系统通知
+      description: 通过操作系统显示当前账户的新通知。
       operation: system.notifications.deliver
       availability: host
       effect: external-unknown
@@ -51,6 +49,6 @@ spec:
       metadata:
         i18n:
           en:
-            title: Deliver system reminders
-            description: Deliver agenda reminders for the current account through the operating system.
+            title: Show system notifications
+            description: Show new notifications for the current account through the operating system.
             requirements: Allow notifications from KeeCo in system settings.

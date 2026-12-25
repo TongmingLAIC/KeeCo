@@ -1,9 +1,11 @@
 import {
+  AuthMethodError,
+  EgressError,
   authResultOf,
   tokenPost,
-  type AuthorizedFetch,
   type ProviderDefinitionHooks
 } from '@keeco/connections';
+import type { ConnectionFetch } from '@keeco/kernel-api';
 import { z } from 'zod';
 import { loginSchema } from './inputs.js';
 
@@ -24,23 +26,38 @@ const microsoftProfile = z.object({
   userPrincipalName: z.string().nullish()
 });
 
-async function profile(fetch: AuthorizedFetch, url: string): Promise<unknown> {
-  const response = await fetch(url, { headers: { accept: 'application/json' } });
+async function profile(
+  fetch: ConnectionFetch,
+  url: string,
+  accessToken?: string
+): Promise<unknown> {
+  const response = await fetch(url, {
+    headers: {
+      accept: 'application/json',
+      ...(accessToken && { authorization: `Bearer ${accessToken}` })
+    }
+  });
+  if (response.status === 401 || response.status === 403)
+    throw new AuthMethodError('mail_identity_denied', '请重新授权原邮箱账号。');
   if (!response.ok) throw new Error('无法读取邮箱账号，请检查授权。');
   return response.json().catch(() => null);
 }
 
-export async function googleAccount(fetch: AuthorizedFetch) {
+export async function googleAccount(fetch: ConnectionFetch, accessToken?: string) {
   const data = googleProfile.safeParse(
-    await profile(fetch, 'https://openidconnect.googleapis.com/v1/userinfo')
+    await profile(fetch, 'https://openidconnect.googleapis.com/v1/userinfo', accessToken)
   );
   if (!data.success) throw new Error('Google 未返回已验证的邮箱账号。');
   return { subject: data.data.sub, label: data.data.email };
 }
 
-export async function microsoftAccount(fetch: AuthorizedFetch) {
+export async function microsoftAccount(fetch: ConnectionFetch, accessToken?: string) {
   const data = microsoftProfile.safeParse(
-    await profile(fetch, 'https://graph.microsoft.com/v1.0/me?$select=id,mail,userPrincipalName')
+    await profile(
+      fetch,
+      'https://graph.microsoft.com/v1.0/me?$select=id,mail,userPrincipalName',
+      accessToken
+    )
   );
   const address = email.safeParse(data.data?.mail || data.data?.userPrincipalName);
   if (!data.success || !address.success) throw new Error('Microsoft 未返回有效的邮箱账号。');
@@ -81,6 +98,7 @@ export function canonicalGraphScopes(scopes: readonly string[]): string[] {
 
 export function mailOAuthHooks(id: 'google-mail' | 'microsoft-mail'): ProviderDefinitionHooks {
   const google = id === 'google-mail';
+  const account = google ? googleAccount : microsoftAccount;
   const tokenUrl = google
     ? 'https://oauth2.googleapis.com/token'
     : 'https://login.microsoftonline.com/common/oauth2/v2.0/token';
@@ -95,17 +113,20 @@ export function mailOAuthHooks(id: 'google-mail' | 'microsoft-mail'): ProviderDe
         : ['User.Read', 'Mail.ReadWrite'];
       if (required.some((scope) => !grantedScopes.includes(scope)))
         throw new Error('邮箱授权不完整，请重新授权。');
-      return google ? googleAccount(fetch) : microsoftAccount(fetch);
+      return account(fetch);
     },
     buildCredential(data, { expiresAt }) {
       if (!expiresAt) throw new Error('邮箱令牌缺少有效期。');
       return credentialOf(data);
     },
-    async refresh({ fetch, credential, app, grantedScopes }) {
+    async refresh({ fetch, credential, app, grantedScopes, authMethod, subjectOf }) {
+      if (authMethod !== 'oauth-pkce') return { kind: 'expired' };
       const stored = storedCredential.safeParse(credential);
       if (!app || !stored.success) return { kind: 'unavailable' };
       const old = stored.data;
       if (old.refreshExpiresAt && old.refreshExpiresAt <= Date.now()) return { kind: 'expired' };
+      const expected = await subjectOf?.();
+      if (!expected) return { kind: 'expired' };
       const data = await tokenPost(
         fetch,
         tokenUrl,
@@ -126,12 +147,20 @@ export function mailOAuthHooks(id: 'google-mail' | 'microsoft-mail'): ProviderDe
         return { kind: 'unavailable' };
       const refreshed = authResultOf({ requestedScopes: grantedScopes }, data);
       if (!refreshed.expiresAt) return { kind: 'unavailable' };
+      const next = credentialOf(data, old);
+      try {
+        if ((await account(fetch, next.accessToken)).subject !== expected)
+          return { kind: 'expired' };
+      } catch (error) {
+        if (error instanceof EgressError && error.code === 'egress_audit_failed') throw error;
+        return { kind: error instanceof AuthMethodError ? 'expired' : 'unavailable' };
+      }
       const returnedScopes = google
         ? refreshed.grantedScopes
         : canonicalGraphScopes(refreshed.grantedScopes);
       return {
         kind: 'refreshed',
-        credential: credentialOf(data, old),
+        credential: next,
         grantedScopes: grantedScopes.filter((scope) => returnedScopes.includes(scope)),
         expiresAt: refreshed.expiresAt
       };

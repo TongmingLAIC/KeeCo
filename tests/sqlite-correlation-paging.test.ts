@@ -15,6 +15,7 @@ it('recovers a long Run through finite result batches while preserving every dur
       run_id TEXT, call_id TEXT, attempt_id TEXT, runtime_call_id TEXT,
       provider_or_tool TEXT, kind TEXT, dispatch_state TEXT, writer_fence TEXT,
       intent_recorded_at TEXT, receipt_recorded_at TEXT, receipt TEXT, intent TEXT,
+      pin_capability TEXT GENERATED ALWAYS AS (json_extract(intent, '$.executionPin.capability')) VIRTUAL,
       PRIMARY KEY(run_id,call_id))`);
     const large = JSON.stringify({
       request: { messages: [{ role: 'user', content: 'x'.repeat(900 * 1024) }] }

@@ -1,7 +1,7 @@
 import type { ModelMessage, ModelResponse } from '@keeco/agent-protocol';
 import type { Call, Dispose, Json, Page, PageRequest } from './call.js';
 import type { FileRef, ResourceRef } from './data.js';
-import type { ConnectionFetch } from './trust.js';
+import type { AccountUse, ConnectionFetch } from './trust.js';
 
 export interface Tools {
   /** The id, schemas, effect and permissions come from the plugin's manifest or its release. */
@@ -154,6 +154,8 @@ export interface JobOptions {
 export interface JobPlan {
   readonly job: string;
   readonly key: string;
+  /** For an account job, the account opened by this user action, or the one being renewed. */
+  readonly account?: AccountUse['account'];
   readonly when: { readonly at: string } | { readonly everyMinutes: number };
   readonly payload?: Json;
 }

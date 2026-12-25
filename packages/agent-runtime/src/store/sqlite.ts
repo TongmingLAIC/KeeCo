@@ -4,10 +4,13 @@ import type { SqliteDriverPort } from '@keeco/storage/driver';
 import { SqlRunStore, type RunCompositionAdmission } from './sql-store.js';
 import type { SessionLedger } from './session-ledger.js';
 import {
+  RUN_ACCOUNT_PINS_SCHEMA_SQL,
   RUN_CONNECTION_REQUEST_SCHEMA_SQL,
   RUN_CONNECTION_SCHEMA_SQL,
   RUN_CONNECTION_PROTOCOL_SCHEMA_SQL
 } from './run-connection-schema.js';
+import { businessOperationsSchema } from './business-operations.js';
+import { callResourcesSchema } from './call-resources.js';
 import type { RunStore } from './port.js';
 import {
   RUN_EVIDENCE_COLUMNS_SQL,
@@ -110,6 +113,16 @@ export class SqliteRunStore extends SqlRunStore implements RunStore {
             }
           ]
         }
+      ]);
+      // A domain of its own: an earlier release still opens the run store.
+      await applyDomainMigrations(database, 'agent-business-operations', [
+        { version: 1, statements: businessOperationsSchema() }
+      ]);
+      await applyDomainMigrations(database, 'agent-call-resources', [
+        { version: 1, statements: callResourcesSchema() }
+      ]);
+      await applyDomainMigrations(database, 'agent-run-account-pins', [
+        { version: 1, statements: [{ sql: RUN_ACCOUNT_PINS_SCHEMA_SQL }] }
       ]);
     });
     return new SqliteRunStore(database, options.composition, options.sessions);

@@ -30,7 +30,7 @@ module.exports = async function afterPack(context) {
     throw new Error('Packaged update configuration does not match the build input');
   const helpers = [];
   if (platform === 'darwin') {
-    helpers.push('native/system-calendar');
+    helpers.push('native/system-records');
     if (!['mas', 'mas-dev'].includes(context.electronPlatformName) && !context.packager.config.mas)
       helpers.push('native/computer-use');
   } else if (platform === 'win32') {

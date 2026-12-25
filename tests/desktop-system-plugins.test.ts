@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, onTestFinished } from 'vitest';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
-import type { AgendaReminderBatch } from '@keeco/contracts';
+import type { SystemNotification } from '@keeco/contracts';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { assembleManifestPackage, manifestPackageSupply } from '@keeco/imports/local-preview';
@@ -18,7 +18,7 @@ import {
 } from '@keeco/plugins/composition';
 import { SqliteDatabase } from '@keeco/storage';
 import { bindSystemAudio } from '../apps/api/src/desktop-system-audio.js';
-import { desktopNotificationSync } from '../apps/api/src/desktop-notification-plugin.js';
+import { desktopNotifications } from '../apps/api/src/desktop-notification-plugin.js';
 import { mountDesktopSystemPlugins } from '../apps/api/src/desktop-system-plugins.js';
 import { mountDesktopFilePlugins } from '../apps/api/src/desktop-file-plugins.js';
 import { LocalPluginAuthority } from '../apps/api/src/local-plugin-authority.js';
@@ -89,7 +89,7 @@ async function setup(platform: 'macos' | 'windows') {
     chooseProjectDirectory: async () => null,
     userTerminalsAvailable: async () => true,
     systemAudioAvailable: async () => true,
-    syncAgendaReminders: async () => ({ supported: true, shown: [], failed: [] })
+    systemNotificationsAvailable: async () => true
   };
   const input = {
     platform: platform === 'macos' ? 'darwin' : 'win32',
@@ -194,48 +194,42 @@ it.each(['macos', 'windows'] as const)(
 );
 
 it.each(['macos', 'windows'] as const)(
-  'drains %s OS reminders on stop and drops stale receipts',
+  'raises a new %s notification only while its plugin is on',
   async (platform) => {
-    const { actor, service, owner, gates } = await setup(platform);
-    const start = Promise.withResolvers<void>(),
-      finish = Promise.withResolvers<void>();
-    const calls: AgendaReminderBatch[] = [];
+    const { actor, service, gates, owner } = await setup(platform);
+    const shown: SystemNotification[] = [];
     const gate = gates.notifications!;
-    const sync = desktopNotificationSync(gate, async (batch) => {
-      calls.push(batch);
-      start.resolve();
-      await finish.promise;
-      return { supported: true, shown: [], failed: [] };
+    const deliver = desktopNotifications(gate, async (value) => {
+      shown.push(value);
     });
-    const batch = {
-      accountId: owner.ownerId,
-      reminders: [
-        {
-          eventId: newEntityId(),
-          title: 'isolated',
-          revision: 'a'.repeat(64),
-          startsAt: null,
-          announce: true
-        }
-      ]
+    const now = new Date();
+    const row = {
+      id: newEntityId(),
+      tenantId: owner.tenantId,
+      userId: owner.userId,
+      title: '任务已完成',
+      body: '',
+      level: 'info' as const,
+      actionLabel: '',
+      actionRoute: '/session',
+      readAt: null,
+      createdAt: now,
+      updatedAt: now
     };
-    await expect(sync({ ...batch, accountId: newEntityId() })).rejects.toThrow();
-    expect(calls).toEqual([]);
+    await deliver(row);
+    expect(shown).toEqual([{ id: row.id, title: row.title, body: '', route: '/session' }]);
+    await deliver({ ...row, readAt: now });
+    await deliver({ ...row, createdAt: new Date(now.getTime() - 120_000) });
+    expect(shown).toHaveLength(1);
+
     const { binding, signal } = await gate.acquire('system.notifications.deliver');
-    const receipt = sync(batch);
-    await start.promise;
-    const stop = service.disable(actor, binding.installationId, binding.controlVersion);
-    try {
-      await expect.poll(() => signal.aborted).toBe(true);
-    } finally {
-      finish.resolve();
-    }
-    await expect(receipt).rejects.toThrow();
-    const disabled = await stop;
-    expect(await sync(batch)).toEqual({ supported: false, shown: [], failed: [] });
-    expect(calls).toEqual([batch, { accountId: null, reminders: [] }]);
+    const disabled = await service.disable(actor, binding.installationId, binding.controlVersion);
+    expect(signal.aborted).toBe(true);
+    await deliver(row);
+    expect(shown).toHaveLength(1);
     await service.enable(actor, disabled.id, disabled.controlVersion);
-    expect((await sync(batch)).supported).toBe(true);
+    await deliver(row);
+    expect(shown).toHaveLength(2);
   }
 );
 
@@ -287,15 +281,3 @@ it.each(['macos', 'windows'] as const)(
     audio.close();
   }
 );
-
-it('can disable system notifications when the OS bridge disconnects', async () => {
-  const { actor, service, gates } = await setup('windows');
-  const gate = gates.notifications!;
-  desktopNotificationSync(gate, async () => {
-    throw Error('host disconnected');
-  });
-  const { binding, signal } = await gate.acquire('system.notifications.deliver');
-  const stopped = await service.disable(actor, binding.installationId, binding.controlVersion);
-  expect(stopped.observedState).toBe('installed_disabled');
-  expect(signal.aborted).toBe(true);
-});

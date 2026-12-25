@@ -20,8 +20,7 @@ function useWorkspace(input: SessionWorkspaceHost): SessionWorkspaceBinding {
     desktopOnly: (tab) => isProjectTab(tab) && projects.desktopOnly(tab),
     fileHost: projects.fileHost,
     effects: projects.effects,
-    renderTab: (tab, actions) => (isProjectTab(tab) ? projects.render(tab, actions) : undefined),
-    guide: projects.guide
+    renderTab: (tab, actions) => (isProjectTab(tab) ? projects.render(tab, actions) : undefined)
   };
 }
 export default { value: { kinds, useWorkspace } satisfies SessionWorkspaceContribution };

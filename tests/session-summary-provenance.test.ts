@@ -123,6 +123,22 @@ it('persists only covered tool references, leaving original content in its ledge
   expect(sessionToolEvidence(after.sections).map((e) => e.reference)).toEqual([tail]);
 });
 
+it('keeps the aggregate read result out of summary input and persisted sources', async () => {
+  const f = await fixture();
+  const reference = await f.add('tools.script');
+  const snapshot = await f.compact(await f.store.eventHead(f.scope, f.sessionId));
+  const section = snapshot.sections.find((item) => item.sourceItemId === reference)!;
+  expect(section.text).toContain('Private source body');
+  expect(JSON.parse(codingReceiptForCompaction(section).text)).toEqual({
+    codingOperation: 'tools.script',
+    receiptItemId: reference
+  });
+  const events = await f.store.listEvents(f.scope, f.sessionId, { limit: 100 });
+  expect(events.events.find((item) => item.type === 'context.compacted')?.payload).toMatchObject({
+    summaryProvenance: { sources: [] }
+  });
+});
+
 it('keeps desktop file paths and metadata out of summary input while retaining receipt IDs', async () => {
   const f = await fixture();
   const path = 'private/quarterly-report.pdf';

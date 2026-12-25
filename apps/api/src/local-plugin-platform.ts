@@ -64,11 +64,6 @@ export async function openLocalPluginHost(options: {
   prepareLocalBundle?(actor: StandardActor, packageKey: string): Promise<void>;
   onBuiltinInstalled?: StandardPluginRoutesOptions['onBuiltinInstalled'];
   onService?(service: StandardPluginService): void;
-  connectionSource?(
-    actor: StandardActor,
-    provider: string,
-    revision: string
-  ): Promise<string | undefined>;
   hostBundles?: {
     bundles: readonly HostBundle[];
     composition: Composition;
@@ -78,7 +73,7 @@ export async function openLocalPluginHost(options: {
   native?: {
     access?: Pick<
       BundleAccessHost,
-      'connections' | 'principalOf' | 'withArtifactRead' | 'resourceResolver'
+      'connections' | 'principalOf' | 'withArtifactRead' | 'resourceResolver' | 'runStore'
     >;
     services?: NonNullable<ConstructorParameters<typeof BundleHostOwner>[0]['services']>;
     host: BundleHost;
@@ -255,12 +250,7 @@ export async function openLocalPluginHost(options: {
             bundle,
             ...(available ? { available } : {}),
             scope: async () => 'user' as const,
-            ...(present
-              ? {
-                  presentation: (actor: StandardActor) =>
-                    present(async (revision) => options.connectionSource?.(actor, key, revision))
-                }
-              : {})
+            ...(present ? { presentation: present } : {})
           };
         })
         .sort((a, b) => Number(!!a.presentation) - Number(!!b.presentation))

@@ -1,3 +1,4 @@
+import { newEntityId } from '@keeco/ids';
 import { serveKernelRoutes } from '@keeco/plugin-platform/composition';
 import { collaborationBridge } from '../collaboration-bridge.js';
 import type { PersonalSharedServices } from '@keeco/plugins/composition/bindings/personal.shared';
@@ -21,6 +22,8 @@ import resources, {
 } from '@keeco/plugins/composition/bindings/personal.resource';
 import { IntegrationFailure } from '@keeco/plugins/composition/libraries/skills/snapshots';
 import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
+import { openNotificationDelivery } from '@keeco/plugins/composition';
+import { desktopNotifications } from '../desktop-notification-plugin.js';
 import { openFrameworkMcpRegistry } from '../framework-mcp-registry.js';
 import { registerFrameworkSkillRoutes } from '../framework-skill-routes.js';
 import { FrameworkSkills } from '../framework-skills.js';
@@ -48,7 +51,7 @@ import { openSqliteHighlights } from '@keeco/highlights';
 import { createLocalOwnerPrincipalPlugin } from '@keeco/identity';
 import { PersonalLocalModelAccessPolicy, ProviderCredentialResolver } from '@keeco/model-gateway';
 import type { DesktopExternalAgentDiscovery } from '@keeco/plugins/composition/libraries/external-protocol';
-import { applyResidentAgentsSchema } from '@keeco/local-schema';
+import { applyNotificationsSchema, applyResidentAgentsSchema } from '@keeco/local-schema';
 import { workspaceProfile } from '../local-workspace-profile.js';
 import { openSqliteProjects } from '@keeco/session';
 import {
@@ -82,7 +85,6 @@ import { createLocalPluginEngines } from '../local-plugin-engines.js';
 import { createLocalPerformanceReader } from '../local-performance.js';
 import { registerLocalProductRoutes } from '../local-product-routes.js';
 import { CommunityModelHub } from '../community-model-hub.js';
-import { taskProvider } from '../personal-todos.js';
 import { type ProtocolAgentRegistry } from '../protocol-agent-registry.js';
 import { CatalogSpeechModels, listTtsSpeechModels } from '../speech-models.js';
 import type { IdentityScope } from './identity.js';
@@ -236,30 +238,6 @@ export async function composeHostServices(d: IdentityScope) {
       const bundle = feishuPlugin;
       d.product.feishuPermissions({
         principalOf: keecoPrincipalOf,
-        todos: (principal) => todoService?.forInvocation({ kind: 'human', principal }),
-        ...(options.hostProfile !== 'mobile'
-          ? {
-              backgroundTodos: async () => {
-                const owner = await d.owners.current();
-                if (!owner || !todoService || owner.ownerId !== todoOwner.ownerId) return null;
-                const binding = await bundle.context({
-                  tenantId: owner.tenantId,
-                  subjectKind: 'user',
-                  subjectId: owner.userId
-                });
-                if (!binding) return null;
-                const proof = await localExecutionPrincipal(owner);
-                return {
-                  principal: {
-                    ...proof.localOwnerAuthentication,
-                    scope: { tenantId: owner.tenantId, userId: owner.userId }
-                  },
-                  installationId: binding.installationId,
-                  service: todoService
-                };
-              }
-            }
-          : {}),
         connections: d.runtime.context.connections,
         core: connectionCoreStore,
         credentials: credentialStore,
@@ -536,33 +514,22 @@ export async function composeHostServices(d: IdentityScope) {
       return businessPermissions.withApplicationPolicy(actor.userId, permission, action);
     }
   });
-  const tasks = taskProvider();
-  const todos = tasks?.local({
-    enter: (invocation, permission, work) =>
-      kernel.run(
-        tasks.release.packageKey,
-        {
-          principal: invocation.principal,
-          origin: invocation.kind === 'background' ? 'job' : 'user',
-          permission
-        },
-        work
-      ),
-    async meetingAction(principal, selection, consume) {
-      if (principal.kind !== 'local-owner') throw new Error('meeting_owner_required');
-      const { ownerId, scope } = principal;
-      return later.meetings.withOwnAction({ ownerId, ...scope }, selection, consume);
-    }
-  });
-  const todoService = todos?.service;
-  if (tasks && todos) {
-    app.addHook('onClose', async () => todos.service.dispose());
-    await d.runtime.composition.mountAll([
-      { name: tasks.release.packageKey, plugin: todos.plugin }
-    ]);
-    d.runtime.context.provide('personalTodos', todos.service);
-  }
-  const todoOwner = (await d.owners.current())!;
+  const channel = options.hostProfile === 'mobile' ? undefined : options.hostKey;
+  if (channel?.systemRecords && channel.systemRecordActions)
+    kernel.systemRecords.connect({
+      actions: await channel.systemRecordActions(),
+      run: (request) =>
+        channel.systemRecords!(
+          request.kind === 'run' && request.action === 'events.open'
+            ? { ...request, eventUid: newEntityId() }
+            : request
+        )
+    });
+  await d.runtime.composition.mountAll(
+    kernel.shipped.flatMap(({ packageKey, module }) =>
+      module && kernel.serves(packageKey) ? [{ name: packageKey, ...module }] : []
+    )
+  );
   const applicationServices: PersonalApplicationService[] = [];
   for (const application of d.personalPlugins.applications) {
     const service = await application.open?.({
@@ -590,19 +557,39 @@ export async function composeHostServices(d: IdentityScope) {
     service.routes?.(app);
     applicationServices.push(service);
   }
-  const sharedApplicationServices: PersonalSharedServices = todoService
-    ? { todos: todoService }
-    : {};
-  const sinks = applicationServices.flatMap((service) => {
+  const sharedApplicationServices: PersonalSharedServices = {};
+  for (const service of applicationServices) {
     for (const key of Object.keys(service.shared ?? {}))
       if (Object.hasOwn(sharedApplicationServices, key))
         throw new Error('Duplicate shared application service: ' + key);
     Object.assign(sharedApplicationServices, service.shared);
-    return service.notify ? [service.notify] : [];
-  });
-  if (sinks.length > 1) throw new Error('ambiguous_notification_sink');
-  const notificationProducer = sinks[0];
+  }
+  await applyNotificationsSchema(d.database);
+  const notifications = openNotificationDelivery(sqliteEngine(d.database));
+  const announce =
+    d.desktopSystem.notifications && options.hostKey?.showNotification
+      ? desktopNotifications(
+          d.desktopSystem.notifications,
+          options.hostKey.showNotification.bind(options.hostKey)
+        )
+      : undefined;
+  const notificationProducer = notifications && {
+    async create(message: Parameters<typeof notifications.create>[0]) {
+      const row = await notifications.create(message);
+      // The stored record is the delivery; the system pop-up is an extra that may be refused.
+      await announce?.(row).catch((error: unknown) =>
+        app.log.warn({ err: error }, 'system notification was not shown')
+      );
+      return row;
+    }
+  };
   if (notificationProducer) d.runtime.kernel.notifications.connect(notificationProducer);
+  notifications?.routes(app, {
+    resolveActor: (request) =>
+      (request as { keecoPrincipal?: Principal | null }).keecoPrincipal?.kind === 'local-owner'
+        ? d.host.actor(request)
+        : null
+  });
   const sharedPlugins =
     options.hostProfile === 'mobile'
       ? []
@@ -985,6 +972,7 @@ export async function composeHostServices(d: IdentityScope) {
     ownerItems,
     residentAgentStore,
     applicationServices,
+    notifications,
     notificationProducer,
     sharedApplicationServices,
     sharedPlugins,

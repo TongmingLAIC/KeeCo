@@ -11,7 +11,6 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { BuiltinToolContribution } from '../../modules/types.js';
 import type { LocalActor, LocalPluginAdmission } from '@keeco/plugin-platform/composition/portable';
 import type { PluginRegistration } from '../mount.js';
-import type { NotificationSink } from './notification.delivery.js';
 import type { PersonalSharedServices } from './personal.shared.js';
 
 export interface PersonalApplicationHost {
@@ -28,7 +27,6 @@ export interface PersonalApplicationHost {
 export interface PersonalApplicationService {
   registration: PluginRegistration;
   shared?: Partial<PersonalSharedServices>;
-  notify?: NotificationSink;
   dispose(): void | Promise<void>;
   routes?(app: FastifyInstance): void;
   tools?(

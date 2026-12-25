@@ -16,4 +16,4 @@ export function loadKeePackage() {
   return assembleManifestPackage(files);
 }
 
-export { keeAttentionDefaults } from './attention.js';
+export { keeAttentionDefaults, keeRetiredAttention } from './attention.js';

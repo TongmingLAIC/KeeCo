@@ -785,6 +785,7 @@ export async function openTrustedChatServices(
       get nativeTools() {
         return toolTarget.capabilities;
       },
+      continueTool: (name) => !name.startsWith('device.'),
       readHistory: {
         tools: new Set(tools.filter((tool) => tool.sideEffect === 'none').map((tool) => tool.id)),
         maxBytes: DEFAULT_INLINE_RESULT_BYTES

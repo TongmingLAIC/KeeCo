@@ -1,4 +1,4 @@
-import { sessionToolEvidence } from '@keeco/agent-runtime';
+import { sectionsWithoutWithheld, sessionToolEvidence } from '@keeco/agent-runtime';
 import type {
   SessionHistoryRefresh,
   SessionMaintenanceSourceValidator
@@ -26,8 +26,7 @@ export function createLocalDataHistoryRefresh(
   return async ({ principal, sessionId, snapshot, previous }) => {
     const ranges = [...previous];
     const kept = (section: ContextSection) =>
-      section.role === 'input' ||
-      !ranges.some((range) => section.seq >= range.fromSeq && section.seq <= range.throughSeq);
+      ranges.every((range) => sectionsWithoutWithheld([section], range).length > 0);
     const sections = snapshot.sections.filter(kept);
     const candidates = sections.filter(mayReferenceProjectFile).sort((a, b) => a.seq - b.seq);
     for (const section of candidates) {

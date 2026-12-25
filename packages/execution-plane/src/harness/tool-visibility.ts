@@ -5,6 +5,7 @@ import { skillReader, workspaceReader } from '../session-tool-roles.js';
 import type { CallCorrelationRecord } from '@keeco/harness';
 import type { PreToolDecision, ToolDefinition } from '@keeco/harness/runtime/tools';
 import {
+  keepsToolList,
   nativeDiscoveryNames,
   releasedToolNames,
   type ExecutionBinding
@@ -22,6 +23,7 @@ import {
   unloadedTools
 } from '@keeco/plugin-platform/composition/portable';
 import { taskModeAllowsTool } from './task-mode.js';
+import { malformedEntryReason, toolDefinitionsText, toolDefinitionText } from './wire.js';
 
 type DiscoveryFilter = (
   runId: string,
@@ -202,6 +204,15 @@ export function fitLoadedTools(
   };
 }
 
+/** The loaded definitions as this session's conversation carries them. */
+export function loadedDefinitionsText(agent: object | undefined, result: unknown) {
+  const visibility = agent && toolVisibility.get(agent);
+  const loaded = (result as { loadedTools?: unknown } | null | undefined)?.loadedTools;
+  if (!visibility?.fixed || !Array.isArray(loaded)) return;
+  const definitions = visibility.definitions(loaded as string[]);
+  return definitions.length ? toolDefinitionsText(definitions) : undefined;
+}
+
 /**
  * Visibility only: dispatch continues to enforce the sealed capability binding.
  *
@@ -239,20 +250,36 @@ export class NativeToolVisibility {
   /** Definitions that never leave to make room: the surface itself refers to them. */
   private readonly kept: ReadonlySet<string>;
 
+  /** With start tools the list is fixed: it never shrinks to make room, and every other
+   * definition is marked for the conversation. */
   constructor(
     initialTools: readonly string[] = [],
     private readonly lookup?: (name: string) => ToolDefinition | undefined,
     private readonly view: (schema: ToolSchema) => ToolSchema = (schema) => schema,
-    baseline: readonly string[] = []
+    baseline: readonly string[] = [],
+    private readonly start?: readonly string[]
   ) {
-    for (const name of [...initialTools, ...baseline]) this.names.add(name);
+    for (const name of [...initialTools, ...baseline, ...(start ?? [])]) this.names.add(name);
     this.kept = new Set([
       ...this.core,
       ...baseline,
       ...(skillReader ? [skillReader] : []),
       'catalog.consult',
-      ...(workspaceReader ? [workspaceReader] : [])
+      ...(workspaceReader ? [workspaceReader] : []),
+      ...(start ?? [])
     ]);
+  }
+
+  get fixed() {
+    return this.start !== undefined;
+  }
+
+  /** Definitions of loaded tools that the tool list itself does not carry. */
+  definitions(names: readonly string[]) {
+    return names.flatMap((name) => {
+      const definition = this.kept.has(name) ? undefined : this.lookup?.(name);
+      return definition ? [toolDefinitionText(this.view(definition))] : [];
+    });
   }
 
   /** Definitions may take at most half of what the model accepts as input. */
@@ -262,7 +289,8 @@ export class NativeToolVisibility {
 
   /** Bytes the next request adds to the last one. */
   growth() {
-    return this.total() - this.sentBytes;
+    // Loaded definitions of a fixed list are already part of the messages.
+    return this.fixed ? 0 : this.total() - this.sentBytes;
   }
 
   touch(name: string) {
@@ -292,6 +320,23 @@ export class NativeToolVisibility {
     const loaded: string[] = [];
     const released: string[] = [];
     const refused: ReturnType<typeof unloadedTools> = [];
+    if (this.fixed) {
+      let bytes = 0;
+      // New definitions come first, so the same load repeated always brings the rest.
+      const held = (name: string) => Number(this.names.has(name));
+      for (const name of [...names].sort((a, b) => held(a) - held(b))) {
+        const size = this.kept.has(name) ? 0 : this.measure(name);
+        if (size && bytes && bytes + size > this.limit / 2)
+          refused.push(
+            ...unloadedTools([{ id: name, description: this.lookup?.(name)?.description }])
+          );
+        else {
+          bytes += size;
+          loaded.push(name);
+        }
+      }
+      return { loaded, refused, released };
+    }
     const staying = new Set([...this.kept, ...this.promised, ...names]);
     for (const name of names) {
       if (!this.sizes.has(name)) {
@@ -484,6 +529,7 @@ export class NativeToolVisibility {
             }
           this.sentBytes = this.total();
           this.presented = names;
+          if (this.fixed) for (const name of names) this.names.add(name);
           this.remember(names);
           // Older Runs can have recorded a different order on a later request.
           // Keep that request replayable while retaining the slots of retracted tools.
@@ -531,6 +577,7 @@ export class NativeToolVisibility {
             ((this.names.has(name) && !this.automatic.has(name)) || continued?.has(name)))
       )
       .map((schema) => this.view(schema));
+    if (this.fixed) return this.projectFixed(candidates, record);
     // What the model already holds stays. Anything new takes the room that is
     // left, smallest first, so one large definition cannot displace several.
     const sizes = new Map(candidates.map((schema) => [schema.name, this.sizeOf(schema)]));
@@ -571,6 +618,22 @@ export class NativeToolVisibility {
     }
     return visible;
   }
+
+  private projectFixed(candidates: ToolSchema[], record: boolean) {
+    const position = (schema: ToolSchema) => this.order.get(schema.name) ?? this.order.size;
+    const visible = candidates
+      .map((schema) =>
+        this.kept.has(schema.name) ? schema : { ...schema, deferLoading: true as const }
+      )
+      .sort((a, b) => position(a) - position(b));
+    if (record) {
+      this.presented = new Set(visible.map((schema) => schema.name));
+      this.remember(this.presented);
+      // The conversation now holds these definitions, so they stay callable.
+      for (const name of this.presented) this.names.add(name);
+    }
+    return visible;
+  }
 }
 
 function nearName(a: string, b: string) {
@@ -593,6 +656,13 @@ export async function toolAvailabilityRefusal(input: {
   signal: AbortSignal;
 }): Promise<Extract<PreToolDecision, { kind: 'deny' }> | undefined> {
   const { name, binding, runId, lookup, signal } = input;
+  const malformed = keepsToolList(binding) && malformedEntryReason(name);
+  if (malformed)
+    return {
+      kind: 'deny',
+      reason: malformed,
+      info: { name: 'ToolNotFoundError', code: 'UNKNOWN_TOOL' }
+    };
   const discovery = lookup('tools.load');
   const canLoad =
     hasDiscoveryFilter(discovery) &&

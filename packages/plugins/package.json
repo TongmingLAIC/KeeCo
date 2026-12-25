@@ -29,9 +29,17 @@
       "browser": "./src/modules/system/android/bluetooth/icon.svg",
       "import": "./src/modules/system/android/bluetooth/icon.svg"
     },
+    "./desktop-contacts/icon.svg": {
+      "browser": "./src/modules/system-records/contacts/icon.svg",
+      "import": "./src/modules/system-records/contacts/icon.svg"
+    },
+    "./desktop-reminders/icon.svg": {
+      "browser": "./src/modules/system-records/reminders/icon.svg",
+      "import": "./src/modules/system-records/reminders/icon.svg"
+    },
     "./system-calendar/icon.svg": {
-      "browser": "./src/modules/system/macos/calendar/icon.svg",
-      "import": "./src/modules/system/macos/calendar/icon.svg"
+      "browser": "./src/modules/system-records/calendar/icon.svg",
+      "import": "./src/modules/system-records/calendar/icon.svg"
     },
     "./system-calls/icon.svg": {
       "browser": "./src/modules/system/android/calls/icon.svg",
@@ -336,6 +344,10 @@
     "./system-windows-notifications/icon.svg": {
       "browser": "./src/modules/system/windows/notifications/icon.svg",
       "import": "./src/modules/system/windows/notifications/icon.svg"
+    },
+    "./system-linux-notifications/icon.svg": {
+      "browser": "./src/modules/system/linux/notifications/icon.svg",
+      "import": "./src/modules/system/linux/notifications/icon.svg"
     },
     "./system-macos-files/icon.svg": {
       "browser": "./src/modules/system/macos/files/icon.svg",
@@ -796,15 +808,15 @@
       "browser": "./src/modules/starmap/identity.ts",
       "import": "./dist/modules/starmap/identity.js"
     },
-    "./calendar/identity": {
-      "types": "./src/modules/system/macos/calendar/identity.ts",
-      "browser": "./src/modules/system/macos/calendar/identity.ts",
-      "import": "./dist/modules/system/macos/calendar/identity.js"
+    "./system-records/identity": {
+      "types": "./src/modules/system-records/identity.ts",
+      "browser": "./src/modules/system-records/identity.ts",
+      "import": "./dist/modules/system-records/identity.js"
     },
-    "./calendar/client": {
-      "types": "./src/modules/system/macos/calendar/client/index.tsx",
-      "browser": "./src/modules/system/macos/calendar/client/index.tsx",
-      "import": "./src/modules/system/macos/calendar/client/index.tsx"
+    "./system-records/client": {
+      "types": "./src/modules/system-records/client/index.tsx",
+      "browser": "./src/modules/system-records/client/index.tsx",
+      "import": "./src/modules/system-records/client/index.tsx"
     },
     "./computer/identity": {
       "types": "./src/modules/device-execution/identity.ts",
@@ -988,10 +1000,6 @@
       "types": "./dist/edge/index.d.ts",
       "import": "./dist/edge/index.js"
     },
-    "./todos/portable": {
-      "types": "./dist/modules/personal-todos/repository.d.ts",
-      "import": "./dist/modules/personal-todos/repository.js"
-    },
     "./whiteboard/client": {
       "types": "./src/modules/whiteboard/client/index.tsx",
       "browser": "./src/modules/whiteboard/client/index.tsx",
@@ -1088,10 +1096,6 @@
       "browser": "./src/modules/model-routing/client/index.tsx",
       "import": "./src/modules/model-routing/client/index.tsx"
     },
-    "./directory/capabilities": {
-      "types": "./dist/modules/directory/capabilities.d.ts",
-      "import": "./dist/modules/directory/capabilities.js"
-    },
     "./knowledge/capabilities": {
       "types": "./dist/modules/knowledge/capabilities.d.ts",
       "import": "./dist/modules/knowledge/capabilities.js"
@@ -1155,32 +1159,6 @@
       "types": "./src/modules/office/write-operations.ts",
       "browser": "./src/modules/office/write-operations.ts",
       "import": "./dist/modules/office/write-operations.js"
-    },
-    "./directory/personal-repository": {
-      "types": "./dist/modules/directory/personal-repository.d.ts",
-      "default": "./dist/modules/directory/personal-repository.js"
-    },
-    "./directory/personal-routes": {
-      "keeco-source": "./src/modules/directory/personal-routes.ts",
-      "types": "./dist/modules/directory/personal-routes.d.ts",
-      "default": "./dist/modules/directory/personal-routes.js"
-    },
-    "./todos/routes": {
-      "keeco-source": "./src/modules/personal-todos/routes.ts",
-      "types": "./dist/modules/personal-todos/routes.d.ts",
-      "default": "./dist/modules/personal-todos/routes.js"
-    },
-    "./agenda/personal": {
-      "types": "./dist/modules/meeting-agenda/personal.d.ts",
-      "default": "./dist/modules/meeting-agenda/personal.js"
-    },
-    "./agenda/store": {
-      "types": "./dist/modules/meeting-agenda/sql-store.d.ts",
-      "default": "./dist/modules/meeting-agenda/sql-store.js"
-    },
-    "./todos/remote": {
-      "types": "./dist/modules/personal-todos/remote.d.ts",
-      "default": "./dist/modules/personal-todos/remote.js"
     },
     "./documents/client": {
       "types": "./src/modules/office/client/index.ts",
@@ -1336,11 +1314,6 @@
       "types": "./src/modules/authoring/client/session/useSessionAuthoring.tsx",
       "browser": "./src/modules/authoring/client/session/useSessionAuthoring.tsx",
       "import": "./src/modules/authoring/client/session/useSessionAuthoring.tsx"
-    },
-    "./todos/client/sessionGoals": {
-      "types": "./src/modules/personal-todos/client/sessionGoals.tsx",
-      "browser": "./src/modules/personal-todos/client/sessionGoals.tsx",
-      "import": "./src/modules/personal-todos/client/sessionGoals.tsx"
     },
     "./projects/client/session/ProjectActionsMenu": {
       "types": "./src/modules/projects/client/session/ProjectActionsMenu.tsx",
@@ -1922,11 +1895,6 @@
       "browser": "./src/modules/authoring/client/hooks/agentLifecycle.ts",
       "import": "./src/modules/authoring/client/hooks/agentLifecycle.ts"
     },
-    "./todos/client/useTodoNotificationNavigation": {
-      "types": "./src/modules/personal-todos/client/useTodoNotificationNavigation.ts",
-      "browser": "./src/modules/personal-todos/client/useTodoNotificationNavigation.ts",
-      "import": "./src/modules/personal-todos/client/useTodoNotificationNavigation.ts"
-    },
     "./todos/client/HomeTodos": {
       "types": "./src/modules/personal-todos/client/HomeTodos.tsx",
       "browser": "./src/modules/personal-todos/client/HomeTodos.tsx",
@@ -1961,11 +1929,6 @@
       "types": "./src/modules/knowledge/client/KnowledgeBaseFormModal.tsx",
       "browser": "./src/modules/knowledge/client/KnowledgeBaseFormModal.tsx",
       "import": "./src/modules/knowledge/client/KnowledgeBaseFormModal.tsx"
-    },
-    "./todos/client": {
-      "types": "./src/modules/personal-todos/client/index.ts",
-      "browser": "./src/modules/personal-todos/client/index.ts",
-      "import": "./src/modules/personal-todos/client/index.ts"
     },
     "./knowledge/client": {
       "types": "./src/modules/knowledge/client/index.ts",
@@ -2132,11 +2095,6 @@
       "browser": "./src/modules/automation/client/index.tsx",
       "import": "./src/modules/automation/client/index.tsx"
     },
-    "./directory/client": {
-      "types": "./src/modules/directory/client/index.ts",
-      "browser": "./src/modules/directory/client/index.ts",
-      "import": "./src/modules/directory/client/index.ts"
-    },
     "./external-agents/client": {
       "types": "./src/modules/external-agents/client/index.ts",
       "browser": "./src/modules/external-agents/client/index.ts",
@@ -2246,11 +2204,6 @@
       "types": "./src/modules/memory/client/MemoryRecallPreview.tsx",
       "browser": "./src/modules/memory/client/MemoryRecallPreview.tsx",
       "import": "./src/modules/memory/client/MemoryRecallPreview.tsx"
-    },
-    "./todos/client/api/personalTodoLinks": {
-      "types": "./src/modules/personal-todos/client/api/personalTodoLinks.ts",
-      "browser": "./src/modules/personal-todos/client/api/personalTodoLinks.ts",
-      "import": "./src/modules/personal-todos/client/api/personalTodoLinks.ts"
     },
     "./projects/client/api/projectMemory": {
       "types": "./src/modules/projects/client/api/projectMemory.ts",
@@ -2499,20 +2452,14 @@
     },
     "./feishu/package.json": "./dist/releases/feishu/package.json",
     "./todos": {
-      "keeco-source": "./src/modules/personal-todos/entry.ts",
-      "types": "./dist/modules/personal-todos/entry.d.ts",
-      "import": "./dist/releases/todos/dist/plugin.mjs"
-    },
-    "./todos/mobile": {
-      "keeco-source": "./src/modules/personal-todos/mobile.ts",
-      "types": "./dist/modules/personal-todos/mobile.d.ts",
-      "import": "./dist/releases/todos/dist/mobile.mjs"
+      "keeco-source": "./src/modules/personal-todos/index.ts",
+      "types": "./dist/modules/personal-todos/index.d.ts",
+      "import": "./dist/modules/personal-todos/index.js"
     },
     "./todos/automation-signals": {
       "types": "./dist/modules/personal-todos/automation-signals.d.ts",
       "import": "./dist/modules/personal-todos/automation-signals.js"
     },
-    "./todos/package.json": "./dist/releases/todos/package.json",
     "./whiteboard": {
       "keeco-source": "./src/modules/whiteboard/entry.ts",
       "types": "./dist/modules/whiteboard/entry.d.ts",
@@ -2520,20 +2467,14 @@
     },
     "./whiteboard/package.json": "./dist/releases/whiteboard/package.json",
     "./agenda": {
-      "keeco-source": "./src/modules/meeting-agenda/entry.ts",
-      "types": "./dist/modules/meeting-agenda/entry.d.ts",
-      "import": "./dist/releases/agenda/dist/plugin.mjs"
-    },
-    "./agenda/mobile": {
-      "keeco-source": "./src/modules/meeting-agenda/mobile.ts",
-      "types": "./dist/modules/meeting-agenda/mobile.d.ts",
-      "import": "./dist/releases/agenda/dist/mobile.mjs"
+      "keeco-source": "./src/modules/meeting-agenda/index.ts",
+      "types": "./dist/modules/meeting-agenda/index.d.ts",
+      "import": "./dist/modules/meeting-agenda/index.js"
     },
     "./agenda/automation-signals": {
       "types": "./dist/modules/meeting-agenda/automation-signals.d.ts",
       "import": "./dist/modules/meeting-agenda/automation-signals.js"
     },
-    "./agenda/package.json": "./dist/releases/agenda/package.json",
     "./projects": {
       "keeco-source": "./src/modules/projects/entry.ts",
       "types": "./dist/modules/projects/entry.d.ts",
@@ -2550,12 +2491,6 @@
       "types": "./dist/modules/directory/entry.d.ts",
       "import": "./dist/releases/directory/dist/plugin.mjs"
     },
-    "./directory/mobile": {
-      "keeco-source": "./src/modules/directory/mobile.ts",
-      "types": "./dist/modules/directory/mobile.d.ts",
-      "import": "./dist/releases/directory/dist/mobile.mjs"
-    },
-    "./directory/package.json": "./dist/releases/directory/package.json",
     "./ios-device-actions": {
       "keeco-source": "./src/modules/system/ios/device-actions/entry.ts",
       "types": "./dist/modules/system/ios/device-actions/entry.d.ts",
@@ -2794,11 +2729,23 @@
     },
     "./appweave/package.json": "./dist/releases/appweave/package.json",
     "./calendar": {
-      "keeco-source": "./src/modules/system/macos/calendar/entry.ts",
-      "types": "./dist/modules/system/macos/calendar/entry.d.ts",
+      "keeco-source": "./src/modules/system-records/calendar/entry.ts",
+      "types": "./dist/modules/system-records/calendar/entry.d.ts",
       "import": "./dist/releases/calendar/dist/plugin.mjs"
     },
     "./calendar/package.json": "./dist/releases/calendar/package.json",
+    "./desktop-contacts": {
+      "keeco-source": "./src/modules/system-records/contacts/entry.ts",
+      "types": "./dist/modules/system-records/contacts/entry.d.ts",
+      "import": "./dist/releases/desktop-contacts/dist/plugin.mjs"
+    },
+    "./desktop-contacts/package.json": "./dist/releases/desktop-contacts/package.json",
+    "./desktop-reminders": {
+      "keeco-source": "./src/modules/system-records/reminders/entry.ts",
+      "types": "./dist/modules/system-records/reminders/entry.d.ts",
+      "import": "./dist/releases/desktop-reminders/dist/plugin.mjs"
+    },
+    "./desktop-reminders/package.json": "./dist/releases/desktop-reminders/package.json",
     "./knowledge-subscription": {
       "keeco-source": "./src/modules/knowledge-subscription/entry.ts",
       "types": "./dist/modules/knowledge-subscription/entry.d.ts",
@@ -3547,6 +3494,12 @@
       "import": "./dist/releases/windows-notifications/dist/plugin.mjs"
     },
     "./windows-notifications/package.json": "./dist/releases/windows-notifications/package.json",
+    "./linux-notifications": {
+      "keeco-source": "./src/modules/system/linux/notifications/entry.ts",
+      "types": "./dist/modules/system/linux/notifications/entry.d.ts",
+      "import": "./dist/releases/linux-notifications/dist/plugin.mjs"
+    },
+    "./linux-notifications/package.json": "./dist/releases/linux-notifications/package.json",
     "./macos-files": {
       "keeco-source": "./src/modules/system/macos/files/entry.ts",
       "types": "./dist/modules/system/macos/files/entry.d.ts",
@@ -3660,22 +3613,6 @@
       "import": "./dist/releases/data/dist/sql-worker.js"
     },
     "./data/package.json": "./dist/releases/data/package.json",
-    "./notifications": {
-      "keeco-source": "./src/modules/notifications/entry.ts",
-      "types": "./dist/modules/notifications/entry.d.ts",
-      "import": "./dist/releases/notifications/dist/plugin.mjs"
-    },
-    "./notifications/mobile": {
-      "keeco-source": "./src/modules/notifications/mobile.ts",
-      "types": "./dist/modules/notifications/mobile.d.ts",
-      "import": "./dist/releases/notifications/dist/mobile.mjs"
-    },
-    "./notifications/portable": {
-      "keeco-source": "./src/modules/notifications/portable.ts",
-      "types": "./dist/modules/notifications/portable.d.ts",
-      "import": "./dist/releases/notifications/dist/portable.mjs"
-    },
-    "./notifications/package.json": "./dist/releases/notifications/package.json",
     "./computer": {
       "keeco-source": "./src/modules/device-execution/entry.ts",
       "types": "./dist/modules/device-execution/entry.d.ts",
@@ -3816,11 +3753,6 @@
       "browser": "./src/modules/automation/client/sessionApproval.ts",
       "import": "./src/modules/automation/client/sessionApproval.ts"
     },
-    "./agenda/client/approvalDisplay": {
-      "types": "./src/modules/meeting-agenda/client/approvalDisplay.ts",
-      "browser": "./src/modules/meeting-agenda/client/approvalDisplay.ts",
-      "import": "./src/modules/meeting-agenda/client/approvalDisplay.ts"
-    },
     "./memory/client/sharingPolicy": {
       "types": "./src/modules/memory/client/sharingPolicy.ts",
       "browser": "./src/modules/memory/client/sharingPolicy.ts",
@@ -3869,19 +3801,10 @@
       "types": "./dist/modules/*/index.d.ts",
       "import": "./dist/modules/*/index.js"
     },
-    "./builtin/personal-todos/portable": {
-      "types": "./dist/modules/personal-todos/repository.d.ts",
-      "import": "./dist/modules/personal-todos/repository.js"
-    },
     "./builtin/whiteboard/client": {
       "types": "./src/modules/whiteboard/client/index.tsx",
       "browser": "./src/modules/whiteboard/client/index.tsx",
       "import": "./src/modules/whiteboard/client/index.tsx"
-    },
-    "./builtin/meeting-agenda/client": {
-      "types": "./src/modules/meeting-agenda/client/index.tsx",
-      "browser": "./src/modules/meeting-agenda/client/index.tsx",
-      "import": "./src/modules/meeting-agenda/client/index.tsx"
     },
     "./builtin/meeting/portable": {
       "keeco-source": "./src/modules/meeting/portable.ts",
@@ -3902,11 +3825,6 @@
       "types": "./src/modules/whiteboard/model.ts",
       "browser": "./src/modules/whiteboard/model.ts",
       "import": "./dist/modules/whiteboard/model.js"
-    },
-    "./builtin/meeting-agenda/occurrences": {
-      "types": "./src/modules/meeting-agenda/occurrences.ts",
-      "browser": "./src/modules/meeting-agenda/occurrences.ts",
-      "import": "./dist/modules/meeting-agenda/occurrences.js"
     },
     "./builtin/memory/experience": {
       "types": "./src/modules/memory/experience.ts",
@@ -3953,10 +3871,6 @@
       "browser": "./src/modules/model-routing/client/index.tsx",
       "import": "./src/modules/model-routing/client/index.tsx"
     },
-    "./builtin/directory/capabilities": {
-      "types": "./dist/modules/directory/capabilities.d.ts",
-      "import": "./dist/modules/directory/capabilities.js"
-    },
     "./builtin/knowledge/capabilities": {
       "types": "./dist/modules/knowledge/capabilities.d.ts",
       "import": "./dist/modules/knowledge/capabilities.js"
@@ -3995,18 +3909,6 @@
       "keeco-source": "./src/modules/office/portable.ts",
       "types": "./dist/modules/office/portable.d.ts",
       "import": "./dist/releases/documents/dist/portable.mjs"
-    },
-    "./builtin/directory/personal-repository": {
-      "types": "./dist/modules/directory/personal-repository.d.ts",
-      "default": "./dist/modules/directory/personal-repository.js"
-    },
-    "./builtin/meeting-agenda/personal": {
-      "types": "./dist/modules/meeting-agenda/personal.d.ts",
-      "default": "./dist/modules/meeting-agenda/personal.js"
-    },
-    "./builtin/personal-todos/remote": {
-      "types": "./dist/modules/personal-todos/remote.d.ts",
-      "default": "./dist/modules/personal-todos/remote.js"
     },
     "./builtin/office/client": {
       "types": "./src/modules/office/client/index.ts",
@@ -4373,16 +4275,6 @@
       "browser": "./src/modules/authoring/client/hooks/agentLifecycle.ts",
       "import": "./src/modules/authoring/client/hooks/agentLifecycle.ts"
     },
-    "./builtin/personal-todos/client/useTodoNotificationNavigation": {
-      "types": "./src/modules/personal-todos/client/useTodoNotificationNavigation.ts",
-      "browser": "./src/modules/personal-todos/client/useTodoNotificationNavigation.ts",
-      "import": "./src/modules/personal-todos/client/useTodoNotificationNavigation.ts"
-    },
-    "./builtin/personal-todos/client/HomeTodos": {
-      "types": "./src/modules/personal-todos/client/HomeTodos.tsx",
-      "browser": "./src/modules/personal-todos/client/HomeTodos.tsx",
-      "import": "./src/modules/personal-todos/client/HomeTodos.tsx"
-    },
     "./builtin/knowledge/client/KnowledgeHubPage": {
       "types": "./src/modules/knowledge/client/KnowledgeHubPage.tsx",
       "browser": "./src/modules/knowledge/client/KnowledgeHubPage.tsx",
@@ -4412,11 +4304,6 @@
       "types": "./src/modules/knowledge/client/KnowledgeBaseFormModal.tsx",
       "browser": "./src/modules/knowledge/client/KnowledgeBaseFormModal.tsx",
       "import": "./src/modules/knowledge/client/KnowledgeBaseFormModal.tsx"
-    },
-    "./builtin/personal-todos/client": {
-      "types": "./src/modules/personal-todos/client/index.ts",
-      "browser": "./src/modules/personal-todos/client/index.ts",
-      "import": "./src/modules/personal-todos/client/index.ts"
     },
     "./builtin/knowledge/client": {
       "types": "./src/modules/knowledge/client/index.ts",
@@ -4508,11 +4395,6 @@
       "browser": "./src/modules/data/client/ConnectedDataPage.tsx",
       "import": "./src/modules/data/client/ConnectedDataPage.tsx"
     },
-    "./builtin/directory/client/PersonalContactsPage": {
-      "types": "./src/modules/directory/client/PersonalContactsPage.tsx",
-      "browser": "./src/modules/directory/client/PersonalContactsPage.tsx",
-      "import": "./src/modules/directory/client/PersonalContactsPage.tsx"
-    },
     "./builtin/external-agents/client/CodingAgentPage": {
       "types": "./src/modules/external-agents/client/CodingAgentPage.tsx",
       "browser": "./src/modules/external-agents/client/CodingAgentPage.tsx",
@@ -4582,11 +4464,6 @@
       "types": "./src/modules/automation/client/index.tsx",
       "browser": "./src/modules/automation/client/index.tsx",
       "import": "./src/modules/automation/client/index.tsx"
-    },
-    "./builtin/directory/client": {
-      "types": "./src/modules/directory/client/index.ts",
-      "browser": "./src/modules/directory/client/index.ts",
-      "import": "./src/modules/directory/client/index.ts"
     },
     "./builtin/external-agents/client": {
       "types": "./src/modules/external-agents/client/index.ts",
@@ -4698,11 +4575,6 @@
       "browser": "./src/modules/memory/client/MemoryRecallPreview.tsx",
       "import": "./src/modules/memory/client/MemoryRecallPreview.tsx"
     },
-    "./builtin/personal-todos/client/api/personalTodoLinks": {
-      "types": "./src/modules/personal-todos/client/api/personalTodoLinks.ts",
-      "browser": "./src/modules/personal-todos/client/api/personalTodoLinks.ts",
-      "import": "./src/modules/personal-todos/client/api/personalTodoLinks.ts"
-    },
     "./builtin/projects/client/api/projectMemory": {
       "types": "./src/modules/projects/client/api/projectMemory.ts",
       "browser": "./src/modules/projects/client/api/projectMemory.ts",
@@ -4727,11 +4599,6 @@
       "types": "./src/modules/conversion/client/api/conversion.ts",
       "browser": "./src/modules/conversion/client/api/conversion.ts",
       "import": "./src/modules/conversion/client/api/conversion.ts"
-    },
-    "./builtin/directory/client/api/personalContacts": {
-      "types": "./src/modules/directory/client/api/personalContacts.ts",
-      "browser": "./src/modules/directory/client/api/personalContacts.ts",
-      "import": "./src/modules/directory/client/api/personalContacts.ts"
     },
     "./builtin/sessions/client/api/collaborationGoalProgress": {
       "types": "./src/modules/sessions/client/api/collaborationGoalProgress.ts",
@@ -4883,7 +4750,6 @@
       "browser": "./src/modules/speech/client/VoiceInputSettings.tsx",
       "import": "./src/modules/speech/client/VoiceInputSettings.tsx"
     },
-    "./builtin/notifications": "./dist/compatibility/legacy/notifications.js",
     "./builtin/connectors": "./dist/compatibility/legacy/connectors.js",
     "./builtin/connectors/tencent-meeting": "./dist/compatibility/legacy/tencent-meeting.js",
     "./builtin/connectors/feishu": "./dist/modules/feishu/provider/index.js",
@@ -5295,7 +5161,8 @@
       "browser": "./src/libraries/memory-methods.ts",
       "keeco-source": "./src/libraries/memory-methods.ts",
       "import": "./dist/libraries/memory-methods.js"
-    }
+    },
+    "./directory/package.json": "./dist/releases/directory/package.json"
   },
   "files": [
     "dist",

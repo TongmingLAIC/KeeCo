@@ -1,8 +1,8 @@
 import { lookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 import { request as httpsRequest } from 'node:https';
-import type { ConnectorAdapter, ConnectorInvokeContext } from './connectors.js';
-import { ConnectorInvokeError } from './connectors.js';
+import type { PersonalConnectorDefinition, ConnectorInvokeContext } from './connectors.js';
+import { ConnectorInvokeError, personalOperations, requirePersonalGrant } from './connectors.js';
 
 /**
  * Host-internal HTTPS adapter for fixed-service implementations, including
@@ -172,13 +172,15 @@ export interface HttpRequestConnectorOptions {
 
 export function createHttpRequestConnector(
   options: HttpRequestConnectorOptions = {}
-): ConnectorAdapter {
+): PersonalConnectorDefinition {
   const maxBytes = options.maxResponseBytes ?? MAX_RESPONSE_BYTES;
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
   return {
     id: HTTP_REQUEST_CONNECTOR_ID,
-    title: 'HTTP Request',
-    operations: [
+    provider: HTTP_REQUEST_CONNECTOR_ID,
+    version: '1.0.0',
+
+    operations: personalOperations(HTTP_REQUEST_CONNECTOR_ID, [
       {
         id: 'get',
         title: 'GET (authorized)',
@@ -212,167 +214,174 @@ export function createHttpRequestConnector(
         },
         version: '1.0.0'
       }
-    ],
-    async connect(input) {
-      const token = input['accessToken'];
-      if (typeof token !== 'string' || token.length < 8)
-        throw new ConnectorInvokeError(
-          'http_request_consent_invalid',
-          'an accessToken of at least 8 characters is required to connect an HTTP service account'
-        );
-      const audienceRaw = input['audience'];
-      if (typeof audienceRaw !== 'string' || !audienceRaw.trim())
-        throw new ConnectorInvokeError(
-          'http_request_consent_invalid',
-          '请选择此账号授权的 HTTPS 服务地址'
-        );
-      const audience = parseTarget(audienceRaw).origin;
-      const credential: HttpCredential = { kind: 'bearer', token, audience };
-      return credential;
-    },
-    async refresh(credential) {
-      // Bearer tokens issued out-of-band have no refresh flow here: rotating
-      // them is the account owner reconnecting. Report the honest terminal
-      // answer so the authorization settles as expired rather than pretending.
-      if (!isHttpCredential(credential))
-        throw new ConnectorInvokeError(
-          'http_request_bad_credential',
-          'credential is not an http-request account'
-        );
-      return { kind: 'expired' as const };
-    },
-    async invoke(
-      operation: string,
-      credential: unknown,
-      input: Record<string, unknown>,
-      context: ConnectorInvokeContext
-    ): Promise<Record<string, unknown>> {
-      if (!isHttpCredential(credential))
-        throw new ConnectorInvokeError(
-          'http_request_bad_credential',
-          'credential is not an http-request account'
-        );
-      if (operation !== 'get' && operation !== 'post')
-        throw new ConnectorInvokeError(
-          'http_request_unknown_operation',
-          `unknown http-request operation ${operation}`
-        );
-      const url = input['url'];
-      if (typeof url !== 'string' || !url.trim())
-        throw new ConnectorInvokeError(
-          'http_request_invalid_url',
-          'url must be a non-empty string'
-        );
-      const target = parseTarget(url);
-      if (target.origin !== credential.audience)
-        throw new ConnectorInvokeError(
-          'http_request_audience_mismatch',
-          `the connected account is authorized for ${credential.audience}, not ${target.origin}`
-        );
-      const signal = AbortSignal.any([
-        ...(context.signal ? [context.signal] : []),
-        AbortSignal.timeout(timeoutMs)
-      ]);
-      const aborted = () =>
-        new ConnectorInvokeError(
-          signal.reason?.name === 'TimeoutError' ? 'http_request_timeout' : 'http_request_canceled',
-          signal.reason?.name === 'TimeoutError' ? 'request timed out' : 'request was canceled'
-        );
-      const address = await new Promise<string>((resolve, reject) => {
-        const onAbort = () => reject(aborted());
-        if (signal.aborted) {
-          onAbort();
-          return;
-        }
-        signal.addEventListener('abort', onAbort, { once: true });
-        void resolvePublicAddress(
-          target.hostname,
-          options.resolveAddresses ??
-            ((hostname) => lookup(hostname, { all: true, verbatim: true }))
-        )
-          .then(resolve, reject)
-          .finally(() => signal.removeEventListener('abort', onAbort));
-      });
-      if (signal.aborted) throw aborted();
-      const body = operation === 'post' ? JSON.stringify(input['body'] ?? {}) : undefined;
-      return await new Promise<Record<string, unknown>>((resolve, reject) => {
-        const outgoing = httpsRequest(
-          {
-            // Dial the RESOLVED address; servername + Host keep TLS and routing
-            // bound to the hostname the user authorized (no re-lookup).
-            hostname: address,
-            servername: target.hostname,
-            port: target.port,
-            path: target.path,
-            method: operation.toUpperCase(),
-            headers: {
-              ...options.protocolHeaders,
-              host: target.host,
-              authorization: `Bearer ${credential.token}`,
-              ...(body ? { 'content-type': 'application/json' } : {})
-            },
-            timeout: timeoutMs
-          },
-          (response) => {
-            const chunks: Buffer[] = [];
-            let total = 0;
-            let settled = false;
-            response.on('data', (chunk: Buffer) => {
-              total += chunk.byteLength;
-              if (total > maxBytes) {
-                if (!settled) {
-                  settled = true;
-                  response.destroy();
-                  reject(
-                    new ConnectorInvokeError(
-                      'http_request_response_too_large',
-                      'response exceeded the size cap'
-                    )
-                  );
-                }
-                return;
-              }
-              chunks.push(chunk);
-            });
-            response.on('end', () => {
-              if (settled) return;
-              settled = true;
-              const buffer = Buffer.concat(chunks);
-              const contentType = String(response.headers['content-type'] ?? '');
-              const headers: Record<string, unknown> = {};
-              for (const [key, value] of Object.entries(response.headers))
-                headers[key] = Array.isArray(value) ? value : value;
-              resolve({
-                status: response.statusCode ?? 0,
-                headers,
-                ...(contentType.includes('json')
-                  ? { json: safeJson(buffer) }
-                  : { text: buffer.toString('utf8').slice(0, 8192) })
-              });
-            });
-            response.on('error', (error) => {
-              if (settled) return;
-              settled = true;
-              reject(wireFailure(error));
-            });
-          }
-        );
-        outgoing.on('timeout', () => outgoing.destroy(new Error('http_request_timeout')));
-        outgoing.on('error', (error) => reject(wireFailure(error)));
-        const onOuterAbort = () =>
-          outgoing.destroy(
-            new Error(
-              signal.reason?.name === 'TimeoutError'
-                ? 'http_request_timeout'
-                : 'http_request_canceled'
-            )
+    ]),
+    invoke: requirePersonalGrant,
+    personalGrant: {
+      title: 'HTTP Request',
+
+      async connect(input) {
+        const token = input['accessToken'];
+        if (typeof token !== 'string' || token.length < 8)
+          throw new ConnectorInvokeError(
+            'http_request_consent_invalid',
+            'an accessToken of at least 8 characters is required to connect an HTTP service account'
           );
-        if (signal.aborted) onOuterAbort();
-        else signal.addEventListener('abort', onOuterAbort, { once: true });
-        outgoing.once('close', () => signal.removeEventListener('abort', onOuterAbort));
-        if (body) outgoing.write(body);
-        outgoing.end();
-      });
+        const audienceRaw = input['audience'];
+        if (typeof audienceRaw !== 'string' || !audienceRaw.trim())
+          throw new ConnectorInvokeError(
+            'http_request_consent_invalid',
+            '请选择此账号授权的 HTTPS 服务地址'
+          );
+        const audience = parseTarget(audienceRaw).origin;
+        const credential: HttpCredential = { kind: 'bearer', token, audience };
+        return credential;
+      },
+      async refresh(credential) {
+        // Bearer tokens issued out-of-band have no refresh flow here: rotating
+        // them is the account owner reconnecting. Report the honest terminal
+        // answer so the authorization settles as expired rather than pretending.
+        if (!isHttpCredential(credential))
+          throw new ConnectorInvokeError(
+            'http_request_bad_credential',
+            'credential is not an http-request account'
+          );
+        return { kind: 'expired' as const };
+      },
+      async invoke(
+        operation: string,
+        credential: unknown,
+        input: Record<string, unknown>,
+        context: ConnectorInvokeContext
+      ): Promise<Record<string, unknown>> {
+        if (!isHttpCredential(credential))
+          throw new ConnectorInvokeError(
+            'http_request_bad_credential',
+            'credential is not an http-request account'
+          );
+        if (operation !== 'get' && operation !== 'post')
+          throw new ConnectorInvokeError(
+            'http_request_unknown_operation',
+            `unknown http-request operation ${operation}`
+          );
+        const url = input['url'];
+        if (typeof url !== 'string' || !url.trim())
+          throw new ConnectorInvokeError(
+            'http_request_invalid_url',
+            'url must be a non-empty string'
+          );
+        const target = parseTarget(url);
+        if (target.origin !== credential.audience)
+          throw new ConnectorInvokeError(
+            'http_request_audience_mismatch',
+            `the connected account is authorized for ${credential.audience}, not ${target.origin}`
+          );
+        const signal = AbortSignal.any([
+          ...(context.signal ? [context.signal] : []),
+          AbortSignal.timeout(timeoutMs)
+        ]);
+        const aborted = () =>
+          new ConnectorInvokeError(
+            signal.reason?.name === 'TimeoutError'
+              ? 'http_request_timeout'
+              : 'http_request_canceled',
+            signal.reason?.name === 'TimeoutError' ? 'request timed out' : 'request was canceled'
+          );
+        const address = await new Promise<string>((resolve, reject) => {
+          const onAbort = () => reject(aborted());
+          if (signal.aborted) {
+            onAbort();
+            return;
+          }
+          signal.addEventListener('abort', onAbort, { once: true });
+          void resolvePublicAddress(
+            target.hostname,
+            options.resolveAddresses ??
+              ((hostname) => lookup(hostname, { all: true, verbatim: true }))
+          )
+            .then(resolve, reject)
+            .finally(() => signal.removeEventListener('abort', onAbort));
+        });
+        if (signal.aborted) throw aborted();
+        const body = operation === 'post' ? JSON.stringify(input['body'] ?? {}) : undefined;
+        return await new Promise<Record<string, unknown>>((resolve, reject) => {
+          const outgoing = httpsRequest(
+            {
+              // Dial the RESOLVED address; servername + Host keep TLS and routing
+              // bound to the hostname the user authorized (no re-lookup).
+              hostname: address,
+              servername: target.hostname,
+              port: target.port,
+              path: target.path,
+              method: operation.toUpperCase(),
+              headers: {
+                ...options.protocolHeaders,
+                host: target.host,
+                authorization: `Bearer ${credential.token}`,
+                ...(body ? { 'content-type': 'application/json' } : {})
+              },
+              timeout: timeoutMs
+            },
+            (response) => {
+              const chunks: Buffer[] = [];
+              let total = 0;
+              let settled = false;
+              response.on('data', (chunk: Buffer) => {
+                total += chunk.byteLength;
+                if (total > maxBytes) {
+                  if (!settled) {
+                    settled = true;
+                    response.destroy();
+                    reject(
+                      new ConnectorInvokeError(
+                        'http_request_response_too_large',
+                        'response exceeded the size cap'
+                      )
+                    );
+                  }
+                  return;
+                }
+                chunks.push(chunk);
+              });
+              response.on('end', () => {
+                if (settled) return;
+                settled = true;
+                const buffer = Buffer.concat(chunks);
+                const contentType = String(response.headers['content-type'] ?? '');
+                const headers: Record<string, unknown> = {};
+                for (const [key, value] of Object.entries(response.headers))
+                  headers[key] = Array.isArray(value) ? value : value;
+                resolve({
+                  status: response.statusCode ?? 0,
+                  headers,
+                  ...(contentType.includes('json')
+                    ? { json: safeJson(buffer) }
+                    : { text: buffer.toString('utf8').slice(0, 8192) })
+                });
+              });
+              response.on('error', (error) => {
+                if (settled) return;
+                settled = true;
+                reject(wireFailure(error));
+              });
+            }
+          );
+          outgoing.on('timeout', () => outgoing.destroy(new Error('http_request_timeout')));
+          outgoing.on('error', (error) => reject(wireFailure(error)));
+          const onOuterAbort = () =>
+            outgoing.destroy(
+              new Error(
+                signal.reason?.name === 'TimeoutError'
+                  ? 'http_request_timeout'
+                  : 'http_request_canceled'
+              )
+            );
+          if (signal.aborted) onOuterAbort();
+          else signal.addEventListener('abort', onOuterAbort, { once: true });
+          outgoing.once('close', () => signal.removeEventListener('abort', onOuterAbort));
+          if (body) outgoing.write(body);
+          outgoing.end();
+        });
+      }
     }
   };
 }

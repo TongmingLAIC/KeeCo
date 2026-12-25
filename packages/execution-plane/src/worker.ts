@@ -29,9 +29,7 @@ import {
 } from '@keeco/model-gateway';
 import { createGovernedVideoGateway } from './model-video-governance.js';
 import { pgProjectFileToolStorage } from './project-file-tools-pg.js';
-import { webTodoRuntime } from './web-todos.js';
 
-import type { PersonalTasks as PersonalTodos } from '@keeco/plugins/composition/libraries/tasks';
 import { ConnectorToolPreparation } from './connector-preparation.js';
 import { SqlAuthorizationAuditStore, pgPluginOwner } from '@keeco/identity';
 import { SqlEgressAuditStore } from '@keeco/connections';
@@ -44,6 +42,7 @@ import {
   createBusinessToolContributions,
   mountBusinessCapabilities,
   pluginKeyEnabled,
+  recordedResourceUses,
   recordedResultFacts,
   withRecordedResultOwners
 } from '@keeco/plugins/composition';
@@ -350,6 +349,7 @@ import {
 import { createAgentRunSessionExecutionPort } from './session-run-port.js';
 import { createSessionAutoCompaction } from './session-auto-compaction.js';
 import { sessionCompactionEvents } from './context-compaction-progress.js';
+import { sessionHistoryWithheldEvents } from './history-withheld-event.js';
 import { createNativeRunCompaction } from './harness/run-compaction.js';
 import { assembleModelClient } from './model-governance.js';
 
@@ -728,12 +728,7 @@ async function composeExecutionWorkerWithPool(
         return dispose;
       }
     : undefined;
-  const runStore = new PgRunStore(pool, options.compositionAdmission);
-  let todoOwner: (() => PersonalTodos | undefined) | undefined;
-  const webTodos =
-    !options.trustedLocal && options.capabilityCatalog
-      ? await webTodoRuntime(pool, options.capabilityCatalog, () => todoOwner?.())
-      : null;
+  const runStore = new PgRunStore(pool, options.compositionAdmission, recordedResourceUses);
   const scope = { tenantId: config.runtime.tenantId, workspaceId: config.runtime.workspaceId };
 
   // Model client: the SAME dispatch rule as the API — per-generate principal
@@ -1470,7 +1465,8 @@ async function composeExecutionWorkerWithPool(
       });
     if (standardPluginsRef.current) {
       await standardPluginsRef.current.restoreProcessResources(['model-service']);
-      readInstalledModelServicesFrom(standardPluginsRef.current);
+      const releaseModelServices = readInstalledModelServicesFrom(standardPluginsRef.current);
+      ownedReleases.push({ name: 'model-services', close: async () => releaseModelServices() });
     }
     const agentPlatformStore = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
       personalDataOwner: 'accountId'
@@ -1550,7 +1546,6 @@ async function composeExecutionWorkerWithPool(
         : null;
     agentSessionDebug = debugAuthority;
     const bindingDeps = {
-      ...(webTodos ? { components: webTodos.components } : {}),
       ...(debugAuthority ? { agentDebug: debugAuthority } : {}),
       account: accountAuthorityOf(identity, pool),
       services: serviceAccountLivenessAuthorityOf(
@@ -1712,19 +1707,6 @@ async function composeExecutionWorkerWithPool(
   ownedReleases.push(releaseContributions);
   await contributions;
   const contextOwner = contributions.ctx;
-  if (webTodos) {
-    const {
-      scope: todoScope,
-      registration,
-      current
-    } = webTodos.provider.worker(contextOwner, webTodos);
-    const fiber = options.mountCapability
-      ? await options.mountCapability(todoScope, registration)
-      : todoScope.plugin(registration.plugin);
-    await fiber;
-    todoOwner = current;
-    contextOwner.effect(() => () => fiber.dispose(), registration.name);
-  }
   const intentProvider = contextOwner.plugin(createIntentRouterPlugin(pool));
   await intentProvider;
   const intentRouter = intentProvider.ctx.intentRouter;
@@ -1824,7 +1806,7 @@ async function composeExecutionWorkerWithPool(
     new MemoryCallService(contextOwner, {
       sessions: nativeSessionStore,
       runs: runStore,
-      ledger: new PgRunLedgerPort(pool, { canCommitResource }),
+      ledger: new PgRunLedgerPort(pool, { canCommitResource, resourceUses: recordedResourceUses }),
       memory: () => memory
     });
     await memoryProvider.mountWorker({
@@ -2001,7 +1983,6 @@ async function composeExecutionWorkerWithPool(
   const businessContributions = createBusinessToolContributions({
     services: [
       ...businessModules.tools,
-      ...(webTodos?.tools ?? []),
       ...(sessionMeetingTools?.tools ?? []),
       ...(modelProvider?.tools(() => modelToolOwners) ?? [])
     ],
@@ -2098,11 +2079,7 @@ async function composeExecutionWorkerWithPool(
       bindPermissions?: (permissions: CapabilityPermissions) => void;
       bindBindingCommitGuard?: import('./native-agent-tools.js').NativeAgentTools['bindBindingCommitGuard'];
     };
-    if (webTodos) {
-      if (!resolver || !owner.bindBindingCommitGuard)
-        throw new Error('application_source_commit_guard_unavailable');
-      owner.bindBindingCommitGuard(resolver.withBindingCommitGuard.bind(resolver));
-    }
+    if (resolver) owner.bindBindingCommitGuard?.(resolver.withBindingCommitGuard.bind(resolver));
     owner.bindPermissions?.(new CapabilityPermissions(pool, options.capabilityCatalog));
   }
   if (options.kernel) {
@@ -2226,7 +2203,11 @@ async function composeExecutionWorkerWithPool(
     runStore,
     officeAttachmentOwner?.metadata.bind(officeAttachmentOwner)
   );
-  const messageLedger = new PgRunLedgerPort(pool, { canCommitResource, leaseMs: 30_000 });
+  const messageLedger = new PgRunLedgerPort(pool, {
+    canCommitResource,
+    resourceUses: recordedResourceUses,
+    leaseMs: 30_000
+  });
   const sessionMessages = new SessionModelMessages(
     new SqlSessionMessageEvidenceSource(postgresEngine(pool, { detached: true })),
     messageLedger,
@@ -2376,7 +2357,11 @@ async function composeExecutionWorkerWithPool(
     admission: nativeSessionAdmission,
     execution: nativeSessionExecution
   });
-  const meetingLedger = new PgRunLedgerPort(pool, { canCommitResource, leaseMs: 30_000 });
+  const meetingLedger = new PgRunLedgerPort(pool, {
+    canCommitResource,
+    resourceUses: recordedResourceUses,
+    leaseMs: 30_000
+  });
   const nativeMeeting = await sessionMeetingTools?.open({
     engine: postgresEngine(pool),
     failAbandonedAnalysis: true,
@@ -2705,7 +2690,8 @@ async function composeExecutionWorkerWithPool(
           createAssemblyModelCapacity({ store: catalogStore, policy: modelPolicy }),
           sessionCompactionEvents(nativeSessionStore)
         )
-      : undefined
+      : undefined,
+    sessionHistoryWithheldEvents(nativeSessionStore)
   );
   const signalReader = pgAutomationSignalReader(pool);
   const signals = automationSignals(signalReader, 'pg', ({ tenantId, userId }) =>

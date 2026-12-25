@@ -42,7 +42,6 @@ it.each(hosts)('withdraws $domain and keeps other bridge owners intact', (remove
   for (const entry of local(removed)) expect(handlers).not.toContain(entry);
   if (removed.sessionStorage) expect(next.mobileFeature('sessionStorage')).toBeUndefined();
   if (removed.projectStorage) expect(next.mobileFeature('projectStorage')).toBeUndefined();
-  if (removed.notify) expect(next.mobileFeature('notify')).toBeUndefined();
   if (removed.deviceExecution) expect(next.mobileFeature('deviceExecution')).toBeUndefined();
   if (removed.documentReader) expect(next.mobileFeature('documentReader')).toBeUndefined();
   if (removed.accountDirectory) expect(next.mobileFeature('accountDirectory')).toBeUndefined();

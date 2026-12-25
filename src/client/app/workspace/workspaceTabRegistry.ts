@@ -12,7 +12,7 @@ const extensions = discoverContributions<WorkspaceTabContribution>(
     { eager: true, import: 'default' }
   )
 );
-export const coreTools = ['changes', 'goals', 'participants', 'collaboration', 'fork', 'start'];
+export const coreTools = ['changes', 'goals', 'participants', 'collaboration', 'fork'];
 const reserved = new Set([
   ...coreTools,
   'session-agent',

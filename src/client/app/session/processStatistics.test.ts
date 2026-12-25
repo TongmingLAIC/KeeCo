@@ -45,6 +45,17 @@ const edit = (id: string, path?: string) =>
 const title = (entries: TimelineEntry[], counts: [string, number][]) =>
   closedGroupTitle(summarizeGroup(group(entries, counts)));
 
+it('does not count a blocked resubmission as a failed external call', () => {
+  const entry = call('retry', 'counter.post');
+  entry.item.payload = {
+    tool: 'counter.post',
+    status: 'failed',
+    attemptCount: 0,
+    receipt: { output: { isError: true, error: { info: { code: 'PRIOR_EFFECT_UNCONFIRMED' } } } }
+  };
+  expect(title([entry], [])).toBe('1 项未发送');
+});
+
 it('counts document revisions by resource identity even when documents share a name', () => {
   const first = '01a151f6-5bb2-71f7-b355-2b64da0f55ed';
   const second = '01a151f6-5bb2-71f7-b355-2b64da0f55ee';

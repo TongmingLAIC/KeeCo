@@ -1,6 +1,6 @@
 import { attachmentToolNames, referenceToolNames } from '@keeco/plugins/composition/session-policy';
 import { externalAgentRunCapability } from '@keeco/contracts';
-import { catalogDelegateDigest } from '@keeco/agent-runtime';
+import { catalogDelegateDigest, sectionsWithoutWithheld } from '@keeco/agent-runtime';
 import { prepareAttachmentInput } from './attachment-understanding.js';
 import { sessionAttachmentOptions } from './attachment-text-window.js';
 import { authorizedExecutionGoal, type GoalExecutionStore } from './session-goal-execution.js';
@@ -20,6 +20,7 @@ import {
   buildExecutionBinding,
   matchesGoalOperationTool,
   isOnDemandSessionTool,
+  keepsToolList,
   executionValueDigest,
   readRunScope,
   readRunSession,
@@ -313,10 +314,14 @@ export function createAgentRunSessionExecutionPort(options: {
     | 'revalidateSessionRun'
     | 'reserveChildBudget'
     | 'listNativeDiscoveredTools'
+    | 'readNativeHistoryBoundary'
+    | 'readNativeLastRequest'
   >;
   workspaceId: string;
   /** Read for every submission: plugins come and go while the host runs. */
   nativeTools: readonly string[];
+  /** Request-scoped operations must be selected afresh on a new turn. */
+  continueTool?: (name: string) => boolean;
   readHistory?: ReadHistoryBudget;
   /** Discovered tools whose owners enforce the sealed document references. */
   documentReferenceTools?: readonly string[];
@@ -1766,6 +1771,40 @@ export function createAgentRunSessionExecutionPort(options: {
             } | null
           )?.questionResponseMode ?? 'continue';
         let continuedToolNames: string[] = [];
+        // Carry the names an earlier Run of the same person found, never tool definitions,
+        // binding grants or provider replay state. The most recent search comes first.
+        const continueTools = async (prior: RunRecord, limit: number) => {
+          const previous = prior.input.sessionContext;
+          if (
+            input.runRole === 'child' ||
+            prior.tenantId !== scope.tenantId ||
+            previous?.sessionId !== session.id ||
+            prior.executionKind !== 'harness' ||
+            prior.input.principal?.workspaceId !== principal.workspaceId ||
+            principal.subject.kind !== 'user' ||
+            prior.input.principal.subject.kind !== 'user' ||
+            prior.input.principal.subject.id !== principal.subject.id ||
+            previous.sourceInputSeq < position.historyFromInputSeq
+          )
+            return;
+          const recent = await options.runStore
+            .listNativeDiscoveredTools?.(prior.id)
+            .catch(() => []);
+          // The host may have added definitions that no search asked for.
+          const request = keepsToolList(prior.binding)
+            ? await options.runStore.readNativeLastRequest?.(prior.id).catch(() => null)
+            : null;
+          const described = Array.isArray(request?.tools)
+            ? (request.tools as { name: string; deferLoading?: true }[]).flatMap((tool) =>
+                tool.deferLoading === true ? [tool.name] : []
+              )
+            : [];
+          continuedToolNames = [
+            ...new Set([...(recent ?? []), ...described, ...(previous.continuedToolNames ?? [])])
+          ]
+            .filter((name) => name.length > 0 && name.length <= 256)
+            .slice(0, limit);
+        };
         if (continuation) {
           const prior = await options.runStore.getRun(continuation);
           if (
@@ -1788,29 +1827,8 @@ export function createAgentRunSessionExecutionPort(options: {
             }
             planRunIds.push(continuation);
             const previous = prior.input.sessionContext;
-            if (
-              !recovery &&
-              input.runRole !== 'child' &&
-              questionResponseMode === 'continue' &&
-              prior.executionKind === 'harness' &&
-              prior.status === 'succeeded' &&
-              prior.input.principal?.workspaceId === principal.workspaceId &&
-              principal.subject.kind === 'user' &&
-              prior.input.principal.subject.kind === 'user' &&
-              prior.input.principal.subject.id === principal.subject.id &&
-              previous.sourceInputSeq >= position.historyFromInputSeq
-            ) {
-              // Prefer the most recent search. Carry names across consecutive questions,
-              // never tool definitions, binding grants or provider replay state.
-              const recent = await options.runStore
-                .listNativeDiscoveredTools?.(prior.id)
-                .catch(() => []);
-              continuedToolNames = [
-                ...new Set([...(recent ?? []), ...(previous.continuedToolNames ?? [])])
-              ]
-                .filter((name) => name.length > 0 && name.length <= 256)
-                .slice(0, 32);
-            }
+            if (!recovery && questionResponseMode === 'continue' && prior.status === 'succeeded')
+              await continueTools(prior, 32);
             for (const id of inheritedPlanIds(previous))
               if (!planRunIds.includes(id)) planRunIds.push(id);
           }
@@ -1940,32 +1958,56 @@ export function createAgentRunSessionExecutionPort(options: {
           }
         }
         let refresh: Awaited<ReturnType<SessionHistoryRefresh>> | undefined;
-        if (
-          options.refreshHistory &&
-          'digest' in built &&
-          built.sections.length &&
-          input.actor.type === 'human' &&
-          position.audience === 'owner' &&
-          position.historyFromInputSeq <= 1
-        ) {
+        if ('digest' in built && built.sections.length) {
           const previous = session.mainRunId
             ? await options.runStore.getRun(session.mainRunId)
             : null;
           const previousContext = previous?.input.sessionContext;
-          refresh = await options.refreshHistory({
-            principal,
-            sessionId: session.id,
-            snapshot: built,
-            previous:
-              previous?.tenantId === principal.tenantId &&
-              previous.workspaceId === principal.workspaceId &&
-              previous.input.principal?.subject.id === principal.subject.id &&
-              previousContext?.sessionId === session.id
-                ? (previousContext.sourceRefreshes ?? [])
-                : []
-          });
+          const ranges: SourceRefreshRanges[number][] = [];
+          if (
+            previous?.tenantId === principal.tenantId &&
+            previous.workspaceId === principal.workspaceId &&
+            previous.input.principal?.subject.id === principal.subject.id &&
+            previousContext?.sessionId === session.id
+          ) {
+            ranges.push(...(previousContext.sourceRefreshes ?? []));
+            // Its reply never saw the material it left out, so that reply may stay.
+            const boundary = await options.runStore.readNativeHistoryBoundary?.(previous.id);
+            if (boundary?.withheld) ranges.push(boundary.withheld);
+          }
+          if (
+            options.refreshHistory &&
+            input.actor.type === 'human' &&
+            position.audience === 'owner' &&
+            position.historyFromInputSeq <= 1
+          )
+            refresh = await options.refreshHistory({
+              principal,
+              sessionId: session.id,
+              snapshot: built,
+              previous: ranges
+            });
+          else if (ranges.length)
+            refresh = {
+              sections: ranges.reduce(
+                (sections, range) => sectionsWithoutWithheld(sections, range),
+                built.sections
+              ),
+              ranges,
+              changed: false
+            };
         }
         const sections = [...(refresh?.sections ?? built.sections)];
+        if (keepsToolList(saved)) {
+          // The definitions stay in the conversation, so every turn keeps their names.
+          const last = built.sections.findLast((section) => section.runId)?.runId;
+          const prior = last ? await options.runStore.getRun(last) : null;
+          if (prior && keepsToolList(prior.binding)) {
+            await continueTools(prior, 64);
+            if (options.continueTool)
+              continuedToolNames = continuedToolNames.filter(options.continueTool);
+          }
+        }
         if (truncatedGoalRound)
           sections.push({
             role: 'notice',
@@ -2432,10 +2474,10 @@ export function createAgentRunSessionExecutionPort(options: {
           ...(continuation && planRunIds.includes(continuation) && input.runRole !== 'child'
             ? {
                 continuationRunId: continuation,
-                questionResponseMode,
-                ...(continuedToolNames.length ? { continuedToolNames } : {})
+                questionResponseMode
               }
             : {}),
+          ...(continuedToolNames.length ? { continuedToolNames } : {}),
           ...(goalFence
             ? { goalContinuation: { goalId: goalFence.goalId, wake: goalFence.wake } }
             : {}),

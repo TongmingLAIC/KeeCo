@@ -347,6 +347,7 @@ for (const [key, { supply }] of Object.entries(records)) {
     if (
       capability.kind !== 'session' ||
       permissions.length !== 1 ||
+      permissions[0].connection ||
       permissions[0].action === capability.id
     )
       continue;

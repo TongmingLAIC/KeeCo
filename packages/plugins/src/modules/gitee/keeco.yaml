@@ -67,13 +67,12 @@ spec:
           - https://api.gitee.com
   operations:
     gitee.clone-jobs:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.0.0
       title: 查看仓库克隆任务
       description: 查看仓库克隆任务
-      connector: gitee
-      operation: clone-jobs
+      dataClasses: []
       availability: host
       effect: none
       input:
@@ -84,13 +83,12 @@ spec:
           action: clone-jobs
           connection: gitee
     gitee.clone-status:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.0.0
       title: 查询克隆进度
       description: 查询克隆进度
-      connector: gitee
-      operation: clone-status
+      dataClasses: []
       availability: host
       effect: none
       input:
@@ -101,13 +99,12 @@ spec:
           action: clone-status
           connection: gitee
     gitee.cancel-clone:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.0.0
       title: 停止仓库克隆
       description: 停止仓库克隆
-      connector: gitee
-      operation: cancel-clone
+      dataClasses: []
       availability: host
       effect: idempotent
       input:
@@ -118,13 +115,12 @@ spec:
           action: cancel-clone
           connection: gitee
     gitee.review-clone-recovery:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.0.0
       title: 检查保留的仓库下载
       description: 检查保留的仓库下载
-      connector: gitee
-      operation: review-clone-recovery
+      dataClasses: []
       availability: host
       effect: none
       input:
@@ -135,13 +131,12 @@ spec:
           action: review-clone-recovery
           connection: gitee
     gitee.recover-clone:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.0.0
       title: 从已有下载恢复项目
       description: 从已有下载恢复项目
-      connector: gitee
-      operation: recover-clone
+      dataClasses: []
       availability: host
       effect: idempotent
       input:
@@ -152,13 +147,12 @@ spec:
           action: recover-clone
           connection: gitee
     gitee.verify-push:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.0.0
       title: 核验推送的远端提交
       description: 核验推送的远端提交
-      connector: gitee
-      operation: verify-push
+      dataClasses: []
       availability: host
       effect: none
       input:
@@ -169,13 +163,12 @@ spec:
           action: verify-push
           connection: gitee
     gitee.push-review:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.0.0
       title: 审阅待推送提交
       description: 审阅待推送提交
-      connector: gitee
-      operation: push-review
+      dataClasses: []
       availability: host
       effect: none
       input:
@@ -186,13 +179,12 @@ spec:
           action: push-review
           connection: gitee
     gitee.push:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.0.0
       title: 推送已审阅提交
       description: 推送已审阅提交
-      connector: gitee
-      operation: push
+      dataClasses: []
       availability: host
       effect: external-unknown
       input:
@@ -203,13 +195,12 @@ spec:
           action: push
           connection: gitee
     gitee.push-submissions:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.0.0
       title: 查询自己的推送记录
       description: 查询自己的推送记录
-      connector: gitee
-      operation: push-submissions
+      dataClasses: []
       availability: host
       effect: none
       input:
@@ -220,13 +211,12 @@ spec:
           action: push-submissions
           connection: gitee
     gitee.integrate-review:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.0.0
       title: 审阅远端合入
       description: 审阅远端合入
-      connector: gitee
-      operation: integrate-review
+      dataClasses: []
       availability: host
       effect: none
       input:
@@ -237,13 +227,12 @@ spec:
           action: integrate-review
           connection: gitee
     gitee.integrate:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.0.0
       title: 合入已审阅远端提交
       description: 合入已审阅远端提交
-      connector: gitee
-      operation: integrate
+      dataClasses: []
       availability: host
       effect: external-unknown
       input:
@@ -254,13 +243,12 @@ spec:
           action: integrate
           connection: gitee
     gitee.fetch:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.0.0
       title: 获取远端分支更新
       description: 获取远端分支更新
-      connector: gitee
-      operation: fetch
+      dataClasses: []
       availability: host
       effect: idempotent
       input:
@@ -271,13 +259,12 @@ spec:
           action: fetch
           connection: gitee
     gitee.compare:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.0.0
       title: 审阅获取的文件变更
       description: 审阅获取的文件变更
-      connector: gitee
-      operation: compare
+      dataClasses: []
       availability: host
       effect: none
       input:
@@ -288,13 +275,12 @@ spec:
           action: compare
           connection: gitee
     gitee.compare-file:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.0.0
       title: 读取已审阅文件差异
       description: 读取已审阅文件差异
-      connector: gitee
-      operation: compare-file
+      dataClasses: []
       availability: host
       effect: none
       input:
@@ -305,13 +291,12 @@ spec:
           action: compare-file
           connection: gitee
     gitee.pull-requests:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.0.0
       title: 读取合并请求列表
       description: 读取合并请求列表
-      connector: gitee
-      operation: pull-requests
+      dataClasses: []
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/gitee.pull-requests
@@ -321,13 +306,12 @@ spec:
           action: pull-requests
           connection: gitee
     gitee.pull-request:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.0.0
       title: 读取合并请求详情
       description: 读取合并请求详情
-      connector: gitee
-      operation: pull-request
+      dataClasses: []
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/gitee.pull-request
@@ -337,13 +321,12 @@ spec:
           action: pull-request
           connection: gitee
     gitee.pull-files:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.0.0
       title: 读取合并请求文件差异
       description: 读取合并请求文件差异
-      connector: gitee
-      operation: pull-files
+      dataClasses: []
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/gitee.pull-files
@@ -353,13 +336,12 @@ spec:
           action: pull-files
           connection: gitee
     gitee.create-pull:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.0.0
       title: 创建合并请求
       description: 创建合并请求
-      connector: gitee
-      operation: create-pull
+      dataClasses: []
       availability: host
       effect: external-unknown
       input:
@@ -370,13 +352,12 @@ spec:
           action: create-pull
           connection: gitee
     gitee.pull-submissions:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.0.0
       title: 查询自己的合并请求提交记录
       description: 查询自己的合并请求提交记录
-      connector: gitee
-      operation: pull-submissions
+      dataClasses: []
       availability: host
       effect: none
       input:
@@ -387,13 +368,12 @@ spec:
           action: pull-submissions
           connection: gitee
     gitee.clone:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.0.0
       title: 克隆仓库到已选择的本机目录
       description: 克隆仓库到已选择的本机目录
-      connector: gitee
-      operation: clone
+      dataClasses: []
       availability: host
       effect: idempotent
       input:
@@ -404,13 +384,12 @@ spec:
           action: clone
           connection: gitee
     gitee.clone-project:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.1.0
       title: 从仓库创建项目
       description: 从仓库创建项目
-      connector: gitee
-      operation: clone-project
+      dataClasses: []
       availability: host
       effect: idempotent
       input:
@@ -421,13 +400,12 @@ spec:
           action: clone-project
           connection: gitee
     gitee.repositories:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.0.0
       title: 读取可访问的仓库
       description: 读取可访问的仓库
-      connector: gitee
-      operation: repositories
+      dataClasses: []
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/gitee.repositories
@@ -437,13 +415,12 @@ spec:
           action: repositories
           connection: gitee
     gitee.repository:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.0.0
       title: 读取仓库信息
       description: 读取仓库信息
-      connector: gitee
-      operation: repository
+      dataClasses: []
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/gitee.repository
@@ -453,13 +430,12 @@ spec:
           action: repository
           connection: gitee
     gitee.branches:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.0.0
       title: 读取仓库分支
       description: 读取仓库分支
-      connector: gitee
-      operation: branches
+      dataClasses: []
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/gitee.branches
@@ -469,13 +445,12 @@ spec:
           action: branches
           connection: gitee
     gitee.tags:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.0.0
       title: 查看版本标签
       description: 查看版本标签
-      connector: gitee
-      operation: tags
+      dataClasses: []
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/gitee.tags
@@ -485,13 +460,12 @@ spec:
           action: tags
           connection: gitee
     gitee.releases:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 1.0.0
       title: 查看发布版本
       description: 查看发布版本
-      connector: gitee
-      operation: releases
+      dataClasses: []
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/gitee.releases
@@ -501,13 +475,12 @@ spec:
           action: releases
           connection: gitee
     gitee-repository.repositories:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 2.0.0
       title: 读取可访问的仓库
       description: 读取可访问的仓库
-      connector: gitee-repository
-      operation: repositories
+      dataClasses: [personal-read]
       availability: host
       effect: none
       input:
@@ -521,13 +494,12 @@ spec:
             projects:
               - projects
     gitee-repository.repository:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 2.0.0
       title: 读取仓库信息
       description: 读取仓库信息
-      connector: gitee-repository
-      operation: repository
+      dataClasses: [personal-read]
       availability: host
       effect: none
       input:
@@ -541,13 +513,12 @@ spec:
             projects:
               - projects
     gitee-repository.branches:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 2.0.0
       title: 读取仓库分支
       description: 读取仓库分支
-      connector: gitee-repository
-      operation: branches
+      dataClasses: [personal-read]
       availability: host
       effect: none
       input:
@@ -561,13 +532,12 @@ spec:
             projects:
               - projects
     gitee-repository.tags:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 2.0.0
       title: 查看版本标签
       description: 查看版本标签
-      connector: gitee-repository
-      operation: tags
+      dataClasses: [personal-read]
       availability: host
       effect: none
       input:
@@ -581,13 +551,12 @@ spec:
             projects:
               - projects
     gitee-repository.releases:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 2.0.0
       title: 查看发布版本
       description: 查看发布版本
-      connector: gitee-repository
-      operation: releases
+      dataClasses: [personal-read]
       availability: host
       effect: none
       input:
@@ -601,13 +570,12 @@ spec:
             projects:
               - projects
     gitee-repository.pull-requests:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 2.0.0
       title: 读取合并请求列表
       description: 读取合并请求列表
-      connector: gitee-repository
-      operation: pull-requests
+      dataClasses: [personal-read]
       availability: host
       effect: none
       input:
@@ -621,13 +589,12 @@ spec:
             projects:
               - projects
     gitee-repository.pull-request:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 2.0.0
       title: 读取合并请求详情
       description: 读取合并请求详情
-      connector: gitee-repository
-      operation: pull-request
+      dataClasses: [personal-read]
       availability: host
       effect: none
       input:
@@ -641,13 +608,12 @@ spec:
             projects:
               - projects
     gitee-repository.pull-files:
-      kind: connector
+      kind: session
       entry: keeco-connectors-gitee
       version: 2.0.0
       title: 读取合并请求文件差异
       description: 读取合并请求文件差异
-      connector: gitee-repository
-      operation: pull-files
+      dataClasses: [personal-read]
       availability: host
       effect: none
       input:

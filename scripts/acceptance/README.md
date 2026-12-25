@@ -6,6 +6,8 @@
 
 - 本地 Web 与桌面一致性：构建当前服务端、桌面端及 Web 客户端后运行 `node scripts/acceptance/local-browser-access.mjs`。使用临时宿主、SQLite、附件与独立浏览器配置，覆盖直接访问深链接、禁用 Service Worker 的全新预览、相同所有者、普通 WebSocket、共享文件编辑及重启持久化；不需要桌面授权浏览器。
 - 桌面安装：`desktop-package.mjs`，通用参数见 `apps/desktop/README.md`。
+- Windows 和 Linux 桌面实机验收使用 `node --import tsx scripts/acceptance/desktop-system-records.ts`。将 `KEECO_ACCEPTANCE_DATA_ROOT` 指向正在运行的隔离桌面宿主，保持 KeeCo 在后台。按提示核对日历预览、联系人预览和系统通知中的数字，关闭预览时不要保存。
+- 手机实机核对权限时，只在已获准安装的独立验收包中运行指定用例。Android 的 `acceptance` 包使用 `-e class ac.cn.tlaic.keeco.DeviceFacilitiesInstrumentedTest#systemRecordPermissionsWithoutPrompting`，iOS 的 `NativeTests` 包使用 `-only-testing:AppTests/KeeNativeBridgeIntegrationTests/testSystemRecordPermissionsWithoutPrompting`。用例核对系统授权状态与应用显示是否一致、读取前后权限是否变化。授权弹窗、实际读写和通知送达还需单独验收。
 - Conversation 真实恢复：`node --import tsx scripts/acceptance/conversation-events-real-model.mjs --connected-data-root <已授权宿主目录> --model <已配置模型ID> --delivery-failures 6`。构建服务端和客户端后执行；模型与工具走真实授权链路，在文档保存后注入模型 HTTP 失败，重启后再注入六次提交前投递故障，并在退避期间再次重启。核对同一输入 ID、持久事件、问答续行、审批、原文档恢复与实际下载内容，保存实际页面截图，结束时清理隔离存储。
 - 设备跨网：`peer-connectivity-network.mjs --help`，仅操作显式授权的隔离测试设备。
 - Windows 隔离探针：`windows-isolation-probe.mjs`，在 Windows 11（24H2 及以上、更新到 2026-08 之后，Node 24.21 以上）运行。它把固定版本的微软 MXC 安装到临时目录，对同一组检查各跑一次无隔离基线和进程容器内的运行：文件读写、回环与直连网络、派生子进程、终止后子孙进程是否消失、宿主持有的作业对象限额、超时，以及生成的技能 worker。报告写入 `.local/windows-isolation-probe/`，只记录该主机上的事实，不代表 KeeCo 已支持在 Windows 上运行生成的技能。`--dry-run` 可在任何系统上只跑基线。

@@ -1,0 +1,214 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  annotations:
+    keeco.dev/desktop-mobile-catalog: visible
+  name: calendar
+  version: 2.0.0
+  icon: icon.svg
+  title: 系统日历
+  description: 让智能体直接使用这台电脑自己的日历。在 macOS 上可以查看、新建、修改和删除日程，到点由系统日历提醒你；在 Windows 和 Linux 上会把填好的日程交给你的日历应用，由你保存。
+  purpose: tasks
+  section: builtin
+  i18n:
+    en:
+      title: System calendar
+      description: "Let the agent use this computer's own calendar. On macOS it can view, create, change and delete events, and the system calendar reminds you. On Windows and Linux it opens a filled-in event in your calendar app for you to save."
+  tags:
+    zh-CN:
+      - 系统日历
+      - 日程
+    en:
+      - System calendar
+      - Events
+spec:
+  patches:
+    insert:
+      - id: keeco-system-calendar
+        name: '@keeco/plugins/calendar'
+  platforms: [macos, windows, linux]
+  permissions:
+    os.calendars.list:
+      order: 1
+      resourceType: calendar
+      title: 查看日历列表
+      description: 列出系统日历里的日历，以及哪些可以修改。
+      group: 系统日历
+      effect: none
+      hosts: [desktop]
+    os.events.list:
+      order: 2
+      resourceType: calendar
+      title: 查看日程
+      description: 读取系统日历里指定时间的日程。
+      group: 系统日历
+      effect: none
+      hosts: [desktop]
+    os.events.create:
+      order: 3
+      resourceType: calendar
+      title: 新建日程
+      description: 在系统日历里新建日程，可以设置重复和提前提醒。
+      group: 系统日历
+      effect: external-unknown
+      hosts: [desktop]
+    os.events.update:
+      order: 4
+      resourceType: calendar
+      title: 修改日程
+      description: 修改日程的标题、时间、地点或备注。重复日程和别人发来的邀请请在日历应用里修改。
+      group: 系统日历
+      effect: external-unknown
+      hosts: [desktop]
+    os.events.delete:
+      order: 5
+      resourceType: calendar
+      title: 删除日程
+      description: 删除系统日历里的一个日程。重复日程只删除指定的那一次。
+      group: 系统日历
+      effect: external-unknown
+      hosts: [desktop]
+    os.events.open:
+      order: 6
+      resourceType: calendar
+      title: 在日历应用中新建
+      description: 用默认日历应用打开填好的日程，由你确认并保存。
+      group: 系统日历
+      effect: external-unknown
+      hosts: [desktop]
+  operations:
+    os.calendars.list:
+      kind: application
+      activity: resourceRead
+      entry: keeco-system-calendar
+      version: 1.0.0
+      title: 查看日历列表
+      description: 列出系统日历里的日历，以及哪些可以修改。
+      operation: os.calendars.list
+      availability: host
+      effect: none
+      permissions:
+        calendar:
+          resourceType: calendar
+          action: os.calendars.list
+    os.events.list:
+      kind: application
+      activity: resourceRead
+      entry: keeco-system-calendar
+      version: 1.0.0
+      title: 查看日程
+      description: 读取系统日历里指定时间的日程。
+      operation: os.events.list
+      availability: host
+      effect: none
+      permissions:
+        calendar:
+          resourceType: calendar
+          action: os.events.list
+    os.events.create:
+      kind: application
+      entry: keeco-system-calendar
+      version: 1.0.0
+      title: 新建日程
+      description: 在系统日历里新建日程，可以设置重复和提前提醒。
+      operation: os.events.create
+      availability: host
+      effect: external-unknown
+      permissions:
+        calendar:
+          resourceType: calendar
+          action: os.events.create
+    os.events.update:
+      kind: application
+      entry: keeco-system-calendar
+      version: 1.0.0
+      title: 修改日程
+      description: 修改日程的标题、时间、地点或备注。重复日程和别人发来的邀请请在日历应用里修改。
+      operation: os.events.update
+      availability: host
+      effect: external-unknown
+      permissions:
+        calendar:
+          resourceType: calendar
+          action: os.events.update
+    os.events.delete:
+      kind: application
+      entry: keeco-system-calendar
+      version: 1.0.0
+      title: 删除日程
+      description: 删除系统日历里的一个日程。重复日程只删除指定的那一次。
+      operation: os.events.delete
+      availability: host
+      effect: external-unknown
+      permissions:
+        calendar:
+          resourceType: calendar
+          action: os.events.delete
+    os.events.open:
+      kind: application
+      entry: keeco-system-calendar
+      version: 1.0.0
+      title: 在日历应用中新建
+      description: 用默认日历应用打开填好的日程，由你确认并保存。
+      operation: os.events.open
+      availability: host
+      effect: external-unknown
+      permissions:
+        calendar:
+          resourceType: calendar
+          action: os.events.open
+  publicActions:
+    os.calendars.list:
+      order: 1
+      requirements: 在 macOS 上可用。
+      metadata:
+        i18n:
+          en:
+            title: List calendars
+            description: "List the system's calendars and which of them can be changed."
+            requirements: Available on macOS.
+    os.events.list:
+      order: 2
+      requirements: 在 macOS 上可用。
+      metadata:
+        i18n:
+          en:
+            title: View events
+            description: "Read the events of a period from the system calendar."
+            requirements: Available on macOS.
+    os.events.create:
+      order: 3
+      requirements: 在 macOS 上可用。
+      metadata:
+        i18n:
+          en:
+            title: Create events
+            description: "Create an event in the system calendar, with a repeat rule and an alert if needed."
+            requirements: Available on macOS.
+    os.events.update:
+      order: 4
+      requirements: 在 macOS 上可用。
+      metadata:
+        i18n:
+          en:
+            title: Change events
+            description: "Change the title, time, place or notes of an event. Change repeating events and invitations in the calendar app."
+            requirements: Available on macOS.
+    os.events.delete:
+      order: 5
+      requirements: 在 macOS 上可用。
+      metadata:
+        i18n:
+          en:
+            title: Delete events
+            description: "Delete one event. Only the named occurrence of a repeating event is deleted."
+            requirements: Available on macOS.
+    os.events.open:
+      order: 6
+      requirements: 在 Windows 和 Linux 上可用。
+      metadata:
+        i18n:
+          en:
+            title: Create in the calendar app
+            description: "Open a filled-in event in the default calendar app for you to check and save."
+            requirements: Available on Windows and Linux.

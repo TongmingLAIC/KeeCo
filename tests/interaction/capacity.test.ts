@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import {
   InMemoryInteractionStore,
@@ -259,7 +259,7 @@ describe('WP12 step 5 capacity limit (browser.open boundary)', () => {
       opened: false,
       error: { code: 'capacity_exceeded', recovery: 'retry' }
     });
-    expect(refused.opened === false && refused.error.message).toContain('1/1');
+    expect(refused.opened === false && refused.error.message).toContain('All 1 pages');
     expect((await store.listResourcesByOwner(FAKE_AUTHORITY_ACCOUNT)).length).toBe(1);
 
     const stopped = await service.stop({
@@ -273,6 +273,27 @@ describe('WP12 step 5 capacity limit (browser.open boundary)', () => {
     expect(third.opened).toBe(true);
     if (!third.opened) throw new Error(third.error.message);
     await service.stop({ resourceId: third.resourceId, reason: 'user_stop' });
+  });
+
+  it('closes the page Runs left unused for longest, never one a person took over', async () => {
+    const store = new InMemoryInteractionStore();
+    const service = serviceOf(store, { maxLive: 1 });
+    const first = await service.open(openScope());
+    if (!first.opened) throw new Error(first.error.message);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 2 * 60 * 60_000 });
+    try {
+      const leases = vi.spyOn(store, 'listResourceLeases');
+      const [lease] = await store.listResourceLeases(first.resourceId);
+      leases.mockResolvedValue([
+        { ...lease!, holder: { ...lease!.holder, kind: 'human' } as never }
+      ]);
+      expect((await service.open(openScope())).opened).toBe(false);
+      leases.mockRestore();
+      expect((await service.open(openScope())).opened).toBe(true);
+      expect((await store.getResource(first.resourceId))?.status).toBe('closed');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('counts quarantined rows against capacity — a leaked session must block new work', async () => {

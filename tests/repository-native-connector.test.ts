@@ -96,7 +96,14 @@ for (const provider of ['github', 'gitee'] as const) {
           { boundOrigins: [origin] }
         )
       };
-      return { connector, sent, exec, controller, definition: host.registry.providerOf(provider)! };
+      return {
+        host,
+        connector,
+        sent,
+        exec,
+        controller,
+        definition: host.registry.providerOf(provider)!
+      };
     }
 
     it('rejects unsafe destinations and oversized bodies during transport preparation', async () => {
@@ -114,6 +121,24 @@ for (const provider of ['github', 'gitee'] as const) {
           )
         )
       ).rejects.toThrow('https_request_too_large');
+    });
+
+    it('routes existing repository references through the same credential-free read protocol', async () => {
+      const { host, sent, exec } = await fixture();
+      const legacy = host.registry.connectorOf(provider)!;
+      expect(legacy).toBe(host.service.personalConnectorOf(provider));
+      expect(legacy.needsSecret).not.toBe(true);
+      await expect(
+        legacy.invoke(
+          'repository',
+          { owner: 'org', repo: 'source' },
+          {
+            ...exec,
+            authority: { ...exec.authority, operationVersion: '1.0.0' }
+          }
+        )
+      ).resolves.toMatchObject({ repository: { fullName: 'org/source' } });
+      expect(sent.map((request) => request.url)).toEqual([`${origin}${prefix}/repos/org/source`]);
     });
 
     it('reads through authorized fetch and returns normalized repository data without credentials', async () => {

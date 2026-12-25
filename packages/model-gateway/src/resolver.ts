@@ -5,6 +5,7 @@ import {
   countProviderInput,
   supportsProviderInputCount,
   parameterProfileOf,
+  lowestEffort,
   resolveModelParameters
 } from '@keeco/model-adapters';
 import type { ResolvedModelBinding } from '@keeco/model-adapters';
@@ -278,7 +279,8 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
           !!request.invocation?.modelParameterProfileDigest
         )
       );
-      const selections = resolveModelParameters(profile, request.invocation?.modelParameters);
+      const sealed = resolveModelParameters(profile, request.invocation?.modelParameters);
+      const selections = request.lowestEffort ? lowestEffort(profile, sealed) : sealed;
       if (request.responseFormat && request.invocation)
         throw new Error('model_ad_hoc_format_requires_unclaimed_call');
       const providerOptions = async (): Promise<ResolvedModelBinding> => {

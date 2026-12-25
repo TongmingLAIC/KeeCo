@@ -16,6 +16,10 @@
       "types": "./dist/portable.js",
       "import": "./dist/portable.js"
     },
+    "./isolation": {
+      "types": "./dist/isolation.d.ts",
+      "import": "./dist/isolation.js"
+    },
     "./graph-plan": {
       "types": "./dist/graph/plan.d.ts",
       "import": "./dist/graph/plan.js"
@@ -33,6 +37,7 @@
     "@keeco/agent-protocol": "0.1.0",
     "@keeco/contracts": "0.1.0",
     "@keeco/ids": "0.1.0",
+    "@keeco/kernel-api": "0.1.0",
     "@keeco/model-adapters": "0.1.0",
     "@keeco/storage": "0.1.0",
     "pg": "8.23.0",

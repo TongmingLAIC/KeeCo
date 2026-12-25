@@ -3,33 +3,105 @@ const isDeepStrictEqual = (left: unknown, right: unknown): boolean =>
   requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
 import {
   assertHistoryAdoption,
+  historyContentDigest,
+  keepsToolList,
   sessionContextTranscript,
   referenceRequestFacts,
   type AgentHistoryComposer,
+  type DriverTranscriptEntry,
+  type InvocationContext,
+  type WithheldHistory,
   type ExecutionPrincipal,
   type RunRecord,
   type RunStore
 } from '@keeco/agent-runtime';
 import type { GovernedHistoryProjection } from './models.js';
 import { withAgentBindingUse, type AgentBindingUseGuard } from '../agent-binding-use.js';
-import { resolveNativeCapacity, type NativeCapacityResolver } from './context.js';
+import {
+  historySections,
+  nativeWithheldHistory,
+  resolveNativeCapacity,
+  type NativeCapacityResolver
+} from './context.js';
+import type { SessionHistory } from './session-request.js';
+import { replaySession, type RecordedRequest } from './session-replay.js';
 
 type CurrentRun = Pick<
   RunRecord,
   'id' | 'tenantId' | 'workspaceId' | 'status' | 'input' | 'binding'
 >;
 
+const REMEMBERED_REPLAYS = 16;
+
+async function replayRun(
+  runs: Pick<RunStore, 'getRun' | 'readNativeLastRequest'>,
+  invocation: InvocationContext,
+  given: readonly DriverTranscriptEntry[],
+  withheld: WithheldHistory | undefined,
+  route: { provider: string; model: string }
+): Promise<SessionHistory> {
+  const run = await runs.getRun(invocation.runId);
+  const context = run?.input.sessionContext;
+  if (!run || !context || run.binding?.closureDigest !== invocation.bindingDigest)
+    throw new Error('native_current_context_unauthorized');
+  const { principal } = run.input;
+  return replaySession({
+    sections: historySections(context.sections, withheld),
+    given,
+    route,
+    async load(runId) {
+      const prior = runId === run.id ? null : await runs.getRun(runId);
+      // Only the same person's own turn of this Session, in the same written form.
+      if (
+        !prior ||
+        !principal ||
+        !keepsToolList(prior.binding) ||
+        !isDeepStrictEqual(prior.binding?.tools, run.binding?.tools) ||
+        prior.tenantId !== run.tenantId ||
+        prior.workspaceId !== run.workspaceId ||
+        prior.input.sessionContext?.sessionId !== context.sessionId ||
+        prior.input.sessionContext.parentRunId !== context.parentRunId ||
+        !isDeepStrictEqual(prior.input.principal?.subject, principal.subject)
+      )
+        return;
+      return (await runs.readNativeLastRequest?.(runId)) as RecordedRequest | undefined;
+    }
+  });
+}
+
 /** The Harness supplies execution facts; the replaceable Composer owns selection. */
 export function nativeCurrentRunContext(
-  runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'> & {
+  runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun' | 'readNativeLastRequest'> & {
     createContextReader?(id: string): () => Promise<CurrentRun | null>;
     withBindingCommitGuard?: AgentBindingUseGuard;
   },
   resolveComposer: () => AgentHistoryComposer,
   capacityOf?: NativeCapacityResolver
 ): GovernedHistoryProjection {
+  // The history of a Run is sealed, so every request of that Run repeats one result.
+  const replays = new Map<string, Promise<SessionHistory>>();
   return {
-    async project(invocation, request, hasNativeSessionHistory) {
+    async replay(invocation, history, options) {
+      const withheld = nativeWithheldHistory(options.contextEvidence);
+      const key = historyContentDigest(
+        JSON.stringify([
+          invocation.runId,
+          options.provider,
+          options.model,
+          withheld ?? null,
+          history.text
+        ])
+      );
+      let replay = replays.get(key);
+      if (!replay) {
+        replay = replayRun(runs, invocation, history.entries, withheld, options);
+        replays.set(key, replay);
+        replay.catch(() => replays.delete(key));
+        if (replays.size > REMEMBERED_REPLAYS) replays.delete(replays.keys().next().value!);
+      }
+      return replay;
+    },
+    async project(invocation, request, hasNativeSessionHistory, withheldHistory) {
       const read =
         runs.createContextReader?.(invocation.runId) ?? (() => runs.getRun(invocation.runId));
       // The sealed identity rides the return value instead of closure
@@ -110,6 +182,7 @@ export function nativeCurrentRunContext(
         sealed.binding.sessionContinuityVersion === 1
           ? { sessionContinuityVersion: 1 as const }
           : {};
+      const checks = { ...continuity, ...(withheldHistory ? { withheldHistory } : {}) };
       const projected = await composer.projectHistory({
         ...continuity,
         ...facts,
@@ -129,7 +202,7 @@ export function nativeCurrentRunContext(
       const adoption = projected.historyAdoption;
       if (adoption) assertHistoryAdoption(facts, adoption, projected.transcript, request.tools);
       const inputValidators = await composer.validateInput?.({
-        ...continuity,
+        ...checks,
         ...facts,
         transcript: projected.transcript,
         ...(request.signal ? { signal: request.signal } : {})
@@ -161,7 +234,7 @@ export function nativeCurrentRunContext(
                 );
               await composer.validateInput?.(
                 {
-                  ...continuity,
+                  ...checks,
                   ...facts,
                   transcript: projected.transcript,
                   ...(signal ? { signal } : {})

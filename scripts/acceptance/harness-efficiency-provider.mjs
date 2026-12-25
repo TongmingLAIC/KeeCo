@@ -7,6 +7,7 @@ import {
   modelProtocolHeaders
 } from '@keeco/contracts/model-service-interfaces';
 import { normalizedProviderEndpoint, versionedBase } from '@keeco/contracts/provider-endpoint';
+import { modelParameterProfileSchema } from '@keeco/contracts/omniroute/model-parameters';
 import { createModelProviderFetch } from '@keeco/model-gateway';
 import { z } from 'zod';
 
@@ -49,6 +50,7 @@ const config = z.strictObject({
     .transform(normalizedProviderEndpoint)
     .refine((url) => url?.startsWith('https://')),
   modelId: z.string().trim().min(1).max(256),
+  parameterProfile: modelParameterProfileSchema.optional(),
   contextLength: positive,
   maxOutputTokens: positive,
   requestLimit: positive,

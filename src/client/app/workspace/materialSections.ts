@@ -1,4 +1,4 @@
-import { Files, Monitor, Star } from 'lucide-react';
+import { Folder, Monitor, Star } from 'lucide-react';
 import { contributionEntries, uniqueEntries } from '@keeco/shared/pluginUI/discovery';
 import { filePanels } from '@keeco/shared/pluginUI/filePanels';
 import type { FilePanel, ResourceSection } from '@keeco/shared/pluginUI/resourceNavigation';
@@ -6,7 +6,7 @@ import type { FilePanel, ResourceSection } from '@keeco/shared/pluginUI/resource
 export const localFilesHref = '/files?section=local';
 
 const directories = [
-  { key: 'self', label: '产物', href: '/files?section=self', icon: Files },
+  { key: 'self', label: '产物', href: '/files?section=self', icon: Folder },
   { key: 'local', label: '此电脑', href: localFilesHref, icon: Monitor }
 ];
 const panelsByKey = uniqueEntries<FilePanel | undefined>('route.filePanel', [

@@ -8,7 +8,8 @@ import {
   type ModelGenerateRequest
 } from './model.js';
 import { isProviderHttpError } from './providers.js';
-import type { InvocationContext, TargetRequirements } from './binding.js';
+import type { BoundTool, InvocationContext, TargetRequirements } from './binding.js';
+import type { BusinessOperationProof } from '../store/business-operations.js';
 
 /**
  * A capability an execution target can run. Capabilities are registered by
@@ -37,6 +38,12 @@ export interface ToolCapability {
   readonly sessionRole?: import('@keeco/contracts').SessionToolRole;
   /** Conservative bound used when an input cannot be classified. */
   readonly sideEffect: SideEffect;
+  readonly businessOperation?: import('@keeco/contracts').BusinessOperationDeclaration;
+  readonly businessOperationForTool?: (
+    tool: BoundTool,
+    operation: string
+  ) => import('@keeco/contracts').BusinessOperationDeclaration | undefined;
+  readonly wrappedArguments?: true;
   readonly parallelRead?: true;
   /** A parallel read that may also start while the model is still responding. */
   readonly streamingRead?: true;
@@ -80,6 +87,9 @@ export type WorkflowIntentDecision = { provider: 'jev' | 'other' } & (
  * operations) can stop consuming instead of running to completion orphaned.
  */
 export interface ExecutionRuntimeContext {
+  readonly businessOperation?: { readonly operationId: string; readonly inputDigest: string };
+  readonly notDispatched?: () => void;
+  readonly operationEvidence?: (proof: BusinessOperationProof) => void;
   /** Host-only, binding-scoped discovery metadata. Never taken from tool arguments. */
   readonly toolCatalog?: readonly ModelToolSpec[];
   beforeModelDispatch?: ModelGenerateRequest['beforeDispatch'];
@@ -106,6 +116,39 @@ export interface ExecutionTarget {
   /** Capability metadata lookup used for side-effect classification; null when unknown. */
   describeCapability(capabilityId: string): ToolCapability | null;
   execute(command: ExecutionCommand, runtime?: ExecutionRuntimeContext): Promise<ExecutionReceipt>;
+}
+
+export type PriorOperationState = 'applied' | 'blocked' | 'confirmation-required';
+
+export function priorOperationReceipt(
+  command: ExecutionCommand,
+  state: PriorOperationState
+): ExecutionReceipt {
+  const base = { attemptId: command.attemptId, leaseGeneration: command.leaseGeneration };
+  if (state === 'confirmation-required')
+    return {
+      ...base,
+      outcome: 'failed',
+      error: {
+        code: 'business_operation_confirmation_required',
+        message:
+          '此对象已有生效记录。本次操作或内容有变化，尚未发送。请在原生会话中明确确认新操作。'
+      }
+    };
+  return state === 'applied'
+    ? {
+        ...base,
+        outcome: 'succeeded',
+        output: { alreadyApplied: true, message: '此前的操作已生效，本次未重复发送。' }
+      }
+    : {
+        ...base,
+        outcome: 'failed',
+        error: {
+          code: 'prior_effect_unconfirmed',
+          message: '此前的操作结果尚未确认，本次未重复发送。请先核对原操作的结果。'
+        }
+      };
 }
 
 export const MODEL_CAPABILITY_ID = 'model.generate';

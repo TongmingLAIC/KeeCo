@@ -116,7 +116,8 @@ try {
   };
   const partialRead = action.startsWith('partial-');
   const standalone = partialRead || action.startsWith('selected-');
-  if (standalone || action.endsWith('before') || action.endsWith('after')) {
+  const atReceipt = action.endsWith('-receipt');
+  if (standalone || atReceipt || action.endsWith('before') || action.endsWith('after')) {
     await switchProjects(!standalone);
     const provider = await host.pluginPlatform.store.resolveUserComponent(
       owner.tenantId,
@@ -263,6 +264,23 @@ try {
       if (dest === target && action.endsWith('after')) ready();
     };
     syncBuiltinESMExports();
+    if (atReceipt) {
+      const save = ledger.recordReceipt.bind(ledger);
+      ledger.recordReceipt = async (record, receipt) => {
+        if (record.callId !== 'tool:' + callId) return save(record, receipt);
+        const committed = action.endsWith('-after-receipt');
+        if (committed) await save(record, receipt);
+        const { rows } = await db.query(
+          `SELECT file_result, receipt FROM local_folder_write_evidence
+             JOIN agent_call_correlations USING (run_id,call_id)
+            WHERE run_id=? AND call_id=?`,
+          [runId, record.callId]
+        );
+        assert.deepEqual(JSON.parse(rows[0].file_result), receipt.result.value.file);
+        assert.equal(rows[0].receipt !== null, committed);
+        ready();
+      };
+    }
     const receipt = await runFolderBridge({
       db,
       store,
@@ -404,7 +422,17 @@ try {
       ref.writerFence
     );
     await assert.rejects(call(ref));
-    const [record] = await ledger.loadCorrelations(ref.runId, [ref.callId]);
+    const calls = await ledger.loadCorrelations(ref.runId);
+    const record = calls.find((c) => c.callId === ref.callId);
+    if (action === 'recover') {
+      assert.equal((await store.getRun(ref.runId)).usage.attemptsCreated, calls.length);
+      assert.deepEqual(
+        calls
+          .filter((c) => c.providerOrTool === capability)
+          .map((c) => [c.callId, c.attemptId, c.receipt?.outcome]),
+        [[ref.callId, ref.attemptId, 'succeeded']]
+      );
+    }
     const observed = (
       await db.query('SELECT version FROM local_code_files WHERE project_id=? AND path=?', [
         projectId,

@@ -12,7 +12,6 @@ declare module '../../../composition/slots/personal.connection.js' {
     readonly feishuConnectionApi?: FeishuApi;
   }
 }
-import { FEISHU_APP_REVISION } from '../calendar-releases.js';
 import type { PersonalConnection } from '../../../composition/slots/personal.connection.js';
 
 export default {
@@ -59,9 +58,8 @@ export default {
         account
       );
     },
-    async presentation(source) {
-      const calendarSource = await source(FEISHU_APP_REVISION);
-      return { localAccounts: true, ...(calendarSource ? { calendarSource } : {}) };
+    async presentation() {
+      return { localAccounts: true };
     }
   } satisfies PersonalConnection
 };

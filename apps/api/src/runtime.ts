@@ -104,8 +104,11 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
       start.patches
     );
     const kernel = start.local
-      ? new KernelHost(['tools', 'routes', 'notifications', 'storage', 'jobs'], shippedPlugins)
-      : new KernelHost(['tools', 'routes', 'notifications']);
+      ? new KernelHost(
+          ['tools', 'routes', 'notifications', 'connections', 'storage', 'jobs', 'systemRecords'],
+          shippedPlugins
+        )
+      : new KernelHost(['tools', 'routes', 'notifications', 'connections']);
     composition = openComposition(context, profile.entries, undefined, kernel.ports);
     let released = false;
     const foundation: Plugin = {

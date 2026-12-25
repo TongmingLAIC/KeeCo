@@ -2,7 +2,6 @@ import searchProviderEntries, {
   type SearchProvider
 } from '@keeco/plugins/composition/bindings/search.provider';
 import { optionalProvider } from '@keeco/plugins/composition/libraries/provider';
-import { resourceOperation } from '@keeco/plugins/composition/resource-policy';
 import { auditKeyCopy, keyCatalog } from '../gateway-key-models.js';
 import { assembleSkillProviders } from '../skill-providers.js';
 import { apiOrigin } from '@keeco/config';
@@ -97,7 +96,6 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
     monitor,
     nativeManagement,
     nonModelUsage,
-    notificationPolicy,
     pluginActor,
     pluginClientAssets,
     pluginPlatform,
@@ -522,12 +520,6 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
         : {}),
       searchPlugins: (actor, language, query, take) =>
         searchStandardPlugins(standardPlugins, webBundles, actor, language, query, take),
-      ...(d.notifications
-        ? {
-            withNotificationRead: (request, action) =>
-              notificationPolicy(request, resourceOperation('readNotifications'), action)
-          }
-        : {}),
       contentStore: createDocumentContentStore(config.artifacts),
       pool
     });

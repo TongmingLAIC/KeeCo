@@ -170,8 +170,6 @@ function href(row: SearchRow): string {
       return `/session/${id}`;
     case 'matter':
       return `/matter?matterId=${id}`;
-    case 'todo':
-      return `/?homeView=todos&todoId=${id}`;
     case 'memory':
       return '/memory/personal';
     case 'agent':

@@ -160,11 +160,6 @@ it('packages workspaces without links while preserving module identity and manif
 });
 
 it.each([
-  [
-    'packages/plugins',
-    '@keeco/plugins/agenda/occurrences',
-    'dist/modules/meeting-agenda/occurrences.js'
-  ],
   ['packages/plugins', '@keeco/plugins/whiteboard/model', 'dist/modules/whiteboard/model.js'],
   [
     'packages/plugins',

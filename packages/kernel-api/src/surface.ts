@@ -1,5 +1,12 @@
 import type { HostRoute } from '@keeco/contracts/host-route';
 import type { ActionRequest, Observation } from '@keeco/contracts/interaction';
+import type {
+  SystemRecordAccess,
+  SystemRecordAction,
+  SystemRecordDomain,
+  SystemRecordInput,
+  SystemRecordResult
+} from '@keeco/contracts/system-records';
 import type { Call, Dispose } from './call.js';
 
 export interface Routes {
@@ -17,6 +24,25 @@ export interface OutgoingNotification {
   readonly body: string;
   readonly level?: 'info' | 'success' | 'warning' | 'error';
   readonly open?: { readonly label: string; readonly route: string };
+}
+
+/**
+ * The calendar, reminders and contacts that the operating system keeps for the person. The system
+ * decides what an application may do there, so a device offers some of the actions or none.
+ */
+export interface SystemRecords {
+  /** What the person allows. Only `ask` lets the system prompt them, and then waits for them. */
+  access(
+    call: Call,
+    domain: SystemRecordDomain,
+    options?: { readonly ask?: boolean }
+  ): Promise<SystemRecordAccess>;
+  /** Refuses with `unavailable` for an action this device does not offer. */
+  run<Action extends SystemRecordAction>(
+    call: Call,
+    action: Action,
+    input: SystemRecordInput<Action>
+  ): Promise<SystemRecordResult<Action>>;
 }
 
 /** Absent on a host without the hardware or the native bridge. */

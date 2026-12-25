@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { SqliteDatabase } from '@keeco/storage';
 import { emptyTodoDetails, nextTodoOccurrence, todoWallToInstant } from '@keeco/contracts';
 import { newEntityId, isEntityId } from '@keeco/ids';
-import { NotificationService } from '@keeco/plugins/notifications';
+import { NotificationService } from '@keeco/notification-service';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { openSqliteNotificationStore } from './helpers/local-stores.js';
 import { openLocalTodos } from './helpers/local-todos.js';

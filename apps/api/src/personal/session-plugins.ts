@@ -446,6 +446,7 @@ export async function composeSessionPlugins(d: AgentRuntimeScope) {
         ownerId: requestOwner(request)?.id,
         services: {
           ...d.sharedApplicationServices,
+          notifications: d.notifications,
           automation: d.runtime.context.get('automation'),
           memory: d.runtime.context.get('memory')?.available ? d.localMemory?.core : null,
           knowledge: d.knowledgeService

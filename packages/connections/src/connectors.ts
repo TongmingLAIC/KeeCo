@@ -1,3 +1,5 @@
+import type { OperationManifest } from '@keeco/contracts';
+import type { ConnectorDefinition } from './registry.js';
 import { type PersonalDataOwner } from '@keeco/identity/portable';
 import { isAccountReferenceIncludingLegacy, isEntityId, newEntityId } from '@keeco/ids';
 import {
@@ -47,6 +49,7 @@ export interface ConnectorOperation {
   readonly id: string;
   readonly title: string;
   readonly effect: ConnectorOperationEffect;
+  readonly businessOperation?: import('@keeco/contracts').BusinessOperationDeclaration;
   readonly description?: string;
   readonly activity?: import('@keeco/contracts').SessionActivityAction;
   /** JSON-schema shape offered to the model; dispatch enforces it. */
@@ -106,15 +109,43 @@ export interface ConnectorInvokeContext {
   };
 }
 
-/** First-party adapter for one external service (operator-composed). */
-export interface ConnectorAdapter {
-  /** Declared by the application; the host never infers authentication from a brand. */
+export type PersonalConnectorDefinition = ConnectorDefinition & {
+  readonly personalGrant: PersonalGrant;
+};
+
+export function hasPersonalGrant(def: ConnectorDefinition): def is PersonalConnectorDefinition {
+  return def.personalGrant !== undefined;
+}
+
+/** Preserve the resource keys and versions pinned by existing authorizations. */
+export function personalOperations(
+  id: string,
+  operations: readonly ConnectorOperation[]
+): OperationManifest[] {
+  return operations.map((operation) => ({
+    ...operation,
+    version: operation.version ?? CONNECTOR_OPERATION_DEFAULT_VERSION,
+    requiredScopes: [],
+    dataClasses: [],
+    resourceType: `legacy.${id}`,
+    inputSchema: operation.inputSchema ?? {},
+    timeoutMs: operation.timeoutMs ?? 30_000
+  }));
+}
+
+export async function requirePersonalGrant(): Promise<never> {
+  throw new ConnectionError('connector_connection_required', '此操作需要在本机完成账号授权。');
+}
+
+/** Only the registered host protocol can consume this grant's sealed credential. */
+export interface PersonalGrant {
+  readonly title: string;
   readonly defaultAuthorizationMethod?: ConnectionRecord['authorizationMethod'];
   readonly permissionModule?: string;
-  /** Lowercase dot-free identifier; capability ids are `connector.<id>.<op>`. */
-  readonly id: string;
-  readonly title: string;
-  readonly operations: readonly ConnectorOperation[];
+  readonly sessionAuthorization?: NonNullable<ConnectionRecord['authorizationMethod']>;
+  accountSubject?(credential: unknown): string;
+  /** A stale access token is still usable when the same grant can refresh it. */
+  authorizationExpired?(credential: unknown): boolean;
   /** Exchange account input (consent result / credential pair) for sealed
    *  adapter-owned credential material. Throws on refusal. */
   connect(input: Record<string, unknown>): Promise<unknown>;
@@ -124,6 +155,8 @@ export interface ConnectorAdapter {
   updateCredential?(credential: unknown, input: Record<string, unknown>): Promise<unknown>;
   /** Refresh expiring material; 'expired' ends the authorization's usable life. */
   refresh(credential: unknown): Promise<ConnectorRefreshResult>;
+  /** Erase separate device material after durable revocation. Repeated disconnects retry cleanup. */
+  disconnected?(binding: ConnectionOwnership & { readonly connectionId: string }): Promise<void>;
   /** Invoke one catalog operation. A `tokenExpired` error marks a refreshable
    *  rejection; everything else is a terminal call failure. */
   invoke(
@@ -132,15 +165,6 @@ export interface ConnectorAdapter {
     input: Record<string, unknown>,
     context: ConnectorInvokeContext
   ): Promise<Record<string, unknown>>;
-  /** Classify a durable operation receipt after invocation. Returning normally
-   * may mean admitted or uncertain, rather than a completed external effect.
-   * The trusted adapter owns this interpretation; the original output is retained.
-   * Use external-unknown when an effect may have happened: the ledger stops the
-   * run before the model can treat it as a failed operation to retry. */
-  resultFailure?(
-    operation: string,
-    output: Record<string, unknown>
-  ): { code: string; message: string; outcome?: 'failed' | 'external-unknown' } | null;
 }
 
 /** Adapter-thrown invoke failure; `tokenExpired` enables exactly one refresh retry. */
@@ -248,7 +272,7 @@ export interface ManagedConnectorProvider<Port extends object = object> {
   list(caller: ConnectionCaller & PersonalDataOwner): Promise<readonly ConnectionView[]>;
 }
 
-type ConnectorProvider = ConnectorAdapter | ManagedConnectorProvider;
+type ConnectorProvider = PersonalConnectorDefinition | ManagedConnectorProvider;
 
 export interface ConnectorCatalogEntry {
   readonly kind: 'service' | 'device';
@@ -261,24 +285,8 @@ export interface ConnectorCatalogEntry {
 /** Effective status: expiry is derived at read time from expiresAt. */
 export function effectiveConnectionStatus(record: ConnectionRecord): ConnectionStatus {
   if (record.status === 'revoked') return 'revoked';
-  if (record.expiresAt && Date.parse(record.expiresAt) <= Date.now()) return 'expired';
+  if (record.expiresAt != null && !(Date.parse(record.expiresAt) > Date.now())) return 'expired';
   return record.status;
-}
-
-function viewOf(record: ConnectionRecord): ConnectionView {
-  return {
-    ...(record.authorizationMethod ? { authorizationMethod: record.authorizationMethod } : {}),
-    kind: 'service',
-    connectionId: record.connectionId,
-    connectorId: record.connectorId,
-    ...ownerReference(record),
-    visibility: record.visibility,
-    accountLabel: record.accountLabel,
-    grantedOperations: [...record.grantedOperations],
-    status: effectiveConnectionStatus(record),
-    connectedAt: record.connectedAt,
-    expiresAt: record.expiresAt ?? null
-  };
 }
 
 export function parseLegacyConnectionRecord(payload: unknown, where: string): ConnectionRecord {
@@ -336,7 +344,7 @@ export function parseLegacyConnectionRecord(payload: unknown, where: string): Co
 
 export type ConnectionOperations = Pick<
   ConnectionsService,
-  | 'adapterOf'
+  | 'personalConnectorOf'
   | 'authorizationOwner'
   | 'authorizeUse'
   | 'catalog'
@@ -367,7 +375,7 @@ export interface ConnectionsOptions {
   readonly coreStore?: Pick<ConnectionCoreStore, 'connectionOf'> | null;
   /** Operator-composed first-party adapters; an empty registry refuses every
    *  connector use honestly (fail closed) until a real service is attached. */
-  readonly adapters?: readonly ConnectorAdapter[];
+  readonly adapters?: readonly PersonalConnectorDefinition[];
   /** Trusted identity owner validates the authenticated execution principal; never read it from tool input. */
   readonly resolveAccountId?: (
     tenantId: string,
@@ -438,7 +446,7 @@ export class ConnectionsService {
     this.registrations.clear();
   }
 
-  adapterOf(connectorId: string): ConnectorAdapter | null {
+  personalConnectorOf(connectorId: string): PersonalConnectorDefinition | null {
     const provider = this.registrations.get(connectorId)?.adapter;
     return provider && 'operations' in provider ? provider : null;
   }
@@ -446,7 +454,7 @@ export class ConnectionsService {
   catalog(): readonly ConnectorCatalogEntry[] {
     return [...this.registrations.values()].map(({ adapter }) => ({
       connectorId: adapter.id,
-      title: adapter.title,
+      title: 'personalGrant' in adapter ? adapter.personalGrant.title : adapter.title,
       kind: 'kind' in adapter ? adapter.kind : 'service',
       authentication: 'authentication' in adapter ? adapter.authentication : 'account',
       operations: 'operations' in adapter ? structuredClone(adapter.operations) : []
@@ -487,8 +495,8 @@ export class ConnectionsService {
     return credentialKey(CONNECTION_SCOPE, connectionId);
   }
 
-  private requireAdapter(connectorId: string): ConnectorAdapter {
-    const adapter = this.adapterOf(connectorId);
+  private requirePersonalConnector(connectorId: string): PersonalConnectorDefinition {
+    const adapter = this.personalConnectorOf(connectorId);
     if (!adapter) throw new ConnectionError('connector_unknown', 'This connector is not available');
     return adapter;
   }
@@ -518,6 +526,29 @@ export class ConnectionsService {
   private principal(subjectId: string): PersonalDataOwner {
     return this.options.resolveOwnerId ? { ownerId: subjectId } : { accountId: subjectId };
   }
+  private statusOf(record: ConnectionRecord): ConnectionStatus {
+    const status = effectiveConnectionStatus(record);
+    if (status !== 'active') return status;
+    const grant = this.personalConnectorOf(record.connectorId)?.personalGrant;
+    return grant?.authorizationExpired?.(record.credential) ? 'expired' : 'active';
+  }
+
+  private viewOf(record: ConnectionRecord): ConnectionView {
+    return {
+      ...(record.authorizationMethod ? { authorizationMethod: record.authorizationMethod } : {}),
+      kind: 'service',
+      connectionId: record.connectionId,
+      connectorId: record.connectorId,
+      ...ownerReference(record),
+      visibility: record.visibility,
+      accountLabel: record.accountLabel,
+      grantedOperations: [...record.grantedOperations],
+      status: this.statusOf(record),
+      connectedAt: record.connectedAt,
+      expiresAt: record.expiresAt ?? null
+    };
+  }
+
   private async parseRecord(
     payload: unknown,
     where: string,
@@ -608,7 +639,7 @@ export class ConnectionsService {
     /** Supplied only by a verified host OAuth flow, never by account input. */
     readonly authorizationMethod?: ConnectionRecord['authorizationMethod'];
   }): Promise<ConnectionView> {
-    const adapter = this.requireAdapter(input.connectorId);
+    const adapter = this.requirePersonalConnector(input.connectorId);
     const registration = this.registrations.get(input.connectorId)!;
     const ownerAccountId = await this.subjectId(input.tenantId, input.userId);
     if (
@@ -649,7 +680,7 @@ export class ConnectionsService {
             connectionOwnerId(prior) !== ownerAccountId ||
             prior.connectorId !== adapter.id ||
             prior.visibility !== input.visibility ||
-            effectiveConnectionStatus(prior) !== 'active' ||
+            this.statusOf(prior) !== 'active' ||
             prior.grantedOperations.length !== new Set(granted).size ||
             prior.grantedOperations.some((operation) => !granted.includes(operation))
           )
@@ -667,7 +698,7 @@ export class ConnectionsService {
           return undefined;
         }
         const check = await this.options.captureLegacyUse?.(adapter.id, input);
-        const credential = await adapter.connect(input.account);
+        const credential = await adapter.personalGrant.connect(input.account);
         await check?.();
         if (this.registrations.get(adapter.id) !== registration)
           throw new ConnectionError(
@@ -677,7 +708,8 @@ export class ConnectionsService {
         // Revalidate identity after the external authentication step, before committing.
         if (ownerAccountId !== (await this.subjectId(input.tenantId, input.userId)))
           throw new ConnectionError('connector_unauthorized', 'Account changed while connecting');
-        const authorizationMethod = input.authorizationMethod ?? adapter.defaultAuthorizationMethod;
+        const authorizationMethod =
+          input.authorizationMethod ?? adapter.personalGrant.defaultAuthorizationMethod;
         const record: ConnectionRecord = {
           ...(authorizationMethod ? { authorizationMethod } : {}),
           connectionId,
@@ -688,7 +720,8 @@ export class ConnectionsService {
             typeof input.account['accountLabel'] === 'string' &&
             input.account['accountLabel'].trim()
               ? input.account['accountLabel'].trim().slice(0, 200)
-              : (adapter.accountLabel?.(credential) ?? `${adapter.title} account`),
+              : (adapter.personalGrant.accountLabel?.(credential) ??
+                `${adapter.personalGrant.title} account`),
           grantedOperations: [...new Set(granted as string[])],
           status: 'active',
           connectedAt: new Date().toISOString(),
@@ -700,7 +733,7 @@ export class ConnectionsService {
         return record;
       }
     );
-    return viewOf(await this.parseRecord(saved, connectionId));
+    return this.viewOf(await this.parseRecord(saved, connectionId));
   }
 
   async list(
@@ -733,7 +766,7 @@ export class ConnectionsService {
     const views: ConnectionView[] = [];
     for await (const record of this.accountRecords(tenantId)) {
       if (record.visibility === 'organization' || connectionOwnerId(record) === accountId)
-        views.push(viewOf(record));
+        views.push(this.viewOf(record));
     }
     return views;
   }
@@ -763,9 +796,11 @@ export class ConnectionsService {
   async sessionAccounts(
     scope: { tenantId: string; userId: string },
     owner: PersonalDataOwner,
-    adapter: ConnectorAdapter,
+    adapter: ConnectorDefinition,
     id?: string
   ): Promise<ConnectionIndexRecord[]> {
+    const grant = adapter.personalGrant;
+    if (!grant?.sessionAuthorization || this.personalConnectorOf(adapter.id) !== adapter) return [];
     const { tenantId, userId } = scope;
     const actual = await this.authorizationOwner(tenantId, userId);
     if (actual.accountId !== owner.accountId || actual.ownerId !== owner.ownerId) return [];
@@ -776,7 +811,7 @@ export class ConnectionsService {
         record.visibility !== 'personal' ||
         record.ownerId !== owner.ownerId ||
         record.ownerAccountId !== owner.accountId ||
-        record.authorizationMethod !== 'oauth' ||
+        record.authorizationMethod !== grant.sessionAuthorization ||
         record.status === 'revoked'
       )
         continue;
@@ -784,21 +819,22 @@ export class ConnectionsService {
         tenantId,
         userId,
         connectionId: record.connectionId,
-        providerId: adapter.id,
+        providerId: adapter.provider,
+        ...(grant.accountSubject && { accountSubject: grant.accountSubject(record.credential) }),
         displayLabel: record.accountLabel,
         providerAppId: null,
         externalAccountId: null,
         authMethod: record.authorizationMethod,
         grantedScopes: [],
         enabledOperations: record.grantedOperations,
-        status: effectiveConnectionStatus(record) === 'active' ? 'active' : 'reauth_required',
+        status: this.statusOf(record) === 'active' ? 'active' : 'reauth_required',
         credentialRevision: record.credentialRevision,
         expiresAt: record.expiresAt ?? null,
         createdAt: record.connectedAt,
         updatedAt: record.connectedAt
       });
     }
-    return this.adapterOf(adapter.id) === adapter ? accounts : [];
+    return this.personalConnectorOf(adapter.id) === adapter ? accounts : [];
   }
 
   async disconnect(
@@ -813,6 +849,8 @@ export class ConnectionsService {
         if (current === undefined)
           throw new ConnectionError('connector_not_found', 'Connection was not found');
         const record = await this.parseRecord(current, connectionId);
+        if (record.connectionId !== connectionId)
+          throw new ConnectionError('connector_not_found', 'Connection was not found');
         if (!(await this.isOwner(tenantId, userId, record)))
           throw new ConnectionError(
             'connector_unauthorized',
@@ -828,7 +866,12 @@ export class ConnectionsService {
         };
       }
     );
-    return viewOf(await this.parseRecord(updated, connectionId));
+    const revoked = await this.parseRecord(updated, connectionId);
+    await this.personalConnectorOf(revoked.connectorId)?.personalGrant.disconnected?.({
+      ...ownerReference(revoked),
+      connectionId: revoked.connectionId
+    });
+    return this.viewOf(revoked);
   }
 
   /** Refresh requires the owner; record read, rotation and commit use the same store lock. */
@@ -845,7 +888,7 @@ export class ConnectionsService {
             'connector_unauthorized',
             'Only the owner can refresh this account'
           );
-        if (record.status === 'revoked') return undefined;
+        if (this.statusOf(record) !== 'active') return undefined;
         await this.requireLegacyAuthority(tenantId, connectionId);
         const check = await this.options.captureLegacyUse?.(record.connectorId, {
           tenantId,
@@ -856,7 +899,7 @@ export class ConnectionsService {
         return rotated;
       }
     );
-    return viewOf(await this.parseRecord(updated, connectionId));
+    return this.viewOf(await this.parseRecord(updated, connectionId));
   }
 
   async updateCredential(
@@ -885,15 +928,15 @@ export class ConnectionsService {
         if (record.status === 'revoked')
           throw new ConnectionError('connector_revoked', '连接已断开，请重新连接账号。');
         const registration = this.registrations.get(record.connectorId);
-        const adapter = this.requireAdapter(record.connectorId);
-        if (!adapter.updateCredential)
+        const adapter = this.requirePersonalConnector(record.connectorId);
+        if (!adapter.personalGrant.updateCredential)
           throw new ConnectionError('connector_unavailable', '此服务不支持直接更新凭据。');
         await this.requireLegacyAuthority(tenantId, connectionId);
         const check = await this.options.captureLegacyUse?.(record.connectorId, {
           tenantId,
           userId
         });
-        const credential = await adapter.updateCredential(record.credential, input);
+        const credential = await adapter.personalGrant.updateCredential(record.credential, input);
         await check?.();
         if (this.registrations.get(record.connectorId) !== registration)
           throw new ConnectionError('connector_unavailable', '连接插件已停用。');
@@ -903,14 +946,16 @@ export class ConnectionsService {
           ...record,
           credential,
           authorizationMethod:
-            authorizationMethod ?? adapter.defaultAuthorizationMethod ?? record.authorizationMethod,
+            authorizationMethod ??
+            adapter.personalGrant.defaultAuthorizationMethod ??
+            record.authorizationMethod,
           credentialRevision: record.credentialRevision + 1,
           status: 'active',
           expiresAt: null
         };
       }
     );
-    return viewOf(await this.parseRecord(updated, connectionId));
+    return this.viewOf(await this.parseRecord(updated, connectionId));
   }
 
   /** Apply an owner's changes atomically to the current legacy grant. */
@@ -930,9 +975,9 @@ export class ConnectionsService {
         const record = await this.parseRecord(current, connectionId);
         if (!(await this.isOwner(tenantId, userId, record)))
           throw new ConnectionError('connector_unauthorized', '只有连接所有者可以修改授权。');
-        if (effectiveConnectionStatus(record) !== 'active')
+        if (this.statusOf(record) !== 'active')
           throw new ConnectionError('connector_revoked', '连接当前不可用，请先更新凭据。');
-        const adapter = this.requireAdapter(record.connectorId);
+        const adapter = this.requirePersonalConnector(record.connectorId);
         if (
           !operations.length ||
           (allowed &&
@@ -955,13 +1000,13 @@ export class ConnectionsService {
         return { ...record, grantedOperations };
       }
     );
-    return viewOf(await this.parseRecord(updated, connectionId));
+    return this.viewOf(await this.parseRecord(updated, connectionId));
   }
 
   private async rotate(record: ConnectionRecord): Promise<ConnectionRecord> {
-    const adapter = this.requireAdapter(record.connectorId);
+    const adapter = this.requirePersonalConnector(record.connectorId);
     const registration = this.registrations.get(record.connectorId);
-    const result = await adapter.refresh(record.credential);
+    const result = await adapter.personalGrant.refresh(record.credential);
     if (this.registrations.get(record.connectorId) !== registration)
       throw new ConnectionError('connector_unavailable', 'Connector was removed while refreshing');
     if (result.kind === 'expired')
@@ -986,7 +1031,7 @@ export class ConnectionsService {
     record: ConnectionRecord,
     reader?: ConnectorAuthorityReader
   ): Promise<ConnectionUseFacts> {
-    const adapter = this.requireAdapter(selection.connectorId);
+    const adapter = this.requirePersonalConnector(selection.connectorId);
     await this.subjectId(tenantId, userId, reader);
     const expected = selection.expectedOwner;
     if (expected) {
@@ -1012,13 +1057,16 @@ export class ConnectionsService {
         'connector_unauthorized',
         'This external account belongs to another user'
       );
-    const status = effectiveConnectionStatus(record);
+    const status = this.statusOf(record);
     if (status === 'revoked')
       throw new ConnectionError('connector_revoked', 'This connection was disconnected');
     if (status === 'expired')
-      throw new ConnectionError('connector_expired', 'This connection has expired');
+      throw new ConnectionError(
+        'connector_expired',
+        `${adapter.personalGrant.title} 授权已失效。请在插件中心打开该插件，选择原账号并点击「重新授权」后重试。`
+      );
     if (
-      adapter.permissionModule &&
+      adapter.personalGrant.permissionModule &&
       (
         await readDisabledConnectionModules(
           reader ?? this.store,
@@ -1026,7 +1074,7 @@ export class ConnectionsService {
           record.connectionId,
           reader?.database
         )
-      ).includes(adapter.permissionModule)
+      ).includes(adapter.personalGrant.permissionModule)
     )
       throw new ConnectionError('connector_scope_insufficient', '此账号已在 KeeCo 停用该模块。');
     if (
@@ -1117,7 +1165,9 @@ export class ConnectionsService {
     if (!registration || !('operations' in registration.adapter))
       throw new ConnectionError('connector_unknown', 'Service connector is unavailable');
     const adapter = registration.adapter;
-    const operation = adapter.operations.find((entry) => entry.id === operationId);
+    const operation: ConnectorOperation | undefined = adapter.operations.find(
+      (entry) => entry.id === operationId
+    );
     if (!operation)
       throw new ConnectionError('connector_unknown', 'Connector operation is unavailable');
     if (
@@ -1194,7 +1244,7 @@ export class ConnectionsService {
         if (operation?.effect === 'external-unknown' && operation.effectBoundary !== 'explicit')
           effectMayHaveStarted = true;
         try {
-          const output = await adapter.invoke(operationId, record.credential, input, {
+          const output = await adapter.personalGrant.invoke(operationId, record.credential, input, {
             signal,
             authority,
             markEffectStarted: () => {

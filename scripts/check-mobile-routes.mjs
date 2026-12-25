@@ -23,14 +23,10 @@ import { collectMobileRoutes } from './lib/mobile-routes.mjs';
 
 const LOCAL_HOST_ENTRY = { file: 'apps/api/src/local-entry.ts', name: 'startPersonalLocal' };
 
-const NATIVE_REMINDERS = 'the phone schedules native reminders; no HTTP host has them';
-
 /** Matchers that answer a path no backend route has, with the reason. */
 export const UNBACKED = {
   'POST /api/self/v1/maas/providers/import-gateway-key':
-    'only the trusted phone host redeems the gateway ticket and seals the key locally',
-  'POST /api/v1/personal-todos/reminders/open': NATIVE_REMINDERS,
-  'POST /api/v1/personal-todos/reminders/request': NATIVE_REMINDERS
+    'only the trusted phone host redeems the gateway ticket and seals the key locally'
 };
 
 function describe(matcher) {

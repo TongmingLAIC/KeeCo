@@ -4,8 +4,15 @@ import type { BoundTool, ModelToolSpec } from '@keeco/agent-runtime';
 
 export const defaultToolSearchLimit = 5;
 export const defaultToolSearchBytes = 10_000;
-export const toolDiscoveryUnavailableMessage =
-  'Only tools currently available for this run can be discovered. Do not retry unchanged names. Use query once for a purpose or an ambiguous short name.';
+/** An unknown name and a denied one read alike. */
+export const toolDiscoveryUnavailableMessage = (
+  names: readonly string[],
+  closest: readonly string[] = []
+) =>
+  `Only tools currently available for this run can be discovered. Not available: ${names.join(', ')}. ` +
+  (closest.length
+    ? `Closest available names: ${closest.join(', ')}.`
+    : 'Do not retry these names. Use query once to search by purpose.');
 
 /** What a definition adds to every later model request. */
 export function toolDefinitionBytes(name: string, description = '', parameters: unknown = {}) {

@@ -1174,7 +1174,7 @@ it('imports every shipped public capability with the same owning insert as the s
     }
     const imported = toBundlePackageSupply(files);
     expect(imported.packageKey).toBe('@keeco/plugins/' + key);
-    expect(imported.digest).toBe(bundle.supply.digest);
+    expect(imported.digest, key).toBe(bundle.supply.digest);
     expect(bundle.entries.map((entry) => entry.name)).toEqual([imported.packageKey]);
     expect(imported.files.some((file) => './' + file.path === imported.originalManifest.main)).toBe(
       true
@@ -1226,7 +1226,7 @@ it('imports every shipped public capability with the same owning insert as the s
       const bundled = standardPluginCatalogEntry(bundle.supply, [bundle]);
       expect(catalog.publicActions).toEqual(bundled.publicActions);
       expect(catalog.capabilityGroups).toEqual(bundled.capabilityGroups);
-      expect(catalog.declaredCapabilities).toHaveLength(100);
+      expect(catalog.declaredCapabilities).toHaveLength(96);
       expect(catalog.publicActions).toHaveLength(74);
       expect(
         catalog.declaredCapabilities?.find((cap) => cap.id === 'feishu-bot.send-attachment')
@@ -1246,20 +1246,17 @@ it('imports every shipped public capability with the same owning insert as the s
         catalog.publicActions!.map((action) => action.id).sort()
       );
       const calendars = catalog.publicActions!.filter((action) =>
-        action.id.startsWith('calendar.')
+        /^feishu-(application-)?calendar/.test(action.id)
       );
       expect(calendars.map((action) => action.title)).toEqual([
         '查看日历列表',
         '查看日程',
-        '修改日程',
-        '删除日程'
+        '更新飞书日程',
+        '删除飞书日程'
       ]);
       expect(
         calendars.flatMap((action) => [action.id, ...(action.implementations ?? [])])
-      ).toHaveLength(10);
-      expect(
-        catalog.declaredCapabilities?.find((cap) => cap.id === 'calendar.delete-event')?.permissions
-      ).toContainEqual({ resourceType: 'agenda', action: 'agenda.events.delete' });
+      ).toHaveLength(6);
     }
   }
 });
@@ -1458,12 +1455,17 @@ it('renews a connection reference only for fresh calls after the same installati
   const registry = new ConnectorRegistry();
   const register = () => registry.provider({ ...provider, hooks: {}, redirectPolicy: 'manual' });
   let withdraw = register();
+  let subject = 'original';
+  const bind = vi.fn(
+    async (input: import('@keeco/agent-runtime').BindRunConnectionInput) => input.selection
+  );
   const connections = {
     auth: {},
     registry,
     connector: registry.connector.bind(registry),
     invocation: {
-      prepare: async () => ({ kind: 'ready', selection: { kind: 'local', connectionId } }),
+      connectionScopeOf: (id: string) => ({ providerId: provider.id, connectorIds: [id] }),
+      prepare: async () => ({ kind: 'ready', subject, selection: { kind: 'local', connectionId } }),
       invoke: async () => ({ output: 'ok' })
     }
   } as unknown as ConnectionsHost;
@@ -1477,6 +1479,7 @@ it('renews a connection reference only for fresh calls after the same installati
   const owner = { tenantId: scope.tenantId, userId: scope.subjectId };
   const access = declaredBundleAccess(resource, {
     connections: () => connections,
+    runStore: () => ({ getRunConnectionPin: async () => null, bindRunConnection: bind }),
     isShipped: () => true,
     platform: () => service,
     principalOf: async (runId) => ({
@@ -1501,6 +1504,7 @@ it('renews a connection reference only for fresh calls after the same installati
       callId: newEntityId(),
       attemptId: newEntityId(),
       generation: 1,
+      bindingDigest: 'sha256:' + 'a'.repeat(64),
       principal: { ...scope, workspaceId: 'default', source: 'http-session' }
     } as InvocationContext;
     return access.authorize({ name: operation.id, arguments: args, signal } as ToolExecution, {
@@ -1515,6 +1519,17 @@ it('renews a connection reference only for fresh calls after the same installati
     await access.activate(ctx);
     const previous = await call();
     await expect(previous(0)).resolves.toBe('ok');
+    expect(bind).toHaveBeenCalledWith(
+      expect.objectContaining({
+        account: expect.objectContaining({
+          subject,
+          scope: expect.objectContaining({ installationId: consumer.id })
+        })
+      })
+    );
+    subject = 'changed';
+    await expect(previous(0)).rejects.toThrow('plugin_connection_changed');
+    subject = 'original';
     const stopped = await service.disable(scope, source.id, source.controlVersion);
     withdraw();
     await expect(call()).rejects.toThrow();

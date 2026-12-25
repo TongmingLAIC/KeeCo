@@ -21,7 +21,6 @@ import { searchToolCatalog } from '@keeco/plugins/sessions';
 import { ToolRuntime } from '@keeco/harness/runtime/tools';
 import { SystemPrompt } from '@keeco/harness/runtime/context';
 import type { ExecutionBinding } from '@keeco/agent-runtime';
-import { createFeishuCalendarConnector } from '../packages/plugins/src/modules/feishu/connection/adapter.js';
 import {
   createFeishuProviderPlugin,
   createFeishuProviderManifestPlugin
@@ -146,8 +145,8 @@ describe('native Feishu calendar', () => {
     expect(f.host.registry.connectorsAll()).toHaveLength(0);
   });
   async function sessionTools() {
-    const f = await fixture(true);
-    f.host.register(createFeishuCalendarConnector());
+    const f = await fixture();
+    expect(f.host.service.personalConnectorOf('feishu-calendar')).toBe(f.connector);
     const lane = {
       operationOf: (id: string, operation: string) =>
         f.host.registry.connectorOf(id)?.operations.find((entry) => entry.id === operation) ?? null
@@ -205,6 +204,16 @@ describe('native Feishu calendar', () => {
     expect(tools.map((tool) => tool.capability)).toContain(
       'connector.feishu-workspace.append-paragraphs'
     );
+    expect(
+      target.describeCapability('connector.feishu-workspace.replace-text-block')?.businessOperation
+    ).toEqual({ scope: 'feishu.document-block', objectFields: ['blockId'], checkTool: '' });
+    expect(
+      target.describeCapability('connector.feishu-bot.send-attachment')?.businessOperation
+    ).toEqual({
+      scope: 'feishu.bot-attachment',
+      objectFields: ['receiveId', 'attachmentId'],
+      checkTool: ''
+    });
     expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-drive.list-files');
     expect(tools.map((tool) => tool.capability)).toContain(
       'connector.feishu-drive.search-documents'

@@ -62,6 +62,27 @@ export const modelParameterProfileSchema = z.strictObject({
 
 export type ModelParameterProfile = z.infer<typeof modelParameterProfileSchema>;
 
+const sessionDefaults = new Map([
+  ['reasoning.effort', ['medium', 'high']],
+  ['response.verbosity', ['low']]
+]);
+
+/** What a session requests when nobody chose. A service that receives no effort may run at
+ * its highest level, and one that receives no verbosity answers at length. */
+export function sessionParameterDefaults(
+  profile: { readonly controls: readonly unknown[] } | null | undefined
+): Record<string, string> {
+  return Object.fromEntries(
+    ((profile?.controls ?? []) as ModelParameterProfile['controls']).flatMap((control) => {
+      if (control.widget !== 'select' || control.default !== undefined) return [];
+      const value = sessionDefaults
+        .get(control.id)
+        ?.find((level) => control.options?.some((option) => option.value === level));
+      return value ? [[control.id, value]] : [];
+    })
+  );
+}
+
 // Model packages may bind generation fields, never credentials, URL parameters or history replay.
 const routeProfile = modelParameterProfileSchema
   .omit({ assistantReasoning: true })

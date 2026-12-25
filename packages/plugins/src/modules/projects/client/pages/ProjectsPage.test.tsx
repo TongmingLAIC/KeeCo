@@ -23,9 +23,7 @@ const api = vi.hoisted(() => ({
   get: vi.fn(),
   sessions: vi.fn(),
   memory: vi.fn(),
-  materials: vi.fn(),
-  agenda: vi.fn(),
-  todos: vi.fn()
+  materials: vi.fn()
 }));
 vi.mock('@keeco/shared/auth/useSignedIn', () => ({ useSignedIn: () => true }));
 vi.mock('@keeco/shared/auth', () => ({
@@ -34,8 +32,6 @@ vi.mock('@keeco/shared/auth', () => ({
     user: { id: 'owner', tenantId: 'local', accountId: 'account' }
   })
 }));
-vi.mock('@keeco/plugins/todos/client/HomeTodos', () => ({ useHomeTodos: api.todos }));
-vi.mock('@keeco/plugins/agenda/client', () => ({ useMeetingAgendaProject: api.agenda }));
 vi.mock('../projectApi', async (original) => ({
   ...(await original<typeof import('../projectApi')>()),
   listProjects: api.list,
@@ -59,7 +55,6 @@ const projects: ProjectView[] = Array.from({ length: 12 }, (_, index) => ({
 }));
 beforeEach(() => {
   vi.clearAllMocks();
-  api.agenda.mockReset();
   api.list.mockResolvedValue({ available: true, projects });
   api.get.mockImplementation(async (id) => ({
     project: projects.find((project) => project.id === id)
@@ -149,25 +144,6 @@ it('keeps project controls during the first read and keeps rows on return until 
   rejectRefresh(new ApiError(403, '项目访问权限已失效'));
   expect((await screen.findByRole('alert')).textContent).toContain('项目访问权限已失效');
   expect(screen.queryByRole('link', { name: '项目 0 的会话' })).toBeNull();
-});
-
-it('discovers the project tab for the current account and preserves its deep link', async () => {
-  api.agenda.mockImplementation((id, subject) =>
-    id === 'project-0' && subject === 'account'
-      ? {
-          key: 'agenda',
-          label: '日程',
-          content: <section aria-label="插件日程">会议安排</section>
-        }
-      : undefined
-  );
-  mount('/projects?project=project-0&tab=agenda');
-  await screen.findByRole('region', { name: '插件日程' });
-  expect(screen.getByRole('tab', { name: '日程', selected: true })).toBeTruthy();
-  fireEvent.click(screen.getByRole('tab', { name: '会话' }));
-  expect(screen.queryByRole('region', { name: '插件日程' })).toBeNull();
-  fireEvent.click(screen.getByRole('tab', { name: '日程' }));
-  expect(screen.getByLabelText('地址').textContent).toBe('/projects?project=project-0&tab=agenda');
 });
 
 it('keeps the project heading and tab bar visible while opening project memory', async () => {
@@ -286,35 +262,6 @@ function mountMobile(entry = '/projects') {
   vi.spyOn(nativeTransport, 'hasMobileNativeCarrier').mockReturnValue(true);
   api.list.mockResolvedValue({ available: true, projects: [mobileProject, projects[11]] });
   api.get.mockResolvedValue({ project: mobileProject });
-  api.todos.mockReturnValue({
-    isSuccess: true,
-    data: {
-      pages: [
-        {
-          todos: [
-            {
-              id: 'todo-a',
-              details: { projectId: mobileProject.id },
-              completed: true,
-              title: '本项目待办'
-            },
-            {
-              id: 'todo-b',
-              details: { projectId: 'other' },
-              completed: false,
-              title: '其他项目待办'
-            },
-            {
-              id: 'todo-c',
-              details: { projectId: mobileProject.id, status: 'cancelled' },
-              completed: false,
-              title: '已取消待办'
-            }
-          ]
-        }
-      ]
-    }
-  });
   return render(
     <MemoryRouter initialEntries={[entry]}>
       <RouteReturnProvider>
@@ -365,18 +312,11 @@ it('returns to the filtered project list and offers a direct way home on the pho
   expect(screen.getByRole('status', { name: '地址' }).textContent).toBe('/');
 });
 
-it('scopes mobile progress and todo links to the project, with the project as the conversation origin', async () => {
+it('keeps the project as the conversation origin without offering a local task list', async () => {
   const href = '/projects?project=' + mobileProject.id;
   mountMobile(href);
   await screen.findByRole('link', { name: /项目讨论/ });
-  expect(screen.getByRole('progressbar').getAttribute('max')).toBe('1');
-  fireEvent.click(screen.getByRole('button', { name: '待办' }));
-  const todo = await screen.findByRole('link', { name: /本项目待办/ });
-  expect(todo.getAttribute('href')).toBe('/?homeView=todos&todoId=todo-a');
-  expect(screen.queryByText('其他项目待办')).toBeNull();
-  expect(screen.queryByText('已取消待办')).toBeNull();
-  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape', keyCode: 27 });
-  await waitFor(() => expect(screen.queryByText('本项目待办')).toBeNull());
+  expect(screen.queryByRole('button', { name: '待办' })).toBeNull();
   fireEvent.click(screen.getByRole('link', { name: /项目讨论/ }));
   expect(screen.getByRole('status', { name: '地址' }).dataset.origin).toBe(href);
 });

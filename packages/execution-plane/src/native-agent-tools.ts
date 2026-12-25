@@ -100,6 +100,7 @@ import {
 import { newEntityId } from '@keeco/ids';
 import { HarnessError } from '@keeco/harness/runtime/types';
 import { coreMemoryRunEvidenceAuthorizer } from './core-memory-evidence.js';
+import { runScript } from './script-sandbox.js';
 
 const localPathSearchId = sessionToolFor('localPathSearch');
 const projectSourceTools = workspaceSources
@@ -290,6 +291,7 @@ export class NativeAgentTools implements ExecutionTarget {
         runtime: {
           store,
           catalog: this,
+          script: { run: runScript },
           beforeFinish: async (run, checks) => {
             const owners = this.sessionOwners?.();
             await owners?.beforeCodingFinish?.(run, checks);
@@ -596,6 +598,10 @@ export class NativeAgentTools implements ExecutionTarget {
       !(await this.options.canSearchLocalPaths?.(run).catch(() => false))
     )
       visible.delete(localPathSearchId);
+    for (const id of visible) {
+      const tool = this.toolIndex.get(id);
+      if (tool?.availableForRun && !(await tool.availableForRun(run))) visible.delete(id);
+    }
     const session = run.input.sessionContext;
     const local = workspaceSources?.local.filter((id) => visible.has(id)) ?? [];
     if (local.length) {
@@ -997,6 +1003,7 @@ export class NativeAgentTools implements ExecutionTarget {
       readonly native?: import('@keeco/contracts').NativeToolDispatchReference;
       readonly ownerSnapshot?: unknown;
       readonly waitForChild?: <T>(work: () => Promise<T>, signal: AbortSignal) => Promise<T>;
+      readonly nested?: import('./script-sandbox.js').ScriptCall;
       readonly toolCatalog?: readonly import('@keeco/agent-runtime').ModelToolSpec[];
     }
   ): Promise<Record<string, unknown>> {

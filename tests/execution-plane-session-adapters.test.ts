@@ -678,7 +678,7 @@ describe('SessionModelMessages (neutral ledger port)', () => {
     expect(readSessionModelMessage(unknownReceipt)).toBeNull();
   });
 
-  it('exposes a completed tool receipt as a call, and refuses anything else', async () => {
+  it('exposes completed tool receipts and only the status of unknown effects', async () => {
     const tool = correlation({
       callId: 'tool-1',
       kind: 'tool',
@@ -701,6 +701,26 @@ describe('SessionModelMessages (neutral ledger port)', () => {
         arguments: JSON.stringify({ operation: 'create' })
       }
     });
+    const unknown = messageHarness({
+      correlations: [
+        {
+          ...tool,
+          dispatchState: 'external-unknown',
+          receipt: {
+            outcome: 'external-unknown',
+            reason: 'private error',
+            result: { message: 'private' }
+          }
+        }
+      ]
+    }).messages;
+    expect(await unknown.getCall(TENANT, SESSION, 'run-1', 'tool-1')).toEqual({
+      callId: 'tool-1',
+      runId: 'run-1',
+      tool: 'office.use',
+      outcome: 'external-unknown'
+    });
+    expect(await unknown.recoverableEffects('run-1')).toBe(false);
     // A model call is not a tool call, and an unsettled dispatch has no receipt.
     expect(await messages.getCall(TENANT, SESSION, 'run-1', 'call-1')).toBeNull();
     const unsettled = messageHarness({
@@ -742,6 +762,37 @@ describe('SessionModelMessages (neutral ledger port)', () => {
       invocation: { id: 'tc-1', name: 'agent.plan', arguments: '{"a":1}' }
     });
   });
+
+  it.each(['failed', 'cancelled'] as const)(
+    'keeps a refused duplicate out of recovery and replay after a %s receipt',
+    async (outcome) => {
+      const { messages } = messageHarness({
+        correlations: [
+          correlation({
+            kind: 'tool',
+            providerOrTool: 'counter.post',
+            intent: {
+              arguments: { reference: 'private' },
+              schemaDigest: 'test',
+              sideEffect: 'external-unknown',
+              notDispatched: true,
+              priorEffectUnconfirmed: true
+            },
+            receipt: { outcome, reason: 'private error' }
+          })
+        ]
+      });
+      expect(await messages.recoverableEffects('run-1')).toBe(false);
+      expect(await messages.getCall(TENANT, SESSION, 'run-1', 'call-1')).toEqual({
+        runId: 'run-1',
+        callId: 'call-1',
+        tool: 'counter.post',
+        outcome,
+        notDispatched: true,
+        priorEffectUnconfirmed: true
+      });
+    }
+  );
 
   it('projects a fenced receipt as one idempotent session event', async () => {
     const events: Array<Record<string, unknown>> = [];

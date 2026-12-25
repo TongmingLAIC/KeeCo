@@ -159,6 +159,7 @@ export {
   type CallCorrelationRecord,
   cancelledFinishReceipt,
   cancelledStreamedReadReceipt,
+  HOST_INTERRUPTED,
   isSessionPlanWaitIntent,
   type ToolDispatchIntent,
   type DispatchReceipt,

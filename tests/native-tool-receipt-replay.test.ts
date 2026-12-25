@@ -352,13 +352,13 @@ describe('native tools use durable intent and receipt under the held writer', ()
       const nodes = [
         menu,
         menu,
-        ...Array.from({ length: 180 }, (_, i) => ({ ...menu, href: menu.href + i })),
+        ...Array.from({ length: 900 }, (_, i) => ({ ...menu, href: menu.href + i })),
         { role: 'heading', name: 'Opening hours' },
         { role: 'cell', name: '10:30' },
         { role: 'cell', name: '10:30' },
         { role: 'link', name: 'Schedule for tomorrow', href: url }
       ];
-      const text = 'Notice 😀'.repeat(2000);
+      const text = 'Notice 😀'.repeat(5000);
       const values = {
         'browser.open': {
           opened: true,
@@ -420,7 +420,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
             expect(body.text).toBe(JSON.stringify(value));
             continue;
           }
-          expect(Buffer.byteLength(body.text)).toBeLessThanOrEqual(8192);
+          expect(Buffer.byteLength(body.text)).toBeLessThanOrEqual(40 * 1024);
           const view = JSON.parse(body.text);
           expect(view.historicalEvidence.read).toEqual({
             tool: 'agent.result',
@@ -528,7 +528,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
         const body = result.content[0]!;
         if (body.type !== 'text') throw Error('missing text');
         if (enabled) {
-          expect(Buffer.byteLength(body.text)).toBeLessThanOrEqual(8192);
+          expect(Buffer.byteLength(body.text)).toBeLessThanOrEqual(40 * 1024);
           expect(JSON.parse(body.text)).toMatchObject({
             historicalEvidence: {
               read: {
@@ -1035,9 +1035,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
       'session.search',
       'session.messages.read',
       'project.materials.list',
-      'session.resource.read',
-      'todos.read',
-      'notifications.read'
+      'session.resource.read'
     ].map((name) => ({
       ...definition(execute, name === 'knowledge.sources.read' ? 'idempotent' : 'none'),
       name,
@@ -1088,7 +1086,6 @@ describe('native tools use durable intent and receipt under the held writer', ()
         'project.materials.list',
         'session.resource.read'
       ]);
-      expect(await visible('看看我的待办和未读通知')).toEqual(['notifications.read', 'todos.read']);
       expect(await visible('不要查询知识库，改写上面的文字')).toEqual([]);
       expect(await visible('写一句祝福语')).toEqual([]);
       expect(execute).not.toHaveBeenCalled();

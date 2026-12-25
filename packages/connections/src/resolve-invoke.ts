@@ -36,42 +36,10 @@ import {
   type EgressRefreshCoordinator
 } from './egress.js';
 import type { ConnectionCoreStore, ConnectionIndexRecord } from './connection-core-store.js';
-import type { ConnectionsService } from './connectors.js';
+import { ConnectionError, type ConnectionsService } from './connectors.js';
 
-/**
- * 面向主体的 resolve / invoke（§4.3–§4.4）。resolve 按
- * 显式 connectionId → session 偏好 → project 偏好 → global 偏好 →
- * 本归属唯一 active → 可见远程；invoke 先经统一授权端口拿决定与
- * 义务，再由出站网关签发受限 fetch，连接器见不到令牌本体。
- */
-
-export type ConnectionInvokeErrorCode =
-  | 'connector_unknown'
-  | 'operation_unknown'
-  | 'connector_operation_updated'
-  | 'connector_canceled'
-  | 'host_unsupported'
-  | 'provider_missing'
-  | 'connection_required'
-  | 'connection_forbidden'
-  | 'connection_reauth'
-  | 'connection_scope'
-  | 'connection_expired'
-  | 'authorization_refused'
-  | 'authorization_offline'
-  | 'connector_invocation_failed';
-
-export class ConnectionInvokeError extends Error {
-  constructor(
-    readonly code: ConnectionInvokeErrorCode,
-    message: string,
-    /** 授权端口给出的 HTTP 可映射状态（403/401/409…）。 */
-    readonly status?: number
-  ) {
-    super(message);
-    this.name = 'ConnectionInvokeError';
-  }
-}
+import { ConnectionInvokeError } from './account-provider.js';
+export { ConnectionInvokeError, type ConnectionInvokeErrorCode } from './account-provider.js';
 
 /** 统一授权端口的最小面（@keeco/identity 的 AuthorizationPortService 实现它）。 */
 export interface InvokeAuthorizationPort {
@@ -160,7 +128,8 @@ export interface InvokeInput extends ResolveInput {
   readonly markEffectStarted?: () => void;
   /** Trusted Run ledger bridge. Never accepted from HTTP or connector arguments. */
   readonly resolveBinding?: (
-    resolve: () => Promise<ResolveResultView>
+    resolve: () => Promise<ResolveResultView>,
+    subjectOf: (connectionId: string) => Promise<string>
   ) => Promise<ResolveResultView>;
   /** Additional installation/resource veto from the trusted root, never HTTP or tool input.
    * Must reject stale/revoked bindings; success does not replace the original authorization.
@@ -176,11 +145,13 @@ export interface PrepareConnectionInput extends Omit<ResolveInput, 'scope'> {
   readonly principal: Principal;
   readonly operationId: string;
   readonly operationVersion?: string;
+  /** Only the live chooser needs per-account consent hints. */
+  readonly includeCandidateAuthorization?: boolean;
   /** Trusted Run binding selection, including an existing revoked pin. */
   readonly resolveBinding?: InvokeInput['resolveBinding'];
 }
 export type PreparedConnection =
-  | { kind: 'ready'; selection: Exclude<ResolveResultView, { kind: 'required' }> }
+  | { kind: 'ready'; subject?: string; selection: Exclude<ResolveResultView, { kind: 'required' }> }
   | { kind: 'required'; requirement: ConnectionRequirement };
 
 export interface InvokeSuccess {
@@ -189,6 +160,34 @@ export interface InvokeSuccess {
   readonly connection: ConnectionIndexView;
   readonly decision: Decision;
 }
+
+type VerifiedRequest = Omit<
+  InvokeInput,
+  'principal' | 'call' | 'resolveBinding' | 'validateResourceAuthority'
+> & {
+  validateResourceAuthority: NonNullable<InvokeInput['validateResourceAuthority']>;
+};
+export type AccountRequest = VerifiedRequest & {
+  origin: 'user' | 'job';
+  principal: Extract<Principal, { kind: 'local-owner' | 'account' }>;
+  connectionId: string;
+  subject: string;
+  operationVersion?: string;
+  key?: string;
+};
+type ApplicationRequest = VerifiedRequest & {
+  invocation: ApplicationInvocation;
+  capability: string;
+  resource: AuthorizationRequest['resource'];
+  operationVersion: string;
+};
+type GovernedInput = Omit<InvokeInput, 'call'> & {
+  call: import('./registry.js').ConnectorCallAuthority;
+  activity?: 'application-read' | 'application-sync';
+  subject?: string;
+  origin?: 'user' | 'job';
+  applicationRequest?: AuthorizationRequest;
+};
 
 /** 一次调用内 effect 已开始的保守标记。 */
 class EffectBoundary {
@@ -205,6 +204,7 @@ class EffectBoundary {
 }
 
 export interface ConnectionInvocationOptions {
+  readonly permitsSecret?: (adapter: ConnectorDefinition, provider: ProviderDefinition) => boolean;
   readonly services?: ConnectionsService;
   /** Captured from the trusted host; never derived from connector input. */
   readonly captureProviderUse?: (
@@ -253,8 +253,60 @@ function assertCredentialIdentity(
     throw new ConnectionInvokeError('connection_forbidden', '此能力不支持所选授权身份', 403);
 }
 
+// An external account row is immutable and scoped to its provider application.
+// App-less secret renewals are admitted only for the original account.
+export function connectionSubject(row: ConnectionIndexRecord): string {
+  return JSON.stringify([
+    row.providerId,
+    row.providerAppId,
+    row.externalAccountId ?? row.accountSubject ?? row.connectionId
+  ]);
+}
+
 export class ConnectionInvocationService {
   constructor(private readonly options: ConnectionInvocationOptions) {}
+
+  connectionScopeOf(connectorId: string) {
+    const connector = this.options.registry.connectorOf(connectorId);
+    if (!connector) return null;
+    return {
+      providerId: connector.provider,
+      connectorIds: this.options.registry
+        .connectorsOfProvider(connector.provider)
+        .map(({ id }) => id)
+    };
+  }
+
+  private accountGuard(
+    scope: OwnerScopeRef,
+    providerId: string,
+    access: ReturnType<ConnectionInvocationService['sessionAccess']>
+  ) {
+    const seen = new Map<string, string>();
+    const verify = (row: ConnectionIndexRecord) => {
+      const subject = connectionSubject(row);
+      if (seen.has(row.connectionId) && seen.get(row.connectionId) !== subject)
+        throw new ConnectionInvokeError('connection_reauth', '原账号已变更，请重新选择账号');
+      return subject;
+    };
+    return {
+      verify,
+      subjectOf: async (id: string) => {
+        const row = (await this.options.store.connectionOf(id)) ?? (await access?.read(id));
+        if (
+          !row ||
+          row.connectionId !== id ||
+          row.tenantId !== scope.tenantId ||
+          row.userId !== scope.userId ||
+          row.providerId !== providerId
+        )
+          throw new ConnectionInvokeError('connection_forbidden', '原账号不可用');
+        const subject = verify(row);
+        seen.set(id, subject);
+        return subject;
+      }
+    };
+  }
 
   private sessionAccess(
     principal: Principal,
@@ -262,12 +314,10 @@ export class ConnectionInvocationService {
     operation: OperationManifest
   ) {
     const { services } = this.options;
-    const adapter = connector.sessionAccountAdapter;
+    const adapter = connector.personalGrant ? connector : undefined;
     if (
       !services ||
       !adapter ||
-      adapter.id !== connector.provider ||
-      adapter.id !== connector.id ||
       principal.kind !== 'agent-run' ||
       operation.requiredScopes.length ||
       operation.requiredScopeAlternatives?.length
@@ -371,22 +421,6 @@ export class ConnectionInvocationService {
         throw new ConnectionInvokeError('connection_forbidden', '连接不存在或不属于当前归属');
       return { kind: 'local', connectionId: found.connectionId };
     }
-    for (const level of ['session', 'project', 'global'] as const) {
-      const refId =
-        level === 'session' ? input.sessionRef : level === 'project' ? input.projectRef : 'global';
-      if (level !== 'global' && !refId) continue;
-      const preference = await this.options.store.preferenceOf({
-        tenantId: input.scope.tenantId,
-        userId: input.scope.userId,
-        level,
-        refId: refId ?? 'global',
-        connectorId: input.connectorId
-      });
-      if (preference) {
-        const found = usable.find((entry) => entry.connectionId === preference.connectionId);
-        if (found) return { kind: 'local', connectionId: found.connectionId };
-      }
-    }
     if (usable.length === 1) return { kind: 'local', connectionId: usable[0]!.connectionId };
     if (usable.length === 0) {
       if (accounts.length)
@@ -466,6 +500,7 @@ export class ConnectionInvocationService {
     if (!scope)
       throw new ConnectionInvokeError('connection_forbidden', '该主体没有可验证的连接归属');
     const access = this.sessionAccess(input.principal, connector, operation);
+    const guard = this.accountGuard(scope, provider.id, access);
     const owned = async (connectionId: string, label?: string) => {
       const indexed = await this.options.store.connectionOf(connectionId);
       const row = indexed ?? (await access?.read(connectionId));
@@ -488,7 +523,7 @@ export class ConnectionInvocationService {
     const required = (
       reason: ConnectionRequirement['reason'],
       candidates: ConnectionRequirementCandidate[],
-      grantedScopes: readonly string[] = []
+      requestedScopes = operationScopes(operation)
     ): PreparedConnection => {
       current();
       return {
@@ -500,12 +535,43 @@ export class ConnectionInvocationService {
           operationId: operation.id,
           operationTitle: operation.title,
           operationVersion: version,
-          requestedScopes: operationScopes(operation, grantedScopes),
-          ...this.authorizationMetadataOf(connector.id, operationScopes(operation, grantedScopes)),
+          requestedScopes,
+          ...this.authorizationMetadataOf(connector.id, requestedScopes),
           reason,
           candidates
         }
       };
+    };
+    const assertEligible = async (
+      connection: ConnectionIndexRecord,
+      serviceAuthorization?: boolean
+    ) => {
+      // Reconnecting cannot lift a disabled operation or change credential identity.
+      await this.assertModuleEnabled(provider, connection, connector, operation);
+      if (
+        connection.enabledOperations.length &&
+        !connection.enabledOperations.includes(operation.id)
+      )
+        throw new ConnectionInvokeError(
+          'connection_scope',
+          serviceAuthorization
+            ? `请在 ${provider.title} 插件的「管理权限」中启用「${operation.title}」后重试。`
+            : '该连接未启用此操作'
+        );
+      assertCredentialIdentity(operation, provider, connection);
+    };
+    const authorizationFor = (connection: ConnectionIndexRecord) => {
+      if (provider.hooks.credentialSourceAllowed?.({ authMethod: connection.authMethod }) === false)
+        return { reason: 'reauth' as const, requestedScopes: operationScopes(operation) };
+      const requestedScopes = operationScopes(operation, connection.grantedScopes);
+      const refreshable = !!this.options.refresh && !!provider.hooks.refresh;
+      if (
+        connection.status !== 'active' ||
+        !validUntil(connection.expiresAt, this.now().getTime(), refreshable)
+      )
+        return { reason: 'reauth' as const, requestedScopes };
+      if (requestedScopes.some((scope) => !connection.grantedScopes.includes(scope)))
+        return { reason: 'scope' as const, requestedScopes };
     };
     const resolve = () =>
       this.resolveFor(
@@ -522,7 +588,7 @@ export class ConnectionInvocationService {
     // An explicit or pinned reference may need reauthentication. Check its real
     // owner before explaining that state; never search another person's connection.
     const selection = input.resolveBinding
-      ? await input.resolveBinding(resolve)
+      ? await input.resolveBinding(resolve, guard.subjectOf)
       : input.connectionId && !input.linkId
         ? { kind: 'local' as const, connectionId: input.connectionId }
         : await resolve();
@@ -560,7 +626,27 @@ export class ConnectionInvocationService {
             label
           });
         } else {
-          candidates.push((await owned(candidate.id, label)).candidate);
+          const { connection, candidate: local } = await owned(candidate.id, label);
+          if (
+            input.includeCandidateAuthorization &&
+            selection.reason === 'choose' &&
+            !local.serviceAuthorization
+          ) {
+            const authorization = authorizationFor(connection);
+            if (authorization) {
+              try {
+                await assertEligible(connection);
+                local.authorization = authorization;
+              } catch (error) {
+                if (
+                  !(error instanceof ConnectionInvokeError) ||
+                  !['connection_scope', 'connection_forbidden'].includes(error.code)
+                )
+                  throw error;
+              }
+            }
+          }
+          candidates.push(local);
         }
       }
       return required(selection.reason, candidates);
@@ -581,34 +667,12 @@ export class ConnectionInvocationService {
       return { kind: 'ready', selection };
     }
     const { connection, candidate } = await owned(selection.connectionId);
+    const subject = guard.verify(connection);
     const candidates = [candidate];
-    // Explicitly disabled operations remain a resource restriction even when
-    // the credential is also expired; reconnecting cannot enable the operation.
-    await this.assertModuleEnabled(provider, connection, connector, operation);
-    if (connection.enabledOperations.length && !connection.enabledOperations.includes(operation.id))
-      throw new ConnectionInvokeError(
-        'connection_scope',
-        candidate.serviceAuthorization
-          ? `请在 ${provider.title} 插件的「管理权限」中启用「${operation.title}」后重试。`
-          : '该连接未启用此操作'
-      );
-    assertCredentialIdentity(operation, provider, connection);
-    if (provider.hooks.credentialSourceAllowed?.({ authMethod: connection.authMethod }) === false)
-      return required('reauth', candidates);
-    const refreshable = !!this.options.refresh && !!provider.hooks.refresh;
-    const expires = connection.expiresAt ? Date.parse(connection.expiresAt) : null;
-    if (
-      connection.status !== 'active' ||
-      (expires !== null &&
-        (!Number.isFinite(expires) || (expires <= this.now().getTime() && !refreshable)))
-    )
-      return required('reauth', candidates, connection.grantedScopes);
-    if (
-      operationScopes(operation, connection.grantedScopes).some(
-        (scope) => !connection.grantedScopes.includes(scope)
-      )
-    )
-      return required('scope', candidates, connection.grantedScopes);
+    await assertEligible(connection, candidate.serviceAuthorization);
+    const authorization = authorizationFor(connection);
+    if (authorization)
+      return required(authorization.reason, candidates, authorization.requestedScopes);
     // A saved account can outlive the installation that provides its operations.
     if (input.principal.kind === 'agent-run' && this.options.captureProviderUse) {
       try {
@@ -620,7 +684,7 @@ export class ConnectionInvocationService {
       }
     }
     current();
-    return { kind: 'ready', selection };
+    return { kind: 'ready', selection, subject };
   }
 
   /** Current non-secret authentication metadata. Never used as an operation grant. */
@@ -667,109 +731,113 @@ export class ConnectionInvocationService {
     return operation ? operation.effect : null;
   }
 
-  /** 调用面：授权决定 → 义务 → 出站网关 → 连接器。 */
-  async invoke(input: InvokeInput): Promise<InvokeSuccess> {
-    if (input.call.runId === null)
-      throw new ConnectionInvokeError('authorization_refused', '运行调用缺少原运行依据', 403);
-    return this.invokeGoverned(input);
+  async accounts(principal: Principal, providerId: string) {
+    const scope = await this.scopeOf(principal);
+    const provider = this.options.registry.providerOf(providerId);
+    if (!scope || !provider)
+      throw new ConnectionInvokeError('connection_forbidden', '账号提供方不可用');
+    const recheck = await this.options.captureProviderUse?.(providerId, scope);
+    const indexed = await this.options.store.listConnections(scope.tenantId, scope.userId, {
+      providerId
+    });
+    const rows = new Map(indexed.map((row) => [row.connectionId, row]));
+    for (const adapter of this.options.registry.connectorsOfProvider(providerId)) {
+      if (!adapter.personalGrant?.sessionAuthorization) continue;
+      for (const operation of adapter.operations) {
+        const access = this.sessionAccess(principal, adapter, operation);
+        if (!access) continue;
+        for (const row of await access.list()) {
+          if (!rows.has(row.connectionId)) rows.set(row.connectionId, row);
+        }
+        break;
+      }
+    }
+    await recheck?.();
+    if (this.options.registry.providerOf(providerId) !== provider)
+      throw new ConnectionInvokeError('provider_missing', '账号提供方已变更');
+    return [...rows.values()]
+      .filter(
+        (row) =>
+          row.tenantId === scope.tenantId &&
+          row.userId === scope.userId &&
+          row.providerId === providerId &&
+          row.status !== 'revoked' &&
+          row.status !== 'revoke_pending'
+      )
+      .map((row) => this.accountView(row, provider));
   }
 
-  /** Trusted domain read adapter. Reuses principal/resource authorization, the
-   * original credential and egress boundaries; creates no Run or execution receipt.
-   * Writes and remote forwarding require their existing execution protocol. */
-  async invokeApplicationRead(
-    input: Omit<
-      InvokeInput,
-      'call' | 'principal' | 'markEffectStarted' | 'resolveBinding' | 'validateResourceAuthority'
-    > & {
-      principal: Extract<Principal, { kind: 'local-owner' | 'account' }>;
-      validateResourceAuthority: NonNullable<InvokeInput['validateResourceAuthority']>;
-    }
-  ): Promise<InvokeSuccess> {
-    if (
-      !['local-owner', 'account'].includes(input.principal.kind) ||
-      !input.validateResourceAuthority
-    )
-      throw new ConnectionInvokeError(
-        'authorization_refused',
-        '应用读取缺少受信主体或资源授权',
-        403
-      );
-    return this.invokeGoverned({
-      ...input,
-      activity: 'application-read',
-      call: { runId: null, callId: newEntityId() }
+  private accountView(row: ConnectionIndexRecord, provider: ProviderDefinition) {
+    const identity = provider.hooks.credentialIdentityKind?.({ authMethod: row.authMethod });
+    return Object.freeze({
+      connectionId: row.connectionId,
+      subject: connectionSubject(row),
+      label: row.displayLabel ?? provider.title,
+      identity: identity ?? ('user' as const),
+      usable:
+        row.status === 'active' &&
+        identity !== null &&
+        provider.hooks.credentialSourceAllowed?.({ authMethod: row.authMethod }) !== false &&
+        validUntil(
+          row.expiresAt,
+          this.now().getTime(),
+          !!(this.options.refresh && provider.hooks.refresh)
+        )
     });
   }
 
-  /** Only a trusted host can resume a persisted, user-authorized link. The host checks
-   * the exact link and versions again at egress and persists uncertainty before dispatch. */
-  async invokeApplicationSync(input: {
-    principal: Extract<Principal, { kind: 'local-owner' | 'account' }>;
-    connectionId: string;
-    connectorId: string;
-    operationId: string;
-    operationVersion: string;
-    input: unknown;
-    signal: AbortSignal;
-    validateResourceAuthority: NonNullable<InvokeInput['validateResourceAuthority']>;
-    markEffectStarted: () => void;
-    idempotencyKey: string;
-  }): Promise<InvokeSuccess> {
-    const {
-      principal,
-      connectionId,
-      connectorId,
-      operationId,
-      operationVersion,
-      validateResourceAuthority,
-      markEffectStarted,
-      idempotencyKey,
-      signal
-    } = input;
+  async invoke(input: InvokeInput | AccountRequest | ApplicationRequest): Promise<InvokeSuccess> {
+    if ('invocation' in input) return this.authorizedApplication(input);
+    return this.invokeGoverned(this.authority(input));
+  }
+
+  private authority(input: InvokeInput | AccountRequest): GovernedInput {
+    if (!('origin' in input)) {
+      if (!input.call?.runId)
+        throw new ConnectionInvokeError('authorization_refused', '运行调用缺少原运行依据', 403);
+      return input;
+    }
+    const { origin, principal, connectionId, subject, operationVersion, key } = input;
+    const operation = this.operationOf(input.connectorId, input.operationId);
     if (
+      !operation ||
       !['local-owner', 'account'].includes(principal.kind) ||
+      (origin !== 'user' && origin !== 'job') ||
       !connectionId ||
-      !validateResourceAuthority ||
-      !markEffectStarted ||
-      !idempotencyKey ||
-      !operationVersion
+      !subject ||
+      !input.validateResourceAuthority ||
+      input.scope.tenantId !== principal.scope.tenantId ||
+      input.scope.userId !== principal.scope.userId ||
+      input.linkId ||
+      input.bundlePermission
     )
-      throw new ConnectionInvokeError(
-        'authorization_refused',
-        '应用同步缺少用户授权或资源依据',
-        403
-      );
-    return this.invokeGoverned({
+      throw new ConnectionInvokeError('authorization_refused', '缺少有效的账号授权', 403);
+    const write = operation.effect !== 'none';
+    if (write && (!key || !operationVersion || !input.markEffectStarted))
+      throw new ConnectionInvokeError('authorization_refused', '账号写入需要原操作依据', 403);
+    return {
       principal,
-      scope: principal.scope,
+      origin,
+      subject,
       connectionId,
-      connectorId,
-      operationId,
+      scope: principal.scope,
+      connectorId: input.connectorId,
+      operationId: input.operationId,
       input: input.input,
-      signal,
-      validateResourceAuthority,
-      markEffectStarted,
-      activity: 'application-sync',
-      call: { runId: null, callId: newEntityId(), operationVersion, idempotencyKey }
-    });
+      validateResourceAuthority: input.validateResourceAuthority,
+      ...(input.signal ? { signal: input.signal } : {}),
+      ...(write ? { markEffectStarted: input.markEffectStarted! } : {}),
+      activity: write ? 'application-sync' : 'application-read',
+      call: {
+        runId: null,
+        callId: newEntityId(),
+        operationVersion: operationVersion ?? operation.version,
+        ...(key ? { idempotencyKey: key } : {})
+      }
+    };
   }
 
-  /** Trusted installed-domain dispatch. Authorization is the original application
-   * request, including the accepted native Run dispatch for agents. The root must
-   * still bind the exact installed source and revalidate it at every request. */
-  async invokeInstalledApplication(
-    input: Omit<
-      InvokeInput,
-      'call' | 'principal' | 'resolveBinding' | 'validateResourceAuthority'
-    > & {
-      invocation: ApplicationInvocation;
-      capability: string;
-      resource: AuthorizationRequest['resource'];
-      operationVersion: string;
-      validateResourceAuthority: NonNullable<InvokeInput['validateResourceAuthority']>;
-    }
-  ): Promise<InvokeSuccess> {
+  private async authorizedApplication(input: ApplicationRequest): Promise<InvokeSuccess> {
     const { invocation, capability, resource, operationVersion, ...request } = input;
     const principal = invocation.principal;
     const scope = principalScope(principal);
@@ -843,13 +911,26 @@ export class ConnectionInvocationService {
     });
   }
 
-  private async invokeGoverned(
-    input: Omit<InvokeInput, 'call'> & {
-      call: import('./registry.js').ConnectorCallAuthority;
-      activity?: 'application-read' | 'application-sync';
-      applicationRequest?: AuthorizationRequest;
+  async open(input: InvokeInput | AccountRequest) {
+    if (!input.validateResourceAuthority || input.linkId || input.bundlePermission)
+      throw new ConnectionInvokeError('authorization_refused', '缺少当前账号操作的授权', 403);
+    const opened = await this.acquire(this.authority(input));
+    if (opened.outcome === 'succeeded')
+      throw new ConnectionInvokeError('authorization_offline', '无法打开远程账号');
+    return opened.handle;
+  }
+
+  private async invokeGoverned(input: GovernedInput): Promise<InvokeSuccess> {
+    const opened = await this.acquire(input);
+    if (opened.outcome === 'succeeded') return opened;
+    try {
+      return await opened.execute();
+    } finally {
+      opened.handle.close();
     }
-  ): Promise<InvokeSuccess> {
+  }
+
+  private async acquire(input: GovernedInput) {
     const connector = this.options.registry.connectorOf(input.connectorId);
     if (!connector)
       throw new ConnectionInvokeError('connector_unknown', `连接器 ${input.connectorId} 未注册`);
@@ -868,6 +949,8 @@ export class ConnectionInvocationService {
       throw new ConnectionInvokeError('connector_operation_updated', '操作已更新，请重新发起', 409);
     const provider = this.requireProvider(connector);
     const assertRead = () => {
+      if (connector.needsSecret && !this.options.permitsSecret?.(connector, provider))
+        throw new ConnectionInvokeError('authorization_refused', '此操作未获凭据读取授权', 403);
       if (connector.bundlePermissionOnly || input.bundlePermission) {
         const proof = input.bundlePermission;
         if (
@@ -888,15 +971,10 @@ export class ConnectionInvocationService {
       if (connector.applicationOnly && !input.applicationRequest)
         throw new ConnectionInvokeError('authorization_refused', '此能力须经原应用权限调用', 403);
       if (
-        input.activity === 'application-sync' &&
-        (!connector.applicationSyncOperations?.includes(operation.id) ||
-          !connector.includeGrant ||
-          connector.needsSecret ||
-          operation.effect === 'none' ||
-          operation.credentialIdentities?.length !== 1 ||
-          operation.credentialIdentities[0] !== 'user')
+        input.origin === 'job' &&
+        (!connector.jobOperations?.includes(operation.id) || connector.needsSecret)
       )
-        throw new ConnectionInvokeError('authorization_refused', '此操作不支持应用同步', 403);
+        throw new ConnectionInvokeError('authorization_refused', '此操作不允许后台任务使用', 403);
       if (
         input.activity === 'application-read' &&
         (operation.effect !== 'none' || connector.needsSecret)
@@ -947,6 +1025,7 @@ export class ConnectionInvocationService {
       );
     const checkProvider = await this.options.captureProviderUse?.(connector.provider, scope);
     const access = this.sessionAccess(input.principal, connector, operation);
+    const guard = this.accountGuard(scope, provider.id, access);
     const resolve = () =>
       this.resolveFor(
         {
@@ -959,7 +1038,9 @@ export class ConnectionInvocationService {
         },
         access
       );
-    const resolved = input.resolveBinding ? await input.resolveBinding(resolve) : await resolve();
+    const resolved = input.resolveBinding
+      ? await input.resolveBinding(resolve, guard.subjectOf)
+      : await resolve();
     assertImplementation();
     if (resolved.kind === 'required')
       throw new ConnectionInvokeError(
@@ -1003,7 +1084,7 @@ export class ConnectionInvocationService {
       if (operation.effect === 'none') await checkProvider?.();
       assertImplementation();
       return {
-        outcome: 'succeeded',
+        outcome: 'succeeded' as const,
         output: remote.output,
         connection: remote.connection,
         decision: remote.decision
@@ -1021,7 +1102,12 @@ export class ConnectionInvocationService {
       throw new ConnectionInvokeError('connection_forbidden', '连接不存在或不属于当前归属');
     if (connection.status === 'revoked' || connection.status === 'revoke_pending')
       throw new ConnectionInvokeError('connection_reauth', '连接已断开或正在断开');
+    const subject = guard.verify(connection);
+    if (input.subject !== undefined && input.subject !== subject)
+      throw new ConnectionInvokeError('connection_reauth', '该操作绑定的原账号已变更');
     const { authMethod, providerAppId, externalAccountId } = connection;
+    if (connector.needsSecret && authMethod !== 'secret-input')
+      throw new ConnectionInvokeError('authorization_refused', '此账号不允许读取凭据', 403);
     await this.assertModuleEnabled(provider, connection, connector, operation);
     if (connection.status === 'reauth_required')
       throw new ConnectionInvokeError('connection_reauth', '连接需要重新授权');
@@ -1084,7 +1170,7 @@ export class ConnectionInvocationService {
         decisionStatus(decision.effect)
       );
 
-    if (decision.expiresAt && Date.parse(decision.expiresAt) <= this.now().getTime())
+    if (!validUntil(decision.expiresAt, this.now().getTime()))
       throw new ConnectionInvokeError('authorization_refused', '操作授权已过期');
 
     const boundary = new EffectBoundary(input.markEffectStarted);
@@ -1112,6 +1198,7 @@ export class ConnectionInvocationService {
       }
       assertImplementation();
     };
+    const restrictions = new Set<() => Promise<void>>();
     let grant: ConnectorExec['grant'];
     const validateCredentialAuthority = async (beforeRefresh = false) => {
       if (egressFailure) throw egressFailure;
@@ -1128,6 +1215,7 @@ export class ConnectionInvocationService {
         // original grant/connection checks stale. Their refusal keeps precedence.
         assertImplementation();
       }
+      for (const restrict of restrictions) await abortable(restrict(), signal);
       // The initial decision is not a lease on any principal, membership or policy.
       const live = await this.options.authorization.authorize(authorizationRequest);
       if (live.effect !== 'allow')
@@ -1137,7 +1225,7 @@ export class ConnectionInvocationService {
           decisionStatus(live.effect)
         );
       if (
-        (live.expiresAt && Date.parse(live.expiresAt) <= this.now().getTime()) ||
+        !validUntil(live.expiresAt, this.now().getTime()) ||
         live.policyVersion !== decision.policyVersion ||
         JSON.stringify(live.obligations) !== JSON.stringify(decision.obligations)
       )
@@ -1155,18 +1243,14 @@ export class ConnectionInvocationService {
         current.tenantId !== scope.tenantId ||
         current.userId !== scope.userId ||
         current.providerId !== connector.provider ||
-        (connector.includeGrant &&
-          (current.connectionId !== resolved.connectionId ||
-            current.authMethod !== authMethod ||
-            current.providerAppId !== providerAppId ||
-            current.externalAccountId !== externalAccountId))
+        current.connectionId !== resolved.connectionId ||
+        current.authMethod !== authMethod ||
+        current.providerAppId !== providerAppId ||
+        current.externalAccountId !== externalAccountId ||
+        connectionSubject(current) !== subject
       )
         throw new ConnectionInvokeError('connection_forbidden', '连接归属已改变');
-      if (
-        !beforeRefresh &&
-        current.expiresAt &&
-        Date.parse(current.expiresAt) <= this.now().getTime()
-      )
+      if (!validUntil(current.expiresAt, this.now().getTime(), beforeRefresh))
         throw new ConnectionInvokeError('connection_expired', '连接的授权已过期');
       if (
         (current.enabledOperations.length && !current.enabledOperations.includes(operation.id)) ||
@@ -1179,7 +1263,7 @@ export class ConnectionInvocationService {
         throw new ConnectionInvokeError('connector_unknown', '连接器已卸载或更新');
       if (this.requireProvider(connector) !== provider)
         throw new ConnectionInvokeError('provider_missing', '提供方已卸载或更新');
-      if (decision.expiresAt && Date.parse(decision.expiresAt) <= this.now().getTime())
+      if (!validUntil(decision.expiresAt, this.now().getTime()))
         throw new ConnectionInvokeError('authorization_refused', '操作授权已过期');
       assertImplementation();
       if (resourceFailure) throw resourceFailure;
@@ -1200,7 +1284,10 @@ export class ConnectionInvocationService {
     // An expired credential may be refreshed, but never before both authorities
     // admit this operation. Only this pre-refresh check tolerates its expiry.
     if (input.validateResourceAuthority) await validateCredentialAuthority(true);
-    if (connection.expiresAt && this.now().getTime() >= Date.parse(connection.expiresAt)) {
+    const now = this.now().getTime();
+    if (!validUntil(connection.expiresAt, now)) {
+      if (!validUntil(connection.expiresAt, now, true))
+        throw new ConnectionInvokeError('connection_expired', '连接有效期无效，请重新授权');
       if (connector.includeGrant && !input.validateResourceAuthority)
         await validateCredentialAuthority(true);
       const refreshed = await this.options.refresh?.refresh({
@@ -1253,162 +1340,210 @@ export class ConnectionInvocationService {
       credential: { read: readCredential, readSnapshot },
       ...(this.options.refresh ? { refresh: this.options.refresh } : {})
     });
-    let output: unknown;
+    const close = () => {
+      invocationLifetime.abort();
+      fetch.close?.();
+    };
     try {
       await validateCredentialAuthority();
       assertImplementation();
-      const catalogFetch = connector.publicCatalog
-        ? bindPublicCatalogFetch(this.options.egress, connector.publicCatalog, {
-            ...egressScope,
-            validate: async () => {
-              try {
-                return await validateCredentialAuthority();
-              } catch (error) {
-                egressFailure =
-                  error instanceof Error
-                    ? error
-                    : new ConnectionInvokeError('authorization_refused', '目录读取授权已失效');
-                throw egressFailure;
-              }
-            },
-            currentDecisionId: (live) => live.authorizationDecisionId
-          })
-        : undefined;
-      const files =
-        input.call.runId !== null && operation.effect !== 'none' ? input.attachments : undefined;
-      const read = files?.read;
-      const publish = files?.publish;
-      const attachments: ConnectorExec['attachments'] = {
-        ...(read
-          ? {
-              read: async (id: string) => {
-                await validateCredentialAuthority();
-                const file = await read(id);
-                await validateCredentialAuthority();
-                return file;
-              }
-            }
-          : {}),
-        ...(publish
-          ? {
-              publish: async (file: import('./registry.js').ConnectorAttachment) => {
-                await validateCredentialAuthority();
-                assertImplementation();
-                boundary.mark();
-                return publish(file);
-              }
-            }
-          : {})
-      };
-      const download = connector.attachmentDownload;
-      const downloadAttachment =
-        publish && download
-          ? async (url: string) => {
-              const target = new URL(url);
-              if (!download.accepts(target))
-                throw new ConnectionInvokeError('authorization_refused', '附件来源未获许可');
-              // The file service gets only its scoped signature. The audit stores the origin, never the URL.
-              const anonymous = this.options.egress.bind({
-                ...egressScope,
-                provider: {
-                  ...provider,
-                  endpoints: { origins: [target.origin] },
-                  hooks: {},
-                  transport: download.transport,
-                  redirectPolicy: 'manual'
-                },
-                credential: {
-                  read: async () => {
-                    await validateCredentialAuthority();
-                    return null;
-                  }
-                },
-                refresh: false
-              });
-              return runWithAuthorizedFetch(anonymous, () =>
-                anonymous(target.href, {
-                  method: 'GET',
-                  credentials: 'omit',
-                  redirect: 'manual',
-                  referrerPolicy: 'no-referrer',
-                  signal
-                })
-              );
-            }
+    } catch (error) {
+      close();
+      throw error;
+    }
+    const handle = Object.freeze({
+      account: this.accountView(connection, provider),
+      scopes: Object.freeze([...(grant?.grantedScopes ?? connection.grantedScopes)]),
+      enabledOperations: Object.freeze([
+        ...(grant?.enabledOperations ?? connection.enabledOperations)
+      ]),
+      fetch: async (resource: string | URL | Request, options?: RequestInit) => {
+        assertImplementation();
+        if (service || connector.needsSecret)
+          throw new ConnectionInvokeError('authorization_refused', '该账号不允许直接网络访问');
+        const request = new Request(resource, options);
+        if (operation.effect === 'none' && !['GET', 'HEAD'].includes(request.method))
+          throw new ConnectionInvokeError('authorization_refused', '此操作只允许读取');
+        const response = await fetch(request);
+        if (egressFailure) throw egressFailure;
+        if (operation.effect === 'none') await validateCredentialAuthority();
+        return response;
+      },
+      markEffectStarted: () => {
+        assertImplementation();
+        if (operation.effect === 'none')
+          throw new ConnectionInvokeError('authorization_refused', '此操作只允许读取');
+        boundary.mark();
+      },
+      close
+    });
+    const execute = async (): Promise<InvokeSuccess> => {
+      let output: unknown;
+      try {
+        const catalogFetch = connector.publicCatalog
+          ? bindPublicCatalogFetch(this.options.egress, connector.publicCatalog, {
+              ...egressScope,
+              validate: async () => {
+                try {
+                  return await validateCredentialAuthority();
+                } catch (error) {
+                  egressFailure =
+                    error instanceof Error
+                      ? error
+                      : new ConnectionInvokeError('authorization_refused', '目录读取授权已失效');
+                  throw egressFailure;
+                }
+              },
+              currentDecisionId: (live) => live.authorizationDecisionId
+            })
           : undefined;
-      if (service) {
-        output = await service.host.invoke(
-          scope.tenantId,
-          scope.userId,
-          {
-            connectorId: connector.id,
-            connectionId: connection.connectionId,
-            operations: [operation.id],
-            expectedOwner: service.owner
-          },
-          operation.id,
-          input.input as Record<string, unknown>,
-          {
-            signal,
-            operationVersion: operation.version,
-            revalidateRun: async () => {
-              await validateCredentialAuthority();
+        const files =
+          input.call.runId !== null && operation.effect !== 'none' ? input.attachments : undefined;
+        const read = files?.read;
+        const publish = files?.publish;
+        const attachments: ConnectorExec['attachments'] = {
+          ...(read
+            ? {
+                read: async (id: string) => {
+                  await validateCredentialAuthority();
+                  const file = await read(id);
+                  await validateCredentialAuthority();
+                  return file;
+                }
+              }
+            : {}),
+          ...(publish
+            ? {
+                publish: async (file: import('./registry.js').ConnectorAttachment) => {
+                  await validateCredentialAuthority();
+                  assertImplementation();
+                  boundary.mark();
+                  return publish(file);
+                }
+              }
+            : {})
+        };
+        const download = connector.attachmentDownload;
+        const downloadAttachment =
+          publish && download
+            ? async (url: string) => {
+                const target = new URL(url);
+                if (!download.accepts(target))
+                  throw new ConnectionInvokeError('authorization_refused', '附件来源未获许可');
+                // The file service gets only its scoped signature. The audit stores the origin, never the URL.
+                const anonymous = this.options.egress.bind({
+                  ...egressScope,
+                  provider: {
+                    ...provider,
+                    endpoints: { origins: [target.origin] },
+                    hooks: {},
+                    transport: download.transport,
+                    redirectPolicy: 'manual'
+                  },
+                  credential: {
+                    read: async () => {
+                      await validateCredentialAuthority();
+                      return null;
+                    }
+                  },
+                  refresh: false
+                });
+                return runWithAuthorizedFetch(anonymous, () =>
+                  anonymous(target.href, {
+                    method: 'GET',
+                    credentials: 'omit',
+                    redirect: 'manual',
+                    referrerPolicy: 'no-referrer',
+                    signal
+                  })
+                );
+              }
+            : undefined;
+        if (service) {
+          output = await service.host.invoke(
+            scope.tenantId,
+            scope.userId,
+            {
+              connectorId: connector.id,
+              connectionId: connection.connectionId,
+              operations: [operation.id],
+              expectedOwner: service.owner
             },
-            markEffectStarted: () => {
-              assertImplementation();
-              boundary.mark();
-            }
-          }
-        );
-      } else
-        output = await runWithAuthorizedFetch(catalogFetch ? [fetch, catalogFetch] : fetch, () =>
-          abortable(
-            connector.invoke(operation.id, input.input, {
-              fetch,
-              ...(files ? { attachments } : {}),
-              ...(downloadAttachment ? { downloadAttachment } : {}),
-              ...(catalogFetch ? { catalogFetch } : {}),
+            operation.id,
+            input.input as Record<string, unknown>,
+            {
               signal,
+              operationVersion: operation.version,
+              revalidateRun: async () => {
+                await validateCredentialAuthority();
+              },
               markEffectStarted: () => {
                 assertImplementation();
                 boundary.mark();
-              },
-              authority: input.call,
-              ...(grant ? { grant } : {}),
-              ...(connector.needsSecret
-                ? {
-                    secret: async () => {
-                      const payload = await readCredential();
-                      assertImplementation();
-                      if (!connector.marksOwnWrites) boundary.mark();
-                      return payload;
+              }
+            }
+          );
+        } else
+          output = await runWithAuthorizedFetch(catalogFetch ? [fetch, catalogFetch] : fetch, () =>
+            abortable(
+              connector.invoke(operation.id, input.input, {
+                fetch,
+                ...(connector.boundTool
+                  ? {
+                      accountDispatch: {
+                        ...handle,
+                        principal: input.principal,
+                        restrict: (verify: () => Promise<void>) => {
+                          restrictions.add(verify);
+                        }
+                      }
                     }
-                  }
-                : {})
-            }),
-            signal
-          )
+                  : {}),
+                ...(files ? { attachments } : {}),
+                ...(downloadAttachment ? { downloadAttachment } : {}),
+                ...(catalogFetch ? { catalogFetch } : {}),
+                signal,
+                markEffectStarted: () => {
+                  assertImplementation();
+                  boundary.mark();
+                },
+                authority: input.call,
+                ...(grant ? { grant } : {}),
+                ...(connector.needsSecret
+                  ? {
+                      secret: async () => {
+                        const payload = await readCredential();
+                        assertImplementation();
+                        if (!connector.marksOwnWrites) boundary.mark();
+                        return payload;
+                      }
+                    }
+                  : {})
+              }),
+              signal
+            )
+          );
+        if (egressFailure) throw egressFailure;
+        // A request admitted before revocation does not authorize publishing its
+        // late read result. Keep write receipts on their existing effect boundary.
+        if (operation.effect === 'none') await abortable(validateCredentialAuthority(), signal);
+      } catch (error) {
+        if (signal.aborted) throw new ConnectionInvokeError('connector_canceled', '连接操作已停止');
+        if (service && error instanceof ConnectionError && error.code === 'connector_expired')
+          throw new ConnectionInvokeError('connection_reauth', error.message, 409);
+        if (error instanceof ConnectionInvokeError || error instanceof EgressError) throw error;
+        throw new ConnectionInvokeError(
+          'connector_invocation_failed',
+          error instanceof Error ? error.message : '外部服务调用失败'
         );
-      if (egressFailure) throw egressFailure;
-      // A request admitted before revocation does not authorize publishing its
-      // late read result. Keep write receipts on their existing effect boundary.
-      if (operation.effect === 'none') await abortable(validateCredentialAuthority(), signal);
-    } catch (error) {
-      if (signal.aborted) throw new ConnectionInvokeError('connector_canceled', '连接操作已停止');
-      if (error instanceof ConnectionInvokeError || error instanceof EgressError) throw error;
-      throw new ConnectionInvokeError(
-        'connector_invocation_failed',
-        error instanceof Error ? error.message : '外部服务调用失败'
-      );
-    } finally {
-      invocationLifetime.abort();
-      fetch.close?.();
-    }
-    const failure = connector.resultFailure?.(operation.id, output) ?? null;
-    if (failure) {
-      throw new ConnectionInvokeError('connector_invocation_failed', failure.message, undefined);
-    }
-    return { outcome: 'succeeded', output, connection: connectionViewOf(connection), decision };
+      }
+      const failure = connector.resultFailure?.(operation.id, output) ?? null;
+      if (failure) {
+        throw new ConnectionInvokeError('connector_invocation_failed', failure.message, undefined);
+      }
+      return { outcome: 'succeeded', output, connection: connectionViewOf(connection), decision };
+    };
+    return { handle, execute };
   }
 
   private requireProvider(connector: ConnectorDefinition) {
@@ -1434,11 +1569,15 @@ export class ConnectionInvocationService {
       !!this.options.refresh &&
       !!this.options.registry.providerOf(connector.provider)?.hooks.refresh;
     return records.filter(
-      (record) =>
-        record.status === 'active' &&
-        (refreshable || !record.expiresAt || Date.parse(record.expiresAt) > now)
+      (record) => record.status === 'active' && validUntil(record.expiresAt, now, refreshable)
     );
   }
+}
+
+function validUntil(expiresAt: string | null | undefined, now: number, allowExpired = false) {
+  if (expiresAt === null || expiresAt === undefined) return true;
+  const expiry = Date.parse(expiresAt);
+  return Number.isFinite(now) && Number.isFinite(expiry) && (allowExpired || expiry > now);
 }
 
 async function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {

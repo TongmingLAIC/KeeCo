@@ -20,4 +20,7 @@ export async function applyKernelSchema(driver: Pick<SqliteDriverPort, 'migrate'
     },
     { sql: 'CREATE INDEX kernel_plugin_jobs_due ON kernel_plugin_jobs(due_at,id)' }
   ]);
+  await driver.migrate('kernel-job-accounts', 1, [
+    { sql: 'ALTER TABLE kernel_plugin_jobs ADD COLUMN account_digest TEXT' }
+  ]);
 }

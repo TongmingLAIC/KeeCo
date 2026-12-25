@@ -1,5 +1,9 @@
 import { recordedResultKind } from './helpers/recorded-results.js';
-import { initialRunResultView } from '../packages/execution-plane/src/tool-result-preview.js';
+import {
+  initialRunResultView,
+  isRunResultView
+} from '../packages/execution-plane/src/tool-result-preview.js';
+import { SESSION_TOOL_RESULT_BYTES } from '@keeco/agent-protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { AgentContextService, agentContextConfigSchema } from '@keeco/agent-context';
@@ -90,9 +94,9 @@ describe('current Run Office evidence source authority', () => {
     const { evidence: original } = await fixture();
     const value = JSON.parse(original.result.content);
     const blocks = [
-      { type: 'paragraph', blockId: 'p1', text: '正文'.repeat(3000) },
+      { type: 'paragraph', blockId: 'p1', text: '正文'.repeat(12_000) },
       { type: 'paragraph', blockId: 'p2', style: 'Heading1', text: '证据取舍' },
-      { type: 'paragraph', blockId: 'p3', text: '分析'.repeat(3000) }
+      { type: 'paragraph', blockId: 'p3', text: '分析'.repeat(12_000) }
     ];
     value.metadata = { kind: 'docx', statistics: { paragraphs: 3 }, blocks, styles: [] };
     const evidence: RunToolEvidence = {
@@ -107,8 +111,8 @@ describe('current Run Office evidence source authority', () => {
       result: { ...original.result, content: JSON.stringify(value) }
     };
     const text = initialRunResultView(evidence.tool, 'canonical', value, evidence.result.content)!;
-    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(8192);
-    expect(text).toEqual(budgetedRunResultView(evidence));
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(SESSION_TOOL_RESULT_BYTES);
+    expect(isRunResultView(evidence, (view) => view === text)).toBe(true);
     expect(JSON.parse(text)).toMatchObject({
       historicalEvidence: { read: { tool: 'agent.result', callId: evidence.callId } },
       retained: {
@@ -549,7 +553,7 @@ it('projects the same bounded command directory for single operation and multipl
       {
         format: 'docx',
         commands: ['edit'],
-        commandSchemas: { edit: { fields: ['id', 'value'], description: 'x'.repeat(12000) } }
+        commandSchemas: { edit: { fields: ['id', 'value'], description: 'x'.repeat(50_000) } }
       }
     ]
   };

@@ -27,7 +27,17 @@ test('pins one connection across PostgreSQL hosts and refuses a claimant whose l
     await migrateTestSchema(pool, schema);
     const store = new PgRunStore(pool),
       other = new PgRunStore(peer);
-    const claim = await dispatched(store);
+    const claim = await dispatched(store, undefined, [
+      {
+        connectorId: 'sibling',
+        connectionId: null,
+        unbound: true,
+        ownerAccountId: null,
+        visibility: 'personal',
+        accountLabel: null,
+        grantedOperations: ['read']
+      }
+    ]);
     const input = {
       runId: claim.run.id,
       callId: claim.call.id,
@@ -47,6 +57,22 @@ test('pins one connection across PostgreSQL hosts and refuses a claimant whose l
     expect(results[0]).not.toBeNull();
     expect(results[0]).toEqual(results[1]);
     expect(await other.getRunConnection(input.runId, input.connectorId)).toEqual(results[0]);
+    const scope = { providerId: 'fixture-provider', connectorIds: ['fixture', 'sibling'] };
+    const selection = results[0]!;
+    expect(await other.getRunConnectionPin(input.runId, 'sibling', scope)).toEqual({ selection });
+    const account = { scope, subject: newEntityId() };
+    expect(await store.bindRunConnection({ ...input, selection, account })).toEqual(selection);
+    expect(await other.getRunConnectionPin(input.runId, 'sibling', scope)).toEqual({
+      selection,
+      subject: account.subject
+    });
+    expect(
+      await other.bindRunConnection({
+        ...input,
+        selection,
+        account: { scope, subject: newEntityId() }
+      })
+    ).toBeNull();
     expect((await other.getRun(input.runId))!.binding).toEqual(claim.run.binding);
     const blocker = await pool.connect();
     try {

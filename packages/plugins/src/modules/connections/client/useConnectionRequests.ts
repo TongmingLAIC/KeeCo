@@ -18,6 +18,10 @@ import type {
 import { ApiError } from '@keeco/shared/api';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { RegistryContext, UIAvailabilityContext } from '@keeco/shared/pluginUI/index';
+import {
+  connectionRemainingMs,
+  withConnectionClock
+} from '@keeco/shared/pluginUI/connectionDeadline';
 const emptySnapshot = [] as const;
 const empty = () => emptySnapshot;
 const noSubscribe = () => () => {};
@@ -102,31 +106,26 @@ export function useConnectionRequests({
   const requests = useMemo(() => {
     void expiryTick;
     if (!active || denied) return EMPTY_REQUESTS;
-    const now = effectiveNowMs(query.data);
-    const filtered = (query.data?.interactions ?? []).filter(
-      (request) =>
-        (request.status === 'pending' || request.status === 'selected') &&
-        (!request.expiresAt || Date.parse(request.expiresAt) > now)
-    );
+    const data = query.data;
+    const now =
+      data?.serverNow && Number.isFinite(Date.parse(data.serverNow))
+        ? () => effectiveNowMs(data)
+        : undefined;
+    const filtered = (data?.interactions ?? [])
+      .filter((request) => request.status === 'pending' || request.status === 'selected')
+      .map((request) => (now ? withConnectionClock(request, now) : request))
+      .filter((request) => connectionRemainingMs(request) > 0);
     return filtered.length ? filtered : EMPTY_REQUESTS;
   }, [active, denied, expiryTick, query.data, effectiveNowMs]);
   useEffect(() => {
     if (!active || requests.length === 0) return;
     let earliest = Infinity;
-    for (const request of requests) {
-      if (!request.expiresAt) continue;
-      const deadline = Date.parse(request.expiresAt);
-      if (Number.isFinite(deadline) && deadline < earliest) earliest = deadline;
-    }
-    if (!Number.isFinite(earliest)) return;
+    for (const request of requests) earliest = Math.min(earliest, connectionRemainingMs(request));
     const MAX_TIMEOUT_MS = 2_147_483_647;
-    const delayMs = Math.min(
-      MAX_TIMEOUT_MS,
-      Math.max(0, earliest - effectiveNowMs(query.data)) + 10
-    );
+    const delayMs = Math.min(MAX_TIMEOUT_MS, earliest + 10);
     const timer = setTimeout(() => setExpiryTick((n) => n + 1), delayMs);
     return () => clearTimeout(timer);
-  }, [active, requests, expiryTick, query.data, effectiveNowMs]);
+  }, [active, requests]);
   const { refetch } = query;
   const refresh = useCallback(async () => {
     if (active && live.current.active && live.current.token === token) await refetch();
@@ -144,7 +143,8 @@ export function useConnectionRequests({
           row.id === request.id &&
           row.runId === request.runId &&
           row.requestDigest === request.requestDigest &&
-          row.revision === request.revision
+          row.revision === request.revision &&
+          connectionRemainingMs(row) > 0
       )
     )
       throw new Error(interfaceCopy('连接请求已变化，请刷新后重试'));

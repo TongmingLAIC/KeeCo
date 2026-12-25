@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
+import { callableTools } from '../scripts/acceptance/native-tool-result.mjs';
 import { createServer } from 'node:http';
 import { zipFromParts } from '@keeco/office-kernel';
 import { newEntityId } from '@keeco/ids';
@@ -202,7 +203,7 @@ it('discovers, authorizes and consumes peer materials through real native runs; 
         );
         return;
       }
-      const names = (body.tools ?? []).map((t: { function: { name: string } }) => t.function.name);
+      const names = callableTools(body).map((t: { function: { name: string } }) => t.function.name);
       const last = body.messages.filter((m: { role: string }) => m.role === 'tool').at(-1);
       let result = {} as Result;
       if (last) {

@@ -2,6 +2,7 @@ export { budgetedRunResultView } from './tool-result-preview.js';
 export * from './adapters.js';
 export * from './agent-run-plugin.js';
 export * from './connector-interactions.js';
+export * from './connector-account.js';
 export * from './connector-preparation.js';
 export * from './connector-run-authority.js';
 export * from './connector-target.js';
@@ -47,6 +48,7 @@ export * from './project-workspace.js';
 export * from './task-continuation-context.js';
 export * from './task-working-context.js';
 export * from './worker.js';
+export * from './working-resources.js';
 // Phase 5d: the Node-free device-authorization flow core shared by the
 // desktop Fastify registrar and the mobile trusted host (one owner).
 export * from './device-authorization.js';
@@ -88,12 +90,12 @@ export * from './harness/runtime-diagnostics.js';
 export * from './office-combined-context.js';
 export * from './office-current-run-context.js';
 export * from './office-history-context.js';
-export * from './office-history-resources.js';
 export * from './office-run-evidence.js';
 export * from './office-working-context.js';
 export * from './session-artifacts.js';
 export * from './session-auto-compaction.js';
 export * from './context-compaction-progress.js';
+export * from './history-withheld-event.js';
 export * from './session-capability-gate.js';
 export * from './session-evidence.js';
 export * from './session-exit-facts.js';
@@ -222,7 +224,6 @@ export {
 } from './application-permission-port.js';
 
 export { createGovernedVideoGateway } from './model-video-governance.js';
-export { webTodoRuntime } from './web-todos.js';
 
 export * from './automation-signals.js';
 export * from './owner-items.js';

@@ -372,11 +372,10 @@ export type LocalHostKeyChannel = HostMasterKeyProvider & {
     url: string,
     meetingCode?: string
   ): Promise<import('@keeco/contracts').MeetingLaunchReceipt | void>;
-  systemCalendar?: import('@keeco/contracts').SystemCalendarPort;
-  agendaRemindersAvailable?(): Promise<boolean>;
-  syncAgendaReminders?(
-    batch: import('@keeco/contracts').AgendaReminderBatch
-  ): Promise<import('@keeco/contracts').AgendaReminderReceipt>;
+  systemRecordActions?(): Promise<readonly import('@keeco/contracts').SystemRecordAction[]>;
+  systemRecords?: import('@keeco/contracts').SystemRecordsPort;
+  systemNotificationsAvailable?(): Promise<boolean>;
+  showNotification?(notification: import('@keeco/contracts').SystemNotification): Promise<void>;
 };
 
 export interface PersonalLocalOptions extends PersonalProducerOptions, PersonalConnectionOptions {
@@ -463,7 +462,7 @@ export interface PersonalLocalOptions extends PersonalProducerOptions, PersonalC
   readonly admissionRuns?: boolean;
   /** Host admission control for bounded conversation plans. */
   readonly sessionPlans?: boolean;
-  readonly sessionGuidanceVersion?: 1 | 2 | 3;
+  readonly sessionGuidanceVersion?: import('@keeco/agent-runtime').SessionGuidanceVersion;
   readonly sessionContinuityVersion?: 1;
   readonly reuseModelTransport?: boolean;
   readonly projectDependencies?: () => import('@keeco/plugins/composition/libraries/workspace/sandbox').ProjectDependencyRuntimePort;

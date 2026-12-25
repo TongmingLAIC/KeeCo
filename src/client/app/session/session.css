@@ -2787,9 +2787,6 @@
 .sess-remote-document > .file-visual-preview {
   flex: 1 0 auto;
 }
-.sess-remote-document .file-image-preview > .file-visual-toolbar {
-  display: none;
-}
 .sess-remote-document .file-visual-canvas {
   max-height: none;
   background: var(--keeco-color-bg-container);

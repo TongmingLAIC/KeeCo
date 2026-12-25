@@ -10,6 +10,7 @@ import { chromium } from 'playwright';
 import { createServer as createViteServer } from 'vite';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
+import { resumeWithTab } from './workspace-tabs.mjs';
 const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-terminal-ui-')));
 const evidence = resolve(
   '.local/user-terminal-acceptance',
@@ -144,68 +145,29 @@ try {
     .then((r) => r.json());
   assert.equal(fallback.available, true);
   assert.equal(fallback.directory, root);
-  await page.goto(`${origin}/session?project=${unbound.id}`, { waitUntil: 'domcontentloaded' });
+  report.checks.push('unbound project uses trusted personal directory');
+  await page.goto(`${origin}/session?project=${record.id}&compose=1`, {
+    waitUntil: 'domcontentloaded'
+  });
   await dismissSetup();
-  await page.getByRole('button', { name: '打开工作区', exact: true }).click();
-  const launcher = page.getByRole('button', { name: '新建终端', exact: true });
-  await launcher.waitFor();
-  const grid = page.locator('.sess-tab-start-grid').first();
-  await page.waitForFunction(
-    () => !document.querySelector('.workspace-terminal-launch-actions button')?.disabled
-  );
-  assert.equal(await grid.locator(':scope > section').count(), 0);
-  const dimensions = await grid
-    .locator(':scope > button')
-    .evaluateAll((buttons) => buttons.map((b) => b.getBoundingClientRect().height));
-  assert.ok(
-    dimensions.length >= 4 && dimensions.every((h) => h > 0 && Math.abs(h - dimensions[0]) < 1),
-    JSON.stringify(dimensions)
-  );
-  assert.equal(await grid.locator('button:disabled').count(), 0);
-  for (const name of ['目标与续行', '会话分支', '参与与权限'])
-    assert.equal(await grid.getByRole('button', { name, exact: true }).count(), 0);
-  assert.equal(await grid.getByRole('alert').count(), 0);
-  await page.screenshot({ path: join(evidence, 'terminal-launcher.png') });
-  await page.route('**/api/v1/user-terminals/environment**', (route) =>
-    route.fulfill({
-      status: 503,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        error: { code: 'terminal_unavailable', message: '本机终端服务暂时无法连接，请重试。' }
-      })
-    })
-  );
-  await page.evaluate(() => window.dispatchEvent(new window.Event('focus')));
-  await page.getByRole('button', { name: '重新检查', exact: true }).waitFor();
-  assert.equal(await launcher.isDisabled(), true);
-  assert.equal(await page.getByRole('dialog', { name: '无法打开终端', exact: true }).count(), 0);
-  assert.equal(await grid.getByRole('alert').count(), 0);
-  assert.equal(await grid.getByText('重新检查', { exact: true }).count(), 1);
-  await page.screenshot({ path: join(evidence, 'terminal-unavailable-retry.png') });
-  await page.unroute('**/api/v1/user-terminals/environment**');
-  await page.evaluate(() => window.dispatchEvent(new window.Event('focus')));
-  await launcher.waitFor();
-  const fallbackCreated = page.waitForResponse(
-    (r) => r.url() === origin + '/api/v1/user-terminals' && r.request().method() === 'POST'
-  );
-  await launcher.click();
-  const personalTerminal = await (await fallbackCreated).json();
-  assert.equal(personalTerminal.directory, root);
-  await post(`/api/v1/user-terminals/${personalTerminal.id}`, { action: 'close' });
-  report.checks.push(
-    'unbound project uses trusted personal directory; uniform one-click launcher; unavailable capability explains failure and offers retry'
-  );
-  await page.goto(`${origin}/session?project=${record.id}`, { waitUntil: 'domcontentloaded' });
-  // The shared keyboard command opens the existing workspace chooser.
-  await dismissSetup();
-  await page.getByRole('button', { name: '打开工作区', exact: true }).click();
-  await page.getByRole('button', { name: '新建终端', exact: true }).waitFor({ timeout: 30000 });
-  const created = page.waitForResponse(
-    (r) => r.url() === origin + '/api/v1/user-terminals' && r.request().method() === 'POST'
-  );
-  await page.getByRole('button', { name: '新建终端', exact: true }).click();
-  const info = await (await created).json();
+  const { shells } = await context.request
+    .get(origin + '/api/v1/user-terminals/environment?projectId=' + record.id)
+    .then((r) => r.json());
+  const info = await post('/api/v1/user-terminals', {
+    projectId: record.id,
+    shell: shells[0].path,
+    requestKey: 'terminal-project'
+  });
   assert.ok(info.id, JSON.stringify(info));
+  const scope = `session:project:${record.id}`;
+  await resumeWithTab(page, scope, {
+    key: `resource:terminal:${info.id}`,
+    kind: 'resource',
+    provider: 'terminal',
+    resourceId: info.id,
+    title: info.title,
+    version: 1
+  });
   const panel = page.getByRole('region', { name: '终端工作区' });
   await panel.locator('.xterm-helper-textarea').waitFor();
   await panel.locator('.workspace-terminal-screen').click();
@@ -344,9 +306,7 @@ try {
   await page.getByRole('button', { name: '关闭标签页：构建终端', exact: true }).click();
   assert.equal((await read()).info.state, 'running');
   process.kill(child, 0);
-  await page.getByRole('button', { name: '打开工作区', exact: true }).click();
-  await page.getByRole('button', { name: '打开标签页菜单', exact: true }).click();
-  await page.getByRole('menuitem', { name: '重新打开已关闭的标签页', exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+Shift+T');
   await panel.getByRole('button', { name: '结束终端', exact: true }).click();
   await until(async () => (await read()).info.state === 'closed');
   assert.throws(() => process.kill(child, 0));
@@ -354,8 +314,12 @@ try {
   report.checks.push(
     'closing a tab retains its process; explicit stop ends shell and background child'
   );
-  await page.getByRole('button', { name: '打开工作区', exact: true }).click();
-  await page.getByRole('button', { name: '项目文件', exact: true }).click();
+  await resumeWithTab(page, scope, {
+    key: `project-files:${record.id}`,
+    kind: 'project-files',
+    projectId: record.id,
+    title: '文件'
+  });
   await page.getByRole('tab', { name: '文件', exact: true }).click();
   const rail = page.locator('.sess-tabs .file-navigation-rail');
   for (const path of ['server/index.ts', 'client/index.ts']) {

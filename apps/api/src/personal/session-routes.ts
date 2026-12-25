@@ -123,7 +123,6 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
     nativeCatalogLinks,
     nativeLibrary,
     notificationProducer,
-    observeCalendar,
     outboundSealer,
     producerContributions,
     projects,
@@ -972,7 +971,10 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
           )
         )
     });
-  d.product.sessions(peerSessionRoutes);
+  d.product.sessions({
+    ...peerSessionRoutes,
+    ...(runsLedger ? { pendingOperations: d.messageLedger } : {})
+  });
   Object.defineProperty(d, 'sessionService', {
     value: sessionService,
     enumerable: true,
@@ -1016,9 +1018,9 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
     const budgetReservations = (await localModelGovernance(d.database)).quotaGuard.reservations;
     d.localSessionCapabilities = await openLocalSessionCapabilities({
       routes: d.product.sessionCapabilities,
+      permissions: () => d.localPermissions,
       ...(projectFiles ? { projectFiles } : {}),
       codingRoot: (actor, sessionId) => d.codingRoot?.(actor, sessionId) ?? Promise.resolve(null),
-      ...(observeCalendar ? { observeCalendar } : {}),
       documentAccess,
       authorityCeiling: {
         factsOf: (request) =>

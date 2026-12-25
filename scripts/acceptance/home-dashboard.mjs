@@ -83,7 +83,7 @@ try {
   page.on('pageerror', (error) => report.errors.push(String(error)));
   const openHome = async () => {
     await page.goto(origin);
-    await page.getByRole('heading', { name: '一念为经，众智为纬' }).waitFor();
+    await page.getByRole('heading', { name: '一念起尘埃，众念筑经纬' }).waitFor();
     const dialog = page.getByRole('dialog');
     if (await dialog.isVisible()) {
       await page.keyboard.press('Escape');
@@ -105,41 +105,7 @@ try {
   const panel = page.getByRole('region', { name: '自动化任务概览', exact: true });
   await panel.getByRole('link', { name: '新建任务' }).waitFor();
   await page.screenshot({ path: join(evidence, 'cards-desktop.png') });
-  await page.goto(origin + '/?homeView=todos');
-  const todos = page.getByRole('region', { name: '全部待办' });
-  await todos.getByRole('button', { name: '新增待办' }).click();
-  const editor = page.getByRole('dialog', { name: '新增待办' });
-  const input = editor.getByRole('textbox', { name: '待办名称' });
-  await input.fill('准备下周会议资料');
-  let failSave = true;
-  await context.route('**/api/v1/personal-todos', async (route) => {
-    if (failSave && route.request().method() === 'POST')
-      return route.fulfill({
-        status: 503,
-        json: { error: { code: 'test_failure', message: '临时保存失败' } }
-      });
-    return route.continue();
-  });
-  await editor.getByRole('button', { name: '创建待办' }).click();
-  await editor.getByRole('alert').waitFor();
-  assert.equal(await input.inputValue(), '准备下周会议资料');
-  failSave = false;
-  await editor.getByRole('button', { name: '重试原内容' }).click();
-  await editor.waitFor({ state: 'hidden' });
-  const checkbox = todos.getByRole('checkbox', { name: '准备下周会议资料' });
-  await page.reload();
-  await checkbox.click();
-  await todos.getByRole('checkbox', { name: '准备下周会议资料', checked: true }).waitFor();
-  await todos.getByRole('button', { name: '撤销', exact: true }).click();
-  await todos.getByRole('checkbox', { name: '准备下周会议资料', checked: false }).waitFor();
-  await todos.getByRole('button', { name: '返回首页' }).click();
-  await page.goto(origin + '/session/agenda');
-  await page.waitForURL(origin + '/session/agenda');
-  await page.getByRole('heading', { name: '日程', exact: true }).first().waitFor();
-  report.checks.push(
-    'favoriting a panel by keyboard, dedicated agenda and todo pages, todo failure retains the draft, retry and completion undo'
-  );
-
+  report.checks.push('favoriting a panel by keyboard');
   await settings();
   await page.locator('.keeco-appearance-theme-card.is-dark').click();
   await openHome();
@@ -192,12 +158,6 @@ try {
   );
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   report.checks.push('session view reports unsupported native history on a narrow display');
-  await host.close();
-  host = await startPersonalLocal(config, options);
-  const persisted = await api('/api/v1/personal-todos');
-  assert.equal(persisted.todos[0].title, '准备下周会议资料');
-  assert.equal(persisted.todos[0].completed, false);
-  report.checks.push('host restart preserves personal task and completion state');
   assert.deepEqual(report.errors, []);
   report.passed = true;
 } catch (error) {

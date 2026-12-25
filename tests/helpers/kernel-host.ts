@@ -40,7 +40,7 @@ export async function openKernelHost(
   const engine = sqliteEngine(db);
   const box = new SecretsBox({ masterKey: generateMasterKey() });
   await applyKernelSchema(db);
-  await shipped.migrate(db);
+  await shipped.migrate?.(db);
   const kernel = new KernelHost((options.offers ?? ['storage', 'jobs', 'notifications']) as never, [
     shipped
   ]);

@@ -58,8 +58,5 @@ export interface PersonalConnection {
   ): void;
   id: string;
   aliases?: readonly string[];
-  presentation?(source: (revision: string) => Promise<string | undefined>): Promise<{
-    localAccounts?: boolean;
-    calendarSource?: string;
-  }>;
+  presentation?(): Promise<{ localAccounts?: boolean }>;
 }

@@ -23,7 +23,7 @@ function mount(read = vi.fn().mockResolvedValue({ title: '当前数据' }), iden
     () => {
       useHomeRefresh(identity, true);
       return useQuery({
-        queryKey: ['home-dashboard', identity, 'agenda'],
+        queryKey: ['home-dashboard', identity, 'pending'],
         queryFn: read,
         retry: false,
         refetchOnWindowFocus: false,
@@ -48,7 +48,7 @@ it('merges bursts, bounds continuous events, and only refreshes matching sources
   await advance(1);
   const other = vi.fn().mockResolvedValue('other');
   await client.fetchQuery({
-    queryKey: ['home-dashboard', 'another-account', 'agenda'],
+    queryKey: ['home-dashboard', 'another-account', 'pending'],
     queryFn: other
   });
   for (let i = 0; i < 8; i++) window.dispatchEvent(new Event('keeco-projects-changed'));
@@ -58,12 +58,12 @@ it('merges bursts, bounds continuous events, and only refreshes matching sources
   expect(read).toHaveBeenCalledTimes(2);
   window.dispatchEvent(new Event('keeco-session-metadata-changed'));
   await advance(250);
-  expect(read).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenCalledTimes(3);
   for (let i = 0; i < 12; i++) {
     window.dispatchEvent(new Event('keeco-projects-changed'));
     await advance(200);
   }
-  expect(read).toHaveBeenCalledTimes(3);
+  expect(read).toHaveBeenCalledTimes(4);
   expect(other).toHaveBeenCalledTimes(1);
 });
 

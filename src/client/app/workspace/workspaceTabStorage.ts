@@ -89,7 +89,7 @@ export function readWorkspaceLayout(scope: string): WorkspaceLayout | undefined 
     const seen = new Set<string>();
     let activeKey = value.active;
     let lastActive = value.lastActive;
-    const decoded = value.tabs.slice(0, 200).flatMap((item) => {
+    const tabs = value.tabs.slice(0, 200).flatMap((item) => {
       const tab = descriptor(item);
       if (!tab) return [];
       if (tab.kind === 'file' && tab.entry.localFile && tab.key === 'attachment:' + tab.entry.id) {
@@ -102,9 +102,6 @@ export function readWorkspaceLayout(scope: string): WorkspaceLayout | undefined 
       seen.add(tab.key);
       return [tab];
     });
-    // The guide is a real tab: switching away must not erase it on reload.
-    const guide = decoded.find((tab) => tab.kind === 'start');
-    const tabs = decoded.filter((tab) => tab.kind !== 'start' || tab === guide);
     const active =
       activeKey === null || activeKey === 'session-agent:coordinator'
         ? null

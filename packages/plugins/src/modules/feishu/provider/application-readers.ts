@@ -1,5 +1,5 @@
 import type { Plugin } from '@keeco/cordis';
-import type { ConnectorDefinition } from '@keeco/connections';
+import { mountAccountProvider, type ConnectorDefinition } from '@keeco/connections';
 import { createFeishuDomainReaders } from './domain-readers.js';
 import { createFeishuNativeCalendarConnector } from './calendar.js';
 import { createFeishuCalendarWriter } from './calendar-writes.js';
@@ -39,34 +39,36 @@ export function createFeishuApplicationReadersPlugin(): Plugin.Object {
             identity: 'user',
             dataClasses: ['personal-write']
           });
-          child.connections.connector({
-            ...writer,
-            id: 'feishu-application-calendar-write',
-            applicationOnly: true,
-            operations: writer.operations.map((operation) => ({
-              ...operation,
-              credentialIdentities: ['user'],
-              requiredScopes: [],
-              requiredScopeAlternatives: [operation.requiredScopes, ['calendar:calendar']]
-            }))
-          });
-          child.connections.connector({
-            ...calendar,
-            id: 'feishu-application-calendar',
-            version: '1.0.0',
-            applicationOnly: true,
-            operations: calendar.operations.map((operation) => ({
-              ...operation,
+          mountAccountProvider(child, 'feishu', [
+            {
+              ...writer,
+              id: 'feishu-application-calendar-write',
+              applicationOnly: true,
+              operations: writer.operations.map((operation) => ({
+                ...operation,
+                credentialIdentities: ['user'],
+                requiredScopes: [],
+                requiredScopeAlternatives: [operation.requiredScopes, ['calendar:calendar']]
+              }))
+            },
+            {
+              ...calendar,
+              id: 'feishu-application-calendar',
               version: '1.0.0',
-              requiredScopes: [],
-              requiredScopeAlternatives: [
-                operation.requiredScopes,
-                ['calendar:calendar:readonly'],
-                ['calendar:calendar']
-              ],
-              credentialIdentities: ['user', 'app']
-            }))
-          });
+              applicationOnly: true,
+              operations: calendar.operations.map((operation) => ({
+                ...operation,
+                version: '1.0.0',
+                requiredScopes: [],
+                requiredScopeAlternatives: [
+                  operation.requiredScopes,
+                  ['calendar:calendar:readonly'],
+                  ['calendar:calendar']
+                ],
+                credentialIdentities: ['user', 'app']
+              }))
+            }
+          ]);
         }
       });
       const domains = new Map<string, ConnectorDefinition[]>();
@@ -106,7 +108,7 @@ export function createFeishuApplicationReadersPlugin(): Plugin.Object {
           name: `@keeco/plugins/feishu/${domain.slice('feishu-'.length)}`,
           inject: ['connections'],
           apply(child) {
-            for (const definition of definitions) child.connections.connector(definition);
+            mountAccountProvider(child, 'feishu', definitions);
           }
         });
       }

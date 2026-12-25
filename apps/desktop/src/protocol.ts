@@ -260,8 +260,8 @@ export const CONTROL_OPS = [
   'file.commitManaged',
   'project.choose',
   'meeting.open',
-  'agenda.reminders',
-  'agenda.calendar'
+  'system.notify',
+  'system.records'
 ] as const;
 
 export type ControlOp = (typeof CONTROL_OPS)[number];

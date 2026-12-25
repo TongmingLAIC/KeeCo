@@ -33,11 +33,6 @@
 @container file-explorer (min-width: 641px) {
   .project-directory-tree .is-embedded .file-system-entries[data-layout='list'] {
     --row-columns: 34px minmax(0, 1fr) var(--materials-grid) var(--file-row-actions-width, 32px);
-    --file-system-inline-padding: 0px;
-  }
-  .project-directory-tree .is-embedded .file-system-entries[data-layout='list'] .file-system-entry {
-    min-height: 65px;
-    column-gap: var(--keeco-space-3);
   }
   .project-directory-tree .is-embedded [data-layout='list'] .file-system-artwork {
     height: 34px;

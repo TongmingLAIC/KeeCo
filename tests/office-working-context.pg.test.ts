@@ -22,6 +22,8 @@ import {
   SessionEvidenceReader,
   officeEvidenceAuthorizer
 } from '@keeco/execution-plane';
+import { WORKING_DOCUMENTS } from '@keeco/plugins/composition/libraries/documents/host/working-context';
+import { officeCalls, type OfficeCall } from './helpers/office-calls.js';
 import { dropTestSchema, migrateTestSchema, queryText } from './helpers/bounded-test-database.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
@@ -78,7 +80,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       for (let i = 0; i < 10; i++) digests.push(await commit(`document-${i}`, 1));
       const headDigest = await commit('document-9', 2);
       const source = pgOfficeWorkingResourceSource(pool);
-      for (const kind of ['legacy', 'harness']) {
+      for (const kind of ['legacy', 'harness'] as const) {
         await sessions.createSession({
           sessionId: kind,
           tenantId: 'tenant',
@@ -107,58 +109,14 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
             binding
           ]
         );
-        const insert = async (
-          suffix: string,
-          value: Record<string, unknown>,
-          options: {
-            operation?: string;
-            outcome?: string;
-            documentId?: string;
-            otherLedger?: boolean;
-            isError?: boolean;
-            envelope?: boolean;
-          } = {}
-        ) => {
-          const operation = options.operation ?? 'compose';
-          const tool = options.envelope ? 'office.use' : `office.${operation}`;
-          const args = {
-            ...(options.envelope ? { operation } : {}),
-            arguments: {
-              documentId: options.documentId ?? value['documentId'],
-              plan: { text: 'OMIT'.repeat(10000) }
-            }
-          };
-          const legacy = (kind === 'legacy') !== !!options.otherLedger;
-          const id = `${kind}-${suffix}`;
-          if (legacy)
-            await pool.query(
-              `INSERT INTO agent_calls(id,run_id,task_id,kind,status,capability_id,capability_version,input,idempotency_key,generation,side_effect,result,created_at,updated_at)
-            VALUES($1,$2,'task','tool',$3,$6,'1.0.0',$4,$1,1,'idempotent',$5,now(),now())`,
-              [
-                id,
-                kind,
-                options.outcome ?? 'succeeded',
-                { ...args, toolCallId: id, rawArguments: JSON.stringify(args) },
-                value,
-                tool
-              ]
-            );
-          else
-            await pool.query(
-              `INSERT INTO agent_call_correlations(run_id,call_id,attempt_id,provider_or_tool,dispatch_state,kind,intent_recorded_at,receipt_recorded_at,intent,receipt)
-            VALUES($1,$2,$2,$5,'completed','tool',now(),now(),$3,$4)`,
-              [
-                kind,
-                id,
-                { arguments: args },
-                {
-                  outcome: options.outcome ?? 'succeeded',
-                  result: { value, isError: options.isError ?? false }
-                },
-                tool
-              ]
-            );
-        };
+        const record = await officeCalls(postgresEngine(pool), {
+          id: kind,
+          kind,
+          tenantId: 'tenant',
+          sessionId: kind
+        });
+        const insert = (suffix: string, value: Record<string, unknown>, options: OfficeCall = {}) =>
+          record(value, { ...options, id: `${kind}-${suffix}` });
         for (let i = 0; i < 10; i++)
           await insert(
             `receipt-${i}`,
@@ -171,7 +129,6 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
             { operation: i === 9 ? 'create' : 'compose', envelope: i % 2 === 0 }
           );
         const valid = { documentId: 'document-9', version: 1, digest: digests[9] };
-        await insert('wrong-ledger', { ...valid, documentId: 'foreign' }, { otherLedger: true });
         await insert('failed', valid, { outcome: 'failed' });
         await insert('proposal', { ...valid, proposalId: 'proposal' });
         await insert('candidate', { ...valid, candidate: true });
@@ -194,20 +151,27 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           documentId: 'document-9',
           version: 1
         });
-        expect(JSON.stringify(facts)).not.toMatch(/OMIT|BODY/);
+        expect(JSON.stringify(facts)).not.toMatch(/OMIT|BODY|PRIVATE_PLAN/);
         // Only the bounded projection, never raw input/result columns, leaves PostgreSQL.
         const calls = query.mock.calls as unknown as [string | pg.QueryConfig, unknown?][];
-        const projection = calls.findIndex(([sql]) => queryText(sql).includes('AS document_id'));
-        expect(calls[projection]![1]).toEqual([kind, 8]);
+        const projection = calls.findIndex(([sql]) =>
+          queryText(sql).includes('FROM agent_call_resources')
+        );
+        expect(calls[projection]![1]).toEqual([
+          kind,
+          WORKING_DOCUMENTS.kind,
+          ...WORKING_DOCUMENTS.operations,
+          8
+        ]);
         const { fields, rows } = await (query.mock.results[projection]!
           .value as Promise<pg.QueryResult>);
         expect(rows).toHaveLength(8);
         expect(fields.map(({ name }) => name).sort()).toEqual([
           'call_id',
           'digest',
-          'document_id',
           'operation',
           'recorded_at',
+          'resource_id',
           'total',
           'version'
         ]);

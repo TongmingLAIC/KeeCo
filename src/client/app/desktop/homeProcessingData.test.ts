@@ -64,7 +64,7 @@ it('keeps schedule confirmation tied to the real pending call rather than detect
       kind: 'call',
       throughCursor: '1',
       payload: {
-        tool: 'agenda.events.create',
+        tool: 'os.events.create',
         status: 'intended',
         runId: 'run',
         callId: 'call',
@@ -81,10 +81,8 @@ it('keeps schedule confirmation tied to the real pending call rather than detect
   const [todo] = homeTodos(detail, items);
   expect(todo).toMatchObject({
     kind: 'approval',
-    title: '产品评审',
     approval: { runId: 'run', callId: 'call', requestDigest: 'sha256:request' },
-    display: { facts: [{ label: '建议时间' }, { label: '将写入', text: 'KeeCo 日程' }] },
-    sourceQuote: '下周五评审'
+    approvalInput: expect.stringContaining('产品评审')
   });
   items[0]!.payload = {
     ...(items[0]!.payload as object),

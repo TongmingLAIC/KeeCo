@@ -148,7 +148,7 @@ let seatbeltCached: boolean | null = null;
 export function seatbeltAvailable(): boolean {
   if (seatbeltCached === null) {
     try {
-      seatbeltCached = process.platform === 'darwin' && statSync(SANDBOX_EXEC).isFile();
+      seatbeltCached = runtimeHostPlatform() === 'darwin' && statSync(SANDBOX_EXEC).isFile();
     } catch {
       seatbeltCached = false;
     }
@@ -167,7 +167,7 @@ let rlimitCpuCached: boolean | null = null;
  */
 export function rlimitCpuAvailable(): boolean {
   if (rlimitCpuCached === null) {
-    if (process.platform !== 'darwin' || !existsSync(RLIMIT_LAUNCHER)) {
+    if (runtimeHostPlatform() !== 'darwin' || !existsSync(RLIMIT_LAUNCHER)) {
       rlimitCpuCached = false;
     } else {
       try {
@@ -187,11 +187,15 @@ export function rlimitCpuAvailable(): boolean {
   return rlimitCpuCached;
 }
 
+export function runtimeHostPlatform(): NodeJS.Platform {
+  return process.platform;
+}
+
 export function probePlatformIsolation(): PlatformIsolationCapabilities {
   const os = seatbeltAvailable();
   const cpu = os && rlimitCpuAvailable();
   return {
-    platform: process.platform,
+    platform: runtimeHostPlatform(),
     osIsolation: os,
     adapter: os ? 'macos-seatbelt' : 'none',
     profiles: os ? [TOOL_PROFILE_ID, STDIO_PROFILE_ID] : [],

@@ -1,4 +1,4 @@
-import type { OperationManifest, ProviderManifest, ResolveResultView } from '@keeco/contracts';
+import type { ProviderManifest } from '@keeco/contracts';
 import type { Call, Dispose, JsonObject } from './call.js';
 import type { ResourceRef } from './data.js';
 
@@ -31,38 +31,109 @@ export interface Person {
 }
 
 export interface Connections {
-  provide(connector: Connector): Dispose;
-  resolve(call: Call, connectorId: string): Promise<ResolveResultView>;
-  invoke(call: Call, connectorId: string, operationId: string, input: unknown): Promise<unknown>;
-  open(call: Call, connectorId: string): Promise<ConnectionHandle>;
+  provider(id: string, protocol: ProviderHooks | ProviderSetup): Dispose;
+  accounts(call: Call, provider: string): Promise<readonly Account[]>;
+  open(call: Call, use: AccountUse): Promise<AccountHandle>;
 }
 
-/**
- * Reaches only the origins the provider declares. The kernel adds the credential outside plugin
- * code and checks installation, account and grant again on every request.
- */
+export interface Account {
+  readonly connectionId: string;
+  /** Opaque binding to an external person or application, stable across credential refreshes. */
+  readonly subject: string;
+  readonly label: string;
+  readonly identity: 'user' | 'app';
+  readonly usable: boolean;
+}
+
+export interface AccountUse {
+  readonly permission: string;
+  readonly account?: Pick<Account, 'connectionId' | 'subject'>;
+  /** A plugin may narrow authorization at each request, never extend it. */
+  readonly verify?: () => Promise<void>;
+}
+
 export type ConnectionFetch = (
   input: string | URL | Request,
   init?: RequestInit
 ) => Promise<Response>;
 
-export interface ConnectionHandle {
-  readonly connectionId: string;
+export interface AccountHandle {
+  readonly account: Account;
+  readonly scopes: readonly string[];
+  /** An empty list imposes no additional operation filter. */
+  readonly enabledOperations: readonly string[];
   readonly fetch: ConnectionFetch;
+  /** Restricted to declared non-HTTP protocols shipped with the host. */
+  secret?(): Promise<unknown>;
+  markEffectStarted(): void;
   close(): void;
 }
 
-export interface Connector {
-  readonly id: string;
-  readonly version: string;
-  readonly provider: ProviderManifest;
-  readonly operations: readonly OperationManifest[];
-  invoke(operationId: string, input: unknown, call: ConnectorCall): Promise<unknown>;
-}
-export interface ConnectorCall extends Call {
-  readonly fetch: ConnectionFetch;
-  /** Call it before the first request that can change the external system. */
-  markEffectStarted(): void;
+export type ProviderSetup = (
+  provider: ProviderManifest,
+  operations: readonly {
+    readonly permission: string;
+    readonly id: string;
+    readonly scoped: boolean;
+  }[]
+) => {
+  readonly hooks: ProviderHooks;
+  readonly productApp?: {
+    readonly clientId: string;
+    readonly clientType: 'public';
+    readonly redirectUris?: readonly string[];
+  };
+  readonly transport?: {
+    prepare(request: Request): Promise<{ send(request: Request): Promise<Response> }>;
+  };
+  readonly redirectPolicy?: 'manual';
+  readonly needsSecret?: true;
+  readonly marksOwnWrites?: true;
+};
+
+export interface ProviderHooks {
+  connectionLabel?(credential: unknown, account: { subject: string; label: string }): string;
+  sameSecretAccount?(stored: unknown, submitted: Record<string, unknown>): boolean;
+  validateOAuthRequest?(redirectUri: string, requestedScopes: readonly string[]): void;
+  canonicalOAuthScopes?(grantedScopes: readonly string[]): string[];
+  buildCredential?(
+    credential: Record<string, unknown>,
+    info: {
+      readonly signal: AbortSignal;
+      readonly authMethod: string;
+      readonly grantedScopes: readonly string[];
+      readonly expiresAt: string | null;
+    }
+  ): Promise<Record<string, unknown>> | Record<string, unknown>;
+  accountInfo?(
+    fetch: ConnectionFetch,
+    context: {
+      readonly authMethod: string;
+      readonly requestedScopes: readonly string[];
+      readonly grantedScopes: readonly string[];
+      readonly signal: AbortSignal;
+    }
+  ): Promise<{ subject: string; label: string; tenantKey?: string }>;
+  credentialIdentityKind?(input: { readonly authMethod: string }): 'user' | 'app' | null;
+  refresh?(input: {
+    readonly signal: AbortSignal;
+    readonly authMethod: string;
+    readonly app: { readonly clientId: string; readonly clientSecret: string | null } | null;
+    readonly subjectOf?: () => Promise<string | undefined>;
+    readonly credential: unknown;
+    readonly grantedScopes: readonly string[];
+    readonly fetch: ConnectionFetch;
+  }): Promise<
+    | {
+        readonly kind: 'refreshed';
+        readonly credential: unknown;
+        readonly grantedScopes: readonly string[];
+        readonly expiresAt: string | null;
+      }
+    | { readonly kind: 'expired' | 'unavailable' }
+  >;
+  revoke?(fetch: ConnectionFetch): Promise<void>;
+  injectCredential?(credential: unknown, request: Request): Request;
 }
 
 export interface Channels {
@@ -80,7 +151,7 @@ export interface MessagingApplication {
   deliver(
     target: ChannelTarget,
     message: ChannelMessage,
-    connection: ConnectionHandle
+    connection: AccountHandle
   ): Promise<{ readonly messageId: string | null }>;
 }
 export interface ChannelEvent {

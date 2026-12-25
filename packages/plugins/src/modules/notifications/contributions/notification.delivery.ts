@@ -6,6 +6,7 @@ const open: NotificationDeliveryProvider = (engine) => {
   const service = new NotificationService(new SqlNotificationStore(engine));
   return {
     create: service.create.bind(service),
+    list: service.list.bind(service),
     markRead: service.markRead.bind(service),
     routes: (app, host) => registerNotificationRoutes(app, { ...host, service })
   };

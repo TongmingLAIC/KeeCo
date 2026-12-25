@@ -1,7 +1,7 @@
 import { Loader, type EntryOptions } from '@keeco/cordis-plugin-loader/portable';
 import { FiberState, Inject, symbols, type Context, type Fiber } from '@keeco/cordis';
 import type { Plugin } from '@keeco/plugin-metadata';
-import { releasePluginDeclaration, type PluginDeclaration } from '@keeco/contracts';
+import { releaseModule, releasePluginDeclaration, type PluginDeclaration } from '@keeco/contracts';
 import { installedPlugin, requestedCapabilities, type KernelPorts } from '@keeco/harness/kernel';
 import { bundleToolContract, verifyPluginCapabilities } from '@keeco/harness/portable';
 import {
@@ -106,6 +106,9 @@ export function openComposition(
 
   // Public EntryTree.import override, without spoofing Node's internal ModuleLoader.
   class TrustedLoader extends Loader {
+    [releaseModule](entry: EntryOptions) {
+      return modules.has(entry.name) && contracts.get(entry.id)?.name === entry.name;
+    }
     [bundleToolContract](entry: EntryOptions) {
       const owner = contracts.get(entry.id);
       return owner?.name === entry.name ? owner.declaration : undefined;

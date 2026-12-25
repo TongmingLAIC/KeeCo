@@ -2,7 +2,7 @@ import type { Slots } from '@keeco/client-ui';
 import type { Dispose } from './call.js';
 import type { Files, Resources, Storage } from './data.js';
 import type { Jobs, Models, Sessions, SystemPrompt, Tools } from './execution.js';
-import type { Device, Notifications, Routes } from './surface.js';
+import type { Device, Notifications, Routes, SystemRecords } from './surface.js';
 import type { Authorization, Channels, Connections } from './trust.js';
 
 export type * from './call.js';
@@ -32,6 +32,7 @@ export interface KernelCapabilities {
   ui: Slots;
   notifications: Notifications;
   device: Device;
+  systemRecords: SystemRecords;
 }
 export type KernelCapability = keyof KernelCapabilities;
 
@@ -74,5 +75,6 @@ export const kernelCapabilityVersions = {
   routes: 0,
   ui: 0,
   notifications: 0,
-  device: 0
+  device: 0,
+  systemRecords: 0
 } as const satisfies Readonly<Record<KernelCapability, number>>;

@@ -1,9 +1,10 @@
 import type { z } from 'zod';
-import type { ReadResultPolicy } from '@keeco/contracts';
+import type { ReadResultPolicy, SystemRecordAction } from '@keeco/contracts';
 import type { HostRoute } from '@keeco/contracts/host-route';
 import type { ToolOutputDefinition } from '@keeco/harness/runtime/tools';
 import { KernelRefusal, type KernelInstallation } from '@keeco/harness/kernel';
 import type { SqliteDriverPort } from '@keeco/storage/driver';
+import type { PluginRegistration } from './composition/mount.js';
 import { pluginOf } from './kernel-admission.js';
 
 /** What a release states about a tool, in place of a manifest entry. */
@@ -15,6 +16,8 @@ export interface ShippedTool {
   readonly outputSchema: z.ZodObject;
   readonly sideEffect: 'none' | 'idempotent' | 'external-unknown';
   readonly parallelRead?: boolean;
+  /** Listed only where the operating system offers this action. */
+  readonly needs?: SystemRecordAction;
   readonly readResult?: ReadResultPolicy;
   readonly verify?: Readonly<Record<string, string>>;
   readonly settles?: (input: unknown, output: unknown) => boolean;
@@ -33,11 +36,13 @@ export interface ShippedTool {
 export interface ShippedPlugin {
   readonly packageKey: string;
   /** Its own tables. A server creates them in migrations/, a device in `migrate`. */
-  readonly tables: readonly string[];
-  migrate(database: SqliteDriverPort): Promise<void>;
+  readonly tables?: readonly string[];
+  migrate?(database: SqliteDriverPort): Promise<void>;
   /** The prefix of the notifications it sent before the kernel named them after the plugin. */
   readonly notificationKeys?: string;
   readonly tools?: readonly ShippedTool[];
+  /** The plugin itself, when it needs nothing from the host but its capabilities. */
+  readonly module?: Omit<PluginRegistration, 'name'>;
   readonly routes?: readonly Omit<HostRoute<never>, 'handler'>[];
 }
 

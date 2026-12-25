@@ -126,6 +126,14 @@ export interface AgentRuntimeToolHost {
   beforeFinish?(run: RunRecord, checks: SessionFinishChecks): Promise<void>;
   store: SessionLedgerPort;
   catalog: CapabilityCatalogPort;
+  /** Absent on a host that cannot isolate a script. */
+  script?: {
+    run(
+      script: string,
+      call: (name: string, args: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>,
+      signal: AbortSignal
+    ): Promise<unknown>;
+  };
   moduleForCapability?: (id: string) => string | undefined;
   goalCompletionPreflight?: (
     run: RunRecord,

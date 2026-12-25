@@ -9,6 +9,25 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('keeps template groups directly accessible from the local directory on desktop', () => {
+  vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn(), localFiles: {} });
+  const { registry } = registerFilePanel('templates');
+  render(
+    <MemoryRouter initialEntries={['/files?section=local&templateScene=report']}>
+      <UISurfaceProvider value={registry}>
+        <MaterialsNavigation area="files" current="local" />
+      </UISurfaceProvider>
+    </MemoryRouter>
+  );
+  const nav = screen.getByRole('navigation', { name: '文件位置' });
+  expect(nav.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
+  expect(nav.querySelector('[aria-current="page"]')?.textContent).toBe('此电脑');
+  expect(nav.querySelector('svg image')).toBeNull();
+  expect(screen.getByRole('link', { name: '工作汇报' }).getAttribute('href')).toBe(
+    '/files?section=templates&templateScene=report'
+  );
+});
+
 it.each([MaterialsMobileHead, MaterialsNavigation])(
   'changes template scenes without carrying a format into another collection',
   (Navigation) => {

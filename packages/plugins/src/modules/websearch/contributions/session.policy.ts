@@ -8,6 +8,8 @@ export default {
     nativeFailure(error) {
       if (error instanceof WebSearchError) return { code: error.code, message: error.message };
     },
+    start: ['web.search', 'web.fetch'],
+    script: ['web.search', 'web.fetch'],
     lookup: { search: ['web.search', 'web.fetch'], fetch: ['web.fetch'] }
   } satisfies SessionPolicy
 };

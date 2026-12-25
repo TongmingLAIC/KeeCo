@@ -4,18 +4,15 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { expect } from 'vitest';
 import type { PersonalLocalRuntime } from '../../apps/api/src/local-entry.js';
 import { applicationPolicyCapability } from '@keeco/execution-plane';
+import { nativeToolResultJson } from '../../scripts/acceptance/native-tool-result.mjs';
 import { localAdmissionRunPort } from './local-stores.js';
 
 let fixtureSequence = 0;
 
-export { nativeToolResultJson as withoutToolReceipt } from '../../scripts/acceptance/native-tool-result.mjs';
+export { nativeToolResultJson as withoutToolReceipt };
 
 export function parseNativePeerToolJson(message: { content: string; tool_call_id: string }) {
-  const receipt = 'Receipt callId: ' + JSON.stringify(message.tool_call_id);
-  const content = message.content.endsWith(receipt)
-    ? message.content.slice(0, -receipt.length)
-    : message.content;
-  return JSON.parse(content);
+  return JSON.parse(nativeToolResultJson(message.content));
 }
 
 /** Isolated model fixture; the original native Run discovers and invokes the real plugin. */

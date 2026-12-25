@@ -30,7 +30,7 @@ vi.mock(import('@keeco/plugins/permission-control/client/activity'), async (orig
 it('resolves a nested system plugin by its declared binding and retires it on revocation', async () => {
   const binding = {
     pluginKey: 'keeco.system-calendar',
-    version: '1.1.0',
+    version: '2.0.0',
     active: true,
     generation: 'one'
   };
@@ -40,7 +40,7 @@ it('resolves a nested system plugin by its declared binding and retires it on re
     expect(runtime.registry.snapshot()).toHaveLength(0);
     await runtime.reconcile({ bindings: [binding] });
     const [launch] = runtime.registry.snapshot();
-    expect(launch).toMatchObject({ id: 'system-calendar.launch', slot: 'plugin.launch' });
+    expect(launch).toMatchObject({ id: 'keeco.system-calendar.access', slot: 'plugin.launch' });
     await runtime.reconcile({ bindings: [{ ...binding, active: false }] });
     expect(launch!.signal.aborted).toBe(true);
     expect(runtime.registry.snapshot()).toHaveLength(0);

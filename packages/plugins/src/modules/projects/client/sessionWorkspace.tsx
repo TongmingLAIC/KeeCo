@@ -1,3 +1,5 @@
+import { ProjectCapability } from './workspace/ProjectCapability';
+import type { SessionWorkspaceHost } from '@keeco/shared/pluginUI/sessionWorkspace';
 import { useProjectFileRegistration } from './navigation/projectFileLauncher';
 import { useEffect, useMemo, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -9,7 +11,7 @@ import {
   type ProjectFileRevision,
   type ProjectFileHost
 } from '@keeco/shared/pluginUI/fileNavigation';
-import { getProjectWorkspace, projectManagementHref } from './projectApi';
+import { getProjectWorkspace } from './projectApi';
 import { RepositoryComparisonWorkspace } from '@keeco/plugins/projects/client/workspace/RepositoryComparisonWorkspace';
 import {
   repositoryComparisonTab,
@@ -58,7 +60,7 @@ export type ProjectTab =
     }
   | {
       key: string;
-      kind: 'project-files' | 'project-environment';
+      kind: 'project-files' | 'project-environment' | 'project-capability';
       title: string;
       projectId: string;
     }
@@ -76,12 +78,14 @@ export function useProjectWorkspace({
   projectId,
   currentProjectId,
   sessionId,
+  liveRunId,
   workspaceScope,
   mobile,
-  localMobile,
   enabled,
-  readRevision,
-  beforeNavigate
+  createSession,
+  onAsk,
+  beforeNavigate,
+  readRevision
 }: {
   tabs: {
     tabs: ProjectTab[];
@@ -98,12 +102,14 @@ export function useProjectWorkspace({
   projectId: string | null;
   currentProjectId?: string | null;
   sessionId?: string;
+  liveRunId?: string;
   workspaceScope: string;
   mobile: boolean;
-  localMobile: boolean;
   enabled: boolean;
+  createSession?: SessionWorkspaceHost['createSession'];
+  onAsk: SessionWorkspaceHost['onAsk'];
+  beforeNavigate?: SessionWorkspaceHost['beforeNavigate'];
   readRevision?: (file: import('./session/ProjectRevisionBody').ProjectFileRevision) => void;
-  beforeNavigate?: () => boolean | void;
 }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -127,6 +133,34 @@ export function useProjectWorkspace({
     search.delete('review');
     navigate({ pathname: location.pathname, search: search.toString() }, { replace: true });
   }, [location.pathname, location.search, navigate, openTab]);
+  const capabilityProject = enabled && createSession ? (currentProjectId ?? projectId) : null;
+  const openCapability = useMemo(
+    () =>
+      capabilityProject
+        ? (id: string) => {
+            if (id === capabilityProject)
+              openTab({
+                key: 'project-capability:' + id,
+                kind: 'project-capability',
+                projectId: id,
+                title: interfaceCopy('能力调试')
+              });
+          }
+        : undefined,
+    [openTab, capabilityProject]
+  );
+  const opened = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      !capabilityProject ||
+      !openCapability ||
+      opened.current === location.key ||
+      new URLSearchParams(location.search).get('capability') !== '1'
+    )
+      return;
+    opened.current = location.key;
+    openCapability(capabilityProject);
+  }, [location.key, location.search, capabilityProject, openCapability]);
   const pendingProjectChange = useRef<AbortController | null>(null);
   useEffect(
     () => () => pendingProjectChange.current?.abort(),
@@ -224,6 +258,7 @@ export function useProjectWorkspace({
             )?.title ?? interfaceCopy('文件')
         }),
       openGit,
+      openCapability,
       openEnvironment: (id: string) =>
         openTab({
           key: `project-environment:${id}`,
@@ -262,6 +297,7 @@ export function useProjectWorkspace({
     };
   }, [
     openTab,
+    openCapability,
     workspaceGuards.canReplacePreview,
     workspaceGuards.canClose,
     mobile,
@@ -282,9 +318,9 @@ export function useProjectWorkspace({
     return () => setProjectFilesOpener?.(undefined);
   }, [setProjectFilesOpener, openTab]);
 
-  const selectedProject = currentProjectId ?? projectId;
   return {
-    desktopOnly: (tab: ProjectTab) => tab.kind === 'git' || tab.kind === 'project-files',
+    desktopOnly: (tab: ProjectTab) =>
+      tab.kind === 'git' || tab.kind === 'project-files' || tab.kind === 'project-capability',
     fileHost: projectOpen,
     effects:
       enabled &&
@@ -335,40 +371,26 @@ export function useProjectWorkspace({
             focus={tab.focus}
           />
         );
+      if (tab.kind === 'project-capability' && tab.projectId === capabilityProject && createSession)
+        return (
+          <ProjectCapability
+            key={workspaceScope + tab.key}
+            projectId={tab.projectId}
+            active={tabs.active === tab.key}
+            sessionId={sessionId}
+            liveRunId={liveRunId}
+            openFile={(path) => projectOpen.openProjectFile(tab.projectId, path)}
+            ask={onAsk}
+            createSession={createSession}
+            beforeNavigate={beforeNavigate}
+          />
+        );
       if (tab.kind === 'project-environment')
         return <ProjectEnvironment projectId={tab.projectId} />;
       if (tab.kind === 'repository-comparison')
         return <RepositoryComparisonWorkspace reference={tab.reference} />;
       if (tab.kind === 'repository-review')
         return <RepositoryReviewWorkspace reference={tab.reference} />;
-    },
-    guide(openFromGuide: (tab: ProjectTab) => void) {
-      if (!selectedProject) return {};
-      return {
-        primaryAction: {
-          label: interfaceCopy('项目文件'),
-          onClick: () => {
-            if (localMobile) {
-              if (beforeNavigate?.() !== false)
-                navigate(projectManagementHref(selectedProject) + '&tab=files');
-              return;
-            }
-            openFromGuide({
-              key: `project-files:${selectedProject}`,
-              kind: 'project-files',
-              projectId: selectedProject,
-              title: interfaceCopy('文件')
-            });
-          }
-        },
-        openChanges: () =>
-          openFromGuide({
-            key: `git:${selectedProject}`,
-            kind: 'git',
-            projectId: selectedProject,
-            title: interfaceCopy('项目变更')
-          })
-      };
     }
   };
 }

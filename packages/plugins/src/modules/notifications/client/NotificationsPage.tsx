@@ -9,7 +9,7 @@ import { Alert, Button, ContentState, ListItemButton, Modal } from '@keeco/compo
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { ArrowRight, Clock3 } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import type { AppNotificationReadReceipt, AppNotificationView } from '@keeco/shared/api';
 import { useAppNotifications, useMarkAppNotificationRead } from '@keeco/shared/hooks';
 import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
@@ -37,16 +37,8 @@ function NotificationsPage() {
   const visible = useSyncExternalStore(subscribeToVisibility, documentIsVisible, () => false);
   const settingsLayout = useSettingsLayout();
   const signedIn = useSignedIn();
-  const [params] = useSearchParams(),
-    connectionId = params.get('todoConnectionId') ?? undefined;
-  const notifications = useAppNotifications(
-    { limit: 20, ...(connectionId ? { connectionId } : {}) },
-    { enabled: signedIn, retry: false }
-  );
-  const { mutateAsync: markRead } = useMarkAppNotificationRead(
-    { networkMode: 'always' },
-    connectionId
-  );
+  const notifications = useAppNotifications({ limit: 20 }, { enabled: signedIn, retry: false });
+  const { mutateAsync: markRead } = useMarkAppNotificationRead({ networkMode: 'always' });
   const items = notifications.data?.data ?? [];
 
   return (
@@ -55,18 +47,9 @@ function NotificationsPage() {
       data-control="notifications"
       aria-label={interfaceCopy('通知中心')}
     >
-      {((!host?.embedded && !settingsLayout) || connectionId) && (
+      {!host?.embedded && !settingsLayout && (
         <WindowToolbar as="header" className="app-notifications-header">
-          <div>
-            {!host?.embedded && !settingsLayout && (
-              <h1>{connectionId ? '账号待办通知' : interfaceCopy('通知中心')}</h1>
-            )}
-          </div>
-          {connectionId && (
-            <Link to={'/?homeView=todos&todoConnectionId=' + encodeURIComponent(connectionId)}>
-              返回待办
-            </Link>
-          )}
+          <h1>{interfaceCopy('通知中心')}</h1>
         </WindowToolbar>
       )}
       <NotificationList
@@ -76,7 +59,6 @@ function NotificationsPage() {
         loading={notifications.isLoading || notifications.isFetching}
         error={Boolean(notifications.error)}
         onRetry={() => void notifications.refetch()}
-        connectionId={connectionId}
         canMarkRead={visible && host?.foreground !== false}
         onMarkRead={markRead}
       />
@@ -91,7 +73,6 @@ function NotificationList({
   loading,
   error,
   onRetry,
-  connectionId,
   canMarkRead,
   onMarkRead
 }: {
@@ -101,7 +82,6 @@ function NotificationList({
   loading: boolean;
   error: boolean;
   onRetry: () => void;
-  connectionId?: string;
   canMarkRead: boolean;
   onMarkRead: (id: string) => Promise<AppNotificationReadReceipt>;
 }) {
@@ -152,7 +132,7 @@ function NotificationList({
           <NotificationCard
             key={item.id}
             item={item}
-            route={item.actionLabel ? notificationRoute(item.actionRoute, connectionId) : undefined}
+            route={item.actionLabel ? notificationRoute(item.actionRoute) : undefined}
             canMarkRead={canMarkRead}
             onMarkRead={onMarkRead}
           />
@@ -301,7 +281,7 @@ function NotificationCard({
   );
 }
 
-function notificationRoute(route: string, connectionId?: string): string | undefined {
+function notificationRoute(route: string): string | undefined {
   if (
     !route.startsWith('/') ||
     route.startsWith('//') ||
@@ -310,14 +290,8 @@ function notificationRoute(route: string, connectionId?: string): string | undef
   )
     return;
   const target = new URL(route, window.location.origin);
-  if (connectionId) {
-    if (target.pathname !== '/' || target.searchParams.get('homeView') !== 'todos') return;
-    target.searchParams.set('todoConnectionId', connectionId);
-  } else if (/^\/automations\/[^/]+$/.test(target.pathname)) {
-    target.searchParams.set('returnTo', '/notifications');
-  } else {
-    return route;
-  }
+  if (!/^\/automations\/[^/]+$/.test(target.pathname)) return route;
+  target.searchParams.set('returnTo', '/notifications');
   return target.pathname + target.search + target.hash;
 }
 

@@ -24,7 +24,7 @@ import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 /**
  * 连接核心存储（SQLite 端）的行为契约（§4.4）：应用幂等登记、外部账号
- * 去重、连接索引唯一活动约束、尝试租约 CAS 与偏好读写。PG 端在
+ * 去重、连接索引唯一活动约束、尝试租约 CAS。PG 端在
  * connections-core-store.pg.test.ts 走同一套断言。个人应用所有者契约
  * （2026-10-30 个人提供方应用所有权计划）：owner 是唯一归属权威，
  * tenantId 只保留首次登记时的凭据分区，无主历史行原样保留不认领。
@@ -534,54 +534,5 @@ describe('authorization attempts', () => {
     expect((await store.attemptOf('attempt-old'))!.status).toBe('expired');
     expect((await store.attemptOf('attempt-fresh'))!.status).toBe('pending');
     expect((await store.attemptOf('attempt-done'))!.status).toBe('completed');
-  });
-});
-
-describe('connection preferences', () => {
-  it('stores one preference per level/ref/connector and reads it back', async () => {
-    await store.insertConnection(connectionOf({ connectionId: 'conn-pref' }));
-    await store.setPreference({
-      tenantId: 'tenant-1',
-      userId: 'user-1',
-      level: 'session',
-      refId: 'session-9',
-      connectorId: 'github-repos',
-      connectionId: 'conn-pref'
-    });
-    await store.setPreference({
-      tenantId: 'tenant-1',
-      userId: 'user-1',
-      level: 'session',
-      refId: 'session-9',
-      connectorId: 'github-repos',
-      connectionId: 'conn-pref'
-    });
-    expect(
-      await store.preferenceOf({
-        tenantId: 'tenant-1',
-        userId: 'user-1',
-        level: 'session',
-        refId: 'session-9',
-        connectorId: 'github-repos'
-      })
-    ).toMatchObject({ connectionId: 'conn-pref' });
-    expect(
-      await store.preferenceOf({
-        tenantId: 'tenant-1',
-        userId: 'user-1',
-        level: 'global',
-        refId: 'global',
-        connectorId: 'github-repos'
-      })
-    ).toBeNull();
-    expect(
-      await store.preferenceOf({
-        tenantId: 'tenant-1',
-        userId: 'user-2',
-        level: 'session',
-        refId: 'session-9',
-        connectorId: 'github-repos'
-      })
-    ).toBeNull();
   });
 });

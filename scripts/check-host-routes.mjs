@@ -138,7 +138,6 @@ export const ONE_HOST = {
   [src('service-accounts', 'registerServiceAccountRoutes')]: ['web', TEAM],
   [src('sync-transport', 'registerCloudExitPlanRoute')]: ['web', TEAM],
   [src('team-spaces', 'registerTeamSpaceRoutes')]: ['web', TEAM],
-  [src('todo-account-device', 'registerAccountTodoDeviceRoute')]: ['web', TEAM],
   [src('traces', 'registerTraceRoutes')]: ['web', TEAM],
   [src('web-device-access', 'registerWebDeviceAccess')]: ['web', TEAM],
   [src('web-device-authorization', 'registerWebDeviceAuthorization')]: ['web', TEAM],
@@ -164,9 +163,7 @@ export const ONE_HOST = {
   [src('local-product-routes', 'registerLocalProductRoutes')]: ['local', SHELL],
   [src('local-resource-directory', 'registerLocalResourceVersions')]: ['local', PERSONAL],
   [src('peer-connections', 'registerPeerConnectionRoutes')]: ['local', PERSONAL],
-  [src('plugin-feishu-calendar-sources', 'registerFeishuCalendarSources')]: ['local', PENDING],
   [src('plugin-mcp-sharing', 'registerPluginMcpSharing')]: ['local', PENDING],
-  [src('plugin-system-calendar', 'registerInstalledSystemCalendarRoutes')]: ['local', PERSONAL],
   [src('protocol-agent-registry', 'registerProtocolAgentRoutes')]: [
     'local',
     PERSONAL,

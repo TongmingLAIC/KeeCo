@@ -24,7 +24,12 @@
       "project.git.log",
       "project.git.review"
     ],
-    "projects.execute": ["project.process.run", "project.environment.prepare"],
+    "projects.execute": [
+      "project.capability.verify",
+      "project.capability.run",
+      "project.process.run",
+      "project.environment.prepare"
+    ],
     "projects.git": [
       "project.git.commit",
       "project.git.index_update",

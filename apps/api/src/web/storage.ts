@@ -1,4 +1,3 @@
-import { webTodoRuntime } from '@keeco/execution-plane';
 import { pluginResourceRegistration } from '@keeco/plugins/composition';
 import { cloudOperationProfile } from '../management-credentials.js';
 import { resourceEnterpriseAuthorization } from '../plugin-resource-enterprise.js';
@@ -80,11 +79,6 @@ export async function composeStorage(d: RunLedgerScope) {
     configurable: true,
     writable: true
   });
-  const webTodos = pool
-    ? await webTodoRuntime(pool, runtime.harness.capabilityCatalog.list, () =>
-        runtime.context.get('personalTodos')
-      )
-    : null;
   if (pool) {
     await composition.mount(
       pluginResourceRegistration({
@@ -115,8 +109,7 @@ export async function composeStorage(d: RunLedgerScope) {
     roleDirectory,
     userAuthorization,
     serviceAccounts,
-    resourceAuthorization,
-    webTodos
+    resourceAuthorization
   };
 }
 

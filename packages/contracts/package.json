@@ -100,6 +100,10 @@
       "types": "./dist/utf8.d.ts",
       "import": "./dist/utf8.js"
     },
+    "./system-records": {
+      "types": "./dist/system-records.d.ts",
+      "import": "./dist/system-records.js"
+    },
     "./host-route": {
       "types": "./dist/host-route.d.ts",
       "import": "./dist/host-route.js"
