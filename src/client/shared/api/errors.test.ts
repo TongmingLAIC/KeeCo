@@ -357,6 +357,124 @@ describe('data, usage and request error code translations', () => {
   });
 });
 
+describe('agent and authoring error code translations', () => {
+  it.each([
+    ['agent_not_found', '未找到此智能体'],
+    ['agent_draft_not_found', '未找到此智能体草稿'],
+    ['agent_editor_document_not_found', '编辑文档'],
+    ['agent_revision_not_found', '修订版本'],
+    ['agent_candidate_not_found', '候选版本'],
+    ['agent_decision_not_found', '审批决定'],
+    ['agent_release_not_found', '发布版本'],
+    ['agent_installation_not_found', '安装记录'],
+    ['agent_installation_uninstalled', '已卸载'],
+    ['agent_version_conflict', '版本已变化'],
+    ['agent_idempotency_conflict', '与之前的提交冲突'],
+    ['agent_name_conflict', '名称已被占用'],
+    ['agent_spec_not_valid', '未通过校验'],
+    ['agent_invalid', '智能体请求无效'],
+    ['agent_binding_drift', '绑定的内容或版本已变化'],
+    ['agent_graph_unsupported', '不支持此智能体的图定义'],
+    ['agent_release_revoked', '此版本已撤销'],
+    ['agent_approval_required', '缺少有效的审批'],
+    ['agent_approval_revoked', '审批已撤销'],
+    ['agent_approval_unverified', '服务端校验'],
+    ['agent_validation_unavailable', '服务端校验暂不可用'],
+    ['agent_validation_expired', '校验已过期'],
+    ['agent_creation_identity_unavailable', '创建者身份'],
+    ['agent_creation_identity_invalid', '创建者身份无效'],
+    ['agent_creation_evidence_invalid', '创建凭证'],
+    ['agent_source_evidence_invalid', '来源凭证'],
+    ['agent_derivation_forbidden', '派生的权限'],
+    ['agent_deletion_confirmation_required', '发布版本和安装记录'],
+    ['agent_lifecycle_required_field_missing', '生命周期配置'],
+    ['agent_attachment_unavailable', '智能体附件'],
+    ['agent_attachment_parse_unavailable', '解析此类型的附件'],
+    ['agent_debug_unavailable', '调试快照'],
+    ['authoring_assist_failed', 'AI 自动创建未完成'],
+    ['invalid_request_body', '请求内容格式无效']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(400, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it('translates a message-less agent not-found instead of the HTTP label', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(404, 'Not Found', { error: { code: 'agent_not_found' } });
+    expect(error.message).toContain('未找到此智能体');
+    expect(error.message).not.toContain('Not Found');
+  });
+});
+
+describe('workflow, construction and native error code translations', () => {
+  it.each([
+    ['workflow_not_found', '未找到此工作流'],
+    ['workflow_draft_not_found', '工作流草稿'],
+    ['workflow_editor_document_not_found', '编辑文档'],
+    ['workflow_revision_not_found', '修订版本'],
+    ['workflow_snapshot_not_found', '工作流快照'],
+    ['workflow_candidate_not_found', '候选版本'],
+    ['workflow_decision_not_found', '审批决定'],
+    ['workflow_release_not_found', '发布版本'],
+    ['workflow_runtime_revision_not_found', '运行版本'],
+    ['workflow_debug_revision_not_found', '调试版本'],
+    ['workflow_debug_revision_expired', '调试版本已过期'],
+    ['workflow_debug_trigger_not_admissible', '触发方式不适用'],
+    ['workflow_import_invalid', '导入文件无效'],
+    ['workflow_authorization_mode_invalid', '授权模式无效'],
+    ['workflow_installation_conflict', '工作流安装已变化'],
+    ['workflow_installation_not_authorized', '没有访问此工作流安装的权限'],
+    ['workflow_installation_not_found', '未找到此工作流安装记录'],
+    ['workflow_installation_removed', '安装已移除'],
+    ['workflow_runtime_unavailable', '不支持工作流运行'],
+    ['workflow_input_invalid', '输入不符合此版本要求'],
+    ['workflow_node_input_invalid', '节点输入'],
+    ['workflow_node_output_invalid', '节点输出'],
+    ['workflow_node_kind_unsupported', '不支持此节点类型'],
+    ['workflow_admission_failed', '执行未能启动'],
+    ['workflow_execution_idempotency_conflict', '已用于另一份工作流输入'],
+    ['workflow_idempotency_conflict', '已用于另一份工作流输入'],
+    ['workflow_unauthorized', '没有管理此工作流的权限'],
+    ['model_dependency_unavailable', '依赖的模型当前不可用'],
+    ['construction_invalid', '构建请求无效'],
+    ['construction_not_found', '未找到构建记录'],
+    ['construction_output_unavailable', '构建结果暂不可用'],
+    ['construction_source_invalid', '构建来源无效'],
+    ['construction_unavailable', '构建服务暂不可用'],
+    ['construction_execution_conflict', '构建状态已变化'],
+    ['construction_idempotency_conflict', '与已有记录冲突'],
+    ['construction_candidate_ineligible', '不符合生成候选版本的条件'],
+    ['construction_draft_version_conflict', '草稿版本已变化'],
+    ['construction_source_snapshot_binding_conflict', '来源快照与当前构建不一致'],
+    ['construction_unauthorized', '没有执行外部构建的权限'],
+    ['native_artifact_invalid', '本机产物无效'],
+    ['native_build_artifact_conflict', '本机构建产物冲突'],
+    ['native_build_forbidden', '没有构建本机智能体的权限'],
+    ['native_build_too_large', '超出大小上限'],
+    ['native_graph_invalid', '本机图定义无效']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(400, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it('translates a message-less workflow not-found instead of the HTTP label', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(404, 'Not Found', { error: { code: 'workflow_not_found' } });
+    expect(error.message).toContain('未找到此工作流');
+    expect(error.message).not.toContain('Not Found');
+  });
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
