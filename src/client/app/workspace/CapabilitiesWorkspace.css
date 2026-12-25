@@ -23,7 +23,6 @@
   align-items: center;
   gap: var(--keeco-space-2, 8px);
   padding: 0 var(--keeco-space-3);
-  border-bottom: 1px solid var(--sess-border, var(--keeco-color-border));
   overflow-x: auto;
 }
 .capabilities-workspace[data-embedded]:has(.catalog-anchor-bar) .capabilities-panel-nav {

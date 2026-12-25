@@ -249,7 +249,6 @@
   min-height: 36px;
   flex-shrink: 0;
   padding: 2px 20px;
-  border-bottom: 1px solid var(--sess-border);
 }
 .sess-header-main {
   flex: 1;
