@@ -169,6 +169,8 @@ export interface WorkspaceMainTabHostWorkspace {
   activeMainTab?: WorkspaceMainTab['kind'] | null;
   /** False for a hidden retained surface: it never registers its main tab. */
   foreground?: boolean;
+  /** The host's session id: only the KeeBot home session hosts the kee main tab. */
+  sessionId?: string;
 }
 
 /**
@@ -178,7 +180,6 @@ export interface WorkspaceMainTabHostWorkspace {
 export function useWorkspaceMainTabHost(workspace: WorkspaceMainTabHostWorkspace) {
   const request = useContext(WorkspaceMainTabRequestContext);
   const registerActiveMainTab = useContext(WorkspaceActiveMainTabRegistryContext);
-  const navigate = useNavigate();
   const keeHomeSessionId = useKeeHomeSession().homeSessionId;
   const keeHomeSessionIdRef = useRef(keeHomeSessionId);
   keeHomeSessionIdRef.current = keeHomeSessionId;
@@ -194,6 +195,10 @@ export function useWorkspaceMainTabHost(workspace: WorkspaceMainTabHostWorkspace
   }, [activeMainTab, foreground, registerActiveMainTab]);
   useEffect(() => {
     if (!request) return;
+    // The kee request runs on its own effect: only the home session host
+    // fulfills it, and it must re-trigger when the home session becomes
+    // current (the rail and deep links land there with the request pending).
+    if (request.kind === 'kee') return;
     if (request.kind === 'market') {
       const existing = latest.current.tabs.find(
         (tab): tab is Extract<WorkspaceMainTab, { kind: 'market' }> => tab.kind === 'market'
@@ -228,28 +233,6 @@ export function useWorkspaceMainTabHost(workspace: WorkspaceMainTabHostWorkspace
             ? request.section
             : (existing?.section ?? MATERIALS_SECTION_DEFAULT)
       });
-      return;
-    }
-    if (request.kind === 'kee') {
-      const existing = latest.current.tabs.find(
-        (tab): tab is Extract<WorkspaceMainTab, { kind: 'kee' }> => tab.kind === 'kee'
-      );
-      // An explicit sub-tab request (deep link, chip, rail) replaces in place;
-      // a bare open keeps the sub-tab the user last chose in the tab.
-      const view =
-        request.view && isKeePanelView(request.view)
-          ? request.view
-          : (existing?.view ?? KEE_VIEW_DEFAULT);
-      latest.current.open({
-        key: KEE_TAB_KEY,
-        kind: 'kee',
-        title: interfaceCopy('KeeBot'),
-        view
-      });
-      // 会话窗优先：kee 入口把中央区带到常驻主会话（唯一 KeeBot 会话），
-      // 管理标签保留在工具面板里随取随用。
-      const homeSessionId = keeHomeSessionIdRef.current;
-      if (homeSessionId) navigate('/session/' + homeSessionId);
       return;
     }
     if (request.kind === 'settings') {
@@ -289,6 +272,35 @@ export function useWorkspaceMainTabHost(workspace: WorkspaceMainTabHostWorkspace
         : (request.tab ?? existing?.tab ?? 'sessions')
     });
   }, [request]);
+  // The kee request runs on its own effect, resident to the home session
+  // window: any other session's host leaves it untouched, and it re-triggers
+  // when the home session becomes current (the rail and deep links land there
+  // with the request still pending). The request is consumed once — a later
+  // return to the home session must not resurrect a tab the user closed.
+  const keeRequest = request !== null && request.kind === 'kee' ? request : null;
+  const consumedKeeRequest = useRef(-1);
+  const hostSessionId = workspace.sessionId;
+  useEffect(() => {
+    if (!keeRequest || consumedKeeRequest.current === keeRequest.id) return;
+    const homeSessionId = keeHomeSessionIdRef.current;
+    if (!homeSessionId || hostSessionId !== homeSessionId) return;
+    consumedKeeRequest.current = keeRequest.id;
+    const existing = latest.current.tabs.find(
+      (tab): tab is Extract<WorkspaceMainTab, { kind: 'kee' }> => tab.kind === 'kee'
+    );
+    // An explicit sub-tab request (deep link, chip, rail) replaces in place;
+    // a bare open keeps the sub-tab the user last chose in the tab.
+    const view =
+      keeRequest.view && isKeePanelView(keeRequest.view)
+        ? keeRequest.view
+        : (existing?.view ?? KEE_VIEW_DEFAULT);
+    latest.current.open({
+      key: KEE_TAB_KEY,
+      kind: 'kee',
+      title: interfaceCopy('KeeBot'),
+      view
+    });
+  }, [keeRequest, hostSessionId]);
 }
 
 /** Project details reuse the same content body as the retired /projects page. */

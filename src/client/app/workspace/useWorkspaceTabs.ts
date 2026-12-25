@@ -20,7 +20,8 @@ import {
   type EditorSubTab,
   type TerminalSubTab,
   type WorkspaceContainerKey,
-  type WorkspaceContainers
+  type WorkspaceContainers,
+  type WorkspaceLayout
 } from './workspaceTabStorage';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PreviewFile } from '@keeco/plugins/documents/client/OfficePreview';
@@ -192,12 +193,33 @@ function subRouteOfKey(containers: WorkspaceContainers, key: string) {
   return undefined;
 }
 
+/**
+ * The KeeBot main tab is resident to the KeeBot home session window: a stored
+ * kee descriptor restored into another session's strip is residue, so the
+ * restore drops it together with the selection and closed records that point
+ * at it.
+ */
+function dropKeeTab(layout: WorkspaceLayout): WorkspaceLayout {
+  const storedKee = layout.tabs.some((tab) => tab.kind === 'kee');
+  const closedKee = layout.closed?.some((entry) => entry.tab.kind === 'kee');
+  if (!storedKee && !closedKee) return layout;
+  const tabs = layout.tabs.filter((tab) => tab.kind !== 'kee');
+  return {
+    ...layout,
+    tabs,
+    active: layout.active === 'kee' ? (tabs[0]?.key ?? null) : layout.active,
+    ...(layout.lastActive === 'kee' ? { lastActive: undefined } : {}),
+    ...(layout.closed ? { closed: layout.closed.filter((entry) => entry.tab.kind !== 'kee') } : {})
+  };
+}
+
 /** Keys identify local UI tabs only. All resource identities come from the server. */
 export function useWorkspaceTabs(
   scope: string,
   persist = false,
   continuation?: EditorScopeContinuation,
-  restoreActive = true
+  restoreActive = true,
+  keeTabEnabled = true
 ) {
   useInterfaceLanguage();
   const scopeToken = useMemo(() => ({}), [scope]);
@@ -212,6 +234,7 @@ export function useWorkspaceTabs(
   const isCurrent = useCallback(() => liveScopeToken.current === scopeToken, [scopeToken]);
   const initial = useMemo(() => {
     const layout = persist ? readWorkspaceLayout(scope) : undefined;
+    const stored = layout && (keeTabEnabled ? layout : dropKeeTab(layout));
     return {
       scope,
       scopeToken,
@@ -221,7 +244,7 @@ export function useWorkspaceTabs(
       full: false,
       ratio: undefined as number | undefined,
       dismissed: [] as string[],
-      ...layout,
+      ...stored,
       containers: (layout?.containers ?? {}) as WorkspaceContainers,
       instances: Object.fromEntries(
         [...(layout?.tabs ?? []), ...containerSubTabs(layout?.containers)].map((tab) => [
@@ -232,13 +255,13 @@ export function useWorkspaceTabs(
       // Session visits retain their resources without expanding the right pane.
       // First-message admission continues an already visible workspace.
       ...(!restoreActive && continuation?.to !== scope
-        ? { active: null, full: false, lastActive: layout?.active ?? layout?.lastActive }
+        ? { active: null, full: false, lastActive: stored?.active ?? stored?.lastActive }
         : {}),
       restored: Boolean(layout),
-      closed: (layout?.closed ?? []) as ClosedEntry[],
+      closed: (stored?.closed ?? []) as ClosedEntry[],
       adopted: continuation ? [continuation.key] : ([] as string[])
     };
-  }, [scope, scopeToken, persist, continuation?.key, restoreActive]);
+  }, [scope, scopeToken, persist, continuation?.key, restoreActive, keeTabEnabled]);
   const [state, setState] = useState(initial);
   const newContinuation =
     continuation !== undefined &&
@@ -681,6 +704,42 @@ export function useWorkspaceTabs(
       }),
     [update]
   );
+  /**
+   * Silent removal: the tab leaves the strip with no closed or dismissed
+   * record, so a context retraction (the KeeBot main tab leaving a session
+   * that is not its home window) cannot resurrect through restore-closed.
+   */
+  const forget = useCallback(
+    (keys: string[]) =>
+      update((previous) => {
+        const closing = new Set(keys);
+        const index = previous.tabs.findIndex((tab) => tab.key === previous.active);
+        const tabs = previous.tabs.filter((tab) => !closing.has(tab.key));
+        if (tabs.length === previous.tabs.length) return previous;
+        const next =
+          previous.tabs.slice(index + 1).find((tab) => !closing.has(tab.key)) ?? tabs.at(-1);
+        const active =
+          previous.active && closing.has(previous.active)
+            ? (next?.key ?? (previous.containers?.editor ? editorContainerKey : null))
+            : previous.active;
+        return {
+          ...previous,
+          tabs,
+          active,
+          lastActive:
+            active ??
+            (previous.lastActive &&
+            !closing.has(previous.lastActive) &&
+            tabs.some((tab) => tab.key === previous.lastActive)
+              ? previous.lastActive
+              : tabs.at(-1)?.key),
+          closed: previous.closed.filter((item) => !closing.has(item.tab.key)),
+          dismissed: previous.dismissed.filter((key) => !closing.has(key)),
+          full: tabs.length ? previous.full : false
+        };
+      }),
+    [update]
+  );
   const close = useCallback((key: string) => closeMany([key]), [closeMany]);
   const reorder = useCallback(
     (key: string, target: string, after = false) => {
@@ -995,6 +1054,7 @@ export function useWorkspaceTabs(
     select,
     close,
     closeMany,
+    forget,
     reorder,
     lastClosed,
     restoreClosed,

@@ -26,6 +26,7 @@ import { workspaceHomeEntry, workspaceNavEntries } from './workspaceNavEntries';
 import { usePluginUpdates } from '../pages/usePluginUpdates';
 import { WorkspaceCapabilityMenu } from './WorkspaceCapabilityMenu';
 import { useWorkspaceActiveMainTab, useWorkspaceMainTabs } from './WorkspaceMainTabs';
+import { useKeeHomeSession } from '../session/residentHomeSession';
 import { workspaceRailTooltipProps } from './workspaceRailTooltip';
 import { WorkspaceSidebarHistory } from './WorkspaceSessionSidebar';
 import { MobileHomeDevices } from '../desktop/MobileHomeDevices';
@@ -87,6 +88,7 @@ export function WorkspaceNavigation({
   const { profile: branding } = useBranding();
   const history = useSharedSessionLayout();
   const mainTabs = useWorkspaceMainTabs();
+  const keeHomeSessionId = useKeeHomeSession().homeSessionId;
   // The brand logo is the home anchor; the entry lists carry surfaces only.
   const sidebarEntries = workspaceNavEntries.filter(
     ({ key }) => key !== workspaceHomeEntry.key
@@ -361,8 +363,14 @@ export function WorkspaceNavigation({
         </Tooltip>
       );
     const open = () => {
+      // The KeeBot main tab is resident to the home session window: the entry
+      // brings the session window there and the tab opens with it. Without a
+      // bound resident agent there is no home session to enter.
+      const homeSessionId = keeHomeSessionId;
+      if (!homeSessionId) return;
+      if (location.pathname !== '/session/' + homeSessionId)
+        navigate('/session/' + homeSessionId);
       mainTabs.openKee('overview');
-      openSessionForMainTab?.();
     };
     const icon = <NavigationIcon name={entry.icon} active={active} />;
     return expandedEntry ? (

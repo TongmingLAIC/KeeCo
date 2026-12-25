@@ -54,6 +54,11 @@ vi.mock('../../shared/hooks/useMobileForm', () => ({
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ status: 'authenticated', user: { id: 'test', tenantId: 'test' } })
 }));
+// The resident agent's binding query needs the app's QueryClient; this harness
+// has none, so the shared hook is stubbed to its unbound reading.
+vi.mock('./residentHomeSession', () => ({
+  useKeeHomeSession: () => ({ homeSessionId: undefined, residentStatus: undefined })
+}));
 vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@keeco/shared/auth/authChallengeContext')>();
   return { ...actual, useAuthChallenge: () => ({ requestLogin: vi.fn() }) };

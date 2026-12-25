@@ -47,6 +47,11 @@ vi.mock('@keeco/plugins/projects/client/api/projectMemory', () => ({
 vi.mock('../pages/usePluginUpdates', () => ({
   usePluginUpdates: () => ({ data: { packageKeys: [] } })
 }));
+// The session under test is the resident agent's home session: its host may
+// open the KeeBot main tab; other sessions' hosts drop the request.
+vi.mock('../session/residentHomeSession', () => ({
+  useKeeHomeSession: () => ({ homeSessionId: 'one', residentStatus: 'active' })
+}));
 vi.mock('../pages/PluginLibraryPage', () => ({
   PluginLibraryPage: () => <div>插件目录面板</div>
 }));
@@ -68,7 +73,7 @@ function Address() {
 }
 
 /** The session side of the host: real tab strip plus the request consumer. */
-function SessionHost({ persist = false }: { persist?: boolean }) {
+function SessionHost({ persist = false, sessionId = 'one' }: { persist?: boolean; sessionId?: string }) {
   const tabs = useWorkspaceTabs('test:main-tabs', persist);
   // Mirrors SessionPage's derived read for the rail highlight channel.
   const selected = tabs.tabs.find((tab) => tab.key === tabs.active);
@@ -80,7 +85,7 @@ function SessionHost({ persist = false }: { persist?: boolean }) {
       selected.kind === 'kee')
       ? selected.kind
       : null;
-  useWorkspaceMainTabHost({ ...tabs, activeMainTab, foreground: true });
+  useWorkspaceMainTabHost({ ...tabs, activeMainTab, foreground: true, sessionId });
   return (
     <SessionTabs
       scopeToken={tabs.scopeToken}
@@ -196,6 +201,23 @@ it('opens the KeeBot main tab in place and re-opens stay one tab beside the conv
   // A repeat open re-targets the same single tab instead of stacking another.
   fireEvent.click(screen.getByRole('button', { name: '打开 Kee 标签' }));
   expect(screen.getAllByRole('tab', { name: 'KeeBot' })).toHaveLength(1);
+});
+
+it('never opens the KeeBot main tab in a session that is not its home window', () => {
+  const other = render(
+    <WorkspaceMainTabsProvider>
+      <MemoryRouter initialEntries={['/session/other']}>
+        <Probe action="kee" />
+        <SessionHost sessionId="other" />
+        <Address />
+      </MemoryRouter>
+    </WorkspaceMainTabsProvider>
+  );
+  fireEvent.click(screen.getByRole('button', { name: '打开 Kee 标签' }));
+  // The request stays pending for the home session's host instead of landing
+  // in this session's strip.
+  expect(screen.queryByRole('tab', { name: 'KeeBot' })).toBeNull();
+  other.unmount();
 });
 
 it('closes the project tab once the project is gone instead of retrying the dead API', async () => {

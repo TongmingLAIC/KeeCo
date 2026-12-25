@@ -496,7 +496,10 @@ function SessionPageContent({
   const tabs = useSessionTabs(
     workspaceScope + (session.state.connection === 'revoked' ? ':revoked' : ''),
     Boolean(!remoteSession && user && session.state.connection !== 'revoked'),
-    continuation
+    continuation,
+    true,
+    // A stored kee descriptor only restores into the home session window.
+    !remoteSession && (!keeHome.homeSessionId || keeHome.homeSessionId === sessionId)
   );
   const workspaceOpen = Boolean(tabs.active);
   const mobileReaderOpen = mobile && workspaceOpen;
@@ -588,6 +591,15 @@ function SessionPageContent({
   }, [tabs.active, hasActiveDocument, office.cancelPendingOfficeOpen]);
   const latestTabs = useRef(tabs);
   latestTabs.current = tabs;
+  // The KeeBot main tab is resident to the KeeBot home session window: entering
+  // any other session retracts it silently (no closed record to restore from),
+  // and its stored descriptor never restores into this scope in the first place.
+  const keeHomeSessionId = keeHome.homeSessionId;
+  useEffect(() => {
+    if (!keeHomeSessionId || sessionId === keeHomeSessionId) return;
+    if (!tabs.tabs.some((tab) => tab.kind === 'kee')) return;
+    tabs.forget(['kee']);
+  }, [keeHomeSessionId, sessionId, tabs.tabs, tabs.forget]);
   // Undefined outside a unified-workspace host: standalone renders stay foreground.
   const desktopWindow = useDesktopWindow();
   // A hidden/inactive surface never accepts delivered tabs: queued requests
@@ -612,6 +624,7 @@ function SessionPageContent({
       tabs: tabs.tabs,
       activeMainTab,
       foreground: !workspaceInactive,
+      sessionId,
       open: (tab: SessionTab) => {
         if (workspaceInactive) return;
         tabs.open(tab);
@@ -619,7 +632,7 @@ function SessionPageContent({
       patchTab: tabs.patchTab,
       close: tabs.close
     }),
-    [tabs, workspaceInactive, activeMainTab]
+    [tabs, workspaceInactive, activeMainTab, sessionId]
   );
   // The session window fulfills the workspace's main-tab open requests (rail
   // capability market, retired /projects and /market deep links) as its own tabs.

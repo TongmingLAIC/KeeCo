@@ -1,9 +1,10 @@
 import { useEffect, type ReactNode } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useWorkspaceMainTabs } from '../workspace/WorkspaceMainTabs';
 import { keePanelRequest } from '../workspace/keePanel';
 import { marketPanelRequest } from '../workspace/marketPanel';
 import { materialsPanelRequest } from '../workspace/materialsPanel';
+import { useKeeHomeSession } from './residentHomeSession';
 
 export function projectManagementRedirect(search: string): string | null {
   const params = new URLSearchParams(search);
@@ -54,11 +55,19 @@ export function ProjectSessionEntry({ children }: { children: ReactNode }) {
     if (openMaterials && materialsRequest) openMaterials(materialsRequest.section);
   }, [openMaterials, materialsRequest?.section]);
   // The retired /kee surface lands here with ?kee=<view>; the session window's
-  // KeeBot main tab takes over from there.
+  // KeeBot main tab takes over from there. That tab is resident to the KeeBot
+  // home session window, so a deep link landing on another session steers there
+  // first and its host picks the request up.
   const keeRequest = keePanelRequest(location.search);
+  const navigate = useNavigate();
+  const { sessionId } = useParams<{ sessionId: string }>();
+  const keeHomeSessionId = useKeeHomeSession().homeSessionId;
   useEffect(() => {
-    if (openKee && keeRequest) openKee(keeRequest.view);
-  }, [openKee, keeRequest?.view]);
+    if (!openKee || !keeRequest) return;
+    openKee(keeRequest.view);
+    if (keeHomeSessionId && sessionId !== keeHomeSessionId)
+      navigate('/session/' + keeHomeSessionId);
+  }, [openKee, keeRequest?.view, keeHomeSessionId, sessionId, navigate]);
   // Without the main-tab host (standalone windows) the legacy /projects redirect
   // still carries the project reference to the management page.
   const redirect = openProjects ? null : projectManagementRedirect(location.search);

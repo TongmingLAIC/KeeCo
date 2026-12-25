@@ -850,3 +850,32 @@ it('reveals a collapsed file tree once when a project file tab opens', () => {
   act(() => result.current.openSub(terminalTab('t1')));
   expect(result.current.containers?.editor?.tree.collapsed).toBe(true);
 });
+
+it('forgets a tab silently: no closed or dismissed record can resurrect it', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('forget-kee'));
+  act(() => result.current.open(file('a')));
+  act(() => result.current.open({ key: 'kee', kind: 'kee', title: 'KeeBot' }));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a', 'kee']);
+  act(() => result.current.forget(['kee']));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a']);
+  // The selection moves on instead of pointing at the removed tab.
+  expect(result.current.active).toBe('a');
+  expect(result.current.lastClosed).toBeUndefined();
+});
+
+it('drops a stored kee descriptor when the scope cannot host the tab', () => {
+  writeWorkspaceLayout('kee-residue', {
+    tabs: [
+      { key: 'tool', kind: 'changes', title: '产物与变更' },
+      { key: 'kee', kind: 'kee', title: 'KeeBot', view: 'overview' }
+    ],
+    active: 'kee',
+    full: false
+  });
+  const resident = renderHook(() => useWorkspaceTabs('kee-residue', true, undefined, true, true));
+  expect(resident.result.current.tabs.map((tab) => tab.key)).toEqual(['tool', 'kee']);
+  expect(resident.result.current.active).toBe('kee');
+  const visitor = renderHook(() => useWorkspaceTabs('kee-residue', true, undefined, true, false));
+  expect(visitor.result.current.tabs.map((tab) => tab.key)).toEqual(['tool']);
+  expect(visitor.result.current.active).toBe('tool');
+});
