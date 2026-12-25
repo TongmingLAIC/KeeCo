@@ -2828,6 +2828,8 @@
   "记忆类型": "Memory type",
   "记忆归属": "Memory visibility",
   "全部归属": "All visibility levels",
+  "其他类型": "Other type",
+  "其他归属": "Other visibility",
   "记忆分页": "Memory pages",
   "记忆详情": "Memory details",
   "写入时间": "Written",
@@ -16496,5 +16498,8 @@
   "全部修改": "All changes",
   "高优先级": "High priority",
   "中优先级": "Medium priority",
-  "低优先级": "Low priority"
+  "低优先级": "Low priority",
+  "通用": "General",
+  "模型特性": "Model feature",
+  "计费": "Billing"
 }

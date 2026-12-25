@@ -20,6 +20,11 @@ import type {
 import { ProPageContainer } from '@keeco/components/advanced';
 
 import { formatActivityDateTime } from '@keeco/shared/format';
+import {
+  importDiagnosticLabel,
+  importInspectionCheckLabel,
+  importResolutionMessage
+} from '@keeco/shared/importDiagnostics';
 import { agentImportStudioPath, agentLibraryPath, agentStudioPath } from './agentRoutes';
 
 import './agentImportStudio.css';
@@ -474,7 +479,7 @@ function GitImportRecord({
                     <ul className="agent-import-list" aria-label="需要确认的事项">
                       {run.resolutionItems.map((item) => (
                         <li key={item.code + item.path}>
-                          {item.message}
+                          {importResolutionMessage(item.code, item.message)}
                           <small>{item.path}</small>
                         </li>
                       ))}
@@ -483,14 +488,18 @@ function GitImportRecord({
                 )}
                 {run.diagnosticCodes.length > 0 && (
                   <DetailSection title="诊断代码">
-                    <p className="agent-import-text">{run.diagnosticCodes.join('、')}</p>
+                    <p className="agent-import-text">
+                      {run.diagnosticCodes.map(importDiagnosticLabel).join('、')}
+                    </p>
                   </DetailSection>
                 )}
                 {run.artifactInspection?.checks.length ? (
                   <DetailSection title="构建检查">
                     <ul className="agent-import-list">
                       {run.artifactInspection.checks.map((check) => (
-                        <li key={check.key}>{check.summary || check.key}</li>
+                        <li key={check.key}>
+                          {importInspectionCheckLabel(check.key, check.summary)}
+                        </li>
                       ))}
                     </ul>
                   </DetailSection>

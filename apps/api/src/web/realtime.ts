@@ -703,7 +703,8 @@ export async function mountRealtime(d: ProductRoutesScope) {
       hostBundleRestoreFilter(webBundles)
     );
     await standardPlugins.restoreProcessResources(['model-service']);
-    readInstalledModelServicesFrom(standardPlugins);
+    const releaseModelServices = readInstalledModelServicesFrom(standardPlugins);
+    app.addHook('onClose', async () => releaseModelServices());
   }
   await app.ready();
   if (!runtime.harness.activeGeneration)

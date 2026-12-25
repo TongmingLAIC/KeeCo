@@ -270,3 +270,21 @@ it('shows the selected plugin name and return control in the mobile top bar', ()
   fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));
   expect(onBack).toHaveBeenCalledOnce();
 });
+
+it('names unknown plugin action and blocker codes instead of leaking them', () => {
+  const onAction = vi.fn();
+  render(
+    <PluginProductDetail
+      document={{
+        ...document,
+        release: null,
+        actions: [{ code: 'future_action', executable: true, blockers: ['future_blocker'] }]
+      }}
+      onAction={onAction}
+    />,
+    { wrapper: MemoryRouter }
+  );
+  expect(screen.getByRole('button', { name: '其他操作' })).toBeTruthy();
+  expect(screen.getByText('暂不可用')).toBeTruthy();
+  expect(screen.queryByText(/future_action|future_blocker/)).toBeNull();
+});

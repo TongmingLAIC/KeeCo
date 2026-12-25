@@ -86,8 +86,6 @@ export function githubProviderDefinition(
         const now = Date.now();
         const expiresAt = now + Number(expiresIn) * 1000;
         const refreshExpiresAt = now + Number(refreshExpiresIn) * 1000;
-        const expiresDate = new Date(expiresAt);
-        const refreshExpiresDate = new Date(refreshExpiresAt);
         if (
           typeof expiresIn !== 'number' ||
           !Number.isFinite(expiresIn) ||
@@ -111,7 +109,7 @@ export function githubProviderDefinition(
             typeof body['scope'] === 'string'
               ? body['scope'].split(/[ ,]+/).filter(Boolean)
               : [...grantedScopes],
-          expiresAt: expiresDate.toISOString()
+          expiresAt: new Date(expiresAt).toISOString()
         };
       },
       async accountInfo(fetch) {

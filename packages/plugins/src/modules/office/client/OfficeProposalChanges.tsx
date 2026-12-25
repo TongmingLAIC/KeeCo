@@ -11,7 +11,7 @@ import {
   type XlsxSheet
 } from '@keeco/shared/api/types/office';
 import { sheetCellPosition, sheetWindowCovers } from './officeSheetWindow';
-import { officeSlideLayoutLabels } from './OfficePptAdvancedTools';
+import { officeSlideLayoutLabel } from './OfficePptAdvancedTools';
 import { officeThemeLayoutNames } from './officeThemeLayoutNames';
 
 type Entry = { label: string; content: string; format?: string };
@@ -280,6 +280,7 @@ const shapePresetValues: Record<string, string> = {
   line: '直线',
   text: '文本框'
 };
+const shapePresetLabel = (preset: string) => shapePresetValues[preset] ?? '其他形状';
 const readingOrderValues: Record<string, string> = {
   '0': '上下文',
   '1': '从左到右',
@@ -306,6 +307,7 @@ const chartKindValues: Record<string, string> = {
   pie: '饼图',
   doughnut: '圆环图'
 };
+const chartKindLabel = (kind: string) => chartKindValues[kind] ?? '其他图表';
 // A PDF page carries every annotation the file declares; its `type` is the raw
 // PDF subtype. Name the common ones; an unlisted subtype stays as written.
 const pdfAnnotationTypes: Record<string, string> = {
@@ -326,7 +328,7 @@ const pdfAnnotationTypes: Record<string, string> = {
   Popup: '弹出注释'
 };
 function slideLayoutLabel(layout: string): string {
-  return officeThemeLayoutNames[layout] ?? officeSlideLayoutLabels[layout] ?? layout;
+  return officeThemeLayoutNames[layout] ?? officeSlideLayoutLabel(layout);
 }
 /** The slide-level facts a deck edits besides its elements: layout, footer,
  *  page-number placeholder, hidden flag, background and show transition. */
@@ -339,7 +341,7 @@ function describeSlide(slide: NonNullable<OfficeInspectResult['slides']>[number]
     slide.hidden ? '隐藏：是' : '',
     slide.backgroundColor ? `背景：${slide.backgroundColor}` : '',
     transition
-      ? `切换效果：${transitionValues[transition.effect] ?? transition.effect}${
+      ? `切换效果：${transitionValues[transition.effect] ?? '其他效果'}${
           transition.durationMs !== undefined ? `（${transition.durationMs} 毫秒）` : ''
         }`
       : ''
@@ -352,7 +354,11 @@ function elementLabel(name: string, kind: string): string {
   if (kind === 'picture') return '图片';
   if (kind === 'table') return '表格';
   if (kind === 'chart') return '图表';
-  return name || kind;
+  if (name) return name;
+  if (kind === 'shape') return '形状';
+  if (kind === 'group') return '组合';
+  if (kind === 'line') return '线条';
+  return '其他元素';
 }
 function wordBlockLabel(block: DocxBlock): string {
   if (block.type === 'table') {
@@ -444,6 +450,9 @@ const codeValueLabels: Record<string, Record<string, string>> = {
   lineSpacingRule: lineSpacingRuleValues,
   textAlignment: textAlignmentValues
 };
+const codeValueFallbacks: Record<string, string> = {
+  shapePreset: '其他形状'
+};
 const cellAnchorValues: Record<string, string> = {
   top: '顶端',
   center: '居中',
@@ -523,7 +532,7 @@ function describeWordBlock(block: DocxBlock): string[] {
       .map(
         (image) =>
           `图片（${image.imageId}）：不可预览${
-            image.reason ? `（${imageReasonValues[image.reason] ?? image.reason}）` : ''
+            image.reason ? `（${imageReasonValues[image.reason] ?? '其他原因'}）` : ''
           }`
       ),
     block.pageBreakBefore ? '段前分页：是' : '',
@@ -534,7 +543,7 @@ function describeWordBlock(block: DocxBlock): string[] {
     // diff over text alone would miss an added shape, text box or ruby guide.
     ...(block.shapes ?? []).map(
       (shape) =>
-        `形状：${shapePresetValues[shape.preset] ?? shape.preset}（${shape.widthPt} × ${shape.heightPt} pt）`
+        `形状：${shapePresetLabel(shape.preset)}（${shape.widthPt} × ${shape.heightPt} pt）`
     ),
     ...(block.textBoxes ?? []).map(
       (box) => `文本框：${box.text}（${box.widthPt} × ${box.heightPt} pt）`
@@ -580,7 +589,9 @@ function describeSheetPrint(sheet: XlsxSheet): string[] {
   const print = sheet.printOptions;
   const fit = sheet.pageFit;
   return [
-    sheet.pageOrientation ? `页面方向：${pageOrientationValues[sheet.pageOrientation]}` : '',
+    sheet.pageOrientation
+      ? `页面方向：${pageOrientationValues[sheet.pageOrientation] ?? '其他方向'}`
+      : '',
     sheet.paperSize ? `纸张：${sheet.paperSize}` : '',
     sheet.pageScale !== undefined && sheet.pageScale !== 100 ? `缩放：${sheet.pageScale}%` : '',
     fit ? `调整为：${fit.width} 页宽 × ${fit.height} 页高` : '',
@@ -590,14 +601,16 @@ function describeSheetPrint(sheet: XlsxSheet): string[] {
     sheet.rowPageBreaks?.length ? `分页行：${sheet.rowPageBreaks.join('、')}` : '',
     sheet.columnPageBreaks?.length ? `分页列：${sheet.columnPageBreaks.join('、')}` : '',
     sheet.firstPageNumber !== undefined ? `起始页码：${sheet.firstPageNumber}` : '',
-    sheet.pageOrder ? `打印顺序：${pageOrderValues[sheet.pageOrder]}` : '',
+    sheet.pageOrder ? `打印顺序：${pageOrderValues[sheet.pageOrder] ?? '其他顺序'}` : '',
     sheet.printBlackAndWhite ? '黑白打印：是' : '',
     sheet.printDraft ? '草稿质量：是' : '',
     sheet.printCopies !== undefined && sheet.printCopies !== 1
       ? `打印份数：${sheet.printCopies}`
       : '',
-    sheet.printCellComments ? `批注打印：${cellCommentsValues[sheet.printCellComments]}` : '',
-    sheet.printErrors ? `错误值打印：${printErrorsValues[sheet.printErrors]}` : '',
+    sheet.printCellComments
+      ? `批注打印：${cellCommentsValues[sheet.printCellComments] ?? '其他方式'}`
+      : '',
+    sheet.printErrors ? `错误值打印：${printErrorsValues[sheet.printErrors] ?? '其他方式'}` : '',
     print?.gridLines === false ? '打印网格线：否' : '',
     print?.headings === false ? '打印行列标号：否' : '',
     print?.horizontalCentered ? '水平居中：是' : '',
@@ -734,7 +747,7 @@ function describeSheetStructure(sheet: XlsxSheet): string[] {
     sheet.zoomToFit ? '按窗口缩放：是' : '',
     sheet.showRuler ? '显示标尺：是' : '',
     sheet.hideWhitespace ? '分页预览隐藏空白：是' : '',
-    sheet.viewMode ? `视图模式：${viewModeValues[sheet.viewMode]}` : '',
+    sheet.viewMode ? `视图模式：${viewModeValues[sheet.viewMode] ?? '其他视图'}` : '',
     sheet.outlineSymbols === false ? '分级显示符号：隐藏' : '',
     sheet.outlineSummaryBelow === false ? '汇总行在上方：是' : '',
     sheet.outlineSummaryRight === false ? '汇总列在左侧：是' : '',
@@ -746,9 +759,7 @@ function describeSheetStructure(sheet: XlsxSheet): string[] {
     // changes what the reviewer can do; the engine states the reason.
     sheet.editable === false
       ? `可编辑：否${sheet.readOnlyReason ? `（${sheet.readOnlyReason}）` : ''}${
-          sheet.readOnlyCode
-            ? `［${readOnlyCodeValues[sheet.readOnlyCode] ?? sheet.readOnlyCode}］`
-            : ''
+          sheet.readOnlyCode ? `［${readOnlyCodeValues[sheet.readOnlyCode] ?? '只读'}］` : ''
         }`
       : '',
     sheet.pivotReadOnly ? '透视区域只读：是' : '',
@@ -821,7 +832,9 @@ function describeWordTable(block: DocxBlock): string[] {
       cell.verticalAlign
         ? `垂直对齐：${wordVerticalValues[cell.verticalAlign] ?? cell.verticalAlign}`
         : '',
-      cell.textDirection ? `文字方向：${wordTextDirectionValues[cell.textDirection]}` : '',
+      cell.textDirection
+        ? `文字方向：${wordTextDirectionValues[cell.textDirection] ?? '其他方向'}`
+        : '',
       cell.noWrap ? '不换行' : '',
       cell.fitText ? '缩小填充' : '',
       cell.widthPt !== undefined ? `列宽：${cell.widthPt} pt` : '',
@@ -918,7 +931,7 @@ function describe(value: Record<string, unknown>) {
             ? '是'
             : '否'
           : typeof entry === 'string' || typeof entry === 'number'
-            ? (codeValueLabels[key]?.[String(entry)] ?? entry)
+            ? (codeValueLabels[key]?.[String(entry)] ?? codeValueFallbacks[key] ?? entry)
             : String(entry);
       return [`${label}：${text}`];
     }),
@@ -1006,15 +1019,15 @@ function describeDocument(view: OfficeInspectResult): string[] {
         layout.columnSpacePt !== undefined ? `分栏间距：${layout.columnSpacePt} pt` : '',
         layout.lineGridPt !== undefined ? `行网格：${layout.lineGridPt} pt` : '',
         layout.lineNumbers
-          ? `行号：${layout.lineNumberRestart ? lineNumberRestartValues[layout.lineNumberRestart] : '开'}`
+          ? `行号：${layout.lineNumberRestart ? (lineNumberRestartValues[layout.lineNumberRestart] ?? '其他编号方式') : '开'}`
           : '',
         layout.pageNumberFormat
-          ? `页码格式：${pageNumberFormatValues[layout.pageNumberFormat]}`
+          ? `页码格式：${pageNumberFormatValues[layout.pageNumberFormat] ?? '其他格式'}`
           : '',
         layout.pageNumberStart !== undefined ? `起始页码：${layout.pageNumberStart}` : '',
         layout.pageBorder === 'box' ? '页面边框：方框' : '',
         layout.pageVerticalAlign && layout.pageVerticalAlign !== 'top'
-          ? `垂直对齐：${pageVerticalAlignValues[layout.pageVerticalAlign]}`
+          ? `垂直对齐：${pageVerticalAlignValues[layout.pageVerticalAlign] ?? '其他对齐'}`
           : ''
       ].filter(Boolean)
     : [];
@@ -1079,13 +1092,11 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
     view.editable === false
       ? `可编辑：否${view.readOnlyReason ? `（${view.readOnlyReason}）` : ''}`
       : '',
-    view.readOnlyCode
-      ? `只读原因码：${readOnlyCodeValues[view.readOnlyCode] ?? view.readOnlyCode}`
-      : '',
+    view.readOnlyCode ? `只读原因码：${readOnlyCodeValues[view.readOnlyCode] ?? '只读'}` : '',
     view.sheetStructureEditable === false
       ? `工作表结构可编辑：否${view.sheetStructureReason ? `（${view.sheetStructureReason}）` : ''}${
           view.sheetStructureConstraint
-            ? `［${structureConstraintValues[view.sheetStructureConstraint] ?? view.sheetStructureConstraint}］`
+            ? `［${structureConstraintValues[view.sheetStructureConstraint] ?? '结构受限'}］`
             : ''
         }`
       : '',
@@ -1096,11 +1107,11 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
     ...(view.createdPdfNotes ?? []).map(
       (note) => `新建批注：${note.clientRef} → ${note.annotationId}`
     ),
-    view.encoding ? `编码：${encodingValues[view.encoding] ?? view.encoding}` : '',
+    view.encoding ? `编码：${encodingValues[view.encoding] ?? '其他编码'}` : '',
     view.characterCount !== undefined ? `字符数：${view.characterCount}` : '',
     view.lineCount !== undefined ? `行数：${view.lineCount}` : '',
     ...Object.entries(view.statistics ?? {}).map(
-      ([key, value]) => `${statisticValues[key] ?? key}：${value}`
+      ([key, value]) => `${statisticValues[key] ?? '其他统计'}：${value}`
     )
   ].filter(Boolean);
   // A partial (selection) view carries only the selected objects, so it does
@@ -1127,7 +1138,7 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
           element.text,
           ...describeGeometry(element),
           element.capability !== 'editableVerified'
-            ? `可编辑文字：否（${capabilityValues[element.capability] ?? element.capability}）`
+            ? `可编辑文字：否（${capabilityValues[element.capability] ?? '不可编辑'}）`
             : '',
           element.transformEditable === false ? '可变换：否' : '',
           element.parentId ? `所属组合：${element.parentId}` : '',
@@ -1145,7 +1156,7 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
           }) ?? []),
           ...(element.chart
             ? [
-                `图表类型：${chartKindValues[element.chart.kind] ?? element.chart.kind}`,
+                `图表类型：${chartKindLabel(element.chart.kind)}`,
                 element.chart.title ? `图表标题：${element.chart.title}` : '',
                 element.chart.showLegend !== undefined
                   ? `显示图例：${element.chart.showLegend ? '是' : '否'}`
@@ -1327,7 +1338,7 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
           : '',
         page.text ? `文字：${page.text}` : '',
         page.textPositionStatus && page.textPositionStatus !== 'available'
-          ? `文字定位：${textPositionStatusValues[page.textPositionStatus]}`
+          ? `文字定位：${textPositionStatusValues[page.textPositionStatus] ?? '其他状态'}`
           : '',
         page.truncated ? '文字已截断' : '',
         `视图框：${page.viewBox.join(', ')} pt`,

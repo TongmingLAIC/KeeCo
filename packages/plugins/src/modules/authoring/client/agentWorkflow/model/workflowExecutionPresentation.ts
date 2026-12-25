@@ -356,7 +356,7 @@ const EFFECT_STATUS_LABELS: Readonly<Record<string, string>> = {
 
 /** Effect status is a ledger enum; never print the raw code to the operator. */
 export function workflowEffectStatusLabel(status: string): string {
-  return EFFECT_STATUS_LABELS[status] ?? status;
+  return EFFECT_STATUS_LABELS[status] ?? '状态更新中';
 }
 
 export function workflowFailurePresentation(failureCode: string): WorkflowFailurePresentation {

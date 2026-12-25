@@ -213,14 +213,6 @@
 .enterprise-login-root .enterprise-login:not(.keeco-overlay-sheet) .enterprise-login-footer {
   margin-top: var(--keeco-space-6);
 }
-.enterprise-login:not(.keeco-overlay-sheet)
-  .local-device-enterprise-actions
-  > .keeco-button:first-child:not(:disabled) {
-  color: var(--keeco-color-on-primary);
-  background: var(--keeco-primary-fill);
-  border: 0;
-  border-radius: var(--keeco-radius-lg);
-}
 .local-device-enterprise-actions {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -230,12 +222,9 @@
 }
 .enterprise-login .local-device-enterprise-actions > .keeco-button:first-child {
   min-height: 50px;
-  font-size: var(--keeco-font-content);
-  font-weight: var(--keeco-weight-strong);
 }
 .enterprise-login .local-device-enterprise-actions > .keeco-button + .keeco-button {
   margin-inline-start: 0;
-  color: var(--login-muted);
   min-height: 44px;
 }
 .local-device-actions {

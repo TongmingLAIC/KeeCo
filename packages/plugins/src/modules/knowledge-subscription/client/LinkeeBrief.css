@@ -130,11 +130,6 @@
 }
 .knowledge-workspace .brief-search {
   margin-inline-start: auto;
-  color: var(--keeco-catalog-secondary);
-  min-height: 38px;
-  min-width: 218px;
-  background: color-mix(in srgb, var(--keeco-catalog-canvas) 78%, var(--keeco-catalog-tint));
-  font-size: 13px;
 }
 .brief-search kbd {
   margin-inline-start: 48px;
@@ -301,8 +296,6 @@
   border: none;
 }
 .brief-drawer .brief-actions button:not([data-button-type='primary']) {
-  color: var(--keeco-color-primary-on-soft);
-  border-color: var(--keeco-color-primary-border);
   min-height: 38px;
 }
 .brief-drawer .brief-actions .knowledge-inline {

@@ -225,9 +225,6 @@
     var(--keeco-console-sidebar-end, var(--keeco-color-bg-container))
   );
 }
-.console-frame[data-surface] .console-sidebar .admin-console-menu {
-  background: transparent;
-}
 .console-frame[data-surface] .console-sidebar[data-collapsed='false'] .console-menu-scroll {
   padding-inline: var(--console-nav-inset) calc(var(--console-nav-inset) - 1px);
 }

@@ -596,11 +596,14 @@ export class ConnectionInvocationService {
     if (provider.hooks.credentialSourceAllowed?.({ authMethod: connection.authMethod }) === false)
       return required('reauth', candidates);
     const refreshable = !!this.options.refresh && !!provider.hooks.refresh;
-    const expires = connection.expiresAt ? Date.parse(connection.expiresAt) : null;
+    const nowMs = this.now().getTime();
+    const expires = connection.expiresAt !== null ? Date.parse(connection.expiresAt) : null;
     if (
       connection.status !== 'active' ||
       (expires !== null &&
-        (!Number.isFinite(expires) || (expires <= this.now().getTime() && !refreshable)))
+        (!Number.isFinite(expires) ||
+          !Number.isFinite(nowMs) ||
+          (expires <= nowMs && !refreshable)))
     )
       return required('reauth', candidates, connection.grantedScopes);
     if (
@@ -1084,7 +1087,7 @@ export class ConnectionInvocationService {
         decisionStatus(decision.effect)
       );
 
-    if (decision.expiresAt && Date.parse(decision.expiresAt) <= this.now().getTime())
+    if (isExpiredAt(decision.expiresAt, this.now().getTime()))
       throw new ConnectionInvokeError('authorization_refused', '操作授权已过期');
 
     const boundary = new EffectBoundary(input.markEffectStarted);
@@ -1137,7 +1140,7 @@ export class ConnectionInvocationService {
           decisionStatus(live.effect)
         );
       if (
-        (live.expiresAt && Date.parse(live.expiresAt) <= this.now().getTime()) ||
+        isExpiredAt(live.expiresAt, this.now().getTime()) ||
         live.policyVersion !== decision.policyVersion ||
         JSON.stringify(live.obligations) !== JSON.stringify(decision.obligations)
       )
@@ -1162,11 +1165,7 @@ export class ConnectionInvocationService {
             current.externalAccountId !== externalAccountId))
       )
         throw new ConnectionInvokeError('connection_forbidden', '连接归属已改变');
-      if (
-        !beforeRefresh &&
-        current.expiresAt &&
-        Date.parse(current.expiresAt) <= this.now().getTime()
-      )
+      if (!beforeRefresh && isExpiredAt(current.expiresAt, this.now().getTime()))
         throw new ConnectionInvokeError('connection_expired', '连接的授权已过期');
       if (
         (current.enabledOperations.length && !current.enabledOperations.includes(operation.id)) ||
@@ -1179,7 +1178,7 @@ export class ConnectionInvocationService {
         throw new ConnectionInvokeError('connector_unknown', '连接器已卸载或更新');
       if (this.requireProvider(connector) !== provider)
         throw new ConnectionInvokeError('provider_missing', '提供方已卸载或更新');
-      if (decision.expiresAt && Date.parse(decision.expiresAt) <= this.now().getTime())
+      if (isExpiredAt(decision.expiresAt, this.now().getTime()))
         throw new ConnectionInvokeError('authorization_refused', '操作授权已过期');
       assertImplementation();
       if (resourceFailure) throw resourceFailure;
@@ -1200,7 +1199,7 @@ export class ConnectionInvocationService {
     // An expired credential may be refreshed, but never before both authorities
     // admit this operation. Only this pre-refresh check tolerates its expiry.
     if (input.validateResourceAuthority) await validateCredentialAuthority(true);
-    if (connection.expiresAt && this.now().getTime() >= Date.parse(connection.expiresAt)) {
+    if (isExpiredAt(connection.expiresAt, this.now().getTime())) {
       if (connector.includeGrant && !input.validateResourceAuthority)
         await validateCredentialAuthority(true);
       const refreshed = await this.options.refresh?.refresh({
@@ -1436,9 +1435,18 @@ export class ConnectionInvocationService {
     return records.filter(
       (record) =>
         record.status === 'active' &&
-        (refreshable || !record.expiresAt || Date.parse(record.expiresAt) > now)
+        (record.expiresAt === null ||
+          (Number.isFinite(now) &&
+            Number.isFinite(Date.parse(record.expiresAt)) &&
+            (refreshable || Date.parse(record.expiresAt) > now)))
     );
   }
+}
+
+function isExpiredAt(expiresAt: string | null | undefined, nowMs: number): boolean {
+  if (expiresAt === null || expiresAt === undefined) return false;
+  const parsed = Date.parse(expiresAt);
+  return !Number.isFinite(parsed) || !Number.isFinite(nowMs) || parsed <= nowMs;
 }
 
 async function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {

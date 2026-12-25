@@ -863,6 +863,8 @@ export async function composeApplications(d: SessionResourcesScope) {
     preparing.set(key, operation);
     return operation;
   };
+  let releaseModelServices: (() => void) | undefined;
+  app.addHook('onClose', async () => releaseModelServices?.());
   const restoreLocalBundles = async (
     service: Parameters<typeof initializeHostBundle>[0],
     actor: StandardActor
@@ -870,7 +872,9 @@ export async function composeApplications(d: SessionResourcesScope) {
     options.onStartupStage?.('builtin-apps');
     await restoreLocalBundleResources(service, actor, hostBundles);
     await service.restoreProcessResources(['model-service']);
-    readInstalledModelServicesFrom(service);
+    const releasePrevious = releaseModelServices;
+    releaseModelServices = readInstalledModelServicesFrom(service);
+    releasePrevious?.();
     // An existing installation, including a tombstone, is a persisted user choice.
     const known = await service.listInstallations(actor, 'bundle-host');
     const initialized = known.some(

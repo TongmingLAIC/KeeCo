@@ -39,8 +39,6 @@
 .platform-report-links .keeco-button {
   min-height: calc(var(--keeco-space-12) - var(--keeco-space-1) / 2);
   justify-content: space-between;
-  background: var(--keeco-color-bg-fill);
-  color: var(--keeco-color-text-body);
 }
 .platform-report-links svg {
   color: var(--keeco-color-text-secondary);

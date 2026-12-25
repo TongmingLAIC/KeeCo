@@ -134,7 +134,7 @@ const scopeLabel = (scope: string) =>
   copy(
     ({ repo: '项目', user: '用户', system: '系统', admin: '管理员' } as Record<string, string>)[
       scope
-    ] ?? scope
+    ] ?? '其他范围'
   );
 const stateLabel = (state: string) =>
   copy(
@@ -151,7 +151,7 @@ const stateLabel = (state: string) =>
         'keeco-only': '此版本依赖 KeeCo 运行环境，可在 KeeCo 会话中使用。',
         'other-version': '已链接其他版本'
       } as Record<string, string>
-    )[state] ?? state
+    )[state] ?? '状态待确认'
   );
 
 export function FrameworkSkillDisclosure({

@@ -1,5 +1,11 @@
 import { useEffect, useRef } from 'react';
-import { Button, GlobalTagList, Popover } from '@keeco/components/basic';
+import {
+  Button,
+  FeatureAction,
+  GlobalTagList,
+  OverflowTagButton,
+  Popover
+} from '@keeco/components/basic';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import collaboration from './artwork/collaboration.png';
@@ -42,6 +48,8 @@ export function PluginSearch({
     <div className="application-search plugin-search">
       <img src={searchIcon} alt="" />
       <UnifiedSearchInput
+        presentation="catalog"
+        reserveTrailingHint={!value}
         inputRef={input}
         showLeadingIcon={false}
         aria-label={label}
@@ -57,18 +65,26 @@ export function PluginSearch({
 
 export function CollaborationBanner({ active, onToggle }: { active: boolean; onToggle(): void }) {
   return (
-    <button type="button" className="plugin-banner" onClick={onToggle} aria-pressed={active}>
-      <img alt="" src={collaboration} />
-      <span>{copy('协作插件')}</span>
-      <strong>{copy('连接你的协作工具')}</strong>
-      <span>{copy('在工作空间里使用白板、日历和团队消息。')}</span>
-    </button>
+    <FeatureAction
+      image={collaboration}
+      eyebrow={copy('协作插件')}
+      title={copy('连接你的协作工具')}
+      description={copy('在工作空间里使用白板、日历和团队消息。')}
+      pressed={active}
+      onClick={onToggle}
+    />
   );
 }
 
 export function PluginViewToggle({ rows, onToggle }: { rows: boolean; onToggle(): void }) {
   return (
-    <Button type="text" className="plugin-view-toggle" aria-pressed={rows} onClick={onToggle}>
+    <Button
+      type="text"
+      presentation="catalog-view"
+      className="plugin-view-toggle"
+      aria-pressed={rows}
+      onClick={onToggle}
+    >
       <img alt="" src={manageIcon} />
       {copy(rows ? '返回' : '管理')}
     </Button>
@@ -83,7 +99,7 @@ export function PluginImportFooter({ onImport, busy }: { onImport(): void; busy:
         <strong>{copy('从文件导入插件')}</strong>
         <span>{copy('选择插件目录')}</span>
       </div>
-      <Button type="text" disabled={busy} onClick={onImport}>
+      <Button type="text" presentation="catalog-import" disabled={busy} onClick={onImport}>
         {copy('导入插件')}
       </Button>
     </div>
@@ -99,9 +115,7 @@ export function PluginTags({ keywords }: { keywords: string[] }) {
           trigger={['hover', 'focus']}
           content={<GlobalTagList labels={keywords.slice(3)} size="small" />}
         >
-          <button className="plugin-more-tags" type="button" aria-label={copy('其余标签')}>
-            +{keywords.length - 3}
-          </button>
+          <OverflowTagButton count={keywords.length - 3} label={copy('其余标签')} />
         </Popover>
       )}
     </>

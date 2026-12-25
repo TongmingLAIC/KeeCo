@@ -17,13 +17,7 @@
   gap: var(--keeco-space-1);
   max-inline-size: 100%;
   min-inline-size: 0;
-  color: var(--message-muted, var(--keeco-color-text-secondary));
-  font-size: var(--message-detail-size, var(--keeco-font-control));
   cursor: pointer;
-}
-.sess-plugin-trigger.keeco-button:is(:hover, :focus-visible, [aria-expanded='true']) {
-  color: var(--message-ink, var(--keeco-color-text-body));
-  background: transparent;
 }
 .sess-plugin-trigger > :is(.sess-plugin-tag, .sess-plugin-state) {
   color: inherit;

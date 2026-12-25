@@ -22,7 +22,7 @@ import {
 } from '@keeco/model-gateway';
 import { openSqliteModelPublicationRevisionStore } from './helpers/local-stores.js';
 
-it('generates and publishes reviewed session candidates in one KeeCo-Creation plugin', async () => {
+it('generates and publishes reviewed session candidates in one KeeCo Creator plugin', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-creation-'));
   const key = randomBytes(32);
   let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
@@ -113,7 +113,7 @@ it('generates and publishes reviewed session candidates in one KeeCo-Creation pl
       expect.objectContaining({
         key: 'keeco-creation',
         packageKey: creationPackage.packageKey,
-        name: { 'zh-CN': 'KeeCo 创作', en: 'KeeCo-Creation' }
+        name: { 'zh-CN': 'KeeCo 创作', en: 'KeeCo Creator' }
       })
     );
     expect(

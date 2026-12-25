@@ -38,18 +38,20 @@ function cost(value: number | null | undefined, currency: string | undefined) {
 function RoutingRecord({ record }: { record: ModelRoutingRecord }) {
   const { snapshot, selected, applied } = record;
   const mode =
-    record.mode === 'observe'
-      ? copy('仅观察')
-      : record.mode === 'auto'
-        ? copy('自动')
-        : record.mode;
+    record.mode === 'off'
+      ? copy('关闭')
+      : record.mode === 'observe'
+        ? copy('仅观察')
+        : record.mode === 'auto'
+          ? copy('自动')
+          : copy('其他模式');
   const strategy = selected.receipt;
   const strategyName =
     strategy?.id === 'model.priority'
       ? copy('按我的顺序')
       : strategy?.id === 'model.role-cost'
         ? copy('按预计费用')
-        : strategy?.id;
+        : copy('其他策略');
   const explanation = modelRoutingReasonExplanation(selected.reason);
   const defaultName = snapshot
     ? recordedName(record, snapshot.defaultKey)
@@ -156,7 +158,7 @@ function RoutingRecord({ record }: { record: ModelRoutingRecord }) {
                   <dd>
                     {Object.hasOwn(roles, snapshot.role)
                       ? copy(roles[snapshot.role]!)
-                      : snapshot.role}
+                      : copy('其他角色')}
                   </dd>
                 </div>
                 {strategy?.id === 'model.role-cost' && (

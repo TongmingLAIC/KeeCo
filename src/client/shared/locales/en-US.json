@@ -1222,6 +1222,7 @@
     "incomplete_gateway_stream": "The model stream ended before completion. Please retry.",
     "language_save_failed": "Could not save the language preference. Please retry.",
     "hub_source_not_configured": "The skill community source or publishing address is not configured.",
+    "hub_incompatible_platform": "The skill instructions declare their own runtime requirements. Install on a compatible device.",
     "hub_invalid_request": "Check the skill, version and platform fields.",
     "hub_credential_unavailable": "The skill source credentials are unavailable. Check the connection.",
     "hub_artifact_unavailable": "The skill package or an attachment is unavailable. Restore it and retry.",

@@ -36,7 +36,8 @@ import {
 } from './sandboxWire';
 import './PlatformSandboxesPage.css';
 
-const label = (labels: Record<string, string>, value: string) => labels[value] ?? (value || '—');
+const label = (labels: Record<string, string>, value: string, fallback: string) =>
+  labels[value] ?? (value ? fallback : '—');
 const denied = (status?: number) => status === 401 || status === 403;
 
 function LaneFailure({ forbidden, retry }: { forbidden: boolean; retry: () => void }) {
@@ -130,7 +131,7 @@ function ExecutionLane({
   const detail = data?.id === lane.id ? data : undefined;
   const provider = detail?.provider || lane.provider;
   const capabilities = detail?.capabilities ?? lane.capabilities;
-  const title = label(kindLabels, lane.kind);
+  const title = label(kindLabels, lane.kind, '其他隔离通道类型');
   const view = params.get('view');
   const selected = params.get('sandbox');
   const visible = selected === lane.id;
@@ -241,9 +242,11 @@ function ExecutionLane({
     );
   const checks = diagnosis?.result.checks ?? [];
   const passed = checks.length > 0 && checks.every((check) => check.status === 'ok');
-  const status = lane.status === 'active' ? '运行中' : lane.status || '状态未知';
+  const status = lane.status === 'active' ? '运行中' : lane.status ? '其他状态' : '状态未知';
   const isolation = detail?.osIsolation ?? provider === 'os-isolated-process';
-  const network = detail?.networkPolicy ? label(networkLabels, detail.networkPolicy) : '—';
+  const network = detail?.networkPolicy
+    ? label(networkLabels, detail.networkPolicy, '其他网络策略')
+    : '—';
   const showCheck = () => (diagnosis ? select('diagnosis') : void run());
   const showList = () => select('capabilities');
   const capabilityLink = (
@@ -254,7 +257,7 @@ function ExecutionLane({
   const rows = [
     {
       name: '运行方式',
-      description: label(providerLabels, provider),
+      description: label(providerLabels, provider, '其他运行方式'),
       state: status,
       color: lane.status === 'active' ? 'processing' : 'default',
       action: '查看详情',
@@ -477,7 +480,7 @@ function ExecutionLane({
               <dl className="platform-fields">
                 <div>
                   <dt>运行方式</dt>
-                  <dd>{label(providerLabels, provider)}</dd>
+                  <dd>{label(providerLabels, provider, '其他运行方式')}</dd>
                 </div>
                 <div>
                   <dt>系统级隔离</dt>

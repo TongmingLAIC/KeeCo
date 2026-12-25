@@ -36,6 +36,14 @@ import { resolveProviderOptions } from './types.js';
 // next request replays it.
 const newCallId = () => `call_${newEntityId()}`;
 
+function reasoningField(record: Record<string, unknown>): string | undefined {
+  for (const key of ['reasoning_content', 'reasoning']) {
+    const value = record[key];
+    if (typeof value === 'string' && value) return value;
+  }
+  return undefined;
+}
+
 /** Byte-chunk concatenation without a Node `Buffer` (Uint8Array in/out). */
 function concatBytes(chunks: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
   let total = 0;
@@ -65,7 +73,7 @@ function parseOpenAiResponse(
       'model provider response carried no message'
     );
   const content = message['content'];
-  const reasoning = message['reasoning_content'];
+  const reasoning = reasoningField(message);
   const parts = Array.isArray(content) ? outputContent(content, 'openai.chat') : [];
   const audio = asRecord(message['audio']);
   if (typeof audio?.data === 'string')
@@ -98,12 +106,14 @@ function parseOpenAiResponse(
       ...(parts.length
         ? {
             contentParts: [
-              ...(typeof content === 'string' ? [{ type: 'text' as const, text: content }] : []),
+              ...(typeof content === 'string' && content
+                ? [{ type: 'text' as const, text: content }]
+                : []),
               ...parts
             ]
           }
         : {}),
-      ...(typeof reasoning === 'string' && reasoning ? { reasoning } : {}),
+      ...(reasoning ? { reasoning } : {}),
       toolCalls,
       finishReason: classifyFinishReason(finishRaw, toolCalls.length > 0),
       ...(usage ? { usage } : {})
@@ -159,9 +169,10 @@ async function consumeOpenAiSse(
         finishRaw = choice['finish_reason'] as string;
       const delta = asRecord(choice['delta']);
       if (!delta) continue;
-      if (typeof delta['reasoning_content'] === 'string' && delta['reasoning_content']) {
-        reasoning += delta['reasoning_content'];
-        onDelta?.({ reasoning: delta['reasoning_content'] });
+      const reasoningChunk = reasoningField(delta);
+      if (reasoningChunk) {
+        reasoning += reasoningChunk;
+        onDelta?.({ reasoning: reasoningChunk });
       }
       if (typeof delta['content'] === 'string' && delta['content']) {
         content += delta['content'];
@@ -221,7 +232,11 @@ async function consumeOpenAiSse(
   }
   const toolCalls = [...calls.entries()]
     .sort((a, b) => a[0] - b[0])
-    .map(([, call]) => ({ ...call, id: callId(call.id) }));
+    .map(([, call]) => ({
+      ...call,
+      id: callId(call.id),
+      arguments: call.arguments === '' && finishRaw === 'tool_calls' ? '{}' : call.arguments
+    }));
   if (audioPart?.source.kind === 'inline')
     audioPart.source.data = encodeBase64Text(concatBytes(audioChunks));
   return settleTurn(

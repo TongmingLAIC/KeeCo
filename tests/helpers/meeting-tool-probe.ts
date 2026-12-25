@@ -1,6 +1,6 @@
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import { PgRunStore } from '@keeco/agent-runtime';
-import { meetingTools } from '@keeco/plugins/meeting';
+import { meetingTools } from '@keeco/plugins/meeting/tool-contract';
 import type { Pool } from 'pg';
 import { expect } from 'vitest';
 

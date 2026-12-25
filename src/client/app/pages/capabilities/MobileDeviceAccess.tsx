@@ -566,8 +566,7 @@ function OperationDetails({
                 code: receipt.failureCode
               }) ??
                 deviceOperationFailure(receipt.failureCode, action) ??
-                copy('操作失败')}{' '}
-              · {receipt.failureCode}
+                copy('操作失败')}
             </dd>
           </>
         )}
@@ -802,7 +801,11 @@ export function RecentAccess({
             <div key={record.ref}>
               <span>
                 {(action === 'scope.write' && rangeName(scope)) ||
-                  copy(mobileDeviceLabels[action as MobileDeviceAction] ?? action)}
+                  copy(
+                    Object.hasOwn(mobileDeviceLabels, action)
+                      ? mobileDeviceLabels[action as MobileDeviceAction]
+                      : '其他设备操作'
+                  )}
                 <small>{time.format(new Date(record.at))}</small>
               </span>
               <strong>

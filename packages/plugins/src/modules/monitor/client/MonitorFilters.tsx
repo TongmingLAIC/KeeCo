@@ -105,6 +105,7 @@ export function MonitorFilters({ days, range, close }: FilterProps) {
           </StatusNotice>
         ) : (
           <Button
+            presentation="inline-link"
             type="link"
             onClick={() => {
               setAgent(null);

@@ -34,20 +34,6 @@
     margin: 0;
     min-height: 36px;
     min-width: 62px;
-    padding-inline: var(--keeco-space-3);
-    border-radius: var(--keeco-radius-md);
-  }
-  .keeco-overlay-modal .personal-plan-footer .keeco-button[type='submit']:not(:disabled) {
-    background: var(--keeco-color-primary);
-    color: var(--keeco-color-on-primary);
-    border-color: transparent;
-    &:hover {
-      background: var(--keeco-color-primary-hover);
-    }
-  }
-  .keeco-overlay-modal .personal-plan-footer .keeco-button:first-child {
-    color: var(--plan-blue);
-    border-color: var(--plan-border);
   }
 }
 @media (min-width: 768px) {
@@ -84,21 +70,6 @@
     color: var(--plan-ink);
     font-weight: var(--keeco-weight-medium);
   }
-  :is(input:not([role='combobox']), textarea, .plan-control) {
-    color: var(--plan-ink);
-    min-height: 44px;
-    border-radius: var(--keeco-radius-md);
-    border-color: var(--plan-border);
-    font-size: var(--keeco-font-body);
-    width: 100%;
-  }
-  textarea {
-    min-height: 98px;
-    height: 98px;
-    padding: 10px var(--keeco-space-4);
-    line-height: var(--keeco-leading-content);
-    resize: vertical;
-  }
   .personal-plan-options {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 184px), 1fr));
     gap: var(--keeco-space-4);
@@ -123,10 +94,8 @@
   }
   .personal-plan-heading .keeco-button {
     margin-inline-start: auto;
-    padding: 0;
     min-height: 24px;
     height: 24px;
-    color: var(--plan-blue);
     gap: var(--keeco-space-1);
   }
   .personal-plan-sources {
@@ -134,8 +103,6 @@
     padding-block-end: 2px;
   }
   .personal-plan-choose.keeco-button {
-    color: var(--plan-blue);
-    background: var(--keeco-catalog-canvas);
     min-height: 24px;
     height: 24px;
   }

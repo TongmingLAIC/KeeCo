@@ -61,7 +61,7 @@ Add each new project skill only under `.agents/skills/<skill-name>/`. To make it
 
 ## Branches and pull requests
 
-In the upstream repository, `main` is the preferred integration branch and the default target for pull requests (PRs). `dev` is available for work that maintainers explicitly want to stage before proposing it to `main`; `release` is reserved for release preparation, and `master` holds published code. All changes to `main`, `dev`, `release` and `master`, including version bumps and urgent fixes, must go through a PR. Direct pushes, force pushes and branch deletion are prohibited for all four.
+In the upstream repository, `main` is the integration branch and the default target for pull requests (PRs). Keep `dev` for historical references only. Use `release` for release preparation and `master` for published code. All changes to `main`, `dev`, `release` and `master`, including version bumps and urgent fixes, must go through a PR. Direct pushes, force pushes and branch deletion are prohibited for all four.
 
 When submitting a PR, name its source branch `<type>/<short-description>`. Choose the type that describes the main change. Write the description in lowercase letters and digits, with hyphens between words.
 
@@ -74,7 +74,7 @@ When submitting a PR, name its source branch `<type>/<short-description>`. Choos
 | Tests only                                 | `test/`     | `test/session-recovery`     |
 | Tooling, dependencies or other maintenance | `chore/`    | `chore/update-test-runner`  |
 
-Target `main` for normal PRs. Target `dev` only when the work is intentionally staged there. Create the source branch from the latest target branch in the repository that will receive the PR. Push the source branch to your fork if you have read-only access upstream. For a fix targeting `release` or `master`, branch from that target, open the fix PR against it, and bring the fix back to `main` through a PR if it is still needed there.
+Target `main` for normal PRs, including work previously staged on `dev`. Create the source branch from the latest target branch in the repository that will receive the PR. Push the source branch to your fork if you have read-only access upstream. For a fix targeting `release` or `master`, branch from that target, open the fix PR against it, and bring the fix back to `main` through a PR if it is still needed there.
 
 ## Repository mirrors
 

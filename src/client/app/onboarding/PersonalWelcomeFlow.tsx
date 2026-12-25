@@ -5,11 +5,11 @@ import {
   ActionCard,
   Alert,
   Button,
-  Input,
   KeeCoLogo,
   Modal,
   PrimaryActionButton
 } from '@keeco/components/basic';
+import { TextInput } from '@keeco/components/basic/TextFields';
 import { readConnectionCode, type ConnectionCode } from '@keeco/contracts';
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
 import { canReadClipboardText, readTextFromClipboard } from '@keeco/components/basic/copyText';
@@ -341,6 +341,7 @@ export function PersonalWelcomeFlow({
           {step !== 'choice' && !ready && (
             <Button
               className="personal-welcome-back"
+              presentation="onboarding-back"
               type="text"
               icon={<img src={backIcon} alt="" />}
               disabled={busy || checking}
@@ -386,7 +387,7 @@ export function PersonalWelcomeFlow({
             </dl>
           )}
           <PrimaryActionButton
-            className="personal-welcome-primary"
+            presentation="onboarding"
             mobileAction={mobile ? 'primary' : undefined}
             size="large"
             block
@@ -549,7 +550,7 @@ export function PersonalWelcomeFlow({
                     </Button>
                   )}
                   <PrimaryActionButton
-                    className="personal-welcome-primary"
+                    presentation="onboarding"
                     onClick={() => setShowInvitationForm(true)}
                   >
                     {interfaceCopy('使用已有邀请')}
@@ -599,9 +600,9 @@ export function PersonalWelcomeFlow({
                         : '连接码'
                     )}
                   </label>
-                  <Input
+                  <TextInput
                     id="welcome-connection"
-                    className="welcome-input"
+                    presentation="onboarding"
                     size="large"
                     autoComplete="off"
                     prefix={mobile ? undefined : <img src={linkIcon} alt="" />}
@@ -688,7 +689,7 @@ export function PersonalWelcomeFlow({
                     </Button>
                   )}
                   <PrimaryActionButton
-                    className="personal-welcome-primary"
+                    presentation="onboarding"
                     mobileAction={mobile ? 'primary' : undefined}
                     size="large"
                     block
@@ -720,6 +721,7 @@ export function PersonalWelcomeFlow({
                   <Button
                     type="link"
                     className="personal-welcome-alternative"
+                    presentation="onboarding-alternative"
                     disabled={checking}
                     onClick={() => go('model')}
                   >

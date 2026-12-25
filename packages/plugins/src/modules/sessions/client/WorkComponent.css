@@ -37,15 +37,6 @@
   display: grid;
   gap: 4px;
 }
-.work-component-chart > .keeco-button {
-  color: inherit;
-  font-size: var(--message-detail-size, var(--keeco-font-control));
-  border-color: transparent;
-  box-shadow: none;
-}
-.work-component-chart > .keeco-button[aria-pressed='true'] {
-  background: var(--keeco-color-primary-soft);
-}
 .work-component-bar-track {
   height: var(--keeco-space-2);
   background: var(--keeco-color-bg-fill);

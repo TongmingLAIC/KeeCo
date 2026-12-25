@@ -34,9 +34,9 @@ import {
 import {
   ServiceListPanel,
   SampleTime,
-  STATUS_LABELS,
   STATUS_TAG_COLORS,
-  TYPE_LABELS
+  serviceStatusLabel,
+  serviceTypeLabel
 } from './ServiceListPanel';
 import {
   DEFAULT_MONITOR_RANGE,
@@ -103,7 +103,7 @@ function ServiceMeta({
   } else if (meta?.kind === 'container') {
     fields.push(
       ['容器名', <CopyableText value={meta.containerName} fallback="—" />],
-      ['运行状态', meta.state === 'running' ? '正在运行' : meta.status || meta.state],
+      ['运行状态', meta.state === 'running' ? '正在运行' : meta.status || '其他状态'],
       ['重启次数', meta.restartCount],
       ['镜像', meta.image],
       ['端口映射', formatPorts(meta.ports)],
@@ -154,7 +154,7 @@ function ServiceHeading({
         <small>{context}</small>
       </span>
       <Tag variant="filled" color={STATUS_TAG_COLORS[service.status]}>
-        {STATUS_LABELS[service.status]}
+        {serviceStatusLabel(service.status)}
       </Tag>
     </span>
   );
@@ -261,7 +261,7 @@ export function ServicesRuntimePage() {
         title={
           <ServiceHeading
             service={selected}
-            context={data!.node.name + ' · ' + (TYPE_LABELS[selected.type] ?? selected.type)}
+            context={data!.node.name + ' · ' + serviceTypeLabel(selected.type)}
           />
         }
       >
@@ -313,14 +313,14 @@ export function ServicesRuntimePage() {
               )}
               <div>
                 <dt>服务类型</dt>
-                <dd>{TYPE_LABELS[selected.type] ?? selected.type}</dd>
+                <dd>{serviceTypeLabel(selected.type)}</dd>
               </div>
             </>
           ) : (
             <>
               <div>
                 <dt>采集结果</dt>
-                <dd>{STATUS_LABELS[selected.status]}</dd>
+                <dd>{serviceStatusLabel(selected.status)}</dd>
               </div>
               <div>
                 <dt>宿主节点</dt>
@@ -417,7 +417,7 @@ export function ServicesRuntimePage() {
                 {metric && (
                   <PagePanel
                     className="platform-dashboard-list"
-                    title={(TYPE_LABELS[selected.type] ?? selected.name) + ' · ' + metric.title}
+                    title={serviceTypeLabel(selected.type) + ' · ' + metric.title}
                     extra={rangeBar}
                   >
                     {chart()}
@@ -450,12 +450,7 @@ export function ServicesRuntimePage() {
                 <ServiceHeading
                   service={selected}
                   monitor
-                  context={
-                    (TYPE_LABELS[selected.type] ?? selected.type) +
-                    ' · ' +
-                    rangeLabel +
-                    '的采样均值'
-                  }
+                  context={serviceTypeLabel(selected.type) + ' · ' + rangeLabel + '的采样均值'}
                 />
               }
               onCancel={() => setEnlarged(null)}
@@ -467,7 +462,7 @@ export function ServicesRuntimePage() {
                     最近采样 {formatClock(selected.lastSampleAt)}
                   </span>
                   {!serviceId && (
-                    <Button type="link" onClick={() => go(selected)}>
+                    <Button presentation="medium-text" type="link" onClick={() => go(selected)}>
                       查看宿主信息
                     </Button>
                   )}
@@ -489,7 +484,7 @@ export function ServicesRuntimePage() {
                       onClick: ({ key }) => setEnlarged(key)
                     }}
                   >
-                    <Button type="text" aria-haspopup="menu">
+                    <Button presentation="heading-action" type="text" aria-haspopup="menu">
                       <strong>{metric?.title}</strong>
                       <ChevronDown size={16} aria-hidden />
                     </Button>

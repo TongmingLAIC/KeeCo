@@ -1,6 +1,5 @@
 import type { ComponentType, ReactNode } from 'react';
 import type { FileEntry, DesktopFileControls } from '../api/types/files';
-import type { MenuProps } from 'antd/es/menu';
 import { optionalContribution } from './discovery';
 
 export interface DocumentActions {
@@ -13,9 +12,12 @@ export interface DocumentActions {
   }>;
   downloadFileEntry(entry: FileEntry, signal?: AbortSignal, requestKey?: string): Promise<void>;
 }
+export type NativeFileMenuItem =
+  { type: 'divider' } | { key: string; label: ReactNode; disabled?: boolean; onClick(): void };
+
 type NativeActions = (directory?: DesktopFileControls | null) => {
   enabled: boolean;
-  menu(entry?: FileEntry): MenuProps['items'];
+  menu(entry?: FileEntry): NativeFileMenuItem[];
   feedback: ReactNode;
   dialog: ReactNode;
 };

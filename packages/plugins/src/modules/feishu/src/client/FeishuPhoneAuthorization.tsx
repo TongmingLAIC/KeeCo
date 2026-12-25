@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import { Smartphone } from 'lucide-react';
 import { Button, QRCode } from '@keeco/components/basic';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
@@ -52,23 +51,9 @@ export function phoneAuthorizationUrl(value: string, mobile: boolean) {
   return link.href;
 }
 
-export function FeishuPhoneAuthorization({
-  url,
-  onCheck
-}: {
-  url: string;
-  onCheck?: (() => void) | undefined;
-}) {
+export function FeishuPhoneAuthorization({ url }: { url: string }) {
   const mobile = useMobileForm();
   const target = phoneAuthorizationUrl(url, mobile);
-  useEffect(() => {
-    if (!mobile || !target || !onCheck) return;
-    const resume = () => {
-      if (document.visibilityState === 'visible') onCheck();
-    };
-    document.addEventListener('visibilitychange', resume);
-    return () => document.removeEventListener('visibilitychange', resume);
-  }, [mobile, target, onCheck]);
   if (!target) return null;
   return (
     <div className="feishu-phone-authorization">

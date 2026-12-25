@@ -4,7 +4,7 @@ import { scheduling } from './scheduling';
 import { Circle } from 'lucide-react';
 import { BriefGlyph as Glyph } from './BriefGlyph';
 import checked from './video/checked.svg';
-import { Button, Checkbox, Drawer, Input, StatusNotice } from '@keeco/components/basic';
+import { Button, Checkbox, Disclosure, Drawer, Input, StatusNotice } from '@keeco/components/basic';
 import type { SubscriptionPlan, SubscriptionPlanDirectory } from '@keeco/contracts';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { useKnowledgeSource } from './KnowledgeSourceDialog';
@@ -77,10 +77,11 @@ export function KnowledgeSources({
       }}
       footer={
         <div className="ks-controls">
-          <Button disabled={busy} onClick={close}>
+          <Button presentation="secondary-surface" disabled={busy} onClick={close}>
             {copy('取消')}
           </Button>
           <Button
+            presentation="catalog-primary"
             type="primary"
             loading={saving}
             disabled={
@@ -124,6 +125,7 @@ export function KnowledgeSources({
             }}
           />
           <Button
+            presentation="secondary-surface"
             htmlType={preview ? 'button' : 'submit'}
             disabled={busy || !listing.trim()}
             loading={!preview && source.busy}
@@ -176,8 +178,10 @@ export function KnowledgeSources({
                 onChange={(e) => source.setName(e.target.value)}
               />
               {suggestedHosts.length > 0 && (
-                <details>
-                  <summary>{copy('文章配图域名')}</summary>
+                <Disclosure>
+                  <Disclosure.Summary className="knowledge-source-disclosure-summary">
+                    {copy('文章配图域名')}
+                  </Disclosure.Summary>
                   <p>
                     {copy('添加来源后，勾选的域名会立即加入配图 CDN 列表，供所有订阅方案使用。')}
                   </p>
@@ -197,7 +201,7 @@ export function KnowledgeSources({
                       {host}
                     </Checkbox>
                   ))}
-                </details>
+                </Disclosure>
               )}
               <div>
                 <small>{copy('来源将保存到列表，点击完成后更新方案。')}</small>
@@ -231,6 +235,7 @@ export function KnowledgeSources({
             (['web-source', 'ai-source', 'layers-source'] as const)[index] ?? 'globe-source';
           return (
             <Button
+              presentation="knowledge-source-row"
               type="text"
               className="ks-row"
               key={name}

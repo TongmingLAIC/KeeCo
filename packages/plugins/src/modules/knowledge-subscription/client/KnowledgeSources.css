@@ -2,6 +2,8 @@
   --keeco-drawer-standard-width: 31.875rem;
   --ks-ink: var(--keeco-catalog-heading);
   --ks-accent: var(--keeco-catalog-accent);
+  --keeco-color-primary: var(--ks-accent);
+  --keeco-color-border: var(--keeco-catalog-border);
   --ks-muted: var(--keeco-catalog-secondary);
   --ks-success: color-mix(in srgb, var(--keeco-color-success) 12%, var(--keeco-color-bg-container));
   .ks-mask {
@@ -50,11 +52,6 @@
   .ks-controls button {
     height: 36px;
     min-width: 62px;
-  }
-  .ks-controls button:first-child:not(:disabled),
-  .ks-url button:not(:disabled) {
-    color: var(--keeco-color-primary-on-soft);
-    border-color: var(--keeco-color-primary-border);
   }
   .ks-meta {
     margin: 0 0 8px;
@@ -147,7 +144,7 @@
     color: var(--ks-muted);
     font-size: 13px;
   }
-  summary {
+  .knowledge-source-disclosure-summary {
     cursor: pointer;
     color: var(--ks-accent);
   }
@@ -167,7 +164,6 @@
     align-items: center;
     text-align: start;
     gap: 12px;
-    padding: 8px 0;
     white-space: normal;
   }
   .ks-name {
@@ -205,8 +201,8 @@
     background: var(--keeco-catalog-lilac);
     color: var(--keeco-catalog-violet);
   }
-  .ks-config button {
-    padding-inline-start: 0;
+  .ks-config {
+    margin-bottom: auto;
   }
   .ks-note {
     margin-block-start: auto;

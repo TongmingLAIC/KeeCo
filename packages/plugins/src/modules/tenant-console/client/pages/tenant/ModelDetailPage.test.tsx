@@ -641,5 +641,6 @@ describe('ModelDetailPage', () => {
 describe('modalityText', () => {
   it('names the document modality instead of its raw code', () => {
     expect(modalityText(['text', 'image', 'document'])).toBe('文本、图像、文档');
+    expect(modalityText(['text', 'future_modality'])).toBe('文本、其他模态');
   });
 });

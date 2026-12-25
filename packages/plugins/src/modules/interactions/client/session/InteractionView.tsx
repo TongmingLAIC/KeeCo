@@ -31,6 +31,8 @@ import { overlayWidth, type OverlaySize } from '@keeco/components/basic/Overlays
 import {
   InteractionLaneClient,
   interactionFrameUrl,
+  interactionLaneAccessLost,
+  interactionLaneCloseReasonText,
   imageTargetRef,
   interactionsApi,
   type InteractionActionOutcome,
@@ -533,7 +535,7 @@ export function InteractionView({
           if (layout !== 'workspace') setFrameCount((count) => count + 1);
           lane.ack(incoming.frameId);
         },
-        onClose: (code, reason) => {
+        onClose: (_code, reason) => {
           if (cancelled || accessExpired.current) return;
           inputEpoch.current++;
           liveFrame.current = null;
@@ -556,7 +558,8 @@ export function InteractionView({
             }
           }
           setLaneStatus('closed');
-          setLaneNotice(`画面连接已关闭（${code}${reason ? `：${reason}` : ''}），请重新连接。`);
+          const reasonText = interactionLaneCloseReasonText(reason);
+          setLaneNotice(reasonText ?? interfaceCopy('画面连接已关闭，请重新连接。'));
         }
       });
       laneRef.current = lane;
@@ -763,6 +766,7 @@ export function InteractionView({
         }
         const accessLost =
           (cause instanceof ApiError && [401, 403, 404].includes(cause.status)) ||
+          interactionLaneAccessLost(cause) ||
           (cause instanceof Error && /revoked|forbidden|unauthorized/i.test(cause.message));
         if (accessLost) forgetPage();
         const retryable =

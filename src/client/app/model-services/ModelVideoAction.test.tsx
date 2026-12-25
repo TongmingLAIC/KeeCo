@@ -92,6 +92,23 @@ it('limits downloads to host content URLs and confirms cancellation of the selec
   await waitFor(() => expect(command).toHaveBeenCalledWith(endpoint + '/task-1/cancel', {}));
 });
 
+it('names a failed video task in the UI language instead of showing its raw error code', async () => {
+  vi.spyOn(api, 'apiGet').mockResolvedValue({
+    data: [
+      {
+        ...task,
+        status: 'failed',
+        canCancel: false,
+        delivery: 'unavailable',
+        errorCode: 'video_admission_refused'
+      }
+    ]
+  });
+  show();
+  expect(await screen.findByText('权限、路由或额度检查未通过。')).toBeTruthy();
+  expect(screen.queryByText(/video_admission_refused/)).toBeNull();
+});
+
 it('attaches user-selected first and last frames only to the submitted task', async () => {
   vi.spyOn(api, 'apiGet').mockResolvedValue({ data: [] });
   const command = vi.spyOn(api, 'apiCommand').mockResolvedValue(task);

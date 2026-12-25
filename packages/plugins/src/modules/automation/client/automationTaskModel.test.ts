@@ -91,6 +91,24 @@ describe('automation run reason projection', () => {
     'recovery_unavailable',
     'provider_truncated',
     'task_blocked',
+    // admission refusals, resolver drift and session-entry blocked reasons
+    'automation_agent_required',
+    'session_entry_target_unavailable',
+    'automation_delivery_unavailable',
+    'local_owner_required',
+    'automation_delivery_scope_changed',
+    'resident_agent_paused',
+    'automation_no_relevant_records',
+    'automation_source_unavailable',
+    'session_entry_refused:permission_denied',
+    'session_entry_refused:session_not_writable',
+    'model_parameters_invalid',
+    'model_route_drift',
+    'model_not_authorized',
+    'binding_digest_drift',
+    'principal_missing',
+    'session_busy',
+    'queue_capacity_exceeded',
     // session-entry outcome reasons for a session-targeted (owner_review) run
     'session_stopped',
     'question_continuation_refused',
@@ -121,6 +139,22 @@ describe('automation run reason projection', () => {
     );
     expect(record.reason).not.toBe(reason);
     expect(record.reason).not.toContain(reason);
+  });
+
+  it('replaces an unknown English failure code with Chinese guidance', () => {
+    const record = fromAutomationRunWire(
+      {
+        id: 'run-3',
+        tenantId: 'tenant-1',
+        taskId: 'task-1',
+        status: 'failed',
+        scheduledAt: '2026-12-23T00:00:00Z',
+        reason: 'some_future_failure_code',
+        createdAt: '2026-12-23T00:00:00Z'
+      },
+      '每日简报'
+    );
+    expect(record.reason).toBe('本次运行未能完成，请查看运行会话。');
   });
 
   it('keeps a human-readable reason the server already localized', () => {

@@ -2,6 +2,7 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interactionNodeRoleLabel } from '@keeco/shared/interactionNodeRole';
 import { useMemo, useState } from 'react';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type {
@@ -96,8 +97,10 @@ export function InteractionTargetPicker({
                 checked={selectedRef === node.ref}
                 onChange={() => setSelectedRef(node.ref)}
               >
-                <span className="ix-target-name">{node.name || node.role}</span>
-                <span className="ix-target-role">{node.role}</span>
+                <span className="ix-target-name">
+                  {node.name || interactionNodeRoleLabel(node.role)}
+                </span>
+                <span className="ix-target-role">{interactionNodeRoleLabel(node.role)}</span>
               </ChoiceInput>
             </li>
           ))}

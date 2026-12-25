@@ -215,9 +215,6 @@
   .enterprise-login-panel .keeco-panel-extra .keeco-button {
     min-width: calc(var(--keeco-space-12) + var(--keeco-space-8));
     height: var(--console-field-height);
-    background-color: var(--keeco-color-primary-soft);
-    color: var(--keeco-color-primary-on-soft);
-    border-color: transparent;
   }
   .enterprise-login-url > span:first-child {
     min-width: calc(var(--keeco-space-12) * 3 - var(--keeco-space-3));

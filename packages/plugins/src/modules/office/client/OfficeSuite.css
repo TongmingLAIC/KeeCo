@@ -746,11 +746,8 @@
 .office-sheet-status-formula > .keeco-button {
   flex: none;
   white-space: nowrap;
-  padding-block: 0;
-  padding-inline: var(--keeco-space-2, 8px);
   min-height: 30px;
   height: 30px;
-  font-size: var(--keeco-font-label, 13px);
 }
 .office-sheet-status-formula :is(input, textarea) {
   height: 26px;

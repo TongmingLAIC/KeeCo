@@ -77,11 +77,12 @@ const REVOKE_REASON_LABELS: Record<string, string> = {
 const shortId = (id: string): string => (id.length > 12 ? `${id.slice(0, 12)}…` : id);
 const displayId = (id: string): string =>
   id.length > 16 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id;
-const providerLabel = (provider: string): string => PROVIDER_LABELS[provider] ?? provider;
-const kindNames = (kinds: string[]) => kinds.map((kind) => KIND_LABELS[kind] ?? kind).join('、');
+const providerLabel = (provider: string): string => PROVIDER_LABELS[provider] ?? '其他驱动';
+const kindNames = (kinds: string[]) =>
+  kinds.map((kind) => KIND_LABELS[kind] ?? '其他节点').join('、');
 const nodeName = (row: PairedNodeRow) => (kindNames(row.kinds) || '交互') + '节点';
 const revocationText = (reason: string | null) =>
-  reason ? (REVOKE_REASON_LABELS[reason] ?? reason) : '';
+  reason ? (REVOKE_REASON_LABELS[reason] ?? '其他撤销原因') : '';
 const compactTime = (value: string): string =>
   formatFullDateTime(value)
     .replace(/^\d{4}-/, '')

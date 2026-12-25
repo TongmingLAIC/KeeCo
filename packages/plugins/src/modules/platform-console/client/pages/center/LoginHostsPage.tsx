@@ -206,6 +206,7 @@ function LoginHostsDirectory({ query }: { query: ReturnType<typeof useLoginHosts
       <Button
         type="text"
         inline
+        presentation="selected-text"
         className="login-hosts-name"
         aria-pressed={selected?.id === host.id}
         onClick={() => selectHost(host)}
@@ -219,6 +220,7 @@ function LoginHostsDirectory({ query }: { query: ReturnType<typeof useLoginHosts
       <div className="login-hosts-cell login-hosts-domain">
         <span>{host.hostname}</span>
         <IconButton
+          presentation="control-reveal"
           size="small"
           label={interfaceCopy('复制')}
           icon={<Copy size={16} aria-hidden />}
@@ -257,12 +259,18 @@ function LoginHostsDirectory({ query }: { query: ReturnType<typeof useLoginHosts
   function actions(host: LoginHost) {
     const oauthFirst = host.feishuEnabled && (!host.passwordEnabled || !host.feishuOAuthReady);
     const basic = (
-      <Button type="link" inline onClick={() => editHost(host)}>
+      <Button
+        presentation={oauthFirst ? 'control-reveal' : undefined}
+        type="link"
+        inline
+        onClick={() => editHost(host)}
+      >
         {t('loginHostsPage.basicInfoAction')}
       </Button>
     );
     const oauth = (
       <Button
+        presentation={!oauthFirst ? 'control-reveal' : undefined}
         type="link"
         inline
         onClick={() => {
@@ -311,6 +319,7 @@ function LoginHostsDirectory({ query }: { query: ReturnType<typeof useLoginHosts
             extra={
               <>
                 <Button
+                  presentation="control-reveal"
                   className="login-hosts-refresh"
                   type="text"
                   aria-label={interfaceCopy('刷新域名列表')}

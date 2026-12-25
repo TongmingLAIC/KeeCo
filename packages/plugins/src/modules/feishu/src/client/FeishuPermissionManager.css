@@ -1,14 +1,6 @@
 .feishu-grants.keeco-overlay-form.keeco-overlay-header-hidden .feishu-grants-hidden-header {
   display: none;
 }
-.feishu-grant-review
-  .feishu-grants-footer
-  :is(.feishu-grants-confirm, .keeco-button[data-button-type='primary']):not(:disabled):not(
-    :hover
-  ) {
-  background: var(--keeco-catalog-accent);
-  color: var(--keeco-color-bg-container);
-}
 .feishu-grants {
   --keeco-modal-standard-width: 864px;
 }
@@ -73,11 +65,6 @@
 .feishu-grant-modes .keeco-list-item-button[aria-pressed='true'] {
   background: var(--keeco-color-bg-container);
   color: var(--keeco-catalog-heading);
-}
-.feishu-grants-frame .keeco-button[data-button-type='link'] {
-  font-size: 13px;
-  padding-inline: 6px;
-  color: var(--keeco-catalog-accent);
 }
 .feishu-grants-content {
   display: grid;
@@ -162,9 +149,6 @@
 }
 .feishu-grant-section small {
   margin-inline-end: auto;
-}
-.feishu-grants-list .feishu-grant-section .keeco-button {
-  padding: 0;
 }
 .feishu-grants-list .feishu-grant-row {
   min-height: 44px;

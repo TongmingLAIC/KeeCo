@@ -44,7 +44,11 @@ export function TenantListToolbar<Value extends string>({
         actions={
           <>
             {beforeSearch}
-            <UnifiedSearchInput {...search} className="tenant-list-search" />
+            <UnifiedSearchInput
+              {...search}
+              presentation="console-toolbar"
+              className="tenant-list-search"
+            />
           </>
         }
       >

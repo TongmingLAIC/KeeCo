@@ -43,5 +43,4 @@
 }
 .login-event-details summary {
   margin-block-start: var(--keeco-space-3);
-  color: var(--keeco-color-text-secondary);
 }

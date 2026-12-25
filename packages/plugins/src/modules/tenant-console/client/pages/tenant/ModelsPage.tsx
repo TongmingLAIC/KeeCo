@@ -1052,18 +1052,6 @@ function ModelsCatalogPage() {
     }
   ];
 
-  const priceUnit = (
-    <span className="model-price-unit-toggle">
-      <Text type="secondary">价格 / {priceDisplayUnit === '1m' ? '百万 Token' : '千 Token'}</Text>
-      <Button
-        type="text"
-        onClick={() => setPriceDisplayUnit((current) => (current === '1m' ? '1k' : '1m'))}
-      >
-        {priceDisplayUnit === '1m' ? '切换为千 Token' : '切换为百万 Token'}
-      </Button>
-    </span>
-  );
-
   return (
     <ProPageContainer
       surface="admin"

@@ -1,4 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { runFailureLabel } from '@keeco/shared/runFailure';
 import { Button, Flex } from '@keeco/components/basic';
 import { ContentState } from '@keeco/components/basic';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -111,7 +112,14 @@ function ArtifactWorkspaceRuntimeView({
         layout="fill"
         tone="error"
         title={interfaceCopy('智能体工作区启动失败')}
-        description={current.failureCode || `AgentExecution ${status}`}
+        description={
+          (current.failureCode && runFailureLabel(current.failureCode)) ||
+          (status === 'cancelled'
+            ? interfaceCopy('执行已取消')
+            : status === 'dead_letter'
+              ? interfaceCopy('执行未完成')
+              : interfaceCopy('执行失败'))
+        }
         actions={
           <Button type="primary" onClick={retry}>
             {interfaceCopy('重新启动')}

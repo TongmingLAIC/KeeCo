@@ -3,7 +3,7 @@ import { text } from 'node:stream/consumers';
 import pg from 'pg';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
-import { SystemPrompt } from '@keeco/harness/runtime/context';
+import { SystemPrompt, joinContextSections } from '@keeco/harness/runtime/context';
 import { ToolRuntime } from '@keeco/harness/runtime/tools';
 import { Context } from '@keeco/cordis';
 import { configSchema } from '@keeco/config';
@@ -182,9 +182,24 @@ try {
   });
   if (expiringLeaseMs && !(await ledger.renewWriter(call.native, expiringLeaseMs)))
     throw Error('Cannot start bounded crash-test lease');
+  const sections = call.snapshot?.sections;
+  const messages = sections && [
+    {
+      role: 'user',
+      source: { kind: 'runtime-context', form: 'snapshot', sections },
+      content: [{ type: 'text', text: joinContextSections(sections) }]
+    },
+    {
+      role: 'assistant',
+      content: [{ type: 'tool-call', id: call.callId, name: call.capability, arguments: call.args }]
+    }
+  ];
   const receipt = await ledger.commitResourceResult(record, async () => {
     await pgExecutor(pool).query("SET LOCAL lock_timeout = '2s'");
     const result = await execution.tools.execute({
+      ...(messages
+        ? { agent: { id: native.runtimeSessionId, session: { deriveMessages: () => messages } } }
+        : {}),
       name: call.capability,
       callId: call.callId,
       arguments: call.args,

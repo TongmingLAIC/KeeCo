@@ -60,6 +60,7 @@ export function PluginActivationSwitch({
   return (
     <ConfirmActionButton
       compactConfirmation={confirmDisable === 'catalog'}
+      compactConfirmationPresentation={confirmDisable === 'catalog' ? 'catalog-danger' : undefined}
       mobileSheet={Boolean(confirmDetails)}
       confirmationTone="danger"
       confirmTitle={copy(confirmDisable === 'catalog' ? '停用{{name}}？' : '停用 {{name}}？', {

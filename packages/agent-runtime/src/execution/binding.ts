@@ -688,11 +688,60 @@ function assertRowId(value: string, field: string): void {
 }
 
 /** Opaque bounded string; min/max come from the owning domain (see above). */
-function assertOpaqueString(value: string, field: string, min: number, max: number): void {
+function assertOpaqueString(
+  value: unknown,
+  field: string,
+  min: number,
+  max: number
+): asserts value is string {
   if (typeof value !== 'string' || value.length < min || value.length > max)
     throw new Error(
       `execution binding: ${field} must be a string of ${min}..${max} characters (domain rule)`
     );
+}
+
+export function accountProofForPrincipal(
+  value: unknown,
+  kind: PrincipalSubject['kind'],
+  source: PrincipalSource
+): ExecutionPrincipal['accountAuthentication'] {
+  if (value === undefined) {
+    if (source === 'http-device')
+      throw new Error('execution binding: device resource proof required');
+    return undefined;
+  }
+  if (
+    kind !== 'user' ||
+    !value ||
+    typeof value !== 'object' ||
+    !('accountId' in value) ||
+    !('kind' in value)
+  )
+    throw new Error('execution binding: invalid account authentication provenance');
+  const { accountId } = value;
+  assertOpaqueString(accountId, 'account.accountId', 1, 200);
+  if (
+    value.kind === 'account-session' &&
+    ['http-session', 'ws-session', 'automation', 'peer-device'].includes(source) &&
+    'sessionId' in value
+  ) {
+    const { sessionId } = value;
+    assertOpaqueString(sessionId, 'account.sessionId', 1, 200);
+    return { kind: value.kind, accountId, sessionId };
+  }
+  if (
+    value.kind === 'device-resource' &&
+    ['http-device', 'peer-device'].includes(source) &&
+    'deviceId' in value &&
+    'generation' in value
+  ) {
+    const { deviceId, generation } = value;
+    assertOpaqueString(deviceId, 'account.deviceId', 1, 200);
+    if (typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 1)
+      throw new Error('execution binding: invalid device credential generation');
+    return { kind: value.kind, accountId, deviceId, generation };
+  }
+  throw new Error('execution binding: invalid account authentication provenance');
 }
 
 function assertDigest(value: string, field: string): void {
@@ -901,32 +950,13 @@ export function buildExecutionBinding(
     )
       throw new Error('execution binding: invalid local owner authentication provenance');
   }
-  if (principal.accountAuthentication) {
-    const proof = principal.accountAuthentication;
-    if (
-      principal.subject.kind !== 'user' ||
-      principal.machine ||
-      principal.delegatedBy ||
-      (proof.kind === 'account-session'
-        ? !['http-session', 'ws-session', 'automation', 'peer-device'].includes(principal.source)
-        : proof.kind !== 'device-resource' ||
-          !['http-device', 'peer-device'].includes(principal.source))
-    )
-      throw new Error('execution binding: invalid account authentication provenance');
-    assertOpaqueString(proof.accountId, 'account.accountId', 1, 200);
-    if (proof.kind === 'account-session')
-      assertOpaqueString(proof.sessionId, 'account.sessionId', 1, 200);
-    else {
-      assertOpaqueString(proof.deviceId, 'account.deviceId', 1, 200);
-      if (!Number.isSafeInteger(proof.generation) || proof.generation < 1)
-        throw new Error('execution binding: invalid device credential generation');
-    }
-  }
-  if (
-    principal.source === 'http-device' &&
-    principal.accountAuthentication?.kind !== 'device-resource'
-  )
-    throw new Error('execution binding: device resource proof required');
+  if (principal.accountAuthentication && (principal.machine || principal.delegatedBy))
+    throw new Error('execution binding: invalid account authentication provenance');
+  accountProofForPrincipal(
+    principal.accountAuthentication,
+    principal.subject.kind,
+    principal.source
+  );
   // Machine provenance consistency: a machine-channel principal MUST
   // carry its non-secret authorization facts (source alone would dodge
   // credential/scope revalidation), they must name the SAME channel, and

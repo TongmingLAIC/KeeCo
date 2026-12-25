@@ -15,7 +15,8 @@
   padding-block: 0;
 }
 
-.kee-feishu-body > label {
+.kee-feishu-body > label,
+.kee-feishu-chat-picker > label {
   display: grid;
   min-inline-size: 0;
   align-content: start;
@@ -41,9 +42,11 @@
   font-weight: var(--keeco-weight-strong);
 }
 
-.kee-feishu-body summary {
-  cursor: pointer;
-  color: var(--keeco-color-text-heading);
+.kee-feishu-chat-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--keeco-space-2);
 }
 
 .kee-feishu-actions {

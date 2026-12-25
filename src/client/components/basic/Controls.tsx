@@ -81,6 +81,8 @@ export const Button = forwardRef<
       | 'sidebar-management'
       | 'resource-filter'
       | 'inline-inherit'
+      | 'upload-tile'
+      | 'selectable-row'
       | 'workflow-step'
       | 'console-scope'
       | 'console-search'

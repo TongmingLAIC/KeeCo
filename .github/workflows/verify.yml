@@ -1,12 +1,12 @@
 name: KeeCo verification
 on:
   push:
-    branches: [dev, release, master]
+    branches: [main, release, master]
   pull_request:
   merge_group:
   workflow_dispatch:
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/dev' && github.ref) || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && github.ref) || github.run_id }}
   # A newer push replaces the waiting run but lets the running one report on its commit.
   cancel-in-progress: ${{ github.event_name != 'push' }}
 permissions:
@@ -61,7 +61,7 @@ jobs:
               return ['admin', 'maintain', 'write'].includes(data.permission);
             }
             if (['push', 'workflow_dispatch'].includes(context.eventName)) {
-              return /^refs\/heads\/(main|dev|release|master)$/.test(context.ref) && await writer(context.actor);
+              return /^refs\/heads\/(main|release|master)$/.test(context.ref) && await writer(context.actor);
             }
             if (context.eventName !== 'pull_request') return false;
             const pr = context.payload.pull_request;

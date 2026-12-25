@@ -444,7 +444,7 @@ describe('workflow execution presentation', () => {
     expect(workflowEffectStatusLabel('succeeded')).toBe('已执行');
     expect(workflowEffectStatusLabel('unknown')).toBe('结果不确定');
     expect(workflowEffectStatusLabel('confirmed_applied')).toBe('已核验发生');
-    expect(workflowEffectStatusLabel('custom_future_code')).toBe('custom_future_code');
+    expect(workflowEffectStatusLabel('custom_future_code')).toBe('状态更新中');
   });
 
   it('names an execution-kind timeline row by its real ledger type', () => {

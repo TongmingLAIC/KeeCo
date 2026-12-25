@@ -1483,7 +1483,11 @@ function EditableOfficeDocument({
             return (
               <OfficeSlideShow
                 slides={presentable}
-                initialIndex={officePresentStart(slides, presentable, slides[index]?.slideId)}
+                initialIndex={officePresentStart(
+                  slides,
+                  presentable,
+                  slides[presentationStartIndex]?.slideId
+                )}
                 renderSlide={renderSlide}
                 onClose={() => setPresentationStartIndex(undefined)}
               />

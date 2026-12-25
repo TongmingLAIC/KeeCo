@@ -325,6 +325,8 @@ export function MessageFileCard({
     >
       <div className="message-file-card">
         <ControlButton
+          type="text"
+          presentation="selectable-row"
           htmlType="button"
           className="message-file-card-main"
           onClick={open}

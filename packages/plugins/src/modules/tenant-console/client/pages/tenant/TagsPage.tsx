@@ -149,7 +149,7 @@ export function tagThemeLabel(tag: Pick<GlobalTagView, 'colorHex' | 'colorTheme'
   if (!tag.colorTheme || tag.colorTheme === 'system' || tag.colorTheme === 'primary') {
     return systemTagColorLabel;
   }
-  return colorThemeOptions.find((o) => o.value === tag.colorTheme)?.label ?? tag.colorTheme;
+  return colorThemeOptions.find((o) => o.value === tag.colorTheme)?.label ?? '其他主题色';
 }
 
 function tagUsage(count: number, partial: boolean) {
@@ -536,7 +536,7 @@ export default function TagsPage() {
           </div>
           <div className="tenant-tag-metadata">
             <span>
-              {tagTypeOptions.find((item) => item.value === record.type)?.label ?? record.type}
+              {tagTypeOptions.find((item) => item.value === record.type)?.label ?? '其他类型'}
             </span>
             <span>{tagThemeLabel(record)}</span>
             <span>{tagUsage(record.usageCount, usagePartial)}</span>
@@ -573,7 +573,7 @@ export default function TagsPage() {
       search: false,
       width: '18.78%',
       render: (_dom, record) =>
-        tagTypeOptions.find((item) => item.value === record.type)?.label ?? record.type
+        tagTypeOptions.find((item) => item.value === record.type)?.label ?? '其他类型'
     },
     {
       title: '主题',

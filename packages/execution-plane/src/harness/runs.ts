@@ -3422,6 +3422,7 @@ function attachDurableDispatch(
         throw new LlmDispatchBlockedError(`dispatch ${callId} refused: ${begin.reason}`);
       if (modelInput) sealedModelInputs.set(options, modelInput);
       let modelEntered = false;
+      let entryUnconfirmed = false;
       if (deferModelEntry) {
         modelEntryGates.set(options, async () => {
           if (continuation && Date.now() >= inputDeadline)
@@ -3433,6 +3434,8 @@ function attachDurableDispatch(
               attemptId,
               requestDigest: modelInput!.requestDigest
             }).catch((cause: unknown) => {
+              entryUnconfirmed = true;
+              recordLateWrite(hold, callId, cause);
               throw new LlmDispatchBlockedError('native_model_entry_unconfirmed', { cause });
             }))
           )
@@ -3877,6 +3880,8 @@ function attachDurableDispatch(
       } catch (error) {
         streamThrew = true;
         retractToolDrafts();
+        // Entry may have committed. A synthetic failure receipt would allow replay after takeover.
+        if (entryUnconfirmed) throw error;
         if (
           error instanceof LlmDispatchBlockedError &&
           deferModelEntry &&
@@ -3984,7 +3989,7 @@ function attachDurableDispatch(
         // A canceled consumer closes an async generator with return(), which
         // bypasses catch. Preserve that interrupted dispatch's receipt before
         // releasing the writer, including usage already observed in-stream.
-        if (!streamThrew && !receiptRecorded) {
+        if (!streamThrew && !entryUnconfirmed && !receiptRecorded) {
           await commitDispatchReceipt(
             ledger,
             record,

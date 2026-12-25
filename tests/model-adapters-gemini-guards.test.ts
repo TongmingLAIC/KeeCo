@@ -208,6 +208,51 @@ describe('GeminiGenerateContentModelAdapter thought separation and tool call id 
     expect(sseResult.toolCalls[0]!.id.length).toBeGreaterThan(0);
   });
 
+  it.each([false, true])(
+    'withholds unfinished calls from execution (stream %s)',
+    async (stream) => {
+      const call = { name: 'test.echo', args: { a: 1 } };
+      const frames = [
+        { functionCall: call },
+        { functionCall: { ...call, willContinue: true }, finishReason: 'STOP' },
+        { functionCall: call, finishReason: 'MAX_TOKENS' }
+      ];
+      const { baseUrl } = await startLocalServer((_req, res) => {
+        const { functionCall, finishReason } = frames.shift()!;
+        const body = {
+          candidates: [
+            { content: { parts: [{ text: 'partial' }, { functionCall }] }, finishReason }
+          ]
+        };
+        if (stream) respondSse(res, [body]);
+        else respondJson(res, body);
+      });
+      const adapter = new GeminiGenerateContentModelAdapter({
+        baseUrl,
+        model: 'gemini-test',
+        apiKey: 'key'
+      });
+      const deltas: ModelStreamDelta[] = [];
+      const generate = () =>
+        adapter.generate({
+          transcript: [{ role: 'user', content: 'echo' }],
+          tools: [{ id: 'test.echo' }],
+          stream,
+          acceptTruncatedOutput: true,
+          streamToolDeclarations: true,
+          onDelta: (delta) => deltas.push(delta)
+        });
+      await expect(generate()).rejects.toMatchObject({ code: 'provider_stream_interrupted' });
+      await expect(generate()).rejects.toMatchObject({ code: 'provider_invalid_response' });
+      await expect(generate()).resolves.toMatchObject({
+        content: 'partial',
+        termination: 'max-tokens',
+        toolCalls: []
+      });
+      expect(deltas.some((delta) => delta.toolCallComplete)).toBe(false);
+    }
+  );
+
   it('omits empty text parts when a streamed Gemini response emits only thought and media', async () => {
     const { baseUrl } = await startLocalServer((_req, res) =>
       respondSse(res, [

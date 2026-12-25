@@ -940,12 +940,6 @@
       "keeco-source": "./src/modules/system-shared/desktop-files.ts",
       "import": "./dist/modules/system-shared/desktop-files.js"
     },
-    "./system-shared/health": {
-      "keeco-source": "./src/modules/system-shared/health.ts",
-      "browser": "./src/modules/system-shared/health.ts",
-      "types": "./dist/modules/system-shared/health.d.ts",
-      "import": "./dist/modules/system-shared/health.js"
-    },
     "./system-shared/desktop-files/client": {
       "types": "./src/modules/system-shared/client/NativeFileActions.tsx",
       "browser": "./src/modules/system-shared/client/NativeFileActions.tsx",

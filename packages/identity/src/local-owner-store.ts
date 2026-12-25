@@ -17,6 +17,12 @@ import {
 import type { SqliteOwnerDatabase } from './account-store-sqlite.js';
 import { applyIdentitySqliteMigrations } from './sqlite-schema.js';
 import {
+  checkpointObservedExpiries,
+  effectiveTrustNow,
+  isExpiredTimestamp,
+  trustFloorBump
+} from './trust-clock.js';
+import {
   assertIdentityCryptoShape,
   requireDefaultIdentityCrypto,
   type IdentityCryptoPort
@@ -156,7 +162,7 @@ export class LocalOwnerStore {
         const userId = legacy ? String(legacy['owner_user_id']) : newEntityId();
         const history = legacy ? await this.legacy.history(String(legacy['account_id'])) : null;
         const deviceId = history?.peerDeviceId ?? newEntityId();
-        const now = this.now().toISOString();
+        const { effective: now } = await effectiveTrustNow(this.engine, this.now);
         const key = this.crypto.randomUrlSafeToken();
         assertDeviceKey(key);
         await this.options.sealer.activeKeyId();
@@ -221,6 +227,8 @@ export class LocalOwnerStore {
   }
 
   async resolve(token: string): Promise<LocalOwnerSession | null> {
+    const trustTime = await effectiveTrustNow(this.engine, this.now);
+    const tokenHash = localSessionHash(this.crypto, token);
     const row = (
       await this.engine.query(
         `SELECT s.id,s.expires_at,h.owner_id,h.tenant_id,h.owner_user_id,h.device_id,h.device_name,
@@ -230,10 +238,21 @@ export class LocalOwnerStore {
         JOIN identity_tenants t ON t.id=h.tenant_id
         LEFT JOIN host_device_keys k ON k.device_id=h.device_id
         WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>?`,
-        [localSessionHash(this.crypto, token), this.now().toISOString()]
+        [tokenHash, trustTime.effective]
       )
     ).rows[0];
-    if (!row) return null;
+    if (!row) {
+      const expired = (
+        await this.engine.query(
+          'SELECT expires_at FROM host_access_sessions WHERE token_hash=? AND revoked_at IS NULL AND expires_at<=?',
+          [tokenHash, trustTime.effective]
+        )
+      ).rows[0];
+      if (expired)
+        await checkpointObservedExpiries(this.engine, trustTime, [String(expired['expires_at'])]);
+      return null;
+    }
+    if (isExpiredTimestamp(String(row['expires_at']), trustTime.effective)) return null;
     const owner = activeOwner(row);
     await this.verifyDeviceKey(owner, row);
     return { owner, session: { id: String(row['id']), expiresAt: String(row['expires_at']) } };
@@ -298,8 +317,8 @@ export class LocalOwnerStore {
     token: string
   ): Promise<(LocalOwnerSession & { token: string }) | null> {
     const tokenHash = localSessionHash(this.crypto, token);
-    const now = this.now();
-    const timestamp = now.toISOString();
+    const trustTime = await effectiveTrustNow(this.engine, this.now);
+    const timestamp = trustTime.effective;
     const prior = (
       await this.engine.query(
         'SELECT id,owner_id FROM host_access_sessions WHERE token_hash=? AND revoked_at IS NULL AND expires_at<=?',
@@ -312,9 +331,11 @@ export class LocalOwnerStore {
     await this.verifyDevice(owner);
 
     const nextToken = this.crypto.randomUrlSafeToken();
-    const expiresAt = new Date(now.getTime() + this.options.sessionTtlMs).toISOString();
-    const result = await this.engine.query(
-      `UPDATE host_access_sessions SET token_hash=?, expires_at=?
+    const expiresAt = new Date(Date.parse(timestamp) + this.options.sessionTtlMs).toISOString();
+    const results = await this.engine.transaction([
+      trustFloorBump(timestamp),
+      {
+        sql: `UPDATE host_access_sessions SET token_hash=?, expires_at=?
       WHERE id=? AND token_hash=? AND owner_id=? AND revoked_at IS NULL AND expires_at<=?
         AND EXISTS (
           SELECT 1 FROM host_owners h
@@ -322,19 +343,21 @@ export class LocalOwnerStore {
           JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
           WHERE h.singleton=1 AND h.owner_id=? AND h.device_id=? AND h.owner_user_id=? AND h.tenant_id=?
         )`,
-      [
-        localSessionHash(this.crypto, nextToken),
-        expiresAt,
-        prior['id']!,
-        tokenHash,
-        owner.ownerId,
-        timestamp,
-        owner.ownerId,
-        owner.deviceId,
-        owner.userId,
-        owner.tenantId
-      ]
-    );
+        params: [
+          localSessionHash(this.crypto, nextToken),
+          expiresAt,
+          prior['id']!,
+          tokenHash,
+          owner.ownerId,
+          timestamp,
+          owner.ownerId,
+          owner.deviceId,
+          owner.userId,
+          owner.tenantId
+        ]
+      }
+    ]);
+    const result = results[1]!;
     return result.changes === 1
       ? { owner, session: { id: String(prior['id']), expiresAt }, token: nextToken }
       : null;
@@ -346,23 +369,27 @@ export class LocalOwnerStore {
   }): Promise<LocalOwnerSession & { token: string }> {
     const owner = await this.ensure();
     const token = this.crypto.randomUrlSafeToken();
-    const now = this.now();
+    const trustTime = await effectiveTrustNow(this.engine, this.now);
+    const createdAt = trustTime.effective;
     const session = {
       id: newEntityId(),
-      expiresAt: new Date(now.getTime() + this.options.sessionTtlMs).toISOString()
+      expiresAt: new Date(Date.parse(createdAt) + this.options.sessionTtlMs).toISOString()
     };
-    await this.engine.query(
-      "INSERT INTO host_access_sessions(id,owner_id,token_hash,authenticated_by,created_at,expires_at,ip,user_agent) VALUES(?,?,?,'local-host',?,?,?,?)",
-      [
-        session.id,
-        owner.ownerId,
-        localSessionHash(this.crypto, token),
-        now.toISOString(),
-        session.expiresAt,
-        metadata.ip,
-        metadata.userAgent
-      ]
-    );
+    await this.engine.transaction([
+      trustFloorBump(createdAt),
+      {
+        sql: "INSERT INTO host_access_sessions(id,owner_id,token_hash,authenticated_by,created_at,expires_at,ip,user_agent) VALUES(?,?,?,'local-host',?,?,?,?)",
+        params: [
+          session.id,
+          owner.ownerId,
+          localSessionHash(this.crypto, token),
+          createdAt,
+          session.expiresAt,
+          metadata.ip,
+          metadata.userAgent
+        ]
+      }
+    ]);
     return { owner, token, session };
   }
 

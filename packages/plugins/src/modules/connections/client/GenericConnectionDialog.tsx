@@ -10,6 +10,12 @@ import {
   PrimaryActionButton,
   Typography
 } from '@keeco/components/basic';
+import {
+  createPollSignal,
+  isRetryablePollError,
+  keepUnchangedJson,
+  useIdlePoll
+} from '@keeco/shared/hooks/useIdlePoll';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type {
   AuthAttemptView,
@@ -178,7 +184,7 @@ export function GenericConnectionDialog({
     onBusyChange?.(busy);
   }, [busy, onBusyChange]);
   const [values, setValues] = useState<Record<string, string>>({});
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [pollSignal] = useState(() => createPollSignal());
   const attemptRef = useRef<string | null>(null);
   // 一次打开只自动发起一次；失败后的重试只能来自用户的“重试”，
   // 不随 busy 翻转自动重启（否则失败会变成静默循环重试）。
@@ -209,16 +215,8 @@ export function GenericConnectionDialog({
     [appRecovery]
   );
 
-  const stopPolling = useCallback(() => {
-    if (timerRef.current !== null) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-  }, []);
-
   const finishFromPoll = useCallback(
     async (view: AuthAttemptView) => {
-      stopPolling();
       let row: ConnectionIndexView | null = null;
       if (view.connectionId) {
         try {
@@ -246,41 +244,37 @@ export function GenericConnectionDialog({
       );
       if (row) reportConnected(view.attemptId, row);
     },
-    [reportConnected, stopPolling, onConnected]
+    [reportConnected, onConnected]
   );
 
-  const schedulePoll = useCallback(
-    (attemptId: string, intervalSec: number, immediate = false) => {
-      stopPolling();
-      timerRef.current = setTimeout(
-        async () => {
-          timerRef.current = null;
-          if (attemptRef.current !== attemptId) return;
-          try {
-            const next = await viewConnectionAttempt(attemptId);
-            if (attemptRef.current !== attemptId) return;
-            latestAttemptRef.current = next;
-            setAttempt(next);
-            if (next.status === 'pending') {
-              schedulePoll(
-                attemptId,
-                next.step?.kind === 'show-code' ? next.step.intervalSec : intervalSec
-              );
-            } else if (next.status === 'completed') {
-              // 回调在服务端完成（如验证码页授权成功）：轮询发现完成，
-              // 不能当成失败渲染。
-              await finishFromPoll(next);
-            }
-          } catch {
-            // 轮询失败保持当前状态；下一轮再试（等待不因一次网络抖动中断）。
-            if (attemptRef.current === attemptId) schedulePoll(attemptId, intervalSec);
-          }
-        },
-        immediate ? 0 : Math.max(1, intervalSec) * 1000
-      );
+  const intervalMs =
+    Math.max(1, attempt?.step?.kind === 'show-code' ? attempt.step.intervalSec : 3) * 1000;
+  useIdlePoll({
+    enabled: open && attempt?.status === 'pending' && !completedFacts && !completionPending,
+    immediate: false,
+    resetKey: JSON.stringify([attempt?.attemptId, attempt?.step?.kind, intervalMs]),
+    intervalMs,
+    signal: pollSignal,
+    wakeOnFocus: true,
+    poll: async ({ signal }) => {
+      const id = attempt?.attemptId;
+      if (!id || attemptRef.current !== id) return 'stop';
+      const next = await viewConnectionAttempt(id);
+      if (signal.aborted || attemptRef.current !== id) return 'stop';
+      const stable = keepUnchangedJson(attempt, next);
+      latestAttemptRef.current = stable;
+      setAttempt(stable);
+      if (next.status === 'pending') return 'active';
+      if (next.status === 'completed') await finishFromPoll(next);
+      return 'stop';
     },
-    [finishFromPoll, stopPolling]
-  );
+    onError(cause) {
+      if (isRetryablePollError(cause) || attemptRef.current !== attempt?.attemptId) return;
+      latestAttemptRef.current = null;
+      setAttempt(null);
+      setError(interfaceCopy('授权尝试已失效'));
+    }
+  });
 
   const begin = useCallback(async () => {
     const epoch = epochRef.current;
@@ -309,10 +303,7 @@ export function GenericConnectionDialog({
       attemptRef.current = begun.attemptId;
       latestAttemptRef.current = begun;
       setAttempt(begun);
-      if (begun.status === 'pending') {
-        const interval = begun.step?.kind === 'show-code' ? begun.step.intervalSec : 3;
-        schedulePoll(begun.attemptId, interval);
-      } else if (begun.status === 'completed') {
+      if (begun.status === 'completed') {
         await finishFromPoll(begun);
       }
     } catch (cause) {
@@ -365,7 +356,6 @@ export function GenericConnectionDialog({
     authMethod,
     connectionId,
     returnToKind,
-    schedulePoll,
     finishFromPoll,
     allowAppSetup,
     allowedAuthMethods
@@ -380,7 +370,6 @@ export function GenericConnectionDialog({
       epochRef.current += 1;
       startedRef.current = false;
       bindingRef.current = '';
-      stopPolling();
       const pending = attemptRef.current;
       attemptRef.current = null;
       setAttempt(null);
@@ -419,7 +408,6 @@ export function GenericConnectionDialog({
       const pending = attemptRef.current;
       attemptRef.current = null;
       setAttempt(null);
-      stopPolling();
       if (pending) void cancelConnectionAttempt(pending).catch(() => undefined);
       void begin();
     }
@@ -432,7 +420,6 @@ export function GenericConnectionDialog({
     requestedScopes,
     includeGrantedScopes,
     begin,
-    stopPolling,
     preserveDraftOnClose
   ]);
 
@@ -441,12 +428,11 @@ export function GenericConnectionDialog({
   useEffect(() => {
     return () => {
       epochRef.current += 1;
-      stopPolling();
       const pending = attemptRef.current;
       attemptRef.current = null;
       if (pending) void cancelConnectionAttempt(pending).catch(() => undefined);
     };
-  }, [stopPolling]);
+  }, []);
 
   const submitContinue = useCallback(
     async (input: AuthStepInput, confirmed?: AuthAttemptView) => {
@@ -476,7 +462,6 @@ export function GenericConnectionDialog({
         if (epochRef.current !== epoch || attemptRef.current !== attemptId) return;
         if ('completed' in next) {
           latestAttemptRef.current = null;
-          stopPolling();
           setCompletedFacts({
             providerId: next.connection.providerId,
             expiresAt: next.connection.expiresAt
@@ -485,10 +470,6 @@ export function GenericConnectionDialog({
         } else {
           latestAttemptRef.current = next;
           setAttempt(next);
-          if (next.status === 'pending') {
-            const interval = next.step?.kind === 'show-code' ? next.step.intervalSec : 3;
-            schedulePoll(attemptId, interval);
-          }
         }
       } catch (cause) {
         // 失败保留已输入的值（秘密表单不丢草稿）；迟到失败不碰新状态。
@@ -499,16 +480,15 @@ export function GenericConnectionDialog({
         if (epochRef.current === epoch && attemptRef.current === attemptId) setBusy(false);
       }
     },
-    [reportConnected, schedulePoll, stopPolling]
+    [reportConnected]
   );
 
   const retry = useCallback(async () => {
     const previous = attemptRef.current;
     attemptRef.current = null;
     if (previous) void cancelConnectionAttempt(previous).catch(() => undefined);
-    stopPolling();
     await begin();
-  }, [begin, stopPolling]);
+  }, [begin]);
 
   const title = providerTitle
     ? interfaceCopy('连接 {{v0}}', { v0: providerTitle })
@@ -554,13 +534,7 @@ export function GenericConnectionDialog({
           step?.kind === 'show-code' ? step.userCode : undefined,
           attempt?.status === 'pending'
             ? () => {
-                // Advance the existing timer without creating a second poll in parallel.
-                if (timerRef.current !== null && attemptRef.current === attempt.attemptId)
-                  schedulePoll(
-                    attempt.attemptId,
-                    step?.kind === 'show-code' ? step.intervalSec : 3,
-                    true
-                  );
+                if (attemptRef.current === attempt.attemptId) pollSignal.notify();
               }
             : undefined
         )
@@ -685,7 +659,7 @@ export function GenericConnectionDialog({
             <Button className="keeco-decision-cancel" onClick={onClose}>
               {interfaceCopy('关闭')}
             </Button>
-            <PrimaryActionButton disabled={busy} onClick={() => void begin()}>
+            <PrimaryActionButton disabled={busy} onClick={() => void retry()}>
               {interfaceCopy('重试')}
             </PrimaryActionButton>
           </div>

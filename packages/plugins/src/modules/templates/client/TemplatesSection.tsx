@@ -174,11 +174,7 @@ function readPages(row: { manifest?: unknown }): TemplatePage[] {
 }
 
 function pageCaption(page: TemplatePage): string {
-  return (
-    page.purpose ||
-    page.title ||
-    (page.layout ? interfaceCopy(templateOffice?.officeThemeLayoutNames[page.layout] ?? '') : '')
-  );
+  return page.purpose || page.title || (page.layout ? themeLayoutLabel(page.layout) : '');
 }
 
 function readAreas(row: { manifest?: unknown }): FillArea[] {
@@ -279,16 +275,19 @@ function readLabels(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === 'string' && item.trim() !== '');
 }
 
+function themeLayoutLabel(name: string): string {
+  return templateOffice?.officeThemeLayoutNames[name] ?? interfaceCopy('其他版式');
+}
+
 function readLayouts(row: { manifest?: unknown }): string[] {
   const layouts = manifestOf(row)?.['layouts'];
   if (!Array.isArray(layouts)) return [];
   return layouts.flatMap((item) => {
-    if (typeof item === 'string' && item !== '')
-      return [templateOffice?.officeThemeLayoutNames[item] ?? item];
+    if (typeof item === 'string' && item !== '') return [themeLayoutLabel(item)];
     if (!item || typeof item !== 'object') return [];
     const name = (item as { name?: unknown }).name;
     if (typeof name !== 'string' || name === '') return [];
-    const label = templateOffice?.officeThemeLayoutNames[name] ?? name;
+    const label = themeLayoutLabel(name);
     const note = (item as { note?: unknown }).note;
     return [typeof note === 'string' && note !== '' ? `${label} ${note}` : label];
   });
@@ -1618,9 +1617,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
         }))
       : (preview?.pages ?? []).map((page) => ({
           order: page.order,
-          caption: page.layout
-            ? interfaceCopy(templateOffice?.officeThemeLayoutNames[page.layout] ?? page.layout)
-            : '',
+          caption: page.layout ? themeLayoutLabel(page.layout) : '',
           svg: page.svg
         }));
     const specs: [string, string[]][] = [

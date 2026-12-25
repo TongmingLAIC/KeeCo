@@ -1,6 +1,7 @@
 import { Button, DialogSurface, StatusNotice } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useEffect, type CSSProperties } from 'react';
+import type { CSSProperties } from 'react';
+import { useOfficePrintShortcuts } from './useOfficePrintShortcuts';
 import type { XlsxCellFormat, XlsxSheet } from '@keeco/shared/api/types/office';
 import {
   sheetCellTextAlign,
@@ -83,7 +84,7 @@ function printedHeaderFooter(text: string | undefined, sheetName: string): strin
       .replace(/&G/g, '')
       // Date and time fields have no value in a single-page preview.
       .replace(/&[DTZ]/g, '')
-      .replace(/\u0000/g, '&')
+      .replaceAll('\u0000', '&')
       .trim()
   );
 }
@@ -139,16 +140,7 @@ export function OfficeSheetPrintPreview({
 }) {
   useInterfaceLanguage();
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {
-        event.preventDefault();
-        window.print();
-      }
-    };
-    globalThis.document.addEventListener('keydown', onKeyDown);
-    return () => globalThis.document.removeEventListener('keydown', onKeyDown);
-  }, []);
+  useOfficePrintShortcuts(onClose);
 
   const view = sheet.window;
   const rowStart = view?.rowStart ?? 1;

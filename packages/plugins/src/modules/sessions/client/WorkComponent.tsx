@@ -108,6 +108,8 @@ function ScopedWorkComponentView({
         >
           {component.points.map((point) => (
             <ControlButton
+              type="text"
+              presentation="selectable-row"
               htmlType="button"
               key={point.id}
               aria-pressed={selected.includes(point.id)}
