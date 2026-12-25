@@ -254,24 +254,13 @@
       gap: var(--keeco-space-1);
       height: auto;
     }
-    /* Card actions stay light: outlined install, quiet use, no heavy fill. */
-    .plugin-card-install {
-      min-height: 28px;
-      padding: 0 var(--keeco-space-3);
-      font-size: var(--keeco-font-caption);
-      color: var(--keeco-color-text-heading);
-      background: var(--keeco-color-bg-container);
-      border: 1px solid var(--keeco-color-border);
+    .plugin-install-button {
+      width: 32px;
+      height: 32px;
+      min-width: 32px;
       &:hover {
-        color: var(--keeco-color-primary);
-        border-color: var(--keeco-color-primary);
-        background: var(--keeco-color-bg-container);
+        opacity: 0.88;
       }
-    }
-    .plugin-card-use {
-      min-height: 28px;
-      padding: 0 var(--keeco-space-2);
-      font-size: var(--keeco-font-caption);
     }
     .keeco-catalog-enable-switch {
       --ant-switch-track-height: 21px;
