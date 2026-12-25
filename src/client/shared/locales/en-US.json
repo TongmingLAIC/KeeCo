@@ -1746,7 +1746,21 @@
     "app_store_idempotency_conflict": "The same request was already handled. Refresh and retry.",
     "app_store_operation_pending": "Another resource operation is in progress. Retry later.",
     "app_store_operation_stale": "The resource operation is stale. Refresh and retry.",
-    "app_store_system_essential": "System-essential resources cannot be disabled or uninstalled."
+    "app_store_system_essential": "System-essential resources cannot be disabled or uninstalled.",
+    "plugin_tool_not_found": "This plugin tool was not found. Check that the plugin is enabled.",
+    "plugin_tool_unavailable": "The plugin service is temporarily unavailable. Retry later.",
+    "plugin_tool_execution_failed": "The plugin tool failed to run. Check the input and retry.",
+    "plugin_runtime_not_active": "The plugin is not enabled yet. Enable it in the plugin center first.",
+    "plugin_runtime_unavailable": "The plugin runtime is temporarily unavailable. Retry later.",
+    "plugin_runtime_changed": "The plugin runtime state changed. Refresh and retry.",
+    "version_conflict": "The document version changed. Open the latest version and retry.",
+    "target_missing": "The target could not be found. Refresh and retry.",
+    "review_scope_denied": "The operation is outside the authorized document scope. Adjust the selection and retry.",
+    "unsupported_feature": "This document operation is not supported yet.",
+    "document_invalid": "The document content or request is invalid. Check it and retry.",
+    "document_version_conflict": "The document version changed. Read it again before continuing.",
+    "document_identity_conflict": "This attachment already has multiple independently edited documents. All content is preserved. Review them from the original document before merging.",
+    "document_idempotency_conflict": "The same request was sent with different content. Send it again."
   },
   "skillHub": {
     "findings": {

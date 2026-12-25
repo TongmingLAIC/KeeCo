@@ -896,6 +896,56 @@ describe('plugin resource store error code translations', () => {
   });
 });
 
+describe('plugin tool, Office and document error code translations', () => {
+  it.each([
+    ['plugin_tool_not_found', '未找到此插件工具'],
+    ['plugin_tool_unavailable', '插件服务暂不可用'],
+    ['plugin_tool_execution_failed', '插件工具执行失败'],
+    ['plugin_runtime_not_active', '插件尚未启用'],
+    ['plugin_runtime_unavailable', '插件运行服务暂不可用'],
+    ['plugin_runtime_changed', '插件运行状态已变化'],
+    ['version_conflict', '文档版本已变化'],
+    ['target_missing', '未找到要操作的目标'],
+    ['review_scope_denied', '超出已授权的文档范围'],
+    ['unsupported_feature', '当前不支持此文档操作'],
+    ['document_invalid', '文档内容或请求无效'],
+    ['document_version_conflict', '文档版本已变化'],
+    ['document_identity_conflict', '同一附件已有多份独立编辑文档'],
+    ['document_idempotency_conflict', '相同请求的内容不一致']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(400, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it('translates a message-less missing plugin tool instead of the HTTP label', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(404, 'Not Found', { error: { code: 'plugin_tool_not_found' } });
+    expect(error.message).toContain('未找到此插件工具');
+    expect(error.message).not.toContain('Not Found');
+  });
+
+  it('translates a message-less Office conflict instead of the HTTP label', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(409, 'Conflict', { error: { code: 'version_conflict' } });
+    expect(error.message).toContain('文档版本已变化');
+    expect(error.message).not.toContain('Conflict');
+  });
+
+  it('translates a message-less missing Office target instead of the HTTP label', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(400, 'Bad Request', { error: { code: 'target_missing' } });
+    expect(error.message).toContain('未找到要操作的目标');
+    expect(error.message).not.toContain('Bad Request');
+  });
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
