@@ -548,10 +548,8 @@ it.each([
       }
       const prepare = async (call: string, operation: Record<string, unknown>, declared = true) => {
         const capability = 'files.manage',
-          input = { operation };
-        const definition = host.runtime.harness.capabilityCatalog
-          .list()
-          .find((t) => t.id === capability)!;
+          input = { operation },
+          definition = manageDefinition;
         const preparation = { ...reference, callId: `tool:${call}` };
         if (declared)
           await declarations.declare(
@@ -581,10 +579,32 @@ it.each([
       };
       const operation = { action: 'create-file', name: 'native.md', parentId: null };
       const manage = tools.find((t) => t.id === 'files.manage')!;
+      const manageDefinition = host.runtime.harness.capabilityCatalog
+        .list()
+        .find((entry) => entry.id === 'files.manage')!;
       const missing = await prepare('missing', operation, false);
       await expect(
         manage.run({ operation }, run, undefined, { callId: 'missing', native: missing })
       ).rejects.toThrow();
+      await ledger.recordReceipt(
+        {
+          runId: missing.runId,
+          callId: missing.callId,
+          attemptId: missing.attemptId,
+          writerFence: missing.writerFence,
+          providerOrTool: 'files.manage',
+          kind: 'tool',
+          intent: {
+            executionPin: { capability: 'files.manage' },
+            arguments: { operation },
+            sideEffect: manageDefinition.sideEffect,
+            schemaDigest:
+              'sha256:' +
+              createHash('sha256').update(JSON.stringify(manageDefinition.schema)).digest('hex')
+          }
+        },
+        { outcome: 'failed', result: { error: { code: 'application_dispatch_invalid' } } }
+      );
       const createCall = sessionBound ? 'create-' + 'x'.repeat(180) : 'create';
       const create = await prepare(createCall, operation);
       const first = await manage.run({ operation }, run, undefined, {

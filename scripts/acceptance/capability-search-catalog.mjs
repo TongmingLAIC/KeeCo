@@ -72,7 +72,7 @@ export async function inspectCapabilitySearchCatalog() {
       ['edit project file', ['workspace.files.edit']],
       ['list directory contents', ['workspace.files.list']],
       ['设置每天早上的自动提醒', ['automation.create']],
-      ['read my notifications', ['notifications.read']]
+      ['为待办事项设置提醒', ['items.remind']]
     ];
     const results = queries.map(([query, expected]) => {
       const found = searchToolCatalog(tools, { query });

@@ -9,6 +9,7 @@ import { openOfficeDeliverables } from '../../packages/plugins/src/modules/offic
 import { withIssues } from '../../packages/office/src/model-view.js';
 import { OfficeService } from '../../packages/office/src/service.js';
 import { ComputeHost } from '../../packages/office/src/worker-host.js';
+import { SESSION_TOOL_RESULT_BYTES } from '@keeco/agent-protocol';
 
 const actor = { tenantId: 'tenant', userId: 'alice' };
 interface Receipt {
@@ -122,8 +123,12 @@ test('asks for an inspection only when the write receipt did', async () => {
 test('names the problems of a deck or workbook that is too long for one receipt', async () => {
   const visible = (value: unknown) => {
     const text = JSON.stringify(value);
-    expect(Buffer.byteLength(text)).toBeGreaterThan(8 * 1024);
-    return JSON.parse(initialRunResultView('office.inspect', 'call', value, text)!);
+    expect(Buffer.byteLength(text)).toBeGreaterThan(SESSION_TOOL_RESULT_BYTES);
+    return JSON.parse(
+      initialRunResultView('office.inspect', 'call', value, text, false, undefined, undefined, {
+        args: { arguments: { documentId: (value as Receipt).documentId } }
+      })!
+    );
   };
   const { call } = recorder();
   const { documentId } = await call('create', { format: 'pptx', title: '经营分析' });
@@ -134,10 +139,13 @@ test('names the problems of a deck or workbook that is too long for one receipt'
       designMode: 'newTheme',
       theme: 'business',
       replaceExisting: true,
-      pages: ['收入', '成本', '利润', '现金'].map((title) => ({ title, purpose: title }))
+      pages: Array.from({ length: 32 }, (_, index) => {
+        const title = ['收入', '成本', '利润', '现金'][index] ?? `附录 ${index + 1}`;
+        return { title, purpose: title };
+      })
     }
   });
-  for (const pageIndex of [1, 2, 3, 4])
+  for (let pageIndex = 1; pageIndex <= 32; pageIndex++)
     await call('generatepage', {
       documentId,
       generationId: started.metadata.generation.id,
@@ -175,15 +183,15 @@ test('names the problems of a deck or workbook that is too long for one receipt'
     }
   ]);
 
-  const cells = Array.from({ length: 400 }, (_, row) => ({
+  const cells = Array.from({ length: 2000 }, (_, row) => ({
     cell: `A${row + 1}`,
     value: String(row),
     ...(row === 120 ? { calculationMismatch: true } : {})
   }));
   const metadata = withIssues({ kind: 'xlsx', sheets: [{ sheetId: 's1', cells }] });
-  expect(visible({ documentId, version: 1, format: 'xlsx', metadata }).issues).toEqual([
-    { code: 'calculationMismatch', sheetId: 's1', cell: 'A121' }
-  ]);
+  expect(
+    visible({ documentId, version: 1, digest: 'a'.repeat(64), format: 'xlsx', metadata }).issues
+  ).toEqual([{ code: 'calculationMismatch', sheetId: 's1', cell: 'A121' }]);
 }, 60_000);
 
 test('raises a saved state once, a corrected one again, and then stops', async () => {
