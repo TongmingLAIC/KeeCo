@@ -1,3 +1,4 @@
+// Run `npm run build:server` first to compile the API route imported below.
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
