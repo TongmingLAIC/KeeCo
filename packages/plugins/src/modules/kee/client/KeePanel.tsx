@@ -285,6 +285,13 @@ export function KeePanel({
         <div className="kee-panel-identity">
           <img src={keeBotLogoUrl} alt="" aria-hidden />
           <span>KeeBot</span>
+          <span
+            className="kee-panel-state"
+            role="status"
+            data-paused={resident.status === 'paused' || undefined}
+            title={copy(resident.status === 'paused' ? '已暂停' : '常驻中')}
+            aria-label={copy(resident.status === 'paused' ? '已暂停' : '常驻中')}
+          />
           {onOpenConversation && (
             <button
               type="button"

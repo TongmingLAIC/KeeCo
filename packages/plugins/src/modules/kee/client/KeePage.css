@@ -105,6 +105,18 @@
   border-radius: var(--keeco-radius-round);
 }
 
+.kee-panel-state {
+  inline-size: 6px;
+  block-size: 6px;
+  flex: none;
+  border-radius: var(--keeco-radius-round);
+  background: var(--keeco-color-success);
+}
+
+.kee-panel-state[data-paused] {
+  background: var(--keeco-color-warning);
+}
+
 .kee-panel-open-conversation,
 .kee-today-open {
   margin-inline-start: auto;
