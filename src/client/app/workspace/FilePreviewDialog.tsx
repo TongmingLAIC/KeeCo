@@ -17,6 +17,7 @@ import {
 import type { FileEntry } from './FileEntries';
 import { FileDownloadButton } from '@keeco/components/advanced/FileDownloadButton';
 import { FilePreviewFailure } from './FilePreviewTab';
+import { filePreviewByteLimit, filePreviewKind } from '../../shared/domain/artifactPayload';
 
 export function FilePreviewDialog({
   entry,
@@ -44,10 +45,14 @@ export function FilePreviewDialog({
   const presentation = filePreviewPresentation(entry);
   const { kind } = presentation;
   const editor = presentation.editor && !source;
+  const oversizedAttachmentPreview =
+    entry.kind === 'attachment' &&
+    entry.sizeBytes !== undefined &&
+    entry.sizeBytes > filePreviewByteLimit(filePreviewKind(entry.name, entry.mediaType));
   const bytesViewer = useFileBytesPreview(entry.name, entry.mediaType, kind);
   const unsupported = !editor && !bytesViewer && kind === 'other';
   const failed = failure?.message || (unsupported ? interfaceCopy('此文件格式目前无法渲染。') : '');
-  const download = !compact && !editor && purpose === 'file' && (
+  const download = !compact && !editor && !oversizedAttachmentPreview && purpose === 'file' && (
     <FileDownloadButton share entry={entry} download={source?.download} />
   );
   const content = (
