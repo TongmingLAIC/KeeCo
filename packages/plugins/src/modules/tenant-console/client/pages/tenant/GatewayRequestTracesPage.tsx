@@ -1739,7 +1739,8 @@ function LLMPayloadTimelineItem({
         {payload.isStream ? <Tag variant="filled">流式</Tag> : null}
       </Flex>
       <Text type="secondary">
-        {formatDateTime(payload.observedAt)} · {payload.protocol || '—'} ·{' '}
+        {formatDateTime(payload.observedAt)} ·{' '}
+        {payload.protocol ? protocolRouteProtocolLabel(payload.protocol) : '—'} ·{' '}
         {formatByteCount(payload.byteLength)}
       </Text>
       {payload.isTerminal ? null : (
