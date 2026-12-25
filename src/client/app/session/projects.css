@@ -918,6 +918,63 @@
 .sess-project-overview > header {
   flex-shrink: 0;
 }
+/* The session window's tool panel never loads ProjectsPage.css, so the
+   embedded project details header lays out here: a title row (back, mark,
+   name, menu), the meta line, then the view tabs spread horizontally on
+   their own line under the title. */
+.sess-tab-panel .sess-project-overview > .project-detail-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-2) var(--keeco-space-3);
+  padding-block-end: var(--keeco-space-3);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.sess-tab-panel .sess-project-overview > .project-detail-heading .project-section-title {
+  display: none;
+}
+.sess-tab-panel .sess-project-overview .project-detail-identity {
+  display: contents;
+}
+.sess-tab-panel .sess-project-overview .project-detail-identity > .sess-project-mark {
+  flex: none;
+}
+.sess-tab-panel .sess-project-overview .project-detail-identity .sess-project-title {
+  /* Grow on the title row so a long name shrinks in place (ellipsis) instead
+     of wrapping onto its own flex line. */
+  flex: 1 1 0%;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--keeco-font-title);
+  line-height: var(--keeco-leading-title);
+}
+.sess-tab-panel .sess-project-overview .project-detail-meta {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-1) var(--keeco-space-2);
+  color: var(--sess-muted, var(--keeco-color-text-secondary));
+  font-size: var(--keeco-font-caption);
+}
+.sess-tab-panel .sess-project-overview .project-detail-menu {
+  flex: none;
+}
+.sess-tab-panel .sess-project-overview .project-detail-heading > [role='tablist'] {
+  flex: 1 1 100%;
+  margin-inline-start: 0;
+}
+.sess-tab-panel .project-detail-toolbar {
+  margin-block-start: var(--keeco-space-4);
+}
+.sess-tab-panel .project-detail-search {
+  flex: 1 1 12em;
+  min-width: 0;
+  max-width: 17em;
+}
 .sess-project-panel-content {
   display: flex;
   flex-direction: column;

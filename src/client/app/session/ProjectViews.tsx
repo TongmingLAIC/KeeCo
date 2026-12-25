@@ -602,6 +602,9 @@ export function ProjectDetails({
         )}
         {project && !mobileSubview && (
           <>
+            {/* The menu sits before the wrapping rows so the tool panel's header
+                keeps it on the title row; the grid areas place it regardless. */}
+            {!hoisted && projectMenu}
             {(view !== 'files' || project.externalAgent) && (
               <div className="project-detail-meta">
                 {view !== 'files' && (
@@ -635,7 +638,6 @@ export function ProjectDetails({
               onChange={selectView}
               items={views}
             />
-            {!hoisted && projectMenu}
           </>
         )}
       </header>
