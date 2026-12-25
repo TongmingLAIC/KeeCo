@@ -14,6 +14,7 @@ import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
 // (Entry definitions live in ./workspaceNavEntries, shared with the phone bar.)
 import { SidebarLink, SidebarRailButton } from '@keeco/components/advanced/SidebarNavigation';
 import { useAuth } from '@keeco/shared/auth';
+import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { warmWorkspaceRoute } from '../routes';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
@@ -27,6 +28,9 @@ import { usePluginUpdates } from '../pages/usePluginUpdates';
 import { WorkspaceCapabilityMenu } from './WorkspaceCapabilityMenu';
 import { useWorkspaceActiveMainTab, useWorkspaceMainTabs } from './WorkspaceMainTabs';
 import { useKeeHomeSession } from '../session/residentHomeSession';
+import { useRunningAgents } from '../desktop/useRunningAgents';
+import { useSessionAttention } from '../desktop/useSessionAttention';
+import { useHomeRefresh } from '../desktop/useHomeRefresh';
 import { workspaceRailTooltipProps } from './workspaceRailTooltip';
 import { WorkspaceSidebarHistory } from './WorkspaceSessionSidebar';
 import { MobileHomeDevices } from '../desktop/MobileHomeDevices';
@@ -83,12 +87,29 @@ export function WorkspaceNavigation({
   const mobile = useMobileForm();
   const tablet = useTabletForm();
   const updates = usePluginUpdates(!mobile);
-  const { status } = useAuth();
+  const { status, user } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const { profile: branding } = useBranding();
   const history = useSharedSessionLayout();
   const mainTabs = useWorkspaceMainTabs();
   const keeHomeSessionId = useKeeHomeSession().homeSessionId;
+  // The resident agent's activity lights the rail entry: running tasks come
+  // from the dashboard's running-agents read, follow-ups awaiting the user
+  // from the session-attention read. Both share the homepage's query cache.
+  const keeIdentity = `${authSubjectId(user)}:${user?.tenantId}:${user?.id}`;
+  const keeDataEnabled = status === 'authenticated';
+  useHomeRefresh(keeIdentity, keeDataEnabled, 'running');
+  useHomeRefresh(keeIdentity, keeDataEnabled, 'pending');
+  const keeRunning = useRunningAgents(keeIdentity, keeDataEnabled);
+  const keeAttention = useSessionAttention(keeIdentity, keeDataEnabled);
+  const keeRunningCount =
+    keeRunning.data?.agents.reduce((total, agent) => total + agent.taskCount, 0) ?? 0;
+  const keeAttentionCount =
+    keeAttention.data?.pages.reduce((total, page) => total + page.todos.length, 0) ?? 0;
+  const keeBusy =
+    keeDataEnabled && !keeRunning.isError && !keeAttention.isError
+      ? keeRunningCount > 0 || keeAttentionCount > 0
+      : false;
   // The brand logo is the home anchor; the entry lists carry surfaces only.
   const sidebarEntries = workspaceNavEntries.filter(
     ({ key }) => key !== workspaceHomeEntry.key
@@ -372,7 +393,21 @@ export function WorkspaceNavigation({
         navigate('/session/' + homeSessionId);
       mainTabs.openKee('overview');
     };
-    const icon = <NavigationIcon name={entry.icon} active={active} />;
+    // The rail entry doubles as the resident agent's activity light: a 6px
+    // brand dot on the icon while a run is in flight or a follow-up waits.
+    const icon = (
+      <span className="workspace-kee-rail-icon">
+        <NavigationIcon name={entry.icon} active={active} />
+        {keeBusy && (
+          <span
+            className="workspace-kee-rail-activity"
+            role="status"
+            title={interfaceCopy('KeeBot 有活动任务')}
+            aria-label={interfaceCopy('KeeBot 有活动任务')}
+          />
+        )}
+      </span>
+    );
     return expandedEntry ? (
       <button
         key={entry.key}

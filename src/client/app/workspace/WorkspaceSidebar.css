@@ -255,3 +255,21 @@
   outline-offset: -2px;
   opacity: 1;
 }
+/* The rail KeeBot entry doubles as the resident agent's activity light: a
+   6px brand dot rides the icon while a run is in flight or a follow-up
+   waits for the user. */
+.workspace-kee-rail-icon {
+  position: relative;
+  display: inline-flex;
+}
+.workspace-kee-rail-activity {
+  position: absolute;
+  top: -3px;
+  right: -5px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--keeco-radius-round, 50%);
+  background: var(--keeco-color-primary);
+  /* A surface-colored ring keeps the dot legible over the icon glyph. */
+  box-shadow: 0 0 0 2px var(--sess-surface);
+}
