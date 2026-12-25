@@ -29,11 +29,13 @@ export function MainTabSettings({ address }: { address?: string }) {
   return (
     <UNSAFE_LocationContext.Provider value={OUTSIDE_ROUTER}>
       <MemoryRouter key={address ?? ''} initialEntries={[address || '/settings']}>
-        <SettingsCenter>
-          <Suspense fallback={<ContentState layout="fill" busy title='正在读取…' />}>
-            <SettingsTabPage />
-          </Suspense>
-        </SettingsCenter>
+        <div className="settings-panel-host">
+          <SettingsCenter>
+            <Suspense fallback={<ContentState layout="fill" busy title='正在读取…' />}>
+              <SettingsTabPage />
+            </Suspense>
+          </SettingsCenter>
+        </div>
       </MemoryRouter>
     </UNSAFE_LocationContext.Provider>
   );
