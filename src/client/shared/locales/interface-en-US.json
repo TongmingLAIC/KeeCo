@@ -9402,6 +9402,7 @@
   "暂时无法连接对方设备": "The other device cannot be reached right now",
   "暂时无法连接智能体，请稍后重试。": "The agent cannot be reached right now. Please try again later.",
   "暂时无法连接此设备": "Cannot connect to this device right now",
+  "暂时无法连接社区核验授权，请稍后重试。": "The community could not be reached to verify the authorization. Please try again later.",
   "暂时无法验证项目权限，请检查登录状态。": "Cannot verify project access. Check your sign-in status.",
   "暂时没有需要你处理的事项": "Nothing needs your attention right now",
   "暂时读不到可用插件": "Unable to read available plugins",

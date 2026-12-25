@@ -136,6 +136,19 @@ export function useCommunityMarketPrefetch() {
       .catch(() => undefined);
   }, [client, user, locale]);
 }
+/**
+ * Both modes follow a pending authorization every 3s until the community
+ * approves it or the request lapses; only the use mode keeps the periodic
+ * identity re-verification afterwards.
+ */
+export function communityPollInterval(status: Connection | undefined, mode: 'installed' | 'use') {
+  if (!status?.enabled) return false;
+  const pending = status.authorizationRequest;
+  if (pending) return Date.parse(pending.expiresAt) > Date.now() ? 3000 : false;
+  if (mode !== 'use') return false;
+  return status.account && status.authorization?.state === 'verified' ? 60000 : false;
+}
+
 export function useCommunityConnection(enabled = true, mode: 'installed' | 'use' = 'use') {
   const { user } = useAuth();
   return useQuery<Connection>({
@@ -144,12 +157,7 @@ export function useCommunityConnection(enabled = true, mode: 'installed' | 'use'
     retry: false,
     refetchOnWindowFocus: (query) => mode === 'use' && !query.state.error,
     refetchOnReconnect: (query) => mode === 'use' && !query.state.error,
-    refetchInterval: ({ state }) => {
-      if (mode !== 'use' || state.error || !state.data?.enabled) return false;
-      const pending = state.data.authorizationRequest;
-      if (pending) return Date.parse(pending.expiresAt) > Date.now() ? 3000 : false;
-      return state.data.account && state.data.authorization?.state === 'verified' ? 60000 : false;
-    },
+    refetchInterval: ({ state }) => (state.error ? false : communityPollInterval(state.data, mode)),
     queryFn: ({ signal }) => apiGet<Connection>(communityPath, { signal, query: { mode } })
   });
 }

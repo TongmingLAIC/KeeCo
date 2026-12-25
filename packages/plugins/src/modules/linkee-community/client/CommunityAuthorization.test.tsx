@@ -223,6 +223,17 @@ it('reports an expired authorization request and offers a fresh one', () => {
   expect(authorizeButton()).toBeTruthy();
 });
 
+it('reports a community that cannot be reached while the request still stands', () => {
+  mount({
+    ...unpaired,
+    authorizationRequest: { url: requestUrl, expiresAt: new Date(now + 600000).toISOString() },
+    authorizationNotice: 'unreachable'
+  });
+  expect(screen.getAllByRole('status').map((s) => s.textContent)).toContain(
+    '暂时无法连接社区核验授权，请稍后重试。'
+  );
+});
+
 it('shows the verified identity and manages its posting scopes and disconnect', async () => {
   const { reload } = mount(active);
   expect(screen.getByRole('status').textContent).toBe('社区身份已核验');

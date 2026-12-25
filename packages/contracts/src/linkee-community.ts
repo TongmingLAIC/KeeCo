@@ -20,7 +20,7 @@ export type LinkeeCommunityStatus = {
   settingsUrl: string;
   submissionsUrl?: string;
   authorizationRequest: { url: string; expiresAt: string } | null;
-  authorizationNotice: 'expired' | 'denied' | null;
+  authorizationNotice: 'expired' | 'denied' | 'unreachable' | null;
   reconnectRequired: boolean;
   account: { id: string; username: string } | null;
   team?: { id: string; name: string };

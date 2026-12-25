@@ -57,7 +57,10 @@ export const directoryQuery = z.object({
   q: z.string().trim().max(256).default(''),
   // The remote falls back to installs when sort is missing, so an invalid sort
   // lands on `default` (the layered order) rather than omitting the parameter.
-  sort: z.enum(['recent', 'updated', 'installs', 'name', 'default', 'heat']).catch('default').optional(),
+  sort: z
+    .enum(['recent', 'updated', 'installs', 'name', 'default', 'heat'])
+    .catch('default')
+    .optional(),
   tag: z.preprocess(
     (value) => (value === undefined || Array.isArray(value) ? value : [value]),
     z.array(z.string().trim().min(1).max(128)).max(24).optional()
@@ -125,7 +128,9 @@ const catalog = z
       latestVersion: z.string().max(256).nullish(),
       iconUrl: z.string().max(4096).nullish(),
       heat: z.number().nullish(),
-      catalogMetadata: z.object({ tags: z.array(z.string().max(256)).max(128).nullish() }).nullish(),
+      catalogMetadata: z
+        .object({ tags: z.array(z.string().max(256)).max(128).nullish() })
+        .nullish(),
       team: remoteTeam.nullish(),
       publishSource: z.string().max(128).nullish(),
       // A value outside the known set must not fail the whole page; the row
@@ -150,7 +155,9 @@ const facetsResponse = z.object({
 export type CommunityDirectoryFacets = z.infer<typeof facetsResponse>;
 // Mirrors the Linkee hub card badge: team logo, Linkee official, personal
 // publish, then cataloged external work.
-function directoryPublisher(item: z.infer<typeof catalog>[number]): CommunityDirectoryPublisher | null {
+function directoryPublisher(
+  item: z.infer<typeof catalog>[number]
+): CommunityDirectoryPublisher | null {
   if (item.team) return { label: item.team.name, logoUrl: item.team.logoUrl ?? null, kind: 'team' };
   if (item.publishSource?.startsWith('linkee')) return { label: '灵玑', kind: 'official' };
   if (item.contributorType === 'individual') return { label: '个人发布', kind: 'individual' };
@@ -440,9 +447,17 @@ export class LinkeeCommunity {
   }
   async facets(
     actor: CommunityActor,
-    { category, locale = 'zh-CN', q, tag, publisher, system, clientType, contributor, industry }: z.input<
-      typeof facetsQuery
-    >
+    {
+      category,
+      locale = 'zh-CN',
+      q,
+      tag,
+      publisher,
+      system,
+      clientType,
+      contributor,
+      industry
+    }: z.input<typeof facetsQuery>
   ): Promise<CommunityDirectoryFacets> {
     await this.requireMarketAuthorization(actor);
     const hub = category === 'agents' || category === 'skills' ? category : 'capabilities';
@@ -595,11 +610,15 @@ export class LinkeeCommunity {
 
   async status(actor: CommunityActor, verify = true): Promise<CommunityStatus> {
     let saved = await this.readConnection(actor);
+    let unreachable = false;
     if (verify && saved?.attempt) {
       try {
         await this.exchangeToken(actor, { authorize: true });
       } catch (error) {
         if (!(error instanceof CommunityError) || error.status !== 502) throw error;
+        // The pending attempt could not be checked against the community right
+        // now; surface that instead of reporting a silent still-waiting request.
+        unreachable = true;
       }
       saved = await this.readConnection(actor);
     }
@@ -668,7 +687,7 @@ export class LinkeeCommunity {
               expiresAt: saved.attempt.expiresAt
             }
           : null,
-      authorizationNotice: saved?.notice ?? null,
+      authorizationNotice: saved?.notice ?? (unreachable ? 'unreachable' : null),
       reconnectRequired: !!saved?.session && (!bound || saved.invalid),
       account: bound && !saved?.invalid ? (verifiedAccount ?? saved?.session?.user ?? null) : null,
       ...(bound && saved?.session?.team ? { team: saved.session.team } : {}),
@@ -793,14 +812,13 @@ export class LinkeeCommunity {
       const saved = record.parse(raw);
       const bound = this.sites.find((site) => site.publishOrigin === saved.origin);
       const attempt = authorize && !attach ? saved.attempt : null;
-      if (
-        authorize &&
-        !attach &&
-        (!attempt ||
-          Date.parse(attempt.expiresAt) <= Date.now() ||
-          !this.sites.some((s) => s.publishOrigin === attempt.origin))
-      ) {
-        return attempt ? { ...saved, attempt: null, notice: 'expired' } : undefined;
+      if (authorize && !attach) {
+        if (!attempt) return undefined;
+        // A ticket can lapse locally while the community has already approved
+        // its grant, so a known origin still asks the community once; only its
+        // explicit rejection below ends the attempt as denied or expired.
+        if (!this.sites.some((s) => s.publishOrigin === attempt.origin))
+          return { ...saved, attempt: null, notice: 'expired' };
       }
       if (!bound && !attempt && !attach)
         throw new CommunityError(409, '发布平台已变更，请重新授权。');
