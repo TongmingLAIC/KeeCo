@@ -43,6 +43,38 @@
 .sess-header-project-slot:empty {
   display: none;
 }
+/* KeeBot 会话窗：常驻主会话的专属头部——品牌淡染条 + KeeBot 身份 + 常驻状态，
+   无项目控件；与项目/普通会话窗可辨。 */
+.sess-conversation-header[data-kee-window] {
+  background: color-mix(in srgb, var(--keeco-color-primary) 6%, transparent);
+}
+.sess-kee-window-identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-width: 0;
+}
+.sess-kee-window-identity img {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+}
+.sess-kee-window-identity strong {
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-strong);
+}
+.sess-kee-window-state {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: var(--keeco-radius-round, 50%);
+  background: var(--keeco-color-success);
+}
+.sess-kee-window-state[data-paused] {
+  background: var(--keeco-color-warning);
+}
 .sess-header-session-tools {
   display: flex;
   align-items: center;

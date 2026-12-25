@@ -81,6 +81,8 @@ import {
   useWorkspaceMainTabHost,
   useWorkspaceMainTabs
 } from '../workspace/WorkspaceMainTabs';
+import { useKeeHomeSession } from './residentHomeSession';
+import { keeBotLogoUrl } from '@keeco/shared/assets/logos';
 import {
   browserContainerKey,
   containerSubTabs,
@@ -293,6 +295,7 @@ function SessionPageContent({
   void interfaceLanguage;
   useTranslation();
   const { user, status: authStatus } = useAuth();
+  const keeHome = useKeeHomeSession();
   const queryClient = useQueryClient();
   const [creatorPrefill, setCreatorPrefill] = useState<{
     sessionId: string;
@@ -2446,6 +2449,10 @@ function SessionPageContent({
     return null;
   };
   const headerSession = state.session?.id === sessionId ? state.session : undefined;
+  // KeeBot 会话窗：中央区落到常驻主会话时换专属形态（唯一 KeeBot 会话，
+  // 不新建、不入项目列表），与项目/普通会话窗可辨。
+  const keeWindow =
+    !remoteSession && Boolean(sessionId) && sessionId === keeHome.homeSessionId;
   const headerTitle = headerSession ? sessionTitle(headerSession) : undefined;
   const scrollIntro = embeddedConversation?.scrollIntro;
   const showConversationHeader = !embeddedConversation || mobile || Boolean(scrollIntro);
@@ -2725,8 +2732,26 @@ function SessionPageContent({
     </div>
   );
   const conversationHeader = showConversationHeader ? (
-    <div className="sess-conversation-header">
-      <span className="sess-header-project-slot" ref={setProjectHeaderSlot} aria-hidden={!projectHeaderSlot || undefined} />
+    <div className="sess-conversation-header" data-kee-window={keeWindow || undefined}>
+      {keeWindow ? (
+        <div className="sess-kee-window-identity">
+          <img src={keeBotLogoUrl} alt="" aria-hidden />
+          <strong>{interfaceCopy('KeeBot')}</strong>
+          <span
+            className="sess-kee-window-state"
+            role="status"
+            data-paused={keeHome.residentStatus === 'paused' || undefined}
+            title={interfaceCopy(keeHome.residentStatus === 'paused' ? '已暂停' : '常驻中')}
+            aria-label={interfaceCopy(keeHome.residentStatus === 'paused' ? '已暂停' : '常驻中')}
+          />
+        </div>
+      ) : (
+        <span
+          className="sess-header-project-slot"
+          ref={setProjectHeaderSlot}
+          aria-hidden={!projectHeaderSlot || undefined}
+        />
+      )}
       {conversationActions}
       {headerTools ? (
         <div className="sess-header-session-tools">
