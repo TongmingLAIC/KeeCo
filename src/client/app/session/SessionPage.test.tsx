@@ -428,9 +428,9 @@ it.each([
     if (tab === 'index.ts') {
       // PR2: files open inside the editor container. Its container tab is selected
       // on the strip and the file shows up as the selected nested tab beneath it.
-      expect(
-        (await screen.findByRole('tab', { name: '文件' })).getAttribute('aria-selected')
-      ).toBe('true');
+      expect((await screen.findByRole('tab', { name: '文件' })).getAttribute('aria-selected')).toBe(
+        'true'
+      );
       expect((await screen.findByRole('tab', { name: tab })).getAttribute('aria-selected')).toBe(
         'true'
       );
@@ -954,6 +954,91 @@ it('opens a new conversation with the welcome composer instead of an empty timel
   expect(screen.getByText('新会话欢迎区')).toBeTruthy();
   expect(screen.queryByText('既有正文')).toBeNull();
   expect(screen.getByText('可以输入')).toBeTruthy();
+});
+
+it('lands a folder-bound project compose draft on its file workspace, never on stored stale tabs', async () => {
+  mocks.view.state.session = null;
+  mocks.getProject.mockResolvedValue({
+    project: {
+      id: 'project-one',
+      name: '测试项目',
+      lifecycle: 'active',
+      localFolder: { path: 'D:/workspaces/project-one' }
+    }
+  });
+  writeWorkspaceLayout('undefined:owner:session:project:project-one', {
+    tabs: [
+      { key: 'materials', title: '资料', kind: 'materials', section: 'self' },
+      { key: 'market', title: '能力市场', kind: 'market', category: 'agents' }
+    ],
+    active: 'materials',
+    full: false
+  });
+  render(
+    <MemoryRouter initialEntries={['/session?project=project-one&compose=1']}>
+      <Routes>
+        <Route path="/session" element={<SessionPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  expect((await screen.findByRole('tab', { name: '文件' })).getAttribute('aria-selected')).toBe(
+    'true'
+  );
+  expect(screen.queryByRole('tab', { name: '资料' })).toBeNull();
+  expect(screen.queryByRole('tab', { name: '能力市场' })).toBeNull();
+  localStorage.clear();
+});
+
+it('resets a plain project compose draft to an empty strip without stale tabs', async () => {
+  mocks.view.state.session = null;
+  writeWorkspaceLayout('undefined:owner:session:project:project-one', {
+    tabs: [
+      { key: 'materials', title: '资料', kind: 'materials', section: 'self' },
+      { key: 'market', title: '能力市场', kind: 'market', category: 'agents' }
+    ],
+    active: 'materials',
+    full: false
+  });
+  render(
+    <MemoryRouter initialEntries={['/session?project=project-one&compose=1']}>
+      <Routes>
+        <Route path="/session" element={<SessionPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  await screen.findByText('新会话欢迎区');
+  // The folder read settles without opening a files container: a plain project
+  // has no workspace to land on, and the stale strip never returns.
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(screen.queryByRole('tab', { name: '文件' })).toBeNull();
+  expect(screen.queryByRole('tab', { name: '资料' })).toBeNull();
+  expect(screen.queryByRole('tab', { name: '能力市场' })).toBeNull();
+  localStorage.clear();
+});
+
+it('resets the plain new-conversation draft to an empty strip without stale tabs', () => {
+  mocks.view.state.session = null;
+  writeWorkspaceLayout('undefined:owner:session:new', {
+    tabs: [
+      { key: 'materials', title: '资料', kind: 'materials', section: 'self' },
+      { key: 'market', title: '能力市场', kind: 'market', category: 'agents' }
+    ],
+    active: 'materials',
+    full: false
+  });
+  render(
+    <MemoryRouter initialEntries={['/session']}>
+      <Routes>
+        <Route path="/session" element={<SessionPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  expect(screen.getByText('新会话欢迎区')).toBeTruthy();
+  expect(screen.queryByRole('tab', { name: '资料' })).toBeNull();
+  expect(screen.queryByRole('tab', { name: '能力市场' })).toBeNull();
+  localStorage.clear();
 });
 
 it.each([true, false])(

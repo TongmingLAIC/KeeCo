@@ -78,8 +78,7 @@ import {
   PROJECT_DETAILS_TAB_KEY,
   SETTINGS_TAB_KEY,
   WorkspaceMainTabView,
-  useWorkspaceMainTabHost,
-  useWorkspaceMainTabs
+  useWorkspaceMainTabHost
 } from '../workspace/WorkspaceMainTabs';
 import { useKeeHomeSession } from './residentHomeSession';
 import { keeBotLogoUrl } from '@keeco/shared/assets/logos';
@@ -618,28 +617,52 @@ function SessionPageContent({
   // empty strip, the resident agent's home window on its KeeBot tab. No tabs
   // from the previously visited session survive the switch. Wait for the
   // session record so a project session is never reset twice (once blind).
+  // Draft states have no session record: the compose draft bound to a project
+  // (?project=…&compose=1) is a project panel too — its stored scope otherwise
+  // replays stale tabs (资料/市场) instead of the file workspace.
   const isKeeHomeSession = !remoteSession && Boolean(sessionId) && sessionId === keeHomeSessionId;
   const headerSession = session.state.session?.id === sessionId ? session.state.session : undefined;
-  const enteredPanel = useRef<{ sessionId: string; kind: string } | null>(null);
+  const enteredPanel = useRef<{ scope: string; kind: string } | null>(null);
   useEffect(() => {
-    if (!sessionId || remoteSession) return;
+    if (remoteSession) return;
     // The panel kind needs the session record: a project session must never
     // reset blind (twice) before its project is known.
     const detail = session.state.session?.id === sessionId ? session.state.session : undefined;
     const kind = isKeeHomeSession
       ? 'kee'
-      : !detail
-        ? null
-        : detail.projectId
+      : sessionId
+        ? !detail
+          ? null
+          : detail.projectId
+            ? 'project'
+            : 'standalone'
+        : projectId
           ? 'project'
           : 'standalone';
     if (!kind) return;
     const previous = enteredPanel.current;
-    if (previous && previous.sessionId === sessionId && previous.kind === kind) return;
-    enteredPanel.current = { sessionId, kind };
+    if (previous && previous.scope === draftScope && previous.kind === kind) return;
+    enteredPanel.current = { scope: draftScope, kind };
     if (kind === 'project') {
       tabs.reset([]);
-      tabs.openFilesContainer();
+      if (sessionId) {
+        tabs.openFilesContainer();
+        return;
+      }
+      // A compose draft opens the file workspace only for a folder-bound
+      // project; a plain project has no workspace to land on, so the strip
+      // stays empty after the reset instead. The effect re-runs when the
+      // session state settles and the guard skips that run, so the first
+      // fetch stays the authority — apply it while this scope is still the
+      // entered one rather than cancelling it on cleanup.
+      void getProject(projectId!)
+        .then(({ project }) => {
+          const entered = enteredPanel.current;
+          if (entered?.scope === draftScope && entered.kind === 'project' && project.localFolder) {
+            tabs.openFilesContainer();
+          }
+        })
+        .catch(() => {});
       return;
     }
     if (kind === 'kee') {
@@ -653,7 +676,9 @@ function SessionPageContent({
     isKeeHomeSession,
     session.state,
     tabs.reset,
-    tabs.openFilesContainer
+    tabs.openFilesContainer,
+    projectId,
+    draftScope
   ]);
   // Undefined outside a unified-workspace host: standalone renders stay foreground.
   const desktopWindow = useDesktopWindow();
@@ -692,7 +717,6 @@ function SessionPageContent({
   // The session window fulfills the workspace's main-tab open requests (rail
   // capability market, retired /projects and /market deep links) as its own tabs.
   useWorkspaceMainTabHost(mainTabHost);
-  const mainTabs = useWorkspaceMainTabs();
   // Draft tabs move with the accepted conversation. Bind them to its real host ID.
   const boundInteractions = useMemo(() => new Set<string>(), [workspaceScope]);
   const [bindingError, setBindingError] = useState('');
