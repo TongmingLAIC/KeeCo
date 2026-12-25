@@ -70,6 +70,22 @@ const tagIconMap: Record<string, LucideIcon> = {
 
 const systemTagColor = 'var(--keeco-color-tag)';
 
+const tagTypeLabels: Record<string, string> = {
+  general: '通用',
+  official: '官方',
+  hot: '热门',
+  feature: '模型特性',
+  model: '模型',
+  agent: '智能体',
+  context: '上下文',
+  billing: '计费',
+  source: '来源',
+  custom: '自定义'
+};
+
+const tagTypeLabel = (value: string) =>
+  interfaceCopy(Object.hasOwn(tagTypeLabels, value) ? tagTypeLabels[value]! : '其他类型');
+
 const tagThemeColor: Record<string, string> = {
   system: systemTagColor,
   primary: systemTagColor,
@@ -219,7 +235,7 @@ export function GlobalTagSelect({
     label: (
       <span className="global-tag-select-option">
         <GlobalTag tag={tag} />
-        <small>{tag.type}</small>
+        <small>{tagTypeLabel(tag.type)}</small>
       </span>
     ),
     searchText: [tag.label, tag.type, tag.badge, tag.description].join(' ')
