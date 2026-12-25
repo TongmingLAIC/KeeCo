@@ -211,6 +211,59 @@ describe('knowledge error code translations', () => {
   });
 });
 
+describe('model catalog error code translations', () => {
+  it.each([
+    ['modelhub_not_found', '不存在'],
+    ['modelhub_unavailable', '暂不可用'],
+    ['modelhub_conflict', '已变化'],
+    ['modelhub_unauthorized', '权限'],
+    ['modelhub_invalid_request', '请求无效'],
+    ['modelhub_protocol_unsupported', '协议'],
+    ['modelhub_credential_unavailable', '密钥']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(400, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+});
+
+describe('external agent and project error code translations', () => {
+  it.each([
+    ['external_agent_read_only', '只读'],
+    ['external_agent_unavailable', '不可用'],
+    ['invalid_agent_setting', '设置无效'],
+    ['agent_availability_changed', '已变化'],
+    ['invalid_native_session', '原会话信息无效'],
+    ['native_session_resume_unavailable', '无法继续这段原生会话'],
+    ['native_session_open_failed', '打开原会话失败'],
+    ['native_observation_expired', '已过期'],
+    ['origin_required', '请求来源'],
+    ['invalid_connection', '连接设置无效'],
+    ['invalid_model', '模型名称无效'],
+    ['invalid_login_code', '登录验证码无效'],
+    ['invalid_project_request', '项目目录请求无效'],
+    ['project_picker_busy', '目录选择器']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(400, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it('translates a message-less conflict response instead of the HTTP label', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(409, 'Conflict', { error: { code: 'project_picker_busy' } });
+    expect(error.message).toContain('目录选择器');
+    expect(error.message).not.toContain('Conflict');
+  });
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
