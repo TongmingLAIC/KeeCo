@@ -2070,10 +2070,7 @@ export function PluginLibraryPage({
                       counts={installedCounts.counts}
                       onChange={(tab) => go(installedManagementHref(tab))}
                     />
-                    <div className="plugin-catalog-sticky-search">
-                      {searchField}
-                      {mcpDirectory && recentCalls}
-                    </div>
+                    <div className="plugin-catalog-sticky-search">{searchField}</div>
                   </>
                 ) : (
                   <>
@@ -2089,10 +2086,7 @@ export function PluginLibraryPage({
                         label: copy(sectionLabel)
                       }))}
                     />
-                    <div className="plugin-catalog-sticky-search">
-                      {searchField}
-                      {mcpDirectory && recentCalls}
-                    </div>
+                    <div className="plugin-catalog-sticky-search">{searchField}</div>
                   </>
                 )
               }
@@ -2486,7 +2480,20 @@ export function PluginLibraryPage({
                                   {needsAccount && <> · {copy('待配置')}</>}
                                 </span>
                               )}
-                              {desktopPlugins && !pluginRows && catalogExample && (
+                              {/* Market cards carry three states only: a light
+                                  install button, `use`, or the installed marker;
+                                  uninstall stays on the management page. */}
+                              {desktopPlugins && !pluginRows && !grantRequired && (
+                                <Button
+                                  variant="outlined"
+                                  className="plugin-card-install"
+                                  disabled={busy || query.isError || Boolean(pkg.platformState)}
+                                  onClick={() => installPackage(pkg)}
+                                >
+                                  {pkg.platformState ? copy('已安装') : copy('安装')}
+                                </Button>
+                              )}
+                              {desktopPlugins && !pluginRows && catalogExample && !pkg.platformState && (
                                 <Button
                                   type="text"
                                   className="plugin-card-use"
@@ -2506,7 +2513,9 @@ export function PluginLibraryPage({
                                   {copy('使用')}
                                 </Button>
                               )}
-                              {!pkg.platformState && hasInstall && (
+                              {!(desktopPlugins && !pluginRows && !grantRequired) &&
+                                !pkg.platformState &&
+                                hasInstall && (
                                 <PluginMarketActions
                                   needsSessionGrant={grantRequired}
                                   name={name}
