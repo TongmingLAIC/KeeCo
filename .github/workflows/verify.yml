@@ -300,6 +300,7 @@ jobs:
     timeout-minutes: 90
     env:
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.local/ci/pw-browsers
+      KEECO_TEST_CHROMIUM_NO_SANDBOX: '0'
     strategy:
       fail-fast: false
       max-parallel: 10
@@ -363,20 +364,40 @@ jobs:
           /usr/bin/bwrap --version
           /usr/bin/bwrap --unshare-all --die-with-parent --ro-bind / / -- /bin/true
       - name: Prepare Chromium for browser integration tests
-        run: npm exec --workspace @keeco/browser-use-playwright -- playwright install --with-deps chromium
+        run: |
+          if command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
+            npm exec --workspace @keeco/browser-use-playwright -- playwright install --with-deps chromium
+          else
+            npm exec --workspace @keeco/browser-use-playwright -- playwright install chromium
+          fi
       - name: Restore the packaged sandbox for standalone Chromium
         if: steps.tools.outputs.attach == 'true'
         run: |
+          chrome=$(node -p "require('playwright').chromium.executablePath()")
+          probe_err="$RUNNER_TEMP/attach-probe-native.err"
+          if timeout -k 5s 30s "$chrome" --headless --user-data-dir="$RUNNER_TEMP/attach-probe-native" --dump-dom about:blank >/dev/null 2>"$probe_err"; then
+            echo "Native Chromium userns sandbox verified."
+            exit 0
+          fi
+          echo "Native Chromium userns sandbox unavailable; checking packaged SUID fallback." >&2
+          cat "$probe_err" >&2 || true
           source=/opt/google/chrome/chrome-sandbox
+          if [ ! -f "$source" ] || ! command -v sudo >/dev/null 2>&1 || ! sudo -n true >/dev/null 2>&1; then
+            echo "Native Chromium sandbox probe failed and no passwordless sudo + $source fallback is available." >&2
+            exit 1
+          fi
           helper=/usr/lib/keeco-ci/chrome-sandbox
-          test "$(dpkg-query -S "$source")" = "google-chrome-stable: $source"
+          owner=$(dpkg-query -S "$source")
+          if [ "$owner" != "google-chrome-stable: $source" ]; then
+            echo "Unexpected package owner for $source: $owner" >&2
+            exit 1
+          fi
           sudo install -d -o root -g root -m 0755 /usr/lib/keeco-ci
           sudo install -o root -g root -m 0755 "$source" "$helper"
           checksum=$(awk '$2 == "opt/google/chrome/chrome-sandbox" {print $1}' /var/lib/dpkg/info/google-chrome-stable.md5sums)
           printf '%s  %s\n' "$checksum" "$helper" | md5sum --check --strict -
           sudo chmod 4755 "$helper"
-          chrome=$(node -p "require('playwright').chromium.executablePath()")
-          CHROME_DEVEL_SANDBOX="$helper" timeout 30s "$chrome" --headless --user-data-dir="$RUNNER_TEMP/attach-probe" --dump-dom about:blank >/dev/null
+          CHROME_DEVEL_SANDBOX="$helper" timeout -k 5s 30s "$chrome" --headless --user-data-dir="$RUNNER_TEMP/attach-probe" --dump-dom about:blank >/dev/null
           echo "CHROME_DEVEL_SANDBOX=$helper" >> "$GITHUB_ENV"
       - run: npm run setup -- --config-only
       - name: Build sandbox image for project workspace tests

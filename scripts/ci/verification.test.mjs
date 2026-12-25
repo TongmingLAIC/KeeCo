@@ -965,8 +965,32 @@ test('workflow matrices and final needs cover the registered suites', () => {
   );
   assert(downloadPlan, 'backend-tests must download the frozen test plan before selecting tools');
   assert(backendTools, 'backend-tests must define id: tools before the Chrome sandbox step');
+  assert.equal(jobs['backend-tests'].env?.KEECO_TEST_CHROMIUM_NO_SANDBOX, '0');
+  const chromeInstall = jobs['backend-tests'].steps.find(
+    (step) => step.name === 'Prepare Chromium for browser integration tests'
+  );
+  assert(chromeInstall);
+  assert.doesNotMatch(chromeInstall.run, /--no-sandbox/);
+  assert.match(chromeInstall.run, /sudo -n true/);
+  assert.match(chromeInstall.run, /playwright install --with-deps chromium/);
+  assert.match(chromeInstall.run, /playwright install chromium/);
   assert(chromeSandbox);
   assert.equal(chromeSandbox.if, "steps.tools.outputs.attach == 'true'");
+  assert.doesNotMatch(chromeSandbox.run, /--no-sandbox/);
+  assert.match(chromeSandbox.run, /attach-probe-native/);
+  assert.match(chromeSandbox.run, /attach-probe-native\.err/);
+  assert.match(chromeSandbox.run, /cat "\$probe_err" >&2/);
+  assert.match(chromeSandbox.run, /md5sum --check --strict -/);
+  assert(
+    chromeSandbox.run.indexOf('timeout -k 5s 30s "$chrome"') <
+      chromeSandbox.run.indexOf('/opt/google/chrome/chrome-sandbox'),
+    'must probe native Chromium userns sandbox before falling back to the packaged SUID helper'
+  );
+  assert(
+    chromeSandbox.run.indexOf('md5sum --check --strict -') <
+      chromeSandbox.run.indexOf('sudo chmod 4755 "$helper"'),
+    'must verify chrome-sandbox checksum before setting the SUID bit'
+  );
   assert(
     jobs['backend-tests'].steps.indexOf(downloadPlan) <
       jobs['backend-tests'].steps.indexOf(backendTools)
