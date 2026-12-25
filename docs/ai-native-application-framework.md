@@ -230,16 +230,16 @@ KeeCo 的[基础包](runtime/upstream-lock.json)与[会话展示核心](../vendo
 
 ![从共享客户端到 Session 接纳，按绑定进入智能体循环、工作流或外部执行。运行经受控模型和工具路径获得结果，回到 Session。](assets/ai-native/runtime.svg)
 
-| 现有机制                                                                                                                                | 当前职责及其边界                                                           |
-| --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| [Session](../packages/session/src/service.ts) 与[资源关系](../packages/contracts/src/session-resources.ts) | 接纳输入，区分消息引用、工作集、执行读取和成果交付。对象正文保留在所属服务 |
-| [执行入口](../packages/execution-plane/src/session-run-port.ts)与 [Agent Runtime](../packages/agent-runtime/src/service.ts)             | 将输入绑定到具体运行、预算和执行方式。一次会话可以跨越多次运行             |
-| [Harness](../packages/harness/src/runtime/agent-loop.ts) 与[工作流](../packages/execution-plane/src/harness/workflow-runtime.ts)        | 智能体按观察推进，图执行按节点推进。固定步骤可以直接运行                   |
-| [模型网关接入](../packages/execution-plane/src/harness/models.ts)与[工具运行时](../packages/harness/src/runtime/tools.ts)               | 使用已绑定模型和上下文，核对操作与审批。插件和模型不能自行扩大授权         |
-| [运行桥接](../packages/execution-plane/src/harness/runs.ts)与[会话推进](../packages/execution-plane/src/session-advance.ts)             | 管理派发、回执、恢复和会话反馈。外部写入仍可能需要业务方核对               |
-| [Cordis](../packages/cordis/src/fiber.ts) 与[能力校验](../packages/harness/src/runtime/plugin-capabilities.ts)                          | 按依赖管理实例和注册，核对能力声明与绑定。宿主功能依赖实际运行环境         |
-| [客户端插槽](../packages/client-ui/src/index.ts)与[插件装配](../src/client/app/plugins/runtime.tsx)                                     | 提供输入区、调用卡片、只读预览等扩展位置，专业编辑器留在所属应用           |
-| [上下文](../packages/agent-context/src/index.ts)与 [LinkeeMem](../packages/plugins/src/modules/memory/tools.ts)                         | 组合获准材料、保存与召回经验。续办时向源系统核实当前状态                   |
+| 现有机制                                                                                                                         | 当前职责及其边界                                                           |
+| -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| [Session](../packages/session/src/service.ts) 与[资源关系](../packages/contracts/src/session-resources.ts)                       | 接纳输入，区分消息引用、工作集、执行读取和成果交付。对象正文保留在所属服务 |
+| [执行入口](../packages/execution-plane/src/session-run-port.ts)与 [Agent Runtime](../packages/agent-runtime/src/service.ts)      | 将输入绑定到具体运行、预算和执行方式。一次会话可以跨越多次运行             |
+| [Harness](../packages/harness/src/runtime/agent-loop.ts) 与[工作流](../packages/execution-plane/src/harness/workflow-runtime.ts) | 智能体按观察推进，图执行按节点推进。固定步骤可以直接运行                   |
+| [模型网关接入](../packages/execution-plane/src/harness/models.ts)与[工具运行时](../packages/harness/src/runtime/tools.ts)        | 使用已绑定模型和上下文，核对操作与审批。插件和模型不能自行扩大授权         |
+| [运行桥接](../packages/execution-plane/src/harness/runs.ts)与[会话推进](../packages/execution-plane/src/session-advance.ts)      | 管理派发、回执、恢复和会话反馈。外部写入仍可能需要业务方核对               |
+| [Cordis](../packages/cordis/src/fiber.ts) 与[能力校验](../packages/harness/src/runtime/plugin-capabilities.ts)                   | 按依赖管理实例和注册，核对能力声明与绑定。宿主功能依赖实际运行环境         |
+| [客户端插槽](../packages/client-ui/src/index.ts)与[插件装配](../src/client/app/plugins/runtime.tsx)                              | 提供输入区、调用卡片、只读预览等扩展位置，专业编辑器留在所属应用           |
+| [上下文](../packages/agent-context/src/index.ts)与 [LinkeeMem](../packages/plugins/src/modules/memory/tools.ts)                  | 组合获准材料、保存与召回经验。续办时向源系统核实当前状态                   |
 
 [个人本机与独立 Web](architecture-deployment.md) 分别配置身份、存储和可用能力。业务操作沿用[应用与宿主的授权边界](runtime/APPLICATION-HOST-CAPABILITIES.md)。主体按权威账号目录中的 `accountId` 解析，逐次核验安装、资源和操作。企业资源还需核验绑定的端点记录和有效成员资格。撤权后，恢复会话不能使旧绑定重新生效。
 

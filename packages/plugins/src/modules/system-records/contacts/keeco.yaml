@@ -141,7 +141,7 @@ spec:
         i18n:
           en:
             title: Find contacts
-            description: "Find people in the system contacts by name or phone number."
+            description: 'Find people in the system contacts by name or phone number.'
             requirements: Available on macOS.
     os.contacts.create:
       order: 2
@@ -150,7 +150,7 @@ spec:
         i18n:
           en:
             title: Create contacts
-            description: "Create a card in the system contacts."
+            description: 'Create a card in the system contacts.'
             requirements: Available on macOS.
     os.contacts.update:
       order: 3
@@ -168,7 +168,7 @@ spec:
         i18n:
           en:
             title: Delete contacts
-            description: "Delete one card from the system contacts."
+            description: 'Delete one card from the system contacts.'
             requirements: Available on macOS.
     os.contacts.open:
       order: 5
@@ -177,5 +177,5 @@ spec:
         i18n:
           en:
             title: Create in the contacts app
-            description: "Open a filled-in card in the default contacts app for you to check and save."
+            description: 'Open a filled-in card in the default contacts app for you to check and save.'
             requirements: Available on Windows and Linux.

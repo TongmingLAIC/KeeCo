@@ -342,6 +342,7 @@ export function SidebarProjects({
           <div className="sess-project-heading">
             <h2>
               <SidebarSectionButton
+                inline={!mobile}
                 htmlType="button"
                 className="sess-section-toggle"
                 aria-expanded={!preferences.sectionCollapsed}

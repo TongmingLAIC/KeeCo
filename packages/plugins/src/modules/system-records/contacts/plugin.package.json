@@ -12,21 +12,13 @@
     },
     "./desktop-contacts/package.json": "./package.json"
   },
-  "files": [
-    "keeco.yaml",
-    "icon.svg",
-    "dist/plugin.mjs"
-  ],
+  "files": ["keeco.yaml", "icon.svg", "dist/plugin.mjs"],
   "keeco": {
     "runtime": {
       "schemaVersion": 1,
       "bundle": {
-        "platforms": [
-          "desktop"
-        ],
-        "patch": [
-          "keeco.v1alpha1.generated.patch.json"
-        ],
+        "platforms": ["desktop"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
         "entry": "./desktop-contacts"
       }
     }

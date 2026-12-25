@@ -667,7 +667,7 @@
   .sess-history-scroll > :first-child > .sess-project-heading:first-child {
     margin-block-start: 0;
   }
-  .sess-project-heading :is(h2, .sess-section-toggle.keeco-button) {
+  .sess-project-heading h2 {
     color: var(--sess-text);
     font-weight: var(--keeco-weight-strong);
   }
@@ -688,7 +688,7 @@
   .sess-history-group > h2 {
     padding-inline-start: var(--sess-list-indent, var(--keeco-sidebar-entry-indent));
   }
-  .sess-project-tree-name.keeco-button {
+  .sess-project-tree-name > .sess-project-title {
     font-weight: var(--keeco-weight-regular);
   }
   .sess-project-tree-mark,
@@ -702,7 +702,11 @@
     margin-block-end: var(--keeco-space-2);
   }
   .sess-history-list + .sess-history-pagination {
-    padding-inline-start: var(--sess-list-indent, var(--keeco-sidebar-entry-indent));
+    --sess-page-offset: calc(
+      var(--sess-list-indent, var(--keeco-sidebar-entry-indent)) - var(--keeco-space-2)
+    );
+    margin-inline-start: var(--sess-page-offset);
+    max-inline-size: calc(100% - var(--sess-page-offset));
   }
   .sess-history-entry > .native-agent-badge {
     inline-size: var(--keeco-space-5);
