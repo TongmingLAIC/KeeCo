@@ -1,6 +1,6 @@
 import { automationQuietHoursSchema } from '@keeco/automation/contracts';
 import { createHash } from 'node:crypto';
-import type { AutomationHost, TaskCommand } from '@keeco/automation';
+import { AutomationError, type AutomationHost, type TaskCommand } from '@keeco/automation';
 import type { InstalledSkillEntry } from '@keeco/contracts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { personalDataOwnerId } from '@keeco/identity';
@@ -29,6 +29,7 @@ export interface ResidentAgentPackage {
   spec: AgentSpec;
   skills: readonly { name: string; title: string; description: string; instruction: string }[];
   defaultTasks?: (resident: ResidentAgent) => TaskCommand[];
+  retiredTasks?: (resident: ResidentAgent) => string[];
   previousHome?: (owner: ResidentAgentOwner) => Promise<string | null>;
 }
 
@@ -276,6 +277,13 @@ export class ResidentAgents {
     const service = this.options.automation?.();
     if (!service || !pkg.defaultTasks) return;
     const actor = { tenantId: resident.tenantId, userId: resident.ownerUserId };
+    for (const key of pkg.retiredTasks?.(resident) ?? []) {
+      const task = await service.findWrite(actor, key).catch((error: unknown) => {
+        if (error instanceof AutomationError && error.status === 404) return null;
+        throw error;
+      });
+      if (task) await service.delete(actor, task.id);
+    }
     for (const task of pkg.defaultTasks(resident)) await service.provisionOwnerReview(actor, task);
   }
 

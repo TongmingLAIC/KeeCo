@@ -1,4 +1,5 @@
 import { sqliteEngine } from '@keeco/storage';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { setHostPluginEnabled, hostPluginBinding, hostPluginScope } from './helpers/host-plugin.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -434,7 +435,7 @@ it.each([undefined, 'result', 'arguments'] as const)(
           listCalls: (id) => store.listCalls(id),
           readToolEvidence: (id, callId) => store.readToolEvidence(id, callId)
         },
-        officeRunEvidence: () => originalOffice,
+        resourceRunEvidence: (_kind, ...args) => originalOffice.authorize(...args),
         catalog: { describeCapability: () => null }
       }).find((tool) => tool.id === 'agent.result')!;
       const indexArgs = resultTool.schema.parse(
@@ -671,6 +672,8 @@ it.each([undefined, 'result', 'arguments'] as const)(
         // Revoke the real domain grant after source authorization, while the
         // production reader awaits its final Session membership read.
         const originalMemberships = sessions.store.listMemberships.bind(sessions.store);
+        // The scheduler also reads memberships for this Session while reconciling Office artifacts.
+        const evidenceRead = new AsyncLocalStorage<boolean>();
         let membershipReads = 0;
         let atFinalMembership!: () => void;
         const finalMembership = new Promise<void>((resolve) => {
@@ -683,15 +686,17 @@ it.each([undefined, 'result', 'arguments'] as const)(
         const membershipSpy = vi
           .spyOn(sessions.store, 'listMemberships')
           .mockImplementation(async (...args) => {
-            if (++membershipReads === 2) {
+            if (evidenceRead.getStore() && ++membershipReads === 2) {
               atFinalMembership();
               await membershipGate;
             }
             return originalMemberships(...args);
           });
         const source = sessionToolEvidence([section])[0]!;
-        const reading = reader
-          .readMany(next, [{ reference: source.reference, digest: source.digest }])
+        const reading = evidenceRead
+          .run(true, () =>
+            reader.readMany(next, [{ reference: source.reference, digest: source.digest }])
+          )
           .then(
             () => 'disclosed',
             (error: unknown) => error

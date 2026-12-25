@@ -154,7 +154,6 @@ export default function MeetingRecordsPage() {
       {mobile ? (
         <MobileMeetingRecords
           key={JSON.stringify([authSubjectId(user), user?.tenantId])}
-          canOpenAgenda={!user?.unavailableFeatures?.includes('meetingAgenda')}
           filters={filters}
           invalidDates={invalidDates}
           filtered={!!(projectId || fromDate || untilDate)}

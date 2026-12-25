@@ -51,6 +51,28 @@ export interface RunApprovalModeView {
   revision: number;
 }
 
+export interface PendingOperation {
+  operationId: string;
+  runId: string;
+  tool: string;
+  inputDigest: string;
+  dispatchedAt: string;
+  reviewAt: string;
+  state: 'unknown' | 'in-flight';
+}
+
+export interface PendingOperationDecision {
+  operationId: string;
+  decision: 'applied' | 'not-applied' | 'release';
+  evidence: string;
+  acknowledgeRisk?: boolean;
+}
+
+export interface OperationReviews {
+  operations: PendingOperation[];
+  reviewed: { runId: string; callId: string; state: 'applied' | 'not-applied' | 'released' }[];
+}
+
 export interface SessionBranchView {
   sessionId: string;
   title: string;
@@ -197,6 +219,17 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
   const { apiGet, apiCommand, apiRequest, apiResponse } = transport;
 
   const BASE = '/api/v1';
+
+  const pendingPath = (sessionId: string) =>
+    `${BASE}/sessions/${encodeURIComponent(sessionId)}/pending-operations`;
+
+  function listPendingOperations(sessionId: string, signal?: AbortSignal) {
+    return apiGet<OperationReviews>(pendingPath(sessionId), { signal });
+  }
+
+  function resolvePendingOperation(sessionId: string, input: PendingOperationDecision) {
+    return apiCommand<{ resolved: true }>(pendingPath(sessionId) + '/resolve', input);
+  }
 
   async function getSessionContextStatistics(sessionId: string, signal?: AbortSignal) {
     return apiGet<import('@keeco/contracts').SessionContextStatistics>(
@@ -912,6 +945,8 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     );
   }
   return {
+    listPendingOperations,
+    resolvePendingOperation,
     getSessionConnectionRequests,
     respondConnectionRequest,
     createEmptySession,
@@ -957,6 +992,8 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
 }
 const localSessionApi = createSessionApi();
 export const {
+  listPendingOperations,
+  resolvePendingOperation,
   getSessionConnectionRequests,
   respondConnectionRequest,
   createEmptySession,

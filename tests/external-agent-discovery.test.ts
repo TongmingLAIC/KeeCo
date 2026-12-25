@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -203,6 +204,7 @@ it('refuses cloud, unavailable and non-human selection before preparing executio
     runs: { prepareSessionExecution: prepare } as unknown as AgentRunService,
     runStore: { getRun: async () => null } as unknown as RunStore,
     workspaceId: principal.workspaceId,
+    recordedResults: recordedResultFacts,
     nativeTools: ['external.codex.run', 'external.opencode.run', 'files.read']
   };
   const input = {
@@ -223,7 +225,10 @@ it('refuses cloud, unavailable and non-human selection before preparing executio
   const require = vi.fn(async (): Promise<void> => {
     throw new Error('missing');
   });
-  const port = createAgentRunSessionExecutionPort({ ...options, externalAgents: { require } });
+  const port = createAgentRunSessionExecutionPort({
+    ...options,
+    externalAgents: { require }
+  });
   expect(await port.preflight(input)).toMatchObject({ ok: false });
   expect(prepare).not.toHaveBeenCalled();
   require.mockImplementation(async () => {});

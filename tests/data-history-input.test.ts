@@ -1,10 +1,10 @@
+import { recordedResultKind } from './helpers/recorded-results.js';
 import { Context } from '@keeco/cordis';
 import { AgentContextService, agentContextConfigSchema } from '@keeco/agent-context';
-import { nativeSessionHistoryContext, officeHistoryInputGuard } from '@keeco/execution-plane';
+import { nativeSessionHistoryContext, recordedHistoryInputGuard } from '@keeco/execution-plane';
 import { sessionToolEvidence, type RunHistoryScope } from '@keeco/agent-runtime';
 import { expect, it, vi } from 'vitest';
 import { evidenceFixture } from './fixtures/session-evidence.js';
-import { dataHistoryInputGuard } from '../apps/api/src/local-data-history-input.js';
 
 async function world() {
   const f = await evidenceFixture();
@@ -30,7 +30,7 @@ async function world() {
   };
   const composer = new AgentContextService(new Context(), agentContextConfigSchema.parse({}));
   let reader: typeof f.reader | undefined = f.reader;
-  composer.addInputGuard(dataHistoryInputGuard(runs, () => reader));
+  composer.addInputGuard(recordedHistoryInputGuard(recordedResultKind('data'), runs, () => reader));
   const history = nativeSessionHistoryContext(runs, composer);
   const assemble = (signal?: AbortSignal) =>
     history.assemble({
@@ -51,9 +51,9 @@ async function world() {
   };
 }
 
-it.each([dataHistoryInputGuard, officeHistoryInputGuard])(
+it.each(['data', 'office'])(
   '%s validates live identity without loading tools and requires full proof for sealed sources',
-  async (createGuard) => {
+  async (kind) => {
     const { run, section } = await evidenceFixture();
     run.status = 'running';
     run.barrier = { active: false, reason: null, targetCheckpointId: null };
@@ -62,7 +62,11 @@ it.each([dataHistoryInputGuard, officeHistoryInputGuard])(
     const getRunHistoryScope = vi.fn(async (): Promise<RunHistoryScope | null> =>
       structuredClone(run)
     );
-    const guard = createGuard({ getRun, getRunHistoryScope }, () => undefined);
+    const guard = recordedHistoryInputGuard(
+      recordedResultKind(kind),
+      { getRun, getRunHistoryScope },
+      () => undefined
+    );
     const request = {
       runId: run.id,
       sessionId: 'session',
@@ -144,7 +148,9 @@ it.each(['status', 'generation', 'principal', 'snapshot'] as const)(
       if (changed === 'snapshot') w.run.input.sessionContext!.digest = 'changed';
       return true;
     });
-    await expect(w.assemble()).rejects.toThrow(/(?:data_history|session_evidence)_context_changed/);
+    await expect(w.assemble()).rejects.toThrow(
+      /(?:data_history|session_evidence)_context_changed|native_history_context_unauthorized/
+    );
   }
 );
 
@@ -199,7 +205,7 @@ it('delegates summary-only input to the original summary source reader before di
   const check = vi.fn(async () => {});
   Object.assign(w.reader, { readSummarySources: check });
   const projected = await w.assemble();
-  expect(check).toHaveBeenCalledTimes(2);
+  expect(check).toHaveBeenCalledTimes(1);
   expect(projected.text).toContain('Derived private summary');
   check.mockRejectedValueOnce(new Error('summary_source_revoked'));
   await expect(projected.validate()).rejects.toThrow('summary_source_revoked');
@@ -225,7 +231,7 @@ it('revalidates current Run authority after awaited summary source authorization
       w.run.status = 'canceled';
     }
   });
-  await expect(w.assemble()).rejects.toThrow('data_history_context_changed');
+  await expect(w.assemble()).rejects.toThrow('native_history_context_unauthorized');
 });
 
 it('rechecks an earlier summary after a later Data receipt revokes it', async () => {

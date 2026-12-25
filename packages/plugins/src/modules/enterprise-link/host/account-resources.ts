@@ -1,4 +1,4 @@
-import { mountHostRoutes } from '../../../composition/host-routes.js';
+import { mountHostRoutes } from '@keeco/plugin-platform/composition';
 import type { AccountResourceRegistration } from '../../../composition/slots/personal.account-resources.js';
 import { RouteError } from '@keeco/contracts/host-route';
 import {

@@ -1,4 +1,11 @@
 export * from './types.js';
+export {
+  MCP_OPERATION_KEY,
+  mcpInterfaceSchemaDigest,
+  mcpOperationEvidence,
+  type McpBusinessOperation,
+  type McpOperationRef
+} from './business-operation.js';
 export * from './store.js';
 export * from './sql-store.js';
 export * from './transport.js';

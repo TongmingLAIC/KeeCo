@@ -12,6 +12,7 @@ export const requiredJobs = [
   'prepare',
   'local-sqlite',
   'source-checks',
+  'plugin-boundary',
   'client-tests',
   'client-builds',
   'backend-tests',
@@ -66,7 +67,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const windows = process.env.ENABLE_WINDOWS_DESKTOP === 'true';
   const scope = verifyJobs(JSON.parse(process.env.CI_JOB_RESULTS || '{}'), macos, windows);
   if (scope === 'plugins') {
-    const message = 'Plugin-only changes. System verification jobs were intentionally skipped.';
+    const message =
+      'Plugin-only changes. The kernel boundary holds; system verification jobs were intentionally skipped.';
     console.log(message);
     if (process.env.GITHUB_STEP_SUMMARY)
       appendFileSync(process.env.GITHUB_STEP_SUMMARY, message + '\n');

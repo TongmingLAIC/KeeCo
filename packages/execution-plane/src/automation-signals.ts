@@ -15,9 +15,6 @@ import {
   type OwnerSignalSource
 } from '@keeco/contracts';
 import { highlightAutomationSignals } from '@keeco/highlights';
-import providers, {
-  type SignalProvider
-} from '@keeco/plugins/composition/bindings/automation.signals';
 import { sessionAutomationSignals } from '@keeco/session';
 
 import type { Pool } from 'pg';
@@ -71,7 +68,6 @@ export function automationSignals(
   const groups = [
     sessionAutomationSignals(read, dialect),
     highlightAutomationSignals(read, dialect),
-    ...(providers as readonly SignalProvider[]).map((open) => open(read, dialect)),
     extra
   ];
   const signals: Record<string, OwnerSignalSource> = {};
@@ -116,7 +112,7 @@ export function automationSignals(
       }
     }
   };
-  return { plugin, snapshot, trust };
+  return { plugin, snapshot, trust, offers: (key: string) => Object.hasOwn(signals, key) };
 }
 
 export function ownerReviewAutomation(
@@ -187,7 +183,9 @@ export function ownerReviewAutomation(
       const actor = { tenantId: work.run.tenantId, userId: work.run.ownerUserId };
       const schedule = work.input.schedule;
       const change = schedule.kind === 'change';
-      const keys = change ? [schedule.source!] : (work.input.reviewSources ?? []);
+      const keys = change
+        ? [schedule.source!]
+        : (work.input.reviewSources ?? []).filter(signals.offers);
       try {
         const rows = await Promise.all(
           keys.map(async (key) => ({

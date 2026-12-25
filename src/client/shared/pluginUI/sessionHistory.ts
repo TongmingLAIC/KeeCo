@@ -1,6 +1,7 @@
 export interface SessionHistoryFields {
   id?: string;
   title?: string;
+  updatedAt?: string;
 }
 
 export type HistoryEntry = {

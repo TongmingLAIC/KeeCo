@@ -58,6 +58,8 @@ Codex 的 MCP 配置允许按服务器指定可见工具，并为各项操作设
 
 用 `transfer` 覆盖直接回答、附件、历史、自动化、项目、目录与跨资源任务。运行 `node scripts/acceptance/harness-efficiency-compare.mjs <基线报告> <候选报告>` 查看配对结果。先核对整组完成率、任务族退化和 P95，再比较每个通过任务的耗时、费用和 token。报告中的 `catalog` 分开统计上下文装配、单域和联合读取，缓存命中率仅计算实际查找。各域完成率描述参与该域检索的任务。
 
+仅改变会话指引版本或推理强度时，在两个报告路径之前分别加 `--vary=guidance` 或 `--vary=effort`。隔离订阅报告若每条回执均明确无价格，可按请求上限逐条核对用量，费用保持为空。缓存命中率按缓存读取 token 总数除以输入 token 总数计算。
+
 无需真实推理即可运行 `node tests/session-catalog-ranking.bench.mjs` 测量静态标注的 Recall@5、首条命中、排序耗时与缓存压力。用 `node tests/harness-resource-search.bench.mjs <报告路径> 4 [--grouped]` 比较固定调用方案，用 `node tests/harness-resource-domains.bench.mjs <报告路径>` 验证六域工具与授权。两项协议实验均使用脚本响应，不能据此估算模型费用或自主任务完成率。
 
 用 `node tests/session-catalog-holdout.bench.mjs` 跑中英文混合问法，加 `--natural` 切换到另一组自然问法。两组都可以先加 `--validate` 检查标签、分布和语料摘要。对照时固定摘要，分开记录首次评测与修复后的复测。单域和跨域都保留无答案查询，任何非空结果均计入误报。正例首轮未进前五才使用预先写好的改写再查一次，模拟完成率只衡量这两次检索能否找到目标。

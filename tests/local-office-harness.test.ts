@@ -8,6 +8,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
+import { callableToolNames, callableTools } from '../scripts/acceptance/native-tool-result.mjs';
 import { strFromU8, unzipSync } from 'fflate';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
@@ -101,14 +102,15 @@ async function exerciseOfficeSession(format: 'text' | 'docx') {
         message.role === 'system' &&
         JSON.stringify(message.content).includes('Judge this exact proposed tool invocation')
     );
-    const schemas = body.tools ?? [];
+    const schemas = callableTools(body);
     const office = schemas.find(
       (t: { function: { name: string } }) => t.function.name === 'office_use'
     );
     if (office) {
       expect(office.function.description).toContain('text for plain text (.txt)');
-      expect(office.function.parameters.properties.arguments.properties.format.enum).toContain(
-        'text'
+      expect(office.function.parameters).toHaveProperty(
+        'properties.arguments.properties.format.enum',
+        expect.arrayContaining(['text'])
       );
     }
     const discovery = schemas.find(
@@ -334,7 +336,7 @@ async function exerciseOfficeSession(format: 'text' | 'docx') {
         failure: run?.failure,
         requests: requests.length,
         last: requests.slice(-2).map((request) => ({
-          tools: request.tools?.map((tool) => tool.function.name),
+          tools: callableToolNames(request),
           results: request.messages?.filter((message) => message.role === 'tool').slice(-3)
         }))
       }).slice(0, 12000)
@@ -511,7 +513,7 @@ async function exerciseOfficeSession(format: 'text' | 'docx') {
     expect(referenceRun?.status, JSON.stringify(referenceRun?.failure)).toBe('succeeded');
     expect(referenceRun?.id).not.toBe(run!.id);
     expect(JSON.stringify(referenceRun?.input)).toContain(resourceId);
-    expect(requests.at(-1)?.tools?.map((tool) => tool.function.name)).toEqual(
+    expect(callableToolNames(requests.at(-1)!)).toEqual(
       expect.arrayContaining(['session_resource_read', 'office_inspect', 'office_transact'])
     );
     await host.close();

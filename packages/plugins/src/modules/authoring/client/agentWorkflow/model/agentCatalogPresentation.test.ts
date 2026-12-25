@@ -52,7 +52,7 @@ describe('agentCatalogPresentation', () => {
         currentReleaseId: 'r1',
         ownerUserId: 'u1',
         displayName: '助手',
-        status: 'some_future_status',
+        status: 'some_future_status' as AvailableAgentGrant['grant']['status'],
         visibility: { scope: 'tenant', userIds: [] },
         pinned: false,
         grantedAt: '2026-01-01T00:00:00Z',

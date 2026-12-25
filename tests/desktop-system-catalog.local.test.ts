@@ -73,7 +73,8 @@ it('offers and installs only supported desktop plugins and retains controls when
       });
     const platform = hostOperatingSystem(process.platform);
     const first = await catalog();
-    expect(first.keys).toEqual(expect.arrayContaining(['agenda', 'calendar']));
+    expect(first.keys).toContain('meeting');
+    expect(first.keys).not.toContain('calendar');
     const expected =
       platform === 'linux'
         ? ['linux-files']

@@ -1,3 +1,4 @@
+import { currentHostPlatform } from '@keeco/connections';
 import { constants } from 'node:fs';
 import {
   copyFile,
@@ -33,7 +34,7 @@ export async function copyExclusive(
   target: string,
   root: string,
   signal: AbortSignal,
-  host: string = process.platform
+  host: string = currentHostPlatform()
 ): Promise<void> {
   signal.throwIfAborted();
   const info = await lstat(source);

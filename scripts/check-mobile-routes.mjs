@@ -23,14 +23,10 @@ import { collectMobileRoutes } from './lib/mobile-routes.mjs';
 
 const LOCAL_HOST_ENTRY = { file: 'apps/api/src/local-entry.ts', name: 'startPersonalLocal' };
 
-const NATIVE_REMINDERS = 'the phone schedules native reminders; no HTTP host has them';
-
 /** Matchers that answer a path no backend route has, with the reason. */
 export const UNBACKED = {
   'POST /api/self/v1/maas/providers/import-gateway-key':
-    'only the trusted phone host redeems the gateway ticket and seals the key locally',
-  'POST /api/v1/personal-todos/reminders/open': NATIVE_REMINDERS,
-  'POST /api/v1/personal-todos/reminders/request': NATIVE_REMINDERS
+    'only the trusted phone host redeems the gateway ticket and seals the key locally'
 };
 
 function describe(matcher) {
@@ -52,9 +48,11 @@ export async function runMobileRouteCheck(rootDir, { report = false, unbacked = 
   const backend = await collectApiRoutes(rootDir, { sources });
   const mobile = collectMobileRoutes(rootDir);
 
-  // The static client fallback and the development proxy answer every path, so
-  // they are not evidence that an API route exists.
-  const routes = backend.routes.filter((route) => routeSegments(route.path).join('/') !== '*');
+  // The static client fallback, the development proxy and the plugin route
+  // dispatcher answer every path, so they are not evidence that an API route exists.
+  const routes = backend.routes.filter(
+    (route) => !['*', 'api/v1/*'].includes(routeSegments(route.path).join('/'))
+  );
 
   const failures = new Set();
   const excused = new Set();

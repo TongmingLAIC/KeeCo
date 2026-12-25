@@ -59,13 +59,10 @@ it('rejects a native mobile OS identity outside the ABI vocabulary', () => {
   });
 });
 
-it('keeps the macOS calendar read-only and admits phone calendars and messages only on their OS', async () => {
-  expect(shippedDeclaration('calendar').capabilities.map((item) => item.id)).toEqual([
-    'calendar.macos.list',
-    'calendar.macos.read'
-  ]);
+it('admits the calendars and messages of an operating system only there', async () => {
   for (const name of [
     'calendar',
+    'desktop-reminders',
     'ios-calendar',
     'ios-sms',
     'android-calendar',
@@ -84,7 +81,11 @@ it('keeps the macOS calendar read-only and admits phone calendars and messages o
       'desktop'
     ])
       expect(supportsHostPlatform(bundle, os), name + '/' + os).toBe(
-        name === 'calendar' ? os === 'macos' || os === 'darwin' : name.startsWith(os + '-')
+        name === 'desktop-reminders'
+          ? os === 'macos' || os === 'darwin'
+          : name === 'calendar'
+            ? ['macos', 'darwin', 'windows', 'linux', 'desktop'].includes(os)
+            : name.startsWith(os + '-')
       );
   }
 });
@@ -95,16 +96,16 @@ it('admits only manifest-declared mobile systems, independently of the mobile ru
   expect(supportsHostPlatform(device, 'android')).toBe(true);
   expect(supportsHostPlatform(device, 'ios')).toBe(false);
   expect(supportsHostPlatform(device, 'mobile')).toBe(false);
-  const directory = await readHostBundle('directory');
+  const everywhere = await readHostBundle('feishu');
   for (const platform of ['ios', 'android', 'mobile', 'win32', 'darwin', 'linux', 'web'])
-    expect(supportsHostPlatform(directory, platform), platform).toBe(true);
+    expect(supportsHostPlatform(everywhere, platform), platform).toBe(true);
   const unsupported = await readHostBundle('whiteboard');
   expect(supportsHostPlatform({ ...unsupported, platforms: ['mobile'] }, 'ios')).toBe(false);
   expect(supportsHostPlatform({ ...unsupported, platforms: ['mobile'] }, 'android')).toBe(false);
 });
 
 it('honors separate Windows and macOS declarations without bypassing the runtime family', async () => {
-  const bundle = await readHostBundle('directory');
+  const bundle = await readHostBundle('feishu');
   const declaration = releasePluginDeclaration(bundle.supply)!;
   const components = bundle.supply.components.map((component) => ({
     ...component,
@@ -151,7 +152,7 @@ it('does not register or list Android-only or desktop-only plugins on iOS', asyn
       async probe() {}
     });
     expect(registry.supports('computer')).toBe(false);
-    expect(registry.supports('directory')).toBe(true);
+    expect(registry.supports('meeting')).toBe(true);
     expect(
       composition.snapshot().find((row) => row.id === 'keeco-device-execution')?.registered
     ).toBe(false);
@@ -161,7 +162,7 @@ it('does not register or list Android-only or desktop-only plugins on iOS', asyn
     })) as {
       items: { package?: { key: string } }[];
     };
-    expect(result.items.some((row) => row.package?.key === '@keeco/plugins/directory')).toBe(true);
+    expect(result.items.some((row) => row.package?.key === '@keeco/plugins/meeting')).toBe(true);
     for (const key of ['computer', 'whiteboard', 'feishu', 'android-provider', 'android-downloads'])
       expect(result.items.some((row) => row.package?.key === '@keeco/plugins/' + key)).toBe(false);
     // A build without the signed File Provider extension still has ordinary file access.
@@ -199,7 +200,7 @@ it('does not register or list Android-only or desktop-only plugins on iOS', asyn
     expect(inventory.items.some((entry) => entry.package?.key === '@keeco/plugins/ios-files')).toBe(
       true
     );
-    expect(packages.some((entry) => entry.packageKey === '@keeco/plugins/directory')).toBe(true);
+    expect(packages.some((entry) => entry.packageKey === '@keeco/plugins/meeting')).toBe(true);
     await expect(admit('provider.publish')).rejects.toThrow('device_plugin_unavailable');
   } finally {
     await composition.dispose();

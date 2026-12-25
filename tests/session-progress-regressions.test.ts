@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { allowedSessionApplication } from './helpers/session-application.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -309,7 +310,11 @@ for (const mode of ['memory', 'pg'] as const) {
     it('saves owner-confirmed summaries durably, replays identical writes and hides them from restricted members', async () => {
       const c = await fixture(mode);
       await c.create('summary');
-      const context = new SessionContextService({ ...c, runs: { getRun: async () => null } });
+      const context = new SessionContextService({
+        recordedResults: recordedResultFacts,
+        ...c,
+        runs: { getRun: async () => null }
+      });
       const throughSeq = await c.store.eventHead(scope, 'summary');
       const input = { throughSeq, summaryText: 'confirmed', actor, now: new Date() };
       await expect(
@@ -340,7 +345,11 @@ for (const mode of ['memory', 'pg'] as const) {
         application: allowedSessionApplication,
         ...c,
         workspaceId: scope.workspaceId,
-        context: new SessionContextService({ ...c, runs: { getRun: async () => null } }),
+        context: new SessionContextService({
+          recordedResults: recordedResultFacts,
+          ...c,
+          runs: { getRun: async () => null }
+        }),
         resolveActor: (request) => ({
           tenantId,
           userId: String(request.headers['x-user'] ?? 'owner')
@@ -365,6 +374,7 @@ for (const mode of ['memory', 'pg'] as const) {
       expect(
         (
           await new SessionContextService({
+            recordedResults: recordedResultFacts,
             ...c,
             runs: { getRun: async () => null }
           }).buildSnapshot(scope, 'summary-route')

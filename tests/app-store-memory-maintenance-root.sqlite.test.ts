@@ -305,7 +305,7 @@ it.each([
           readToolEvidence: (id, callId) => store.readToolEvidence(id, callId)
         },
         catalog: { describeCapability: () => null },
-        memoryEvidence: (...args) => evidence.authorize(...args)
+        resourceRunEvidence: (_kind, ...args) => evidence.authorize(...args)
       }).find((tool) => tool.id === 'agent.result')!;
       const args = copy.schema.parse({
         callId: 'tool:memory-read',

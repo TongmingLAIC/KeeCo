@@ -6,6 +6,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it, vi } from 'vitest';
+import { callableToolNames } from '../scripts/acceptance/native-tool-result.mjs';
 import { SessionGoalContinuation } from '@keeco/session';
 import { ContextPolicyService } from '@keeco/harness';
 import { configSchema } from '@keeco/config';
@@ -113,7 +114,7 @@ it('refuses direct coding skill pins, permits model reads and enforces task mode
         );
         return;
       }
-      const names = body.tools?.map((tool) => tool.function.name) ?? [];
+      const names = callableToolNames(body);
       const last = body.messages.filter((message) => message.role === 'tool').at(-1);
       let call: { name: string; arguments: string } | undefined;
       const readStep = mode === 'execute' ? 2 : 3;
@@ -485,14 +486,12 @@ it('refuses direct coding skill pins, permits model reads and enforces task mode
           { timeout: 20000 }
         )
         .toBe('succeeded');
-      const firstTools = seen[0]!.tools!.map((tool) => tool.function.name);
+      const firstTools = callableToolNames(seen[0]!);
       expect(firstTools).toContain('tools_load');
-      const loadedTools = seen[next === 'execute' ? 1 : 2]!.tools!.map(
-        (tool) => tool.function.name
-      );
+      const loadedTools = callableToolNames(seen[next === 'execute' ? 1 : 2]!);
       expect(loadedTools).toContain('workspace_files_read');
       expect(loadedTools.includes('workspace_files_edit')).toBe(next === 'execute');
-      expect(firstTools).not.toContain('workspace_files_edit');
+      expect(firstTools.includes('workspace_files_edit')).toBe(next === 'execute');
       if (next === 'plan') {
         plannedSession = accepted.sessionId;
         await expect

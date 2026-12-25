@@ -93,14 +93,15 @@ createRoot(document.getElementById('root')).render(<ComponentsProvider><EditorDr
         });
       }
       if (doc.format !== 'docx') {
-        await page.getByRole('combobox', { name: '选择页面或工作表' }).click();
-        await page
-          .getByText(doc.format === 'xlsx' ? '设备实测' : '2', { exact: true })
-          .last()
-          .click();
+        if (doc.format === 'xlsx') {
+          await page.getByRole('combobox', { name: '选择页面或工作表' }).click();
+          await page.getByText('设备实测', { exact: true }).last().click();
+        } else {
+          await page.getByRole('button', { name: '下一张幻灯片' }).click();
+        }
         await page.reload();
         await page
-          .getByText(doc.format === 'xlsx' ? '设备实测' : '2', { exact: true })
+          .getByText(doc.format === 'xlsx' ? '设备实测' : /^2 \/ /)
           .first()
           .waitFor();
         assert.equal(await page.getByRole('alert').count(), 0);

@@ -204,6 +204,10 @@ function messageReceipts(ledger: MessageLedger, runId: string, callIds?: readonl
   );
 }
 
+function priorEffectRefusal(call: CallCorrelationRecord) {
+  return call.intent?.notDispatched === true && call.intent.priorEffectUnconfirmed === true;
+}
+
 /** Shared read/recovery adapter for HTTP and worker composition. */
 export class SessionModelMessages {
   constructor(
@@ -222,7 +226,10 @@ export class SessionModelMessages {
       native.every(
         (call) =>
           call.kind !== 'tool' ||
-          (call.dispatchState === 'completed' &&
+          call.reviewedEffect === 'applied' ||
+          call.reviewedEffect === 'not-applied' ||
+          (!priorEffectRefusal(call) &&
+            call.dispatchState === 'completed' &&
             !!call.receipt &&
             call.receipt.outcome !== 'external-unknown')
       ) &&
@@ -357,8 +364,31 @@ export class SessionModelMessages {
         const call = run.correlations.get(callId);
         // A fenced record is authoritative even when it has no usable receipt.
         if (call) {
-          if (call.kind !== 'tool' || call.dispatchState !== 'completed' || !call.receipt)
-            return null;
+          if (call.kind !== 'tool') return null;
+          if (call.reviewedEffect)
+            return {
+              callId,
+              runId,
+              tool: call.providerOrTool,
+              outcome: 'external-unknown',
+              reviewedEffect: call.reviewedEffect,
+              ...(priorEffectRefusal(call) ? { notDispatched: true } : {})
+            };
+          if (priorEffectRefusal(call))
+            return {
+              callId,
+              runId,
+              tool: call.providerOrTool,
+              outcome: call.receipt?.outcome,
+              notDispatched: true,
+              priorEffectUnconfirmed: true
+            };
+          if (
+            call.dispatchState === 'external-unknown' ||
+            call.receipt?.outcome === 'external-unknown'
+          )
+            return { callId, runId, tool: call.providerOrTool, outcome: 'external-unknown' };
+          if (call.dispatchState !== 'completed' || !call.receipt) return null;
           return {
             callId,
             runId,

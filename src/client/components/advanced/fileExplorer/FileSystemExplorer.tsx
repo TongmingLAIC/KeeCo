@@ -1522,7 +1522,6 @@ export function FileSystemExplorer<T extends FileSystemItem>({
                           <FileTypeIcon
                             name={item.name}
                             mediaType={item.mediaType}
-                            line={desktop && layout === 'list'}
                             folder={item.folder}
                             size={layout === 'grid' ? 48 : 24}
                           />

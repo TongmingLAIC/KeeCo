@@ -35,6 +35,7 @@ export function connectorToolCapabilities(
     if (!provider) continue;
     if (hostRequirementDenial(connector.hostRequirements, host)) continue;
     for (const operation of connector.operations) {
+      if (connector.boundTool && !connector.boundTool(operation.id)) continue;
       descriptors.push({
         id: `connector.${connector.id}.${operation.id}`,
         version: operation.version,

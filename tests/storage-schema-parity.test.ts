@@ -172,8 +172,8 @@ import {
   compositionHeadsTable,
   compositionOwnersTable,
   compositionPublicationsTable
-} from '../packages/plugins/src/composition/publication.js';
-import { openSqliteCompositionPublicationStore } from '../packages/plugins/src/composition/publication-sqlite.js';
+} from '../packages/plugin-platform/src/composition/publication.js';
+import { openSqliteCompositionPublicationStore } from '../packages/plugin-platform/src/composition/publication-sqlite.js';
 import {
   sessionMeetingCallsTable,
   sessionMeetingRevisionsTable,

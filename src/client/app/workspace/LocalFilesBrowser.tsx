@@ -414,14 +414,13 @@ export function LocalFilesBrowser() {
                   onBack={closePreview}
                   meta={[folder.name, ...visiblePreview.parts].join(' / ')}
                   actions={
-                    <>
-                      <Button onClick={() => previewFile(visiblePreview.name)}>
-                        {interfaceCopy('重新读取文件')}
-                      </Button>
-                      <Button disabled={busy} onClick={() => openSystem(visiblePreview.name)}>
-                        {systemAction(visiblePreview.name)}
-                      </Button>
-                    </>
+                    <Button
+                      type="text"
+                      disabled={busy}
+                      onClick={() => openSystem(visiblePreview.name)}
+                    >
+                      {systemAction(visiblePreview.name)}
+                    </Button>
                   }
                 />
                 {resultNotice}

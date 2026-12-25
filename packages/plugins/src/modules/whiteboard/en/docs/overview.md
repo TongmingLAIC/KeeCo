@@ -2,7 +2,7 @@
 
 ## Open one
 
-Open a blank whiteboard from the home page or the conversation input box, or with the `/whiteboard` command. Your existing whiteboards are listed under the workspace's whiteboard tab.
+Open a blank whiteboard from the home page or the conversation input box, or with the `/whiteboard` command. Your existing whiteboards are listed on the Whiteboard page.
 
 ## Draw
 

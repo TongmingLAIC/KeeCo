@@ -11,7 +11,7 @@ import {
 import { repositoryComparisonTab } from '../workspace/repositoryComparisonTab';
 import { repositoryReviewTab } from '../workspace/repositoryReviewTab';
 import { projectFileTabKey, type ProjectFileRevision } from '@keeco/shared/pluginUI/fileNavigation';
-import { FolderTree, Package, GitPullRequest } from 'lucide-react';
+import { FolderTree, Package, Puzzle, GitPullRequest } from 'lucide-react';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { ProjectTab } from '../sessionWorkspace';
 import type { TabIdentity } from '@keeco/shared/pluginUI/sessionWorkspace';
@@ -85,6 +85,12 @@ export default {
         text(value.projectId)
       )
         return { key, title, kind, projectId: value.projectId };
+      if (
+        kind === 'project-capability' &&
+        text(value.projectId) &&
+        key === 'project-capability:' + value.projectId
+      )
+        return { key, kind, title, projectId: value.projectId };
       if (kind === 'project-reference' && text(value.projectId) && text(value.materialId))
         return { key, title, kind, projectId: value.projectId, materialId: value.materialId };
     },
@@ -95,6 +101,8 @@ export default {
       if (tab.kind === 'repository-review' || tab.kind === 'repository-comparison')
         return { icon: GitPullRequest };
       if (tab.kind === 'project-reference') return {};
+      if (tab.kind === 'project-capability')
+        return { icon: Puzzle, label: interfaceCopy('能力调试') };
       const source =
         tab.kind === 'git' ? '源代码管理' : tab.kind === 'project-files' ? '文件' : '项目依赖';
       return {

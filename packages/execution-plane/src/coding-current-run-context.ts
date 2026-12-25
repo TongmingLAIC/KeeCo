@@ -17,10 +17,9 @@ import {
   type SessionToolEvidence
 } from '@keeco/agent-runtime';
 
-// Office aliases have a dedicated revision owner. Protected Session resources,
-// readbacks and Harness control calls must keep their own semantics.
+// A plugin's resources, readbacks and the calls that steer this Run keep their own semantics.
 const canPreviewRunResult = (tool: string) =>
-  toolEvidenceOwner(tool) === 'run' && !/^(office|session|memory|agent|data)\./.test(tool);
+  toolEvidenceOwner(tool) === 'run' && !/^(session|agent)\./.test(tool);
 
 const VERSION = 'coding-current-run-v1';
 const TOOLS = new Set([

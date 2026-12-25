@@ -24,6 +24,7 @@ import { createMcpPluginExecutorResolver } from '@keeco/protocol-mcp';
 import { openComposition } from '@keeco/plugins';
 import { Context } from '@keeco/cordis';
 import { SessionPluginContextCache } from '../apps/api/src/session-plugin-context.js';
+import { localMcpRecovery } from '../apps/api/src/local-standard-plugins.js';
 import { StandardMcpSession } from '../apps/api/src/standard-mcp-session.js';
 import { cordisSessionItems } from '../apps/api/src/cordis-plugin-views.js';
 import { readySessionSelections } from '../apps/api/src/session-catalog.js';
@@ -375,6 +376,67 @@ it('distinguishes two installation scopes and rejects ambiguous concurrent selec
   const after = cordisSessionItems(remainingDocuments);
   expect(after.find((row) => row.installationHandle === second.id)?.selection).toBeUndefined();
   expect(after.find((row) => row.installationHandle === first.row.id)?.selection).toBeDefined();
+});
+
+it('waits for the first local takeover scan before sealing the session defaults', async () => {
+  const peer = await loopbackPeer();
+  cleanup.push(() => peer.close());
+  const previous = harness();
+  cleanup.push(() => previous.owner.close());
+  const { row } = await activate(previous, peer);
+  const api = harness({
+    installedStore: previous.installedStore,
+    platformStore: previous.platformStore,
+    artifacts: previous.artifacts,
+    secrets: previous.secrets,
+    intents: previous.intents
+  });
+  cleanup.push(() => api.owner.close());
+  const original = await previous.installedStore.transact(
+    actor.tenantId,
+    (state) => state.bindings[0]!
+  );
+  await previous.owner.close();
+  // Model the durable row a crash leaves behind, without two live transports.
+  const deadline = Date.now() + 2_000;
+  await previous.installedStore.transact(actor.tenantId, (state) => {
+    state.bindings[0] = { ...original, ownerLeaseUntil: new Date(deadline).toISOString() };
+  });
+  const recovery = await localMcpRecovery(api.owner, api.installedStore, {
+    tenantId: actor.tenantId,
+    userId: actor.subjectId,
+    ownerId: newEntityId()
+  });
+  const session = new StandardMcpSession(
+    api.service,
+    api.owner,
+    api.installedStore,
+    createPluginTarget([], undefined, [createMcpPluginExecutorResolver(api.owner)]),
+    principal.workspaceId,
+    undefined,
+    () => recovery.ready
+  );
+  expect((await recovery.scan()).resumed).toEqual([]);
+  const catalog = session.catalog({ tenantId: actor.tenantId, userId: actor.subjectId }, true);
+  expect(
+    await Promise.race([
+      catalog.then(() => 'returned'),
+      new Promise((resolve) => setTimeout(() => resolve('waiting'), 10))
+    ])
+  ).toBe('waiting');
+  expect(api.owner.readyComponents()).toHaveLength(0);
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(deadline + 1);
+  try {
+    await api.installedStore.transact(actor.tenantId, (state) => {
+      state.bindings[0]!.ownerLeaseUntil = new Date(deadline - 2_001).toISOString();
+    });
+    expect((await recovery.scan()).resumed).toHaveLength(1);
+    expect(readySessionSelections(await catalog)).toMatchObject([
+      { installationId: row.id, operations: expect.arrayContaining([COMPONENT_ID + '#echo']) }
+    ]);
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 it('discovers a foreign owner through durable facts, keeps dispatch local, and confirms remote shutdown after disable', async () => {

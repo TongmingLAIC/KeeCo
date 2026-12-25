@@ -216,6 +216,11 @@ export function createFeishuBaseWriter(options: FeishuBaseWriteBinding): Connect
         requiredScopes: ['base:record:update'],
         dataClasses: [...new Set(binding.dataClasses), 'external-write'],
         resourceType: 'feishu.base-record',
+        businessOperation: {
+          scope: 'feishu.base-record',
+          objectFields: ['appToken', 'tableId', 'recordId'],
+          checkTool: ''
+        },
         inputSchema: z.toJSONSchema(selectionSchema),
         timeoutMs: 30_000
       }

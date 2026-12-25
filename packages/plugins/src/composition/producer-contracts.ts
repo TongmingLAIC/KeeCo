@@ -1,6 +1,6 @@
 import type { BuiltinToolContribution } from '../modules/types.js';
 import type { HostBundle } from './host-bundle.js';
-import type { LocalActor } from './local-authority-contracts.js';
+import type { LocalActor } from '@keeco/plugin-platform/composition/portable';
 
 export interface ProducerTool extends Pick<
   BuiltinToolContribution,

@@ -23,6 +23,7 @@ const renewal = {
   authMethod: context.authMethod,
   connectionId: 'connection',
   providerAppId: 'app',
+  subjectOf: async () => '123',
   app: { clientId: 'client', clientSecret: null },
   credential: { accessToken: 'previous', refreshToken: 'refresh' },
   grantedScopes: msScopes
@@ -34,6 +35,12 @@ function response(body: unknown, status = 200) {
       boundOrigins: []
     }
   );
+}
+
+function exchange(tokens: unknown, account: unknown, status = 200) {
+  const fetch = response(account, status);
+  fetch.mockResolvedValueOnce(Response.json(tokens));
+  return fetch;
 }
 
 it('uses the verified Google subject and rejects unverified or partial consents', async () => {
@@ -81,11 +88,10 @@ it('keeps only OAuth token material, preserves an unrotated Google grant and nev
     { ...context, subject: '123', label }
   );
   expect(credential).toEqual({ ...renewal.credential, refreshExpiresAt: expect.any(Number) });
-  const fetch = response({
-    access_token: 'fresh',
-    expires_in: 3600,
-    scope: readonly + ' unexpected'
-  });
+  const fetch = exchange(
+    { access_token: 'fresh', expires_in: 3600, scope: readonly + ' unexpected' },
+    { sub: '123', email: label, email_verified: true }
+  );
   await expect(
     google.refresh!({
       ...renewal,
@@ -103,6 +109,10 @@ it('keeps only OAuth token material, preserves an unrotated Google grant and nev
   const [url, init] = fetch.mock.calls[0]!;
   expect(url).toBe('https://oauth2.googleapis.com/token');
   expect(init?.method).toBe('POST');
+  expect(fetch.mock.calls[1]).toEqual([
+    'https://openidconnect.googleapis.com/v1/userinfo',
+    { headers: { accept: 'application/json', authorization: 'Bearer fresh' } }
+  ]);
   expect(Object.fromEntries(new URLSearchParams(String(init?.body)))).toEqual({
     client_id: 'client',
     client_secret: 'secret',
@@ -112,7 +122,11 @@ it('keeps only OAuth token material, preserves an unrotated Google grant and nev
 });
 
 it('rotates Microsoft refresh tokens and distinguishes revoked grants from temporary failures', async () => {
-  const fetch = response({ access_token: 'fresh', refresh_token: 'rotated', expires_in: 3000 });
+  const account = { id: '123', mail: label };
+  const fetch = exchange(
+    { access_token: 'fresh', refresh_token: 'rotated', expires_in: 3000 },
+    account
+  );
   await expect(microsoft.refresh!({ ...renewal, fetch })).resolves.toMatchObject({
     kind: 'refreshed',
     credential: { accessToken: 'fresh', refreshToken: 'rotated' },
@@ -122,14 +136,21 @@ it('rotates Microsoft refresh tokens and distinguishes revoked grants from tempo
     'https://login.microsoftonline.com/common/oauth2/v2.0/token'
   );
   expect(String(fetch.mock.calls[0]?.[1]?.body)).not.toContain('client_secret');
+  expect(fetch.mock.calls[1]).toEqual([
+    'https://graph.microsoft.com/v1.0/me?$select=id,mail,userPrincipalName',
+    { headers: { accept: 'application/json', authorization: 'Bearer fresh' } }
+  ]);
   await expect(
     microsoft.refresh!({
       ...renewal,
-      fetch: response({
-        access_token: 'fresh',
-        expires_in: 3000,
-        scope: 'https://graph.microsoft.com/User.Read https://other.example.org/Mail.ReadWrite'
-      })
+      fetch: exchange(
+        {
+          access_token: 'fresh',
+          expires_in: 3000,
+          scope: 'https://graph.microsoft.com/User.Read https://other.example.org/Mail.ReadWrite'
+        },
+        account
+      )
     })
   ).resolves.toMatchObject({ kind: 'refreshed', grantedScopes: ['User.Read'] });
   await expect(
@@ -144,4 +165,25 @@ it('rotates Microsoft refresh tokens and distinguishes revoked grants from tempo
       fetch: response({ access_token: 'fresh', token: 'mismatch', expires_in: 3000 })
     })
   ).rejects.toMatchObject({ code: 'token_exchange_invalid' });
+});
+
+it('rejects changed subjects even with the same email and keeps identity outages retryable', async () => {
+  const tokens = { access_token: 'fresh', expires_in: 3000 };
+  for (const [hooks, other] of [
+    [google, { sub: '456', email: label, email_verified: true }],
+    [microsoft, { id: '456', mail: label }]
+  ] as const) {
+    const refresh = (fetch: AuthorizedFetch) => hooks.refresh!({ ...renewal, fetch });
+    await expect(refresh(exchange(tokens, other))).resolves.toEqual({ kind: 'expired' });
+    await expect(refresh(exchange(tokens, {}, 401))).resolves.toEqual({ kind: 'expired' });
+    await expect(refresh(exchange(tokens, {}, 503))).resolves.toEqual({ kind: 'unavailable' });
+    const fetch = response(tokens);
+    await expect(
+      hooks.refresh!({ ...renewal, subjectOf: async () => undefined, fetch })
+    ).resolves.toEqual({ kind: 'expired' });
+    await expect(
+      hooks.refresh!({ ...renewal, authMethod: 'secret-input', fetch })
+    ).resolves.toEqual({ kind: 'expired' });
+    expect(fetch).not.toHaveBeenCalled();
+  }
 });

@@ -23,7 +23,7 @@ export type HostCapability =
   | 'loginDevices'
   | 'peerHosting'
   | 'automationTasks'
-  | 'meetingTodos'
+  | 'systemReminders'
   | 'realtimeCollaboration'
   | 'deviceActions'
   | 'localIdentity';
@@ -49,7 +49,7 @@ export const HOST_CAPABILITIES = {
     loginDevices: true,
     peerHosting: true,
     automationTasks: true,
-    meetingTodos: true,
+    systemReminders: false,
     realtimeCollaboration: true,
     deviceActions: false,
     localIdentity: false
@@ -73,7 +73,7 @@ export const HOST_CAPABILITIES = {
     loginDevices: true,
     peerHosting: true,
     automationTasks: true,
-    meetingTodos: true,
+    systemReminders: true,
     realtimeCollaboration: true,
     deviceActions: false,
     localIdentity: true
@@ -97,7 +97,7 @@ export const HOST_CAPABILITIES = {
     loginDevices: false,
     peerHosting: false,
     automationTasks: false,
-    meetingTodos: false,
+    systemReminders: false,
     realtimeCollaboration: false,
     deviceActions: true,
     localIdentity: true

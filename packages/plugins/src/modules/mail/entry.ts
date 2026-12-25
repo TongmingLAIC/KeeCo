@@ -1,19 +1,12 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { Plugin } from '@keeco/cordis';
-import {
-  pluginContractOf,
-  providerManifestOf,
-  type HostNetworkResolver,
-  type OperationManifest
-} from '@keeco/contracts';
+import type { HostNetworkResolver } from '@keeco/contracts';
+import { definePlugin, type AccountHandle } from '@keeco/kernel-api';
 import {
   AuthMethodError,
   ConnectorInvokeError,
-  createPublicHttpsTransport,
-  type ConnectorExec
+  createPublicHttpsTransport
 } from '@keeco/connections';
-import { z } from 'zod';
-import { cloudInputs, invokeCloud } from './cloud.js';
+import { invokeCloud } from './cloud.js';
 import { runMailbox, type MailLogin, type MailRequest } from './imap.js';
 import { inputs, loginSchema } from './inputs.js';
 import { canonicalGraphScopes, mailOAuthHooks } from './oauth.js';
@@ -24,7 +17,7 @@ function parseRequest(
   operation: string,
   input: unknown,
   login: MailLogin,
-  grant: ConnectorExec['grant']
+  enabledOperations: readonly string[]
 ): MailRequest {
   const mismatch = () =>
     new ConnectorInvokeError(
@@ -49,11 +42,7 @@ function parseRequest(
     case 'create-draft': {
       const { email, to, cc, subject, text, replyTo } = inputs[operation].parse(input);
       if (email !== login.email || (replyTo && replyTo.mailbox !== label(login))) throw mismatch();
-      if (
-        replyTo &&
-        (!grant ||
-          (grant.enabledOperations.length && !grant.enabledOperations.includes('read-message')))
-      )
+      if (replyTo && enabledOperations.length && !enabledOperations.includes('read-message'))
         throw new ConnectorInvokeError(
           'mail_reply_scope',
           '回复草稿需要读取原邮件，请先授权阅读邮件或改为新建草稿。'
@@ -65,11 +54,17 @@ function parseRequest(
   }
 }
 
-async function invoke(operation: string, input: unknown, exec: ConnectorExec) {
+async function invokeMailbox(
+  operation: string,
+  input: unknown,
+  exec: Pick<AccountHandle, 'secret' | 'enabledOperations' | 'markEffectStarted'> & {
+    signal: AbortSignal;
+  }
+) {
   const readSecret = exec.secret;
   if (!readSecret) throw new ConnectorInvokeError('mail_connection_missing', '请先连接邮箱。');
   const login = loginSchema.parse(await readSecret());
-  const request = parseRequest(operation, input, login, exec.grant);
+  const request = parseRequest(operation, input, login, exec.enabledOperations);
   // An IMAP session must not outlive the grant or switch accounts during credential renewal.
   const revalidate = async () => {
     if (!isDeepStrictEqual(login, await readSecret()))
@@ -89,45 +84,11 @@ export function createMailPlugin(
     };
     resolveSystemProxy?: HostNetworkResolver;
   } = {}
-): Plugin.Object {
-  return {
+) {
+  return definePlugin({
     name: '@keeco/plugins/mail',
-    inject: ['connections'],
-    apply(ctx) {
-      const contract = pluginContractOf(ctx.fiber);
-      if (contract?.specVersion !== '1.1') throw new Error('mail_contract_missing');
-      const manifest = (id: string) => {
-        const declared = contract.connections?.find((c) => c.id === id);
-        if (!declared || !('endpoints' in declared)) throw new Error('mail_provider_missing');
-        return providerManifestOf(declared);
-      };
-      ctx.connections.provider({
-        ...manifest('mail'),
-        hooks: {
-          connectionLabel: (value) => label(loginSchema.parse(value)),
-          sameSecretAccount(stored, submitted) {
-            const previous = loginSchema.safeParse(stored);
-            const next = loginSchema.safeParse(submitted);
-            return (
-              previous.success &&
-              next.success &&
-              previous.data.email === next.data.email &&
-              previous.data.host === next.data.host
-            );
-          },
-          async buildCredential(value, { signal }) {
-            const login = loginSchema.parse(value);
-            await runMailbox(
-              login,
-              { kind: 'verify' },
-              signal,
-              async () => signal.throwIfAborted(),
-              () => {}
-            );
-            return login;
-          }
-        }
-      });
+    inject: ['connections', 'tools'],
+    apply({ connections, tools }) {
       const origin = URL.parse(options.localOrigin ?? '');
       const callback =
         origin?.protocol === 'http:' &&
@@ -135,82 +96,90 @@ export function createMailPlugin(
         origin.href === origin.origin + '/'
           ? new URL('/api/v1/connections/oauth/callback', origin).href
           : null;
-      for (const provider of ['google-mail', 'microsoft-mail'] as const) {
-        const info = manifest(provider);
-        const clientId =
-          options.productApps?.[provider === 'google-mail' ? 'google' : 'outlook']?.clientId;
-        ctx.connections.provider({
-          ...info,
-          ...(clientId &&
-            callback && {
-              productApp: { clientId, clientType: 'public', redirectUris: [callback] }
-            }),
-          redirectPolicy: 'manual',
-          transport: createPublicHttpsTransport({
-            maxResponseBytes: 4 * 1024 * 1024,
-            ...(options.resolveSystemProxy && {
-              systemProxy: { origins: info.endpoints.origins, resolve: options.resolveSystemProxy }
-            })
-          }),
-          hooks: {
-            ...mailOAuthHooks(provider),
-            ...(provider === 'microsoft-mail' && { canonicalOAuthScopes: canonicalGraphScopes }),
-            validateOAuthRequest(redirectUri, scopes) {
-              if (!callback || redirectUri !== callback)
-                throw new AuthMethodError(
-                  'mail_callback_invalid',
-                  '请使用当前 KeeCo 桌面端显示的回调地址。'
-                );
-              if (
-                scopes.some((scope) => !Object.hasOwn(info.scopes, scope)) ||
-                info.authorizationScopes?.some((scope) => !scopes.includes(scope))
-              )
-                throw new AuthMethodError(
-                  'mail_scope_invalid',
-                  '邮箱授权范围有误，请重新添加邮箱。'
-                );
-            }
-          }
-        });
-      }
       for (const provider of ['mail', 'google-mail', 'microsoft-mail'] as const) {
-        const operations = Object.entries(provider === 'mail' ? inputs : cloudInputs).map(
-          ([id, schema]): OperationManifest => {
-            const write = id === 'create-draft';
-            const cap = contract.capabilities.find(
-              (c) => c.kind === 'connector' && c.connector === provider && c.operation === id
-            );
-            const scopes = cap?.permissions[0]?.scopeAlternatives?.[0];
-            if (provider !== 'mail' && !scopes?.length) throw new Error('mail_scopes_missing');
-            return {
-              id,
-              title: id,
-              version: '1.0.0',
-              effect: write ? 'external-unknown' : 'none',
-              requiredScopes: scopes ?? [],
-              dataClasses: write ? ['personal-write', 'external-write'] : ['personal-read'],
-              resourceType: provider + (write ? '.drafts' : '.inbox'),
-              inputSchema: z.toJSONSchema(schema),
-              timeoutMs: 30000
-            };
+        connections.provider(provider, (info, operations) => {
+          if (!operations.length) throw new Error('mail_contract_missing');
+          for (const { permission, id, scoped } of operations) {
+            if (provider !== 'mail' && !scoped) throw new Error('mail_scopes_missing');
+            tools.bind(permission, async (input, call) => {
+              const account = await connections.open(call, { permission });
+              const exec = { ...account, signal: call.signal };
+              return provider === 'mail'
+                ? invokeMailbox(id, input, exec)
+                : invokeCloud(provider, id, input, exec);
+            });
           }
-        );
-        ctx.connections.connector({
-          id: provider,
-          provider,
-          version: '1.0.0',
-          needsSecret: provider === 'mail',
-          marksOwnWrites: true,
-          includeGrant: true,
-          operations,
-          invoke:
-            provider === 'mail'
-              ? invoke
-              : (op, input, exec) => invokeCloud(provider, op, input, exec)
+          if (provider === 'mail')
+            return {
+              needsSecret: true,
+              marksOwnWrites: true,
+              hooks: {
+                connectionLabel: (value) => label(loginSchema.parse(value)),
+                sameSecretAccount(stored, submitted) {
+                  const previous = loginSchema.safeParse(stored);
+                  const next = loginSchema.safeParse(submitted);
+                  return (
+                    previous.success &&
+                    next.success &&
+                    previous.data.email === next.data.email &&
+                    previous.data.host === next.data.host
+                  );
+                },
+                async buildCredential(value, { signal }) {
+                  const login = loginSchema.parse(value);
+                  await runMailbox(
+                    login,
+                    { kind: 'verify' },
+                    signal,
+                    async () => signal.throwIfAborted(),
+                    () => {}
+                  );
+                  return login;
+                }
+              }
+            };
+          const clientId =
+            options.productApps?.[provider === 'google-mail' ? 'google' : 'outlook']?.clientId;
+
+          return {
+            ...(clientId &&
+              callback && {
+                productApp: { clientId, clientType: 'public', redirectUris: [callback] }
+              }),
+            redirectPolicy: 'manual',
+            transport: createPublicHttpsTransport({
+              maxResponseBytes: 4 * 1024 * 1024,
+              ...(options.resolveSystemProxy && {
+                systemProxy: {
+                  origins: info.endpoints.origins,
+                  resolve: options.resolveSystemProxy
+                }
+              })
+            }),
+            hooks: {
+              ...mailOAuthHooks(provider),
+              ...(provider === 'microsoft-mail' && { canonicalOAuthScopes: canonicalGraphScopes }),
+              validateOAuthRequest(redirectUri, scopes) {
+                if (!callback || redirectUri !== callback)
+                  throw new AuthMethodError(
+                    'mail_callback_invalid',
+                    '请使用当前 KeeCo 桌面端显示的回调地址。'
+                  );
+                if (
+                  scopes.some((scope) => !Object.hasOwn(info.scopes, scope)) ||
+                  info.authorizationScopes?.some((scope) => !scopes.includes(scope))
+                )
+                  throw new AuthMethodError(
+                    'mail_scope_invalid',
+                    '邮箱授权范围有误，请重新添加邮箱。'
+                  );
+              }
+            }
+          };
         });
       }
     }
-  };
+  });
 }
 
 export default createMailPlugin();

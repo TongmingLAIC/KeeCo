@@ -173,9 +173,7 @@ export async function checkFrameworkDependencies({
           ? published
           : (published?.['keeco-source'] ?? published?.types ?? published?.import);
       const publishedOwner = path && /^\.\/(?:src|dist)\/modules\/([^/]+)\//.exec(path)?.[1];
-      const shared =
-        (spec === '@keeco/plugins/package.json' && path === './package.json') ||
-        (spec === '@keeco/plugins/platform-links' && path === './dist/platform-links.d.ts');
+      const shared = spec === '@keeco/plugins/package.json' && path === './package.json';
       const concrete =
         pluginPath(target) ??
         pluginPath(resolved?.directory) ??

@@ -29,9 +29,7 @@ import {
 } from '@keeco/model-gateway';
 import { createGovernedVideoGateway } from './model-video-governance.js';
 import { pgProjectFileToolStorage } from './project-file-tools-pg.js';
-import { webTodoRuntime } from './web-todos.js';
 
-import type { PersonalTasks as PersonalTodos } from '@keeco/plugins/composition/libraries/tasks';
 import { ConnectorToolPreparation } from './connector-preparation.js';
 import { SqlAuthorizationAuditStore, pgPluginOwner } from '@keeco/identity';
 import { SqlEgressAuditStore } from '@keeco/connections';
@@ -43,7 +41,10 @@ import { automaticCodingContextStrategy } from './coding-current-run-context.js'
 import {
   createBusinessToolContributions,
   mountBusinessCapabilities,
-  pluginKeyEnabled
+  pluginKeyEnabled,
+  recordedResourceUses,
+  recordedResultFacts,
+  withRecordedResultOwners
 } from '@keeco/plugins/composition';
 import { CapabilityPermissions } from './capability-permissions.js';
 import type { SystemCapabilitySource } from './system-capability-catalog.js';
@@ -116,11 +117,11 @@ import memoryContextEntries, {
 } from '@keeco/plugins/composition/bindings/memory.context';
 
 import { automationProvider } from '@keeco/plugins/composition/automation-provider';
-import { coreMemoryInputGuard, withCoreMemoryEvidence } from './core-memory-input.js';
+import { coreMemoryHistoryAuthority, coreMemoryInputGuard } from './core-memory-input.js';
 import { MemoryCallService } from './memory-call-records.js';
 import { memoryQueryFor, type MemoryFeedback } from './memory-query.js';
-import { officeHistoryInputGuard } from './office-history-input.js';
-import { withOfficeHistoryEvidence } from './office-history-evidence.js';
+import { recordedHistoryInputGuard } from './recorded-history-input.js';
+import { recordedHistoryAuthorizer } from './recorded-results.js';
 import { createPgOfficeWorkingResourceContributor } from './office-working-context.js';
 import { taskWorkingStateContributor } from './task-working-context.js';
 import { SqlWorkingCheckpointStore } from '@keeco/agent-runtime';
@@ -348,6 +349,7 @@ import {
 import { createAgentRunSessionExecutionPort } from './session-run-port.js';
 import { createSessionAutoCompaction } from './session-auto-compaction.js';
 import { sessionCompactionEvents } from './context-compaction-progress.js';
+import { sessionHistoryWithheldEvents } from './history-withheld-event.js';
 import { createNativeRunCompaction } from './harness/run-compaction.js';
 import { assembleModelClient } from './model-governance.js';
 
@@ -551,6 +553,8 @@ export interface ExecutionWorkerOptions {
   bridgedRunIds?: () => readonly string[];
   /** Seal the configured driver's identity when admitting an ordinary submission. */
   defaultExecutionKind?: (info: { binding: ExecutionBinding | null }) => 'harness' | 'legacy';
+  /** The capabilities this process gives its plugins. */
+  kernel?: import('@keeco/plugin-platform/kernel').KernelHost;
   /** Production bootstrap mounts trusted worker capabilities through its checked Loader profile. */
   mountCapability?: (
     scope: Context,
@@ -724,12 +728,7 @@ async function composeExecutionWorkerWithPool(
         return dispose;
       }
     : undefined;
-  const runStore = new PgRunStore(pool, options.compositionAdmission);
-  let todoOwner: (() => PersonalTodos | undefined) | undefined;
-  const webTodos =
-    !options.trustedLocal && options.capabilityCatalog
-      ? await webTodoRuntime(pool, options.capabilityCatalog, () => todoOwner?.())
-      : null;
+  const runStore = new PgRunStore(pool, options.compositionAdmission, recordedResourceUses);
   const scope = { tenantId: config.runtime.tenantId, workspaceId: config.runtime.workspaceId };
 
   // Model client: the SAME dispatch rule as the API — per-generate principal
@@ -1466,7 +1465,8 @@ async function composeExecutionWorkerWithPool(
       });
     if (standardPluginsRef.current) {
       await standardPluginsRef.current.restoreProcessResources(['model-service']);
-      readInstalledModelServicesFrom(standardPluginsRef.current);
+      const releaseModelServices = readInstalledModelServicesFrom(standardPluginsRef.current);
+      ownedReleases.push({ name: 'model-services', close: async () => releaseModelServices() });
     }
     const agentPlatformStore = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
       personalDataOwner: 'accountId'
@@ -1546,7 +1546,6 @@ async function composeExecutionWorkerWithPool(
         : null;
     agentSessionDebug = debugAuthority;
     const bindingDeps = {
-      ...(webTodos ? { components: webTodos.components } : {}),
       ...(debugAuthority ? { agentDebug: debugAuthority } : {}),
       account: accountAuthorityOf(identity, pool),
       services: serviceAccountLivenessAuthorityOf(
@@ -1708,19 +1707,6 @@ async function composeExecutionWorkerWithPool(
   ownedReleases.push(releaseContributions);
   await contributions;
   const contextOwner = contributions.ctx;
-  if (webTodos) {
-    const {
-      scope: todoScope,
-      registration,
-      current
-    } = webTodos.provider.worker(contextOwner, webTodos);
-    const fiber = options.mountCapability
-      ? await options.mountCapability(todoScope, registration)
-      : todoScope.plugin(registration.plugin);
-    await fiber;
-    todoOwner = current;
-    contextOwner.effect(() => () => fiber.dispose(), registration.name);
-  }
   const intentProvider = contextOwner.plugin(createIntentRouterPlugin(pool));
   await intentProvider;
   const intentRouter = intentProvider.ctx.intentRouter;
@@ -1820,7 +1806,7 @@ async function composeExecutionWorkerWithPool(
     new MemoryCallService(contextOwner, {
       sessions: nativeSessionStore,
       runs: runStore,
-      ledger: new PgRunLedgerPort(pool, { canCommitResource }),
+      ledger: new PgRunLedgerPort(pool, { canCommitResource, resourceUses: recordedResourceUses }),
       memory: () => memory
     });
     await memoryProvider.mountWorker({
@@ -1997,7 +1983,6 @@ async function composeExecutionWorkerWithPool(
   const businessContributions = createBusinessToolContributions({
     services: [
       ...businessModules.tools,
-      ...(webTodos?.tools ?? []),
       ...(sessionMeetingTools?.tools ?? []),
       ...(modelProvider?.tools(() => modelToolOwners) ?? [])
     ],
@@ -2045,7 +2030,11 @@ async function composeExecutionWorkerWithPool(
   });
   // US11: the mounted inventory ids for afterRunPass — session lanes seal
   // fresh child-run bindings with EXACTLY what this process can execute.
-  let nativeToolIds: readonly string[] = [];
+  let nativeToolIds: () => readonly string[] = () => [];
+  const sessionNativeTools = () => [
+    ...nativeToolIds().filter(defaultSessionTool),
+    ...discoveredProductTools.ids
+  ];
   if (consumeNativeTools) {
     if (businessContributions.length) {
       if (!consumeNativeTools.contribute) throw new Error('creator_tool_owner_binding_unavailable');
@@ -2059,7 +2048,8 @@ async function composeExecutionWorkerWithPool(
       ...(websearchService ? { web: websearchService } : { web: null })
     });
     targets.push(consumeNativeTools.target);
-    nativeToolIds = consumeNativeTools.capabilities;
+    const mounted = consumeNativeTools;
+    nativeToolIds = () => mounted.capabilities;
   } else {
     const nativeToolPlugin = createNativeAgentToolsPlugin({
       contributions: businessContributions,
@@ -2081,19 +2071,28 @@ async function composeExecutionWorkerWithPool(
     });
     await nativeToolFiber;
     targets.push(contextScope.nativeAgentTools.target);
-    nativeToolIds = contextScope.nativeAgentTools.target.capabilities;
+    const mounted = contextScope.nativeAgentTools.target;
+    nativeToolIds = () => mounted.capabilities;
   }
   if (options.capabilityCatalog) {
     const owner = (consumeNativeTools?.target ?? contextScope.nativeAgentTools.target) as {
       bindPermissions?: (permissions: CapabilityPermissions) => void;
       bindBindingCommitGuard?: import('./native-agent-tools.js').NativeAgentTools['bindBindingCommitGuard'];
     };
-    if (webTodos) {
-      if (!resolver || !owner.bindBindingCommitGuard)
-        throw new Error('application_source_commit_guard_unavailable');
-      owner.bindBindingCommitGuard(resolver.withBindingCommitGuard.bind(resolver));
-    }
+    if (resolver) owner.bindBindingCommitGuard?.(resolver.withBindingCommitGuard.bind(resolver));
     owner.bindPermissions?.(new CapabilityPermissions(pool, options.capabilityCatalog));
+  }
+  if (options.kernel) {
+    const host = (consumeNativeTools?.target ??
+      contextScope.nativeAgentTools.target) as import('./native-agent-tools.js').NativeAgentTools;
+    options.kernel.tools.connect({
+      registerOwnedContributions: (tools) => host.registerOwnedContributions(tools),
+      principalOf: createRunPrincipalReader({
+        store: runStore,
+        hostAuthority: 'account',
+        proofActive: runActorActive
+      })
+    });
   }
   // The business plugin owns the advertisement; the worker also retains its
   // disposer so failed preparation and worker shutdown retract the same tools.
@@ -2204,7 +2203,11 @@ async function composeExecutionWorkerWithPool(
     runStore,
     officeAttachmentOwner?.metadata.bind(officeAttachmentOwner)
   );
-  const messageLedger = new PgRunLedgerPort(pool, { canCommitResource, leaseMs: 30_000 });
+  const messageLedger = new PgRunLedgerPort(pool, {
+    canCommitResource,
+    resourceUses: recordedResourceUses,
+    leaseMs: 30_000
+  });
   const sessionMessages = new SessionModelMessages(
     new SqlSessionMessageEvidenceSource(postgresEngine(pool, { detached: true })),
     messageLedger,
@@ -2213,10 +2216,10 @@ async function composeExecutionWorkerWithPool(
   const sessionEvidence: SessionEvidenceReader = new SessionEvidenceReader({
     store: nativeSessionStore,
     messages: sessionMessages,
-    authorizeSources: withOfficeHistoryEvidence(
-      withCoreMemoryEvidence(officeSource, () => memory ?? null, {
-        runs: runStore,
-        reader: () => sessionEvidence
+    authorizeSources: recordedHistoryAuthorizer(
+      withRecordedResultOwners({
+        office: { history: officeSource },
+        memory: { history: coreMemoryHistoryAuthority(() => memory ?? null) }
       }),
       { runs: runStore, reader: () => sessionEvidence }
     )
@@ -2234,18 +2237,20 @@ async function composeExecutionWorkerWithPool(
     'worker-core-memory-input'
   );
   const officeOwner = officeRunEvidenceAuthorizer(pool, documentHost.store, runStore, officeSource);
-  contextOwner.effect(
-    () =>
-      agentContextService.addInputGuard(
-        officeHistoryInputGuard(
-          runStore,
-          () => sessionEvidence,
-          { runs: runStore, reader: () => sessionEvidence },
-          officeOwner
-        )
-      ),
-    'worker-office-history-input'
-  );
+  for (const { owner, current } of withRecordedResultOwners({ office: { current: officeOwner } }))
+    contextOwner.effect(
+      () =>
+        agentContextService.addInputGuard(
+          recordedHistoryInputGuard(
+            owner,
+            runStore,
+            () => sessionEvidence,
+            { runs: runStore, reader: () => sessionEvidence },
+            current
+          )
+        ),
+      `worker-${owner.kind}-history-input`
+    );
   if (!options.trustedLocal)
     contextOwner.effect(
       () =>
@@ -2290,6 +2295,7 @@ async function composeExecutionWorkerWithPool(
     })
   });
   const nativeSessionExecution = createAgentRunSessionExecutionPort({
+    recordedResults: recordedResultFacts,
     ...(options.timing ? { timing: options.timing } : {}),
     ...(sessionModelCall && catalogStore && modelPolicy
       ? {
@@ -2326,7 +2332,9 @@ async function composeExecutionWorkerWithPool(
       : {}),
     runStore,
     workspaceId: scope.workspaceId,
-    nativeTools: nativeToolIds.filter(defaultSessionTool).concat(discoveredProductTools.ids),
+    get nativeTools() {
+      return sessionNativeTools();
+    },
     serviceToolScope,
     documentReferenceTools: discoveredProductTools.documentReferenceTools,
     ...(creatorServices
@@ -2349,7 +2357,11 @@ async function composeExecutionWorkerWithPool(
     admission: nativeSessionAdmission,
     execution: nativeSessionExecution
   });
-  const meetingLedger = new PgRunLedgerPort(pool, { canCommitResource, leaseMs: 30_000 });
+  const meetingLedger = new PgRunLedgerPort(pool, {
+    canCommitResource,
+    resourceUses: recordedResourceUses,
+    leaseMs: 30_000
+  });
   const nativeMeeting = await sessionMeetingTools?.open({
     engine: postgresEngine(pool),
     failAbandonedAnalysis: true,
@@ -2483,7 +2495,7 @@ async function composeExecutionWorkerWithPool(
       admission: nativeSessionAdmission,
       goals: nativeSessionStore
     }),
-    ...(sessionMeetingTools ? { resourceRunEvidence: sessionMeetingTools.evidence } : {}),
+    resourceRunEvidence: { ...sessionMeetingTools?.evidence, office: officeOwner.authorize },
     ...(automationProvider
       ? {
           automations: automationProvider.sessionTools({
@@ -2504,7 +2516,6 @@ async function composeExecutionWorkerWithPool(
         }
       : {}),
     evidence: sessionEvidence,
-    officeRunEvidence: officeOwner,
     // Phase 2 material tools share the API's document authority, so a
     // worker-dispatched run reads the same pinned versions.
     projects: projectTools,
@@ -2679,7 +2690,8 @@ async function composeExecutionWorkerWithPool(
           createAssemblyModelCapacity({ store: catalogStore, policy: modelPolicy }),
           sessionCompactionEvents(nativeSessionStore)
         )
-      : undefined
+      : undefined,
+    sessionHistoryWithheldEvents(nativeSessionStore)
   );
   const signalReader = pgAutomationSignalReader(pool);
   const signals = automationSignals(signalReader, 'pg', ({ tenantId, userId }) =>
@@ -2760,10 +2772,9 @@ async function composeExecutionWorkerWithPool(
                 documentReferenceTools: discoveredProductTools.documentReferenceTools,
                 ...(lifecycle ? { resolveAgent: createSessionAgentResolver(lifecycle) } : {}),
                 graphRuns: workflowRunsHost?.runs ?? null,
-                nativeTools: [
-                  ...nativeToolIds.filter(defaultSessionTool),
-                  ...discoveredProductTools.ids
-                ],
+                get nativeTools() {
+                  return sessionNativeTools();
+                },
                 ...(officeMount ? { office: officeMount.host } : {}),
                 sessionModelCall,
                 // Bound to the live targets array (plugin-target replacement

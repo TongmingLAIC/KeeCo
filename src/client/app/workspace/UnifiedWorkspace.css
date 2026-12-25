@@ -141,6 +141,9 @@
   .session-device-picker {
     margin-block-start: auto;
   }
+  .sess-history-scroll + .sess-history-tools {
+    margin-block: auto var(--keeco-space-4);
+  }
 }
 .unified-workspace > .sess-main {
   overflow: hidden;
@@ -490,10 +493,9 @@
   --keeco-sidebar-entry-color: var(--sess-text);
   --keeco-sidebar-section-color: var(--sess-muted);
   --keeco-sidebar-accent: var(--sess-accent);
-  --keeco-sidebar-entry-indent: calc(var(--keeco-space-8) + var(--keeco-space-2));
-  --sess-card-bg: var(--sess-subtle);
-  --sess-tree-axis: 18px;
-  --sess-heading-min: calc(var(--keeco-touch-target) + var(--keeco-space-1));
+  /* Row padding, the 20px mark column and its gap: every nested label starts here. */
+  --keeco-sidebar-entry-indent: calc(var(--keeco-space-8) + var(--keeco-space-1));
+  --sess-heading-min: 28px;
   padding: var(--keeco-space-4) var(--keeco-space-3) 0;
   background: var(--sess-subtle);
 
@@ -508,6 +510,13 @@
   .sess-history-scroll {
     margin-inline: calc(-1 * var(--keeco-space-3));
     padding: 0 var(--keeco-space-3) var(--keeco-space-4);
+  }
+  .sess-history-scroll:has(+ .sess-history-tools) {
+    mask-image: linear-gradient(to top, transparent, black var(--keeco-space-4));
+  }
+  .sess-history-scroll + .sess-history-tools {
+    min-height: 0;
+    margin: var(--keeco-space-2) 0 var(--keeco-space-4);
   }
   .sess-project-nav {
     padding: 0;
@@ -531,10 +540,7 @@
   .sess-history-group > h2 {
     display: flex;
     align-items: center;
-    min-height: max(
-      var(--sess-heading-min, 0px),
-      calc(var(--keeco-leading-caption) + var(--keeco-space-6))
-    );
+    min-height: var(--sess-heading-min, calc(var(--keeco-leading-caption) + var(--keeco-space-6)));
     margin: 0;
     padding-inline: var(--keeco-space-2);
   }
@@ -554,12 +560,9 @@
     opacity: 1;
     pointer-events: auto;
   }
-  .sess-project-tree-item + .sess-project-tree-item {
-    margin-block-start: var(--keeco-space-2);
-  }
   .sess-project-tree-row,
   .sess-history-entry.keeco-sidebar-link--entry {
-    min-height: 36px;
+    min-height: var(--sess-row-min, 36px);
   }
   .sess-project-tree-row {
     border-radius: var(--keeco-radius-md);
@@ -591,6 +594,29 @@
   .sess-project-children .sess-history-entry,
   .sess-project-children > ul > li {
     position: relative;
+  }
+  .sess-history-list .sess-history-entry > :is(.lucide-message-square, .lucide-pin),
+  .sess-history-list .lucide-pin + .native-agent-badge {
+    display: inline-flex;
+    flex: none;
+    justify-content: center;
+    color: var(--sess-muted);
+    opacity: 1;
+  }
+  .sess-history-list .sess-history-entry > .lucide-message-square {
+    margin-inline: 3px;
+  }
+  .sess-history-entry[aria-current='page'] > .lucide-message-square {
+    color: inherit;
+  }
+  .sess-history-content > .session-device-picker:last-child {
+    padding-inline: 0;
+  }
+}
+.mobile-home-list .session-directory,
+.workspace-mobile-sidebar .sess-history-scroll {
+  .sess-project-tree-item + .sess-project-tree-item {
+    margin-block-start: var(--keeco-space-2);
   }
   .sess-project-children > ul > li::before,
   .sess-project-children > ul > li::after {
@@ -631,22 +657,108 @@
   .sess-project-children .sess-history-entry[aria-current='page'] > .native-agent-badge {
     background: var(--keeco-color-primary-soft);
   }
-  .sess-history-list .sess-history-entry > :is(.lucide-message-square, .lucide-pin),
-  .sess-history-list .lucide-pin + .native-agent-badge {
-    display: inline-flex;
-    flex: none;
-    justify-content: center;
+}
+.unified-workspace > .sess-history-column {
+  .sess-project-heading {
+    --keeco-sidebar-section-color: var(--sess-text);
+    margin-block-start: var(--keeco-space-4);
+  }
+  .sess-history-scroll > .sess-project-heading:first-child,
+  .sess-history-scroll > :first-child > .sess-project-heading:first-child {
+    margin-block-start: 0;
+  }
+  .sess-project-heading h2 {
+    color: var(--sess-text);
+    font-weight: var(--keeco-weight-strong);
+  }
+  .sess-history-group > h2,
+  .sess-project-subheading {
+    display: flex;
+    align-items: center;
+    min-height: var(--keeco-space-6);
+    margin: 0;
+    padding-inline: var(--keeco-space-2);
+    font-size: var(--keeco-font-caption);
+    font-weight: var(--keeco-weight-regular);
+  }
+  .sess-history-group + .sess-history-group > h2,
+  .sess-project-subheading {
+    margin-block-start: var(--keeco-space-2);
+  }
+  .sess-history-group > h2 {
+    padding-inline-start: var(--sess-list-indent, var(--keeco-sidebar-entry-indent));
+  }
+  .sess-project-tree-name > .sess-project-title {
+    font-weight: var(--keeco-weight-regular);
+  }
+  .sess-project-tree-mark,
+  .sess-project-tree-mark [data-project-color='default'] {
     color: var(--sess-muted);
-    opacity: 1;
   }
-  .sess-history-list .sess-history-entry > .lucide-message-square {
+  .sess-history-entry:has(> .sess-list-activity) .sess-history-updated {
+    display: none;
+  }
+  .sess-project-tree-item:not(:last-child) > .sess-project-children {
+    margin-block-end: var(--keeco-space-2);
+  }
+  .sess-history-list + .sess-history-pagination {
+    --sess-page-offset: calc(
+      var(--sess-list-indent, var(--keeco-sidebar-entry-indent)) - var(--keeco-space-2)
+    );
+    margin-inline-start: var(--sess-page-offset);
+    max-inline-size: calc(100% - var(--sess-page-offset));
+  }
+  .sess-history-entry > .native-agent-badge {
+    inline-size: var(--keeco-space-5);
+    justify-content: center;
+  }
+  .sess-history-entry > .native-agent-badge img {
+    inline-size: var(--keeco-space-5);
+    block-size: var(--keeco-space-5);
+  }
+  .sess-project-children .sess-history-entry > .native-agent-badge {
+    position: absolute;
+    inset-inline-start: var(--keeco-space-2);
+  }
+  /* The pinned group already says so; its avatar keeps the shared mark column. */
+  .sess-history-list .sess-history-entry > .lucide-pin {
     margin-inline: 3px;
+    &:has(+ .native-agent-badge) {
+      display: none;
+    }
   }
-  .sess-history-entry[aria-current='page'] > .lucide-message-square {
-    color: inherit;
-  }
-  .sess-history-content > .session-device-picker:last-child {
-    padding-inline: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  .unified-workspace > .sess-history-column {
+    --sess-row-min: var(--keeco-space-8);
+    --sess-list-indent: var(--keeco-space-2);
+    /* Titles rest at the leading edge and make room as the avatar slides in. */
+    .sess-history-list .sess-history-entry > .native-agent-badge {
+      justify-content: flex-end;
+      overflow: hidden;
+      transition-property: inline-size, margin, opacity, visibility;
+      transition-duration: var(--keeco-motion-fast);
+      transition-timing-function: var(--keeco-ease-standard);
+    }
+    .sess-history-list
+      .sess-history-entry:not(
+        :hover,
+        :focus-visible,
+        .sess-history-row:is(:hover, :has(:focus-visible, [aria-expanded='true'])) *
+      )
+      > .native-agent-badge {
+      inline-size: 0;
+      margin-inline-end: calc(-1 * var(--keeco-space-2));
+      opacity: 0;
+    }
+    .sess-history-list .sess-history-entry > .lucide-pin {
+      display: none;
+    }
+    .sess-project-tree-row:not(:hover, :focus-within)
+      [aria-expanded='true']
+      > .sess-project-disclosure {
+      opacity: 0;
+    }
   }
 }
 

@@ -2,6 +2,7 @@ import { approvalProvider } from '@keeco/plugins/composition/approval-policy';
 import platformServices, {
   type PlatformService
 } from '@keeco/plugins/composition/bindings/platform.service';
+import shippedPlugins from '@keeco/plugins/composition/bindings/kernel.plugin';
 import { profileEntries } from '@keeco/plugins/composition';
 import { Context, Logger, createConsoleExporter, type Exporter, type Fiber } from '@keeco/cordis';
 import type { Plugin } from '@keeco/plugin-metadata';
@@ -10,6 +11,7 @@ import loaderManifest from '@keeco/cordis-plugin-loader/package.json' with { typ
 import type { AgentContextService } from '@keeco/agent-context';
 import type { MonitorService } from '@keeco/monitor';
 import { HarnessBootstrap } from '@keeco/execution-plane';
+import { KernelHost } from '@keeco/plugin-platform/kernel';
 import {
   agentContextRegistration,
   apiBundle,
@@ -42,6 +44,8 @@ export interface PlatformRuntime {
    * they borrow. The entry drains consumers before closing this runtime.
    */
   readonly harness: HarnessBootstrap;
+  /** The capabilities built-in plugins receive. Each stage connects what it assembles. */
+  readonly kernel: KernelHost;
   /** Live platform prerequisites, checked before admitting new API requests. */
   healthIssues(): readonly string[];
   /** True once the foundation effect reported actual release; not a general disposal proof. */
@@ -99,7 +103,13 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
       },
       start.patches
     );
-    composition = openComposition(context, profile.entries);
+    const kernel = start.local
+      ? new KernelHost(
+          ['tools', 'routes', 'notifications', 'connections', 'storage', 'jobs', 'systemRecords'],
+          shippedPlugins
+        )
+      : new KernelHost(['tools', 'routes', 'notifications', 'connections']);
+    composition = openComposition(context, profile.entries, undefined, kernel.ports);
     let released = false;
     const foundation: Plugin = {
       name: 'keeco-foundation',
@@ -183,6 +193,7 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
       compositionProfile: profile,
       compositionRevisionId: profile.id,
       harness,
+      kernel,
       healthIssues() {
         return composition!.healthIssues([
           'keeco-monitor',

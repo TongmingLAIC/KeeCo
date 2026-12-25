@@ -4,6 +4,9 @@
   "private": true,
   "description": "Include files in cordis configurations",
   "license": "MIT",
+  "keeco": {
+    "tier": "kernel"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

@@ -1,12 +1,14 @@
+import { withRecordedResultOwners } from '@keeco/plugins/composition/recorded-results';
 import type { Context } from '@keeco/cordis';
 import type { AgentContextService } from '@keeco/agent-context';
 import type { MobileRuntimeService } from '@keeco/plugins/composition/bindings/mobile.runtime';
 import {
+  coreMemoryHistoryAuthority,
   coreMemoryInputGuard,
   memoryQueryFor,
   type MemoryCallReader,
+  recordedHistoryAuthorizer,
   SessionEvidenceReader,
-  withCoreMemoryEvidence,
   MemoryCallService
 } from '@keeco/execution-plane/memory-portable';
 import {
@@ -46,9 +48,10 @@ export async function installRuntimeServices(input: {
     const evidence: SessionEvidenceReader = new SessionEvidenceReader({
       store: stores.sessions,
       messages,
-      authorizeSources: withCoreMemoryEvidence(
-        async (_run, sources) => sources.map(() => 'unsupported' as const),
-        () => provider,
+      authorizeSources: recordedHistoryAuthorizer(
+        withRecordedResultOwners({
+          memory: { history: coreMemoryHistoryAuthority(() => provider) }
+        }),
         { runs: stores.runs, reader: () => evidence }
       )
     });

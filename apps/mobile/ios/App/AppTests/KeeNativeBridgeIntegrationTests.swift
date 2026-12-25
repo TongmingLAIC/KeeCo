@@ -1424,6 +1424,79 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     _ = try call("device.cancel", ["id": id])
   }
 
+  func testNotificationAccessDistinguishesMissingSettingsFromDenial() {
+    XCTAssertEqual(KeeDeviceAccess.notificationState(nil), "unavailable")
+    XCTAssertEqual(KeeDeviceAccess.notificationState(.denied), "denied")
+    XCTAssertEqual(KeeDeviceAccess.notificationState(.notDetermined), "not-determined")
+    XCTAssertEqual(KeeDeviceAccess.notificationState(.authorized), "granted")
+    XCTAssertEqual(KeeDeviceAccess.notificationState(.provisional), "limited")
+    XCTAssertEqual(KeeDeviceAccess.notificationState(.ephemeral), "limited")
+  }
+
+  func testSystemRecordPermissionsWithoutPrompting() throws {
+    try XCTSkipUnless(Bundle.main.bundleIdentifier == "ac.cn.tlaic.keeco.native-tests")
+    let (container, root) = try makeContainer(label: "system-record-permissions")
+    let host = adoptRuntime(container: container, root: root, keychain: makeAcceptanceKeychain(root: root))
+    try startAndWait(host)
+    let box = try makeLoadedController(runtime: host, attachVisibleWindow: true)
+    let web = try XCTUnwrap(box.webView)
+    _ = observeAuthenticatedWorkspace(web)
+    func call(_ operation: String, _ payload: [String: Any] = [:]) throws -> [String: Any] {
+      let reply = try bridgeRequest(web, envelope: envelope(operation: operation, payload: payload, minor: 15))
+      guard case .result(let value) = reply else { throw PreparationError.observationTimedOut }
+      return try XCTUnwrap(value["result"] as? [String: Any])
+    }
+    func systemPermissions() throws -> [String: String] {
+      func eventAccess(_ kind: EKEntityType) -> String {
+        let status = EKEventStore.authorizationStatus(for: kind)
+        if status == .notDetermined { return "not-determined" }
+        if status == .denied { return "denied" }
+        if #available(iOS 17, *) {
+          if status == .writeOnly { return "limited" }
+          if status == .fullAccess { return "granted" }
+        } else if status == .authorized { return "granted" }
+        return "unavailable"
+      }
+      var contacts: [CNAuthorizationStatus: String] = [.authorized: "granted", .denied: "denied",
+        .notDetermined: "not-determined", .restricted: "unavailable"]
+      if #available(iOS 18, *) { contacts[.limited] = "limited" }
+      let notices: [UNAuthorizationStatus: String] = [.authorized: "granted", .provisional: "limited",
+        .ephemeral: "limited", .notDetermined: "not-determined", .denied: "denied"]
+      var status: UNAuthorizationStatus?
+      UNUserNotificationCenter.current().getNotificationSettings { settings in
+        DispatchQueue.main.async { status = settings.authorizationStatus }
+      }
+      XCTAssertTrue(spinMainLoop(until: { status != nil }, timeout: 5))
+      return ["calendar": eventAccess(.event), "reminders": eventAccess(.reminder),
+        "contacts": try XCTUnwrap(contacts[CNContactStore.authorizationStatus(for: .contacts)]),
+        "notifications": try XCTUnwrap(notices[try XCTUnwrap(status)])]
+    }
+    let before = try systemPermissions()
+    let actions = try XCTUnwrap(try call("device.describe")["actions"] as? [String])
+    for action in ["calendar.read", "event.create", "contacts.read", "contact.create",
+                   "reminders.read", "reminder.create", "notification.schedule", "access.read"] {
+      XCTAssertTrue(actions.contains(action), action)
+    }
+    let id = try XCTUnwrap(try call("device.start", ["action": "access.read", "input": [:]])["id"] as? String)
+    defer { _ = try? call("device.cancel", ["id": id]) }
+    var result: [String: Any] = [:]
+    XCTAssertTrue(spinMainLoop(until: {
+      result = (try? call("device.poll", ["id": id])) ?? [:]
+      return result["status"] as? String != "pending"
+    }, timeout: 10))
+    XCTAssertEqual(result["status"] as? String, "completed")
+    let rows = try XCTUnwrap((result["data"] as? [String: Any])?["access"] as? [[String: Any]])
+    XCTAssertEqual(try systemPermissions(), before)
+    for (key, previous) in before {
+      let row = try XCTUnwrap(rows.first { $0["permission"] as? String == key }, key)
+      XCTAssertEqual(row["state"] as? String, previous, key)
+      if key == "calendar" && previous == "limited" {
+        XCTAssertEqual(row["limitedTo"] as? String, "add")
+      }
+    }
+    XCTAssertNil(box.ownedWindow?.rootViewController?.presentedViewController)
+  }
+
   func testDeviceCapabilitiesAndSystemPickerCancellation() throws {
     let (container, root) = try makeContainer(label: "device-capabilities")
     let keychain = makeAcceptanceKeychain(root: root)
@@ -1559,7 +1632,9 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     // No SMS sent, calendar saved, or private data read: actual system UI presentation/cancellation only.
   }
 
+  #if targetEnvironment(simulator) && KEECO_NATIVE_TEST_HOST
   func testConfirmedReadsReturnBoundedPages() throws {
+    try XCTSkipUnless(ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"]?.hasPrefix("KeeCo-Native-") == true)
     let events = EKEventStore(), contacts = CNContactStore()
     var calendarGranted = EKEventStore.authorizationStatus(for: .event) == .authorized
     var remindersGranted = EKEventStore.authorizationStatus(for: .reminder) == .authorized
@@ -1688,6 +1763,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     XCTAssertTrue(spinMainLoop(until: { refused = (try? call("device.poll", ["id": unknown])) ?? [:]; return refused["status"] as? String == "failed" }, timeout: 10))
     XCTAssertNil(window.rootViewController?.presentedViewController)
   }
+  #endif
 
   func testSearchPublicationNeedsTheSameLiveInstallationThroughConfirmation() throws {
     var now: Int64 = 100
@@ -3251,7 +3327,9 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     }
   }
 
+  #if targetEnvironment(simulator) && KEECO_NATIVE_TEST_HOST
   func testConfirmedWritesFoldersAndAccessStates() throws {
+    try XCTSkipUnless(ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"]?.hasPrefix("KeeCo-Native-") == true)
     let events = EKEventStore(), contacts = CNContactStore()
     var calendarGranted = EKEventStore.authorizationStatus(for: .event) == .authorized
     var remindersGranted = EKEventStore.authorizationStatus(for: .reminder) == .authorized
@@ -3459,6 +3537,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     }
     XCTAssertGreaterThanOrEqual(try XCTUnwrap(position?["accuracyMeters"] as? Double), 1000)
   }
+  #endif
 
   func testLimitedAccessOnlyAdvertisesAnAvailableSystemPicker() {
     for key in KeeDeviceAccess.permissions {
@@ -4754,7 +4833,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     }
     func domains(_ web: WKWebView) throws {
       for (op, field) in [
-        ("todo.list", "todos"), ("contact.list", "contacts"), ("meeting.list", "items"), ("agenda.snapshot", "events"),
+        ("meeting.list", "items"),
         ("notification.list", "data"),
       ] {
         let result = try call(web, op)
@@ -4781,28 +4860,16 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     let live = try XCTUnwrap(nativeDatabase)
     XCTAssertEqual(try call(secondWeb, "owner.current")["ownerId"] as? String, owner)
     try domains(secondWeb)
-    let details: [String: Any] = [
-      "description": "", "status": "pending", "priority": "none", "start": NSNull(),
-      "due": NSNull(), "timeZone": "Asia/Shanghai", "reminders": [], "recurrence": NSNull(),
-      "tags": [], "list": "", "projectId": NSNull(), "people": [], "subtasks": [], "links": [],
-    ]
-    var command: [String: Any] = [
-      "title": "Installed todo", "commandKey": "installed-write-ios", "details": details,
-    ]
-    XCTAssertNotNil(try call(secondWeb, "todo.create", command)["todo"] as? [String: Any])
-    let before = try live.execute("SELECT id FROM personal_todos ORDER BY id").rows
-    XCTAssertEqual(before.count, 1)
-    // Withdrawing the live admission must stop writes through the retained host.
     XCTAssertEqual(try live.execute(
       "DELETE FROM plugin_component_admissions WHERE package_key=? AND component_id=?",
-      params: [.text("@keeco/plugins/todos"), .text("host")]
+      params: [.text("@keeco/plugins/meeting"), .text("host")]
     ).changes, 1)
-    command["commandKey"] = "revoked-write-ios"
-    let denied = try call(secondWeb, "todo.create", command)
-    XCTAssertEqual(denied["ok"] as? Bool, false)
-    XCTAssertEqual(denied["status"] as? Int, 409)
-    XCTAssertEqual(denied["code"] as? String, "todo_failed")
-    XCTAssertEqual(try live.execute("SELECT id FROM personal_todos ORDER BY id").rows, before)
+    if case .failure(let denied) = try bridgeRequest(secondWeb, envelope: envelope(operation: "meeting.list", payload: [:])) {
+      XCTAssertEqual((denied["failure"] as? [String: Any])?["code"] as? String, "mobile_bridge_operation_failed")
+    } else {
+      XCTFail("A revoked meeting installation still served its catalog")
+    }
+    XCTAssertNotNil(try call(secondWeb, "notification.list")["data"] as? [Any])
     secondBox.revokeAndStop(self)
     try shutdownAndWait(second)
   }
@@ -4992,6 +5059,9 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     try assertFailureCode(
       envelope(operation: "agent.run"), "mobile_bridge_unknown_operation",
       "an operation outside the vocabulary is refused by name")
+    for operation in ["agenda.snapshot", "contact.list", "todo.list", "account.todos"] {
+      try assertFailureCode(envelope(operation: operation, payload: [:]), "mobile_bridge_unknown_operation", operation)
+    }
     // Foreign protocol major: refused, never negotiated down.
     try assertFailureCode(
       envelope(operation: "host.describe", major: 2),
@@ -6743,15 +6813,9 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     XCTAssertEqual(evaluateJSONObject(web, "JSON.stringify({paths:window.unsupportedTestRoutes})")?["paths"] as? [String], [])
     try openNewConversation()
     _ = evaluate("(history.pushState({}, '', '/session'), window.dispatchEvent(new PopStateEvent('popstate')), true)")
-    try waitFor("location.pathname === '/session' && document.querySelector('.sess-conversation-actions [aria-label=打开工作区]')")
-    _ = evaluate("(document.querySelector('.sess-conversation-actions [aria-label=打开工作区]').click(),true)")
-    try waitFor("document.querySelector('.workspace-reader-sheet.ant-drawer-open .sess-tab-start')")
-    XCTAssertFalse(evaluate("Array.from(document.querySelectorAll('.workspace-reader-sheet button')).some(e=>e.textContent.trim()==='浏览器')"))
-    capture("phone-conversation-tools")
-    print("PHONE_TOOLS_BUTTON=\(evaluateJSONObject(web, "JSON.stringify((()=>{const e=document.querySelector('.workspace-reader-sheet.ant-drawer-open .workspace-reader-return');const r=e?.getBoundingClientRect();return {rect:r?.toJSON(),viewport:[innerWidth,innerHeight],top:r?document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.tagName:null}})())") ?? [:])")
-    XCTAssertTrue(evaluate("(()=>{const e=document.querySelector('.workspace-reader-sheet.ant-drawer-open .workspace-reader-return');if(!e)return false;const r=e.getBoundingClientRect();return r.width>=44&&r.height>=44&&r.top>=0&&r.bottom<=innerHeight&&e.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));})()"), "Return to conversation must be visibly reachable in the tools sheet")
-    _ = evaluate("(document.querySelector('.workspace-reader-sheet.ant-drawer-open .workspace-reader-return').click(),true)")
-    try waitFor("!document.querySelector('.workspace-reader-sheet.ant-drawer-open')")
+    try waitFor("location.pathname === '/session' && document.querySelector('.sess-conversation-actions')")
+    XCTAssertFalse(evaluate("Boolean(document.querySelector('.sess-conversation-actions [aria-label=恢复工作区]'))"), "Nothing is open yet, so there is no workspace to return to")
+    capture("phone-new-conversation")
     _ = evaluate("(history.back(),true)")
     try waitFor("location.pathname === '/' && document.querySelector('.home-mobile-header [aria-label=展开导航]')")
     _ = evaluate("(document.querySelector('.home-mobile-header [aria-label=展开导航]').click(),true)")

@@ -12,10 +12,10 @@ import type { StandardActor, StandardResourceContext } from '@keeco/plugin-platf
 import type {
   GeneratedPluginBrowser,
   GeneratedPluginEngine
-} from '../../../composition/generated-plugin-contracts.js';
-import type { GeneratedBundleInstaller } from '../../../composition/generated-installation-contracts.js';
+} from '@keeco/plugin-platform/composition/portable';
+import type { GeneratedBundleInstaller } from '@keeco/plugin-platform/composition/portable';
 import type { HostBundle } from '../../../composition/host-bundle.js';
-import { decodePluginFiles, pluginFilesSchema } from '../../../composition/plugin-upload.js';
+import { decodePluginFiles, pluginFilesSchema } from '@keeco/plugin-platform/composition';
 import { appweaveToolchainPath } from './toolchain-path.js';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');

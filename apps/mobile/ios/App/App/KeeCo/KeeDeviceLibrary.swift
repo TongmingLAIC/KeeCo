@@ -182,6 +182,15 @@ enum KeeDeviceAccess {
     if let access = KeeAddAccess.current(permission) { return access.summary }
     return summary(permission, state: state(permission, location: location))
   }
+  static func notificationState(_ status: UNAuthorizationStatus?) -> String {
+    switch status {
+    case .authorized: return "granted"
+    case .provisional, .ephemeral: return "limited"
+    case .notDetermined: return "not-determined"
+    case .denied: return "denied"
+    default: return "unavailable"
+    }
+  }
   /// `location` is read on the main thread by the caller: a location manager belongs to a run loop.
   static func state(_ permission: String, location: CLLocationManager?) -> String {
     switch permission {
@@ -233,13 +242,7 @@ enum KeeDeviceAccess {
     case "notifications":
       let status = Box<UNAuthorizationStatus>(), done = DispatchSemaphore(value: 0)
       UNUserNotificationCenter.current().getNotificationSettings { status.value = $0.authorizationStatus; done.signal() }
-      _ = done.wait(timeout: .now() + 2)
-      switch status.value {
-      case .authorized: return "granted"
-      case .provisional, .ephemeral: return "limited"
-      case .notDetermined: return "not-determined"
-      default: return "denied"
-      }
+      return notificationState(done.wait(timeout: .now() + 2) == .success ? status.value : nil)
     case "motion":
       guard CMPedometer.isStepCountingAvailable() else { return "unavailable" }
       let status = CMPedometer.authorizationStatus()

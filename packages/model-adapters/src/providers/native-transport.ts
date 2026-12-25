@@ -337,14 +337,13 @@ export async function executeNativeModel(input: {
     }
   } catch (error) {
     deadline.clear();
-    if (
+    const unsent =
       !polling &&
-      error &&
+      !!error &&
       typeof error === 'object' &&
       'dispatched' in error &&
-      error.dispatched === false
-    )
-      dispatched = false;
+      error.dispatched === false;
+    if (unsent) dispatched = false;
     const failure = deadline.signal.aborted ? classifyAbort(deadline.signal, timeoutMs) : error;
     const detail = failure as { code?: unknown; httpStatus?: unknown; status?: unknown } | null;
     const failureCode =
@@ -361,6 +360,9 @@ export async function executeNativeModel(input: {
       errorCode: failureCode
     });
     if (failure instanceof ProviderHttpError) {
+      // No connection was opened within the deadline, so nothing was sent.
+      if (unsent && failure.code === 'provider_timeout')
+        throw new ProviderHttpError('provider_unreachable', 502, failure.message);
       if (
         dispatched &&
         failure.retryable === undefined &&

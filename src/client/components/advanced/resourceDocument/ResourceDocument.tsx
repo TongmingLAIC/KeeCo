@@ -15,6 +15,8 @@ import { ResourceCodeBlock } from './ResourceCodeBlock';
 import './upstream.generated.css';
 import './ResourceDocument.css';
 
+const CONTENTS_MIN = 4;
+
 interface MarkdownTextNode {
   type: string;
   value?: string;
@@ -163,6 +165,7 @@ export const ResourceDocument = memo(function ResourceDocument({
         .filter((item) => item.id)
     );
   }, [markdown, documentTitle, children, instance, remarkPlugins]);
+  const hasContents = showContents && toc.length >= CONTENTS_MIN;
   const contents = (
     <ul className="table-of-contents table-of-contents__left-border">
       {toc.map(({ id, text, depth }) => (
@@ -199,10 +202,8 @@ export const ResourceDocument = memo(function ResourceDocument({
         }
       }}
     >
-      <div
-        className={`resource-document-layout${showContents && toc.length >= 2 ? ' has-toc' : ''}`}
-      >
-        {showContents && toc.length >= 2 && (
+      <div className={`resource-document-layout${hasContents ? ' has-toc' : ''}`}>
+        {hasContents && (
           <details className="resource-document-toc resource-document-toc-mobile">
             <summary>{interfaceCopy('本页内容')}</summary>
             <nav aria-label={interfaceCopy('本页内容')}>{contents}</nav>
@@ -212,7 +213,7 @@ export const ResourceDocument = memo(function ResourceDocument({
           {body}
           {children}
         </div>
-        {showContents && toc.length >= 2 && (
+        {hasContents && (
           <aside className="resource-document-toc-desktop">
             <nav aria-label={interfaceCopy('本页内容')}>{contents}</nav>
           </aside>

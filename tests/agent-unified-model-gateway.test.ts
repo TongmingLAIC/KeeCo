@@ -514,7 +514,7 @@ describe('Agent uses one routed model gateway', () => {
     expect(attempts).toBe(2);
   });
 
-  it('settles a valid stream once and does not retry an incomplete stream', async () => {
+  it('settles a valid stream once and meters an incomplete one before its replacement', async () => {
     const f = await setup();
     const frame = (data: unknown) => `data: ${JSON.stringify(data)}\n\n`;
     const valid =
@@ -535,17 +535,24 @@ describe('Agent uses one routed model gateway', () => {
     expect(await f.usage.list(f.actor.tenantId)).toMatchObject([
       { status: 'succeeded', usage: { totalTokens: 5 } }
     ]);
-    const send = vi.fn(
+    let sent = 0;
+    const client = f.client(
       async () =>
-        new Response(frame({ choices: [{ delta: { content: 'partial' } }] }), {
-          headers: { 'content-type': 'text/event-stream' }
-        })
+        new Response(
+          ++sent === 1 ? frame({ choices: [{ delta: { content: 'partial' } }] }) : valid,
+          {
+            headers: { 'content-type': 'text/event-stream' }
+          }
+        )
     );
     await expect(
-      dispatchWithModelRetry(f.client(send), { ...f.request, stream: true }, vi.fn(), vi.fn())
-    ).rejects.toMatchObject({ code: 'provider_stream_interrupted', retryable: false });
-    expect(send).toHaveBeenCalledTimes(1);
-    expect((await f.usage.list(f.actor.tenantId)).at(-1)?.status).toBe('failed');
+      dispatchWithModelRetry(client, { ...f.request, stream: true }, vi.fn(), vi.fn())
+    ).resolves.toMatchObject({ content: 'ok' });
+    expect(sent).toBe(2);
+    expect((await f.usage.list(f.actor.tenantId)).slice(1)).toMatchObject([
+      { status: 'failed' },
+      { status: 'succeeded', usage: { totalTokens: 5 } }
+    ]);
   });
 
   it('preserves confirmed truncation usage for the Agent continuation owner', async () => {
@@ -675,10 +682,10 @@ describe('Agent uses one routed model gateway', () => {
     const client = f.client(async (url, init) =>
       ++attempts === 1 ? transport(url, init) : response()
     );
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
     try {
       const pending = dispatchWithModelRetry(client, f.request, vi.fn(), vi.fn());
-      await vi.runAllTimersAsync();
+      await vi.advanceTimersByTimeAsync(5_000);
       expect(await pending).toMatchObject({ content: 'ok' });
     } finally {
       vi.useRealTimers();
@@ -690,29 +697,34 @@ describe('Agent uses one routed model gateway', () => {
     ]);
   });
 
-  it('does not retry an unconfirmed send or switch routes after reported spend', async () => {
-    for (const billed of [false, true]) {
-      const f = await setup();
-      const send = vi.fn(async () => {
-        if (!billed) throw new TypeError('connection lost');
-        return Response.json(
-          { usage: { prompt_tokens: 5, completion_tokens: 1 } },
-          { status: 503 }
-        );
-      });
-      await expect(
-        dispatchWithModelRetry(f.client(send), f.request, vi.fn(), vi.fn())
-      ).rejects.toMatchObject({
-        code: billed ? 'provider_http_error' : 'provider_unreachable',
-        retryable: false
-      });
-      expect(send).toHaveBeenCalledTimes(1);
-      expect(await f.usage.list(f.actor.tenantId)).toMatchObject([
-        billed
-          ? { status: 'failed', usage: { totalTokens: 6 } }
-          : { status: 'failed', errorCode: 'usage_unavailable' }
-      ]);
-    }
+  it('repeats an unconfirmed send under its own usage record', async () => {
+    const f = await setup();
+    let sent = 0;
+    const client = f.client(async () => {
+      if (++sent === 1) throw new TypeError('connection lost');
+      return response();
+    });
+    await expect(
+      dispatchWithModelRetry(client, f.request, vi.fn(), vi.fn())
+    ).resolves.toMatchObject({ content: 'ok' });
+    expect(await f.usage.list(f.actor.tenantId)).toMatchObject([
+      { status: 'failed', errorCode: 'usage_unavailable' },
+      { status: 'succeeded', usage: { totalTokens: 5 } }
+    ]);
+  });
+
+  it('does not retry or switch routes after a refusal reports spend', async () => {
+    const f = await setup();
+    const send = vi.fn(async () =>
+      Response.json({ usage: { prompt_tokens: 5, completion_tokens: 1 } }, { status: 503 })
+    );
+    await expect(
+      dispatchWithModelRetry(f.client(send), f.request, vi.fn(), vi.fn())
+    ).rejects.toMatchObject({ code: 'provider_http_error', retryable: false });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await f.usage.list(f.actor.tenantId)).toMatchObject([
+      { status: 'failed', usage: { totalTokens: 6 } }
+    ]);
   });
 
   it('keeps a cooling route eligible when the other provider refuses past the deadline', async () => {

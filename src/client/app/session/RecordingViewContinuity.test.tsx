@@ -9,6 +9,10 @@ import { PluginWorkspaceSurface } from '@keeco/shared/pluginUI/workspace';
 import * as api from '@keeco/shared/api';
 import { ConfigProvider } from '@keeco/components/basic';
 
+vi.mock('@keeco/shared/auth', () => ({
+  useAuth: () => ({ user: { kind: 'local-owner', ownerId: 'owner' } })
+}));
+
 function PluginHost({ children }: { children: ReactNode }) {
   const [{ root, registry }] = useState(() => {
     const root = new Context();
@@ -136,7 +140,7 @@ function meeting() {
   } as unknown as UnifiedMeeting;
 }
 beforeEach(() => {
-  vi.spyOn(api, 'apiGet').mockResolvedValue({ todos: [] });
+  vi.spyOn(api, 'apiGet').mockResolvedValue({ access: 'unavailable' });
   vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(function (
     this: HTMLMediaElement

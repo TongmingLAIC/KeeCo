@@ -149,7 +149,7 @@ src/composition/
 
 Klein 与灵玑•织语是生产者插件：声明式的桌面 Bundle 随宿主预置，引擎实现位于各模块的
 `engine/`，生成包的校验、安装与恢复位于各模块的 `host/`。它们通过
-`composition/producer-contracts` 与 `composition/engine-contracts` 使用宿主提供的授权、
+`composition/producer-contracts` 与内核的 `@keeco/plugin-platform/composition` 使用宿主提供的授权、
 浏览器准入和引擎执行能力，不反向导入 API 或 `execution-plane`。
 
 织语随应用分发固定版本的引擎栈（`vendor/appweave`，来源见其 PROVENANCE）。上游锁随插件
@@ -167,7 +167,7 @@ Klein 与灵玑•织语是生产者插件：声明式的桌面 Bundle 随宿主
 
 Klein、知识订阅、Data、Office 和 LinkeeMem 的宿主侧业务实现位于各模块的
 `host/`。这里的 `host` 表示需要宿主提供能力，不表示它可以反向导入 API 或
-`execution-plane`。执行引擎、生成包安装、网络读取等中立接口位于 `composition/`；
+`execution-plane`。执行引擎、生成包安装、网络读取等中立接口位于内核的 `packages/plugin-platform/src/composition/`；
 插件通过显式端口调用它们。渠道协议适配位于 `connections/channels` 和 `feishu`。
 
 宿主仍负责 HTTP 身份解析、当前执行绑定、资源授权、模型网关、审计和存储实例。

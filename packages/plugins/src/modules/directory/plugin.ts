@@ -1,4 +1,6 @@
-import { Service, type Context, type Plugin } from '@keeco/cordis';
+import { Service, type Context } from '@keeco/cordis';
+import { sessionCapabilityModule, type PluginObject } from '@keeco/plugin-metadata';
+import { directoryCapabilityIds } from './capabilities.js';
 import type { Pool } from 'pg';
 import { DirectoryService } from './service.js';
 import { directoryTools } from './tools.js';
@@ -29,12 +31,18 @@ export class DirectoryHost extends Service {
 
 export const DIRECTORY_PLUGIN_NAME = 'keeco-directory';
 
+export const directorySession = sessionCapabilityModule(
+  'directory-session',
+  directoryCapabilityIds
+);
+
 export function createDirectoryPlugin(
   pool: Pool,
   permissions: CapabilityPermissionPort
-): Plugin.Object {
+): PluginObject {
   return {
     name: DIRECTORY_PLUGIN_NAME,
+    session: directorySession,
     apply(ctx) {
       new DirectoryHost(ctx, pool, permissions);
     }

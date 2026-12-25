@@ -38,6 +38,10 @@ export interface SessionPolicy {
   internal?: readonly string[];
   explicitBinding?: readonly string[];
   roles?: readonly { id: string; sessionRole: string }[];
+  /** Operations most tasks need, listed from the first request when the Run may use them. */
+  start?: readonly string[];
+  /** Reads a script may call. Nothing in their results loses its authorization on its own later. */
+  script?: readonly string[];
   aliases?: readonly string[];
   validate?(id: string, args: Record<string, unknown>): void;
   classify?(
@@ -83,6 +87,8 @@ for (const policy of policies) {
     ...(policy.atomicWrites ?? []),
     ...(policy.internal ?? []),
     ...(policy.explicitBinding ?? []),
+    ...(policy.start ?? []),
+    ...(policy.script ?? []),
     ...(policy.roles ?? []).map((role) => role.id)
   ]) {
     if (builtinCapabilityOwner(id) !== policy.module)
@@ -118,6 +124,8 @@ export const sessionInternalTools: ReadonlySet<string> = new Set([
   ...sessionConversationTools,
   ...policies.flatMap((p) => p.internal ?? [])
 ]);
+export const sessionStartTools: readonly string[] = policies.flatMap((p) => p.start ?? []);
+export const sessionScriptTools: readonly string[] = policies.flatMap((p) => p.script ?? []);
 export const sessionToolRole = (id: string) => roles.get(id);
 export function sessionPolicyFor(id: string) {
   const owner = builtinCapabilityOwner(id);

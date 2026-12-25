@@ -447,6 +447,35 @@ describe('tools.load authorization', () => {
     });
   });
 
+  it('loads the known names of a request and suggests only related ones for the rest', async () => {
+    const catalog = ['records.view', 'records.export', 'tools.script'].map((id) => ({
+      id,
+      description: 'Read records.'
+    }));
+    const tool = agentRuntimeTools({
+      store: { listCalls: async () => [] },
+      catalog: {
+        describeCapability: () => null,
+        filterDiscoverable: async (_run, ids) => new Set(ids)
+      }
+    }).find((t) => t.id === 'tools.load')!;
+    const run = {
+      binding: { tools: catalog.map((t) => ({ capability: t.id })) }
+    } as unknown as RunRecord;
+    const load = (names: string[]) =>
+      tool.run(tool.schema.parse({ names }), run, undefined, {
+        callId: 'search',
+        toolCatalog: catalog
+      });
+    const partial = await load(['records.view', 'record.read']);
+    expect(partial).toMatchObject({
+      loadedTools: ['records.view'],
+      nextAction: expect.stringContaining('records.export')
+    });
+    expect(partial).toMatchObject({ nextAction: expect.not.stringContaining('tools.script') });
+    await expect(load(['todos.read'])).rejects.toThrow('Do not retry these names');
+  });
+
   const tools = [
     { id: 'records.export', description: 'Export a document to a file.' },
     {
@@ -490,7 +519,7 @@ describe('tools.load authorization', () => {
       expect.any(Map)
     );
     await expect(invoke([first.operation], [first, second])).rejects.toThrow(
-      'ambiguous short name'
+      'Closest available names: linkeemem_memory_save_a, linkeemem_memory_save_b.'
     );
     filterDiscoverable.mockImplementation(
       async (_run, ids) => new Set(ids.filter((id) => id === second.id))

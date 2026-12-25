@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@keeco/shared/api';
 
-const cadences = { running: 5_000, agenda: 30_000, 'personal-todos': 30_000, pending: 30_000 };
+const cadences = { running: 5_000, pending: 30_000 };
 type Source = keyof typeof cadences;
 const dashboardSources = Object.keys(cadences) as Source[];
 
@@ -56,10 +56,8 @@ export function useHomeRefresh(identity: string, enabled: boolean, onlySource?: 
       }
       scheduleNext();
     };
-    const request = (changed: readonly Source[] = sources) => {
-      changed.forEach((source) => {
-        if (schedule.has(source)) pending.add(source);
-      });
+    const request = () => {
+      for (const source of sources) pending.add(source);
       if (!pending.size || !available()) return;
       firstEvent ??= Date.now();
       clearTimeout(timer);
@@ -92,9 +90,6 @@ export function useHomeRefresh(identity: string, enabled: boolean, onlySource?: 
       if (pending.has(source)) state.due = Date.now();
       scheduleNext();
     });
-    const changed = () => request();
-    const sessions = () => request(['running', 'pending']);
-    const todos = () => request(['personal-todos']);
     const resumed = () => {
       if (available()) request();
     };
@@ -105,9 +100,8 @@ export function useHomeRefresh(identity: string, enabled: boolean, onlySource?: 
     };
     const visibility = () => (available() ? resumed() : paused());
     scheduleNext();
-    window.addEventListener('keeco-projects-changed', changed);
-    window.addEventListener('keeco-session-metadata-changed', sessions);
-    window.addEventListener('keeco-personal-todos-changed', todos);
+    window.addEventListener('keeco-projects-changed', request);
+    window.addEventListener('keeco-session-metadata-changed', request);
     window.addEventListener('online', resumed);
     window.addEventListener('offline', paused);
     window.addEventListener('focus', resumed);
@@ -116,9 +110,8 @@ export function useHomeRefresh(identity: string, enabled: boolean, onlySource?: 
       disposed = true;
       clearTimeout(timer);
       unsubscribe();
-      window.removeEventListener('keeco-projects-changed', changed);
-      window.removeEventListener('keeco-session-metadata-changed', sessions);
-      window.removeEventListener('keeco-personal-todos-changed', todos);
+      window.removeEventListener('keeco-projects-changed', request);
+      window.removeEventListener('keeco-session-metadata-changed', request);
       window.removeEventListener('online', resumed);
       window.removeEventListener('offline', paused);
       window.removeEventListener('focus', resumed);

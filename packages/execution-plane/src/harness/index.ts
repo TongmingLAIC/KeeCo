@@ -185,6 +185,7 @@ export {
   GraphSessionCompositions,
   type GraphSessionCompositionPort
 } from './session-plugins.js';
+export { offeredInSession } from './session-kernel.js';
 
 export {
   GraphWaitInteractions,

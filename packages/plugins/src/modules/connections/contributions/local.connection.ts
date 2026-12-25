@@ -1,5 +1,5 @@
 import type { LocalConnectionProvider } from '../../../composition/slots/local.connection.js';
-import { authMethodRegistration } from '../../../composition/connection-auth.js';
+import { authMethodRegistration } from '@keeco/plugin-platform/composition';
 import { openSqliteEgressAuditStore } from '@keeco/connections';
 import {
   openSqliteConnectionCoreStore,

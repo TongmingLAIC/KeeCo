@@ -21,6 +21,7 @@ export { applyDeviceDataSchema } from './device-scopes.js';
 export { applyDocumentCollaborationSchema } from './document-collaboration.js';
 export { applyFeishuWorkSchema } from './feishu-work.js';
 export { applyGenuiSchema } from './genui.js';
+export { applyKernelSchema } from './kernel.js';
 export { applyMeetingAgendaSchema } from './meeting-agenda.js';
 export { applyMeetingSchema, meetingPartsSqliteMigration } from './meeting.js';
 export { applyModelPublicationRevisionSchema } from './model-publication-revisions.js';

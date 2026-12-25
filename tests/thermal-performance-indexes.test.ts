@@ -252,7 +252,11 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
     const stores = await Promise.all([SqliteRunStore.open(db), SqliteRunStore.open(db)]);
     expect(await Promise.all(stores.map((store) => store.listActiveRunIds(10)))).toEqual([[], []]);
     expect((await version()).rows).toEqual([{ version: 11 }]);
-    expect(upgrades.mock.calls.map(([, version]) => version)).toEqual([5, 6, 7, 8, 9, 10, 11, 11]);
+    expect(
+      upgrades.mock.calls.flatMap(([domain, version]) =>
+        domain === 'agent-runtime' ? [version] : []
+      )
+    ).toEqual([5, 6, 7, 8, 9, 10, 11, 11]);
   });
 
   it('uses automation indexes in production queries', async () => {

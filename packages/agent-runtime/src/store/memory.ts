@@ -1,4 +1,9 @@
 import {
+  compatiblePin,
+  connectionPinScope,
+  legacyConnectionPin,
+  type RunConnectionScope,
+  type RunConnectionPin,
   runConnectionAdmission,
   type BindRunConnectionInput,
   type RunConnectionSelection
@@ -310,6 +315,28 @@ export class InMemoryRunStore implements RunStore {
   }
 
   private readonly connectionProtocolRuns = new Set<string>();
+  private readonly accountPins = new Map<string, RunConnectionPin>();
+  async pinPreparedConnection(): Promise<boolean> {
+    return false;
+  }
+  private connectionPin(runId: string, connectorId: string, scope: RunConnectionScope) {
+    const { key, aliases, sealed, bindingDigest } = connectionPinScope(
+      this.runs.get(runId)!,
+      connectorId,
+      scope
+    );
+    let pin = this.accountPins.get(key) ?? null;
+    if (sealed) pin = legacyConnectionPin(pin, sealed.selection);
+    for (const id of aliases) {
+      const previous = this.runConnections.get(JSON.stringify([runId, id]));
+      if (previous?.bindingDigest === bindingDigest)
+        pin = legacyConnectionPin(pin, previous.selection);
+    }
+    return { key, pin };
+  }
+  async getRunConnectionPin(runId: string, connectorId: string, scope: RunConnectionScope) {
+    return clone(this.connectionPin(runId, connectorId, scope).pin);
+  }
   private readonly runConnections = new Map<
     string,
     { bindingDigest: string; selection: RunConnectionSelection }
@@ -340,6 +367,23 @@ export class InMemoryRunStore implements RunStore {
         return null;
       const pin = this.runConnections.get(key);
       if (pin && pin.bindingDigest !== input.bindingDigest) return null;
+      if (input.account) {
+        const { key, pin } = this.connectionPin(
+          input.runId,
+          input.connectorId,
+          input.account.scope
+        );
+        if (
+          input.selection.kind !== 'local' ||
+          !input.account.subject ||
+          !compatiblePin(pin, input.selection, input.account.subject)
+        )
+          return null;
+        this.accountPins.set(key, {
+          selection: clone(input.selection),
+          subject: input.account.subject
+        });
+      }
       const selected = pin ?? {
         bindingDigest: input.bindingDigest,
         selection: clone(input.selection)

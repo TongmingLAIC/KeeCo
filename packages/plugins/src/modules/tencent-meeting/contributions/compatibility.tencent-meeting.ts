@@ -1,4 +1,2 @@
-export {
-  createTencentMeetingConnectionPlugin as createTencentMeetingProviderPlugin,
-  tencentMeetingProviderDefinition
-} from '../index.js';
+export { createDesktopTencentMeetingPlugin as createTencentMeetingProviderPlugin } from '../host/device.js';
+export { tencentMeetingProviderDefinition } from '../index.js';

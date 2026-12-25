@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "license": "AGPL-3.0-only",
+  "keeco": {
+    "tier": "contract"
+  },
   "type": "module",
   "exports": {
     "./omniroute/*": {
@@ -96,6 +99,10 @@
     "./utf8": {
       "types": "./dist/utf8.d.ts",
       "import": "./dist/utf8.js"
+    },
+    "./system-records": {
+      "types": "./dist/system-records.d.ts",
+      "import": "./dist/system-records.js"
     },
     "./host-route": {
       "types": "./dist/host-route.d.ts",

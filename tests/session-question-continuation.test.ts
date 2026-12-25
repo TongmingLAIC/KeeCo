@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { describe, expect, it, vi } from 'vitest';
 import {
   AgentRunService,
@@ -133,8 +134,10 @@ async function fixture(omitRunId = false, responseMode: 'continue' | 'respond' =
     resolver
   });
   let recoverable = true;
+  let withheld: { fromSeq: number; throughSeq: number } | undefined;
   const listNativeDiscoveredTools = vi.fn(async (_runId: string) => ['recent.read', 'older.read']);
   const realPort = createAgentRunSessionExecutionPort({
+    recordedResults: recordedResultFacts,
     runs,
     workspaceId: scope.workspaceId,
     nativeTools: ['different.default'],
@@ -147,6 +150,7 @@ async function fixture(omitRunId = false, responseMode: 'continue' | 'respond' =
     },
     runStore: {
       listNativeDiscoveredTools,
+      readNativeHistoryBoundary: async () => (withheld ? { withheld } : {}),
       getRun: async (id) => (id === source.id ? source : null),
       reserveChildBudget: async () => ({ budget: sealed.budget, deadlineAt: Date.now() + 60_000 }),
       revalidateSessionRun: async () =>
@@ -196,6 +200,9 @@ async function fixture(omitRunId = false, responseMode: 'continue' | 'respond' =
     core,
     admission,
     sessions,
+    withhold: (fromSeq: number, throughSeq: number) => {
+      withheld = { fromSeq, throughSeq };
+    },
     unknownEffect: () => {
       recoverable = false;
     },
@@ -405,6 +412,62 @@ describe('question continuation preserves the original capability ceiling', () =
       prompt: 'new request'
     });
     expect(submit.mock.calls[1]![1]!.sessionContext).not.toHaveProperty('continuationRunId');
+  });
+  it('keeps leaving out what the previous turn could not verify, but not that turn’s reply', async () => {
+    const h = await fixture();
+    for (const [seq, text] of [
+      [2, 'Independent reply'],
+      [4, 'Reply quoting a refused source'],
+      [7, 'Reply written without it']
+    ] as const)
+      await h.store.foldItemEvent(scope, 'session', {
+        itemId: `reply-${seq}`,
+        kind: 'agent_message',
+        parentItemId: null,
+        audience: 'members',
+        throughSeq: seq,
+        payload: { historical: true, historicalAt: `2026-01-0${seq}T00:00:00.000Z`, text },
+        now: new Date()
+      });
+    h.core.sessions.get('session')!.mainRunId = 'source';
+    h.changeSource({ workspaceId: scope.workspaceId });
+    h.withhold(3, 5);
+    const submit = vi.spyOn(h.runs, 'submit').mockResolvedValue({
+      outcome: 'created',
+      run: { ...h.source(), id: 'continued', createdAt: new Date() }
+    });
+    const actor = {
+      type: 'human' as const,
+      id: 'owner',
+      authorityCeiling: { ...scope, executionBinding: h.sealed }
+    };
+    const draft = await h.admission.createDraft(scope.tenantId, 'owner', 60000, new Date());
+    const accepted = await h.admission.accept({
+      ...scope,
+      actor,
+      sessionId: 'session',
+      submissionToken: draft.submissionToken,
+      payloadDigest: 'next',
+      kind: 'advance',
+      content: { text: 'next request' },
+      now: new Date()
+    });
+    if (accepted.outcome !== 'accepted') throw new Error('missing input');
+    const next = {
+      kind: 'advance' as const,
+      idempotencyKey: `session-input:${accepted.inputId}`,
+      prompt: 'next request',
+      sessionId: 'session',
+      inputId: accepted.inputId,
+      stopEpoch: 0,
+      actor
+    };
+    expect((await h.realPort.submitRun(next as never)).outcome).toBe('created');
+    const sealed = submit.mock.calls[0]![1]!.sessionContext!;
+    expect(
+      sealed.sections.filter((entry) => entry.role === 'agent').map((entry) => entry.text)
+    ).toEqual(['Independent reply', 'Reply written without it']);
+    expect(sealed.sourceRefreshes).toEqual([{ fromSeq: 3, throughSeq: 5 }]);
   });
   it('inherits all sealed execution options when resuming an answered question', async () => {
     const h = await fixture();

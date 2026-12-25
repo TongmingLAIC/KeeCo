@@ -9,10 +9,9 @@ import { newEntityId } from '@keeco/ids';
 import type { SessionStore } from '@keeco/plugins/sessions';
 import { Context } from '@keeco/cordis';
 import { createMeetingPlugin } from '@keeco/plugins/meeting';
-import { PersonalTodos } from '@keeco/plugins/todos';
-import { registerPersonalTodoRoutes } from '../apps/api/src/personal-todos.js';
 import { sessionMeetings } from '../apps/api/src/session-meetings.js';
 import { createSqliteMeetingStore } from './helpers/local-stores.js';
+import { openLocalTodos, sameOrigin } from './helpers/local-todos.js';
 
 const closes: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -73,12 +72,14 @@ async function world(withTodos = false) {
     });
     const owner = sessionMeetings({ principal: () => actor }, () => root.meeting);
     owner.mount(app);
-    if (withTodos)
-      registerPersonalTodoRoutes(app, {
-        service: await PersonalTodos.sqlite(db),
-        subjectId: () => actor.ownerId,
-        withMeetingAction: owner.withAction
+    if (withTodos) {
+      const { serve, close } = await openLocalTodos(db, actor, {
+        meetingAction: (_principal, selection, consume) =>
+          owner.withOwnAction(actor, selection, consume)
       });
+      app.addHook('onClose', close);
+      serve(app);
+    }
     return owner;
   };
   let owner = await boot();
@@ -90,6 +91,7 @@ async function world(withTodos = false) {
       app.inject({
         method: payload ? 'POST' : 'GET',
         url: '/api/v1/personal-todos' + suffix,
+        headers: sameOrigin,
         ...(payload ? { payload } : {})
       }),
     allowAudio: (id: string) => audio.add(id),

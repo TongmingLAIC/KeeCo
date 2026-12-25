@@ -77,6 +77,7 @@ export function projectProcessNativeTools(
       description:
         "Run argv with installed executables (e.g. node, npm) in this session's isolated workspace. Network is disabled. Use TMPDIR or os.tmpdir() for temporary files. Local snapshots exclude credentials, Git metadata and host caches. Generated files are discarded. Edit via workspace.files and inspect the repository via git.status or git.diff. Use project.environment tools when available to review and prepare locked npm dependencies. Matching archives install offline without lifecycle scripts. Other dependencies must exist in the image or snapshot. Check the saved source digest, image, dependency binding, exit code, cancellation, timeout and bounded output. A pass covers only this command and its inputs.",
       sideEffect: 'external-unknown',
+      effects: {},
       schema: z.strictObject({
         command: z.array(z.string().min(1).max(2_000)).min(1).max(64),
         verifyBehavior: z

@@ -11,12 +11,7 @@ import {
   DocumentViewRestoreFocus
 } from '@keeco/shared/pluginUI/sessionDocuments';
 import { useTabReorder } from './useTabReorder';
-import {
-  canCloseWorkspaceTab,
-  tabCloseMenu,
-  tabCloseTargets,
-  type TabCloseAction
-} from './workspaceTabActions';
+import { tabCloseMenu, tabCloseTargets, type TabCloseAction } from './workspaceTabActions';
 import { EditorActionBar } from '@keeco/components/advanced/EditorActionBar';
 import {
   EditorTab,
@@ -29,15 +24,14 @@ import { Drawer, NameAvatar, SplitHandle } from '@keeco/components/basic';
 import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
+  GitBranch,
   AppWindow,
   ChevronDown,
   X,
   FileDiff,
   FileText,
-  GitBranch,
   Maximize2,
   Minimize2,
-  Plus,
   Target,
   Users,
   ListTree,
@@ -46,13 +40,12 @@ import {
 import type { DocumentPaneResize } from '@keeco/shared/pluginUI/sessionDocuments';
 import { type SessionTab } from './useWorkspaceTabs';
 import '../session/SessionTabs.css';
-import { WorkspaceNewTabButton } from './WorkspaceNewTabButton';
+import { WorkspaceTabMenu } from './WorkspaceTabMenu';
 import { workspaceTabFileName, workspaceTabFileType } from './workspaceTabFileType';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { workspaceTabLabel } from './workspaceTabLabel';
 import { WorkspaceTabVisibility } from './WorkspaceTabVisibility';
 import { tabPresentation } from './workspaceTabRegistry';
-import type { WorkspaceTool } from '@keeco/shared/pluginUI/workspaceTabs';
 import { workspaceResourcePolicy } from './workspaceResourceRegistry';
 import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
 
@@ -62,8 +55,7 @@ const toolIcons = {
   participants: Users,
   collaboration: ListTree,
   fork: GitBranch,
-  plugin: AppWindow,
-  start: Plus
+  plugin: AppWindow
 };
 export function WorkspaceTabs({
   scopeToken,
@@ -81,8 +73,7 @@ export function WorkspaceTabs({
   onReorder,
   onHide,
   onEmptyFocus,
-  onNew,
-  onNewResource,
+  openItems,
   onToggleFull,
   renderTab,
   documentPane,
@@ -105,8 +96,8 @@ export function WorkspaceTabs({
   onReorder?: (key: string, target: string, after: boolean) => void;
   onHide: () => void;
   onEmptyFocus?: () => void;
-  onNew?: (full?: boolean) => void;
-  onNewResource?: (kind: WorkspaceTool) => void;
+  /** Phones have no tab strip; this sheet lists what is open. */
+  openItems?: { open: boolean; onOpenChange: (open: boolean) => void };
   onToggleFull?: () => void;
   renderTab: (tab: SessionTab, actionsContainer: HTMLElement | null) => ReactNode;
   documentPane: ReactNode | ((actionsContainer: HTMLElement | null) => ReactNode);
@@ -119,7 +110,6 @@ export function WorkspaceTabs({
   const compact = useMobileForm();
   const retained = useRetainedPortal();
   const selected = tabs.find((tab) => tab.key === active);
-  const canAddTab = !tabs.some((tab) => tab.kind === 'start');
   const tabList = useRef<HTMLDivElement>(null);
   const dirtyTabs = useDirtyFileTabs();
   useEffect(() => {
@@ -294,9 +284,6 @@ export function WorkspaceTabs({
                 trigger={['contextMenu']}
                 menu={{
                   items: [
-                    ...(onNew && canAddTab
-                      ? [{ key: 'new', label: interfaceCopy('新建标签页') }]
-                      : []),
                     ...(onOpen ? [{ key: 'open', label: interfaceCopy('打开文件…') }] : []),
                     ...(onReopen
                       ? [{ key: 'reopen', label: interfaceCopy('重新打开已关闭的标签页') }]
@@ -307,15 +294,13 @@ export function WorkspaceTabs({
                     ...tabCloseMenu(tabs, tab.key)
                   ],
                   onClick: ({ key }) =>
-                    key === 'new'
-                      ? onNew?.()
-                      : key === 'reopen'
-                        ? onReopen?.()
-                        : key === 'pin-preview'
-                          ? onPin?.(tab.key)
-                          : key === 'open'
-                            ? onOpen?.()
-                            : void close(tab.key, key as TabCloseAction)
+                    key === 'reopen'
+                      ? onReopen?.()
+                      : key === 'pin-preview'
+                        ? onPin?.(tab.key)
+                        : key === 'open'
+                          ? onOpen?.()
+                          : void close(tab.key, key as TabCloseAction)
                 }}
               >
                 <EditorTab
@@ -366,9 +351,7 @@ export function WorkspaceTabs({
                     )
                   }
                   selected={active === tab.key}
-                  onClose={
-                    canCloseWorkspaceTab(tabs, tab.key) ? () => void close(tab.key) : undefined
-                  }
+                  onClose={() => void close(tab.key)}
                   tabProps={{
                     id: `${id}-tab-${index}`,
                     'aria-controls': `${id}-panel-${index}`,
@@ -384,15 +367,11 @@ export function WorkspaceTabs({
             );
           })}
         </EditorTabList>
-        {(onNew || tabs.length > 0 || (directoryTab ? onReopen : onOpen)) && (
-          <WorkspaceNewTabButton
-            onNew={canAddTab ? onNew : undefined}
-            onNewResource={onNewResource}
-            showMenu
+        {(directoryTab ? tabs.length > 0 || onReopen : tabs.length > 1) && (
+          <WorkspaceTabMenu
             onOpen={onOpen}
             onReopen={onReopen}
             dirtyTabs={dirtyTabs}
-            allTabs={tabs}
             onClose={active ? (action) => void close(active, action) : undefined}
             tabs={tabs.map((tab) => ({ ...tab, title: workspaceTabLabel(tab, tabs).label }))}
             active={active}
@@ -567,37 +546,6 @@ export function WorkspaceTabs({
                 hidden={active !== tab.key}
                 key={tab.key}
               >
-                {compact && tab.kind === 'start' && active === tab.key && tabs.length > 1 && (
-                  <section
-                    className="workspace-mobile-open-items"
-                    aria-label={interfaceCopy('已打开')}
-                  >
-                    <h2>{interfaceCopy('已打开')}</h2>
-                    {tabs
-                      .filter((item) => item.kind !== 'start')
-                      .map((item) => {
-                        const title = workspaceTabLabel(item, tabs).label;
-                        return (
-                          <div key={item.key}>
-                            <Button type="text" onClick={() => void onSelect(item.key)}>
-                              {dirtyTabs.has(item.key)
-                                ? interfaceCopy('{{v0}} · 未保存', { v0: title })
-                                : title}
-                            </Button>
-                            {canCloseWorkspaceTab(tabs, item.key) && (
-                              <Button
-                                type="text"
-                                aria-label={interfaceCopy('关闭{{v0}}', { v0: title })}
-                                onClick={() => void close(item.key)}
-                              >
-                                <X size={16} aria-hidden />
-                              </Button>
-                            )}
-                          </div>
-                        );
-                      })}
-                  </section>
-                )}
                 <PageErrorBoundary
                   pageLabel={workspaceTabLabel(tab, tabs).label}
                   loadingSize={tab.kind === 'file' ? 40 : undefined}
@@ -640,12 +588,7 @@ export function WorkspaceTabs({
     selected &&
     (['file', 'artifact', 'document'].includes(selected.kind) ||
       !!tabPresentation(selected).fileName);
-  const title =
-    compact && selected
-      ? selected.kind === 'start'
-        ? interfaceCopy('工具')
-        : workspaceTabLabel(selected, tabs).label
-      : undefined;
+  const title = compact && selected ? workspaceTabLabel(selected, tabs).label : undefined;
   const heading = <span id={id + '-title'}>{title}</span>;
   const backLabel = hideLabel ?? interfaceCopy('返回会话');
   const slot = <div className="workspace-tabs-slot" ref={retained.mount} />;
@@ -681,8 +624,58 @@ export function WorkspaceTabs({
   ) : (
     slot
   );
+  const sheet = openItems && compact && (
+    <Drawer
+      placement="bottom"
+      overlaySize="compact"
+      bodyLayout="canvas"
+      open={openItems.open}
+      onClose={() => openItems.onOpenChange(false)}
+      destroyOnHidden
+      rootClassName="workspace-reader-sheet"
+      title={interfaceCopy('已打开')}
+      closable={false}
+      extra={
+        <Button
+          htmlType="button"
+          className="workspace-reader-return"
+          onClick={() => openItems.onOpenChange(false)}
+        >
+          <ChevronDown size={18} aria-hidden />
+          {backLabel}
+        </Button>
+      }
+    >
+      <section className="workspace-mobile-open-items" aria-label={interfaceCopy('已打开')}>
+        {tabs.map((item) => {
+          const title = workspaceTabLabel(item, tabs).label;
+          return (
+            <div key={item.key}>
+              <Button
+                type="text"
+                onClick={() => {
+                  openItems.onOpenChange(false);
+                  void onSelect(item.key);
+                }}
+              >
+                {dirtyTabs.has(item.key) ? interfaceCopy('{{v0}} · 未保存', { v0: title }) : title}
+              </Button>
+              <Button
+                type="text"
+                aria-label={interfaceCopy('关闭{{v0}}', { v0: title })}
+                onClick={() => void close(item.key)}
+              >
+                <X size={16} aria-hidden />
+              </Button>
+            </div>
+          );
+        })}
+      </section>
+    </Drawer>
+  );
   return (
     <>
+      {sheet}
       {directoryTab && !compact && (
         <WindowToolbar className="files-workbench-chrome">
           {renderHeader()}

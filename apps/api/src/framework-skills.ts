@@ -9,7 +9,7 @@ import type {
   SkillFramework
 } from '@keeco/plugins/composition/libraries/external-protocol';
 import type { SkillService } from '@keeco/skills';
-import { directoryLinkType, linkSetupGuidance } from '@keeco/plugins/platform-links';
+import { directoryLinkType, linkSetupGuidance } from '@keeco/plugin-platform/platform-links';
 import {
   fingerprint,
   IntegrationFailure,

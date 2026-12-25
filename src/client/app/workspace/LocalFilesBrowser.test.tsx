@@ -91,19 +91,15 @@ it('previews host-authorized bytes without launching an application or importing
     close: vi.fn(async () => {})
   };
   show(host);
+  vi.mocked(host.read!).mockRejectedValueOnce(new Error('offline'));
   fireEvent.click(screen.getByRole('button', { name: '打开文件夹' }));
   fireEvent.click(await screen.findByRole('button', { name: 'notes.txt' }));
+  fireEvent.click(await screen.findByRole('button', { name: '重试文件预览' }));
   await screen.findByText('local original');
   expect(host.read).toHaveBeenCalledWith('preview-folder', ['notes.txt']);
   expect(screen.getByRole('button', { name: '在系统中定位文件' })).toBeTruthy();
-  vi.mocked(host.read!).mockResolvedValueOnce({
-    bytes: new TextEncoder().encode('updated'),
-    sizeBytes: 7,
-    modifiedAt: '2026-11-23T00:00:00Z'
-  });
-  fireEvent.click(screen.getByRole('button', { name: '重新读取文件' }));
-  await screen.findByText('updated');
-  expect(host.read).toHaveBeenLastCalledWith('preview-folder', ['notes.txt']);
+  expect(screen.queryByRole('button', { name: '重新读取文件' })).toBeNull();
+  expect(host.read).toHaveBeenCalledTimes(2);
   expect(host.open).not.toHaveBeenCalled();
 });
 

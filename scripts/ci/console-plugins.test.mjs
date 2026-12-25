@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import yaml from 'js-yaml';
 import { openConsoleReleases, verifyConsolePackage } from '../../apps/api/src/console-releases.ts';
 import { packConsoleRelease, publishConsoleRelease } from '../console-plugins.mjs';
-import { firstPartyCodeFor } from '../../packages/plugins/src/composition/trusted-code.ts';
+import { firstPartyCodeFor } from '../../packages/plugin-platform/src/composition/trusted-code.ts';
 
 const key = 'tenant-console';
 const script = Buffer.from(

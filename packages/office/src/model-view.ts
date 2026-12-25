@@ -11,6 +11,8 @@ const size = (value: unknown) => utf8ByteLength(JSON.stringify(value));
 
 // Leave space for the revision, continuation and tool receipt inside the model's 8 KiB result.
 const TEXT_WINDOW_BYTES = 6 * 1024;
+/** One reading step of a document. */
+export const READING_WINDOW_BYTES = 30 * 1024;
 
 const listed = (issues: readonly unknown[]): Fields => ({
   issues: issues.slice(0, 12),
@@ -160,7 +162,8 @@ export function wordInspectionWindow(
   metadata: unknown,
   target?: string,
   offset = 0,
-  contentOffset = 0
+  contentOffset = 0,
+  windowBytes = TEXT_WINDOW_BYTES
 ) {
   if (!record(metadata) || !Array.isArray(metadata.blocks) || !metadata.blocks.every(record))
     throw new OfficeServiceError('document_invalid', 'Word blocks unavailable.');
@@ -172,24 +175,25 @@ export function wordInspectionWindow(
     throw new OfficeServiceError('target_missing', 'Word block not found.');
   if (offset > source.length || (contentOffset && typeof source[offset]?.text !== 'string'))
     throw new OfficeArgumentError('Use a Word block offset from the outline or next.input.');
-  if (
-    target &&
-    source.length === 1 &&
-    !offset &&
-    !contentOffset &&
-    size(source[0]) < TEXT_WINDOW_BYTES
-  )
+  if (target && source.length === 1 && !offset && !contentOffset && size(source[0]) < windowBytes)
     return { metadata: { kind: 'docx', coverage: 'block', partial: true, blocks: source } };
   const overview =
     !target && !offset && !contentOffset
       ? wordSummary(metadata, all)
       : { kind: 'docx', blockCount: source.length };
-  const { items: blocks, next } = textWindow(source, overview, offset, contentOffset, (block) => {
-    const { blockId, type, style, rows, columns, table, row, column } = block;
-    const item: Fields = { blockId, type, rows, columns, table, row, column };
-    if (typeof style === 'string' && style.length <= 128) item.style = style;
-    return item;
-  });
+  const { items: blocks, next } = textWindow(
+    source,
+    overview,
+    offset,
+    contentOffset,
+    windowBytes,
+    (block) => {
+      const { blockId, type, style, rows, columns, table, row, column } = block;
+      const item: Fields = { blockId, type, rows, columns, table, row, column };
+      if (typeof style === 'string' && style.length <= 128) item.style = style;
+      return item;
+    }
+  );
   return {
     metadata: {
       ...overview,
@@ -206,7 +210,8 @@ export function pptxInspectionWindow(
   metadata: unknown,
   offset = 0,
   contentOffset = 0,
-  withReferences = false
+  withReferences = false,
+  windowBytes = TEXT_WINDOW_BYTES
 ) {
   if (!record(metadata) || !Array.isArray(metadata.slides) || !metadata.slides.every(record))
     throw new OfficeServiceError('document_invalid', 'Presentation slides unavailable.');
@@ -230,7 +235,7 @@ export function pptxInspectionWindow(
     excludes: ['notes', 'charts', 'images', 'formatting']
   };
   const page = () =>
-    textWindow(source, overview, offset, contentOffset, ({ slideId, hidden }) => ({
+    textWindow(source, overview, offset, contentOffset, windowBytes, ({ slideId, hidden }) => ({
       slideId,
       ...(hidden ? { hidden } : {})
     }));
@@ -256,7 +261,7 @@ export function pptxInspectionWindow(
   }
   if (withReferences) {
     // References may use spare room, but never displace text or change its continuation.
-    let spare = TEXT_WINDOW_BYTES - size(overview) - size(window.items) - 200;
+    let spare = windowBytes - size(overview) - size(window.items) - 200;
     for (const [index, item] of window.items.entries()) {
       const elements = metadata.slides[offset + index]!.elements as Fields[];
       if (spare < 64) break;
@@ -297,9 +302,10 @@ function textWindow(
   overview: Fields,
   offset: number,
   contentOffset: number,
+  windowBytes: number,
   fields: (source: Fields) => Fields
 ) {
-  let remaining = TEXT_WINDOW_BYTES - size(overview) - 200;
+  let remaining = windowBytes - size(overview) - 200;
   const items: Fields[] = [];
   let next: { offset: number; contentOffset?: number } | undefined;
   for (let index = offset; index < source.length; index++) {

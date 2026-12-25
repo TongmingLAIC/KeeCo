@@ -11,7 +11,7 @@ import { ToolCallId } from '@keeco/harness/runtime/types';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
 import type { ToolRuntime } from '@keeco/harness/runtime/tools';
 import { toolLoopReminder } from '@keeco/harness';
-import { personalTodoTools } from '@keeco/plugins/todos';
+import { localTodos, personalTodoToolsFor } from '@keeco/plugins/todos';
 import { finishRefusal } from '../packages/execution-plane/src/harness/conditional-finish.js';
 import {
   FixtureSessionTable,
@@ -523,10 +523,8 @@ it.each([false, true])(
 );
 
 it('lets one local update settle only if every effect can be read back', () => {
-  const rule = (destination?: string) =>
-    personalTodoTools(undefined as never, undefined as never, destination).find(
-      (tool) => tool.id === 'todos.update'
-    )!.settles;
+  const rule = (destination = localTodos) =>
+    personalTodoToolsFor(destination).find((tool) => tool.id === 'todos.update')!.settles;
   const settles = rule()!;
   const item = { details: { recurrence: null } };
   const stored = { todos: [item, item] };

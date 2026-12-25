@@ -91,7 +91,20 @@ export type ReceiptBlock =
     };
 
 /** Replayable settled outcome of one dispatch. */
+type BusinessOperationDeclaration = import('@keeco/contracts').BusinessOperationDeclaration;
+export interface BusinessOperationRef {
+  readonly operationId: string;
+  readonly inputDigest: string;
+}
+export type OperationEvidence = BusinessOperationRef &
+  (
+    | { readonly status: 'applied'; readonly postconditionsVerified: true }
+    | { readonly status: 'not_applied'; readonly noLateEffect: true }
+  );
+
 export interface DispatchReceipt {
+  readonly previouslyApplied?: true;
+  readonly operationEvidence?: OperationEvidence;
   readonly outcome: 'succeeded' | 'failed' | 'cancelled' | 'external-unknown';
   /**
    * The full replayable result: for a model call the assembled text,
@@ -119,9 +132,16 @@ export interface DispatchReceipt {
   readonly reason?: string;
 }
 
+/** The reason of a receipt written for a call whose host stopped before recording one. */
+export const HOST_INTERRUPTED = 'host_interrupted';
+
 /** Result of atomically beginning (or replaying) one dispatch. */
 export type BeginDispatchResult =
-  | { readonly state: 'new'; readonly fence: string }
+  | {
+      readonly state: 'new';
+      readonly fence: string;
+      readonly businessOperation?: BusinessOperationRef;
+    }
   | { readonly state: 'completed'; readonly receipt: DispatchReceipt }
   | { readonly state: 'in-flight'; readonly holderFence: string }
   | { readonly state: 'external-unknown'; readonly intentRecordedAt: string }
@@ -159,6 +179,7 @@ export function cancelledFinishReceipt(): DispatchReceipt {
 
 /** Immutable evidence of the exact native tool invocation admitted to dispatch. */
 export interface ToolDispatchIntent {
+  readonly businessOperation?: BusinessOperationDeclaration;
   /** A finish can await an independent review while new inputs arrive. */
   readonly finishProposalSeq?: number;
   /** Host-owned replay contract: submission uses the original run/call command key. */
@@ -175,6 +196,8 @@ export interface ToolDispatchIntent {
   };
   /** A terminal refusal recorded before dispatch; this record never authorizes execution. */
   readonly notDispatched?: true;
+  /** A prior request may have taken effect. This refusal itself was never sent. */
+  readonly priorEffectUnconfirmed?: true;
   readonly display?: AssetLocalization & {
     readonly provider: import('@keeco/contracts').AssetText;
     readonly operation: import('@keeco/contracts').AssetText;
@@ -187,6 +210,8 @@ export interface ToolDispatchIntent {
   /** What the model sent, when the application prepared different arguments from it. */
   readonly requestedArguments?: Record<string, unknown>;
   readonly sideEffect: 'none' | 'idempotent' | 'external-unknown';
+  /** The host confines this call to the session workspace, where its effect can be checked. */
+  readonly withinWorkspace?: true;
 }
 
 /** Only the built-in idempotent graph submission has this recovery contract. */
@@ -206,6 +231,7 @@ export function isSessionPlanWaitIntent(
 
 /** A call correlation row preventing duplicate dispatch and recursion. */
 export interface CallCorrelationRecord {
+  readonly reviewedEffect?: 'applied' | 'not-applied' | 'released';
   readonly runId: string;
   readonly callId: string;
   readonly attemptId: string;
@@ -565,6 +591,15 @@ export type QueuedRunClaim =
  * consumes the final result, and every write verifies the current fence.
  */
 export interface RunLedgerPort {
+  prepareOperation?(input: {
+    ownership: Pick<SessionOwnershipRecord, 'runId' | 'runtimeSessionId' | 'writerFence'>;
+    callId: string;
+    tool: string;
+    capability: string;
+    operation?: string;
+    arguments: Record<string, unknown>;
+    declaration?: BusinessOperationDeclaration;
+  }): Promise<(BusinessOperationRef & { readonly confirmNew?: boolean }) | undefined>;
   /** Discover unresolved calls for which the host owns durable recovery evidence.
    * Discovery cannot execute an effect or grant the next writer permission. */
   listRecoverableResourceCalls?(
@@ -599,6 +634,12 @@ export interface RunLedgerPort {
   /** Fail a quiescent, unrecoverable run without replaying uncertain effects.
    * Implementations retain call/input evidence and verify the current fence. */
   failUnrecoverableRun?(ownership: SessionOwnershipRecord, reason: string): Promise<boolean>;
+  /** Record the final receipts of calls an earlier holder left open, by call id. A receipt that
+   * already exists stays, and a missing one may only become cancelled or unknown. */
+  settleInterruptedCalls?(
+    ownership: SessionOwnershipRecord,
+    receipts: ReadonlyMap<string, DispatchReceipt>
+  ): Promise<void>;
   /** Explicit capability: callers must not infer that optional input evidence is persisted. */
   readonly modelInputProtocol?: 'native-model-input-v1';
   readonly modelEntryProtocol?: 'native-model-entry-v1';

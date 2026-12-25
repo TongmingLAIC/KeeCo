@@ -5,6 +5,7 @@ import { useSessionDocuments } from '@keeco/shared/pluginUI/sessionDocuments';
 import { useWorkspaceDocuments } from '../workspace/useWorkspaceDocuments';
 import SessionCallStatuses, { latestStatusCalls } from './SessionCallStatuses';
 import SessionResourceRequests from './SessionResourceRequests';
+import { SessionPendingOperations, useSessionOperationReviews } from './SessionPendingOperations';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { record } from './callPresentation';
 import { sessionPeers } from '../plugins/sessionPeers';
@@ -28,10 +29,7 @@ import {
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useTranslation } from 'react-i18next';
 import { i18n } from '@keeco/shared/i18n';
-import {
-  WorkspaceResourceView,
-  WorkspaceResourceLaunchers
-} from '../workspace/WorkspaceResourceContributions';
+import { WorkspaceResourceView } from '../workspace/WorkspaceResourceContributions';
 import { workspaceResourcePolicy } from '../workspace/workspaceResourceRegistry';
 import { useSessionExtensions } from './useSessionExtensions';
 import { SessionInstallationsContext } from '@keeco/shared/pluginUI/sessionExtensions';
@@ -69,7 +67,7 @@ import { SessionConversationPane } from './SessionConversationPane';
 import { MobileSessionActions } from './MobileSessionActions';
 import sessionBack from '@keeco/shared/assets/mobile/session/back.svg';
 import newSessionIcon from '@keeco/shared/assets/mobile/squarePen.svg';
-import { SessionTabs, SessionTabStart } from './SessionTabs';
+import { SessionTabs } from './SessionTabs';
 import { useSessionResources } from '../plugins/useSessionResources';
 import {
   useSessionTabs,
@@ -89,7 +87,7 @@ import {
   useState
 } from 'react';
 import { Modal } from '@keeco/components/basic';
-import { ChevronLeft, Ellipsis, LogIn, PanelRightOpen, Wrench } from 'lucide-react';
+import { ChevronLeft, Ellipsis, LogIn, PanelRightOpen } from 'lucide-react';
 import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
 import { useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { useAuth } from '@keeco/shared/auth';
@@ -323,7 +321,16 @@ function SessionPageContent({
     Boolean(!remoteSession && user && session.state.connection !== 'revoked'),
     continuation
   );
-  const workspaceOpen = Boolean(tabs.active);
+  // Phones only. Bound to what is shown, so content the agent brings forward closes the list.
+  const [openItemsFor, setOpenItemsFor] = useState<{ scope: object; active: string | null }>();
+  const openItemsShown =
+    mobile &&
+    tabs.tabs.length > 0 &&
+    openItemsFor?.scope === tabs.scopeToken &&
+    openItemsFor.active === tabs.active;
+  const setOpenItemsShown = (open: boolean) =>
+    setOpenItemsFor(open ? { scope: tabs.scopeToken, active: tabs.active } : undefined);
+  const workspaceOpen = Boolean(tabs.active) || openItemsShown;
   const reportWorkspaceOpen = layout?.reportWorkspaceOpen;
   useLayoutEffect(() => {
     if (!workspaceOpen || !reportWorkspaceOpen) return;
@@ -405,6 +412,7 @@ function SessionPageContent({
   const workspaceFeatures = useSessionWorkspace({
     workspaceScope,
     sessionId,
+    liveRunId,
     projectId,
     currentProjectId: session.state.session?.projectId,
     mobile,
@@ -412,6 +420,10 @@ function SessionPageContent({
     layout,
     tabs,
     workspaceGuards,
+    createSession:
+      !remoteSession && hostCapability('localIdentity', user) && !mobile
+        ? sessionApi.createEmptySession
+        : undefined,
     enabled: Boolean(!remoteSession && user && session.state.connection !== 'revoked'),
     readRevision: fileOwner ? readRevision : undefined,
     onError: setDocumentOpenError,
@@ -508,7 +520,9 @@ function SessionPageContent({
       if (reopeningTab.current === tabs.scopeToken) reopeningTab.current = null;
     }
   };
-  const onWorkspaceKeyDown = (event: React.KeyboardEvent) => {
+  const onWorkspaceKeyDown = (
+    event: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey' | 'shiftKey' | 'key' | 'preventDefault'>
+  ) => {
     if (mobile) return;
     if (
       (event.metaKey || event.ctrlKey) &&
@@ -518,8 +532,28 @@ function SessionPageContent({
     ) {
       event.preventDefault();
       void reopenClosedTab();
-    } else tabs.onKeyDown(event);
+    } else if (
+      (event.metaKey || event.ctrlKey) &&
+      event.shiftKey &&
+      ['b', 'f'].includes(event.key.toLowerCase()) &&
+      tabs.resumeKey
+    ) {
+      event.preventDefault();
+      if (!tabs.active) openWorkspace();
+      else if (event.key.toLowerCase() === 'f') tabs.toggleFull();
+      else tabs.hide();
+    }
   };
+  const workspaceShortcut = useRef(onWorkspaceKeyDown);
+  workspaceShortcut.current = onWorkspaceKeyDown;
+  useEffect(() => {
+    // Closing the last tab leaves nothing focused, and these shortcuts are then the way back.
+    const unfocused = (event: KeyboardEvent) => {
+      if (event.target === document.body) workspaceShortcut.current(event);
+    };
+    document.addEventListener('keydown', unfocused);
+    return () => document.removeEventListener('keydown', unfocused);
+  }, []);
   const closeSelectedTabs = async (keys: string[]) => {
     const approved = await approvedTabCloses(keys, async (key) => {
       if (!tabs.isCurrent() || !(await workspaceGuards.canClose(key))) return false;
@@ -657,6 +691,16 @@ function SessionPageContent({
   }, [sessionId]);
   const state = session.state;
   const connectionRevoked = state.connection === 'revoked';
+  const reviewSessionId =
+    currentSession &&
+    !remoteSession &&
+    !localMobile &&
+    !connectionRevoked &&
+    fileOwner &&
+    state.status === 'ready'
+      ? sessionId
+      : undefined;
+  const operationReviews = useSessionOperationReviews(reviewSessionId, readerScope, liveRunId);
   const [chosenAttempts, setChosenAttempts] = useState<Record<string, string>>({});
   const members = useMemo(() => sessionAgentMembers(Object.values(state.items)), [state.items]);
   const trackDeliveries =
@@ -1032,11 +1076,15 @@ function SessionPageContent({
     () => (canOpenMembers ? { members, onOpen: openMember } : undefined),
     [canOpenMembers, members, openMember]
   );
+  const openGoals = useCallback(() => openTool('goals'), [openTool]);
   const panelJumpDone = useRef('');
   useEffect(() => {
     const panel = new URLSearchParams(location.search).get('panel');
-    if (!state.session || (panel !== 'goals' && panel !== 'participants')) return;
-    if (remoteSession || (panel === 'goals' ? !goalsAvailable : localMobile)) return;
+    if (panel !== 'goals' && panel !== 'participants' && panel !== 'computer') return;
+    // A desktop is connected before the first message, so this one needs no session yet.
+    if (panel === 'computer' ? !resources.available : !state.session) return;
+    if (remoteSession || (panel === 'goals' && !goalsAvailable)) return;
+    if (panel === 'participants' && localMobile) return;
     const key = `${sessionId}:${location.key}`;
     if (panelJumpDone.current === key) return;
     panelJumpDone.current = key;
@@ -1048,6 +1096,7 @@ function SessionPageContent({
     state.session,
     openTool,
     remoteSession,
+    resources.available,
     goalsAvailable,
     localMobile
   ]);
@@ -1234,38 +1283,6 @@ function SessionPageContent({
       workspaceFeatures.renderTab(tab, actionsContainer) ??
       resources.renderTab?.(tab, panels.handback, addPendingAnnotation);
     if (contributed !== undefined) return contributed;
-    if (tab.kind === 'start') {
-      const replaceTab = tabs.captureTarget(tab.key);
-      const openFromGuide = (next: SessionTab) => tabs.open(next, { replaceTab });
-
-      return (
-        <SessionTabStart
-          hasSession={Boolean(sessionId)}
-          localMobile={localMobile}
-          goalsAvailable={goalsAvailable}
-          {...resources.guide((kind) => openTool(kind, { replaceTab }))}
-          onOpen={(kind) => openTool(kind, { replaceTab })}
-          onOpenFile={() => setOpenDocument({ replaceTab })}
-          {...workspaceFeatures.guide(openFromGuide)}
-        >
-          {!localMobile && (
-            <WorkspaceResourceLaunchers
-              target={{
-                ...(sessionId ? { sessionId } : {}),
-                ...((state.session?.projectId ?? projectId)
-                  ? { projectId: (state.session?.projectId ?? projectId)! }
-                  : {})
-              }}
-              onOpen={(tab) => {
-                if (!tabs.isTargetCurrent(replaceTab)) return false;
-                openFromGuide(tab);
-                return true;
-              }}
-            />
-          )}
-        </SessionTabStart>
-      );
-    }
     if (tab.kind === 'changes')
       return (
         <SessionChangesCard
@@ -1351,9 +1368,8 @@ function SessionPageContent({
   const headerTitle = headerSession ? sessionTitle(headerSession) : undefined;
   const scrollIntro = embeddedConversation?.scrollIntro;
   const showConversationHeader = !embeddedConversation || mobile || Boolean(scrollIntro);
-  const canOpenWorkspace = !remoteSession && !tabs.active;
-  const resumeWorkspace = !mobile && tabs.resumeKey;
-  const workspaceLabel = interfaceCopy(resumeWorkspace ? '恢复工作区' : '打开工作区');
+  const canOpenWorkspace = !remoteSession && !tabs.active && Boolean(tabs.resumeKey);
+  const workspaceLabel = interfaceCopy('恢复工作区');
   const mobileSessionHeading = mobile && !embeddedConversation && !dedicatedHeading;
   const mobileDetail = mobileSessionHeading && Boolean(sessionId);
   const mobileStart = mobileSessionHeading && !sessionId && !origin?.showBack;
@@ -1375,11 +1391,8 @@ function SessionPageContent({
     navigate({ pathname: '/', search: search.toString() }, { replace: true });
   };
   const openWorkspace = () => {
-    if (resumeWorkspace) void selectTab(resumeWorkspace);
-    else {
-      documents.cancelPending?.();
-      tabs.newTab();
-    }
+    if (mobile) setOpenItemsShown(true);
+    else if (tabs.resumeKey) void selectTab(tabs.resumeKey);
   };
   const returnToDevice = () => {
     if (layout?.beforeNavigate?.() !== false) returnHome();
@@ -1534,9 +1547,7 @@ function SessionPageContent({
               canOpenWorkspace && {
                 icon: 'workspace',
                 label: workspaceLabel,
-                description: localMobile
-                  ? interfaceCopy(goalsAvailable && sessionId ? '查看文件和会话目标' : '查看文件')
-                  : interfaceCopy('查看项目文件与浏览器'),
+                description: interfaceCopy('切换或关闭已打开的内容'),
                 onClick: openWorkspace
               },
               localMobile &&
@@ -1595,9 +1606,9 @@ function SessionPageContent({
           title={workspaceLabel}
           onClick={openWorkspace}
         >
-          {mobile ? <Wrench size={18} aria-hidden /> : <PanelRightOpen size={19} aria-hidden />}
+          <PanelRightOpen size={19} aria-hidden />
           {mobile && !mobileSessionHeading && (
-            <span className="sess-mobile-action-label">{interfaceCopy('工具')}</span>
+            <span className="sess-mobile-action-label">{interfaceCopy('已打开')}</span>
           )}
         </ControlButton>
       ) : null}
@@ -1785,6 +1796,11 @@ function SessionPageContent({
                       <PendingFirstMessage text={session.acceptedFirstMessage} accepted />
                     ) : showStart ? null : (
                       <SessionTimeline
+                        operationReviews={
+                          reviewSessionId && !operationReviews.isError
+                            ? operationReviews.data
+                            : undefined
+                        }
                         scrollIntro={timelineIntro}
                         emptyMessage={embeddedConversation?.greeting}
                         backgroundRunIds={contributionUI.backgroundRunIds}
@@ -1869,6 +1885,7 @@ function SessionPageContent({
                         onOpenSession={
                           remoteSession ? undefined : (id) => navigate(`/session/${id}`)
                         }
+                        onOpenGoals={goalsAvailable && sessionId ? openGoals : undefined}
                         tail={(scrollHint, runningTurn) => (
                           <SessionStatusRow
                             plan={statusPlan}
@@ -1914,6 +1931,14 @@ function SessionPageContent({
                             viewerId={state.session.viewer.userId}
                             name={user.name}
                             backgroundRunIds={contributionUI.backgroundRunIds}
+                          />
+                        ) : null}
+                        {reviewSessionId ? (
+                          <SessionPendingOperations
+                            key={readerScope}
+                            query={operationReviews}
+                            sessionId={reviewSessionId}
+                            canResolve={state.role === 'owner' || state.role === 'editor'}
                           />
                         ) : null}
                         {panels.footer}
@@ -1983,17 +2008,23 @@ function SessionPageContent({
                       }
                       contributions={contributionUI.composer}
                       remoteComposer={remoteComposer}
-                      workspaceAction={
-                        !showConversationHeader && canOpenWorkspace
-                          ? {
-                              id: 'open-workspace',
-                              label: workspaceLabel,
-                              description: '',
-                              icon: PanelRightOpen,
-                              onSelect: openWorkspace
-                            }
-                          : undefined
-                      }
+                      workspaceActions={[
+                        ...(!showConversationHeader && canOpenWorkspace
+                          ? [
+                              {
+                                id: 'open-workspace',
+                                label: workspaceLabel,
+                                description: '',
+                                icon: PanelRightOpen,
+                                onSelect: openWorkspace
+                              }
+                            ]
+                          : []),
+                        ...resources.composerActions((kind) => {
+                          documents.cancelPending?.();
+                          openTool(kind);
+                        })
+                      ]}
                       composerPolicy={panels.composerPolicy}
                       commands={panels.commands}
                       onRequestCommands={panels.requestCommands}
@@ -2178,11 +2209,7 @@ function SessionPageContent({
                   }}
                   onReorder={tabs.reorder}
                   onReopen={tabs.lastClosed ? () => void reopenClosedTab() : undefined}
-                  onNewResource={resources.available ? (kind) => tabs.openTool(kind) : undefined}
-                  onNew={(full) => {
-                    documents.cancelPending?.();
-                    tabs.newTab(full);
-                  }}
+                  openItems={{ open: openItemsShown, onOpenChange: setOpenItemsShown }}
                   onHide={tabs.hide}
                   onToggleFull={tabs.toggleFull}
                   onClose={closeSelectedTab}

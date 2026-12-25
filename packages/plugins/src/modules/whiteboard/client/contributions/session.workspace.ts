@@ -23,8 +23,7 @@ function useWorkspace(input: SessionWorkspaceHost): SessionWorkspaceBinding {
   return {
     commands: drawings.commands,
     overlay: drawings.overlay,
-    renderTab: (tab) => (isDrawing(tab) ? drawings.render(tab) : undefined),
-    guide: (open) => ({ extraActions: drawings.guide(open) })
+    renderTab: (tab) => (isDrawing(tab) ? drawings.render(tab) : undefined)
   };
 }
 export default { value: { kinds, useWorkspace } satisfies SessionWorkspaceContribution };

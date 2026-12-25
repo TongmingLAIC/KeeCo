@@ -753,13 +753,8 @@ describe('builtin session runtime tools', () => {
     const tool = agentRuntimeTools({
       store,
       catalog: { describeCapability: () => null },
-      officeRunEvidence: () => ({
-        authorize: async () => {
-          if (!officeAllowed) throw new Error('revoked');
-        }
-      }),
-      memoryEvidence: async () => {
-        throw new Error('revoked');
+      resourceRunEvidence: async (owner) => {
+        if (owner.kind !== 'office' || !officeAllowed) throw new Error('revoked');
       }
     }).find((entry) => entry.id === 'agent.result')!;
     const first = await tool.run(tool.schema.parse({ part: 'index', limit: 1 }), runRecord());
@@ -1029,7 +1024,7 @@ describe('builtin session runtime tools', () => {
         })
       },
       catalog: { describeCapability: () => null },
-      officeRunEvidence: () => ({ authorize })
+      resourceRunEvidence: authorize
     }).find((entry) => entry.id === 'agent.result')!;
     const read = (range: Record<string, unknown>) =>
       tool.run(tool.schema.parse({ callId: 'tool:catalog', ...range }), runRecord());

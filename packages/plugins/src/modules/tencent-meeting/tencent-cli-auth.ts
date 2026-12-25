@@ -1,5 +1,5 @@
 import { createCalendarCliAuth, type CalendarCliAuthOptions } from './calendar-cli-auth.js';
-import { TENCENT_CLI_CALENDAR } from './tencent-cli-driver.js';
+import { TENCENT_CLI_CALENDAR } from './tencent-cli.js';
 export type TencentCliAuthOptions = CalendarCliAuthOptions;
 export function createTencentCliAuth(options: TencentCliAuthOptions) {
   return createCalendarCliAuth(options, {

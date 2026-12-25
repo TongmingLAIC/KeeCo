@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -99,6 +100,7 @@ function host(
   } satisfies Pick<RunStore, 'getRun' | 'revalidateSessionRun'>;
   const plugins = vi.fn(async () => []);
   const port = createAgentRunSessionExecutionPort({
+    recordedResults: recordedResultFacts,
     runs: fixture.service,
     workspaceId: principal.workspaceId,
     nativeTools: hostTools,
@@ -219,6 +221,7 @@ async function admittedSession(
       instructions: authority
     });
     const execution = createAgentRunSessionExecutionPort({
+      recordedResults: recordedResultFacts,
       runs,
       runStore,
       workspaceId: SCOPE.workspaceId,
@@ -354,8 +357,8 @@ it.each([1, 2, 3] as const)(
     });
     expect(await read(question)).toBe('low');
     expect(await read(question, 'high')).toBe('high');
-    expect(await read('调研并分析今天的科技新闻')).toBeUndefined();
-    expect(await read('帮我看看今天的日程')).toBeUndefined();
+    expect(await read('调研并分析今天的科技新闻')).toBe('medium');
+    expect(await read('帮我看看今天的日程')).toBe('medium');
     fixture.state.resolvedViews.set(MODEL_A, {
       ...VIEW_A,
       protocolCapabilities: { parameterProfile: reasoningProfile }

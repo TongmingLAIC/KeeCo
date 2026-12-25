@@ -39,6 +39,7 @@ export {
   type ManagementResultKind
 } from './errors.js';
 
+export { generationTools, offerGenerationPorts } from './kernel-generation.js';
 export { parseBundlePatch } from './bundle-patch.js';
 export {
   PROFILE_COMPILER_VERSION,
@@ -158,6 +159,7 @@ export {
   type CallCorrelationRecord,
   cancelledFinishReceipt,
   cancelledStreamedReadReceipt,
+  HOST_INTERRUPTED,
   isSessionPlanWaitIntent,
   type ToolDispatchIntent,
   type DispatchReceipt,

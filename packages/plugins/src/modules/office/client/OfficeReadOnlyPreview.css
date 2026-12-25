@@ -13,6 +13,9 @@
   padding: var(--keeco-space-2) var(--keeco-space-3);
   flex-shrink: 0;
 }
+.office-readonly-actions:empty {
+  display: none;
+}
 .office-readonly-actions > span {
   color: var(--keeco-color-text-secondary);
   margin-right: auto;
@@ -81,7 +84,8 @@
 .office-bytes-slide {
   display: block;
   width: 100%;
-  height: auto;
+  min-height: 0;
+  flex: 1;
   object-fit: contain;
 }
 

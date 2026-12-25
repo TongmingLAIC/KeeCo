@@ -674,8 +674,8 @@ it('opens an attachment once for preview and reports read failures without claim
   });
   render(<OfficeReadOnlyPreview name="notes.txt" attachmentId="attachment-a" />);
   await screen.findByRole('alert');
-  expect(screen.getByRole('alert').textContent).toBe('读取失败');
-  fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+  expect(screen.getByRole('alert').textContent).toContain('读取失败');
+  fireEvent.click(screen.getByRole('button', { name: '重新读取文件' }));
   await waitFor(() => expect(invokeOffice).toHaveBeenCalledTimes(4));
   const opens = vi.mocked(invokeOffice).mock.calls.filter(([operation]) => operation === 'open');
   expect(opens[0]![2]).toBe(opens[1]![2]);

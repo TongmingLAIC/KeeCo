@@ -32,6 +32,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { RouteError } from '@keeco/contracts/host-route';
 import { mountHostRoutes } from './host-routes.js';
+import { requestOwner } from './host.js';
 import { managementRequestContext } from './management-credentials.js';
 import {
   sessionApplicationFailureOf,
@@ -72,6 +73,10 @@ export interface SessionAuthorityCeilingProvider {
 }
 
 export interface SessionRouteOptions {
+  pendingOperations?: Pick<
+    import('@keeco/plugin-platform').LocalRunLedger,
+    'listOperationReviews' | 'resolvePendingOperation'
+  >;
   senderDevice?: import('@keeco/session').SessionSenderDeviceLookup;
   /** Trusted transport evidence; never sourced from an HTTP header or body. */
   requestEvidence?: (request: FastifyRequest) => {
@@ -937,6 +942,88 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       ? sendError(request, reply, revoked)
       : reply.send({ sessionId: alias.sessionId });
   });
+
+  const pending = options.pendingOperations;
+  if (pending) {
+    const path = '/api/v1/sessions/:sessionId/pending-operations';
+    const decision = z
+      .strictObject({
+        operationId: z.uuidv7(),
+        decision: z.enum(['applied', 'not-applied', 'release']),
+        evidence: z.string().trim().min(1).max(500),
+        acknowledgeRisk: z.boolean().optional()
+      })
+      .refine((input) => input.decision === 'applied' || input.acknowledgeRisk === true);
+    const access = async (request: FastifyRequest, reply: FastifyReply, write: boolean) => {
+      const actor = requireActor(request, reply);
+      if ('status' in actor) return;
+      const accountId = requestOwner(request)?.id;
+      if (!accountId) {
+        sendError(request, reply, {
+          status: 403,
+          code: 'permission_denied',
+          message: '无法核实当前账号。'
+        });
+        return;
+      }
+      const { sessionId } = request.params as { sessionId: string };
+      const scope = { tenantId: tenantOf(actor) };
+      const role = write
+        ? await requireRole(scope, actor, sessionId, 'input.submit')
+        : await readRole(scope, actor, sessionId);
+      const denied =
+        'ok' in role
+          ? await applicationCheck(
+              request,
+              write ? ['sessions.read', 'sessions.send'] : ['sessions.read']
+            )
+          : role;
+      if (denied) {
+        sendError(request, reply, denied);
+        return;
+      }
+      return { sessionId, accountId };
+    };
+    app.get(path, async (request, reply) => {
+      reply.header('Cache-Control', 'private, no-store');
+      const reader = await access(request, reply, false);
+      if (!reader) return;
+      const reviews = await pending.listOperationReviews(reader.sessionId, reader.accountId);
+      if (!(await access(request, reply, false))) return;
+      return reviews;
+    });
+    app.post(path + '/resolve', async (request, reply) => {
+      const writer = await access(request, reply, true);
+      if (!writer) return;
+      const parsed = decision.safeParse(request.body);
+      if (!parsed.success)
+        return sendError(request, reply, {
+          status: 400,
+          code: 'invalid_request',
+          message: '请填写核对依据，并确认相应风险。'
+        });
+      try {
+        const { acknowledgeRisk, ...input } = parsed.data;
+        const accepted = await applicationWrap(request, ['sessions.read', 'sessions.send'], () =>
+          pending.resolvePendingOperation(writer.sessionId, writer.accountId, {
+            ...input,
+            ...(acknowledgeRisk ? { acknowledgeRisk } : {})
+          })
+        );
+        return accepted
+          ? { resolved: true }
+          : sendError(request, reply, {
+              status: 409,
+              code: 'operation_unavailable',
+              message: '当前无法处理这项操作，请刷新核对状态。'
+            });
+      } catch (error) {
+        const denied = sessionApplicationFailureOf(error);
+        if (denied) return sendError(request, reply, denied);
+        throw error;
+      }
+    });
+  }
 
   app.get('/api/v1/sessions/:sessionId/plan-review', async (request, reply) => {
     const actor = requireActor(request, reply);

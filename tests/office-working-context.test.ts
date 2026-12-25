@@ -8,7 +8,7 @@ import { workingRunIdentity, type AgentReferenceRequest } from '@keeco/agent-run
 import {
   officeWorkingResourceContributor,
   type OfficeWorkingResources
-} from '@keeco/execution-plane';
+} from '@keeco/plugins/composition/libraries/documents/host/working-context';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 
 async function fixture() {

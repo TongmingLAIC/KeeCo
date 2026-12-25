@@ -4,6 +4,7 @@ import { Plug } from 'lucide-react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { i18n } from '@keeco/shared/i18n';
+import { Button } from '../basic/Controls';
 import { AgentInputComposer, type AgentInputComposerProps } from './AgentInputComposer';
 import { MOBILE_FORM_QUERY } from '@keeco/shared/hooks/useMobileForm';
 
@@ -436,6 +437,15 @@ it('updates model recovery actions when the language changes without losing a dr
     ).toBe('保留这个草稿');
   } finally {
     await act(() => i18n.changeLanguage('zh-CN'));
+  }
+});
+
+it('uses text buttons in the context row, toolbar and permission popover', () => {
+  render(composer({ contextControls: <Button>选择项目</Button>, onOpenPermissionDocs: vi.fn() }));
+  fireEvent.click(screen.getByRole('button', { name: '选择执行权限' }));
+  for (const name of ['选择项目', '选择执行权限', '了解更多']) {
+    const button = screen.getByRole('button', { name });
+    expect(button.classList.contains('ant-btn-variant-text')).toBe(true);
   }
 });
 

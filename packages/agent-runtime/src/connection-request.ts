@@ -7,6 +7,7 @@ import {
 } from '@keeco/contracts';
 import { isBindingIntact, executionValueDigest } from './execution/binding.js';
 import { runDeadlineAt, type RunRecord } from './domain/state.js';
+import { connectionInstallation } from './run-connection-binding.js';
 import {
   requireDefaultAgentRuntimeDeepEqual,
   requireDefaultAgentRuntimeHash
@@ -31,10 +32,34 @@ export interface ConnectionRequestDetails {
   readonly requirement: ConnectionRequirement;
   readonly owner: { kind: 'account' | 'local-owner'; id: string; tenantId: string; userId: string };
 }
+
+export class ConnectionRequestDismissed extends Error {
+  constructor() {
+    super('connection_request_dismissed');
+  }
+}
+
+/** Dismissal follows the account and operation even when the model changes arguments or tool aliases. */
+export function connectionRequestTarget(run: RunRecord, request: ConnectionRequestDetails) {
+  const tool = run.binding?.tools.find((t) => t.capability === request.capabilityId);
+  if (!tool?.connector) throw new Error('connection_tool_missing');
+  const { providerId, operationId, candidates } = request.requirement;
+  return executionValueDigest([
+    run.id,
+    request.owner,
+    connectionInstallation(tool),
+    providerId,
+    operationId,
+    candidates
+      .map((c) => JSON.stringify([c.kind, c.connectionId, c.kind === 'remote' ? c.linkId : null]))
+      .sort()
+  ]);
+}
 /** Only the host may supply actor after authenticating it and checking Session access.
  * A response records a choice, not a resource authorization. Consumers must re-prepare
  * and authorize the selected connection before dispatch. Remote run choices remain closed. */
 export interface RespondConnectionRequestInput {
+  readonly account?: import('./run-connection-binding.js').RunConnectionAccount;
   readonly preparation: RecordConnectionRequestInput;
   readonly requestId: string;
   readonly expectedRevision: number;

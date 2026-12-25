@@ -61,7 +61,7 @@ export function codingReceiptForCompaction(section: ContextSection): ContextSect
     !record(trace) ||
     trace.runId !== section.runId ||
     typeof trace.tool !== 'string' ||
-    !codingTools.has(currentCapabilityId(trace.tool))
+    (wrapper.nestedReads !== true && !codingTools.has(currentCapabilityId(trace.tool)))
   )
     return section;
   return {

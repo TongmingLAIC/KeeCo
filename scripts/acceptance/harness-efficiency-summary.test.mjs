@@ -280,6 +280,63 @@ test('pairs tasks by identity, counts failed work and separates parallel searche
     assert.equal(byFamily.catalog.delta[metric], null);
 });
 
+test('compares isolated unpriced usage within the request limit without inferring a cost', () => {
+  const report = comparisonReport();
+  report.inference = 'isolated';
+  delete report.spendLimitMicros;
+  const compare = (patch = {}) => {
+    const run = { ...report, ...patch };
+    return compareHarnessReports(run, run);
+  };
+  assert.throws(() => compare(), /spend limit/);
+  for (const row of report.results) {
+    Object.assign(row.usage[0], { currency: null, costDecimal: null });
+    row.reconciliation = reconcileAttempts(row.providerCalls, row.usage, report.protocol);
+  }
+  const { pricingVerified, overall } = compare();
+  assert.equal(pricingVerified, false);
+  assert.equal(overall.baseline.totalTokens, 15);
+  assert.equal(overall.candidate.totalCost, null);
+  assert.equal(overall.delta.costPerSuccess, null);
+  assert.throws(() => compare({ requestLimit: 2 }), /Request limit/);
+  for (const patch of [
+    { spendLimitMicros: 0 },
+    { pricingDigest: 'a'.repeat(64) },
+    { inference: undefined }
+  ])
+    assert.throws(() => compare(patch), /spend limit/);
+  report.results[0].usage[0].currency = 'CNY';
+  assert.throws(() => compare(), /spend limit/);
+});
+
+test('compares one chosen setting and weights cache hits by input tokens', () => {
+  const base = { ...comparisonReport(), sessionGuidanceVersion: 1 };
+  for (const [i, row] of base.results.entries()) {
+    row.turns[0].finalCharacters = 3;
+    row.providerCalls[0].reasoningCharacters = i;
+    row.efficiency = {
+      inputTokens: 4,
+      outputTokens: 1,
+      cacheReadTokens: i,
+      uncachedInputTokens: 4 - i
+    };
+  }
+  const changed = { ...base, sessionGuidanceVersion: 5 };
+  assert.throws(() => compareHarnessReports(base, changed), /sessionGuidanceVersion/);
+  const { baseline } = compareHarnessReports(base, changed, { vary: 'guidance' }).overall;
+  assert.equal(baseline.cacheHitRate, 0.25);
+  assert.equal(baseline.uncachedInputTokens, 9);
+  assert.equal(baseline.finalCharacters, 9);
+  assert.equal(baseline.reasoningCharacters, 3);
+  const low = { ...changed, reasoningEffort: 'low' };
+  assert.throws(() => compareHarnessReports(base, low, { vary: 'guidance' }), /reasoningEffort/);
+  delete low.results[0].efficiency.cacheReadTokens;
+  assert.equal(
+    compareHarnessReports(changed, low, { vary: 'effort' }).overall.candidate.cacheHitRate,
+    null
+  );
+});
+
 test('rejects partial, synthetic, unmatched or unreconciled runs before comparing efficiency', () => {
   const base = comparisonReport();
   const [first, ...rest] = base.results;

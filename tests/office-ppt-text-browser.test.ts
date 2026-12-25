@@ -674,7 +674,11 @@ beforeAll(async () => {
       '@keeco/components': resolve('src/client/components'),
       '@keeco/shared': resolve('src/client/shared')
     },
-    define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' }
+    define: {
+      'process.env.NODE_ENV': '"production"',
+      'import.meta.env': '{}',
+      'import.meta.url': '"http://localhost/"'
+    }
   });
   const css = await readFile('packages/plugins/src/modules/office/client/OfficeEditor.css', 'utf8');
   const html = `<style>${css}\nbody{margin:0}.office-ppt-scene{width:100%;height:100%}.office-ppt-text-caret{visibility:hidden}output{display:none}</style><div id="root"></div><script>${bundle.outputFiles[0]!.text}</script>`;

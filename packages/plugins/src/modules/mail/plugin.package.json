@@ -22,7 +22,8 @@
   },
   "peerDependencies": {
     "@keeco/connections": "0.1.0",
-    "@keeco/contracts": "0.1.0"
+    "@keeco/contracts": "0.1.0",
+    "@keeco/kernel-api": "0.1.0"
   },
   "dependencies": {
     "imapflow": "2.15.1",

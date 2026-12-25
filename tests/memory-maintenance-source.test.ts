@@ -15,7 +15,8 @@ import {
   SqliteCapabilityPermissionStorage,
   SessionEvidenceReader,
   type SessionMaintenanceSourceRequest,
-  type SessionMaintenanceSourceAuthorizer
+  type SessionMaintenanceSourceAuthorizer,
+  recordedMaintenanceAuthorizer
 } from '@keeco/execution-plane';
 import {
   SqliteRunStore,
@@ -27,8 +28,8 @@ import {
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 import { createLocalMemoryMaintenanceAuthorizer } from '../apps/api/src/local-memory-maintenance-evidence.js';
-import { withDataMaintenanceEvidence } from '../apps/api/src/local-data-history-evidence.js';
 import { openSqliteCoreMemory } from './helpers/local-stores.js';
+import { refusing } from './helpers/recorded-results.js';
 
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -175,10 +176,8 @@ async function world(outerData = false, projectMemory = false) {
   const authorize = createLocalMemoryMaintenanceAuthorizer({
     db,
     runs,
-    reader: () => reader,
     memory: () => (active ? memory.provider : null),
-    owner: async () => currentOwner,
-    fallback: (...args) => fallback(...args)
+    owner: async () => currentOwner
   });
   const reader: SessionEvidenceReader = new SessionEvidenceReader({
     store,
@@ -189,15 +188,14 @@ async function world(outerData = false, projectMemory = false) {
         getMessage: async () => null
       })
     },
-    authorizeMaintenanceSources: outerData
-      ? withDataMaintenanceEvidence(
-          authorize,
-          async () => {
-            throw new Error('unexpected_data_source');
-          },
-          { runs, reader: () => reader }
-        )
-      : authorize,
+    authorizeMaintenanceSources: recordedMaintenanceAuthorizer(
+      [
+        ...(outerData ? [refusing('data')] : []),
+        { ...refusing('memory'), maintenance: authorize },
+        { ...refusing('office'), maintenance: (...args) => fallback(...args) }
+      ],
+      { runs, reader: () => reader }
+    ),
     authorizeSources: async () => {
       throw new Error('maintenance_must_not_borrow_run');
     }

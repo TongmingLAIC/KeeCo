@@ -7,12 +7,12 @@ import type {
   PluginEngine,
   PluginEngineCall,
   PluginEngineRegistration
-} from '@keeco/plugins/composition/engine-contracts';
+} from '@keeco/plugin-platform/composition/portable';
 export type {
   PluginEngine,
   PluginEngineCall,
   PluginEngineRegistration
-} from '@keeco/plugins/composition/engine-contracts';
+} from '@keeco/plugin-platform/composition/portable';
 export class PluginEngineHost {
   private readonly engines = new Map<string, Promise<PluginEngine>>();
   private readonly activeCalls = new Set<Promise<unknown>>();

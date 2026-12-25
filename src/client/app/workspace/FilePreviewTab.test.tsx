@@ -47,17 +47,41 @@ it('keeps local file previews and downloads on the original even with a publicat
     expect.any(AbortSignal),
     4 * 1024 * 1024
   );
-  const download = await waitFor(() => {
-    const button = toolbar.querySelector('[aria-label="下载文件"]');
-    expect(button).not.toBeNull();
-    return button!;
-  });
+  const download = await screen.findByRole('button', { name: '下载文件' });
+  expect(toolbar.childElementCount).toBe(0);
   fireEvent.click(download);
   await waitFor(() =>
     expect(downloadCatalogAttachment).toHaveBeenCalledWith(entry, expect.any(AbortSignal))
   );
   expect(readAgentAttachmentBlob).not.toHaveBeenCalled();
   expect(downloadAgentAttachment).not.toHaveBeenCalled();
+});
+
+it('offers the file owner’s download instead of retrying an unsupported format', async () => {
+  render(
+    <FilePreviewTab
+      entry={{
+        kind: 'attachment',
+        id: 'binary',
+        name: 'archive.zip',
+        mediaType: 'application/zip',
+        sizeBytes: 3,
+        version: null
+      }}
+      actionsContainer={null}
+      onClose={vi.fn()}
+    />
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '下载附件' }));
+  expect(screen.queryByRole('button', { name: '重试文件预览' })).toBeNull();
+  expect(readAgentAttachmentBlob).not.toHaveBeenCalled();
+  await waitFor(() =>
+    expect(downloadAgentAttachment).toHaveBeenCalledWith(
+      'binary',
+      'archive.zip',
+      expect.any(AbortSignal)
+    )
+  );
 });
 
 it('retries a failed preview without closing its file tab', async () => {
@@ -96,14 +120,13 @@ it('shares ordinary file actions outside the tab bar and hides inactive file act
   const props = {
     tabs: [
       { key: 'file', kind: 'file' as const, title: entry.name, entry },
-      { key: 'start', kind: 'start' as const, title: '新标签页' }
+      { key: 'goals', kind: 'goals' as const, title: '目标与续行' }
     ],
     active: 'file',
     full: false,
     onSelect: vi.fn(),
     onClose: vi.fn(),
     onHide: vi.fn(),
-    onNew: vi.fn(),
     onToggleFull: vi.fn(),
     documentPane: null,
     renderTab: (tab: { key: string }, actionsContainer: HTMLElement | null) =>
@@ -126,7 +149,7 @@ it('shares ordinary file actions outside the tab bar and hides inactive file act
       expect.any(AbortSignal)
     )
   );
-  rerender(<SessionTabs {...props} active="start" />);
+  rerender(<SessionTabs {...props} active="goals" />);
   expect(screen.queryByRole('button', { name: '下载附件' })).toBeNull();
   rerender(<SessionTabs {...props} />);
   expect(readAgentAttachmentBlob).toHaveBeenCalledTimes(1);
@@ -152,7 +175,6 @@ it('offers 转发文件 on the mobile carrier and shares the exported attachment
     onSelect: vi.fn(),
     onClose: vi.fn(),
     onHide: vi.fn(),
-    onNew: vi.fn(),
     onToggleFull: vi.fn(),
     documentPane: null,
     renderTab: (tab: { key: string }, actionsContainer: HTMLElement | null) =>

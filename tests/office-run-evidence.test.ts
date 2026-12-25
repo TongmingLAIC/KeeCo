@@ -1,4 +1,9 @@
-import { initialRunResultView } from '../packages/execution-plane/src/tool-result-preview.js';
+import { recordedResultKind } from './helpers/recorded-results.js';
+import {
+  initialRunResultView,
+  isRunResultView
+} from '../packages/execution-plane/src/tool-result-preview.js';
+import { SESSION_TOOL_RESULT_BYTES } from '@keeco/agent-protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { AgentContextService, agentContextConfigSchema } from '@keeco/agent-context';
@@ -9,7 +14,7 @@ import type { AgentInputRequest, RunToolEvidence } from '@keeco/agent-runtime';
 import {
   budgetedRunResultView,
   NativeAgentTools,
-  officeHistoryInputGuard,
+  recordedHistoryInputGuard,
   officeRunEvidenceAuthorizer,
   type NativeSessionCapabilities
 } from '@keeco/execution-plane';
@@ -89,9 +94,9 @@ describe('current Run Office evidence source authority', () => {
     const { evidence: original } = await fixture();
     const value = JSON.parse(original.result.content);
     const blocks = [
-      { type: 'paragraph', blockId: 'p1', text: '正文'.repeat(3000) },
+      { type: 'paragraph', blockId: 'p1', text: '正文'.repeat(12_000) },
       { type: 'paragraph', blockId: 'p2', style: 'Heading1', text: '证据取舍' },
-      { type: 'paragraph', blockId: 'p3', text: '分析'.repeat(3000) }
+      { type: 'paragraph', blockId: 'p3', text: '分析'.repeat(12_000) }
     ];
     value.metadata = { kind: 'docx', statistics: { paragraphs: 3 }, blocks, styles: [] };
     const evidence: RunToolEvidence = {
@@ -106,8 +111,8 @@ describe('current Run Office evidence source authority', () => {
       result: { ...original.result, content: JSON.stringify(value) }
     };
     const text = initialRunResultView(evidence.tool, 'canonical', value, evidence.result.content)!;
-    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(8192);
-    expect(text).toEqual(budgetedRunResultView(evidence));
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(SESSION_TOOL_RESULT_BYTES);
+    expect(isRunResultView(evidence, (view) => view === text)).toBe(true);
     expect(JSON.parse(text)).toMatchObject({
       historicalEvidence: { read: { tool: 'agent.result', callId: evidence.callId } },
       retained: {
@@ -207,7 +212,13 @@ describe('current Run Office evidence source authority', () => {
         { role: 'tool', content: text, toolCallId: call.id }
       ]
     };
-    const guard = officeHistoryInputGuard(f.runs, () => undefined, undefined, f.owner);
+    const guard = recordedHistoryInputGuard(
+      recordedResultKind('office'),
+      f.runs,
+      () => undefined,
+      undefined,
+      f.owner
+    );
     await guard.validate(request);
     await guard.validate({
       ...request,
@@ -248,7 +259,15 @@ describe('current Run Office evidence source authority', () => {
     const priorBinding = f.run.binding!;
     f.run.binding = { ...priorBinding, sessionContinuityVersion: 1 };
     const composer = new AgentContextService(new Context(), agentContextConfigSchema.parse({}));
-    composer.addInputGuard(officeHistoryInputGuard(f.runs, () => undefined, undefined, f.owner));
+    composer.addInputGuard(
+      recordedHistoryInputGuard(
+        recordedResultKind('office'),
+        f.runs,
+        () => undefined,
+        undefined,
+        f.owner
+      )
+    );
     const call = {
       id: 'canonical',
       name: f.evidence.tool,
@@ -462,46 +481,70 @@ describe('current Run Office evidence source authority', () => {
     }
   );
 
-  it('uses the dynamically bound domain owner for both result and argument pages', async () => {
-    const f = await fixture();
-    // This test exercises the public model-facing tool, with the same source
-    // owner used by API and worker. Unused ledger methods are never accessed.
-    const target = new NativeAgentTools({
-      store: f.runs as unknown as import('@keeco/agent-runtime').RunStore
-    });
-    try {
-      await expect(target.invokeTool('agent.result', { callId: 'alias' }, f.run)).rejects.toThrow(
-        'office_run_evidence_unavailable'
-      );
-      target.bindSessionCapabilities(
-        () => ({ officeRunEvidence: f.owner }) as NativeSessionCapabilities
-      );
-      for (const part of ['result', 'arguments'] as const) {
-        const first = await target.invokeTool(
-          'agent.result',
-          { callId: 'alias', part, maxCharacters: 7 },
-          f.run
-        );
-        expect(first['content']).toBe(f.evidence[part]!.content.slice(0, 7));
-        expect(first['callId']).toBe('tool:canonical');
-        f.query.mockResolvedValueOnce({ rowCount: 0, rows: [] });
-        await expect(
-          target.invokeTool(
-            'agent.result',
-            {
-              callId: 'tool:canonical',
-              part,
-              offset: 7,
-              expectedDigest: first['contentDigest']
-            },
-            f.run
+  it.each(['office.use', 'office.inspect'])(
+    'reauthorizes every page of a %s receipt',
+    async (tool) => {
+      const f = await fixture();
+      if (tool !== 'office.use') {
+        const invocation = JSON.parse(f.evidence.arguments!.content) as { arguments: object };
+        Object.assign(f.evidence, {
+          tool,
+          arguments: {
+            ...f.evidence.arguments!,
+            content: JSON.stringify({
+              arguments: { ...invocation.arguments, documentId: 'document' }
+            })
+          }
+        });
+        f.run.binding = {
+          ...f.run.binding!,
+          tools: f.run.binding!.tools.map((pin) =>
+            pin.capability === 'office.use' ? { ...pin, capability: tool } : pin
           )
-        ).rejects.toThrow('source_denied');
+        };
       }
-    } finally {
-      await target.close();
+      // This test exercises the public model-facing tool, with the same source
+      // owner used by API and worker. Unused ledger methods are never accessed.
+      const target = new NativeAgentTools({
+        store: f.runs as unknown as import('@keeco/agent-runtime').RunStore
+      });
+      try {
+        await expect(target.invokeTool('agent.result', { callId: 'alias' }, f.run)).rejects.toThrow(
+          'resource_evidence_unavailable'
+        );
+        target.bindSessionCapabilities(
+          () =>
+            ({
+              resourceRunEvidence: { office: f.owner.authorize }
+            }) as unknown as NativeSessionCapabilities
+        );
+        for (const part of ['result', 'arguments'] as const) {
+          const first = await target.invokeTool(
+            'agent.result',
+            { callId: 'alias', part, maxCharacters: 7 },
+            f.run
+          );
+          expect(first['content']).toBe(f.evidence[part]!.content.slice(0, 7));
+          expect(first['callId']).toBe('tool:canonical');
+          f.query.mockResolvedValueOnce({ rowCount: 0, rows: [] });
+          await expect(
+            target.invokeTool(
+              'agent.result',
+              {
+                callId: 'tool:canonical',
+                part,
+                offset: 7,
+                expectedDigest: first['contentDigest']
+              },
+              f.run
+            )
+          ).rejects.toThrow('source_denied');
+        }
+      } finally {
+        await target.close();
+      }
     }
-  });
+  );
 });
 
 it('projects the same bounded command directory for single operation and multiplexed tools', () => {
@@ -510,7 +553,7 @@ it('projects the same bounded command directory for single operation and multipl
       {
         format: 'docx',
         commands: ['edit'],
-        commandSchemas: { edit: { fields: ['id', 'value'], description: 'x'.repeat(12000) } }
+        commandSchemas: { edit: { fields: ['id', 'value'], description: 'x'.repeat(50_000) } }
       }
     ]
   };

@@ -756,6 +756,17 @@
       "required": ["resourceType", "title", "description", "group", "effect"],
       "additionalProperties": false
     },
+    "dataClass": {
+      "type": "string",
+      "enum": [
+        "personal-read",
+        "personal-write",
+        "enterprise-read",
+        "enterprise-write",
+        "external-write",
+        "message-send"
+      ]
+    },
     "operation": {
       "type": "object",
       "properties": {
@@ -823,6 +834,16 @@
         },
         "availability": {
           "enum": ["host"]
+        },
+        "job": {
+          "const": true
+        },
+        "dataClasses": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/dataClass"
+          }
         },
         "operation": {
           "type": "string",
@@ -1061,6 +1082,13 @@
           "additionalProperties": {
             "$ref": "#/$defs/operation"
           }
+        },
+        "network": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Origins the plugin's code may reach once the owner agrees. Enforced where the code runs in a process of its own."
         },
         "connections": {
           "type": "object",
@@ -1850,6 +1878,9 @@
         "applicationRequired": {
           "type": "boolean"
         },
+        "secret": {
+          "const": true
+        },
         "secretInput": {
           "type": "object",
           "properties": {
@@ -1899,15 +1930,7 @@
               "dataClasses": {
                 "type": "array",
                 "items": {
-                  "type": "string",
-                  "enum": [
-                    "personal-read",
-                    "personal-write",
-                    "enterprise-read",
-                    "enterprise-write",
-                    "external-write",
-                    "message-send"
-                  ]
+                  "$ref": "#/$defs/dataClass"
                 }
               }
             },

@@ -4,7 +4,6 @@ import {
   appStoreFeishuPlatformSchema
 } from '@keeco/contracts';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
-import { createPluginResourceClient } from '@keeco/shared/api/pluginResources';
 
 export function createFeishuResourceClient(root: string) {
   return {
@@ -37,7 +36,3 @@ export function createFeishuResourceClient(root: string) {
   };
 }
 export const feishuResourcesApi = createFeishuResourceClient('/api/v1/plugin-resources');
-export const feishuCalendarClient = (pluginInstallationId: string) =>
-  createPluginResourceClient(
-    `/api/v1/plugins/installations/${encodeURIComponent(pluginInstallationId)}/feishu-calendar`
-  );

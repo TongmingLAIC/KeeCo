@@ -1,4 +1,4 @@
-import type { RuntimePluginControls } from '../../composition/control.js';
+import type { RuntimePluginControls } from '@keeco/plugin-platform/composition/portable';
 import type { PluginRegistration } from '../../composition/mount.js';
 import { systemOneProjection } from './public.js';
 

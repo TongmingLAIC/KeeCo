@@ -1,20 +1,24 @@
 import type { Context, Plugin } from '@keeco/cordis';
-import { adaptLegacyConnector, type ProviderDefinition } from '@keeco/connections';
+import { mountAccountProvider, type ProviderDefinition } from '@keeco/connections';
 import {
   createTencentCliAuth,
   type TencentCliAuth,
   type TencentCliAuthOptions
 } from './tencent-cli-auth.js';
-import { createVaultTencentCliDriver } from './vault-driver.js';
 import { createCaldavAuth, type CaldavAuthOptions } from './caldav-auth.js';
 import { createCaldavConnector } from './caldav-connector.js';
+import { TENCENT_CLI_COMMAND } from './tencent-cli.js';
 export * from './tencent-cli-auth.js';
-export * from './tencent-cli-driver.js';
-export * from './vault-driver.js';
+export {
+  TENCENT_CLI_CALENDAR,
+  TENCENT_CLI_VERSION,
+  parseTencentMeetings,
+  tencentAuthorizationUrl,
+  type TencentCliDriver
+} from './tencent-cli.js';
 export * from './caldav-auth.js';
 export * from './caldav-api.js';
 export * from './caldav-connector.js';
-const cliCommand = 'tencent-meeting';
 export type TencentCliCalendarPort = Pick<
   TencentCliAuth,
   'status' | 'calendars' | 'read' | 'assertConnection'
@@ -50,14 +54,13 @@ export function tencentMeetingProviderDefinition(): ProviderDefinition {
     },
     // CLI 凭据是加密档案束，没有 userinfo 端点：主体事实由认证方式
     // 留在尝试秘密里（引擎的降级读取路径）。
-    hooks: { cliCommand }
+    hooks: { cliCommand: TENCENT_CLI_COMMAND }
   };
 }
 
 export function createTencentMeetingConnectionPlugin(options: {
-  root: string;
   actor: TencentCliAuthOptions['actor'];
-  driver?: TencentCliAuthOptions['driver'];
+  device: TencentCliAuthOptions['driver'];
   calendarApi?: CaldavAuthOptions['api'];
 }): Plugin.Object {
   return {
@@ -68,24 +71,14 @@ export function createTencentMeetingConnectionPlugin(options: {
       const shared = { actor: options.actor, store: ctx.credentials, connections: ctx.connections };
       const cli = createTencentCliAuth({
         ...shared,
-        driver: options.driver ?? createVaultTencentCliDriver(options.root, shared)
+        driver: options.device
       });
       const calendar = createCaldavAuth(
         { ...shared, ...(options.calendarApi ? { api: options.calendarApi } : {}) },
         'tencent-meeting'
       );
       const caldav = createCaldavConnector('tencent-meeting', options.calendarApi);
-      ctx.connections.register(cli.adapter);
-      ctx.connections.register(caldav);
-      // 新模型清单面（过渡桥 §13）：宿主要求声明 CLI 依赖。
-      ctx.connections.provider(tencentMeetingProviderDefinition());
-      ctx.connections.connector(
-        adaptLegacyConnector(cli.adapter, {
-          provider: 'tencent-meeting',
-          hostRequirements: { cli: { name: cliCommand, versionRange: '*' } }
-        })
-      );
-      ctx.connections.connector(adaptLegacyConnector(caldav, { provider: 'tencent-meeting' }));
+      mountAccountProvider(ctx, tencentMeetingProviderDefinition(), [cli.adapter, caldav]);
       ctx.effect(() => async () => {
         calendar.dispose();
         await cli.dispose();

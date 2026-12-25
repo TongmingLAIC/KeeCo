@@ -4,6 +4,7 @@ import { reviewDelivery } from '@keeco/harness';
 import type { Agent } from '@keeco/harness/runtime/agent';
 import { decisionScope } from './harness/decision-principal.js';
 import { isMetadataDiscovery } from './session-internal-tools.js';
+import { scriptReader } from './session-tool-roles.js';
 
 /** The current text of what a Run saved for its user, read under the Run's own access. */
 export interface DeliveredDocument {
@@ -36,6 +37,7 @@ export async function deliveryCorrections(
       runId: run.id,
       documents,
       isMaterial: (tool, text) =>
+        tool !== scriptReader &&
         (!sessionControlTools.includes(tool) || readbacks.includes(tool)) &&
         !isMetadataDiscovery(tool) &&
         !documents.some(({ id }) => text.includes(id))

@@ -1,5 +1,8 @@
 # 设计规范
 
+- [KeeCo 业务架构与技术架构 · 人、智能体与应用](../keeco-ecosystem.md)
+  - [从九种关系到 KeeCo 的基础架构](../keeco-foundations.md)
+  - [AI 原生应用的接入、使用与创造](../ai-native-application-plugins.md)
 - [前端插件接入与 DSH Slot 兼容设计](2026-11-22-client-plugin-slots-and-dsh-compatibility.md)
 - [普通 Session 的 Coding 与项目逻辑分组](2026-11-17-session-coding-and-project-groups.md)
 - [模型输出预算与协议适配](2026-11-16-model-output-budgets.md)

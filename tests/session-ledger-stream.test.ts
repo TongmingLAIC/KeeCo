@@ -335,6 +335,19 @@ it('projects permission review only for an admitted native tool call', async () 
           { ...command, dispatchState: 'in-flight' },
           {
             ...command,
+            providerOrTool: 'counter.post',
+            callId: 'reused',
+            attemptId: 'reuse-attempt',
+            dispatchState: 'completed',
+            receiptRecordedAt: '2026-10-12T01:00:02.500Z',
+            receipt: {
+              outcome: 'succeeded',
+              previouslyApplied: true,
+              result: { isError: false, value: { previouslyApplied: true } }
+            }
+          },
+          {
+            ...command,
             callId: 'refused',
             attemptId: 'refused-attempt',
             dispatchState: 'completed',
@@ -373,6 +386,11 @@ it('projects permission review only for an admitted native tool call', async () 
     }
   });
   const refused = items.find((candidate) => candidate.itemId === 'native-call:run-native:refused');
+  expect(item?.payload).toMatchObject({ attemptCount: 1 });
+  expect(
+    items.find((candidate) => candidate.itemId === 'native-call:run-native:reused')?.payload
+  ).toMatchObject({ status: 'succeeded', attemptCount: 0 });
+  expect(refused?.payload).toMatchObject({ status: 'failed', attemptCount: 0 });
   const admittedDetail = JSON.parse(String((item?.payload as Record<string, unknown>)['detail']));
   const refusedDetail = JSON.parse(String((refused?.payload as Record<string, unknown>)['detail']));
   expect(admittedDetail).toMatchObject({ applicationDeclaration, permissionReview: 'passed' });

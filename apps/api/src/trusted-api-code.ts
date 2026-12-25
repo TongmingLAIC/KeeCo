@@ -19,7 +19,7 @@ export async function trustedApiCodesFor(
       name,
       version: code.version,
       digest: code.digest,
-      openCode: async function* () {
+      readCode: async function* () {
         yield code.bytes;
       }
     });
@@ -44,7 +44,7 @@ export async function trustedApiClosureFor(
     name: code.name,
     version: code.version,
     digest: code.digest,
-    openCode: async function* () {
+    readCode: async function* () {
       yield code.bytes;
     }
   }));

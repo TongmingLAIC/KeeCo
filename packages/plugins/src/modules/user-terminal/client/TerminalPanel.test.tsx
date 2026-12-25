@@ -680,7 +680,7 @@ describe('TerminalPanel visibility throttling', () => {
         />
       );
       await act(async () => {});
-      expect(screen.getByText(/请在工作区新建终端。/)).toBeTruthy();
+      expect(screen.getByText(/可以关闭此标签页。/)).toBeTruthy();
 
       view.rerender(
         <TerminalPanel
@@ -694,7 +694,7 @@ describe('TerminalPanel visibility throttling', () => {
         />
       );
       await act(async () => {});
-      expect(screen.queryByText(/请在工作区新建终端。/)).toBeNull();
+      expect(screen.queryByText(/可以关闭此标签页。/)).toBeNull();
       expect(read).toHaveBeenCalledWith(
         'term-live',
         undefined,

@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { sqliteEngine } from '@keeco/storage';
 import { hostPluginBinding, setHostPluginEnabled, hostPluginScope } from './host-plugin.js';
 import { createHash, randomBytes } from 'node:crypto';
@@ -641,7 +642,9 @@ export async function historicalFixture(
           listCalls: (runId) => f.store.listCalls(runId),
           readToolEvidence: (runId, callId) => f.store.readToolEvidence(runId, callId)
         },
-        catalog: { describeCapability: () => null }
+        catalog: { describeCapability: () => null },
+        resourceRunEvidence: (_owner, ...args) =>
+          f.host.runtime.context.dataPluginHost.service.authorizeRunResult(...args)
       }).find((tool) => tool.id === 'agent.result')!;
       const parameters = readback.schema.parse({
         callId: origin.callId,
@@ -759,6 +762,7 @@ export async function historicalFixture(
     >['sections'];
     if (automaticSummary) {
       const context = new SessionContextService({
+        recordedResults: recordedResultFacts,
         store: f.sessions.store,
         admission: f.sessions.admission,
         runs: {

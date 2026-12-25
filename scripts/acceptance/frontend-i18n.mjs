@@ -10,6 +10,7 @@ import { chromium } from 'playwright';
 import { createServer as createViteServer } from 'vite';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
+import { resumeWithTab } from './workspace-tabs.mjs';
 const root = await mkdtemp(join(tmpdir(), 'keeco-frontend-i18n-'));
 const evidence = resolve(
   '.local/frontend-i18n/acceptance',
@@ -131,8 +132,12 @@ try {
     'Live language switch preserves composer DOM, draft, focus and selection; real backend command names are English'
   );
   await switchLanguage('zh-CN');
-  await page.getByRole('button', { name: '打开工作区', exact: true }).click();
-  await page.getByRole('button', { name: '浏览项目文件', exact: true }).click();
+  await resumeWithTab(page, `session:project:${project.id}`, {
+    key: `project-files:${project.id}`,
+    kind: 'project-files',
+    projectId: project.id,
+    title: '文件'
+  });
   await page.getByRole('tab', { name: '文件', exact: true }).last().waitFor();
   const file = page.getByText('保存.txt', { exact: true });
   await file.first().dblclick();

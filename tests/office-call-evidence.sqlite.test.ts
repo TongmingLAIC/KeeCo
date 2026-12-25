@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import { SqliteRunStore } from '@keeco/agent-runtime';
 import { openSqliteSessionResourceStore } from '@keeco/session';
-import { SqlOfficeCallEvidenceSource } from '@keeco/execution-plane';
+import { SqlSavingCallSource } from '@keeco/execution-plane';
 
 it('pages succeeded office calls by their recorded columns and skips linked ones', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-office-evidence-'));
@@ -71,22 +71,21 @@ it('pages succeeded office calls by their recorded columns and skips linked ones
     await correlation('native-1', { outcome: 'succeeded', result: { value: {} } });
     await correlation('native-2', { outcome: 'failed' });
 
-    const page = await new SqlOfficeCallEvidenceSource(sqliteEngine(db)).listSucceededCalls(
+    const page = await new SqlSavingCallSource(sqliteEngine(db)).listSucceededCalls(
       { tenantId: 'tenant' },
       'session',
       {
         afterId: '',
         limit: 10,
-        capabilityIds: ['office.use', 'office.create'],
-        operations: ['create']
+        capabilityIds: ['office.use', 'office.create']
       }
     );
     expect(
       page.map((row) => [row.id, row.operation, row.sourceInputSeq, row.answeringInputSeq])
     ).toEqual([
       ['call-1', 'create', 3, 4],
-      ['call-2', '', null, null],
-      ['native:run-1:native-1', '', null, null]
+      ['call-2', 'read', 3, 4],
+      ['native:run-1:native-1', null, null, null]
     ]);
   } finally {
     await db.close();

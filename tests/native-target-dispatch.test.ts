@@ -3,14 +3,11 @@ import { InMemoryRunStore, type ExecutionTarget, type RunRecord } from '@keeco/a
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { defineNativeTargetToolDefinitions } from '../packages/execution-plane/src/harness/native-tool-bridge.js';
 import { NativeAgentTools } from '../packages/execution-plane/src/native-agent-tools.js';
-import { notificationTools } from '../packages/plugins/src/modules/notifications/tools.js';
-import { personalTodoTools } from '../packages/plugins/src/modules/personal-todos/tools.js';
 import { projectContextTools } from '../packages/plugins/src/modules/projects/tools.js';
 import { websearchTools } from '../packages/plugins/src/modules/websearch/tools.js';
 import { workManagementToolsFor } from '../packages/plugins/src/modules/work-management/specs.js';
 
 it('schedules only independent reads, and web reads during the model response, on both native registration paths', async () => {
-  const authorize = vi.fn().mockRejectedValue(new Error('authorization_required'));
   const target = new NativeAgentTools({
     store: new InMemoryRunStore(),
     coreToolIds: ['agent.finish', 'workspace.files.read', 'workspace.files.write'],
@@ -18,9 +15,7 @@ it('schedules only independent reads, and web reads during the model response, o
       ...websearchTools({ web: () => null }),
       ...workManagementToolsFor('session', () => undefined),
       ...workManagementToolsFor('project', () => undefined),
-      ...projectContextTools(() => null),
-      ...personalTodoTools(() => undefined, authorize),
-      ...notificationTools(() => undefined, authorize)
+      ...projectContextTools(() => null)
     ]
   });
   const runFor = vi.fn().mockRejectedValue(new Error('session_authorization_revoked'));
@@ -49,9 +44,7 @@ it('schedules only independent reads, and web reads during the model response, o
         'project.search',
         'project.read',
         'project.materials.list',
-        'project.sessions.search',
-        'todos.read',
-        'notifications.read'
+        'project.sessions.search'
       ]);
       expect(tools.filter((tool) => tool.streamingRead).map((tool) => tool.name)).toEqual([
         'web.search',
@@ -59,7 +52,6 @@ it('schedules only independent reads, and web reads during the model response, o
       ]);
     }
     expect(runFor).not.toHaveBeenCalled();
-    expect(authorize).not.toHaveBeenCalled();
   } finally {
     await target.close();
   }

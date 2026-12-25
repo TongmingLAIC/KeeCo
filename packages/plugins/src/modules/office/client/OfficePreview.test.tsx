@@ -2257,7 +2257,7 @@ it('shares a document action row without covering content or duplicating documen
         title: '交接培训.pptx',
         file: { documentId: 'deck', name: '交接培训.pptx' }
       },
-      { key: 'start', kind: 'start' as const, title: '新标签页' }
+      { key: 'goals', kind: 'goals' as const, title: '目标与续行' }
     ],
     active: 'deck',
     full: false,
@@ -2265,7 +2265,6 @@ it('shares a document action row without covering content or duplicating documen
     onSelect: vi.fn(),
     onClose: vi.fn(),
     onHide: vi.fn(),
-    onNew: vi.fn(),
     onToggleFull: vi.fn(),
     renderTab: () => null,
     documentPane: (actionsContainer: HTMLElement | null) => (
@@ -2340,7 +2339,7 @@ it('shares a document action row without covering content or duplicating documen
     expect(downloadOfficeAttachment).toHaveBeenCalledWith('current-export', '交接培训.pptx')
   );
   expect(within(editor).getByRole('button', { name: '放映' })).toBeTruthy();
-  rerender(<SessionTabs {...props} active="start" />);
+  rerender(<SessionTabs {...props} active="goals" />);
   expect(screen.queryByRole('button', { name: '刷新文档' })).toBeNull();
   rerender(<SessionTabs {...props} />);
   expect(screen.getByRole('region', { name: '文档预览：交接培训.pptx' })).toBe(editor);

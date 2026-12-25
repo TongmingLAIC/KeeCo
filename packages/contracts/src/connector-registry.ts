@@ -84,6 +84,15 @@ export interface ProviderManifest {
   readonly endpoints: ProviderEndpoints;
 }
 
+/** Only a trusted operation can identify a conflict scope and an authoritative reconciliation tool. */
+export interface BusinessOperationDeclaration {
+  readonly scope: string;
+  readonly objectFields: readonly string[];
+  /** Empty when the provider offers no authoritative reconciliation operation. */
+  readonly checkTool: string;
+  readonly check?: true;
+}
+
 /** 操作清单；企业按 `resourceType` 写策略，网关按 `dataClasses` 执行义务。 */
 export interface OperationManifest {
   readonly id: string;
@@ -93,6 +102,7 @@ export interface OperationManifest {
   readonly activity?: import('./session-activity.js').SessionActivityAction;
   readonly version: string;
   readonly effect: 'none' | 'idempotent' | 'external-unknown';
+  readonly businessOperation?: BusinessOperationDeclaration;
   readonly requiredScopes: readonly string[];
   /** In addition to requiredScopes, one complete group must be granted. Groups
    * are ordered from the preferred least-privilege consent to broader alternatives. */

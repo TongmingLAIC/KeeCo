@@ -5,118 +5,26 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Plugin } from '@keeco/cordis';
 import type { ConnectionInvocationService } from '@keeco/connections';
 import {
-  isBindingIntact,
   executionValueDigest,
   runDeadlineAt,
   type ExecutionPrincipal,
   type RunStore
 } from '@keeco/agent-runtime';
 import type { Decision, OperationManifest, Principal, ResourceAuthority } from '@keeco/contracts';
-import { DELEGATION_RESOURCE_TYPE, runPrincipalOf, type ResourceEvaluator } from '@keeco/identity';
+import { DELEGATION_RESOURCE_TYPE, type ResourceEvaluator } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import { parseConnectorCapability } from './connector-target.js';
+import { runIdentitySource, type RunIdentityReaderOptions } from './run-principal.js';
 
-interface RunIdentityReaderOptions {
-  store: RunStore;
-  hostAuthority: ResourceAuthority;
-  proofActive: (principal: ExecutionPrincipal) => Promise<boolean>;
-  application?: (
-    request: import('@keeco/contracts').AuthorizationRequest,
-    run: import('@keeco/agent-runtime').RunRecord
-  ) => Promise<boolean>;
-  now?: () => Date;
-}
-
-/** One source for sealed identity restoration; this does not grant any operation. */
-function runIdentitySource(options: RunIdentityReaderOptions) {
-  const now = options.now ?? (() => new Date());
-  const restore = async (runId: string) => {
-    const run = await options.store.getRun(runId);
-    if (
-      !run ||
-      run.id !== runId ||
-      run.status !== 'running' ||
-      run.barrier.active ||
-      !run.binding ||
-      !isBindingIntact(run.binding) ||
-      !isDeepStrictEqual(run.input.principal, run.binding.principal)
-    )
-      return null;
-    const accepted = run.binding.principal;
-    const proof = accepted.accountAuthentication;
-    const local = accepted.localOwnerAuthentication;
-    if (
-      accepted.subject.kind !== 'user' ||
-      (options.hostAuthority === 'account'
-        ? !proof || !!local
-        : !local || !!proof || local.kind !== 'local-owner') ||
-      accepted.tenantId !== run.tenantId ||
-      accepted.workspaceId !== run.workspaceId ||
-      !((runDeadlineAt(run) ?? Infinity) > now().getTime()) ||
-      (run.input.sessionContext && !(await options.store.revalidateSessionRun?.(runId))?.ok) ||
-      !(await options.proofActive(accepted))
-    )
-      return null;
-    // Proof and membership checks may wait on another authority; re-read the ledger afterwards.
-    const current = await options.store.getRun(runId);
-    if (
-      !current ||
-      current.status !== 'running' ||
-      current.barrier.active ||
-      current.leaseGeneration !== run.leaseGeneration ||
-      current.tenantId !== run.tenantId ||
-      current.workspaceId !== run.workspaceId ||
-      !isDeepStrictEqual(current.binding, run.binding) ||
-      !isDeepStrictEqual(current.input.principal, accepted) ||
-      !((runDeadlineAt(current) ?? Infinity) > now().getTime())
-    )
-      return null;
-    const scope = { tenantId: run.tenantId, userId: accepted.subject.id };
-    let initiator: Exclude<Principal, { kind: 'agent-run' }>;
-    if (local) {
-      initiator = {
-        kind: 'local-owner',
-        ownerId: local.ownerId,
-        deviceId: local.deviceId,
-        scope,
-        proof: local.proof
-      };
-    } else if (proof?.kind === 'account-session') {
-      initiator = {
-        kind: 'account',
-        accountId: proof.accountId,
-        scope,
-        proof: { kind: 'session', sessionId: proof.sessionId }
-      };
-    } else if (proof?.kind === 'device-resource') {
-      initiator = {
-        kind: 'device',
-        deviceId: proof.deviceId,
-        onBehalfOf: { kind: 'account', accountId: proof.accountId },
-        proof: {
-          kind: 'device',
-          keyId: `${proof.deviceId}:${proof.generation}`,
-          verifiedBy: 'device-registry'
-        }
-      };
-    } else return null;
-    return {
-      run: current,
-      sealed: { runId, delegationId: run.binding.bindingId, initiator, scope }
-    };
-  };
-  const principalOf = runPrincipalOf(async (runId) => (await restore(runId))?.sealed ?? null);
-  return { restore, principalOf };
-}
-
-/** Identity reading must not require external-application credentials or register an evaluator. */
-export function createRunPrincipalReader(options: RunIdentityReaderOptions) {
-  return runIdentitySource(options).principalOf;
-}
+export { createRunPrincipalReader } from './run-principal.js';
 
 /** Restores the accepted execution binding; no independent delegation or permission database. */
 export function createConnectorRunAuthority(
   options: RunIdentityReaderOptions & {
+    application?: (
+      request: import('@keeco/contracts').AuthorizationRequest,
+      run: import('@keeco/agent-runtime').RunRecord
+    ) => Promise<boolean>;
     operationOf: (connectorId: string, operationId: string) => OperationManifest | null;
   }
 ): { principalOf: (runId: string) => Promise<Principal | null>; evaluator: ResourceEvaluator } {
@@ -208,6 +116,9 @@ export function createConnectorRunAuthority(
               t.plugin.installationControlVersion === binding.controlVersion
           );
           if (!bound) return deny();
+          const selected = await options.store.getRunConnection(run.id, parsed.connectorId);
+          if (selected?.kind !== 'local' || selected.connectionId !== request.resource.id)
+            return deny();
           const calls = await options.store.listCalls(run.id, ['dispatched']);
           const call = calls.find(
             (c) =>

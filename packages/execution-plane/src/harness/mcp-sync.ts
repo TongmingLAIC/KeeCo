@@ -27,8 +27,14 @@ import { ownedToolMediaBlocks } from './tool-media.js';
 import { boundedMcpModelText, mcpModelText, modelMcpResult } from './mcp-result.js';
 import type { ModelOutputWriter } from '@keeco/model-gateway';
 import { invocationOf } from '@keeco/agent-runtime';
-import type { InstalledMcpReadyComponent } from '@keeco/protocol-mcp';
-import { standardMcpPluginKey, mapMcpOutcome, type InstalledMcpOwner } from '@keeco/protocol-mcp';
+import {
+  standardMcpPluginKey,
+  mapMcpOutcome,
+  mcpOperationEvidence,
+  type InstalledMcpOwner,
+  type InstalledMcpReadyComponent,
+  type McpTool
+} from '@keeco/protocol-mcp';
 
 /**
  * B06: the DSH registry this module feeds bridges TOOLS ONLY. `resync` below
@@ -99,13 +105,7 @@ function registrationIdentity(
 }
 
 /** Digest over the tool's identity-bearing wire shape = its capability identity. */
-export function mcpToolIdentity(tool: {
-  readonly name: string;
-  readonly description: string;
-  readonly inputSchema: Record<string, unknown>;
-  readonly outputSchema?: Record<string, unknown>;
-  readonly annotations?: { readonly readOnlyHint?: boolean };
-}): string {
+export function mcpToolIdentity(tool: Omit<McpTool, 'capabilityId'>): string {
   return createHash('sha256')
     .update(
       JSON.stringify({
@@ -113,6 +113,7 @@ export function mcpToolIdentity(tool: {
         description: tool.description,
         inputSchema: tool.inputSchema,
         readOnly: tool.annotations?.readOnlyHint === true,
+        ...(tool.businessOperation ? { businessOperation: tool.businessOperation } : {}),
         ...(tool.outputSchema !== undefined ? { outputSchema: tool.outputSchema } : {})
       })
     )
@@ -138,12 +139,7 @@ function modelToolName(
 function definitionFor(
   options: McpDshSyncOptions,
   component: InstalledMcpReadyComponent,
-  tool: {
-    readonly name: string;
-    readonly description: string;
-    readonly inputSchema: Record<string, unknown>;
-    readonly annotations?: { readonly readOnlyHint?: boolean };
-  },
+  tool: McpTool,
   prefix?: string
 ): ToolDefinition {
   return {
@@ -158,8 +154,10 @@ function definitionFor(
       capability: `plugin.${standardMcpPluginKey(component.packageKey, component.componentId)}`,
       operation: tool.name
     },
-    // The server supplies its own annotations, so they never lower the approval requirement.
-    sideEffect: 'external-unknown',
+    // readOnlyHint alone is never an authorization or a reconciliation contract.
+    sideEffect: tool.businessOperation?.check ? 'none' : 'external-unknown',
+    ...(tool.businessOperation ? { businessOperation: tool.businessOperation } : {}),
+    ...(tool.businessOperation?.check ? { operationEvidence: mcpOperationEvidence } : {}),
     description: tool.description,
     parameters: {
       ...tool.inputSchema,
@@ -176,9 +174,6 @@ function definitionFor(
         ...ownedToolMediaBlocks(value)
       ]
     },
-    // External effects of every remote tools/call are unobservable-terminal
-    // (external-unknown semantics live in the receipt path); concurrency
-    // stays exclusive.
     async execute(args, exec) {
       if (!options.runFor || !('call' in options.owner))
         throw new Error('mcp_native_context_required');
@@ -246,13 +241,28 @@ function definitionFor(
         },
         { id: `tool:${run.id}:${exec.callId}`, generation: run.leaseGeneration }
       );
-      const outcome = await (options.owner as InstalledMcpOwner).call(
-        invocation,
-        component.componentId,
-        tool.name,
-        args as Record<string, unknown>,
-        exec.signal
-      );
+      const outcome = await (options.owner as InstalledMcpOwner)
+        .call(
+          invocation,
+          component.componentId,
+          tool.name,
+          args as Record<string, unknown>,
+          exec.signal,
+          tool.businessOperation ? exec.businessOperation : undefined
+        )
+        .catch((error: unknown) => {
+          if (tool.businessOperation && !tool.businessOperation.check) {
+            if (
+              error &&
+              typeof error === 'object' &&
+              'code' in error &&
+              error.code === 'operation_unconfirmed'
+            )
+              throw new HarnessError('MCP write requires reconciliation.', 'EXTERNAL_UNKNOWN');
+            throw new HarnessError('MCP call refused before dispatch.', 'MCP_REFUSED');
+          }
+          throw error;
+        });
       const { state, result, failure, failureDetail } = outcome.record;
       if (state === 'refused')
         throw new ToolExecutionError('MCP call refused before dispatch.', 'MCP_REFUSED', [
@@ -262,6 +272,8 @@ function definitionFor(
           }
         ]);
       if (state === 'tool-error') {
+        if (tool.businessOperation && !tool.businessOperation.check)
+          throw new HarnessError('MCP write requires reconciliation.', 'EXTERNAL_UNKNOWN');
         // The owner retains the complete intent. Only the peer's diagnostic and
         // normalized media may enter the model-facing failure receipt.
         const report =
@@ -281,7 +293,23 @@ function definitionFor(
         run,
         options.writeMedia,
         exec.signal
-      );
+      ).catch((error: unknown) => {
+        if (tool.businessOperation && !tool.businessOperation.check)
+          throw new HarnessError('MCP write received an unreadable result.', 'EXTERNAL_UNKNOWN');
+        throw error;
+      });
+      if (tool.businessOperation?.check && exec.businessOperation) {
+        const proof = mcpOperationEvidence(mapped);
+        if (
+          !proof ||
+          proof.operationId !== exec.businessOperation.operationId ||
+          proof.inputDigest !== exec.businessOperation.inputDigest
+        )
+          throw new HarnessError(
+            '核对凭证缺失或与原请求不符，结果仍待核对。请使用原始记录人工核对，不要重发。',
+            'OPERATION_PROOF_UNVERIFIED'
+          );
+      }
       // The journaled receipt keeps the FULL envelope; an oversized one also
       // carries the bounded model projection (head+tail + agent.result
       // read-back locator) that `output.render` prefers for the model view.
@@ -329,18 +357,22 @@ export function startMcpDshToolSync(options: McpDshSyncOptions): {
       [...groups].map(([key, variants]) => {
         variants.sort((a, b) => JSON.stringify(a.scope).localeCompare(JSON.stringify(b.scope)));
         const digest = JSON.stringify(variants.map((variant) => variant.identity));
-        const { catalogScope, ...first } = variants[0]!.definition;
+        const { catalogScope, businessOperation, operationEvidence, ...first } =
+          variants[0]!.definition;
         const routed: McpRoutedTool = {
           ...first,
           // No installation's private contract is chosen as the process default.
           ...(variants.length > 1
             ? {
                 description: 'Use the plugin instance bound to this task.',
-                parameters: { type: 'object' }
+                parameters: { type: 'object' },
+                sideEffect: 'external-unknown'
               }
-            : catalogScope
-              ? { catalogScope }
-              : {}),
+            : {
+                ...(catalogScope ? { catalogScope } : {}),
+                ...(businessOperation ? { businessOperation } : {}),
+                ...(operationEvidence ? { operationEvidence } : {})
+              }),
           [mcpInstallationVariants]: variants,
           async execute(args, exec) {
             if (!options.runFor) throw new Error('mcp_native_context_required');

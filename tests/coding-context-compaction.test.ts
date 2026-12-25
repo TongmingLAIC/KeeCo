@@ -1,4 +1,5 @@
 import { Context } from '@keeco/cordis';
+import { SESSION_TOOL_RESULT_BYTES } from '@keeco/agent-protocol';
 import { describe, expect, it, vi } from 'vitest';
 import {
   AgentContextService,
@@ -22,6 +23,7 @@ import {
 } from '@keeco/execution-plane';
 import { initialRunResultView } from '../packages/execution-plane/src/tool-result-preview.js';
 import { visibleFileReads } from '../packages/execution-plane/src/harness/project-operations.js';
+import { encodeEntries, wireTools } from '../packages/execution-plane/src/harness/wire.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 
 async function fixture(strategy = 'auto', maxCharacters?: number) {
@@ -124,10 +126,26 @@ describe('automatic recoverable Coding context', () => {
     }
   });
 
+  it('finds a file receipt whose text the request carries after it', () => {
+    const page = {
+      formatClass: 'text',
+      fileId: 'file',
+      folderRevision: 1,
+      file: { path: 'a.ts', version: 2 },
+      text: 'const a = "1";\n\n'.repeat(60)
+    };
+    const read = { role: 'tool' as const, toolCallId: 'read', content: JSON.stringify(page) };
+    const call = { name: 'workspace.files.edit', arguments: '{"path":"a.ts","expectedVersion":2}' };
+    const written = encodeEntries([read], wireTools([]));
+    expect(written[0]!.content).toContain('(below)');
+    expect(visibleFileReads(written, [call])).toEqual(visibleFileReads([read], [call]));
+    expect(visibleFileReads(written, [call])).toHaveLength(1);
+  });
+
   it.each([false, true])(
     'keeps distinct search locations when the source reports truncated=%s',
     (truncated) => {
-      const hits = Array.from({ length: 30 }, (_, i) => ({
+      const hits = Array.from({ length: 150 }, (_, i) => ({
         path: i < 18 ? 'lib/select.ts' : 'tests/select.test.ts',
         line: i + 1,
         column: 1,
@@ -147,8 +165,11 @@ describe('automatic recoverable Coding context', () => {
       const initial = initialRunResultView(tool, 'find', value, content)!;
       expect(budgetedRunResultView(evidence)).toBe(initial);
       const history = codingResultView({ ...evidence, tool: 'project.files.search' })!;
-      for (const text of [initial, history]) {
-        expect(Buffer.byteLength(text)).toBeLessThanOrEqual(4096);
+      for (const [text, limit] of [
+        [initial, SESSION_TOOL_RESULT_BYTES],
+        [history, 4096]
+      ] as const) {
+        expect(Buffer.byteLength(text)).toBeLessThanOrEqual(limit);
         const view = JSON.parse(text);
         expect(view.retained ?? view).toMatchObject({
           projectId: 'p',

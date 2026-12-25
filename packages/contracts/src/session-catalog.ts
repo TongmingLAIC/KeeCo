@@ -19,8 +19,9 @@ export const catalogDiscoveryTools: readonly string[] = [
   ...catalogDetailTools
 ];
 // The Session driver owns these protocol operations across tool providers.
+export const sessionToolLoader = 'tools.load';
 export const sessionControlTools: readonly string[] = [
-  'tools.load',
+  sessionToolLoader,
   ...catalogDiscoveryTools,
   'catalog.consult',
   'catalog.result',
@@ -195,10 +196,10 @@ export interface SessionCatalogItem {
   use?:
     | { tool: typeof catalogUseTools.consult }
     | { tool: typeof catalogUseTools.instructions; name: string }
-    | { tool: 'tools.load'; names: string[] }
+    | { tool: typeof sessionToolLoader; names: string[] }
     | { tool: typeof catalogUseTools.file; arguments: { path: string; expectedVersion: number } }
     | undefined;
-  additionalUses?: { tool: 'tools.load'; names: string[] }[];
+  additionalUses?: { tool: typeof sessionToolLoader; names: string[] }[];
   providerKey?: string;
   nativeOperations?: readonly string[];
   kind: CatalogAssetKind;

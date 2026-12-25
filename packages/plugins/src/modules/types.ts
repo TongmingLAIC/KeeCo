@@ -33,6 +33,7 @@ interface BuiltinToolBase {
     available(): boolean;
   };
   readonly id: string;
+  readonly availableForRun?: (run: RunRecord) => boolean | Promise<boolean>;
   readonly sessionDocumentReferences?: true;
   readonly sessionRole?: import('@keeco/contracts').SessionToolRole;
   readonly description: string;
@@ -64,7 +65,8 @@ interface BuiltinToolBase {
   readonly operationActivities?: Readonly<
     Record<string, import('@keeco/contracts').SessionActivityAction>
   >;
-  /** Declared effects of a call. `network` names the argument that lists the hosts it asks to reach. */
+  /** Every effect a call can have outside the session workspace. `network` names the argument
+   * that lists the hosts it asks to reach; the host blocks any other connection. */
   readonly effects?: { readonly network?: string };
   readonly taskReadScope?: 'session-folder' | 'pinned-instructions';
   /** Independent reads may overlap only after the model finishes declaring the batch.
@@ -96,6 +98,12 @@ interface BuiltinToolBase {
       /** Set in place of `native` for a read of a session plan. */
       readonly planRead?: import('@keeco/contracts').PlanReadDispatchReference;
       readonly waitForChild?: <T>(work: () => Promise<T>, signal: AbortSignal) => Promise<T>;
+      /** Calls another tool of this Run under this call, with that tool's own authorization and receipt. */
+      readonly nested?: (
+        name: string,
+        args: Record<string, unknown>,
+        signal: AbortSignal
+      ) => Promise<unknown>;
       readonly toolCatalog?: readonly ModelToolSpec[];
     }
   ): Promise<Record<string, unknown>>;

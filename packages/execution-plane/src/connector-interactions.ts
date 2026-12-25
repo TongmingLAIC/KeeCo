@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
   isBindingIntact,
-  executionValueDigest,
   type ExecutionPrincipal,
   type RunStore,
   type RunConnectionRequestRecord
@@ -19,6 +18,7 @@ import {
   type PreparedConnection
 } from '@keeco/connections';
 import type { RunLedgerPort } from '@keeco/harness';
+import { connectorAccount, matchesAccountScopes } from './connector-account.js';
 
 export interface ConnectorConnectionInteractionsOptions {
   store: RunStore;
@@ -90,11 +90,13 @@ export class ConnectorConnectionInteractions {
     for (const row of rows) {
       const current = await this.load(input, row.id);
       if (!current) continue;
-      let prepared: PreparedConnection | undefined;
-      if (!current.expired && ['pending', 'selected'].includes(current.request.status)) {
-        prepared = await this.prepare(current);
-      }
-      views.push(this.view(current.request, current.expired, prepared));
+      const live =
+        !current.expired && ['pending', 'selected'].includes(current.request.status)
+          ? await this.prepare(current)
+          : undefined;
+      views.push(
+        this.view(current.request, current.expired, live?.prepared, live?.pinnedConnectionId)
+      );
     }
     return (await this.actor(input)) ? views : null;
   }
@@ -112,8 +114,9 @@ export class ConnectorConnectionInteractions {
       if (current.expired || current.request.requestDigest !== input.requestDigest)
         return refused();
       let prepared: PreparedConnection | undefined;
+      let account;
       if (input.response.kind === 'selected') {
-        prepared = await this.prepare(current, input.response.selection);
+        ({ prepared, account } = await this.prepare(current, input.response.selection));
         if (prepared.kind !== 'ready') return refused(false, '连接尚未就绪，请完成所需授权');
       }
       // Repeat authenticated actor/Session checks after the resource lookup. A
@@ -127,6 +130,7 @@ export class ConnectorConnectionInteractions {
         expectedRevision: input.expectedRevision,
         actor: current.owner,
         response: parsed.data.response,
+        ...(account ? { account } : {}),
         preparation: {
           reference: current.reference,
           capabilityId: request.capabilityId,
@@ -204,7 +208,7 @@ export class ConnectorConnectionInteractions {
   private async prepare(
     current: NonNullable<Awaited<ReturnType<ConnectorConnectionInteractions['load']>>>,
     choice?: { kind: 'local'; connectionId: string }
-  ): Promise<PreparedConnection> {
+  ) {
     const invocation = this.options.invocation();
     const request = current.request;
     const requirement = request.requirement;
@@ -213,20 +217,24 @@ export class ConnectorConnectionInteractions {
       !invocation ||
       !operation ||
       operation.version !== requirement.operationVersion ||
-      executionValueDigest([...new Set(operation.requiredScopes)].sort()) !==
-        executionValueDigest([...new Set(requirement.requestedScopes)].sort())
+      !matchesAccountScopes(operation, requirement.requestedScopes)
     )
       throw new Error('connection_operation_changed');
     const selected =
       choice ?? (request.response?.kind === 'selected' ? request.response.selection : null);
-    const pinned = await this.options.store.getRunConnection(
+    const account = await connectorAccount(
+      this.options.store,
+      invocation,
       current.run.id,
       requirement.connectorId
     );
+    const { pinned } = account;
+    if (requirement.providerId !== account.scope.providerId)
+      throw new Error('connection_provider_changed');
     if (selected && pinned && !isDeepStrictEqual(selected, pinned))
       throw new Error('connection_pin_conflict');
     const resolve = selected ?? pinned;
-    return invocation.prepare({
+    const prepared = await invocation.prepare({
       principal: current.principal,
       connectorId: requirement.connectorId,
       operationId: requirement.operationId,
@@ -234,21 +242,34 @@ export class ConnectorConnectionInteractions {
       ...(current.run.input.sessionContext?.sessionId
         ? { sessionRef: current.run.input.sessionContext.sessionId }
         : {}),
-      ...(resolve ? { resolveBinding: async () => resolve } : {})
+      ...(resolve
+        ? { resolveBinding: async () => resolve }
+        : { includeCandidateAuthorization: true })
     });
+    return {
+      prepared,
+      pinnedConnectionId: pinned?.kind === 'local' ? pinned.connectionId : undefined,
+      account: prepared.kind === 'ready' ? account.verify(prepared.subject) : null
+    };
   }
 
   private view(
     request: RunConnectionRequestRecord,
     expired: boolean,
-    prepared?: PreparedConnection
+    prepared?: PreparedConnection,
+    pinnedConnectionId?: string
   ): ConnectionInteractionView {
     const requirement = prepared?.kind === 'required' ? prepared.requirement : request.requirement;
     const currentRequirement = {
       ...requirement,
       ...(this.options
         .invocation()
-        ?.authorizationMetadataOf(requirement.connectorId, requirement.requestedScopes) ?? {
+        ?.authorizationMetadataOf(requirement.connectorId, [
+          ...requirement.requestedScopes,
+          ...requirement.candidates.flatMap((candidate) =>
+            candidate.kind === 'local' ? (candidate.authorization?.requestedScopes ?? []) : []
+          )
+        ]) ?? {
         authorizationScopes: []
       })
     };
@@ -259,6 +280,7 @@ export class ConnectorConnectionInteractions {
       requestDigest: request.requestDigest,
       revision: request.revision,
       status: expired ? 'expired' : request.status,
+      ...(request.status === 'pending' && pinnedConnectionId && { pinnedConnectionId }),
       requirement:
         prepared?.kind === 'required'
           ? currentRequirement
@@ -268,7 +290,17 @@ export class ConnectorConnectionInteractions {
             ? {
                 ...currentRequirement,
                 reason: 'choose',
-                candidates: [{ ...prepared.selection, label: request.requirement.providerTitle }]
+                candidates: [
+                  {
+                    ...prepared.selection,
+                    label:
+                      request.requirement.candidates.find(
+                        (candidate) =>
+                          candidate.kind === 'local' &&
+                          candidate.connectionId === prepared.selection.connectionId
+                      )?.label ?? request.requirement.providerTitle
+                  }
+                ]
               }
             : currentRequirement,
       selection: request.response?.kind === 'selected' ? request.response.selection : null,

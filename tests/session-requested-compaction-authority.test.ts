@@ -1,4 +1,5 @@
 // Session authorization protocol only. No model, model adapter, or generated summary.
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -28,6 +29,7 @@ async function fixture() {
     now: new Date()
   });
   const context = new SessionContextService({
+    recordedResults: recordedResultFacts,
     store,
     admission,
     runs: { getRun: async () => null }

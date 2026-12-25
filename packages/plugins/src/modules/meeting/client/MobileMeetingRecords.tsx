@@ -6,7 +6,7 @@ import {
   useSyncExternalStore,
   type ReactNode
 } from 'react';
-import { CalendarDays, ListFilter, Mic } from 'lucide-react';
+import { ListFilter, Mic } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useMobilePageChrome } from '@keeco/components/mobile/MobileShell';
 import { MobileTopBar } from '@keeco/components/mobile/MobileTopBar';
@@ -36,13 +36,11 @@ function useRecordingPlugin() {
 export function MobileMeetingRecords({
   filters,
   filtered,
-  canOpenAgenda,
   project,
   invalidDates
 }: {
   filters: ReactNode;
   filtered: boolean;
-  canOpenAgenda: boolean;
   invalidDates: boolean;
   project?: { id: string; name: string } | undefined;
 }) {
@@ -111,15 +109,6 @@ export function MobileMeetingRecords({
     <>
       {hoisted ? chrome : <MobileTopBar {...top} />}
       <div className="mobile-meeting-tools">
-        {canOpenAgenda && (
-          <Button
-            mobileAction="secondary"
-            icon={<CalendarDays size={18} aria-hidden />}
-            onClick={() => void navigate('/session/agenda')}
-          >
-            {copy('我的日程')}
-          </Button>
-        )}
         <Button
           mobileAction="primary"
           type="primary"

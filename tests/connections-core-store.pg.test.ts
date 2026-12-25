@@ -291,33 +291,6 @@ test('PostgreSQL connections core store matches the SQLite contract', async () =
     const expired = await store.markExpiredAttempts(new Date().toISOString());
     expect(expired).toBeGreaterThanOrEqual(0);
 
-    // 偏好读写。
-    await store.setPreference({
-      tenantId: 'tenant-1',
-      userId: 'user-1',
-      level: 'session',
-      refId: 'session-9',
-      connectorId: 'github-repos',
-      connectionId: connIds[1]
-    });
-    expect(
-      await store.preferenceOf({
-        tenantId: 'tenant-1',
-        userId: 'user-1',
-        level: 'session',
-        refId: 'session-9',
-        connectorId: 'github-repos'
-      })
-    ).toMatchObject({ connectionId: connIds[1] });
-    expect(
-      await store.preferenceOf({
-        tenantId: 'tenant-1',
-        userId: 'user-1',
-        level: 'global',
-        refId: 'global',
-        connectorId: 'github-repos'
-      })
-    ).toBeNull();
     await assertAuthCommitContract(store, credentials);
     await assertAppLessAuthCommitContract(store, credentials);
     await assertRefreshContract(store, credentials);

@@ -7,18 +7,21 @@ import {
   finishWithoutCondition,
   mayFinishOnCondition,
   sessionFinishView
-} from '@keeco/plugins/composition/finish-policy';
+} from '@keeco/plugin-platform/composition/portable';
 import { enableSessionContinuity, enableGuidedResultPreviews } from './native-tool-bridge.js';
+import { sessionStartTools } from '@keeco/plugins/composition/session-policy';
 import {
   isBindingIntact,
   isOnDemandSessionTool,
+  keepsToolList,
   nativeSessionInstructions,
   renderHistoryTranscript,
   sessionContextTranscript
 } from '@keeco/agent-runtime';
 import {
   applicationDeclarationOf,
-  supportsFolderWriteRecovery
+  supportsFolderWriteRecovery,
+  workspaceProjectPermission
 } from '../application-permission-port.js';
 /**
  * The single agent loop bridge (handoff C10, B08; §27 R01/R04; §28 F02–F04).
@@ -50,7 +53,6 @@ import {
 } from './bridge-approvals.js';
 import { FinalAnswerPreview } from './final-answer-preview.js';
 import { withNativeToolDispatch, type NativeChildWait } from './tool-dispatch-reference.js';
-import { resumeHostInterruptedModel } from './native-host-recovery.js';
 import { nativeResponseRecoveryPlan, consumeNativeResponse } from './native-response-recovery.js';
 import { runtimePolicyDiagnostics } from './runtime-diagnostics.js';
 import { snapshotLoadedSkills } from './skill-snapshot.js';
@@ -114,7 +116,14 @@ import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portab
 const isDeepStrictEqual = (left: unknown, right: unknown) =>
   requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
 import { nativeTurnRecoveryPlan, finishRecoveredTurn } from './native-turn-recovery.js';
-import { nativeInputRecoveryPlan } from './native-model-recovery.js';
+import {
+  InputReconciliationError,
+  hasInterruptedDeliveryReview,
+  hostCancelledModel,
+  nativeRecoveryProof,
+  resumeInterruptedRun,
+  settleInterruptedCalls
+} from './native-run-recovery.js';
 import {
   nativeToolRecoveryPlan,
   consumeNativeToolReceipts,
@@ -133,6 +142,7 @@ import {
   ReferenceMaterialChangedError
 } from '@keeco/agent-runtime';
 import type { Context } from '@keeco/cordis';
+import { fixToolList } from '@keeco/harness/runtime/agent';
 import type { Agent, AgentHandle, AgentOptions, AgentRegistry } from '@keeco/harness/runtime/agent';
 import {
   SessionFormatUnsupportedError,
@@ -143,7 +153,7 @@ import {
   type SessionPersistence,
   type SessionStore
 } from '@keeco/harness/runtime/session';
-import { toolInputChanged } from '@keeco/harness/runtime/tools';
+import { TOOL_ABORTED_BEFORE_DISPATCH, toolInputChanged } from '@keeco/harness/runtime/tools';
 import type {
   ToolDefinition,
   ToolExecutionResult,
@@ -181,6 +191,7 @@ import type {
   DispatchReceipt,
   QueuedRunClaimRefusal,
   ReceiptBlock,
+  RunInputRecord,
   RunLedgerPort,
   SessionOwnershipRecord,
   SessionRecoveryDisposition
@@ -544,7 +555,6 @@ interface LiveHold {
 }
 
 const MAX_LATE_WRITES = 50;
-class InputReconciliationError extends Error {}
 
 // A crash can leave a durable wait without its turn/end. Never replay it as fresh input.
 function hasUnsupportedWait(agent: Agent, events: readonly SessionEvent[]): boolean {
@@ -973,6 +983,8 @@ export class AgentRunBridge {
           enableSessionContinuity(agent);
         if (input.sessionContext && input.executionBinding?.sessionGuidanceVersion === 3)
           enableGuidedResultPreviews(agent);
+        const fixedTools = !!input.sessionContext && keepsToolList(input.executionBinding);
+        if (fixedTools) fixToolList(agent);
         if (this.approvals) {
           agentCtx.tools.guard(() =>
             typeof agentCtx.get('approval')?.check === 'function'
@@ -1070,7 +1082,8 @@ export class AgentRunBridge {
                           pin.capability === tool.executionPin?.capability
                       )
                   )
-                  .map((tool) => tool.name)
+                  .map((tool) => tool.name),
+                fixedTools ? sessionStartTools : undefined
               )
             : undefined;
         let restoreSources: (() => void) | undefined;
@@ -1100,9 +1113,10 @@ export class AgentRunBridge {
         }
         // Shared by history composition and final prompt assembly: ContextPack
         // accounting must describe the same tool definitions the model receives.
-        const continuedNames = input.executionBinding?.onDemandPluginContext
-          ? undefined
-          : input.sessionContext?.continuedToolNames;
+        const continuedNames =
+          input.executionBinding?.onDemandPluginContext && !fixedTools
+            ? undefined
+            : input.sessionContext?.continuedToolNames;
         const readContinued = (names: readonly string[], signal?: AbortSignal) =>
           discoverContinuedTools(
             names,
@@ -1184,8 +1198,14 @@ export class AgentRunBridge {
             binding
           );
           const initialTools = binding.sessionPreset?.initialTools ?? [];
+          // File tools need a folder; a session without one must not offer them.
+          const folderTools =
+            fixedTools && hasPolicy
+              ? sessionStartTools.filter((name) => workspaceProjectPermission(name))
+              : [];
           const controlled = new Set([
             ...controlledPlugins,
+            ...folderTools,
             ...initialTools,
             'catalog.consult',
             ...(skillReader ? [skillReader] : [])
@@ -1224,6 +1244,7 @@ export class AgentRunBridge {
           const selection =
             !next.length &&
             allowSuggestions &&
+            !fixedTools &&
             input.sessionContext &&
             !suggested.length &&
             assembly.signal
@@ -1246,6 +1267,7 @@ export class AgentRunBridge {
           const primary = [...new Set([...(continuedNames ?? []), ...suggested])];
           const requested = [
             ...fileTools,
+            ...folderTools,
             ...pluginNames,
             ...initialTools,
             ...((binding.onDemandPluginContext
@@ -1309,7 +1331,7 @@ export class AgentRunBridge {
           const projected = visibility
             ? visibility.project(eligible, surface?.visible, record, surface?.optional)
             : eligible.map(modelSchema);
-          return offersConditionalFinish && projected.some(settlesTurn)
+          return offersConditionalFinish && (fixedTools || projected.some(settlesTurn))
             ? projected
             : projected.map((schema) =>
                 schema.name === 'agent.finish' ? finishWithoutCondition(schema) : schema
@@ -1334,7 +1356,7 @@ export class AgentRunBridge {
           agentCtx.tools.guardAvailability(async (exec, facts) => {
             const modeAllowed = taskModeAllowsTool(mode, facts);
             const recheckRefusal = isNativeAvailabilityRefusal(hold.toolRecovery?.call);
-            if ((!hold.toolRecovery || recheckRefusal) && !exec.parent) {
+            if ((!hold.toolRecovery || recheckRefusal) && (!exec.parent || exec.unattended)) {
               const ready =
                 facts &&
                 (!facts.executionPin ||
@@ -1520,7 +1542,7 @@ export class AgentRunBridge {
                       input.executionBinding!.sessionGuidanceVersion,
                       canCoordinateMembers
                     ),
-                    input.localTimeAtStart
+                    input.localTimeAtStart && !fixedTools
                       ? `本次请求开始时的设备本地时间（含日期、星期和 UTC 偏移）为 ${input.localTimeAtStart}。以此解析相对时间，无需为此查找工具或访问位置。优先使用已提供的操作。可在同一范围完成的查询尽量合并，只请求必要字段，已有充分信息时停止搜索。`
                       : ''
                   ]
@@ -1571,6 +1593,12 @@ export class AgentRunBridge {
                     'These operations are available, but their definitions did not fit this request. Load the one you need by exact name with tools.load: ' +
                     visibility.omitted.join(', ')
                 });
+              if (fixedTools && input.localTimeAtStart)
+                result.contexts.push({
+                  name: 'keeco-local-time',
+                  interpolate: false,
+                  text: `Device local time when this request started: ${input.localTimeAtStart}. Resolve relative dates against it.`
+                });
               if (surface && input.executionBinding?.onDemandPluginContext) {
                 const skills =
                   skillReader && tools.has(skillReader)
@@ -1583,7 +1611,8 @@ export class AgentRunBridge {
                     [...skills, ...searchableProducts(surface.productSummaries, tools)],
                     [latestUserText(surface.events), surface.query].filter(Boolean).join('\n'),
                     preferred,
-                    tools
+                    tools,
+                    fixedTools
                   )
                 );
               } else if (surface) {
@@ -1610,7 +1639,7 @@ export class AgentRunBridge {
                         }
                       ];
                     });
-                  if (preferred?.kind === kind) {
+                  if (preferred?.kind === kind && !fixedTools) {
                     const position = rows.findIndex((row) => row.id === preferred.id);
                     if (position > 0) rows.unshift(...rows.splice(position, 1));
                   }
@@ -1810,6 +1839,107 @@ export class AgentRunBridge {
           ? await persistence.stat(SessionId(input.ownership.runtimeSessionId))
           : undefined;
       const resume = input.resume || (prior !== null && storedSession !== undefined);
+      /** Consume what the previous holder already recorded, at the exact position it stopped. */
+      const recoverExactly = async (
+        agent: Agent,
+        signal: AbortSignal,
+        inputs: readonly RunInputRecord[],
+        calls: readonly CallCorrelationRecord[]
+      ) => {
+        let events = await agent.session.readHistory();
+        if (this.ledger.toolBatchRecoveryProtocol === 'native-tool-batch-v1') {
+          const response = nativeResponseRecoveryPlan(ownership, events, inputs, calls);
+          if (response) {
+            consumeNativeResponse(agent, response, AbortSignal.any([signal, hold.abort.signal]));
+            events = await agent.session.readHistory();
+          }
+        }
+        if (
+          this.ledger.settleInterruptedCalls &&
+          hasInterruptedDeliveryReview(ownership, events, inputs, calls)
+        )
+          calls = await settleInterruptedCalls(this.ledger, ownership, calls);
+        const turnPlan = nativeTurnRecoveryPlan(ownership, events, inputs, calls);
+        if (turnPlan) {
+          hold.toolRecovery = {};
+          try {
+            for (const context of turnPlan.contexts)
+              agent.inbox.splice('next-step', agent.inbox.nextStep.length, 0, [context]);
+            discardLegacyOutputContinuations(agent, turnPlan.legacyContinuationIds);
+            if (turnPlan.finish)
+              await finishRecoveredTurn(
+                agent,
+                AbortSignal.any([signal, hold.abort.signal]),
+                turnPlan,
+                turnPlan.reason
+              );
+          } finally {
+            hold.toolRecovery = undefined;
+          }
+          return;
+        }
+        const diskCalls =
+          hold.executionSeal &&
+          this.ledger.listRecoverableResourceCalls &&
+          calls.some(
+            (call) =>
+              !call.receipt && supportsFolderWriteRecovery(call.intent?.executionPin?.capability)
+          )
+            ? await this.ledger.listRecoverableResourceCalls(ownership, hold.executionSeal)
+            : [];
+        const plan = nativeToolRecoveryPlan(
+          ownership,
+          events,
+          inputs,
+          calls,
+          this.ledger.toolBatchRecoveryProtocol === 'native-tool-batch-v1',
+          {
+            pgAtomic: Boolean(
+              this.ledger.resourceCommitProtocol === 'pg-atomic-v1' &&
+              this.ledger.commitResourceResult &&
+              hold.executionSeal
+            ),
+            diskCalls: new Set(diskCalls)
+          }
+        );
+        if (!plan) return;
+        hold.toolRecovery = {};
+        try {
+          await consumeNativeToolReceipts(
+            agent,
+            AbortSignal.any([signal, hold.abort.signal]),
+            plan,
+            this.ledger,
+            async (call, execute) => {
+              if (
+                typeof call !== 'string' &&
+                isNativeAvailabilityRefusal(call) &&
+                (!input.executionBinding ||
+                  hold.executionSeal?.bindingDigest !== input.executionBinding.closureDigest ||
+                  !isBindingIntact(input.executionBinding))
+              )
+                throw new Error('native_tool_receipt_consumption_blocked');
+              const recovery: NonNullable<LiveHold['toolRecovery']> =
+                typeof call === 'string'
+                  ? { finish: call }
+                  : {
+                      call,
+                      ...(!call.receipt ? { reviewedResourceInputIds: [...plan.restored] } : {})
+                    };
+              hold.toolRecovery = recovery;
+              try {
+                const result = await execute();
+                if (!recovery.consumed) throw new Error('native_tool_receipt_consumption_blocked');
+                return result;
+              } finally {
+                hold.toolRecovery = {};
+              }
+            }
+          );
+        } finally {
+          hold.toolRecovery = undefined;
+        }
+      };
       handle = resume
         ? await registry.resume({
             resumeSessionId: SessionId(input.ownership.runtimeSessionId),
@@ -1817,113 +1947,34 @@ export class AgentRunBridge {
             ...(input.parentAgent !== undefined ? { parentAgent: input.parentAgent } : {}),
             setup,
             recover: async (agent: Agent, signal: AbortSignal) => {
-              let events = await agent.session.readHistory();
+              const events = await agent.session.readHistory();
               if (hasUnsupportedWait(agent, events))
                 throw new InputReconciliationError(
                   '原任务的等待状态已不再支持，请核对已完成的操作后重新发起。'
                 );
-              if (!foldInputProcessing(events).unresolved.size) return;
-              if (this.ledger.toolReceiptRecoveryProtocol !== 'native-tool-receipt-v1') return;
               const inputs = await this.ledger.loadRunInputs(ownership.runId);
-              const calls = await this.ledger.loadCorrelations(ownership.runId);
-              hostRecovery = resumeHostInterruptedModel(agent, ownership, inputs, calls, events);
-              if (hostRecovery) return;
-              if (this.ledger.toolBatchRecoveryProtocol === 'native-tool-batch-v1') {
-                const response = nativeResponseRecoveryPlan(ownership, events, inputs, calls);
-                if (response) {
-                  consumeNativeResponse(
-                    agent,
-                    response,
-                    AbortSignal.any([signal, hold.abort.signal])
-                  );
-                  events = await agent.session.readHistory();
-                }
-              }
-              const turnPlan = nativeTurnRecoveryPlan(ownership, events, inputs, calls);
-              if (turnPlan) {
-                hold.toolRecovery = {};
-                try {
-                  for (const context of turnPlan.contexts)
-                    agent.inbox.splice('next-step', agent.inbox.nextStep.length, 0, [context]);
-                  discardLegacyOutputContinuations(agent, turnPlan.legacyContinuationIds);
-                  if (turnPlan.finish)
-                    await finishRecoveredTurn(
-                      agent,
-                      AbortSignal.any([signal, hold.abort.signal]),
-                      turnPlan,
-                      turnPlan.reason
-                    );
-                } finally {
-                  hold.toolRecovery = undefined;
-                }
+              let calls = await this.ledger.loadCorrelations(ownership.runId);
+              const interrupted = () =>
+                resumeInterruptedRun(agent, this.ledger, ownership, inputs, calls);
+              if (!foldInputProcessing(events).unresolved.size) {
+                await settleInterruptedCalls(this.ledger, ownership, calls);
                 return;
               }
-              const diskCalls =
-                hold.executionSeal &&
-                this.ledger.listRecoverableResourceCalls &&
-                calls.some(
-                  (call) =>
-                    !call.receipt &&
-                    supportsFolderWriteRecovery(call.intent?.executionPin?.capability)
-                )
-                  ? await this.ledger.listRecoverableResourceCalls(ownership, hold.executionSeal)
-                  : [];
-              const plan = nativeToolRecoveryPlan(
-                ownership,
-                events,
-                inputs,
-                calls,
-                this.ledger.toolBatchRecoveryProtocol === 'native-tool-batch-v1',
-                {
-                  pgAtomic: Boolean(
-                    this.ledger.resourceCommitProtocol === 'pg-atomic-v1' &&
-                    this.ledger.commitResourceResult &&
-                    hold.executionSeal
-                  ),
-                  diskCalls: new Set(diskCalls)
-                }
-              );
-              if (!plan) return;
-              hold.toolRecovery = {};
-              try {
-                await consumeNativeToolReceipts(
-                  agent,
-                  AbortSignal.any([signal, hold.abort.signal]),
-                  plan,
-                  this.ledger,
-                  async (call, execute) => {
-                    if (
-                      typeof call !== 'string' &&
-                      isNativeAvailabilityRefusal(call) &&
-                      (!input.executionBinding ||
-                        hold.executionSeal?.bindingDigest !==
-                          input.executionBinding.closureDigest ||
-                        !isBindingIntact(input.executionBinding))
-                    )
-                      throw new Error('native_tool_receipt_consumption_blocked');
-                    const recovery: NonNullable<LiveHold['toolRecovery']> =
-                      typeof call === 'string'
-                        ? { finish: call }
-                        : {
-                            call,
-                            ...(!call.receipt
-                              ? { reviewedResourceInputIds: [...plan.restored] }
-                              : {})
-                          };
-                    hold.toolRecovery = recovery;
-                    try {
-                      const result = await execute();
-                      if (!recovery.consumed)
-                        throw new Error('native_tool_receipt_consumption_blocked');
-                      return result;
-                    } finally {
-                      hold.toolRecovery = {};
-                    }
-                  }
-                );
-              } finally {
-                hold.toolRecovery = undefined;
+              if (hostCancelledModel(calls) && (hostRecovery = await interrupted())) return;
+              if (this.ledger.toolReceiptRecoveryProtocol === 'native-tool-receipt-v1') {
+                await recoverExactly(agent, signal, inputs, calls);
+                calls = await this.ledger.loadCorrelations(ownership.runId);
               }
+              const recovered = await agent.session.readHistory();
+              const { restored } = nativeRecoveryProof(
+                this.ledger,
+                ownership,
+                recovered,
+                inputs,
+                calls
+              );
+              if ([...foldInputProcessing(recovered).unresolved].some((id) => !restored.has(id)))
+                hostRecovery = await interrupted();
             }
           })
         : await registry.create({
@@ -1959,41 +2010,15 @@ export class AgentRunBridge {
       const recoveryCalls = proof.unresolved.size
         ? await this.ledger.loadCorrelations(ownership.runId)
         : [];
-      const recovery =
-        proof.unresolved.size && this.ledger.modelEntryProtocol === 'native-model-entry-v1'
-          ? nativeInputRecoveryPlan(ownership, recoveryEvents, persisted, recoveryCalls, {
-              allowNewInputs:
-                this.ledger.modelInputContinuationProtocol === 'native-input-continuation-v1'
-            })
-          : {
-              restored: new Set<string>(),
-              continuedFrom: undefined,
-              receiptReplay: undefined,
-              deferredInputIds: undefined
-            };
-      const toolRecovery =
-        !recovery.restored.size &&
-        this.ledger.toolReceiptRecoveryProtocol === 'native-tool-receipt-v1'
-          ? nativeToolRecoveryPlan(
-              ownership,
-              recoveryEvents,
-              persisted,
-              recoveryCalls,
-              this.ledger.toolBatchRecoveryProtocol === 'native-tool-batch-v1'
-            )
+      const proven =
+        proof.unresolved.size && !hostRecovery
+          ? nativeRecoveryProof(this.ledger, ownership, recoveryEvents, persisted, recoveryCalls)
           : undefined;
-      const turnRecovery =
-        !recovery.restored.size &&
-        !toolRecovery &&
-        this.ledger.toolReceiptRecoveryProtocol === 'native-tool-receipt-v1'
-          ? nativeTurnRecoveryPlan(ownership, recoveryEvents, persisted, recoveryCalls)
-          : undefined;
-      const recoverable =
-        hostRecovery ??
-        turnRecovery?.restored ??
-        (toolRecovery?.pending.length === 0 ? toolRecovery.restored : recovery.restored);
-      hold.inputSuccessor = recovery.continuedFrom;
-      hold.receiptReplay = recovery.receiptReplay;
+      const recovery = proven?.input;
+      const toolRecovery = proven?.tool;
+      const recoverable = hostRecovery ?? proven?.restored ?? new Set<string>();
+      hold.inputSuccessor = recovery?.continuedFrom;
+      hold.receiptReplay = recovery?.receiptReplay;
       hold.recoveringInput = recoverable.size > 0;
       // Check the whole batch before waking a driver or changing its inbox.
       // A prepared proof only permits restoring claims; dispatch rechecks it.
@@ -2028,17 +2053,18 @@ export class AgentRunBridge {
         } else if (
           pending.deliveryBoundary !== 'tool' ||
           pending.sessionEventSeq !== undefined ||
-          // A recovered batch has just reached the boundary this input was waiting for.
-          toolRecovery
+          // Recovery has just reached the boundary this input was waiting for.
+          toolRecovery ||
+          hostRecovery
         )
           await this.handPersistedInputToLoop(
             hold,
             ownedHandle.agent,
             pending,
             recoverable.has(pending.inputId) ||
-              ((toolRecovery !== undefined || turnRecovery !== undefined) &&
+              ((toolRecovery !== undefined || proven?.turn !== undefined) &&
                 recoverable.size > 0) ||
-              recovery.continuedFrom?.inputIds.includes(pending.inputId) ||
+              recovery?.continuedFrom?.inputIds.includes(pending.inputId) ||
               pending.deliveryBoundary === 'tool'
               ? 'steer'
               : 'followup',
@@ -2048,7 +2074,7 @@ export class AgentRunBridge {
       if (this.closing) throw new Error('run_bridge_closed');
       ownedHandle.agent.resumePending({
         recoveringInputs: resume && persisted.some((row) => !isRunInputProcessed(row)),
-        nextStepOnly: Boolean(recovery.deferredInputIds?.size)
+        nextStepOnly: Boolean(recovery?.deferredInputIds?.size)
       });
       let disposal: Promise<void> | undefined;
       let fullyDisposed = false;
@@ -2676,6 +2702,24 @@ export function dispatchCallId(options: GenerateOptions): string {
  * StreamAssembler (F04.1) and recorded exactly once no matter how many
  * terminal chunks a violating adapter emits (F04.2).
  */
+/** Whether every effect of a call stays in the session workspace, where a later call can check it. */
+function withinWorkspace(
+  facts: Pick<NonNullable<ReturnType<ToolRuntime['dispatchFacts']>>, 'effects' | 'executionPin'> & {
+    readonly sideEffect: string;
+  },
+  args: Record<string, unknown>
+): boolean {
+  const capability = facts.executionPin?.capability;
+  if (facts.effects) {
+    const hosts = facts.effects.network === undefined ? undefined : args[facts.effects.network];
+    return hosts === undefined || (Array.isArray(hosts) && hosts.length === 0);
+  }
+  return (
+    supportsFolderWriteRecovery(capability) ||
+    (facts.sideEffect === 'none' && !!capability && !!workspaceProjectPermission(capability))
+  );
+}
+
 /** Every native tool uses the SAME claim-time writer fence as model dispatch.
  * The around-dispatch boundary writes intent before the body and receipt
  * before the loop consumes its result. It includes nested calls, Office and
@@ -2695,7 +2739,14 @@ function attachDurableToolDispatch(
         throw new Error('native_tool_log_unconfirmed', { cause });
       });
   };
-  const superseded = new WeakSet<object>();
+  const refusedBeforeDispatch = new WeakMap<
+    object,
+    'tool-input-changed' | 'prior-effect-unconfirmed' | 'prior-operation-confirmation-required'
+  >();
+  const refusalIntent = (priorEffectUnconfirmed?: boolean) => ({
+    notDispatched: true as const,
+    ...(priorEffectUnconfirmed ? { priorEffectUnconfirmed: true as const } : {})
+  });
   const detachDispatch = ctx.on('tools/execute', async (exec, next) => {
     const sessionId = exec.agent?.id;
     if (!sessionId) return next(); // Non-agent callers retain their own authority.
@@ -2757,12 +2808,20 @@ function attachDurableToolDispatch(
       arguments: exec.arguments as Record<string, unknown>,
       ...(facts.requestedArguments ? { requestedArguments: facts.requestedArguments } : {}),
       ...(original?.receipt && original.intent?.notDispatched
-        ? { notDispatched: true as const }
+        ? refusalIntent(original.intent.priorEffectUnconfirmed)
         : {}),
+      ...(facts.businessOperation ? { businessOperation: facts.businessOperation } : {}),
       ...(facts.executionPin ? { executionPin: facts.executionPin } : {}),
       ...(facts.display ? { display: facts.display } : {}),
       ...(facts.activity ? { activity: facts.activity } : {}),
       sideEffect: facts.sideEffect,
+      ...((
+        original
+          ? original.intent?.withinWorkspace
+          : withinWorkspace(facts, exec.arguments as Record<string, unknown>)
+      )
+        ? { withinWorkspace: true as const }
+        : {}),
       schemaDigest: `sha256:${sha256Hex(JSON.stringify(facts.parameters))}`
     };
     if (exec.agent) await flushCall(hold, exec.agent);
@@ -2800,10 +2859,27 @@ function attachDurableToolDispatch(
       if (!result.isError && result.concludesTurn) (exec as ToolRunContext).concludeTurn();
       return result;
     }
-    if (begin.state === 'refused' && begin.reason === 'tool-input-changed') {
-      // The run lock saw a steer after the policy check. Commit a refusal, never a body intent.
-      superseded.add(exec);
-      const { reason, info } = toolInputChanged();
+    if (
+      begin.state === 'refused' &&
+      (begin.reason === 'tool-input-changed' ||
+        begin.reason === 'prior-effect-unconfirmed' ||
+        begin.reason === 'prior-operation-confirmation-required')
+    ) {
+      // The run lock refused the operation after the policy check. Persist only the refusal.
+      refusedBeforeDispatch.set(exec, begin.reason);
+      const { reason, info } =
+        begin.reason === 'tool-input-changed'
+          ? toolInputChanged()
+          : begin.reason === 'prior-operation-confirmation-required'
+            ? {
+                reason: '同一对象已有生效记录，本次未发送。请用户核对后确认是否发起新操作。',
+                info: { name: 'PriorOperation', code: 'PRIOR_OPERATION_CONFIRMATION_REQUIRED' }
+              }
+            : {
+                reason:
+                  '此前相同的外部操作可能已生效，结果待核对。本次请求未发送。请只查询外部记录，无法核实时告知用户，不要重复提交。',
+                info: { name: 'PriorEffectUnconfirmed', code: 'PRIOR_EFFECT_UNCONFIRMED' }
+              };
       return {
         isError: true,
         error: { message: reason, info },
@@ -2815,6 +2891,10 @@ function attachDurableToolDispatch(
         new Error(begin.state === 'refused' ? begin.reason : `native_tool_${begin.state}`),
         { code: begin.state === 'external-unknown' ? 'EXTERNAL_UNKNOWN' : 'DISPATCH_REFUSED' }
       );
+    if (begin.businessOperation)
+      Object.defineProperty(exec, 'businessOperation', {
+        value: Object.freeze(begin.businessOperation)
+      });
     const record = {
       runId: ownership.runId,
       callId,
@@ -2902,7 +2982,7 @@ function attachDurableToolDispatch(
         // external-effect body was interrupted before its report could count.
         const code = result.isError ? result.error.info?.code : undefined;
         const knownFailure =
-          code === 'ABORTED_BEFORE_DISPATCH' ||
+          code === TOOL_ABORTED_BEFORE_DISPATCH ||
           code === 'DISPATCH_REFUSED' ||
           code === 'MCP_REFUSED' ||
           code === 'MCP_TOOL_ERROR';
@@ -2921,8 +3001,13 @@ function attachDurableToolDispatch(
             : exec.signal.aborted
               ? 'cancelled'
               : 'failed';
+        const proof =
+          !result.isError && facts.businessOperation?.check && begin.businessOperation
+            ? facts.operationEvidence?.(result.value)
+            : undefined;
         return {
           outcome,
+          ...(proof ? { operationEvidence: proof } : {}),
           toolResultVersion: 'native-tool-result-v1',
           result,
           ...(result.isError ? { reason: result.error.message } : {})
@@ -2998,7 +3083,7 @@ function attachDurableToolDispatch(
     }
   });
   const detachRefusal = ctx.on('tools/commit', async (exec, result, state) => {
-    if ((state.dispatched && !superseded.has(exec)) || !exec.agent) return;
+    if ((state.dispatched && !refusedBeforeDispatch.has(exec)) || !exec.agent) return;
     const hold = holds.get(exec.agent.id);
     if (!hold || hold.lost) throw new Error('native_tool_writer_required');
     // Only failures may bypass execution. Persist their exact model-facing
@@ -3039,7 +3124,10 @@ function attachDurableToolDispatch(
             ...(declaration ? { applicationDeclaration: declaration } : {}),
             arguments: exec.arguments as Record<string, unknown>,
             ...(facts?.requestedArguments ? { requestedArguments: facts.requestedArguments } : {}),
-            notDispatched: true as const,
+            ...refusalIntent(
+              original?.intent?.priorEffectUnconfirmed ||
+                refusedBeforeDispatch.get(exec) === 'prior-effect-unconfirmed'
+            ),
             // An unknown-tool refusal has no executable definition. Record that
             // absence explicitly; this receipt can never authorize a dispatch.
             sideEffect: facts?.sideEffect ?? 'none',
@@ -3092,7 +3180,7 @@ function attachDurableToolDispatch(
         intent
       },
       {
-        outcome: 'failed',
+        outcome: result.error.info?.code === TOOL_ABORTED_BEFORE_DISPATCH ? 'cancelled' : 'failed',
         toolResultVersion: 'native-tool-result-v1',
         result,
         reason: result.error.message
@@ -3422,6 +3510,7 @@ function attachDurableDispatch(
         throw new LlmDispatchBlockedError(`dispatch ${callId} refused: ${begin.reason}`);
       if (modelInput) sealedModelInputs.set(options, modelInput);
       let modelEntered = false;
+      let entryUnconfirmed = false;
       if (deferModelEntry) {
         modelEntryGates.set(options, async () => {
           if (continuation && Date.now() >= inputDeadline)
@@ -3433,6 +3522,8 @@ function attachDurableDispatch(
               attemptId,
               requestDigest: modelInput!.requestDigest
             }).catch((cause: unknown) => {
+              entryUnconfirmed = true;
+              recordLateWrite(hold, callId, cause);
               throw new LlmDispatchBlockedError('native_model_entry_unconfirmed', { cause });
             }))
           )
@@ -3616,6 +3707,10 @@ function attachDurableDispatch(
                   : `dispatch ${callId} failed (${chunk.reason.kind})`;
               const cause = adapterFailureCause(chunk);
               const provider = isProviderHttpError(cause) ? cause : undefined;
+              // Exhausted repeats wrap the provider error whose spend is still owed.
+              const origin = cause instanceof Error ? cause.cause : undefined;
+              const spent =
+                provider?.usage ?? (isProviderHttpError(origin) ? origin.usage : undefined);
               const status = provider?.status;
               const failure = {
                 ...chunk.reason.failure,
@@ -3667,7 +3762,7 @@ function attachDurableDispatch(
                   chunk.reason.kind === 'aborted' ? 'cancelled' : 'failed',
                   failedResult,
                   reason,
-                  usage !== undefined ? usageChunkToUsage(usage) : provider?.usage,
+                  usage !== undefined ? usageChunkToUsage(usage) : spent,
                   assembler.receiptBlocks()
                 )
               );
@@ -3877,6 +3972,8 @@ function attachDurableDispatch(
       } catch (error) {
         streamThrew = true;
         retractToolDrafts();
+        // Entry may have committed. A synthetic failure receipt would allow replay after takeover.
+        if (entryUnconfirmed) throw error;
         if (
           error instanceof LlmDispatchBlockedError &&
           deferModelEntry &&
@@ -3984,7 +4081,7 @@ function attachDurableDispatch(
         // A canceled consumer closes an async generator with return(), which
         // bypasses catch. Preserve that interrupted dispatch's receipt before
         // releasing the writer, including usage already observed in-stream.
-        if (!streamThrew && !receiptRecorded) {
+        if (!streamThrew && !entryUnconfirmed && !receiptRecorded) {
           await commitDispatchReceipt(
             ledger,
             record,

@@ -72,8 +72,11 @@ mac:
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
     NSScreenCaptureUsageDescription: KeeCo 仅在你授权后读取电脑操作窗口，用于智能体观察和会话预览。
-    NSCalendarsUsageDescription: KeeCo 读取你选择的日历，用于整理日程和提醒会议。
-    NSCalendarsFullAccessUsageDescription: KeeCo 读取你选择的日历，用于整理日程和提醒会议。
+    NSCalendarsUsageDescription: KeeCo 按你的要求查看、新建和修改日程。
+    NSCalendarsFullAccessUsageDescription: KeeCo 按你的要求查看、新建和修改日程。
+    NSRemindersUsageDescription: KeeCo 按你的要求查看、新建和完成提醒事项。
+    NSRemindersFullAccessUsageDescription: KeeCo 按你的要求查看、新建和完成提醒事项。
+    NSContactsUsageDescription: KeeCo 按你的要求查找、新建和修改联系人。
     NSAudioCaptureUsageDescription: KeeCo 在你选择系统声音录制会议时需要采集参会者的声音。
     NSMicrophoneUsageDescription: KeeCo 在你使用语音输入或会议录音时需要访问麦克风。
   # Signing identity comes from the release environment; unsigned local builds

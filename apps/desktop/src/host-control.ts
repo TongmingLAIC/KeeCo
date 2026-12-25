@@ -1,7 +1,6 @@
 import type { MeetingLaunchReceipt } from '@keeco/contracts';
-import type { SystemCalendarPort } from '@keeco/contracts';
 import type { HostNetworkResolver } from '@keeco/contracts';
-import type { AgendaReminderBatch, AgendaReminderReceipt } from '@keeco/contracts';
+import type { SystemNotification } from '@keeco/contracts';
 /**
  * Private host-control listener (Unix domain socket, or a named pipe on
  * Windows) inside the 0700 run directory.
@@ -23,7 +22,8 @@ import { dirname } from 'node:path';
 import {
   HostControlSession,
   type ControlFileSelectionPort,
-  type ControlVaultPort
+  type ControlVaultPort,
+  type SystemRecordsHost
 } from './control-core.js';
 import { CONTROL_MAX_LINE_BYTES, type ControlHostInfo } from './protocol.js';
 
@@ -39,8 +39,8 @@ export interface HostControlServerOptions {
   resolveSystemProxy?: HostNetworkResolver;
   onBatteryPower?: () => boolean;
   openMeeting?: (url: string, meetingCode?: string) => Promise<MeetingLaunchReceipt | void>;
-  systemCalendar?: SystemCalendarPort;
-  syncAgendaReminders?: (batch: AgendaReminderBatch) => Promise<AgendaReminderReceipt>;
+  systemRecords?: SystemRecordsHost;
+  showNotification?: (notification: SystemNotification) => void;
   hostInfo: ControlHostInfo;
   platform: string;
   log: (event: string, detail?: string) => void;
@@ -184,9 +184,9 @@ export class HostControlServer {
         ...(this.options.onBatteryPower ? { onBatteryPower: this.options.onBatteryPower } : {}),
         ...(this.options.chooseProject ? { chooseProject: this.options.chooseProject } : {}),
         ...(this.options.openMeeting ? { openMeeting: this.options.openMeeting } : {}),
-        ...(this.options.systemCalendar ? { systemCalendar: this.options.systemCalendar } : {}),
-        ...(this.options.syncAgendaReminders
-          ? { syncAgendaReminders: this.options.syncAgendaReminders }
+        ...(this.options.systemRecords ? { systemRecords: this.options.systemRecords } : {}),
+        ...(this.options.showNotification
+          ? { showNotification: this.options.showNotification }
           : {}),
         ...(this.options.nativeBrowser ? { nativeBrowser: this.options.nativeBrowser } : {}),
         hostInfo: this.options.hostInfo,

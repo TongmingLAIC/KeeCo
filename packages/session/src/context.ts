@@ -216,23 +216,54 @@ const canonical = (value: unknown): string => {
   return JSON.stringify(value) ?? 'null';
 };
 
+function historyNotice(payload: Record<string, unknown>) {
+  const failure = payload.failure as { code?: unknown } | undefined;
+  if (payload.lastEventType !== 'run.settled' || failure?.code !== 'unknown_side_effect')
+    return canonical(payload);
+  // The settlement diagnostic can quote the tool's private error.
+  return canonical({
+    ...payload,
+    failure: {
+      code: failure.code,
+      message:
+        'A previous action may have taken effect. Check the actual state before continuing. Do not repeat an unconfirmed action.'
+    }
+  });
+}
+
 const CONTEXT_ACTOR = { type: 'service' as const, id: 'context-builder' };
 /** Inherited text a fork keeps in its session row. */
 const FORK_CONTEXT_CHARS = 200_000;
+
+/** What the owners of recorded tool results say about a call. The Session knows no tool of theirs. */
+export interface RecordedResultFacts {
+  /** The result represents nested reads. Do not replay their individual calls or summarize their contents. */
+  aggregatesReads(tool: string): boolean;
+  /** Only the status of a failed call may stay in history. */
+  withholdsFailure(tool: string): boolean;
+  /** The locator kept beside a succeeded receipt. It names a resource and grants nothing. */
+  reference(
+    tool: string,
+    result: Readonly<Record<string, unknown>>
+  ): Readonly<Record<string, unknown>> | undefined;
+}
 
 export class SessionContextService {
   private readonly store: SessionStore & SessionProjectionStore;
   private readonly admission: SessionAdmissionStore;
   private readonly runs: ContextRunPort;
+  private readonly recordedResults: RecordedResultFacts;
 
   constructor(deps: {
     store: SessionStore & SessionProjectionStore;
     admission: SessionAdmissionStore;
     runs: ContextRunPort;
+    recordedResults: RecordedResultFacts;
   }) {
     this.store = deps.store;
     this.admission = deps.admission;
     this.runs = deps.runs;
+    this.recordedResults = deps.recordedResults;
   }
 
   /**
@@ -491,18 +522,34 @@ export class SessionContextService {
       inputId: null,
       runId: null,
       adoptedByRequest: null,
-      text: canonical(this.payloadOf(item)),
+      text: historyNotice(this.payloadOf(item)),
       seq: this.throughOf(item)
     }));
     // A question yields its Run. The next Run still needs the completed tool
     // evidence from before that question, rather than starting from messages
     // alone. These complete receipts remain explicitly trace data, not new
     // instructions or new execution grants.
+    const callKey = (item: (typeof items)[number], callId = this.payloadOf(item).callId) =>
+      `${String(this.payloadOf(item).runId)} ${String(callId)}`;
+    const nestedReadParents = new Set(
+      items
+        .filter(
+          (item) =>
+            item.kind === 'call' &&
+            this.recordedResults.aggregatesReads(String(this.payloadOf(item).tool))
+        )
+        .map((item) => callKey(item))
+    );
+    const nestedRead = (item: (typeof items)[number]) => {
+      const outer = /^(.+)\.\d+$/.exec(String(this.payloadOf(item).callId))?.[1];
+      return outer !== undefined && nestedReadParents.has(callKey(item, outer));
+    };
     const callItems = items
       .filter(
         (item) =>
           item.kind === 'call' &&
           !item.parentItemId &&
+          !nestedRead(item) &&
           this.payloadOf(item).kind !== 'model' &&
           // Keep plans as historical progress and result pages as source
           // evidence. Other run-local control tools stay excluded.
@@ -530,7 +577,14 @@ export class SessionContextService {
       // Preserve the actual saved file locator and filename together even
       // alongside the complete tool receipt. This
       // is tool receipt data, never an assistant claim or an access grant.
-      const facts = trace as { tool?: unknown; outcome?: unknown; result?: unknown };
+      const facts = trace as {
+        tool?: unknown;
+        outcome?: unknown;
+        result?: unknown;
+        priorEffectUnconfirmed?: unknown;
+        reviewedEffect?: unknown;
+        notDispatched?: unknown;
+      };
       const result =
         facts && typeof facts.result === 'object' && facts.result !== null
           ? (facts.result as Record<string, unknown>)
@@ -567,41 +621,21 @@ export class SessionContextService {
           });
         continue;
       }
-      const documentReference =
-        facts?.outcome === 'succeeded' &&
-        ['office.use', 'session.office', 'plugin.keeco-office'].includes(String(facts.tool)) &&
-        typeof result?.documentId === 'string' &&
-        result.documentId.length <= 256 &&
-        typeof result?.sourceName === 'string' &&
-        result.sourceName.length <= 255
-          ? {
-              documentId: result.documentId,
-              sourceName: result.sourceName,
-              ...(typeof result.format === 'string' && result.format.length <= 16
-                ? { format: result.format }
-                : {}),
-              ...(typeof result.version === 'number' && Number.isFinite(result.version)
-                ? { version: result.version }
-                : {}),
-              ...(typeof result.digest === 'string' && result.digest.length <= 128
-                ? { digest: result.digest }
-                : {})
-            }
+      const tool = typeof facts.tool === 'string' ? facts.tool : undefined;
+      const reference =
+        tool !== undefined && facts.outcome === 'succeeded' && result
+          ? this.recordedResults.reference(tool, result)
           : undefined;
       // Unsuccessful resource calls have no readable result. Carry only their
       // status; arguments and error payloads must not become unverified history.
-      const failedResourceCall =
-        typeof facts.tool === 'string' &&
-        (facts.tool.startsWith('data.') ||
-          facts.tool.startsWith('office.') ||
-          [
-            'session.office',
-            'plugin.keeco-office',
-            'memory.read',
-            'agent.result',
-            'session.evidence.read'
-          ].includes(facts.tool)) &&
-        (facts.outcome === 'failed' || facts.outcome === 'cancelled');
+      const refused = facts.priorEffectUnconfirmed === true;
+      const statusOnly =
+        refused ||
+        facts.outcome === 'external-unknown' ||
+        (tool !== undefined &&
+          (facts.outcome === 'failed' || facts.outcome === 'cancelled') &&
+          (['agent.result', 'session.evidence.read'].includes(tool) ||
+            this.recordedResults.withholdsFailure(tool)));
       const receipt: ContextSection = {
         role: 'notice',
         sourceItemId: item.itemId,
@@ -613,11 +647,23 @@ export class SessionContextService {
         // nested result keys here would produce a different digest when the
         // summary reader later hydrates that same receipt from its owner.
         text: JSON.stringify(
-          failedResourceCall
-            ? { tool: facts.tool, outcome: facts.outcome, callId: payload.callId }
+          statusOnly
+            ? {
+                tool,
+                outcome: facts.outcome,
+                callId: payload.callId,
+                ...(facts.reviewedEffect
+                  ? {
+                      reviewedEffect: facts.reviewedEffect,
+                      ...(facts.notDispatched ? { notDispatched: true } : {})
+                    }
+                  : {}),
+                ...(refused ? { notDispatched: true, priorEffectUnconfirmed: true } : {})
+              }
             : {
                 traceReference: item.itemId,
-                ...(documentReference ? { documentReference } : {}),
+                ...reference,
+                ...(nestedReadParents.has(callKey(item)) ? { nestedReads: true } : {}),
                 trace,
                 truncated: false
               }
@@ -628,14 +674,14 @@ export class SessionContextService {
         value && typeof value === 'object' && 'status' in value ? value.status : undefined;
       if (
         options.readHistory &&
-        typeof facts.tool === 'string' &&
-        options.readHistory.tools.has(facts.tool) &&
+        tool !== undefined &&
+        options.readHistory.tools.has(tool) &&
         facts.outcome === 'succeeded' &&
-        !documentReference &&
+        !reference &&
         result?.isError !== true &&
         (status === undefined || status === 'completed')
       ) {
-        reads.push({ tool: facts.tool, section: receipt });
+        reads.push({ tool, section: receipt });
       } else noticeSections.push(receipt);
     }
     if (reads.length && options.readHistory) {

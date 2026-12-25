@@ -495,10 +495,19 @@ const legacySessionPresetIds = [
   'web-development'
 ] as const;
 
+const sessionGuidanceVersions = [1, 2, 3, 4, 5] as const;
+export type SessionGuidanceVersion = (typeof sessionGuidanceVersions)[number];
+
+/** Whether the Run writes tools and history in the form that providers can cache across turns. */
+export const keepsToolList = (
+  binding: Pick<ExecutionBinding, 'sessionGuidanceVersion'> | null | undefined
+): boolean => binding?.sessionGuidanceVersion === 5;
+
 export interface ExecutionBinding {
   /** Omission preserves the original instructions and pre-dispatch feedback.
-   * Version 1 keeps those instructions with the current tool checks. */
-  readonly sessionGuidanceVersion?: 1 | 2 | 3 | 4;
+   * Version 1 keeps those instructions with the current tool checks. Version 5 also
+   * keeps one tool list for the session and repeats earlier turns as they were sent. */
+  readonly sessionGuidanceVersion?: SessionGuidanceVersion;
   readonly sessionContinuityVersion?: 1;
   /** Historical runs retain these sealed facts for continuation and replay. */
   readonly sessionPreset?: {
@@ -688,18 +697,68 @@ function assertRowId(value: string, field: string): void {
 }
 
 /** Opaque bounded string; min/max come from the owning domain (see above). */
-function assertOpaqueString(value: string, field: string, min: number, max: number): void {
+function assertOpaqueString(
+  value: unknown,
+  field: string,
+  min: number,
+  max: number
+): asserts value is string {
   if (typeof value !== 'string' || value.length < min || value.length > max)
     throw new Error(
       `execution binding: ${field} must be a string of ${min}..${max} characters (domain rule)`
     );
 }
 
+export function accountProofForPrincipal(
+  value: unknown,
+  kind: PrincipalSubject['kind'],
+  source: PrincipalSource
+): ExecutionPrincipal['accountAuthentication'] {
+  if (value === undefined) {
+    if (source === 'http-device')
+      throw new Error('execution binding: device resource proof required');
+    return undefined;
+  }
+  if (
+    kind !== 'user' ||
+    !value ||
+    typeof value !== 'object' ||
+    !('accountId' in value) ||
+    !('kind' in value)
+  )
+    throw new Error('execution binding: invalid account authentication provenance');
+  const { accountId } = value;
+  assertOpaqueString(accountId, 'account.accountId', 1, 200);
+  if (
+    value.kind === 'account-session' &&
+    ['http-session', 'ws-session', 'automation', 'peer-device'].includes(source) &&
+    'sessionId' in value
+  ) {
+    const { sessionId } = value;
+    assertOpaqueString(sessionId, 'account.sessionId', 1, 200);
+    return { kind: value.kind, accountId, sessionId };
+  }
+  if (
+    value.kind === 'device-resource' &&
+    ['http-device', 'peer-device'].includes(source) &&
+    'deviceId' in value &&
+    'generation' in value
+  ) {
+    const { deviceId, generation } = value;
+    assertOpaqueString(deviceId, 'account.deviceId', 1, 200);
+    if (typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 1)
+      throw new Error('execution binding: invalid device credential generation');
+    return { kind: value.kind, accountId, deviceId, generation };
+  }
+  throw new Error('execution binding: invalid account authentication provenance');
+}
+
 function assertDigest(value: string, field: string): void {
   if (!DIGEST.test(value)) throw new Error(`execution binding: ${field} must be sha256:<64 hex>`);
 }
 
-function stableStringify(value: unknown): string {
+/** Object keys in a fixed order, so the text survives a store that sorts them. */
+export function stableStringify(value: unknown): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
   if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
   const entries = Object.entries(value as Record<string, unknown>)
@@ -796,10 +855,7 @@ export function buildExecutionBinding(
   const inheritsSession = inheritsSessionCapabilities(source);
   if (
     source.sessionGuidanceVersion !== undefined &&
-    source.sessionGuidanceVersion !== 1 &&
-    source.sessionGuidanceVersion !== 2 &&
-    source.sessionGuidanceVersion !== 3 &&
-    source.sessionGuidanceVersion !== 4
+    !sessionGuidanceVersions.includes(source.sessionGuidanceVersion)
   )
     throw new Error('invalid_session_guidance_version');
   if (
@@ -901,32 +957,13 @@ export function buildExecutionBinding(
     )
       throw new Error('execution binding: invalid local owner authentication provenance');
   }
-  if (principal.accountAuthentication) {
-    const proof = principal.accountAuthentication;
-    if (
-      principal.subject.kind !== 'user' ||
-      principal.machine ||
-      principal.delegatedBy ||
-      (proof.kind === 'account-session'
-        ? !['http-session', 'ws-session', 'automation', 'peer-device'].includes(principal.source)
-        : proof.kind !== 'device-resource' ||
-          !['http-device', 'peer-device'].includes(principal.source))
-    )
-      throw new Error('execution binding: invalid account authentication provenance');
-    assertOpaqueString(proof.accountId, 'account.accountId', 1, 200);
-    if (proof.kind === 'account-session')
-      assertOpaqueString(proof.sessionId, 'account.sessionId', 1, 200);
-    else {
-      assertOpaqueString(proof.deviceId, 'account.deviceId', 1, 200);
-      if (!Number.isSafeInteger(proof.generation) || proof.generation < 1)
-        throw new Error('execution binding: invalid device credential generation');
-    }
-  }
-  if (
-    principal.source === 'http-device' &&
-    principal.accountAuthentication?.kind !== 'device-resource'
-  )
-    throw new Error('execution binding: device resource proof required');
+  if (principal.accountAuthentication && (principal.machine || principal.delegatedBy))
+    throw new Error('execution binding: invalid account authentication provenance');
+  accountProofForPrincipal(
+    principal.accountAuthentication,
+    principal.subject.kind,
+    principal.source
+  );
   // Machine provenance consistency: a machine-channel principal MUST
   // carry its non-secret authorization facts (source alone would dodge
   // credential/scope revalidation), they must name the SAME channel, and
@@ -1366,10 +1403,7 @@ export function isBindingIntact(binding: ExecutionBinding): boolean {
     return false;
   if (
     binding.sessionGuidanceVersion !== undefined &&
-    binding.sessionGuidanceVersion !== 1 &&
-    binding.sessionGuidanceVersion !== 2 &&
-    binding.sessionGuidanceVersion !== 3 &&
-    binding.sessionGuidanceVersion !== 4
+    !sessionGuidanceVersions.includes(binding.sessionGuidanceVersion)
   )
     return false;
   if (binding.schemaVersion === BINDING_SCHEMA_VERSION) {
@@ -1432,6 +1466,7 @@ export function invocationOf(
     modelIdentifier: model?.identifier ?? null,
     modelCatalogId: model?.modelCatalogId ?? null,
     modelSemanticDigest: model ? modelDispatchDigest(model) : null,
+    ...(keepsToolList(binding) ? { keepsToolList: true as const } : {}),
     ...(model?.modelCatalogId
       ? {
           modelRouting: {

@@ -3,7 +3,7 @@ kind: Agent
 metadata:
   namespace: keeco
   name: kee
-  version: 2.2.5
+  version: 2.2.6
   title: KeeBot
 spec:
   path: agents/kee.json
@@ -11,14 +11,13 @@ spec:
     skills: [get-to-know, follow-through, attention, daily-brief, stand-in]
   uses:
     skills: [get-to-know, follow-through, attention, daily-brief, stand-in]
-    plugins: [linkeemem, todos, calendar, sessions, projects, notifications, websearch]
+    plugins: [linkeemem, desktop-reminders, calendar, sessions, projects, websearch]
   dependencies:
     linkeemem: keeco://plugins/linkeemem/keeco.yaml
-    todos: keeco://plugins/todos/keeco.yaml
+    desktop-reminders: keeco://plugins/desktop-reminders/keeco.yaml
     calendar: keeco://plugins/calendar/keeco.yaml
     sessions: keeco://plugins/sessions/keeco.yaml
     projects: keeco://plugins/projects/keeco.yaml
-    notifications: keeco://plugins/notifications/keeco.yaml
     websearch: keeco://plugins/websearch/keeco.yaml
 ---
 apiVersion: keeco.dev/v1alpha1

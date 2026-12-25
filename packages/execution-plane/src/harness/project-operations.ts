@@ -1,15 +1,12 @@
 import type { AgentReferenceRequest } from '@keeco/agent-context';
-import {
-  executionValueDigest,
-  nativeToolReceiptLocator,
-  type DriverTranscriptEntry
-} from '@keeco/agent-runtime';
+import { executionValueDigest, type DriverTranscriptEntry } from '@keeco/agent-runtime';
 import { currentCapabilityId } from '@keeco/contracts';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import { toolResultPolicy } from '@keeco/plugins/composition/tool-results';
 import type { Message } from '@keeco/harness/runtime/types';
-import { workspaceEditor, workspaceReader, workspaceWriter } from '../session-tool-roles.js';
+import { workspaceEditor, workspaceWriter } from '../session-tool-roles.js';
 import { nativeResultText } from './tool-content.js';
+import { resultJson } from './wire.js';
 
 type Visible = NonNullable<AgentReferenceRequest['visibleProjectOperations']>;
 const digest = (...facts: unknown[]) => sha256Hex(JSON.stringify(facts));
@@ -37,38 +34,30 @@ export function visibleFileReads(
     }
   }
   if (!targets.size) return;
-  const reads = new Set<string>();
   const pages = [];
-  for (const entry of transcript) {
-    if (entry.role === 'assistant')
-      for (const call of entry.toolCalls ?? [])
-        if (workspaceReader && currentCapabilityId(call.name) === workspaceReader)
-          reads.add(call.id);
-    const id = entry.toolCallId;
+  for (const { role, toolCallId: id, isError, contentParts, content } of transcript) {
+    if (role !== 'tool' || !id || isError || contentParts?.length) continue;
+    // Partial views and plain text do not prove a complete read receipt.
+    const page = resultJson(content) as
+      | {
+          formatClass?: string;
+          text?: unknown;
+          fileId?: unknown;
+          folderRevision?: unknown;
+          file?: { path?: string; version?: number };
+          historicalEvidence?: unknown;
+        }
+      | null
+      | undefined;
     if (
-      entry.role !== 'tool' ||
-      !id ||
-      !reads.has(id) ||
-      entry.isError ||
-      entry.contentParts?.length
+      page?.formatClass === 'text' &&
+      typeof page.text === 'string' &&
+      typeof page.fileId === 'string' &&
+      Number.isSafeInteger(page.folderRevision) &&
+      targets.has(page.file?.version + ':' + page.file?.path) &&
+      !page.historicalEvidence
     )
-      continue;
-    const locator = nativeToolReceiptLocator(id);
-    try {
-      const text = entry.content;
-      const page = JSON.parse(text.endsWith(locator) ? text.slice(0, -locator.length) : text);
-      if (
-        page?.formatClass === 'text' &&
-        typeof page.text === 'string' &&
-        typeof page.fileId === 'string' &&
-        Number.isSafeInteger(page.folderRevision) &&
-        targets.has(page.file?.version + ':' + page.file?.path) &&
-        !page.historicalEvidence
-      )
-        pages.push({ callId: 'tool:' + id, digest: executionValueDigest(page) });
-    } catch {
-      // Partial views and plain text do not prove a complete read receipt.
-    }
+      pages.push({ callId: 'tool:' + id, digest: executionValueDigest(page) });
   }
   return pages.length ? pages : undefined;
 }

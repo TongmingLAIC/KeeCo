@@ -76,6 +76,9 @@
   min-height: 0;
   overflow-y: auto;
 }
+.home-dashboard-columns > .home-attention:only-child {
+  grid-column: 1 / -1;
+}
 .home-main-column {
   container-type: inline-size;
   min-width: 0;

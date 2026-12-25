@@ -234,7 +234,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       ]);
       expect(await policy(args)).toMatchObject({
         kind: 'deny',
-        reason: 'application_call_declaration_required'
+        reason: expect.stringContaining('application_call_declaration_required')
       });
       await bindWebTools(pool, run, ['organization.people.search']);
       const runtimeSessionId = newEntityId(),

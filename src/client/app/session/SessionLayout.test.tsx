@@ -25,6 +25,7 @@ const historyData = vi.hoisted(() => ({
   title: '测试会话',
   scheduledTask: false,
   occurrences: [] as Array<{ id: string; scheduledAt: string; inputPreview?: string }>,
+  waiting: [] as string[],
   reads: 0,
   error: null as Error | null,
   directoryAvailable: false,
@@ -60,7 +61,14 @@ vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
 
 vi.mock('./sessionApi', () => ({
   listSessions: async (options?: { runningOnly?: boolean; cursor?: string }) => {
-    if (options?.runningOnly) return { sessions: [] };
+    if (options?.runningOnly)
+      return {
+        sessions: historyData.waiting.map((id) => ({
+          id,
+          title: historyData.title,
+          liveRun: { runId: id, status: 'waiting' }
+        }))
+      };
     if (options?.cursor) historyData.pageCursors.push(options.cursor);
     historyData.reads++;
     if (historyData.error) throw historyData.error;
@@ -153,6 +161,7 @@ afterEach(() => {
   historyData.title = '测试会话';
   historyData.scheduledTask = false;
   historyData.occurrences = [];
+  historyData.waiting = [];
   historyData.reads = 0;
   historyData.error = null;
   historyData.directoryAvailable = false;
@@ -647,13 +656,11 @@ it('groups an unassigned scheduled run with its task icon and independent toggle
   appearance.compact = false;
   historyData.scheduledTask = true;
   render(<Fixture />);
-  const link = await screen.findByRole('link', { name: '测试会话' });
-  expect(link.closest('#scheduled-session-list')).not.toBeNull();
-  expect(
-    within(link.closest('#scheduled-session-list') as HTMLElement).getByRole('button', {
-      name: '测试会话'
-    })
-  ).not.toBeNull();
+  const task = await screen.findByRole('button', { name: '测试会话' });
+  expect(task.closest('#scheduled-session-list')).not.toBeNull();
+  expect(screen.queryByRole('link', { name: '测试会话' })).toBeNull();
+  fireEvent.click(task);
+  const link = screen.getByRole('link', { name: '测试会话' });
   fireEvent.click(screen.getByRole('button', { name: '未归入项目' }));
   expect(screen.getByRole('link', { name: '测试会话' })).toBe(link);
   fireEvent.click(screen.getByRole('button', { name: '定时任务运行记录' }));
@@ -670,6 +677,7 @@ it('links each occurrence of a recurring task to its own dated conversation', as
   render(<Fixture />);
   const group = await screen.findByRole('region', { name: '定时任务运行记录' });
   const task = within(group).getByRole('button', { name: 'AI 工程周报' });
+  fireEvent.click(task);
   const links = within(group).getAllByRole('link');
   expect(links.map((link) => link.getAttribute('href'))).toEqual([
     '/session/newer',
@@ -691,10 +699,30 @@ it('shows the five most recent scheduled runs until more are requested', async (
   }));
   render(<Fixture />);
   const group = await screen.findByRole('region', { name: '定时任务运行记录' });
+  fireEvent.click(within(group).getByRole('button', { name: '测试会话' }));
   expect(within(group).getAllByRole('link')).toHaveLength(5);
   fireEvent.click(within(group).getByRole('button', { name: '显示更多' }));
   expect(within(group).getAllByRole('link')).toHaveLength(7);
   expect(within(group).queryByRole('button', { name: '显示更多' })).toBeNull();
+});
+it('opens the task of the current run', async () => {
+  appearance.compact = false;
+  historyData.occurrences = [{ id: 'current', scheduledAt: '2026-11-17T11:30:00.000Z' }];
+  render(<Fixture initialEntry="/session/current" />);
+  const group = await screen.findByRole('region', { name: '定时任务运行记录' });
+  const run = await within(group).findByRole('link');
+  expect(run.getAttribute('aria-current')).toBe('page');
+});
+it('shows on a folded task that one of its runs awaits the user', async () => {
+  appearance.compact = false;
+  historyData.occurrences = [{ id: 'blocked', scheduledAt: '2026-11-17T11:30:00.000Z' }];
+  historyData.waiting = ['blocked'];
+  render(<Fixture />);
+  const group = await screen.findByRole('region', { name: '定时任务运行记录' });
+  expect(within(group).queryByRole('link')).toBeNull();
+  expect(
+    (await within(group).findByRole('img')).closest('button')?.getAttribute('aria-expanded')
+  ).toBe('false');
 });
 it('collapses unassigned history independently without a separate search entry', async () => {
   appearance.style = 'web';
@@ -1257,6 +1285,29 @@ it('resizes the history column in both directions and restores the default width
   }
 });
 
+it.each([false, true])('dates a session beside its title (phone=%s)', async (compact) => {
+  appearance.compact = compact;
+  render(<Fixture initialEntry="/session/one" />);
+  if (compact) fireEvent.click(await screen.findByRole('button', { name: '打开历史' }));
+  const entry = await screen.findByRole('link', { name: '测试会话' });
+  expect(entry.title).toMatch(/^测试会话\n更新于 2026-10-0\d \d\d:\d\d$/);
+  expect(entry.querySelector('time')?.dateTime).toBe(compact ? undefined : '2026-10-04');
+});
+it('places the new-session entry below the list on the desktop', async () => {
+  appearance.compact = false;
+  render(
+    <MemoryRouter initialEntries={['/session/one']}>
+      <Routes>
+        <Route element={<SessionLayout navigation={<nav />} />}>
+          <Route path="/session/:id" element={<Content />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>
+  );
+  const session = await screen.findByRole('link', { name: '测试会话' });
+  const create = screen.getByRole('link', { name: '新会话' });
+  expect(session.compareDocumentPosition(create)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+});
 it('keeps a stored session title in ordinary history without a separate creation shortcut', async () => {
   appearance.compact = false;
   historyData.title = '考拉';

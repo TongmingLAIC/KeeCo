@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { consoleFixture } from './helpers/console-plugins.js';
 import { createModelProviderFetch } from '@keeco/model-gateway';
 import { managementCookie } from './helpers/account-world.js';
@@ -669,6 +670,7 @@ describePg('personal and shared Document execution through production assemblies
         store: sessionStore,
         admission: sessionAdmission,
         execution: createAgentRunSessionExecutionPort({
+          recordedResults: recordedResultFacts,
           session: { store: sessionStore, admission: sessionAdmission },
           runs: worker.service,
           runStore: ledger,

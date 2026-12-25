@@ -366,6 +366,11 @@ export function createFeishuApprovalWriter(
         requiredScopes: ['approval:task'],
         dataClasses,
         resourceType: 'feishu.approval-task',
+        businessOperation: {
+          scope: 'feishu.approval-instance',
+          objectFields: ['approvalCode', 'instanceCode'],
+          checkTool: ''
+        },
         inputSchema: z.toJSONSchema(taskInput),
         timeoutMs: 30_000
       },
@@ -377,6 +382,11 @@ export function createFeishuApprovalWriter(
         requiredScopes: ['approval:task'],
         dataClasses,
         resourceType: 'feishu.approval-task',
+        businessOperation: {
+          scope: 'feishu.approval-instance',
+          objectFields: ['approvalCode', 'instanceCode'],
+          checkTool: ''
+        },
         inputSchema: z.toJSONSchema(taskInput),
         timeoutMs: 30_000
       },
@@ -388,6 +398,11 @@ export function createFeishuApprovalWriter(
         requiredScopes: ['approval:instance'],
         dataClasses,
         resourceType: 'feishu.approval-instance',
+        businessOperation: {
+          scope: 'feishu.approval-instance',
+          objectFields: ['approvalCode', 'instanceCode'],
+          checkTool: ''
+        },
         inputSchema: z.toJSONSchema(resource),
         timeoutMs: 30_000
       },
@@ -399,6 +414,11 @@ export function createFeishuApprovalWriter(
         requiredScopes: ['approval:instance.comment'],
         dataClasses,
         resourceType: 'feishu.approval-comment',
+        businessOperation: {
+          scope: 'feishu.approval-comment',
+          objectFields: ['approvalCode', 'instanceCode', 'commentId'],
+          checkTool: ''
+        },
         inputSchema: z.toJSONSchema(commentInput),
         timeoutMs: 30_000
       }

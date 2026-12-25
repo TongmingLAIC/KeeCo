@@ -5,11 +5,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
 import { Context } from '@keeco/cordis';
-import { createTencentMeetingConnectionPlugin } from '../packages/plugins/src/modules/tencent-meeting/index.js';
+import { openComposition, personalLocalProfile, shippedDeclaration } from '@keeco/plugins';
+import { createDesktopTencentMeetingPlugin } from '../packages/plugins/src/modules/tencent-meeting/host/device.js';
+import * as cliDevice from '../packages/plugins/src/modules/tencent-meeting/host/tencent-cli-driver.js';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { createCredentialsPlugin } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { ConnectionsService, createConnectionsPlugin } from '@keeco/connections';
+import {
+  ConnectionsService,
+  createConnectionsPlugin,
+  createHostFactsPlugin,
+  personalHostFacts,
+  EgressService,
+  openSqliteConnectionCoreStore
+} from '@keeco/connections';
+import { AuthorizationPortService } from '@keeco/identity';
 import { createTencentCliAuth } from '@keeco/plugins/tencent-meeting';
 import {
   parseTencentMeetings,
@@ -21,7 +31,6 @@ import { createMeetingAgendaPlugin } from '@keeco/plugins/agenda';
 import { createAgendaService } from '@keeco/plugins/agenda';
 import { mountTencentMeetingConnection } from '../packages/plugins/src/modules/tencent-meeting/host/routes.js';
 import { createCaldavAuth } from '../packages/plugins/src/modules/tencent-meeting/caldav-auth.js';
-import { mountMeetingAgenda } from '../apps/api/src/meeting-agenda.js';
 import { meetingJoinUrl } from '@keeco/contracts';
 import { openSqliteAgendaStore, openSqliteCredentialStore } from './helpers/local-stores.js';
 
@@ -91,7 +100,7 @@ async function world() {
     actor: async () => (active ? actor : null)
   });
   cleanup.push(() => auth.dispose());
-  connections.registerAdapter(auth.adapter);
+  const detach = connections.registerAdapter(auth.adapter);
   const agendaStore = await openSqliteAgendaStore(db);
   const agenda = createAgendaService({
     store: agendaStore,
@@ -111,7 +120,10 @@ async function world() {
     return (await auth.status(actor.ownerId)).connections[0]!.id;
   }
   return {
+    root,
     actor,
+    connections,
+    detach,
     store,
     agendaStore,
     calendar: createCaldavAuth(
@@ -165,6 +177,11 @@ it('normalizes recurring instances, discards enrichments and rejects incomplete 
   expect(() => tencentAuthorizationUrl('https://evil.example/?code=secret')).toThrow();
   expect(() =>
     tencentAuthorizationUrl(
+      'https://meeting.tencent.com/marketplace/tencentmeeting-cli-auth.html?code=firstcode&code=secondcode'
+    )
+  ).toThrow();
+  expect(() =>
+    tencentAuthorizationUrl(
       'https://meeting.tencent.com/marketplace/tencentmeeting-cli-auth.html?code=validcode&redirect=https://evil.example'
     )
   ).toThrow();
@@ -197,9 +214,80 @@ it('serializes authorization, reuses persisted standard cards and disconnects wi
   expect(first.title).toBe('Existing meeting');
   expect(first.meetingCode).toBe('12345678901');
   await w.auth.disconnect(w.actor.ownerId, id);
+  expect(w.driver.remove).toHaveBeenCalledExactlyOnceWith(w.actor.ownerId, id);
   expect((await w.auth.status(w.actor.ownerId)).phase).toBe('idle');
   expect((await w.agenda.snapshot(w.actor.ownerId)).sources[0]!.connection).toBe('disconnected');
   await expect(w.agenda.syncCalendar(w.actor.ownerId, source.id)).rejects.toThrow();
+});
+it('revokes through the common account API before cleanup and retries a failed profile removal', async () => {
+  const w = await world();
+  const id = await w.login();
+  vi.mocked(w.driver.remove).mockRejectedValueOnce(new Error('device busy'));
+  await expect(w.connections.disconnect(w.actor.tenantId, w.actor.userId, id)).rejects.toThrow(
+    'device busy'
+  );
+  await expect(w.auth.assertConnection(w.actor.ownerId, id)).rejects.toThrow();
+  await w.auth.disconnect(w.actor.ownerId, id);
+  expect(w.driver.remove).toHaveBeenCalledTimes(2);
+  expect(w.driver.remove).toHaveBeenLastCalledWith(w.actor.ownerId, id);
+});
+it('recovers a revoked device profile on explicit login after the provider was unloaded', async () => {
+  const w = await world();
+  const id = await w.login();
+  await expect(w.auth.begin(w.actor.ownerId)).rejects.toThrow('请先断开');
+  w.detach();
+  await w.connections.disconnect(w.actor.tenantId, w.actor.userId, id);
+  w.connections.registerAdapter(w.auth.adapter);
+  expect((await w.auth.status(w.actor.ownerId)).phase).toBe('idle');
+  expect(w.driver.remove).not.toHaveBeenCalled();
+  await w.auth.begin(w.actor.ownerId);
+  await vi.waitFor(() => expect(w.driver.login).toHaveBeenCalledTimes(2));
+  expect(w.driver.remove).toHaveBeenCalledExactlyOnceWith(w.actor.ownerId, id);
+  await w.auth.cancel(w.actor.ownerId);
+});
+it('advertises the session operation only for a verified CLI on the active desktop host', async () => {
+  const w = await world();
+  const ctx = new Context();
+  cleanup.push(() => ctx.fiber.dispose());
+  const facts = personalHostFacts('desktop', { platform: 'darwin' });
+  const port = new AuthorizationPortService(ctx, { hostAuthority: 'account' });
+  await ctx.plugin(createCredentialsPlugin(w.store));
+  await ctx.plugin(createHostFactsPlugin(facts));
+  await ctx.plugin(
+    createConnectionsPlugin({
+      resolveOwnerId: async () => w.actor.ownerId,
+      coreStore: await openSqliteConnectionCoreStore(w.db),
+      hostFacts: facts,
+      authorization: port,
+      egress: new EgressService(ctx)
+    })
+  );
+  const verified = { version: '1.0.19', sha256: '0'.repeat(64) };
+  const spy = vi.spyOn(cliDevice, 'createTencentCliDriver').mockImplementation((_root, report) => ({
+    ...w.driver,
+    async probe() {
+      report?.(verified);
+      return true;
+    }
+  }));
+  cleanup.push(async () => {
+    spy.mockRestore();
+  });
+  const plugin = ctx.plugin(
+    createDesktopTencentMeetingPlugin({ root: w.root, actor: async () => w.actor })
+  );
+  await plugin;
+  const available = () =>
+    ctx.connections.invocation!.operationOf('tencent-meeting-cli', 'read-events');
+  expect(available()?.id).toBe('read-events');
+  const report = spy.mock.calls[0]![1]!;
+  report(null);
+  expect(available()).toBeNull();
+  report(verified);
+  expect(available()?.id).toBe('read-events');
+  await plugin.dispose();
+  report(verified);
+  expect(facts.clis).toEqual({});
 });
 it('cancels a pending login and never publishes credentials or a connection', async () => {
   const w = await world();
@@ -211,6 +299,48 @@ it('cancels a pending login and never publishes credentials or a connection', as
   expect(result).not.toHaveProperty('authorizeUrl');
   expect((await w.auth.status(w.actor.ownerId)).phase).toBe('idle');
   expect(w.driver.remove).toHaveBeenCalled();
+});
+it('cancels an outstanding device confirmation before the grant is saved', async () => {
+  const w = await world();
+  const confirmation = Promise.withResolvers<void>();
+  vi.mocked(w.driver.identity)
+    .mockResolvedValueOnce({ openId: 'provider_user', label: 'Verified account' })
+    .mockImplementationOnce(async () => {
+      await confirmation.promise;
+      return { openId: 'provider_user', label: 'Verified account' };
+    });
+  await w.auth.begin(w.actor.ownerId);
+  await vi.waitFor(() => expect(w.driver.login).toHaveBeenCalledOnce());
+  w.finish();
+  await vi.waitFor(() => expect(w.driver.identity).toHaveBeenCalledTimes(2));
+  const cancelled = w.auth.cancel(w.actor.ownerId);
+  try {
+    await vi.waitFor(() =>
+      expect(vi.mocked(w.driver.identity).mock.calls[1]?.[2]?.aborted).toBe(true)
+    );
+  } finally {
+    confirmation.resolve();
+  }
+  await expect(cancelled).resolves.toMatchObject({ phase: 'idle', connections: [] });
+  expect(w.driver.remove).toHaveBeenCalled();
+});
+it('stops before reading meetings if the owner changes during the device identity check', async () => {
+  const w = await world();
+  const id = await w.login();
+  vi.mocked(w.driver.identity).mockImplementationOnce(async () => {
+    w.revoke();
+    return { openId: 'provider_user', label: 'Verified account' };
+  });
+  await expect(
+    w.auth.read(
+      w.actor.ownerId,
+      id,
+      TENCENT_CLI_CALENDAR,
+      '2026-10-01T00:00:00Z',
+      '2026-10-02T00:00:00Z'
+    )
+  ).rejects.toThrow();
+  expect(w.driver.read).not.toHaveBeenCalled();
 });
 it('revalidates provider identity and KeeCo ownership before publishing fetched meetings', async () => {
   const w = await world(),
@@ -227,15 +357,10 @@ it('revalidates provider identity and KeeCo ownership before publishing fetched 
   w.revoke();
   await expect(w.auth.status(w.actor.ownerId)).rejects.toThrow();
 });
-it('keeps CLI authorization behind the same account and origin checks as agenda writes', async () => {
+it('refuses CLI authorization from another origin or client-supplied commands', async () => {
   const w = await world(),
     app = Fastify();
   cleanup.push(() => app.close());
-  mountMeetingAgenda(
-    app,
-    () => w.agenda,
-    () => w.actor.ownerId
-  );
   mountTencentMeetingConnection(
     app,
     () => ({ cli: w.auth, calendar: w.calendar }),
@@ -250,19 +375,15 @@ it('keeps CLI authorization behind the same account and origin checks as agenda 
       })
     ).statusCode
   ).toBe(403);
+  const injected = await app.inject({
+    method: 'POST',
+    url: '/api/v1/connectors/tencent-meeting',
+    headers: { host: 'localhost', origin: 'http://localhost' },
+    payload: { action: 'authorize', program: 'other', args: ['status'] }
+  });
+  expect(injected.statusCode).toBe(400);
   expect(w.driver.login).not.toHaveBeenCalled();
   expect((await app.inject('/api/v1/connectors/tencent-meeting')).json().phase).toBe('idle');
-  expect((await app.inject('/api/v1/meeting-agenda/tencent-cli')).statusCode).toBe(404);
-  expect(
-    (
-      await app.inject({
-        method: 'POST',
-        url: '/api/v1/meeting-agenda',
-        headers: { origin: 'http://localhost:80' },
-        payload: { action: 'authorize-tencent-cli' }
-      })
-    ).statusCode
-  ).toBe(400);
 });
 
 it('keeps Tencent authorization and sync independent of the agenda consumer lifecycle', async () => {
@@ -271,14 +392,20 @@ it('keeps Tencent authorization and sync independent of the agenda consumer life
   cleanup.push(() => ctx.fiber.dispose());
   await ctx.plugin(createCredentialsPlugin(w.store));
   await ctx.plugin(createConnectionsPlugin({ resolveOwnerId: async () => w.actor.ownerId }));
-  const connector = ctx.plugin(
-    createTencentMeetingConnectionPlugin({
+  const connector = openComposition(ctx, personalLocalProfile);
+  cleanup.push(() => connector.dispose());
+  await connector.mount({
+    name: '@keeco/plugins/tencent-meeting',
+    plugin: createDesktopTencentMeetingPlugin({
       root: '/unused-isolated-driver',
       actor: async () => w.actor,
       driver: w.driver
     })
+  });
+  connector.verifyCapabilities(
+    ['keeco-connector-tencent-meeting'],
+    shippedDeclaration('tencent-meeting')
   );
-  await connector;
   const auth = ctx.tencentMeetingConnection.cli;
   await auth.begin(w.actor.ownerId);
   await vi.waitFor(() => expect(w.driver.login).toHaveBeenCalledOnce());

@@ -1112,6 +1112,7 @@ export class LocalProjectFolders {
       return { text, exitCode, stderr };
     };
     // Status/add may invoke executable filters; do not load included configuration.
+    // Listing ignored paths reads no file through a filter and overrides every executable setting.
     const configuration = await run(['config', '--local', '--no-includes', '--null', '--list']);
     const keys = configuration.text
       .split('\0')
@@ -1119,13 +1120,14 @@ export class LocalProjectFolders {
     checkWorktreeConfig = keys.includes('extensions.worktreeconfig');
     if (
       configuration.exitCode !== 0 ||
-      keys.some((key) =>
-        key === 'extensions.worktreeconfig'
-          ? purpose === 'operation'
-          : /^(filter\.|include\.|includeif\.|extensions\.worktreeconfig|core\.attributesfile)/.test(
-              key
-            )
-      )
+      (purpose !== 'ignore' &&
+        keys.some((key) =>
+          key === 'extensions.worktreeconfig'
+            ? purpose === 'operation'
+            : /^(filter\.|include\.|includeif\.|extensions\.worktreeconfig|core\.attributesfile)/.test(
+                key
+              )
+        ))
     )
       throw new ProjectError(
         'project_unavailable',

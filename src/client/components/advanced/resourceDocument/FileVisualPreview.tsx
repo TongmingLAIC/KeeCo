@@ -4,10 +4,16 @@ import { ContentState } from '@keeco/components/basic/ContentState';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PdfContent } from './pdf/PdfContent';
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { applyEdits, format as formatJson } from 'jsonc-parser';
 import { Button, IconButton, StatusNotice } from '@keeco/components/basic';
-import { Maximize, Minus, Plus } from 'lucide-react';
+import {
+  FileControls,
+  FileModeSwitch,
+  type FileViewMode
+} from '@keeco/components/advanced/FileControls';
+import { saveBlob } from '@keeco/shared/api/agentAttachments';
+import { Minus, Plus } from 'lucide-react';
 import { ResourceCodeBlock } from './ResourceCodeBlock';
 import { ResourceDocument } from './ResourceDocument';
 import {
@@ -30,7 +36,9 @@ export function FileVisualPreview({
   onFailure,
   onRead,
   mode: requestedMode,
-  controls = true
+  controls = true,
+  downloadOriginal = false,
+  actions
 }: {
   /** Owner-provided identity and revision. A filename is never a resource identity. */
   sourceKey?: string;
@@ -38,10 +46,14 @@ export function FileVisualPreview({
   mediaType: string;
   sizeBytes?: number | undefined;
   loadBlob: (signal: AbortSignal) => Promise<Blob>;
-  onFailure?: (message: string, access?: FileAccessFailure) => void;
+  /** `retry` is false when reading the same file again cannot help. */
+  onFailure?: (message: string, access?: FileAccessFailure, retry?: boolean) => void;
   onRead?: (() => void) | undefined;
-  mode?: 'preview' | 'source';
+  mode?: FileViewMode;
   controls?: boolean;
+  downloadOriginal?: boolean;
+  /** Owner actions such as download, shown at the end of the file's own controls. */
+  actions?: ReactNode;
 }) {
   const mobile = useMobileForm();
   useInterfaceLanguage();
@@ -52,7 +64,7 @@ export function FileVisualPreview({
     [sourceKey, name, mediaType, sizeBytes, loadBlob, BytesPreview]
   );
   const [attempt, setAttempt] = useState(0);
-  const [localMode, setLocalMode] = useState<'preview' | 'source'>('preview');
+  const [localMode, setLocalMode] = useState<FileViewMode>('preview');
   const mode = requestedMode ?? (mobile ? 'preview' : localMode);
   const failureCallback = useRef(onFailure);
   failureCallback.current = onFailure;
@@ -62,6 +74,7 @@ export function FileVisualPreview({
     error?: string;
     access?: FileAccessFailure | undefined;
     renderFailure?: boolean;
+    unsupported?: boolean;
   }>();
   const current = state?.identity === identity ? state : undefined;
   const content = current?.content;
@@ -73,26 +86,25 @@ export function FileVisualPreview({
     let url: string | undefined;
     setState(undefined);
     setLocalMode('preview');
-    const fail = (message: string, renderFailure = false) => {
+    const refuse = (message: string) => {
       if (controller.signal.aborted) return;
-      setState({ identity, error: message, renderFailure });
-      failureCallback.current?.(message);
+      setState({ identity, error: message, renderFailure: true, unsupported: true });
+      failureCallback.current?.(message, undefined, false);
     };
     const textual = ['html', 'markdown', 'text', 'table', 'svg'].includes(kind);
     const max = filePreviewByteLimit(kind);
     if (!BytesPreview && !textual && !['image', 'pdf', 'audio', 'video'].includes(kind)) {
-      fail(interfaceCopy('此文件格式目前无法渲染。'), true);
+      refuse(interfaceCopy('此文件格式目前无法渲染。'));
       return;
     }
     if (typeof sizeBytes === 'number' && sizeBytes > max) {
-      fail(interfaceCopy('文件超过当前预览大小限制，无法渲染。'), true);
+      refuse(interfaceCopy('文件超过当前预览大小限制，无法渲染。'));
       return;
     }
     void loadBlob(controller.signal)
       .then(async (blob) => {
         if (controller.signal.aborted) return;
-        if (blob.size > max)
-          return fail(interfaceCopy('文件超过当前预览大小限制，无法渲染。'), true);
+        if (blob.size > max) return refuse(interfaceCopy('文件超过当前预览大小限制，无法渲染。'));
         if (textual && !BytesPreview) {
           const text = await blob.text();
           if (!controller.signal.aborted) {
@@ -138,9 +150,17 @@ export function FileVisualPreview({
         description={current.error}
         actions={
           !current.access && (
-            <Button onClick={() => setAttempt((value) => value + 1)}>
-              {interfaceCopy('重试文件预览')}
-            </Button>
+            <>
+              {!current.unsupported && (
+                <Button onClick={() => setAttempt((value) => value + 1)}>
+                  {interfaceCopy('重试文件预览')}
+                </Button>
+              )}
+              {!mobile &&
+                current.renderFailure &&
+                (actions ??
+                  (downloadOriginal && <DownloadOriginal name={name} loadBlob={loadBlob} />))}
+            </>
           )
         }
       />
@@ -161,38 +181,35 @@ export function FileVisualPreview({
           />
         }
       >
-        <BytesPreview name={name} mediaType={mediaType} bytes={content.bytes} onFailure={fail} />
+        <BytesPreview
+          name={name}
+          mediaType={mediaType}
+          bytes={content.bytes}
+          actions={mobile ? undefined : actions}
+          onFailure={fail}
+        />
       </Suspense>
     );
-  const hasSource = ['html', 'markdown', 'svg', 'table'].includes(kind);
+  const switchable = !mobile && controls && ['html', 'markdown', 'svg', 'table'].includes(kind);
+  const media = ['image', 'svg', 'pdf', 'audio', 'video'].includes(kind) && mode !== 'source';
+  const ownerActions = mobile ? undefined : actions;
   return (
     <section className="file-visual-preview" aria-label={interfaceCopy('文件预览')}>
-      {!mobile && controls && hasSource && (
-        <div className="file-visual-toolbar" role="group" aria-label={interfaceCopy('预览方式')}>
-          <Button
-            type="text"
-            aria-pressed={mode === 'preview'}
-            onClick={() => setLocalMode('preview')}
-          >
-            {interfaceCopy('预览')}
-          </Button>
-          <Button
-            type="text"
-            aria-pressed={mode === 'source'}
-            onClick={() => setLocalMode('source')}
-          >
-            {interfaceCopy('源码')}
-          </Button>
+      {switchable && (
+        <div className="file-visual-toolbar">
+          <FileModeSwitch mode={mode} onChange={setLocalMode} />
+          {ownerActions && <div className="file-visual-toolbar-end">{ownerActions}</div>}
         </div>
       )}
       {mode === 'source' && content.text !== undefined ? (
         <FileTextPreview name={name} kind={kind} text={content.text} mode="source" />
-      ) : ['image', 'svg', 'pdf', 'audio', 'video'].includes(kind) ? (
+      ) : media ? (
         <FileMediaPreview
           name={name}
           kind={kind}
           url={content.url}
           bytes={content.bytes}
+          actions={switchable ? undefined : ownerActions}
           onFailure={fail}
         />
       ) : kind === 'html' ? (
@@ -200,56 +217,87 @@ export function FileVisualPreview({
       ) : (
         <FileTextPreview name={name} kind={kind} text={content.text ?? ''} />
       )}
+      {!switchable && !media && ownerActions && (
+        <FileControls align="end" aria-label={interfaceCopy('文件操作')}>
+          {ownerActions}
+        </FileControls>
+      )}
     </section>
   );
 }
 
+function DownloadOriginal({
+  name,
+  loadBlob
+}: {
+  name: string;
+  loadBlob: (signal: AbortSignal) => Promise<Blob>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+  const download = async () => {
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true);
+    setError('');
+    try {
+      saveBlob(
+        await loadBlob(controller.signal),
+        name.split('/').at(-1) || name,
+        controller.signal
+      );
+    } catch (reason) {
+      if (!controller.signal.aborted) setError(fileReadFailure(reason).message);
+    } finally {
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Button disabled={busy} onClick={() => void download()}>
+        {interfaceCopy('下载')}
+      </Button>
+      {error && (
+        <StatusNotice as="span" tone="error">
+          {error}
+        </StatusNotice>
+      )}
+    </>
+  );
+}
+
+const ZOOM_STEP = 0.25;
+
 function FileImagePreview({
   name,
   url,
+  actions,
   onFailure
 }: {
   name: string;
   url?: string;
+  actions?: ReactNode;
   onFailure: (message: string) => void;
 }) {
   const mobile = useMobileForm();
-  const [zoom, setScale] = useState<number | null>(null);
+  const image = useRef<HTMLImageElement>(null);
+  const [zoom, setZoom] = useState<number | null>(null);
   const scale = mobile ? null : zoom;
   const [dimensions, setDimensions] = useState<{ width: number; height: number }>();
+  const step = (direction: 1 | -1) => {
+    // Leaving the fitted view continues from the size on screen.
+    const shown = scale ?? ((image.current?.width || 0) / (dimensions?.width || 1) || 1);
+    const steps = shown / ZOOM_STEP;
+    const next = direction > 0 ? Math.floor(steps + 0.01) + 1 : Math.ceil(steps - 0.01) - 1;
+    setZoom(Math.min(4, Math.max(ZOOM_STEP, next * ZOOM_STEP)));
+  };
   return (
     <div className="file-image-preview">
-      {!mobile && (
-        <div className="file-visual-toolbar" role="group" aria-label={interfaceCopy('图片缩放')}>
-          <IconButton
-            label={interfaceCopy('缩小')}
-            icon={<Minus size={16} />}
-            disabled={scale !== null && scale <= 0.25}
-            onClick={() => setScale((value) => Math.max(0.25, (value ?? 1) - 0.25))}
-          />
-          <Button type="text" onClick={() => setScale(1)} aria-label={interfaceCopy('原始大小')}>
-            {scale === null ? interfaceCopy('适应窗口') : `${Math.round(scale * 100)}%`}
-          </Button>
-          <IconButton
-            label={interfaceCopy('放大')}
-            icon={<Plus size={16} />}
-            disabled={scale !== null && scale >= 4}
-            onClick={() => setScale((value) => Math.min(4, (value ?? 1) + 0.25))}
-          />
-          <IconButton
-            label={interfaceCopy('适应窗口')}
-            icon={<Maximize size={16} />}
-            onClick={() => setScale(null)}
-          />
-          {dimensions && (
-            <span className="file-image-dimensions">
-              {dimensions.width} × {dimensions.height}
-            </span>
-          )}
-        </div>
-      )}
       <div className="file-visual-canvas" data-fit={scale === null}>
         <img
+          ref={image}
           src={url}
           alt={name}
           style={
@@ -266,6 +314,39 @@ function FileImagePreview({
           onError={() => onFailure(interfaceCopy('图像无法渲染，文件可能损坏或格式不受支持。'))}
         />
       </div>
+      {!mobile && (
+        <FileControls aria-label={interfaceCopy('图片缩放')}>
+          <IconButton
+            label={interfaceCopy('缩小')}
+            icon={<Minus size={16} />}
+            disabled={scale !== null && scale <= ZOOM_STEP}
+            onClick={() => step(-1)}
+          />
+          <Button
+            type="text"
+            title={
+              scale === null
+                ? [
+                    interfaceCopy('原始大小'),
+                    dimensions && `${dimensions.width} × ${dimensions.height}`
+                  ]
+                    .filter(Boolean)
+                    .join(' ')
+                : interfaceCopy('适应窗口')
+            }
+            onClick={() => setZoom(scale === null ? 1 : null)}
+          >
+            {scale === null ? interfaceCopy('适应窗口') : `${Math.round(scale * 100)}%`}
+          </Button>
+          <IconButton
+            label={interfaceCopy('放大')}
+            icon={<Plus size={16} />}
+            disabled={scale !== null && scale >= 4}
+            onClick={() => step(1)}
+          />
+          {actions}
+        </FileControls>
+      )}
     </div>
   );
 }
@@ -277,6 +358,7 @@ export function FileMediaPreview({
   poster,
   autoPlay,
   bytes,
+  actions,
   onFailure = () => {}
 }: {
   name: string;
@@ -285,29 +367,42 @@ export function FileMediaPreview({
   poster?: string | undefined;
   autoPlay?: boolean | undefined;
   bytes?: Uint8Array;
+  actions?: ReactNode;
   onFailure?: (message: string) => void;
 }) {
   useInterfaceLanguage();
   if (kind === 'image' || kind === 'svg')
-    return <FileImagePreview key={url} name={name} url={url} onFailure={onFailure} />;
+    return (
+      <FileImagePreview key={url} name={name} url={url} actions={actions} onFailure={onFailure} />
+    );
   if (kind === 'pdf')
-    return <PdfContent name={name} url={url} bytes={bytes} onFailure={onFailure} />;
-  if (kind === 'audio')
     return (
-      <FileAudioPlayer key={url} name={name} url={url} autoPlay={autoPlay} onFailure={onFailure} />
+      <PdfContent name={name} url={url} bytes={bytes} actions={actions} onFailure={onFailure} />
     );
-  if (kind === 'video')
-    return (
-      <FileVideoPlayer
-        key={url}
-        name={name}
-        url={url}
-        poster={poster}
-        autoPlay={autoPlay}
-        onFailure={onFailure}
-      />
-    );
-  return null;
+  if (kind !== 'audio' && kind !== 'video') return null;
+  return (
+    <>
+      {kind === 'audio' ? (
+        <FileAudioPlayer
+          key={url}
+          name={name}
+          url={url}
+          autoPlay={autoPlay}
+          onFailure={onFailure}
+        />
+      ) : (
+        <FileVideoPlayer
+          key={url}
+          name={name}
+          url={url}
+          poster={poster}
+          autoPlay={autoPlay}
+          onFailure={onFailure}
+        />
+      )}
+      {actions && <FileControls aria-label={interfaceCopy('文件操作')}>{actions}</FileControls>}
+    </>
+  );
 }
 
 export function FileTextPreview({
@@ -319,7 +414,7 @@ export function FileTextPreview({
   name: string;
   kind: string;
   text: string;
-  mode?: 'preview' | 'source';
+  mode?: FileViewMode;
 }) {
   useInterfaceLanguage();
   let shown = text;

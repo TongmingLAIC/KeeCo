@@ -293,7 +293,10 @@ export function presentCall(value: unknown, language = i18n.language) {
   const pluginReceipt = plugin?.decode(payload);
   const parameters = pluginReceipt?.parameters ?? decode(receipt?.parameters);
   const envelope = record(parameters);
-  const operation = typeof envelope?.operation === 'string' ? envelope.operation : undefined;
+  const operation =
+    typeof envelope?.operation === 'string' && (plugin || Object.hasOwn(envelope, 'arguments'))
+      ? envelope.operation
+      : undefined;
   const tool = typeof payload.tool === 'string' ? payload.tool : undefined;
   const mcpLabel = mcpCallLabel(tool, receipt, operation, language);
   const mcp = mcpLabel ? mcpOutcome(producerValue) : undefined;
@@ -480,6 +483,12 @@ export function presentCall(value: unknown, language = i18n.language) {
   const errorInfo = record(record(nativeOutput?.error)?.info);
   const errorCode = errorInfo?.code;
   const failureCode = typeof errorCode === 'string' ? errorCode : undefined;
+  const duplicateWithheld =
+    payload.attemptCount === 0 && failureCode === 'PRIOR_EFFECT_UNCONFIRMED';
+  const reused =
+    status === 'succeeded' &&
+    payload.attemptCount === 0 &&
+    producerValue?.previouslyApplied === true;
   const fileFailure =
     status === 'failed'
       ? callPresenters.failure(identity, error, failureCode, isApplicationAuthorizationFailure)
@@ -602,6 +611,7 @@ export function presentCall(value: unknown, language = i18n.language) {
     category,
     rowDisplay,
     showsCompletionStatus:
+      reused ||
       handedOff ||
       !!operationResult?.label ||
       !!verdict ||
@@ -655,7 +665,9 @@ export function presentCall(value: unknown, language = i18n.language) {
     summary,
     identity,
     status,
+    duplicateWithheld,
     statusLabel:
+      (reused && interfaceCopy('已核对，未重发', {}, language)) ||
       operationResult?.label ||
       (handedOff && interfaceCopy('已交给系统处理', {}, language)) ||
       (verdict && localizedAssetField(verdict, 'label', language)) ||
@@ -664,7 +676,9 @@ export function presentCall(value: unknown, language = i18n.language) {
           running: interfaceCopy('执行中', {}, language),
           completed: interfaceCopy('已结束', {}, language),
           succeeded: interfaceCopy('已完成', {}, language),
-          failed: interfaceCopy('执行失败', {}, language),
+          failed: duplicateWithheld
+            ? interfaceCopy('未发送', {}, language)
+            : interfaceCopy('执行失败', {}, language),
           cancelled: interfaceCopy('已取消', {}, language),
           unknown: interfaceCopy('结果待核对', {}, language),
           waiting: interfaceCopy('等待回应', {}, language),
@@ -674,7 +688,7 @@ export function presentCall(value: unknown, language = i18n.language) {
     inputPresentation: plugin?.inputPresentation
       ? plugin.inputPresentation(input, language)
       : (discoveryQuery ?? input),
-    output,
+    output: reused ? interfaceCopy('原操作已生效，本次没有重发。', {}, language) : output,
     callResult,
     changeStat: changeStat.success ? changeStat.data : undefined,
     documentFacts,

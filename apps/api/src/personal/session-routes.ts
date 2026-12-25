@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { resourceOperation } from '@keeco/plugins/composition/resource-policy';
 import { serviceToolScope } from '@keeco/plugins/composition/session-policy';
 import { PeerSessionProjectFiles } from '../peer-session-project-files.js';
@@ -122,7 +123,6 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
     nativeCatalogLinks,
     nativeLibrary,
     notificationProducer,
-    observeCalendar,
     outboundSealer,
     producerContributions,
     projects,
@@ -464,6 +464,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
             // agent() needs to construct).
             if (agent === null) return null;
             real = createAgentRunSessionExecutionPort({
+              recordedResults: recordedResultFacts,
               timing: d.runtime.monitor.timing,
               refreshHistory: createLocalDataHistoryRefresh(validateMaintenanceSources),
               ...(d.localModelRouting
@@ -533,11 +534,13 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
                   (id) => d.localTools?.describeCapability(id)?.sessionDocumentReferences
                 ) ?? [],
               // Producer tools enter a Run through the operations selected for this session.
-              nativeTools: (d.localTools?.capabilities ?? []).filter(
-                (id) =>
-                  id !== 'external.registered.run' &&
-                  !producerContributions.some((tool) => tool.id === id)
-              ),
+              get nativeTools() {
+                return (d.localTools?.capabilities ?? []).filter(
+                  (id) =>
+                    id !== 'external.registered.run' &&
+                    !producerContributions.some((tool) => tool.id === id)
+                );
+              },
               catalogDelegates: async (principal, target) =>
                 target
                   ? d.localDelegates(principal, target)
@@ -860,6 +863,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
   const sessionContext = new SessionContextService({
     store: sessions.store,
     admission: sessions.admission,
+    recordedResults: recordedResultFacts,
     runs: {
       getRun: async (tenantId, runId) => {
         const run = await runsLedger?.store.getRun(runId);
@@ -967,7 +971,10 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
           )
         )
     });
-  d.product.sessions(peerSessionRoutes);
+  d.product.sessions({
+    ...peerSessionRoutes,
+    ...(runsLedger ? { pendingOperations: d.messageLedger } : {})
+  });
   Object.defineProperty(d, 'sessionService', {
     value: sessionService,
     enumerable: true,
@@ -1011,9 +1018,9 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
     const budgetReservations = (await localModelGovernance(d.database)).quotaGuard.reservations;
     d.localSessionCapabilities = await openLocalSessionCapabilities({
       routes: d.product.sessionCapabilities,
+      permissions: () => d.localPermissions,
       ...(projectFiles ? { projectFiles } : {}),
       codingRoot: (actor, sessionId) => d.codingRoot?.(actor, sessionId) ?? Promise.resolve(null),
-      ...(observeCalendar ? { observeCalendar } : {}),
       documentAccess,
       authorityCeiling: {
         factsOf: (request) =>

@@ -2,11 +2,14 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { ProjectFileView, ProjectFileRead } from '@keeco/contracts';
-import type { OnMount } from '@keeco/components/advanced/CodeEditor';
+import {
+  FileModeSwitch,
+  FileSaveControls,
+  type FileViewMode
+} from '@keeco/components/advanced/FileControls';
 import { App, ContentState } from '@keeco/components/basic';
-import { Button, IconButton } from '@keeco/components/basic/Controls';
+import { Button } from '@keeco/components/basic/Controls';
 import { MaterialDetailHeader } from '@keeco/components/advanced/resourceDocument/MaterialsCatalog';
-import { Save, Undo2, Redo2, RefreshCw, Eye, Code } from 'lucide-react';
 import { FileTabActions } from '@keeco/components/advanced/FileTabActions';
 import { ApiError } from '@keeco/shared/api/errors';
 import { useEditorDraft } from '@keeco/shared/pluginUI/editorDraftStorage';
@@ -40,8 +43,6 @@ const loadSourceEditor = optionalWorkspaceService<
       readOnly: boolean;
       onChange(value: string): void;
       onSelection(start: number, end: number): void;
-      onMount: OnMount;
-      onDispose(): void;
     }>;
   }>
 >('source.editor');
@@ -74,6 +75,8 @@ export function ProjectFileReader({
   onBack?: () => void;
 }) {
   const [content, setContent] = useState<ProjectFileRead>();
+  const [mode, setMode] = useState<FileViewMode>('preview');
+  const kind = filePreviewKind(path);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const version = revision?.version;
@@ -123,11 +126,11 @@ export function ProjectFileReader({
                 </time>
               </span>
             )}
-            <IconButton
-              label={interfaceCopy('刷新')}
-              icon={<RefreshCw size={15} />}
-              onClick={() => setAttempt((value) => value + 1)}
-            />
+            {content &&
+              content.formatClass !== 'binary' &&
+              ['html', 'markdown', 'table'].includes(kind) && (
+                <FileModeSwitch mode={mode} onChange={setMode} />
+              )}
           </>
         }
       />
@@ -148,7 +151,7 @@ export function ProjectFileReader({
       ) : content.formatClass === 'binary' ? (
         <ProjectBinaryPreview projectId={projectId} file={content.file} expectedDigest={digest} />
       ) : (
-        <FileTextPreview name={path} kind={filePreviewKind(path)} text={content.text} />
+        <FileTextPreview name={path} kind={kind} text={content.text} mode={mode} />
       )}
     </section>
   );
@@ -176,6 +179,7 @@ function ProjectBinaryPreview({
       name={file.path}
       mediaType=""
       sizeBytes={file.sizeBytes}
+      downloadOriginal
       loadBlob={loadBlob}
     />
   );
@@ -206,18 +210,17 @@ function EditableProjectFile({
   const [saved, setSaved] = useState('');
   const [text, setText] = useState('');
   const [error, setError] = useState('');
-  const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [reload, setReload] = useState(0);
-  const [preview, setPreview] = useState(() =>
-    ['markdown', 'html', 'table'].includes(filePreviewKind(path))
-  );
+  const kind = filePreviewKind(path);
+  const canRender = ['markdown', 'html', 'table'].includes(kind);
+  const [mode, setMode] = useState<FileViewMode>(canRender ? 'preview' : 'source');
+  const preview = canRender && mode === 'preview';
   const [syncError, setSyncError] = useState('');
   const [syncing, setSyncing] = useState(false);
   const [remote, setRemote] = useState<{ file: ProjectFileView; text: string }>();
   const [updateNotice, setUpdateNotice] = useState('');
-  const editor = useRef<Parameters<OnMount>[0] | null>(null);
   const dirty = Boolean(file) && text !== saved;
   useFileEditingState(dirty || busy);
   const current = useRef({ dirty, busy, file, binary, saved, text });
@@ -292,7 +295,6 @@ function EditableProjectFile({
     setFile(undefined);
     setBinary(undefined);
     setError('');
-    setNote('');
     void readProjectFileContent(projectId, path, undefined, { signal: controller.signal })
       .then((result) => {
         if (controller.signal.aborted) return;
@@ -530,13 +532,20 @@ function EditableProjectFile({
   }
   const saveRef = useRef(save);
   saveRef.current = save;
-  const kind = filePreviewKind(path);
-  const canRender = ['html', 'markdown', 'table'].includes(kind);
-  const hasContent = Boolean(binary || file || note);
+  const hasContent = Boolean(binary || file);
   const readError = syncError || recoveryError || error;
+  const reloadAction = (conflict || syncError) && (
+    <Button
+      type="text"
+      disabled={busy}
+      onClick={() => (file ? void reloadFile() : setAttempt((value) => value + 1))}
+    >
+      {interfaceCopy('重新读取文件')}
+    </Button>
+  );
   return (
     <div
-      className="workspace-file-editor"
+      className="workspace-file-editor file-editor"
       onKeyDown={(event) => {
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
           event.preventDefault();
@@ -544,86 +553,41 @@ function EditableProjectFile({
         }
       }}
     >
-      <FileTabActions
-        container={actionsContainer}
-        more={
-          <>
-            {file && canRender && (
-              <Button
-                htmlType="button"
-                aria-label={preview ? interfaceCopy('编辑源文件') : interfaceCopy('渲染文件')}
-                title={preview ? interfaceCopy('编辑源文件') : interfaceCopy('渲染文件')}
-                onClick={() => setPreview((value) => !value)}
-              >
-                {preview ? <Code size={16} /> : <Eye size={16} />}
-              </Button>
-            )}
-            <Button
-              htmlType="button"
-              aria-label={interfaceCopy('重新读取文件')}
-              title={interfaceCopy('重新读取文件')}
-              disabled={busy || (!hasContent && !readError)}
-              onClick={() => {
-                if (file) void reloadFile();
-                else setAttempt((value) => value + 1);
-              }}
-            >
-              <RefreshCw size={16} />
-            </Button>
-          </>
-        }
-      >
-        {file && (
-          <>
-            <Button
-              htmlType="button"
-              aria-label={interfaceCopy('撤销')}
-              title={interfaceCopy('撤销')}
-              disabled={!file || busy || preview}
-              onClick={() => {
-                editor.current?.trigger('workbench', 'undo', null);
-                editor.current?.focus();
-              }}
-            >
-              <Undo2 size={16} />
-            </Button>
-            <Button
-              htmlType="button"
-              aria-label={interfaceCopy('重做')}
-              title={interfaceCopy('重做')}
-              disabled={!file || busy || preview}
-              onClick={() => {
-                editor.current?.trigger('workbench', 'redo', null);
-                editor.current?.focus();
-              }}
-            >
-              <Redo2 size={16} />
-            </Button>
-            <Button
-              htmlType="button"
-              color="primary"
-              aria-label={interfaceCopy('保存')}
-              title={interfaceCopy('保存 ⌘/Ctrl+S')}
-              disabled={!dirty || busy || conflict}
-              onClick={() => void save()}
-            >
-              <Save size={16} />
-            </Button>
-          </>
-        )}
-      </FileTabActions>
+      {file && canRender && (
+        <FileTabActions container={actionsContainer}>
+          <FileModeSwitch mode={mode} onChange={setMode} />
+        </FileTabActions>
+      )}
       {hasContent && (error || recoveryError) && (
-        <StatusNotice as="p" tone="error" className="workspace-file-error" role="alert">
+        <StatusNotice
+          as="p"
+          tone="error"
+          className="workspace-file-error"
+          role="alert"
+          actions={!syncError && reloadAction}
+        >
           {recoveryError || error}
         </StatusNotice>
       )}
       {hasContent && syncError && (
-        <StatusNotice as="p" tone="error" role="alert" className="workspace-file-error">
+        <StatusNotice
+          as="p"
+          tone="error"
+          role="alert"
+          className="workspace-file-error"
+          actions={reloadAction}
+        >
           {syncError}
         </StatusNotice>
       )}
       {updateNotice && (
-        <StatusNotice as="p" tone="info" role="status" className="workspace-file-notice">
+        <StatusNotice
+          as="p"
+          tone="info"
+          role="status"
+          className="workspace-file-notice"
+          actions={!readError && reloadAction}
+        >
           {updateNotice}
         </StatusNotice>
       )}
@@ -706,8 +670,6 @@ function EditableProjectFile({
           projectId={projectId}
           file={binary}
         />
-      ) : note ? (
-        <p className="workspace-file-notice">{note}</p>
       ) : file && SourceEditor ? (
         <>
           <div className="workspace-file-editor-body" hidden={preview}>
@@ -730,18 +692,15 @@ function EditableProjectFile({
                   persist();
                 }}
                 onSelection={() => {}}
-                onMount={(instance) => {
-                  editor.current = instance;
-                }}
-                onDispose={() => {
-                  // The editor is destroyed with this tab; a stale instance would
-                  // route undo/redo into a disposed InstantiationService.
-                  editor.current = null;
-                }}
               />
             </Suspense>
           </div>
-          {preview && <FileTextPreview name={path} kind={kind} text={text} />}
+          {preview && (
+            <div className="file-editor-body">
+              <FileTextPreview name={path} kind={kind} text={text} />
+            </div>
+          )}
+          {dirty && <FileSaveControls busy={busy || conflict} onSave={save} />}
         </>
       ) : readError ? (
         <ContentState

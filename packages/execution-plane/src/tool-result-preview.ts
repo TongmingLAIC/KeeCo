@@ -92,12 +92,29 @@ function collectionIndex(payload: unknown) {
   return lists;
 }
 
+/** How much of a result a partial view may carry. */
+interface ViewSize {
+  readonly bytes: number;
+  /** Characters kept from each end when no owner selects the content. */
+  readonly edges: readonly number[];
+  readonly generic: number;
+}
+/** What a call returns to the model. */
+const RETURNED: ViewSize = {
+  bytes: SESSION_TOOL_RESULT_BYTES,
+  edges: [6144, 2048, 256],
+  generic: SESSION_TOOL_RESULT_BYTES
+};
+/** What remains of an older result. Earlier Runs also returned this size. */
+const REDUCED: ViewSize = { bytes: 8 * 1024, edges: [256], generic: 4096 };
+
 function preview(
   tool: string,
   value: unknown,
   original: string,
   read: Record<string, string>,
-  run?: { guided: boolean; legacy: boolean | 'text-only' }
+  run?: { guided: boolean; legacy: boolean | 'text-only' },
+  view: ViewSize = REDUCED
 ): string | null {
   const bytes = utf8ByteLength(original);
   if (bytes < 2048) return null;
@@ -108,11 +125,12 @@ function preview(
     read,
     totalCharacters: original.length,
     bytes,
+    limit: view.bytes,
     failed,
     run
   });
   if (selected !== undefined)
-    return selected && utf8ByteLength(selected) <= SESSION_TOOL_RESULT_BYTES ? selected : null;
+    return selected && utf8ByteLength(selected) <= view.bytes ? selected : null;
   if (failed) return null;
   if (
     record(value) &&
@@ -146,7 +164,7 @@ function preview(
   const retained = retain(payload, 0);
   const details = policy?.details?.(payload);
   const lists = collectionIndex(payload);
-  const view = {
+  const facts = {
     historicalEvidence: {
       version: 'tool-result-preview-v1',
       totalCharacters: original.length,
@@ -166,17 +184,19 @@ function preview(
       // The bounded excerpt can always use the recorded representation.
       text = original;
     }
-    const head = text.slice(0, 256).replace(/[\uD800-\uDBFF]$/, '');
-    const tail = text.slice(-256).replace(/^[\uDC00-\uDFFF]/, '');
-    const withExcerpt = JSON.stringify({
-      ...view,
-      preview: text.length <= 512 ? { text } : { head, tail }
-    });
-    if (utf8ByteLength(withExcerpt) <= 4096) return withExcerpt;
+    for (const edge of view.edges) {
+      const head = text.slice(0, edge).replace(/[\uD800-\uDBFF]$/, '');
+      const tail = text.slice(-edge).replace(/^[\uDC00-\uDFFF]/, '');
+      const withExcerpt = JSON.stringify({
+        ...facts,
+        preview: text.length <= edge * 2 ? { text } : { head, tail }
+      });
+      if (utf8ByteLength(withExcerpt) <= view.generic) return withExcerpt;
+    }
   }
   // Prefer identifiers and selections when Unicode or escaped text fills the preview.
-  const indexed = JSON.stringify(view);
-  return utf8ByteLength(indexed) <= 4096 ? indexed : null;
+  const indexed = JSON.stringify(facts);
+  return utf8ByteLength(indexed) <= view.generic ? indexed : null;
 }
 
 /** Copy only the declared fields of a value that already passed its declared structure. */
@@ -278,6 +298,13 @@ function declaredResultView(
   return fits(page) ? page : null;
 }
 
+/** The tool states that this result may reach the model in part. */
+export const canPreviewResult = (
+  tool: string,
+  value: unknown,
+  invocation?: { args: unknown }
+): boolean => toolResultPolicy(tool)?.canPreview?.(value, invocation) === true;
+
 export function initialRunResultView(
   tool: string,
   callId: string,
@@ -305,7 +332,7 @@ export function initialRunResultView(
     );
     if (view) return view;
   }
-  return runResultPreview(tool, value, text, 'tool:' + callId, guidedPreview);
+  return runResultPreview(tool, value, text, 'tool:' + callId, guidedPreview, false, RETURNED);
 }
 
 const readbackOf = (callId: string, content: string) => ({
@@ -321,7 +348,8 @@ function runResultPreview(
   content: string,
   callId: string,
   guidedPreview = false,
-  legacy: boolean | 'text-only' = false
+  legacy: boolean | 'text-only' = false,
+  view: ViewSize = REDUCED
 ) {
   if (
     record(value) &&
@@ -329,15 +357,20 @@ function runResultPreview(
     utf8ByteLength(content) <= ATTACHMENT_WINDOW_BYTES
   )
     return null;
-  return preview(tool, value, content, readbackOf(callId, content), {
-    guided: guidedPreview,
-    legacy
-  });
+  return preview(
+    tool,
+    value,
+    content,
+    readbackOf(callId, content),
+    { guided: guidedPreview, legacy },
+    view
+  );
 }
 
 export function budgetedRunResultView(
   evidence: RunToolEvidence,
-  legacy: boolean | 'text-only' = false
+  legacy: boolean | 'text-only' = false,
+  view: ViewSize = REDUCED
 ): string | null {
   let value: unknown = evidence.result.content;
   try {
@@ -351,7 +384,21 @@ export function budgetedRunResultView(
     evidence.result.content,
     evidence.callId,
     false,
-    legacy
+    legacy,
+    view
+  );
+}
+
+/** Whether this host could have shown this text for the result, now or in an earlier version. */
+export function isRunResultView(
+  evidence: RunToolEvidence,
+  matches: (view: string) => boolean
+): boolean {
+  return [RETURNED, REDUCED].some((view) =>
+    ([false, 'text-only', true] as const).some((legacy) => {
+      const text = budgetedRunResultView(evidence, legacy, view);
+      return text !== null && matches(text);
+    })
   );
 }
 

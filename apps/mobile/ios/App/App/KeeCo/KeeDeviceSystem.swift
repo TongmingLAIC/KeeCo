@@ -235,13 +235,11 @@ final class KeeDeviceSystem: NSObject, KeeDeviceOperation, CLLocationManagerDele
       if #available(iOS 17.0, *) { if status == .fullAccess { return .granted } } else if status == .authorized { return .granted }
       return status == .notDetermined ? .undetermined : .refused
     case "notification.schedule":
-      let status = Box<UNAuthorizationStatus>(), done = DispatchSemaphore(value: 0)
-      UNUserNotificationCenter.current().getNotificationSettings { status.value = $0.authorizationStatus; done.signal() }
-      _ = done.wait(timeout: .now() + 2)
-      switch status.value {
-      case .authorized, .provisional, .ephemeral: return .granted
-      case .notDetermined: return .undetermined
-      default: return .refused
+      switch KeeDeviceAccess.state("notifications", location: nil) {
+      case "granted", "limited": return .granted
+      case "not-determined": return .undetermined
+      case "denied": return .refused
+      default: return .unavailable
       }
     default: return .refused
     }

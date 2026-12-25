@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '@keeco/components/basic';
 import { ManagementScopeContext } from '@keeco/shared/auth/ManagementScopeContext';
-import type { TenantQuota } from '@keeco/shared/api';
+import type { QuotaRisk, TenantQuota } from '@keeco/shared/api';
 import QuotasPage from './QuotasPage';
 
 const quota: TenantQuota = {
@@ -22,7 +22,7 @@ const quota: TenantQuota = {
 };
 const state = vi.hoisted(() => ({
   mutateAsync: vi.fn(),
-  risks: [] as Array<import('@keeco/shared/api').QuotaRisk>
+  risks: [] as QuotaRisk[]
 }));
 vi.mock('@keeco/shared/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@keeco/shared/auth')>()),
@@ -150,7 +150,7 @@ it('names an unknown overage policy and recommended action in Chinese', () => {
   state.risks = [
     {
       tenantId: 'enterprise',
-      subjectType: 'future_subject',
+      subjectType: 'future_subject' as QuotaRisk['subjectType'],
       subjectId: 'team-2',
       subjectLabel: '',
       month: '2026-12',
@@ -161,7 +161,7 @@ it('names an unknown overage policy and recommended action in Chinese', () => {
       tokenPercent: 90,
       costPercent: 90,
       triggeredLevel: 90,
-      overagePolicy: 'future_policy' as never,
+      overagePolicy: 'future_policy' as QuotaRisk['overagePolicy'],
       primarySource: 'tokens',
       recommendedAction: 'future_action'
     }

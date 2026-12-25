@@ -54,7 +54,6 @@ import { registerOfficeTemplateRoutes } from './office-template-routes.js';
 import { registerOfficeUseWriteRoutes } from './office-use-writes.js';
 import { registerOutboundEnrollmentRoutes } from './outbound-enrollment.js';
 import { registerOwnerItemRoutes } from './owner-items.js';
-import { registerPersonalTodoRoutes } from './personal-todos.js';
 import type { PluginClientAssets } from './plugin-client-assets.js';
 import { registerPluginResourceRoutes } from './plugin-resources.js';
 import { registerPluginToolRoutes } from './plugin-tools.js';
@@ -279,15 +278,6 @@ const domains = {
     host: Host,
     options: Omit<Options<typeof registerWorkspaceSearchRoutes>, 'resolveActor'>
   ) => registerWorkspaceSearchRoutes(app, { ...options, resolveActor: host.actor }),
-  personalTodos: (
-    app: FastifyInstance,
-    _host: Host,
-    options: Omit<Options<typeof registerPersonalTodoRoutes>, 'subjectId'>
-  ) =>
-    registerPersonalTodoRoutes(app, {
-      ...options,
-      subjectId: (request) => requestOwner(request)?.id
-    }),
   runtimeModes: plain(registerRuntimeModeRoutes),
   sessionCreator: (
     app: FastifyInstance,

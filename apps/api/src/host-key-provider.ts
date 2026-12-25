@@ -1,18 +1,19 @@
 import { desktopOriginalChunkBytes, type DesktopOriginalFile } from '@keeco/contracts/desktop-host';
 import {
   desktopOriginalFileSchema,
-  systemCalendarRequest,
-  systemCalendarReply,
-  type SystemCalendarRequest,
-  type SystemCalendarReply
+  parseSystemRecordsReply,
+  parseSystemRecordsRequest,
+  systemRecordsOffer,
+  type SystemNotification,
+  type SystemRecordAction,
+  type SystemRecordsReply,
+  type SystemRecordsRequest
 } from '@keeco/contracts';
 import { hostNetworkTarget, hostNetworkRoute, type HostNetworkRoute } from '@keeco/contracts';
 import type {
   DeliverDesktopManagedFile,
   DesktopFileDelivery,
   DesktopFileReceipt,
-  AgendaReminderBatch,
-  AgendaReminderReceipt,
   MeetingLaunchReceipt
 } from '@keeco/contracts';
 /**
@@ -42,8 +43,6 @@ import { performance } from 'node:perf_hooks';
 const MAX_CONTROL_LINE_BYTES = 64 * 1024;
 const DEFAULT_TIMEOUT_MS = 5_000;
 const DEFAULT_KEY_ID = 'master';
-/** Must stay comfortably below AgendaNotifications.expire()'s 60_000ms lease across delayed pump ticks. */
-const AGENDA_HEARTBEAT_REFRESH_MS = 20_000;
 const DEFAULT_PROXY_CACHE_TTL_MS = 15_000;
 const MAX_PROXY_CACHE_ENTRIES = 256;
 const windowsHost = process.platform === 'win32';
@@ -509,20 +508,12 @@ export interface HostKeyProviderOptions {
   keyId?: string;
   timeoutMs?: number;
   proxyCacheTtlMs?: number;
-  /** Monotonic milliseconds for cache and reminder lease expiry. Defaults to performance.now(). */
+  /** Monotonic milliseconds for cache expiry. Defaults to performance.now(). */
   now?: () => number;
   /** Wall-clock milliseconds for suspend-resilient TTL expiry. Defaults to Date.now(). */
   wallNow?: () => number;
   /** Network interface digest for proxy cache invalidation on VPN/adapter changes. */
   networkFingerprint?: () => string;
-}
-
-interface AgendaSyncCacheEntry {
-  serialized: string;
-  hasItems: boolean;
-  sentAt: number;
-  wallSentAt: number;
-  shownKeys: Set<string>;
 }
 
 /**
@@ -539,16 +530,12 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
   private readonly wallNow: () => number;
   private readonly readNetworkFingerprint: () => string;
   private closed = false;
-  private agendaRemindersSupported: boolean | undefined;
   private systemProxySupported: boolean | undefined;
   private systemProxyProbeWork: Promise<void> | null = null;
   private proxyTransportBusy = false;
   private lastProxyConnGen = 0;
   private lastNetworkFingerprint: string | undefined;
   private proxyCacheEpoch = 0;
-  private lastAgendaConnGen = 0;
-  private agendaCache: AgendaSyncCacheEntry | null = null;
-  private agendaSyncGen = 0;
   private readonly proxyCache = new Map<
     string,
     { route: HostNetworkRoute; expiresAt: number; wallExpiresAt: number }
@@ -793,103 +780,37 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
     );
   }
 
-  async agendaRemindersAvailable(): Promise<boolean> {
-    const connGen = this.transport.connectionGeneration?.() ?? 0;
-    if (this.lastAgendaConnGen !== connGen) {
-      this.lastAgendaConnGen = connGen;
-      this.agendaCache = null;
-      this.agendaRemindersSupported = undefined;
-    }
-    if (this.agendaRemindersSupported === undefined) {
-      try {
-        const info = await this.transport.request('host.info', {}, this.timeoutMs);
-        this.agendaRemindersSupported =
-          !!info &&
-          typeof info === 'object' &&
-          'agendaReminders' in info &&
-          info.agendaReminders === true;
-      } catch (error) {
-        this.agendaRemindersSupported = undefined;
-        this.agendaCache = null;
-        throw error;
-      }
-    }
-    return this.agendaRemindersSupported;
-  }
-
-  async syncAgendaReminders(batch: AgendaReminderBatch): Promise<AgendaReminderReceipt> {
-    const connGen = this.transport.connectionGeneration?.() ?? 0;
-    if (!(await this.agendaRemindersAvailable())) {
-      this.agendaCache = null;
-      this.agendaSyncGen += 1;
-      return { supported: false, shown: [], failed: [] };
-    }
-
-    const items = Array.isArray(batch?.reminders) ? batch.reminders : [];
-    const serialized = serializeAgendaBatch(batch, items);
-    const hasItems = items.length > 0;
-    const announceKeys = items
-      .filter((item) => item && item.announce === true && typeof item.eventId === 'string')
-      .map((item) => `${item.eventId}\0${String(item.revision ?? '')}`);
-    const cached = this.agendaCache;
-    if (
-      cached !== null &&
-      cached.serialized === serialized &&
-      (!cached.hasItems ||
-        (this.monotonicNow() - cached.sentAt < AGENDA_HEARTBEAT_REFRESH_MS &&
-          this.wallNow() - cached.wallSentAt < AGENDA_HEARTBEAT_REFRESH_MS)) &&
-      announceKeys.every((key) => cached.shownKeys.has(key))
-    ) {
-      return { supported: true, shown: [], failed: [] };
-    }
-
-    this.agendaCache = null;
-    const syncGen = ++this.agendaSyncGen;
-    const sentAt = this.monotonicNow();
-    const wallSentAt = this.wallNow();
-    try {
-      const result = await this.transport.request('agenda.reminders', { batch }, this.timeoutMs);
-      const receipt = parseAgendaReminderReceipt(result);
-      const postConnGen = this.transport.connectionGeneration?.() ?? 0;
-      if (
-        syncGen === this.agendaSyncGen &&
-        postConnGen === connGen &&
-        receipt.supported &&
-        receipt.failed.length === 0
-      ) {
-        this.agendaCache = {
-          serialized,
-          hasItems,
-          sentAt,
-          wallSentAt,
-          shownKeys: new Set(receipt.shown.map((item) => `${item.eventId}\0${item.revision}`))
-        };
-      }
-      return receipt;
-    } catch (error) {
-      if (syncGen === this.agendaSyncGen) this.agendaCache = null;
-      this.agendaRemindersSupported = undefined;
-      throw error;
-    }
-  }
-
-  async systemCalendar(body: SystemCalendarRequest): Promise<SystemCalendarReply> {
-    const request = systemCalendarRequest.parse(body);
+  async systemNotificationsAvailable(): Promise<boolean> {
     const info = await this.transport.request('host.info', {}, this.timeoutMs);
-    if (
-      !info ||
-      typeof info !== 'object' ||
-      !('systemCalendar' in info) ||
-      info.systemCalendar !== true
-    )
-      return { permission: 'unavailable' };
+    return (
+      !!info &&
+      typeof info === 'object' &&
+      'systemNotifications' in info &&
+      info.systemNotifications === true
+    );
+  }
+
+  async showNotification(notification: SystemNotification): Promise<void> {
+    await this.transport.request('system.notify', { notification }, this.timeoutMs);
+  }
+
+  async systemRecordActions(): Promise<readonly SystemRecordAction[]> {
+    const info = await this.transport.request('host.info', {}, this.timeoutMs);
+    return info && typeof info === 'object' && 'systemRecords' in info
+      ? systemRecordsOffer.parse(info.systemRecords)
+      : [];
+  }
+
+  async systemRecords(body: SystemRecordsRequest): Promise<SystemRecordsReply> {
+    const request = parseSystemRecordsRequest(body);
     const transport = this.options.projectTransport?.() ?? this.transport;
     try {
-      return systemCalendarReply.parse(
+      return parseSystemRecordsReply(
+        request,
         await transport.request(
-          'agenda.calendar',
+          'system.records',
           { request },
-          request.action === 'authorize' ? 185_000 : 35_000
+          request.kind === 'request' ? 185_000 : 35_000
         )
       );
     } finally {
@@ -1240,9 +1161,6 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
   async close(): Promise<void> {
     this.closed = true;
     this.invalidateProxyCache();
-    this.agendaCache = null;
-    this.agendaSyncGen += 1;
-    this.agendaRemindersSupported = undefined;
     await Promise.all([
       this.transport.close(),
       this.proxyTransport && this.proxyTransport !== this.transport
@@ -1323,43 +1241,6 @@ export async function loadSecretsOptionsFromHostControl(
   } finally {
     await provider.close().catch(() => undefined);
   }
-}
-
-function serializeAgendaBatch(
-  batch: AgendaReminderBatch,
-  items: AgendaReminderBatch['reminders']
-): string {
-  return JSON.stringify([
-    batch?.accountId ?? null,
-    items.map((item) => [
-      item?.eventId ?? '',
-      item?.revision ?? '',
-      item?.title ?? '',
-      item?.startsAt ?? null,
-      item?.announce === true
-    ])
-  ]);
-}
-
-function parseAgendaReminderReceipt(result: unknown): AgendaReminderReceipt {
-  if (
-    !result ||
-    typeof result !== 'object' ||
-    !('supported' in result) ||
-    typeof result.supported !== 'boolean' ||
-    !('shown' in result) ||
-    !Array.isArray(result.shown) ||
-    result.shown.length > 32 ||
-    !('failed' in result) ||
-    !Array.isArray(result.failed) ||
-    result.failed.length > 32 ||
-    [...result.shown, ...result.failed].some(
-      (item) => !item || typeof item.eventId !== 'string' || typeof item.revision !== 'string'
-    )
-  ) {
-    throw new HostKeyError('host_control_protocol_error', 'Invalid agenda notification receipt.');
-  }
-  return result as AgendaReminderReceipt;
 }
 
 export function isCanonicalMasterKey(value: unknown): value is string {

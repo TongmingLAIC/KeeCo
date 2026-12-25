@@ -28,7 +28,7 @@ function Workspace() {
       <SessionTabs
         tabs={[
           { key: 'document:word', kind: 'document', title: file.name, file },
-          { key: 'start', kind: 'start', title: '新标签页' }
+          { key: 'goals', kind: 'goals', title: '目标与续行' }
         ]}
         active={active}
         full={false}
@@ -88,19 +88,19 @@ it('keeps keyboard focus on the tab while restoring its reading position', async
   const pages = mounted.container.querySelector<HTMLElement>('.office-word-pages')!;
   pages.scrollTop = 680;
   fireEvent.scroll(pages);
-  const start = screen.getByRole('tab', { name: '新标签页' });
-  fireEvent.click(start);
-  start.focus();
-  fireEvent.keyDown(start, { key: 'ArrowLeft' });
+  const goals = screen.getByRole('tab', { name: '目标与续行' });
+  fireEvent.click(goals);
+  goals.focus();
+  fireEvent.keyDown(goals, { key: 'ArrowLeft' });
   await waitFor(() =>
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: file.name }))
   );
   expect(pages.scrollTop).toBe(680);
   fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
-  await waitFor(() => expect(document.activeElement).toBe(start));
+  await waitFor(() => expect(document.activeElement).toBe(goals));
 });
 
-it.each(['新标签页', '收起标签页'])(
+it.each(['目标与续行', '收起标签页'])(
   'retains the document reading state and draft when leaving through %s',
   async (exit) => {
     const mounted = render(
@@ -125,7 +125,7 @@ it.each(['新标签页', '收起标签页'])(
     pages.scrollTop = 680;
     pages.scrollLeft = 12;
     fireEvent.scroll(pages);
-    fireEvent.click(screen.getByRole(exit === '新标签页' ? 'tab' : 'button', { name: exit }));
+    fireEvent.click(screen.getByRole(exit === '目标与续行' ? 'tab' : 'button', { name: exit }));
     expect(screen.queryByRole('textbox', { name: '编辑第 1 段' })).toBeNull();
     expect(editor.isConnected).toBe(true);
     // Browsers can report zero positions when a retained viewport loses its layout.

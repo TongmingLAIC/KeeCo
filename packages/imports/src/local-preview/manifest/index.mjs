@@ -3,6 +3,7 @@ import {
   declaredProviderSchema,
   isPluginReferenceUrl,
   parseResourceIcon,
+  pluginAccountOperation,
   pluginCapabilityRequirementsSchema,
   pluginClientRequirementsSchema
 } from '@keeco/contracts';
@@ -115,6 +116,15 @@ function checkOperations(spec, location) {
   for (const [id, operation] of Object.entries(operations)) {
     if (!semver.valid(operation.version))
       fail(location + '.operations.' + id + '.version', 'invalid operation version');
+    if (operation.job || operation.dataClasses) {
+      const account = pluginAccountOperation({
+        id,
+        ...operation,
+        permissions: Object.values(operation.permissions)
+      });
+      if (operation.kind !== 'session' || !account || Object.hasOwn(operations, account.alias))
+        fail(location + '.operations.' + id, 'invalid account operation or conflicting alias');
+    }
     for (const [key, permission] of Object.entries(operation.permissions)) {
       if (permission.connection !== undefined) {
         const connection = spec.connections?.[permission.connection];

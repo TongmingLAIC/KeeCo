@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { allowedSessionApplication } from './helpers/session-application.js';
 import { LocalBootstrapProofs } from '../apps/api/src/local-host-auth.js';
 import { Context } from '@keeco/cordis';
@@ -119,6 +120,7 @@ describe('personal-local HTTP base', () => {
         )
     });
     const context = new SessionContextService({
+      recordedResults: recordedResultFacts,
       store,
       admission,
       runs: { getRun: async () => null }

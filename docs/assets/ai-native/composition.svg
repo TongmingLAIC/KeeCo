@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 242" width="1120" height="242" role="img" aria-labelledby="title detail" font-family="-apple-system, BlinkMacSystemFont, &quot;PingFang SC&quot;, &quot;Microsoft YaHei&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif">
+  <title id="title">跨应用操作之间的连接条件</title>
+  <desc id="detail">提供操作的结果经过显式映射、数据传递判定和接收方校验，才能成为下一步输入。</desc>
+  <defs>
+    <marker id="green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#007568"/></marker>
+  </defs>
+  <rect x="0" y="0" width="1120" height="242" rx="0" fill="#FFFFFF"/>
+  <rect x="4" y="5" width="328" height="154" rx="10" fill="#EDF3F6"/>
+  <text x="168" y="48" font-size="27" font-weight="600" fill="#153449" text-anchor="middle">提供操作</text>
+  <text x="168" y="90" font-size="23" font-weight="500" fill="#153449" text-anchor="middle">输出结构与对象来源</text>
+  <text x="168" y="126" font-size="23" font-weight="500" fill="#153449" text-anchor="middle">版本依据与实际结果</text>
+  <rect x="396" y="5" width="328" height="154" rx="10" fill="#E4F4EF"/>
+  <text x="560" y="48" font-size="27" font-weight="600" fill="#007568" text-anchor="middle">显式映射</text>
+  <text x="560" y="90" font-size="23" font-weight="500" fill="#153449" text-anchor="middle">字段选择与语义约束</text>
+  <text x="560" y="126" font-size="23" font-weight="500" fill="#153449" text-anchor="middle">授权范围与转换规则</text>
+  <rect x="788" y="5" width="328" height="154" rx="10" fill="#EDF3F6"/>
+  <text x="952" y="48" font-size="27" font-weight="600" fill="#153449" text-anchor="middle">接收操作</text>
+  <text x="952" y="90" font-size="23" font-weight="500" fill="#153449" text-anchor="middle">必填输入与领域前提</text>
+  <text x="952" y="126" font-size="23" font-weight="500" fill="#153449" text-anchor="middle">提交条件与效果声明</text>
+  <path d="M337 82H385" fill="none" stroke="#007568" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#green)"/>
+  <path d="M729 82H777" fill="none" stroke="#007568" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#green)"/>
+  <rect x="4" y="176" width="1112" height="61" rx="10" fill="#FBF0E6"/>
+  <text x="560" y="215" font-size="23" font-weight="600" fill="#9A5029" text-anchor="middle">缺少字段、用途不符、版本失效或授权不足时，停止向接收方派发</text>
+</svg>

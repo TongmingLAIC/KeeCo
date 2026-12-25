@@ -5,9 +5,12 @@ import { sha256Hex } from './sha256.js';
 import { dataClassSchema } from './authorization.js';
 import { sessionActivityActionSchema } from './session-activity.js';
 import {
+  type OperationManifest,
   type ProviderManifest,
   AUTH_METHOD_IDS,
+  CONNECTOR_CAPABILITY_PREFIX,
   clientTypeSchema,
+  parseConnectorCapability,
   providerAppTypeSchema
 } from './connector-registry.js';
 
@@ -60,6 +63,7 @@ export const declaredProviderSchema = z
     clientTypes: z.array(clientTypeSchema).min(1),
     authMethods: z.array(z.enum(AUTH_METHOD_IDS)).min(1),
     applicationRequired: z.boolean().optional(),
+    secret: z.literal(true).optional(),
     secretInput: z
       .strictObject({
         fields: z
@@ -252,6 +256,8 @@ const current = z.strictObject({
           input: jsonSchema.optional(),
           output: jsonSchema.optional(),
           effect: z.enum(['none', 'idempotent', 'external-unknown']).optional(),
+          dataClasses: z.array(dataClassSchema).optional(),
+          job: z.literal(true).optional(),
           permissions: z.array(permission).max(256),
           service: id.optional(),
           connector: id.optional(),
@@ -326,6 +332,12 @@ export const pluginDeclarationSchema = z
       issue('Duplicate public permission id');
     const connections = new Map(decl.connections?.map((c) => [c.id, c]));
     if (connections.size !== (decl.connections?.length ?? 0)) issue('Duplicate connection id');
+    const legacyAliases = new Set(
+      decl.capabilities.flatMap((cap) => {
+        const legacy = cap.kind === 'connector' && pluginAccountOperation(cap);
+        return legacy ? [legacy.alias] : [];
+      })
+    );
     for (const cap of decl.capabilities) {
       if (
         (cap.kind === 'service' || cap.kind === 'application') &&
@@ -343,6 +355,17 @@ export const pluginDeclarationSchema = z
           !cap.permissions[0]?.connection)
       )
         issue('Incomplete connector contract: ' + cap.id);
+      if (cap.kind !== 'tool' && (cap.dataClasses || cap.job)) {
+        const account = pluginAccountOperation(cap);
+        if (
+          cap.kind !== 'session' ||
+          !account ||
+          new Set(cap.dataClasses).size !== cap.dataClasses?.length
+        )
+          issue('Invalid account operation: ' + cap.id);
+        else if (operationIds.has(account.alias) || legacyAliases.has(account.alias))
+          issue('Duplicate account operation alias: ' + account.alias);
+      }
       for (const p of cap.permissions) {
         if (p.request?.body && (p.request.method === 'GET' || p.request.method === 'DELETE'))
           issue('Request method cannot carry a declared body: ' + cap.id);
@@ -411,6 +434,105 @@ export function canonicalPluginContract(value: unknown): string {
   );
 }
 export type PluginDeclaration = z.infer<typeof pluginDeclarationSchema>;
+
+/** The former dispatch ID remains an alias, never a second permission or public action. */
+export function pluginAccountOperation(
+  capability: PluginDeclaration['capabilities'][number] | undefined
+) {
+  if (!capability || capability.kind === 'tool') return;
+  const permission = capability.permissions[0];
+  if (
+    capability.permissions.length !== 1 ||
+    !permission?.connection ||
+    !capability.input ||
+    !capability.effect
+  )
+    return;
+  const target =
+    capability.kind === 'connector' && capability.connector && capability.operation
+      ? { connectorId: capability.connector, operationId: capability.operation }
+      : capability.kind === 'session' &&
+          capability.dataClasses &&
+          !capability.service &&
+          !capability.connector &&
+          !capability.operation
+        ? parseConnectorCapability(CONNECTOR_CAPABILITY_PREFIX + capability.id)
+        : undefined;
+  if (!target) return;
+  return {
+    id: capability.id,
+    provider: permission.connection,
+    capability,
+    permission,
+    ...target,
+    alias: CONNECTOR_CAPABILITY_PREFIX + target.connectorId + '.' + target.operationId,
+    job: capability.job === true,
+    dataClasses: capability.dataClasses
+  };
+}
+
+export function pluginAccountPermission(
+  declaration: PluginDeclaration | undefined,
+  provider: string | undefined,
+  permission: string
+) {
+  if (declaration?.specVersion !== '1.1') return;
+  let match: ReturnType<typeof pluginAccountOperation>;
+  for (const cap of declaration.capabilities) {
+    if (
+      cap.kind !== 'connector' &&
+      cap.id !== permission &&
+      CONNECTOR_CAPABILITY_PREFIX + cap.id !== permission
+    )
+      continue;
+    const operation = pluginAccountOperation(cap);
+    if (!operation || (operation.id !== permission && operation.alias !== permission)) continue;
+    if (match || (provider !== undefined && operation.provider !== provider)) return;
+    match = operation;
+  }
+  return match;
+}
+
+export function accountOperationManifests(
+  declaration: PluginDeclaration,
+  provider: string,
+  group = provider,
+  timeoutMs = 30_000
+): OperationManifest[] {
+  const operations: OperationManifest[] = [];
+  for (const cap of declaration.capabilities) {
+    const account = pluginAccountOperation(cap);
+    if (account?.provider !== provider || account.connectorId !== group) continue;
+    const { capability, permission, operationId, dataClasses } = account;
+    if (!dataClasses || !capability.input || !capability.effect)
+      throw Error('Incomplete account operation: ' + capability.id);
+    const identities = permission.identities?.map((identity) => {
+      if (identity !== 'app' && identity !== 'user')
+        throw Error('Unknown credential identity: ' + capability.id);
+      return identity;
+    });
+    const scopes = permission.scopeAlternatives;
+    operations.push({
+      id: operationId,
+      title: capability.title,
+      description: capability.description,
+      activity: capability.activity ?? 'tool',
+      version: capability.version,
+      effect: capability.effect,
+      requiredScopes: [],
+      ...(scopes ? { requiredScopeAlternatives: scopes } : {}),
+      ...(identities ? { credentialIdentities: identities } : {}),
+      dataClasses,
+      resourceType: permission.resourceType,
+      inputSchema: capability.input,
+      ...(capability.output ? { outputSchema: capability.output } : {}),
+      timeoutMs
+    });
+  }
+  if (!operations.length) throw Error('Undeclared account operations: ' + group);
+  return operations;
+}
+
 export function pluginDirectoryMetadata(
   declaration: PluginDeclaration | undefined,
   tagLists?: LocaleTagLists
@@ -459,6 +581,15 @@ export function pluginPointerValue(value: unknown, pointer: string): unknown {
 
 /** Owned by the Cordis Loader. A child registration inherits its entry through its fiber. */
 export const bundleToolContract = Symbol('bundle tool contract');
+export const releaseModule = Symbol('release module');
+
+export function isReleaseModule(fiber: object): boolean {
+  const entry = pluginEntryOf(fiber);
+  const loader = entry?.loader as
+    { [releaseModule]?(entry: { id: string; name: string }): boolean } | undefined;
+  return !!entry && loader?.[releaseModule]?.(entry.options) === true;
+}
+
 export function pluginEntryOf(fiber: object) {
   return (fiber as { entry?: { options: { id: string; name: string }; loader: object } }).entry;
 }

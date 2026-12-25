@@ -1,23 +1,16 @@
-import { collaborationBridge } from '../collaboration-bridge.js';
 import localBundles, {
   type PersonalBundle
 } from '@keeco/plugins/composition/bindings/personal.bundle';
-import { resourceOperation } from '@keeco/plugins/composition/resource-policy';
 import { creationPackage } from '../keeco-creation-materials.js';
 import { desktopSystemBundles } from '../desktop-system-factories.generated.js';
-import { desktopNotificationSync } from '../desktop-notification-plugin.js';
 import { verifyConnectionInstance } from '@keeco/execution-plane';
 import type { FastifyRequest } from 'fastify';
 import type { StandardActor } from '@keeco/plugin-platform';
-import { AppStoreError } from '@keeco/plugin-platform/resources';
 import { mountDesktopFilePlugins } from '../desktop-file-plugins.js';
-import { agendaCapabilityRoute, agendaSnapshotRoute } from '@keeco/contracts/agenda-routes';
 import { desktopSearchPredecessor } from '@keeco/plugins/composition';
 import { memoryHost } from '@keeco/plugins/composition/libraries/memory-host';
 
 import { hostedLinkeeMem } from '../local-hosted-linkeemem.js';
-import { localAgendaAuthority } from '../local-agenda-authority.js';
-import { localFeishuAgenda } from '../local-feishu-agenda.js';
 import { detectMcpClientInstallations, frameworkMcpConnections } from '../local-mcp-discovery.js';
 import { localMeetingAudio } from '../local-meeting-audio.js';
 import { localMeetingAuthority } from '../local-meeting-authority.js';
@@ -36,11 +29,6 @@ import { recentRegistryCalls } from '../mcp-registry-calls.js';
 import { browsableMemoryLibraries } from '../memory-library-content.js';
 import { nativePluginHostPeers } from '../native-plugin-runtime.js';
 import { PluginUnavailableError } from '../plugin-errors.js';
-import {
-  installedSystemCalendar,
-  systemCalendarSource,
-  registerInstalledSystemCalendarRoutes
-} from '../plugin-system-calendar.js';
 import { ConnectedPeerSessions } from '@keeco/connections';
 import connectionContributions, {
   type PersonalConnection,
@@ -64,7 +52,7 @@ import {
   ProviderProbe
 } from '@keeco/model-gateway';
 import type { LocalRunLedger } from '@keeco/plugin-platform';
-import { applyMeetingAgendaSchema, applyMeetingSchema } from '@keeco/local-schema';
+import { applyMeetingSchema } from '@keeco/local-schema';
 
 import type {
   DesktopExternalAgentSetup,
@@ -91,13 +79,11 @@ import { mountLocalBuiltinTools } from '../local-builtin-tools.js';
 import { isConnectedModel } from '../local-connected-models.js';
 import { localModelGovernance } from '../local-data-models.js';
 import { mountLocalDocumentFiles } from '../local-document-files.js';
-import { mountLocalFeishuCalendars } from '../local-feishu-calendars.js';
 import { LocalFolderRunLedger } from '../local-folder-write-recovery.js';
 import { localStandardAuthority } from '../local-plugin-authority.js';
 import { openLocalPluginHost } from '../local-plugin-platform.js';
 import { localPluginPolicy } from '../local-plugin-policy.js';
 import { createLocalSkillService } from '../local-skills.js';
-import { mountMeetingAgenda, scheduleProvider } from '../meeting-agenda.js';
 import { modelProvider, modelRoutingStore, mountModelRouting } from '../model-routing.js';
 import { projectApplicationGuardOf } from '../project-application-policy.js';
 import {
@@ -117,31 +103,26 @@ type Later = {
 export async function composeApplications(d: SessionResourcesScope) {
   const {
     host,
-    agendaPlugin,
     app,
     artifacts,
     authorityCeilingSource,
     businessPermissions,
-    calendarPlugin,
     catalogRouteRefresh,
     catalogServices,
     commandPlugins,
     config,
     connectionCoreStore,
-    connectorRuns,
     credentialStore,
     delegationBilling,
     desktopAgents,
     deviceTrust,
     externalSkillPackages,
-    feishuPlugin,
     frameworkCodexProfile,
     frameworkHome,
     frameworkMcpRegistry,
     frameworkSkills,
     hostInstallationIds,
     hostPlatform,
-    installedApplicationSources,
     browserWorkflows,
     layout,
     localFolders,
@@ -167,7 +148,7 @@ export async function composeApplications(d: SessionResourcesScope) {
   } = d;
   const later = d as unknown as Later;
   const localService =
-    <T>(read: () => T | undefined, plugin: typeof agendaPlugin | null) =>
+    <T>(read: () => T | undefined, plugin: typeof meetingPlugin | null) =>
     async (request?: FastifyRequest) => {
       if (!plugin) return undefined;
       const current = read();
@@ -305,45 +286,6 @@ export async function composeApplications(d: SessionResourcesScope) {
     });
     return result;
   };
-  const generateDefaultOwnerText = async (
-    actor: LocalActor,
-    prompt: string,
-    requestId: string,
-    signal: AbortSignal,
-    revalidate: () => Promise<void>,
-    responseFormat?: 'json_object'
-  ) => {
-    if (!secrets) throw new Error('owner_model_unavailable');
-    const catalog = catalogServices.get()?.catalog;
-    if (!catalog) throw Object.assign(new Error('请先配置默认会话模型。'), { statusCode: 503 });
-    const credentials = new ProviderCredentialResolver(await secrets.box());
-    const policy = new PersonalLocalModelAccessPolicy(catalog, async (principal) => [principal]);
-    const models = new ModelCatalogService(
-      catalog,
-      credentials,
-      new ProviderProbe({ store: catalog, credentials, fetchImpl: localProviderFetch }),
-      policy
-    );
-    const selected = await d.connectedModels.defaultView(
-      { ...actor, admin: false },
-      models,
-      catalog
-    );
-    if (!selected.available || !selected.effectiveModelId)
-      throw Object.assign(new Error('请先在模型设置中配置可用的默认会话模型。'), {
-        statusCode: 409
-      });
-    const result = await generateOwnerText(
-      actor,
-      selected.effectiveModelId,
-      prompt,
-      requestId,
-      signal,
-      revalidate,
-      responseFormat
-    );
-    return typeof result === 'string' ? result : (result.content ?? '');
-  };
   const sessionPluginPolicy = localPluginPolicy({
     plugin: () => sessionsPlugin,
     owner: () => d.owners.current(),
@@ -477,24 +419,6 @@ export async function composeApplications(d: SessionResourcesScope) {
       if (calendars) calendarConnections.set(contribution.id, calendars);
     }
   }
-  if (
-    credentialStore &&
-    connectionCoreStore &&
-    d.resourceCredentialAuthority &&
-    options.hostProfile !== 'mobile'
-  )
-    await mountLocalFeishuCalendars(app, {
-      runtime: d.runtime,
-      credentialStore,
-      credentialAuthority: d.resourceCredentialAuthority,
-      connectionCore: connectionCoreStore,
-      feishuPlugin,
-      agendaPlugin,
-      feishuActive: () =>
-        d.pluginPlatform?.hostBundles?.lifetime(feishuPlugin.packageKey).active === true,
-      permissions: () => d.localPermissions,
-      applicationSources: installedApplicationSources
-    });
   const desktopFilePlugins = await mountDesktopFilePlugins({
     platform: hostPlatform,
     composition: d.runtime.composition,
@@ -504,178 +428,6 @@ export async function composeApplications(d: SessionResourcesScope) {
     owner: () => d.owners.current(),
     store: () => d.pluginPlatform?.store
   });
-  const calendar = systemCalendarSource();
-  if (calendar && options.hostKey?.systemCalendar && options.hostProfile !== 'mobile') {
-    const port: import('@keeco/contracts').SystemCalendarPort = (request) =>
-      options.hostKey!.systemCalendar!(request);
-    await d.runtime.composition.mountAll([calendar.registration(port)]);
-    registerInstalledSystemCalendarRoutes(app, {
-      principalOf: (request) =>
-        (request as { keecoPrincipal?: Principal | null }).keecoPrincipal ?? null,
-      invoke: installedSystemCalendar({
-        port,
-        plugin: calendarPlugin,
-        owner: () => d.owners.current(),
-        authorize: async (principal, request, task) => {
-          if (request.action === 'status') return task();
-          if (principal.kind !== 'local-owner')
-            throw Object.assign(new Error('plugin_forbidden'), { statusCode: 403 });
-          const decision = await d.runtime.context.authorization.authorize({
-            principal,
-            action: 'application.invoke',
-            resource: { type: 'agenda', id: principal.ownerId, scope: principal.scope },
-            context: { operation: `system-calendar.${request.action}` }
-          });
-          if (decision.effect !== 'allow')
-            throw Object.assign(new Error('plugin_forbidden'), { statusCode: 403 });
-          return localPluginPolicy({
-            plugin: () => agendaPlugin,
-            owner: () => d.owners.current(),
-            permissions: businessPermissions,
-            unavailable: () => new PluginUnavailableError()
-          }).withApplicationPolicy(principal.scope.userId, resourceOperation('readAgenda'), task);
-        }
-      })
-    });
-  }
-  const schedule = scheduleProvider();
-  if (schedule) {
-    const {
-      register: agendaRegistration,
-      store: createAgendaStore,
-      sessions: createAgendaMeetingPort
-    } = schedule;
-    await applyMeetingAgendaSchema(d.database);
-    const syncReminders = options.hostKey?.syncAgendaReminders?.bind(options.hostKey);
-    const reminderDelivery =
-      syncReminders && d.desktopSystem.notifications
-        ? desktopNotificationSync(d.desktopSystem.notifications, syncReminders)
-        : hostPlatform === 'linux'
-          ? syncReminders
-          : undefined;
-    const agendaStore = createAgendaStore(sqliteEngine(d.database), { personalCalendar: true });
-    const installedAgenda =
-      collaborationBridge()?.calendar(d.runtime.context.pluginResources)?.active &&
-      d.resourceCredentialAuthority &&
-      connectorRuns
-        ? await localFeishuAgenda({
-            store: d.runtime.context.pluginResources,
-            credentials: d.resourceCredentialAuthority,
-            containers: () => d.runtime.context.pluginResourceExternalContainers,
-            runs: connectorRuns.store,
-            invocation: () => d.runtime.context.connections.invocation,
-            authorization: d.runtime.context.authorization,
-            owner: () => d.owners.current(),
-            policy: localPluginPolicy({
-              plugin: () => agendaPlugin,
-              owner: () => d.owners.current(),
-              permissions: businessPermissions,
-              unavailable: () => new AppStoreError('app_store_host_unavailable')
-            }).withApplicationPolicy,
-            coordinate: (key, task) => d.database.coordinate(key, task)
-          })
-        : undefined;
-    const agendaAuthority = await localAgendaAuthority({
-      ...(installedAgenda ? { withInstalledSource: installedAgenda.withInstalledSource } : {}),
-      policy: async (ownerId, capability, task) => {
-        const actor = await resolveActor();
-        if (!actor || actor.ownerId !== ownerId) throw new Error('agenda_owner_required');
-        return businessPermissions.withApplicationPolicy(actor.userId, capability, task);
-      },
-      database: d.database,
-      store: agendaStore,
-      plugin: () => agendaPlugin,
-      authorization: d.runtime.context.authorization,
-      owner: () => d.owners.current()
-    });
-    await d.runtime.composition.mountAll([
-      agendaRegistration({
-        ...agendaAuthority,
-        ...(installedAgenda ? { externalCalendars: installedAgenda.externalCalendars } : {}),
-        backgroundInvocation: async () => {
-          const owner = await d.owners.current();
-          if (!owner) throw new Error('local_owner_required');
-          const ceiling = await authorityCeilingSource.ceiling({
-            subject: { kind: 'local-owner', ownerId: owner.ownerId },
-            workspaceId: config.runtime.workspaceId
-          });
-          if (!ceiling.ok || !ceiling.facts.localOwnerAuthentication)
-            throw new Error('local_owner_required');
-          return {
-            kind: 'background',
-            principal: {
-              ...ceiling.facts.localOwnerAuthentication,
-              scope: { tenantId: owner.tenantId, userId: owner.userId }
-            }
-          };
-        },
-        manualLocalOnly: true,
-        ...(credentialStore ? { calendarConnections } : {}),
-        calendarAccount: async () => (await resolveActor())?.ownerId ?? null,
-        ...(secrets
-          ? {
-              parseText: async (
-                accountId: string,
-                prompt: string,
-                requestId: string,
-                signal: AbortSignal,
-                revalidate: () => Promise<void>
-              ) => {
-                const actor = await resolveActor();
-                if (!actor || actor.ownerId !== accountId)
-                  throw Object.assign(new Error('当前设备无权解析此日程。'), { statusCode: 403 });
-                return generateDefaultOwnerText(actor, prompt, requestId, signal, revalidate);
-              }
-            }
-          : {}),
-        store: agendaStore,
-        ...(reminderDelivery
-          ? {
-              reminders: {
-                account: async () => (await resolveActor())?.ownerId ?? null,
-                sync: reminderDelivery
-              }
-            }
-          : {}),
-        meeting: createAgendaMeetingPort({
-          ownerKind: 'local-owner',
-          projects,
-          sessions: d.runtime.context.personalLocalSessions.store,
-          actor: resolveActor,
-          workspaceId: config.runtime.workspaceId,
-          ...(options.hostKey?.openMeetingUrl
-            ? {
-                openExternal: (url: string, meetingCode?: string) =>
-                  options.hostKey!.openMeetingUrl!(url, meetingCode)
-              }
-            : {})
-        }),
-        validateAccount: async (accountId) => {
-          const current = await resolveActor();
-          if (!current || current.ownerId !== accountId)
-            throw Object.assign(new Error('当前设备无权访问此日程。'), { statusCode: 403 });
-        }
-      })
-    ]);
-    const agendaService = localService(() => schedule.current(d.runtime.context), agendaPlugin);
-    mountMeetingAgenda(
-      app,
-      (request) => {
-        const path = request.routeOptions.url;
-        // Project lookups and reminder checks must not install an unused agenda.
-        return agendaService(
-          path === agendaSnapshotRoute.path || path === agendaCapabilityRoute.path
-            ? request
-            : undefined
-        );
-      },
-      (request) => requestOwner(request)?.id,
-      (request) => {
-        const principal = (request as { keecoPrincipal?: Principal | null }).keecoPrincipal;
-        return principal && principal.kind !== 'agent-run' ? { kind: 'human', principal } : null;
-      }
-    );
-  }
   if (connectionCoreStore)
     for (const contribution of connections)
       contribution.routes?.(
@@ -863,6 +615,8 @@ export async function composeApplications(d: SessionResourcesScope) {
     preparing.set(key, operation);
     return operation;
   };
+  let releaseModelServices: (() => void) | undefined;
+  app.addHook('onClose', async () => releaseModelServices?.());
   const restoreLocalBundles = async (
     service: Parameters<typeof initializeHostBundle>[0],
     actor: StandardActor
@@ -870,7 +624,9 @@ export async function composeApplications(d: SessionResourcesScope) {
     options.onStartupStage?.('builtin-apps');
     await restoreLocalBundleResources(service, actor, hostBundles);
     await service.restoreProcessResources(['model-service']);
-    readInstalledModelServicesFrom(service);
+    const releasePrevious = releaseModelServices;
+    releaseModelServices = readInstalledModelServicesFrom(service);
+    releasePrevious?.();
     // An existing installation, including a tombstone, is a persisted user choice.
     const known = await service.listInstallations(actor, 'bundle-host');
     const initialized = known.some(
@@ -1057,20 +813,6 @@ export async function composeApplications(d: SessionResourcesScope) {
           subjectId: actor.subjectId,
           source: 'http-session'
         })) ?? [],
-      connectionSource: async (actor, provider, revision) => {
-        const owner = await d.owners.current();
-        if (!owner || owner.userId !== actor.subjectId || owner.tenantId !== actor.tenantId)
-          return undefined;
-        const source = await d.runtime.context.pluginResources.catalog.findSource(
-          { kind: 'local-owner', id: owner.ownerId },
-          'keeco.native-descriptions',
-          provider,
-          revision
-        );
-        return source?.source && source.item.head.versionId === source.source.versionId
-          ? source.item.id
-          : undefined;
-      },
       database: d.database,
       artifacts: () => artifacts,
       native: {
@@ -1078,6 +820,7 @@ export async function composeApplications(d: SessionResourcesScope) {
         root: layout.pluginsDir,
         hostPeers: await nativePluginHostPeers(),
         access: {
+          runStore: () => d.runtime.context.personalLocalRuns?.store,
           withArtifactRead: (p, id, task) =>
             readPersonalArtifact({ userId: p.subjectId, tenantId: p.tenantId }, id, task),
           connections: () => d.runtime.context.connections,
@@ -1116,6 +859,7 @@ export async function composeApplications(d: SessionResourcesScope) {
         composition: d.runtime.composition,
         platform: hostPlatform,
         offerProbe(domain) {
+          if (!d.runtime.kernel.serves(`@keeco/plugins/${domain}`)) return async () => false;
           if (
             !Object.hasOwn(desktopSystemBundles, domain) ||
             desktopSystemBundles[domain as keyof typeof desktopSystemBundles] !== 'desktop'
@@ -1191,7 +935,6 @@ export async function composeApplications(d: SessionResourcesScope) {
     localFolders?.attachApplicationGuard(projectApplicationGuard);
   }
   return {
-    schedule,
     generateOwnerText,
     materialAccess,
     materialProviders,

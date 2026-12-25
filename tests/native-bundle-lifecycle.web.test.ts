@@ -50,12 +50,10 @@ it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-
       const routes = [
         ['monitor', '/api/v1/agent-activity/monitor'],
         ['sessions', '/api/v1/sessions'],
-        ['projects', '/api/v1/projects'],
-        ['todos', '/api/v1/personal-todos'],
-        ['notifications', '/api/v1/notifications']
+        ['projects', '/api/v1/projects']
       ] as const;
-      // Files is a host-owned service, not an account-managed Bundle.
-      const readableRoutes = [...routes.map(([, route]) => route), '/api/v1/files'];
+      const hostRoutes = ['/api/v1/files', '/api/v1/notifications'];
+      const readableRoutes = [...routes.map(([, route]) => route), ...hostRoutes];
       for (const route of readableRoutes) {
         const a = await call(first, route),
           b = await call(second, route);
@@ -126,7 +124,8 @@ it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-
           expect(await uiActive(second, 'keeco.monitor')).toBe(true);
         }
         expect((await call(first, route)).statusCode).toBe(503);
-        expect((await call(first, '/api/v1/files')).statusCode).toBe(200);
+        for (const hostRoute of hostRoutes)
+          expect((await call(first, hostRoute)).statusCode).toBe(200);
         expect((await call(second, route)).statusCode).toBe(200);
         const enabled = await call(first, path + '/enable', {
           expectedControlVersion: stopped.json().controlVersion

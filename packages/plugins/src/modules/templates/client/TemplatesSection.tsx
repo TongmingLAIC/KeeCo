@@ -2017,12 +2017,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
         modified: row.updatedAt ? formatMaterialTime(row.updatedAt) : undefined,
         size: row.sizeBytes === undefined ? undefined : formatFileSize(row.sizeBytes),
         icon: (
-          <FileTypeIcon
-            name={row.name}
-            extension={row.format}
-            line={layout === 'list'}
-            size={layout === 'grid' ? 48 : 24}
-          />
+          <FileTypeIcon name={row.name} extension={row.format} size={layout === 'grid' ? 48 : 24} />
         ),
         type: formatLabel(row.format),
         source: [

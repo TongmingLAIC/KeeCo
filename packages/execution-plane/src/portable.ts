@@ -39,6 +39,7 @@ export {
 } from './session-title-source.js';
 export { createGoalCompletionPreflight } from './goal-completion-preflight.js';
 export { PortableSessionTools } from './portable-session-tools.js';
+export { createRunPrincipalReader } from './run-principal.js';
 export { SESSION_INTERNAL_TOOLS } from './session-internal-tools.js';
 // The ONE US06 live-delta → preview-frame mapping (session-messages.ts is
 // Node-free: its only non-type imports are the portable agent-runtime barrel

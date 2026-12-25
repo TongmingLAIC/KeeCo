@@ -8,6 +8,7 @@ import { estimateSerializedTextTokens } from '@keeco/agent-protocol';
 import {
   modelDispatchDigest,
   historyContentDigest,
+  keepsToolList,
   type RunStore,
   type RunToolEvidence
 } from '@keeco/agent-runtime';
@@ -35,7 +36,7 @@ import {
   resolveNativeCapacity,
   type NativeCapacityResolver
 } from './context.js';
-import { mapNativeModelRequest } from './models.js';
+import { mapNativeModelRequest, mapSessionModelRequest } from './models.js';
 import {
   ContextSummaryError,
   planSummary,
@@ -473,16 +474,16 @@ export function createNativeRunCompaction(
     const available = limits.availableInputTokens;
     const messages = session.deriveMessages();
     const header = session.requestHeader();
-    // GovernedLlmAdapter does not advertise in-history tool updates. Apply
-    // the runtime's same projection before mapping, including discovered tools.
+    // Apply the projection and mapping the dispatch will use, discovered tools included.
+    const listed = keepsToolList(run.binding);
     const toolProjection = projectToolUpdates(
       messages,
       header?.tools,
-      undefined,
+      listed ? 'in-history' : undefined,
       session.toolHistory()
     );
     const projected = header
-      ? mapNativeModelRequest({
+      ? (listed ? mapSessionModelRequest : mapNativeModelRequest)({
           provider: header.config.provider,
           model: header.config.model,
           messages: toolProjection.messages,

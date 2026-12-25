@@ -10,6 +10,7 @@ import {
   PrimaryActionButton,
   Typography
 } from '@keeco/components/basic';
+import { pollWhileVisible } from '@keeco/shared/hooks/pollWhileVisible';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type {
   AuthAttemptView,
@@ -178,7 +179,7 @@ export function GenericConnectionDialog({
     onBusyChange?.(busy);
   }, [busy, onBusyChange]);
   const [values, setValues] = useState<Record<string, string>>({});
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollRef = useRef<ReturnType<typeof pollWhileVisible> | null>(null);
   const attemptRef = useRef<string | null>(null);
   // 一次打开只自动发起一次；失败后的重试只能来自用户的“重试”，
   // 不随 busy 翻转自动重启（否则失败会变成静默循环重试）。
@@ -210,10 +211,8 @@ export function GenericConnectionDialog({
   );
 
   const stopPolling = useCallback(() => {
-    if (timerRef.current !== null) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
+    pollRef.current?.();
+    pollRef.current = null;
   }, []);
 
   const finishFromPoll = useCallback(
@@ -250,33 +249,36 @@ export function GenericConnectionDialog({
   );
 
   const schedulePoll = useCallback(
-    (attemptId: string, intervalSec: number, immediate = false) => {
+    (attemptId: string, intervalSec: number) => {
       stopPolling();
-      timerRef.current = setTimeout(
-        async () => {
-          timerRef.current = null;
+      pollRef.current = pollWhileVisible(
+        async (signal) => {
           if (attemptRef.current !== attemptId) return;
+          let next: AuthAttemptView;
           try {
-            const next = await viewConnectionAttempt(attemptId);
-            if (attemptRef.current !== attemptId) return;
-            latestAttemptRef.current = next;
-            setAttempt(next);
-            if (next.status === 'pending') {
-              schedulePoll(
-                attemptId,
-                next.step?.kind === 'show-code' ? next.step.intervalSec : intervalSec
-              );
-            } else if (next.status === 'completed') {
-              // 回调在服务端完成（如验证码页授权成功）：轮询发现完成，
-              // 不能当成失败渲染。
-              await finishFromPoll(next);
+            next = await viewConnectionAttempt(attemptId);
+          } catch (cause) {
+            if (signal.aborted || attemptRef.current !== attemptId) return;
+            if (cause instanceof ApiError && [401, 403, 404, 410].includes(cause.status)) {
+              stopPolling();
+              latestAttemptRef.current = null;
+              setAttempt(null);
+              setError(interfaceCopy('授权尝试已失效'));
             }
-          } catch {
-            // 轮询失败保持当前状态；下一轮再试（等待不因一次网络抖动中断）。
-            if (attemptRef.current === attemptId) schedulePoll(attemptId, intervalSec);
+            return;
+          }
+          if (signal.aborted || attemptRef.current !== attemptId) return;
+          latestAttemptRef.current = next;
+          setAttempt(next);
+          if (next.status === 'pending') {
+            const seconds = next.step?.kind === 'show-code' ? next.step.intervalSec : 3;
+            if (seconds !== intervalSec) schedulePoll(attemptId, seconds);
+          } else {
+            stopPolling();
+            if (next.status === 'completed') await finishFromPoll(next);
           }
         },
-        immediate ? 0 : Math.max(1, intervalSec) * 1000
+        Math.max(1, intervalSec) * 1000
       );
     },
     [finishFromPoll, stopPolling]
@@ -554,13 +556,7 @@ export function GenericConnectionDialog({
           step?.kind === 'show-code' ? step.userCode : undefined,
           attempt?.status === 'pending'
             ? () => {
-                // Advance the existing timer without creating a second poll in parallel.
-                if (timerRef.current !== null && attemptRef.current === attempt.attemptId)
-                  schedulePoll(
-                    attempt.attemptId,
-                    step?.kind === 'show-code' ? step.intervalSec : 3,
-                    true
-                  );
+                if (attemptRef.current === attempt.attemptId) void pollRef.current?.refresh();
               }
             : undefined
         )
@@ -685,7 +681,7 @@ export function GenericConnectionDialog({
             <Button className="keeco-decision-cancel" onClick={onClose}>
               {interfaceCopy('关闭')}
             </Button>
-            <PrimaryActionButton disabled={busy} onClick={() => void begin()}>
+            <PrimaryActionButton disabled={busy} onClick={() => void retry()}>
               {interfaceCopy('重试')}
             </PrimaryActionButton>
           </div>

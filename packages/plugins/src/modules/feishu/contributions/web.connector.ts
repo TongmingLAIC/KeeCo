@@ -1,5 +1,5 @@
 import type { WebConnectorContribution } from '../../../composition/slots/web.connector.js';
-import { authMethodRegistration } from '../../../composition/connection-auth.js';
+import { authMethodRegistration } from '@keeco/plugin-platform/composition';
 import { createFeishuAppAuthMethod, createFeishuPlugin } from '@keeco/plugins/feishu';
 import { createFeishuDirectoryLoader } from '../directory.js';
 import { feishuMessagingApplication } from '../messaging.js';

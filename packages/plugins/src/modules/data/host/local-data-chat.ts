@@ -166,6 +166,7 @@ export async function mountLocalDataChat(
     assertSessionMaintenanceEvidenceScope,
     createDataHistorySourceAuthorizer,
     createDataMaintenanceSourceAuthorizer,
+    createDataRunResultAuthorizer,
     createNativeDataModelSourceValidator,
     createLocalDataModelSourceValidator,
     localDataGateway,
@@ -1230,6 +1231,7 @@ export async function mountLocalDataChat(
         )
       )
   });
+  const authorizeRunResult = createDataRunResultAuthorizer(modelSourcePorts);
   const validateModelSources = createNativeDataModelSourceValidator(modelSourcePorts);
   const validateLegacyModelSources = createLocalDataModelSourceValidator({
     ...modelSourcePorts,
@@ -1414,6 +1416,7 @@ export async function mountLocalDataChat(
     validateLegacyModelSources,
     authorizeHistorySources,
     authorizeMaintenanceSources,
+    authorizeRunResult,
     catalog,
     defaultSessionPlugins,
     registration: (

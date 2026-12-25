@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { documentMaterials } from '@keeco/plugins/memory/portable';
 import { teamMethodBlock, workMethodText } from '@keeco/plugins/memory/public';
 import { createReferenceAssembly, projectReferenceAssembly } from '@keeco/agent-protocol';
@@ -739,6 +740,7 @@ describe('model selection before host binding', () => {
       retain: async (_request, decide) => decide()
     });
     const port = createAgentRunSessionExecutionPort({
+      recordedResults: recordedResultFacts,
       runs,
       runStore,
       workspaceId: scope.workspaceId,

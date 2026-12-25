@@ -12,7 +12,7 @@ Once recording starts, Yousheng appears at the top right of the screen:
 
 When the session ends, a closing card lists decisions, next steps and open questions.
 
-Choose “Add to my to-dos” on the card or in the meeting record. Check the action and transcript references, then edit the title if needed. The meeting owner and deadline are shown for reference. Choose your own due date or leave it blank. An optional acceptance criterion becomes a subtask you can check off. Confirming creates a personal to-do without assigning it to anyone else or sending notifications.
+In the Mac desktop app, choose “Add to Reminders” on the card or in the meeting record. Check the action and transcript references, then edit the name if needed. The meeting owner and deadline are shown for reference. Choose your own due date or leave it blank. Confirming saves it in the Reminders app without assigning it to anyone else or sending notifications.
 
 On the desktop, Yousheng floats above other windows while you are in another application, such as a meeting client, and returns into the KeeCo window when you come back.
 

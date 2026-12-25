@@ -12,6 +12,7 @@ import {
 import type { StandardPluginService } from '@keeco/plugin-platform';
 import {
   describeMcpPluginCapability,
+  mcpInterfaceSchemaDigest,
   digest,
   standardMcpPluginKey,
   type InstalledMcpOwner,
@@ -38,8 +39,33 @@ export class StandardMcpSession {
     readonly store: InstalledMcpStore,
     readonly target: ExecutionTarget,
     readonly workspaceId: string,
-    readonly memoryConsole?: MemoryConsoleStore
+    readonly memoryConsole?: MemoryConsoleStore,
+    private readonly localReady?: () => Promise<void> | undefined
   ) {}
+
+  private async components(
+    principal: Parameters<InstalledMcpOwner['componentContext']>[0],
+    metadataOnly: boolean,
+    installationId?: string
+  ) {
+    if (this.localReady) await this.localReady();
+    const available = await this.owner[metadataOnly ? 'componentContext' : 'availableComponents'](
+      principal,
+      installationId
+    );
+    if (!this.localReady) return available;
+    const local = this.owner.readyComponents();
+    return available.filter((row) =>
+      local.some(
+        (current) =>
+          current.installationId === row.installationId &&
+          current.componentId === row.componentId &&
+          current.controlVersion === row.controlVersion &&
+          current.packageDigest === row.packageDigest &&
+          current.tenantId === row.tenantId
+      )
+    );
+  }
 
   async handles(
     actor: { tenantId: string; userId: string },
@@ -69,13 +95,16 @@ export class StandardMcpSession {
           'mcp-server'
         );
     if (!rows.length) return [];
-    const ready = await this.owner[metadataOnly ? 'componentContext' : 'availableComponents']({
-      tenantId: actor.tenantId,
-      workspaceId: this.workspaceId,
-      subjectKind: 'user',
-      subjectId: actor.userId,
-      source: 'http-session'
-    });
+    const ready = await this.components(
+      {
+        tenantId: actor.tenantId,
+        workspaceId: this.workspaceId,
+        subjectKind: 'user',
+        subjectId: actor.userId,
+        source: 'http-session'
+      },
+      metadataOnly
+    );
     const byInstallation = new Map<string, string[]>();
     for (const component of ready) {
       if (
@@ -190,7 +219,7 @@ export class StandardMcpSession {
     )
       throw new Error('MCP operations required');
     const components = (
-      await this.owner[metadataOnly ? 'componentContext' : 'availableComponents'](
+      await this.components(
         {
           tenantId: principal.tenantId,
           workspaceId: principal.workspaceId,
@@ -198,6 +227,7 @@ export class StandardMcpSession {
           subjectId: principal.subject.id,
           source: principal.source
         },
+        metadataOnly,
         selection.installationId
       )
     ).filter(
@@ -239,13 +269,7 @@ export class StandardMcpSession {
       if (!approval) throw new Error('MCP approval unavailable');
       const capability = `plugin.${standardMcpPluginKey(component.packageKey, component.componentId)}`;
       const declaration = describeMcpPluginCapability(component);
-      const schema = hash(
-        component.tools.map((t) => ({
-          name: t.name,
-          inputSchema: t.inputSchema,
-          ...(t.outputSchema ? { outputSchema: t.outputSchema } : {})
-        }))
-      );
+      const schema = mcpInterfaceSchemaDigest(component.tools);
       tools.push({
         sessionPlugin: structuredClone(selection),
         capability,

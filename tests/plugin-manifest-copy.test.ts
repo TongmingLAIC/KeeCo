@@ -58,7 +58,7 @@ describe('catalog copy declared in keeco.yaml', () => {
 
   it('prefers the English tag a manifest declares over the shared vocabulary', () => {
     expect(bundledPluginTag('permission-control', 0, '权限')).toBe('Permissions');
-    expect(bundledPluginTag('personal-todos', 0, '待办')).toBe('To-dos');
+    expect(bundledPluginTag('desktop-reminders', 1, '待办')).toBe('To-dos');
     // An entry without a manifest still falls back to the shared vocabulary.
     expect(bundledPluginTag('an-entry-without-a-manifest', 0, '执行')).toBe('Execution');
     expect(bundledPluginTag('an-entry-without-a-manifest', 0, '自定义')).toBe('自定义');
@@ -125,8 +125,10 @@ describe('catalog copy declared in keeco.yaml', () => {
       'zh:docs/overview.md',
       'en:en/docs/overview.md'
     ]);
-    const todos = await readHostBundle('todos');
-    expect(standardPluginCatalogEntry(todos.supply, [todos]).documentationFiles).toBeUndefined();
+    const calendar = await readHostBundle('calendar');
+    expect(
+      standardPluginCatalogEntry(calendar.supply, [calendar]).documentationFiles
+    ).toBeUndefined();
     expect(
       standardPluginCatalogEntry({ ...bundle.supply, digest: 'sha256:' + 'a'.repeat(64) }, [bundle])
         .documentationFiles

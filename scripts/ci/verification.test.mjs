@@ -76,8 +76,9 @@ test('every required job rejects missing, failed, cancelled and skipped results'
   jobs.scope = { result: 'success', outputs: { scope: 'system' } };
   jobs['external-content-scanner-macos'] = { result: 'skipped' };
   jobs['desktop-windows'] = { result: 'skipped' };
+  jobs['plugin-boundary'] = { result: 'skipped' };
   verifyJobs(jobs, false);
-  for (const name of requiredJobs) {
+  for (const name of requiredJobs.filter((name) => scopePolicy('system')[name])) {
     for (const result of [undefined, 'failure', 'cancelled', 'skipped']) {
       assert.throws(() => verifyJobs({ ...jobs, [name]: { result } }, false), /Required job/);
     }
@@ -301,7 +302,7 @@ test('scope CLI emits the complete job and matrix contract without installing de
     const summaryText = readFileSync(summary, 'utf8');
     assert.ok(summaryText.includes(`CI impact scope: **${expected}**.`));
     if (expected === 'plugins') {
-      assert.match(summaryText, /Required jobs: none \(scope gate only\)\./);
+      assert.match(summaryText, /Required jobs: plugin-boundary\./);
       assert.doesNotMatch(summaryText, /source manifest/);
     }
   }
@@ -354,7 +355,7 @@ test('documentation plans cannot disguise missing code suites or schedule unveri
   );
 });
 
-test('plugin-only verification requires a successful scope decision and every heavy job skipped', () => {
+test('plugin-only verification requires the scope decision, the boundary and every heavy job skipped', () => {
   const jobs = Object.fromEntries(
     [...requiredJobs, 'external-content-scanner-macos', 'desktop-windows'].map((name) => [
       name,
@@ -362,6 +363,7 @@ test('plugin-only verification requires a successful scope decision and every he
     ])
   );
   jobs.scope = { result: 'success', outputs: { scope: 'plugins' } };
+  jobs['plugin-boundary'] = { result: 'success' };
   assert.equal(verifyJobs(jobs, true, true), 'plugins');
   for (const scope of [
     undefined,
@@ -371,6 +373,8 @@ test('plugin-only verification requires a successful scope decision and every he
     assert.throws(() => verifyJobs({ ...jobs, scope }, false));
   for (const result of ['failure', 'cancelled', 'success', undefined])
     assert.throws(() => verifyJobs({ ...jobs, 'backend-tests': { result } }, false));
+  for (const result of ['failure', 'cancelled', 'skipped', undefined])
+    assert.throws(() => verifyJobs({ ...jobs, 'plugin-boundary': { result } }, false));
   assert.throws(() =>
     verifyJobs({ ...jobs, scope: { result: 'success', outputs: { scope: 'system' } } }, false)
   );

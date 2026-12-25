@@ -13,13 +13,12 @@ import {
   assertSessionEvidenceSourceScope,
   assertSessionMaintenanceEvidenceScope,
   type SessionMaintenanceSourceRequest,
-  type SessionEvidenceOptions
+  type SessionEvidenceOptions,
+  recordedHistoryAuthorizer,
+  recordedMaintenanceAuthorizer
 } from '@keeco/execution-plane';
-import {
-  withDataHistoryEvidence,
-  withDataMaintenanceEvidence
-} from '../apps/api/src/local-data-history-evidence.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
+import { recordedResultKind, refusing } from './helpers/recorded-results.js';
 
 async function world(
   native = false,
@@ -148,10 +147,13 @@ async function world(
   const maintenanceFallback = vi.fn<
     import('@keeco/execution-plane').SessionMaintenanceSourceAuthorizer
   >(async (_request, entries) => entries.map(() => 'unsupported'));
-  const maintenanceRouter = withDataMaintenanceEvidence(maintenanceFallback, maintenanceData, {
-    runs,
-    reader: () => reader
-  });
+  const maintenanceRouter = recordedMaintenanceAuthorizer(
+    [
+      { ...refusing('data'), maintenance: maintenanceData },
+      { ...refusing('office'), maintenance: maintenanceFallback }
+    ],
+    { runs, reader: () => reader }
+  );
   const historyFallback = vi.fn<SessionEvidenceOptions['authorizeSources']>(async (_run, entries) =>
     entries.map(() => 'unsupported')
   );
@@ -169,12 +171,17 @@ async function world(
           authorizeMaintenanceSources: maintenanceRouter
         }
       : {}),
-    authorizeSources: withDataHistoryEvidence(
-      historyFallback,
-      async (run, entries, _signal, _ancestry, sourceScope) => {
-        entries.forEach((entry) => assertSessionEvidenceSourceScope(sourceScope, run, entry));
-        return Promise.all(entries.map(() => source()));
-      },
+    authorizeSources: recordedHistoryAuthorizer(
+      [
+        {
+          owner: recordedResultKind('data'),
+          history: async (run, entries, _signal, _ancestry, sourceScope) => {
+            entries.forEach((entry) => assertSessionEvidenceSourceScope(sourceScope, run, entry));
+            return Promise.all(entries.map(() => source()));
+          }
+        },
+        { owner: recordedResultKind('office'), history: historyFallback }
+      ],
       { runs, reader: () => reader }
     )
   });
@@ -510,8 +517,8 @@ it.each([
 async function projection(w: Awaited<ReturnType<typeof world>>, withLineage = true) {
   const { Context } = await import('@keeco/cordis');
   const { AgentContextService, agentContextConfigSchema } = await import('@keeco/agent-context');
-  const { nativeSessionHistoryContext } = await import('@keeco/execution-plane');
-  const { dataHistoryInputGuard } = await import('../apps/api/src/local-data-history-input.js');
+  const { nativeSessionHistoryContext, recordedHistoryInputGuard } =
+    await import('@keeco/execution-plane');
   const runs = {
     ...w.runs,
     getRun: vi.fn(async () => w.run),
@@ -519,7 +526,8 @@ async function projection(w: Awaited<ReturnType<typeof world>>, withLineage = tr
   };
   const composer = new AgentContextService(new Context(), agentContextConfigSchema.parse({}));
   composer.addInputGuard(
-    dataHistoryInputGuard(
+    recordedHistoryInputGuard(
+      recordedResultKind('data'),
       runs,
       () => w.reader,
       withLineage ? { runs, reader: () => w.reader } : undefined
@@ -660,22 +668,13 @@ it.each(['history', 'maintenance'] as const)(
 );
 
 it.each(['history', 'maintenance'] as const)(
-  'delegates an App classified outside Data to its actual %s owner',
+  'refuses in %s an App result that Data does not recognise',
   async (kind) => {
-    const capability = `app.${newEntityId()}`;
-    const w = await world(true, 'result', capability, kind === 'maintenance');
+    const w = await world(true, 'result', `app.${newEntityId()}`, kind === 'maintenance');
     w.source.mockResolvedValue('unsupported');
-    w.historyFallback.mockImplementation(async (_run, entries) => entries.map(() => true));
-    w.maintenanceFallback.mockImplementation(async (_request, entries) => entries.map(() => true));
-    if (kind === 'history') await w.read();
-    else await w.readMaintenance();
-    const fallback = kind === 'history' ? w.historyFallback : w.maintenanceFallback;
-    expect(
-      fallback.mock.calls.some((call) => call[1].some((entry) => entry.tool === capability))
-    ).toBe(true);
-    w.historyFallback.mockImplementation(async (_run, entries) => entries.map(() => false));
-    w.maintenanceFallback.mockImplementation(async (_request, entries) => entries.map(() => false));
     if (kind === 'history') await expect(w.read()).rejects.toThrow();
     else await expect(w.readMaintenance()).rejects.toThrow();
+    expect(w.historyFallback).not.toHaveBeenCalled();
+    expect(w.maintenanceFallback).not.toHaveBeenCalled();
   }
 );

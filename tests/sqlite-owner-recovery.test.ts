@@ -121,6 +121,23 @@ it('serves later work after one request exceeds its deadline', async () => {
   }
 });
 
+it('does not count the time a request waits behind a migration', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-sqlite-behind-'));
+  const db = await SqliteDatabase.open(join(directory, 'authority.db'), { requestDeadlineMs: 500 });
+  try {
+    let done = false;
+    const migrating = db
+      .migrate('facts', 1, [{ sql: 'CREATE TABLE facts (value TEXT)' }, { sql: count(12_000_000) }])
+      .finally(() => (done = true));
+    for (let n = 0; !done; n++)
+      expect((await db.query('SELECT ? AS n', [n])).rows).toEqual([{ n }]);
+    await migrating;
+  } finally {
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 it('gives a request its full deadline again after the host was suspended', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-sqlite-suspend-'));
   const db = await SqliteDatabase.open(join(directory, 'authority.db'), { requestDeadlineMs: 500 });

@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { existsSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -96,6 +97,7 @@ for (const pg of [false, true]) {
       const projection = new SessionRunProjection({ store: h.store, admission: h.admission });
       const items = new SessionItemProjection({ store: h.store });
       const context = new SessionContextService({
+        recordedResults: recordedResultFacts,
         store: h.store,
         admission: h.admission,
         runs: { getRun: async (_tenant, runId) => ({ runId, output: outputs.get(runId) ?? null }) }

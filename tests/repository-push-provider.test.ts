@@ -89,8 +89,10 @@ for (const provider of ['github', 'gitee'] as const) {
           }
         }
       });
-      const credential = await adapter.connect({ accessToken: 'fixture-provider-token' });
-      const call = adapter.invoke(
+      const credential = await adapter.personalGrant.connect({
+        accessToken: 'fixture-provider-token'
+      });
+      const call = adapter.personalGrant.invoke(
         'verify-push',
         credential,
         {
@@ -197,8 +199,10 @@ for (const provider of ['github', 'gitee'] as const) {
       expect(adapter.operations.find((operation) => operation.id === 'fetch')?.effect).toBe(
         'idempotent'
       );
-      const credential = await adapter.connect({ accessToken: 'fixture-provider-token' });
-      const call = adapter.invoke(
+      const credential = await adapter.personalGrant.connect({
+        accessToken: 'fixture-provider-token'
+      });
+      const call = adapter.personalGrant.invoke(
         'fetch',
         credential,
         {

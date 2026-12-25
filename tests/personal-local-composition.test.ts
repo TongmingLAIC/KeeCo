@@ -343,8 +343,6 @@ describe('personal-local boot composition (real entry)', () => {
   });
 
   const optional = [
-    'notifications',
-    'directory',
     'mail',
     'tencent-meeting',
     'speech',
@@ -364,8 +362,6 @@ describe('personal-local boot composition (real entry)', () => {
       }
       try {
         if (removed === 'speech') omit(transcriptions, () => true);
-        else if (removed === 'directory' || removed === 'notifications')
-          omit(applications, (entry) => entry.domain === removed);
         else if (removed === 'user-terminal') omit(desktops, (entry) => entry.port === 'terminal');
         else if (removed === 'knowledge-subscription' || removed === 'whiteboard') {
           omit(applications, (entry) => entry.domain === removed);
@@ -382,8 +378,6 @@ describe('personal-local boot composition (real entry)', () => {
           if (id !== 'user-terminal')
             expect(registered.includes('@keeco/plugins/' + id), id).toBe(removed !== id);
         for (const [id, url] of [
-          ['notifications', '/api/v1/notifications'],
-          ['directory', '/api/v1/personal-contacts'],
           ['whiteboard', '/api/v1/whiteboards/capabilities'],
           ['user-terminal', '/api/v1/user-terminals/environment'],
           ['tencent-meeting', '/api/v1/connectors/tencent-meeting'],
@@ -412,8 +406,6 @@ describe('personal-local boot composition (real entry)', () => {
   it.each([
     ['feishu', () => import('@keeco/plugins/composition/bindings/collaboration.bridge')],
     ['meeting', () => import('@keeco/plugins/composition/bindings/session.records')],
-    ['meeting-agenda', () => import('@keeco/plugins/composition/bindings/schedule.events')],
-    ['personal-todos', () => import('@keeco/plugins/composition/bindings/personal.tasks')],
     ['connections', () => import('@keeco/plugins/composition/bindings/local.connection')],
     ['starmap', () => import('@keeco/plugins/composition/bindings/agent.groups')],
     ['system-one', () => import('@keeco/plugins/composition/bindings/decision.provider')],
@@ -421,7 +413,6 @@ describe('personal-local boot composition (real entry)', () => {
     ['monitor', () => import('@keeco/plugins/composition/bindings/diagnostic.panel')],
     ['automation', () => import('@keeco/plugins/composition/bindings/automation.runtime')],
     ['klein', () => import('@keeco/plugins/composition/bindings/browser.workflow')],
-    ['system/macos/calendar', () => import('@keeco/plugins/composition/bindings/calendar.source')],
     ['work-management', () => import('@keeco/plugins/composition/bindings/workspace.management')],
     ['workflows', () => import('@keeco/plugins/composition/bindings/authoring.tools')]
   ] as const)('boots without the %s provider', async (removed, load) => {
@@ -460,7 +451,8 @@ describe('personal-local boot composition (real entry)', () => {
           admissionRuns: true,
           hostKey: {
             ...hostKey,
-            systemCalendar: async () => {
+            systemRecordActions: async () => ['events.list'],
+            systemRecords: async () => {
               throw new Error('unexpected OS access');
             }
           }
@@ -474,12 +466,6 @@ describe('personal-local boot composition (real entry)', () => {
           .snapshot()
           .some((row) => row.name === '@keeco/plugins/system-one' && row.registered)
       ).toBe(removed !== 'system-one');
-      expect(
-        runtime.app.hasRoute({
-          method: 'POST',
-          url: '/api/v1/plugins/installations/:id/system-calendar'
-        })
-      ).toBe(removed !== 'system/macos/calendar');
       expect(runtime.app.hasRoute({ method: 'GET', url: '/api/v1/automation-tasks' })).toBe(
         removed !== 'automation'
       );
@@ -498,18 +484,6 @@ describe('personal-local boot composition (real entry)', () => {
       if (removed === 'meeting') {
         expect(runtime.runtime.context.get('meeting')).toBeFalsy();
         expect(runtime.app.hasRoute({ method: 'GET', url: '/api/v1/meetings' })).toBe(false);
-      }
-      if (removed === 'meeting-agenda') {
-        expect(runtime.runtime.context.get('meetingAgenda')).toBeFalsy();
-        expect(runtime.app.hasRoute({ method: 'GET', url: '/api/v1/meeting-agenda/project' })).toBe(
-          false
-        );
-      }
-      if (removed === 'personal-todos') {
-        expect(runtime.runtime.context.get('personalTodos')).toBeFalsy();
-        expect(
-          runtime.app.hasRoute({ method: 'GET', url: '/api/v1/personal-todos/capabilities' })
-        ).toBe(false);
       }
       if (removed === 'connections') {
         expect(runtime.runtime.context.get('connections')).toBeFalsy();

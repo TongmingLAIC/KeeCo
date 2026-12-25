@@ -1,7 +1,12 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Button, Tag } from '@keeco/components/basic';
 import { formatFullDateTime } from '@keeco/shared/domain';
-import { eventStateLabel, presentMonitorEvent, type MonitorEvent } from './sessionMonitorEvents';
+import {
+  eventApprovalLabel,
+  eventStateLabel,
+  presentMonitorEvent,
+  type MonitorEvent
+} from './sessionMonitorEvents';
 
 export interface SessionTraceField {
   label: string;
@@ -173,7 +178,7 @@ export function buildSessionTrace(
     if (event.kind === 'tool' && event.approval) {
       fields.push({
         label: '授权',
-        value: view.badge || eventStateLabel(event.approval)
+        value: view.badge || eventApprovalLabel(event.approval) || '授权状态未知'
       });
       if (event.approval === 'pending') {
         fields.push(

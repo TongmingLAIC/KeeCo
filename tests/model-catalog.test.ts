@@ -1,9 +1,13 @@
-import { migrateTestSchema, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  migrateTestSchema,
+  dropTestSchema,
+  testDatabaseConfigPath
+} from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
@@ -1027,14 +1031,13 @@ catalogContract(
   }
 );
 
-const databaseConfig = resolve('.local/test-database.yaml');
-if (existsSync(databaseConfig)) {
+if (existsSync(testDatabaseConfigPath)) {
   const schema = `model_catalog_${randomBytes(8).toString('hex')}`;
   let pool: Pool | undefined;
   let migrated = false;
   const isolatedPool = async () => {
     if (pool) return pool;
-    const config = await loadConfig(databaseConfig);
+    const config = await loadConfig(testDatabaseConfigPath);
     if (!config.database) throw new Error('Integration database is not configured');
     pool = createPool({ ...config.database, schema }, () => {});
     return pool;

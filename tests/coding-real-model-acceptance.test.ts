@@ -12,6 +12,7 @@ import {
   documentText,
   mixedCodingObjective
 } from '../scripts/acceptance/coding-session-prelude.js';
+import { callableToolNames } from '../scripts/acceptance/native-tool-result.mjs';
 import { withoutToolReceipt } from './helpers/native-peer-tool.js';
 
 // Deterministic engineering checks of the verifier, explicitly NOT model quality.
@@ -112,9 +113,7 @@ it.each([
           callId = `mixed-${officeStep}-${inspectStep}`
         ) => {
           if (operation)
-            expect(
-              body.tools.map((t: { function: { name: string } }) => t.function.name)
-            ).toContain(operation[0].replaceAll('.', '_'));
+            expect(callableToolNames(body)).toContain(operation[0].replaceAll('.', '_'));
           const delta = operation
             ? {
                 tool_calls: [
@@ -526,10 +525,7 @@ it.each([
         }
         const operation = ordered[step++];
         expect(operation, 'a successful finalization must end inference').toBeDefined();
-        if (operation)
-          expect(
-            body.tools.map((tool: { function: { name: string } }) => tool.function.name)
-          ).toContain(operation[0].replaceAll('.', '_'));
+        if (operation) expect(callableToolNames(body)).toContain(operation[0].replaceAll('.', '_'));
         const delta = operation
           ? {
               role: 'assistant',

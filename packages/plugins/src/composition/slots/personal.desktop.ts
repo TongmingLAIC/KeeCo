@@ -3,7 +3,7 @@ import type { Context, Plugin } from '@keeco/cordis';
 import type { desktopNativePorts } from '@keeco/plugin-metadata/host';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { LocalActor } from '../local-authority-contracts.js';
+import type { LocalActor } from '@keeco/plugin-platform/composition/portable';
 
 export interface DesktopPluginUse {
   readonly binding: PluginComponentBinding;
@@ -12,8 +12,10 @@ export interface DesktopPluginUse {
   assert(): Promise<void>;
 }
 
-export interface DesktopPluginGate {
-  readonly platform: 'macos' | 'windows';
+export interface DesktopPluginGate<
+  Platform extends 'macos' | 'windows' | 'linux' = 'macos' | 'windows'
+> {
+  readonly platform: Platform;
   /** Discovery may offer first use. Invocation always needs the active installation. */
   enabled(): boolean;
   acquire(operation: string): Promise<DesktopPluginUse>;
@@ -21,12 +23,14 @@ export interface DesktopPluginGate {
   onChange?(callback: () => void): () => void;
 }
 
-export interface DesktopServiceGate extends DesktopPluginGate {
+export interface DesktopServiceGate<
+  Platform extends 'macos' | 'windows' | 'linux' = 'macos' | 'windows'
+> extends DesktopPluginGate<Platform> {
   available(): Promise<boolean>;
 }
 
 export interface PersonalDesktopService {
-  port: (typeof desktopNativePorts)[number];
+  port: Exclude<(typeof desktopNativePorts)[number], 'notifications'>;
   create(host: {
     db: SqliteDatabase;
     gate: DesktopServiceGate;

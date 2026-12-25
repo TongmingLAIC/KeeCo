@@ -289,7 +289,7 @@ export class OpenAIChatModelAdapter implements ModelClient {
     // Serializers sanitize on the way out; this map restores the original ids
     // in the vendor's tool_calls so dispatch routes them correctly.
     const restoreToolName = openAiToolNameRestorer(request.tools, request.transcript);
-    const callId = toolCallIds(rendered.transcript, newCallId);
+    const callId = toolCallIds(rendered.transcript, newCallId, request.reservedToolCallIds);
     const body: Record<string, unknown> = {
       model: this.options.model,
       messages,

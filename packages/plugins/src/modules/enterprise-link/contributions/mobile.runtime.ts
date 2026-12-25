@@ -1,5 +1,5 @@
 import type { MobileRuntime } from '../../../composition/slots/mobile.runtime.js';
-import { trustedRouteEntry, refused } from '../../../composition/mobile-route.js';
+import { trustedRouteEntry, refused } from '@keeco/plugin-platform/composition/portable';
 import { RouteError } from '@keeco/contracts/host-route';
 import {
   accountResourceRoute,

@@ -1026,3 +1026,30 @@ it('can hand a new account to provider-hosted registration without showing a cre
   expect(mocks.apps).not.toHaveBeenCalled();
   expect(screen.queryByRole('textbox')).toBeNull();
 });
+
+it('suspends authorization while hidden and offers a new attempt if the server expires it', async () => {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  mocks.begin.mockResolvedValue(attemptOf({ step: { kind: 'waiting' } }));
+  mocks.view.mockRejectedValue(new ApiError(404, 'Attempt expired'));
+  const view = render(
+    <GenericConnectionDialog open providerId="feishu" requestedScopes={[]} onClose={vi.fn()} />
+  );
+  try {
+    await flush();
+    await act(() => vi.advanceTimersByTimeAsync(15000));
+    expect(mocks.view).not.toHaveBeenCalled();
+    visibility.mockReturnValue('visible');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(30000));
+    expect(mocks.view).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    await flush();
+    expect(mocks.begin).toHaveBeenCalledTimes(2);
+  } finally {
+    view.unmount();
+    visibility.mockRestore();
+  }
+});

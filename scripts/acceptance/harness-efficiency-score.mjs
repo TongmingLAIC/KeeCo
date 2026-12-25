@@ -53,6 +53,7 @@ export function scoreHarnessTask({ id, turns, tools, compaction, providerCalls, 
   }
   if (id === 'attachment')
     return tools.length === 0 && final === 'MICA-742，37' && turns[0].intermediateReplies === 0;
+  if (id === 'brief') return tools.length === 0 && /(?:^|[^0-9])(?:12|十二)\s*箱/.test(final);
   if (id === 'direct')
     return tools.length === 0 && /^96(?:\.0+)?[，,、\s]+98\.4[，,、\s]+2\.4$/.test(final);
   if (

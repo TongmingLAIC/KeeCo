@@ -151,7 +151,7 @@ export async function readDeviceModelResponse(
       const next = await reader.read().catch((cause: unknown) => {
         options.signal.throwIfAborted();
         if (idleExpired) throw terminalModelFailure('provider_timeout');
-        if (streamed) throw new Error('provider_stream_interrupted', { cause });
+        if (streamed) throw interrupted(cause);
         throw cause;
       });
       options.signal.throwIfAborted();
@@ -196,7 +196,7 @@ export async function readDeviceModelResponse(
       return parsed;
     }
     if (pending.trim()) await accept(pending);
-    if (!completed) throw new Error('provider_stream_interrupted');
+    if (!completed) throw interrupted();
     return result;
   } finally {
     if (idleTimer !== undefined) clearTimeout(idleTimer);
@@ -206,10 +206,22 @@ export async function readDeviceModelResponse(
   }
 }
 
-/** A peer's terminal envelope confirms this inference failed. An interrupted
- * transport does not prove that; leave those errors outside automatic retry. */
+/** The peer may still finish and bill this inference. */
+const interrupted = (cause?: unknown) =>
+  Object.assign(
+    new ProviderHttpError(
+      'provider_stream_interrupted',
+      0,
+      'provider_stream_interrupted',
+      undefined,
+      false
+    ),
+    cause === undefined ? {} : { cause }
+  );
+
+/** A peer's terminal envelope confirms this inference failed. */
 function terminalModelFailure(code: string): Error {
-  // A timed-out inference may have been billed, so it is never repeated automatically.
+  // A timed-out inference may have been billed.
   if (code === 'provider_timeout') return new ProviderHttpError(code, 0, code, undefined, false);
   if (
     code === 'provider_unreachable' ||

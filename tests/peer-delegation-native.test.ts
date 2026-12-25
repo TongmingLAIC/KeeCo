@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
+import { callableTools } from '../scripts/acceptance/native-tool-result.mjs';
 import { createServer, type ServerResponse } from 'node:http';
 import {
   SqlDelegationOutboxStore,
@@ -276,7 +277,7 @@ it('delegates through native session tools, independent accounts, pinned TLS and
         body.tools ?? [],
         JSON.stringify({
           sealed,
-          visible: (body.tools ?? []).map(
+          visible: callableTools(body).map(
             (tool: { function: { name: string } }) => tool.function.name
           )
         })

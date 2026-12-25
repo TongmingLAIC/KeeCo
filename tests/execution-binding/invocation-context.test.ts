@@ -200,6 +200,57 @@ describe('plugin execution target: trusted invocation context (round-6 item 2)',
     expect(contexts).toEqual([]);
   });
 
+  it('keeps account proofs on the sealed principal and refuses forged or mismatched proofs', async () => {
+    const contexts: PluginOperationContext[] = [];
+    const target = createPluginTarget([contextExecutor(contexts)]);
+    const session = { kind: 'account-session', accountId: 'account', sessionId: 'session' };
+    const device = {
+      kind: 'device-resource',
+      accountId: 'account',
+      deviceId: 'device',
+      generation: 1
+    };
+    const execute = (source: string, accountAuthentication: unknown, args = {}) =>
+      target.execute(
+        wireProbeCommand({
+          attemptId: 'att_r6sealed0001',
+          capabilityId: `plugin.${PLUGIN.packageKey}`,
+          input: {
+            operation: 'search.query',
+            ...args,
+            invocation: {
+              ...sealedInvocation(),
+              callId: 'call_probe0000001',
+              bindingDigest: 'sealed',
+              principal: {
+                tenantId: PRINCIPAL.tenantId,
+                workspaceId: PRINCIPAL.workspaceId,
+                subjectId: PRINCIPAL.subject.id,
+                subjectKind: PRINCIPAL.subject.kind,
+                source,
+                accountAuthentication
+              }
+            }
+          }
+        })
+      );
+    expect((await execute('http-session', session)).outcome).toBe('succeeded');
+    expect((await execute('http-device', device)).outcome).toBe('succeeded');
+    expect((await execute('http-session', device)).error?.code).toBe('invocation_mismatch');
+    expect((await execute('http-device', { ...device, generation: 0 })).error?.code).toBe(
+      'invocation_mismatch'
+    );
+    expect(
+      (await execute('http-session', session, { accountAuthentication: device })).error?.code
+    ).toBe('reserved_tool_argument');
+    expect(contexts.map((c) => c.invocation.principal.accountAuthentication)).toEqual([
+      session,
+      device
+    ]);
+    for (const context of contexts)
+      expect(context.input).not.toHaveProperty('accountAuthentication');
+  });
+
   it('refuses a forged attempt identity (invocation_mismatch)', async () => {
     const contexts: PluginOperationContext[] = [];
     const target = createPluginTarget([contextExecutor(contexts)]);

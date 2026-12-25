@@ -1,6 +1,7 @@
 import { meetingResearchTools } from '@keeco/plugins/meeting';
 import { hostPluginBinding } from './helpers/host-plugin.js';
 import { expect, it } from 'vitest';
+import { callableToolNames } from '../scripts/acceptance/native-tool-result.mjs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -31,9 +32,7 @@ it('automatically researches a finalized meeting in a bounded native read-only r
       for (const message of body.messages ?? [])
         if (message.role === 'tool') results.push(String(message.content));
       const find = (name: string) =>
-        body.tools?.find(
-          (tool: { function: { name: string } }) => tool.function.name === name.replaceAll('.', '_')
-        )?.function.name;
+        callableToolNames(body).find((tool) => tool === name.replaceAll('.', '_'));
       const names = ['tools.load', 'meeting.transcript.read'];
       let name = step === 0 ? find(names[0]!) : step < 3 ? find(names[1]!) : undefined;
       let args: object =

@@ -174,17 +174,22 @@ class KeecoNativeBridgeTest {
     }
 
     @Test
-    fun meetingsAndCalendarAdmitOnlyScopedQueries() {
+    fun meetingsAndNotificationsAdmitOnlyScopedQueries() {
         fun code(operation: String, payload: Map<String, Any>) =
             failureCode(exchange(envelope("nb-0123abcd", operation, payload)))
         val admitted = "mobile_bridge_operation_unavailable"
         val invalid = "mobile_bridge_malformed_envelope"
-        val day = mapOf("from" to "2026-12-14", "until" to "2026-12-21")
         val id = "019a0245-3b42-7000-8000-000000000001"
         val cursor = mapOf("sessionId" to id, "meetingId" to id, "afterSource" to 0)
-        assertEquals(admitted, code("agenda.snapshot", day))
-        assertEquals(invalid, code("agenda.snapshot", day + ("ownerId" to id)))
-        assertEquals(invalid, code("agenda.snapshot", day + ("from" to "today")))
+        for (operation in listOf("agenda.snapshot", "contact.list", "todo.list", "account.todos"))
+            assertEquals("mobile_bridge_unknown_operation", code(operation, emptyMap()))
+        assertEquals(admitted, failureCode(exchange(envelope("nb-0123abcd", "notification.list"))))
+        assertEquals(admitted, code("notification.list", emptyMap()))
+        assertEquals(admitted, code("notification.list", mapOf("limit" to 50)))
+        assertEquals(invalid, code("notification.list", mapOf("limit" to 51)))
+        assertEquals(invalid, code("notification.list", mapOf("ownerId" to id)))
+        assertEquals(admitted, code("notification.read", mapOf("id" to id)))
+        assertEquals(invalid, code("notification.read", mapOf("id" to "other")))
         assertEquals(admitted, code("meeting.list", mapOf("after" to id, "projectId" to "none", "from" to "2026-12-14T00:00:00.000Z")))
         assertEquals(invalid, code("meeting.list", mapOf("projectId" to "other")))
         assertEquals(invalid, code("meeting.list", mapOf("ownerId" to id)))
