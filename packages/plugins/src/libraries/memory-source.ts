@@ -1,5 +1,6 @@
 import type { AgentContextAssemblyRequest } from '@keeco/agent-runtime/portable';
 import { jsonDomainDeepEqual as isDeepStrictEqual } from '@keeco/contracts/json-domain';
+import { startHarnessTiming } from '@keeco/harness/core';
 import {
   parseResourceMemoryMaterials,
   type ResourceMemoryProvider,
@@ -58,9 +59,15 @@ export async function readAgentMemory(
     ...(principal.delegatedBy ? { delegated: true } : {}),
     ...(request.signal ? { signal: request.signal } : {})
   };
-  const materials = observe
-    ? await memory.readMaterials(resource, observe)
-    : await memory.readMaterials(resource);
+  const endRead = startHarnessTiming('memory.read');
+  let materials;
+  try {
+    materials = observe
+      ? await memory.readMaterials(resource, observe)
+      : await memory.readMaterials(resource);
+  } finally {
+    endRead?.();
+  }
   request.signal?.throwIfAborted();
   const result = parseResourceMemoryMaterials(materials);
   if (
