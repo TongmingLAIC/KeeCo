@@ -105,6 +105,33 @@
   border-radius: var(--keeco-radius-round);
 }
 
+.kee-panel-open-conversation,
+.kee-today-open {
+  margin-inline-start: auto;
+  min-block-size: var(--keeco-space-6);
+  padding-inline: var(--keeco-space-2);
+  border: 0;
+  border-radius: var(--keeco-radius-sm);
+  background: transparent;
+  color: var(--keeco-color-text-secondary);
+  font-family: inherit;
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  cursor: pointer;
+}
+
+.kee-panel-open-conversation:hover,
+.kee-today-open:hover {
+  color: var(--keeco-color-text-heading);
+  background: var(--keeco-color-bg-fill);
+}
+
+.kee-panel-open-conversation:focus-visible,
+.kee-today-open:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: 1px;
+}
+
 .kee-dashboard {
   display: grid;
   align-content: start;

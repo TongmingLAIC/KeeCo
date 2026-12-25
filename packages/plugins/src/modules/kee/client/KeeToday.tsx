@@ -212,7 +212,8 @@ export function KeeToday({
   refreshActivity,
   items,
   changeItem,
-  onOpenView
+  onOpenView,
+  onOpenConversation
 }: {
   resident: KeeBinding;
   running: Count;
@@ -224,6 +225,8 @@ export function KeeToday({
   items: OwnerItem[];
   changeItem: ReturnType<typeof useOwnerItemChange>;
   onOpenView?: (view: KeePanelView) => void;
+  /** Opens the resident conversation in the host's session surface. */
+  onOpenConversation?: () => void;
 }) {
   const language = useInterfaceLanguage();
   const now = useOwnerItemClock();
@@ -256,6 +259,11 @@ export function KeeToday({
       <header className="kee-today-heading">
         <h2>{copy('今天')}</h2>
         <p>{date.format(new Date())}</p>
+        {onOpenConversation && (
+          <button type="button" className="kee-today-open" onClick={onOpenConversation}>
+            {copy('打开对话')}
+          </button>
+        )}
       </header>
       <DigestCard
         title="该看的事"

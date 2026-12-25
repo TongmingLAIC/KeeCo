@@ -132,7 +132,8 @@ export function KeePanel({
   view,
   onViewChange,
   defaultView,
-  embedded = false
+  embedded = false,
+  onOpenConversation
 }: {
   running: Count;
   runningTasks?: ReactNode;
@@ -142,11 +143,15 @@ export function KeePanel({
   defaultView?: KeePanelView;
   /** Inside the main tab the items list keeps its state panel-local. */
   embedded?: boolean;
+  /** Opens the resident conversation in the host's session surface. */
+  onOpenConversation?: () => void;
 }) {
   const mobile = useMobileForm();
   const model = useUserDefaultModel();
   const viewId = useId();
-  const [storedView, setStoredView] = useState<KeePanelView>(() => defaultView ?? readStoredPanelView());
+  const [storedView, setStoredView] = useState<KeePanelView>(
+    () => defaultView ?? readStoredPanelView()
+  );
   const activeView = view ?? storedView;
   const previousView = useRef(activeView);
   useLayoutEffect(() => {
@@ -203,6 +208,7 @@ export function KeePanel({
           items={data.liveItems.data?.items ?? []}
           changeItem={data.changeItem}
           onOpenView={onViewChange}
+          onOpenConversation={onOpenConversation}
         />
       )
     },
@@ -279,6 +285,15 @@ export function KeePanel({
         <div className="kee-panel-identity">
           <img src={keeBotLogoUrl} alt="" aria-hidden />
           <span>KeeBot</span>
+          {onOpenConversation && (
+            <button
+              type="button"
+              className="kee-panel-open-conversation"
+              onClick={onOpenConversation}
+            >
+              {copy('打开对话')}
+            </button>
+          )}
         </div>
       )}
       <ViewTabs

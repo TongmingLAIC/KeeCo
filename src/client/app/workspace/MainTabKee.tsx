@@ -1,10 +1,7 @@
 import { useCallback, type ReactNode } from 'react';
-import {
-  keeViews,
-  type KeePanelView,
-  type Count
-} from '@keeco/plugins/kee/client/workspace';
-import { KeePanel } from '@keeco/plugins/kee/client/KeePanel';
+import { useNavigate } from 'react-router-dom';
+import { keeViews, type KeePanelView, type Count } from '@keeco/plugins/kee/client/workspace';
+import { KeePanel, useKeeBinding } from '@keeco/plugins/kee/client/KeePanel';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -26,17 +23,23 @@ export function MainTabKee({
 }) {
   useInterfaceLanguage();
   const { user, status } = useAuth();
+  const navigate = useNavigate();
   const identity = `${authSubjectId(user)}:${user?.tenantId}:${user?.id}`;
   const enabled = status === 'authenticated';
   useHomeRefresh(identity, enabled, 'running');
   const running = useRunningAgents(identity, enabled);
+  const scope = [user?.tenantId, authSubjectId(user)];
+  // Shared binding query with the panel: the conversation entry needs the
+  // resident home session id.
+  const binding = useKeeBinding(scope, ['kee', ...scope], enabled);
   const count: Count = !running.isError
     ? { value: running.data?.agents.reduce((total, agent) => total + agent.taskCount, 0) }
     : { failed: true };
-  const changeView = useCallback(
-    (next: KeePanelView) => onViewChange(next),
-    [onViewChange]
-  );
+  const changeView = useCallback((next: KeePanelView) => onViewChange(next), [onViewChange]);
+  const openConversation = useCallback(() => {
+    const homeSessionId = binding.data?.homeSessionId;
+    if (homeSessionId) navigate('/session/' + homeSessionId);
+  }, [binding.data?.homeSessionId, navigate]);
   let runningTasks: ReactNode | undefined;
   if (enabled) runningTasks = <KeeRunningTasks running={running} count={count.value ?? 0} />;
   return (
@@ -46,6 +49,7 @@ export function MainTabKee({
       view={(keeViews as readonly string[]).includes(view) ? (view as KeePanelView) : undefined}
       onViewChange={changeView}
       embedded
+      onOpenConversation={binding.data?.homeSessionId ? openConversation : undefined}
     />
   );
 }
