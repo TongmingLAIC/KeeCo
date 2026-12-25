@@ -193,13 +193,11 @@ export async function readFeishuInbox(d: RunLedgerScope, work: AutomationWork) {
           }
         })
       );
-    const mail = z
-      .object({ items: z.array(z.string()).max(4), has_more: z.boolean() })
-      .parse(
-        await jobReads.read(access, 'mail', {
-          params: { folder_id: 'INBOX', only_unread: true, page_size: 4 }
-        })
-      );
+    const mail = z.object({ items: z.array(z.string()).max(4), has_more: z.boolean() }).parse(
+      await jobReads.read(access, 'mail', {
+        params: { folder_id: 'INBOX', only_unread: true, page_size: 4 }
+      })
+    );
     const records = new Map<string, { title: string; 摘录: string }>();
     const gaps: string[] = [];
     if (chat.has_more) gaps.push('会话还有更早消息');

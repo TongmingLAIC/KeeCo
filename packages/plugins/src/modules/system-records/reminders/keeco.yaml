@@ -11,7 +11,7 @@ metadata:
   i18n:
     en:
       title: macOS Reminders
-      description: "Let the agent use the Reminders app: view to-dos, create them with a due alert and mark them complete. The system reminds you and syncs them to your iPhone."
+      description: 'Let the agent use the Reminders app: view to-dos, create them with a due alert and mark them complete. The system reminds you and syncs them to your iPhone.'
   tags:
     zh-CN:
       - 提醒事项
@@ -141,32 +141,32 @@ spec:
         i18n:
           en:
             title: View lists
-            description: "List the lists in Reminders."
+            description: 'List the lists in Reminders.'
     os.reminders.list:
       order: 2
       metadata:
         i18n:
           en:
             title: View reminders
-            description: "Read open or completed reminders."
+            description: 'Read open or completed reminders.'
     os.reminders.create:
       order: 3
       metadata:
         i18n:
           en:
             title: Create reminders
-            description: "Create a reminder with a date, time, priority and repeat rule."
+            description: 'Create a reminder with a date, time, priority and repeat rule.'
     os.reminders.update:
       order: 4
       metadata:
         i18n:
           en:
             title: Change and complete
-            description: "Change a reminder or mark it complete."
+            description: 'Change a reminder or mark it complete.'
     os.reminders.delete:
       order: 5
       metadata:
         i18n:
           en:
             title: Delete reminders
-            description: "Delete a reminder."
+            description: 'Delete a reminder.'

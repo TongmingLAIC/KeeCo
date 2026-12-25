@@ -174,7 +174,7 @@ spec:
         i18n:
           en:
             title: View events
-            description: "Read the events of a period from the system calendar."
+            description: 'Read the events of a period from the system calendar.'
             requirements: Available on macOS.
     os.events.create:
       order: 3
@@ -183,7 +183,7 @@ spec:
         i18n:
           en:
             title: Create events
-            description: "Create an event in the system calendar, with a repeat rule and an alert if needed."
+            description: 'Create an event in the system calendar, with a repeat rule and an alert if needed.'
             requirements: Available on macOS.
     os.events.update:
       order: 4
@@ -192,7 +192,7 @@ spec:
         i18n:
           en:
             title: Change events
-            description: "Change the title, time, place or notes of an event. Change repeating events and invitations in the calendar app."
+            description: 'Change the title, time, place or notes of an event. Change repeating events and invitations in the calendar app.'
             requirements: Available on macOS.
     os.events.delete:
       order: 5
@@ -201,7 +201,7 @@ spec:
         i18n:
           en:
             title: Delete events
-            description: "Delete one event. Only the named occurrence of a repeating event is deleted."
+            description: 'Delete one event. Only the named occurrence of a repeating event is deleted.'
             requirements: Available on macOS.
     os.events.open:
       order: 6
@@ -210,5 +210,5 @@ spec:
         i18n:
           en:
             title: Create in the calendar app
-            description: "Open a filled-in event in the default calendar app for you to check and save."
+            description: 'Open a filled-in event in the default calendar app for you to check and save.'
             requirements: Available on Windows and Linux.
