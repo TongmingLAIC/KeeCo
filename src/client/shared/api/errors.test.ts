@@ -630,6 +630,84 @@ describe('MCP, library, device, session and channel error code translations', ()
   });
 });
 
+describe('runtime, plugin platform, gateway and operations error code translations', () => {
+  it.each([
+    ['runtime_session_not_found', '未找到此运行时会话'],
+    ['runtime_session_expired', '已过期或已关闭'],
+    ['runtime_session_stale', '已安装的发布已变化'],
+    ['execution_input_invalid', '无法生成有效的执行输入'],
+    ['execution_conflict', '已对应另一份执行'],
+    ['plugin_not_in_publication', '不在已安装的发布中'],
+    ['execution_authority_unavailable', '执行服务暂不可用'],
+    ['runtime_unavailable', '缺少必要的运行能力'],
+    ['build_environment_diagnostics_unavailable', '构建环境诊断暂不可用'],
+    ['execution_not_terminal', '执行尚未结束'],
+    ['execution_configuration_immutable', '运行中的执行保留原配置'],
+    ['runtime_session_not_migrated', '无法手动执行'],
+    ['plugin_invalid_request', '插件请求无效'],
+    ['plugin_unauthorized', '需要企业管理员权限'],
+    ['plugin_content_store_unavailable', '未装配插件内容存储'],
+    ['plugin_catalog_forbidden', '无权访问插件目录'],
+    ['plugin_invalid_state', '当前状态不允许此操作'],
+    ['plugin_not_found', '未找到此插件或插件包'],
+    ['plugin_conflict', '插件内容或安装状态冲突'],
+    ['plugin_control_version_conflict', '插件安装已变化'],
+    ['plugin_withdrawn', '此插件包已撤回'],
+    ['plugin_dependency_cycle', '插件依赖存在循环'],
+    ['plugin_dependency_missing', '缺少插件依赖'],
+    ['plugin_dependency_conflict', '插件依赖版本冲突'],
+    ['plugin_peer_conflict', '对等依赖不兼容'],
+    ['plugin_untrusted_activation', '未受信任的插件包'],
+    ['plugin_activation_failed', '插件启用失败'],
+    ['plugin_release_failed', '插件停用失败'],
+    ['invalid_api_key', '需要有效的网关 API Key'],
+    ['gateway_unauthorized', '才能访问网关'],
+    ['gateway_protocol_unavailable', '此请求需要原生模型网关'],
+    ['model_dispatch_unavailable', '模型推理服务暂不可用'],
+    ['gateway_history_unavailable', '聊天记录读取服务尚未装配'],
+    ['security_rule_denied', '网关安全策略拒绝'],
+    ['output_policy_unsupported_transport', '仅支持非流式 JSON 响应'],
+    ['video_gateway_unavailable', '视频生成服务暂不可用'],
+    ['invalid_video_request', '视频请求无效'],
+    ['model_dispatch_failed', '模型调用失败'],
+    ['gateway_invalid_request', '网关请求无效'],
+    ['gateway_scope_denied', '无权访问所选模型或来源地址'],
+    ['ops_store_unavailable', '运维数据暂不可用'],
+    ['capability_unavailable', '暂不支持此运维能力'],
+    ['matter_unavailable', '事项服务暂不可用'],
+    ['matter_invalid', '事项请求无效'],
+    ['harness_diagnostics_forbidden', '需要平台可见性授权'],
+    ['sandbox_fleet_unavailable', '尚未装配沙箱舰队适配器'],
+    ['sandbox_not_found', '未找到此沙箱'],
+    ['artifact_invalid', '产物请求无效'],
+    ['artifact_not_found', '未找到此产物'],
+    ['team_name_conflict', '同一上级团队下已存在同名团队']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(400, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it('translates a message-less plugin refusal instead of the HTTP label', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(403, 'Forbidden', { code: 'plugin_unauthorized' });
+    expect(error.message).toContain('需要企业管理员权限');
+    expect(error.message).not.toContain('Forbidden');
+  });
+
+  it('translates a message-less video refusal instead of the HTTP label', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(400, 'Bad Request', { error: { code: 'invalid_video_request' } });
+    expect(error.message).toContain('视频请求无效');
+    expect(error.message).not.toContain('Bad Request');
+  });
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
