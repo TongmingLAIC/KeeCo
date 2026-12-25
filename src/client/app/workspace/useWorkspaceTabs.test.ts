@@ -879,3 +879,17 @@ it('drops a stored kee descriptor when the scope cannot host the tab', () => {
   expect(visitor.result.current.tabs.map((tab) => tab.key)).toEqual(['tool']);
   expect(visitor.result.current.active).toBe('tool');
 });
+
+it('resets the strip to a fresh layout carrying only the given tabs', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('panel-reset'));
+  act(() => result.current.open(file('a')));
+  act(() => result.current.open({ key: 'kee', kind: 'kee', title: 'KeeBot' }));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a', 'kee']);
+  act(() => result.current.reset([{ key: 'kee', kind: 'kee', title: 'KeeBot' }]));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['kee']);
+  expect(result.current.active).toBe('kee');
+  expect(result.current.closed).toEqual([]);
+  // A fresh layout keeps the strip editable: a later open appends normally.
+  act(() => result.current.open(file('b')));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['kee', 'b']);
+});

@@ -741,6 +741,31 @@ export function useWorkspaceTabs(
     [update]
   );
   const close = useCallback((key: string) => closeMany([key]), [closeMany]);
+  /**
+   * Context entry reset: replaces the strip with the given top-level tabs on a
+   * fresh layout. The tool panel is scoped to the entered session's project,
+   * so entering a session resets the panel to that session type's initial
+   * state instead of carrying the previous session's tabs over.
+   */
+  const reset = useCallback(
+    (tabs: SessionTab[] = []) =>
+      update(() => ({
+        scope,
+        scopeToken,
+        tabs,
+        active: tabs[0]?.key ?? null,
+        lastActive: tabs[0]?.key,
+        full: false,
+        ratio: undefined,
+        dismissed: [],
+        closed: [],
+        restored: false,
+        adopted: [],
+        instances: {},
+        containers: {}
+      })),
+    [scope, scopeToken, update]
+  );
   const reorder = useCallback(
     (key: string, target: string, after = false) => {
       update((previous) => {
@@ -1055,6 +1080,7 @@ export function useWorkspaceTabs(
     close,
     closeMany,
     forget,
+    reset,
     reorder,
     lastClosed,
     restoreClosed,

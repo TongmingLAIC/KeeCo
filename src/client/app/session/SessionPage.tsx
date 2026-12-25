@@ -600,6 +600,43 @@ function SessionPageContent({
     if (!tabs.tabs.some((tab) => tab.kind === 'kee')) return;
     tabs.forget(['kee']);
   }, [keeHomeSessionId, sessionId, tabs.tabs, tabs.forget]);
+  // The tool panel is scoped to the entered session: entering a session (or
+  // its project) resets the panel to that session type's initial state —
+  // a project session lands on its file workspace, a standalone one on an
+  // empty strip, the resident agent's home window on its KeeBot tab. No tabs
+  // from the previously visited session survive the switch. Wait for the
+  // session record so a project session is never reset twice (once blind).
+  const isKeeHomeSession = !remoteSession && Boolean(sessionId) && sessionId === keeHomeSessionId;
+  const headerSession = session.state.session?.id === sessionId ? session.state.session : undefined;
+  const enteredPanel = useRef<{ sessionId: string; kind: string } | null>(null);
+  useEffect(() => {
+    if (!sessionId || remoteSession) return;
+    // The panel kind needs the session record: a project session must never
+    // reset blind (twice) before its project is known.
+    const detail =
+      session.state.session?.id === sessionId ? session.state.session : undefined;
+    const kind = isKeeHomeSession
+      ? 'kee'
+      : !detail
+        ? null
+        : detail.projectId
+          ? 'project'
+          : 'standalone';
+    if (!kind) return;
+    const previous = enteredPanel.current;
+    if (previous && previous.sessionId === sessionId && previous.kind === kind) return;
+    enteredPanel.current = { sessionId, kind };
+    if (kind === 'project') {
+      tabs.reset([]);
+      tabs.openFilesContainer();
+      return;
+    }
+    if (kind === 'kee') {
+      tabs.reset([{ key: KEE_TAB_KEY, kind: 'kee', title: interfaceCopy('KeeBot') }]);
+      return;
+    }
+    tabs.reset([]);
+  }, [sessionId, remoteSession, isKeeHomeSession, session.state, tabs.reset, tabs.openFilesContainer]);
   // Undefined outside a unified-workspace host: standalone renders stay foreground.
   const desktopWindow = useDesktopWindow();
   // A hidden/inactive surface never accepts delivered tabs: queued requests
@@ -2461,11 +2498,9 @@ function SessionPageContent({
       );
     return null;
   };
-  const headerSession = state.session?.id === sessionId ? state.session : undefined;
   // KeeBot 会话窗：中央区落到常驻主会话时换专属形态（唯一 KeeBot 会话，
   // 不新建、不入项目列表），与项目/普通会话窗可辨。
-  const keeWindow =
-    !remoteSession && Boolean(sessionId) && sessionId === keeHome.homeSessionId;
+  const keeWindow = isKeeHomeSession;
   const headerTitle = headerSession ? sessionTitle(headerSession) : undefined;
   const scrollIntro = embeddedConversation?.scrollIntro;
   const showConversationHeader = !embeddedConversation || mobile || Boolean(scrollIntro);
