@@ -1,7 +1,7 @@
 import { pluginDeliveryDocumentSchema, type PluginDeliveryDocument } from '@keeco/contracts';
 import { pluginHostEventKind, type SessionEventRow, type SessionStore } from '@keeco/session';
 import { z } from 'zod';
-import type { LocalActor } from '../../../composition/local-authority-contracts.js';
+import type { LocalActor } from '@keeco/plugin-platform/composition/portable';
 
 export type BriefLatestSessions = Pick<
   SessionStore,
