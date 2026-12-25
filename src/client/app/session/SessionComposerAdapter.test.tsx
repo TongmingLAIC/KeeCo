@@ -38,6 +38,7 @@ import type { OfficeSelection } from '@keeco/shared/api/types/office';
 import { OfficeReferenceSettings } from '@keeco/plugins/documents/client/OfficeReferenceSettings';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
+import { ApiError } from '@keeco/shared/api/errors';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SessionComposerAdapter from './SessionComposerAdapter';
 import { MobileDraftEntryContext } from '../useMobileDraftEntry';
@@ -156,6 +157,18 @@ const get = vi.hoisted(() => vi.fn());
 const listWatches = vi.hoisted(() => vi.fn());
 const command = vi.hoisted(() => vi.fn());
 const removeGrant = vi.hoisted(() => vi.fn());
+/** @KeeBot 转交：常驻主会话绑定与导航出口的测试手柄。 */
+const keeHome = vi.hoisted(() => ({
+  current: { homeSessionId: 'kee-home' as string | undefined, residentStatus: 'active' }
+}));
+const router = vi.hoisted(() => ({ navigate: vi.fn() }));
+vi.mock('./residentHomeSession', () => ({
+  useKeeHomeSession: () => keeHome.current
+}));
+vi.mock('react-router-dom', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-router-dom')>()),
+  useNavigate: () => router.navigate
+}));
 /** Mutable skills catalog behind the useSelfSkills mock. */
 const skills = vi.hoisted(() => ({
   current: [] as unknown[],
@@ -1606,6 +1619,93 @@ it('requests bottom-follow only after a successful send, including queued messag
   expect(onSubmitted).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('send'));
   await waitFor(() => expect(onSubmitted).toHaveBeenCalledTimes(1));
+});
+const keeHandoffCommand = (over: Partial<Record<string, unknown>> = {}) =>
+  command.mockImplementation(async (path: string) => {
+    if (path === '/api/v1/session-drafts')
+      return {
+        draftId: 'd1',
+        submissionToken: 'token-1234567890',
+        expiresAt: '2026-01-01T00:00:00Z'
+      };
+    if (path === '/api/v1/keebot/handoff')
+      return {
+        homeSessionId: 'kee-home',
+        inputId: 'inp-9',
+        inputSeq: 3,
+        disposition: 'scheduled',
+        replayed: false,
+        ...over
+      };
+    throw new Error('unexpected command path: ' + path);
+  });
+const draftWithKee = () => {
+  const input = screen.getByLabelText('message') as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: '@KeeBot 帮我整理这份资料' } });
+  return input;
+};
+it('hands an @KeeBot message to the resident home session instead of submitting here', async () => {
+  const submit = okSubmit();
+  const onSubmitted = vi.fn();
+  const onAgentChange = vi.fn();
+  keeHome.current = { homeSessionId: 'kee-home', residentStatus: 'active' };
+  keeHandoffCommand();
+  renderWithProps(hookWith(submit, openSessionState()), {
+    scope: 'session:s1',
+    onSubmitted,
+    onAgentChange
+  });
+  const input = draftWithKee();
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() => expect(router.navigate).toHaveBeenCalledWith('/session/kee-home', {}));
+  expect(submit).not.toHaveBeenCalled();
+  expect(command).toHaveBeenCalledWith('/api/v1/session-drafts', undefined);
+  expect(command).toHaveBeenCalledWith('/api/v1/keebot/handoff', {
+    sessionId: 's1',
+    text: '@KeeBot 帮我整理这份资料',
+    submissionToken: 'token-1234567890'
+  });
+  expect(onAgentChange).not.toHaveBeenCalled();
+  expect(onSubmitted).toHaveBeenCalledTimes(1);
+  expect(input.value).toBe('');
+});
+it('keeps the draft and explains a paused KeeBot instead of submitting locally', async () => {
+  const submit = okSubmit();
+  keeHome.current = { homeSessionId: 'kee-home', residentStatus: 'active' };
+  command.mockImplementation(async (path: string) => {
+    if (path === '/api/v1/session-drafts')
+      return {
+        draftId: 'd1',
+        submissionToken: 'token-1234567890',
+        expiresAt: '2026-01-01T00:00:00Z'
+      };
+    if (path === '/api/v1/keebot/handoff')
+      throw new ApiError(409, 'KeeBot 已暂停，恢复后才能接手会话消息。', {
+        error: { code: 'keebot_paused', message: 'KeeBot 已暂停，恢复后才能接手会话消息。' }
+      });
+    throw new Error('unexpected command path: ' + path);
+  });
+  renderWithProps(hookWith(submit, openSessionState()), { scope: 'session:s1' });
+  const input = draftWithKee();
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await screen.findByRole('alert');
+  expect(screen.getByRole('alert').textContent).toContain('KeeBot 已暂停');
+  expect(submit).not.toHaveBeenCalled();
+  expect(router.navigate).not.toHaveBeenCalled();
+  expect(input.value).toBe('@KeeBot 帮我整理这份资料');
+});
+it('signals a queued handoff to the opened home session window', async () => {
+  const submit = okSubmit();
+  keeHome.current = { homeSessionId: 'kee-home', residentStatus: 'active' };
+  keeHandoffCommand({ disposition: 'queued' });
+  renderWithProps(hookWith(submit, openSessionState()), { scope: 'session:s1' });
+  draftWithKee();
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() =>
+    expect(router.navigate).toHaveBeenCalledWith('/session/kee-home', {
+      state: { keeHandoffQueued: true }
+    })
+  );
 });
 it('selects and removes visible skills without changing the draft', async () => {
   skills.current = [sealableSkill];

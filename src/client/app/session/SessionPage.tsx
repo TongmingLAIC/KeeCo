@@ -378,6 +378,18 @@ function SessionPageContent({
     : sessionReturnPath(location.state?.sessionReturnTo);
   const returnToTask = returnTo?.startsWith('/automations') === true;
   const automationAuthoring = returnToTask && location.state?.purpose === 'automation';
+  // @KeeBot 转交落队提示：只在到达时读一次，确认后清掉，不留常驻横幅。
+  const [keeHandoffQueued, setKeeHandoffQueued] = useState(
+    (location.state as { keeHandoffQueued?: boolean } | null)?.keeHandoffQueued === true
+  );
+  const dismissKeeHandoffQueued = useCallback(() => {
+    setKeeHandoffQueued(false);
+    if ((location.state as { keeHandoffQueued?: boolean } | null)?.keeHandoffQueued)
+      navigate(location.pathname + location.search, {
+        replace: true,
+        state: { ...location.state, keeHandoffQueued: undefined }
+      });
+  }, [location.pathname, location.search, location.state, navigate]);
   const office = useOfficePreview();
   const projectId = !sessionId ? new URLSearchParams(location.search).get('project') : null;
   const draftScope: SessionDraftScope = sessionId
@@ -613,8 +625,7 @@ function SessionPageContent({
     if (!sessionId || remoteSession) return;
     // The panel kind needs the session record: a project session must never
     // reset blind (twice) before its project is known.
-    const detail =
-      session.state.session?.id === sessionId ? session.state.session : undefined;
+    const detail = session.state.session?.id === sessionId ? session.state.session : undefined;
     const kind = isKeeHomeSession
       ? 'kee'
       : !detail
@@ -636,7 +647,14 @@ function SessionPageContent({
       return;
     }
     tabs.reset([]);
-  }, [sessionId, remoteSession, isKeeHomeSession, session.state, tabs.reset, tabs.openFilesContainer]);
+  }, [
+    sessionId,
+    remoteSession,
+    isKeeHomeSession,
+    session.state,
+    tabs.reset,
+    tabs.openFilesContainer
+  ]);
   // Undefined outside a unified-workspace host: standalone renders stay foreground.
   const desktopWindow = useDesktopWindow();
   // A hidden/inactive surface never accepts delivered tabs: queued requests
@@ -1179,11 +1197,7 @@ function SessionPageContent({
     if (!tabs.isCurrent()) return false;
     // Container placeholders never appear in the flat projection; selecting one
     // maps onto the container's own nested selection.
-    if (
-      key === editorContainerKey ||
-      key === browserContainerKey ||
-      key === terminalContainerKey
-    ) {
+    if (key === editorContainerKey || key === browserContainerKey || key === terminalContainerKey) {
       tabs.select(key);
       return true;
     }
@@ -1256,10 +1270,9 @@ function SessionPageContent({
     others: string[];
   }>();
   const closeSelectedTabs = async (keys: string[]) => {
-    const containerKeys: string[] = keys.filter((key: string) =>
-      key === editorContainerKey ||
-        key === browserContainerKey ||
-        key === terminalContainerKey
+    const containerKeys: string[] = keys.filter(
+      (key: string) =>
+        key === editorContainerKey || key === browserContainerKey || key === terminalContainerKey
     );
     if (containerKeys.length) {
       setContainerClose({
@@ -1281,8 +1294,7 @@ function SessionPageContent({
     const pending = containerClose;
     setContainerClose(undefined);
     if (!pending) return;
-    if (pending.subTabs.length)
-      void closeSelectedTabsFlat(pending.subTabs.map((tab) => tab.key));
+    if (pending.subTabs.length) void closeSelectedTabsFlat(pending.subTabs.map((tab) => tab.key));
     if (pending.others.length) void closeSelectedTabsFlat(pending.others);
   };
   const closeSelectedTabsFlat = async (keys: string[]) => {
@@ -2294,45 +2306,45 @@ function SessionPageContent({
             }}
           >
             {hasAuthoring ? (
-            <SessionAuthoringPanel
-              sessionId={sessionId}
-              readOnly={state.session?.lifecycle !== 'open' || state.role !== 'owner'}
-              creators={creators}
-              optimizers={optimizers}
-              onUse={(artifact) => {
-                if (!sessionId || !artifact.publication) return;
-                const agent =
-                  artifact.kind === 'agent'
-                    ? {
-                        id: artifact.entityId,
-                        name: localizedAssetField(artifact, 'name', i18n.language),
-                        subtitle: localizedAssetField(artifact, 'summary', i18n.language)
-                      }
-                    : undefined;
-                saveSessionDraftAgent(user?.id, draftScope, agent);
-                setAgentSelection({ locationKey: location.key, agent });
-                void queryClient.invalidateQueries({ queryKey: queryKeys.selfSkills.skills });
-                setChangesOpen(false);
-                setArtifactPrefill(undefined);
-                setCreatorPrefill({
-                  sessionId,
-                  text: '',
-                  key: `creator-use-${++creatorUseSequence.current}`,
-                  clearSkillSelections: artifact.kind === 'agent',
-                  ...(artifact.kind === 'skill'
-                    ? {
-                        skillReference: {
-                          skillId: artifact.entityId,
-                          revisionId: artifact.publication.revisionId,
-                          name: localizedAssetField(artifact, 'name', i18n.language)
+              <SessionAuthoringPanel
+                sessionId={sessionId}
+                readOnly={state.session?.lifecycle !== 'open' || state.role !== 'owner'}
+                creators={creators}
+                optimizers={optimizers}
+                onUse={(artifact) => {
+                  if (!sessionId || !artifact.publication) return;
+                  const agent =
+                    artifact.kind === 'agent'
+                      ? {
+                          id: artifact.entityId,
+                          name: localizedAssetField(artifact, 'name', i18n.language),
+                          subtitle: localizedAssetField(artifact, 'summary', i18n.language)
                         }
-                      }
-                    : {})
-                });
-              }}
-            />
-          ) : null}
-        </SessionChangesCard>
+                      : undefined;
+                  saveSessionDraftAgent(user?.id, draftScope, agent);
+                  setAgentSelection({ locationKey: location.key, agent });
+                  void queryClient.invalidateQueries({ queryKey: queryKeys.selfSkills.skills });
+                  setChangesOpen(false);
+                  setArtifactPrefill(undefined);
+                  setCreatorPrefill({
+                    sessionId,
+                    text: '',
+                    key: `creator-use-${++creatorUseSequence.current}`,
+                    clearSkillSelections: artifact.kind === 'agent',
+                    ...(artifact.kind === 'skill'
+                      ? {
+                          skillReference: {
+                            skillId: artifact.entityId,
+                            revisionId: artifact.publication.revisionId,
+                            name: localizedAssetField(artifact, 'name', i18n.language)
+                          }
+                        }
+                      : {})
+                  });
+                }}
+              />
+            ) : null}
+          </SessionChangesCard>
           {/* 收起面板（rail）不改变 dismissed 语义：stub 随面板重新展开而可见。 */}
           {changesDismissed ? (
             <ContentState
@@ -2514,8 +2526,7 @@ function SessionPageContent({
   const mobileDetail = mobileSessionHeading && Boolean(sessionId);
   // The header's left slot hosts the composer's project control (portal target).
   const [projectHeaderSlot, setProjectHeaderSlot] = useState<HTMLSpanElement | null>(null);
-  const headerTools =
-    layout?.navigationOwned && !mobile && !remoteSession ? true : false;
+  const headerTools = layout?.navigationOwned && !mobile && !remoteSession ? true : false;
   const mobileStart = mobileSessionHeading && !sessionId && !returnToTask;
   const remoteDetail = mobileDetail && remoteSession && remoteAccess && !connectionRevoked;
   const readOnlyDetail = remoteDetail && peerSessionReadOnly(remoteAccess.actions);
@@ -2631,9 +2642,7 @@ function SessionPageContent({
           type="text"
           htmlType="button"
           inline={mobile ? mobileSessionHeading : undefined}
-          className={
-            mobile ? 'sess-icon-button mobile-navigation-trigger' : 'sess-icon-button'
-          }
+          className={mobile ? 'sess-icon-button mobile-navigation-trigger' : 'sess-icon-button'}
           aria-controls={layout.historyPanelId}
           aria-label={interfaceCopy(layout.historyOpen ? '收起导航' : '展开导航')}
           aria-expanded={layout.historyOpen}
@@ -2810,7 +2819,9 @@ function SessionPageContent({
             aria-label={interfaceCopy('搜索全部内容')}
             title={interfaceCopy('搜索全部内容')}
             aria-haspopup="dialog"
-            onClick={() => window.dispatchEvent(new CustomEvent('keeco:open-search', { detail: 'all' }))}
+            onClick={() =>
+              window.dispatchEvent(new CustomEvent('keeco:open-search', { detail: 'all' }))
+            }
           >
             <Search size={16} aria-hidden />
           </ControlButton>
@@ -2866,14 +2877,27 @@ function SessionPageContent({
               role="status"
               className="sess-notice"
               actions={
-                <ControlButton
-                  onClick={() => retryTerminalClose(terminalCloseIssue.id)}
-                >
+                <ControlButton onClick={() => retryTerminalClose(terminalCloseIssue.id)}>
                   {interfaceCopy('重试结束进程')}
                 </ControlButton>
               }
             >
               {interfaceCopy('标签页已关闭，但后台结束终端进程未完成。可重试结束进程。')}
+            </StatusNotice>
+          ) : null}
+          {keeHandoffQueued ? (
+            <StatusNotice
+              as="div"
+              tone="info"
+              role="status"
+              className="sess-notice"
+              actions={
+                <ControlButton onClick={dismissKeeHandoffQueued}>
+                  {interfaceCopy('知道了')}
+                </ControlButton>
+              }
+            >
+              {interfaceCopy('已转交 KeeBot，消息已排队。')}
             </StatusNotice>
           ) : null}
           {state.session?.agentDraftTarget &&
@@ -3557,10 +3581,7 @@ function SessionPageContent({
                 <ControlButton onClick={() => setContainerClose(undefined)}>
                   {interfaceCopy('取消')}
                 </ControlButton>
-                <ControlButton
-                  htmlType="button"
-                  onClick={() => confirmContainerClose()}
-                >
+                <ControlButton htmlType="button" onClick={() => confirmContainerClose()}>
                   {interfaceCopy('全部关闭')}
                 </ControlButton>
               </div>

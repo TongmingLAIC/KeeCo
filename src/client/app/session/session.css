@@ -1001,6 +1001,28 @@
 .sess-notice-item > .sess-task-handoff-reason {
   display: block;
 }
+.sess-keebot-handoff-link {
+  border: 1px solid var(--sess-border);
+  border-radius: var(--keeco-radius-md, 8px);
+  background: var(--sess-surface);
+  color: var(--sess-accent);
+  font: inherit;
+  line-height: 1.6;
+  padding: 1px 10px;
+  cursor: pointer;
+}
+.sess-keebot-handoff-link:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--sess-accent) 45%, var(--sess-border));
+}
+.sess-keebot-handoff-link:disabled {
+  cursor: default;
+  color: var(--sess-muted);
+}
+.sess-keebot-handoff-excerpt {
+  display: block;
+  margin-top: 2px;
+  white-space: pre-wrap;
+}
 .sess-task-card {
   box-sizing: border-box;
   width: min(100%, 520px);

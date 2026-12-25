@@ -582,6 +582,21 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     });
   }
 
+  /** @KeeBot 转交：消息改送常驻主会话；回执（含 replayed）是唯一事实来源。 */
+  function keeBotHandoff(body: {
+    sessionId: string;
+    text: string;
+    submissionToken?: string;
+  }): Promise<{
+    homeSessionId: string;
+    inputId: string;
+    inputSeq: number;
+    disposition: 'scheduled' | 'queued' | 'steer_pending' | 'attached';
+    replayed: boolean;
+  }> {
+    return apiCommand(`${BASE}/keebot/handoff`, body);
+  }
+
   function listSessions(
     options: {
       cursor?: string;
@@ -959,6 +974,7 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     createSessionDraft,
     getSessionSubmissionStatus,
     submitSessionInput,
+    keeBotHandoff,
     listSessions,
     getSessionDetail,
     listSessionMembers,
@@ -1006,6 +1022,7 @@ export const {
   createSessionDraft,
   getSessionSubmissionStatus,
   submitSessionInput,
+  keeBotHandoff,
   listSessions,
   getSessionDetail,
   listSessionMembers,

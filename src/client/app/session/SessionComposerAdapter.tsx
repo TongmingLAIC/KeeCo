@@ -36,6 +36,7 @@ import { createClientIdempotencyKey } from '../../shared/api';
 import { SessionPlanReview } from './SessionPlanReview';
 import { SessionTaskHandoff } from './SessionTaskHandoff';
 import { pendingTaskHandoff, type TaskHandoffView } from './taskHandoff';
+import { useKeeHomeSession } from './residentHomeSession';
 import { useComposerCommandCatalog } from '@keeco/components/advanced/ComposerCommandCatalog';
 import { composerAgentToken, composerTokenIndex } from '@keeco/components/advanced/composerTags';
 import type { SessionPlanReference, SessionTaskMode } from '@keeco/contracts';
@@ -150,7 +151,6 @@ import {
 } from './sessionDraft';
 
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
   MobileComposerDraftTarget,
   MobileHomeComposerContext
@@ -219,6 +219,11 @@ function goalControlTargets(
     .filter((goal) => from.some((status) => status === goal.status))
     .map((goal) => ({ goal, status: to }));
 }
+
+/** The resident KeeBot handoff entry: an explicit @ mention moves the message
+ * to the KeeBot home session instead of submitting here. Never a real agent. */
+const KEE_BOT_NAME = 'KeeBot';
+const KEE_HANDOFF_AGENT_ID = 'kee:handoff';
 
 export interface SessionComposerSurface {
   projectPicker?: JSX.Element | null;
@@ -393,6 +398,8 @@ export default function SessionComposerAdapter({
     changeRunApprovalMode,
     changeRunRetryModel,
     createEmptySession,
+    createSessionDraft,
+    keeBotHandoff,
     listSessionGoals,
     controlSessionGoal
   } = useSessionApi();
@@ -621,6 +628,7 @@ export default function SessionComposerAdapter({
   >();
   const [appendMode] = useMessageAppendMode(userId);
   const [stopPending, setStopPending] = useState(false);
+  const [keeHandoffPending, setKeeHandoffPending] = useState(false);
   const wantsCommands = showingCommands || value.trimStart().startsWith('/');
   useEffect(() => {
     if (wantsCommands && signedIn) onRequestCommands?.();
@@ -957,6 +965,14 @@ export default function SessionComposerAdapter({
   const fixedModelExpired =
     readLocalModels && !agentId && modelId !== 'auto' && models.selectedModelUnavailable;
   const nativeHistory = session.state.session?.externalAgent;
+  // @KeeBot 转交需要常驻主会话与来源会话同时在场；两者缺一就不出现该入口。
+  const keeHome = useKeeHomeSession(signedIn && !remoteSession && needsAgents);
+  const keeHandoffAvailable =
+    signedIn &&
+    !remoteSession &&
+    !nativeHistory &&
+    Boolean(keeHome.homeSessionId) &&
+    Boolean(session.state.session?.id);
 
   const selectableAgents = useMemo<AgentInputComposerAgent[]>(
     () => [
@@ -967,13 +983,23 @@ export default function SessionComposerAdapter({
         name: agent.name,
         badge: agent.protocol
       })),
-      ...externalAgentOptions(externalAgents.data?.agents ?? [])
+      ...externalAgentOptions(externalAgents.data?.agents ?? []),
+      ...(keeHandoffAvailable
+        ? [
+            {
+              id: KEE_HANDOFF_AGENT_ID,
+              name: KEE_BOT_NAME,
+              description: interfaceCopy('转交给常驻智能体 KeeBot 处理')
+            }
+          ]
+        : [])
     ],
     [
       agents.data,
       installedAgents.data,
       registered.query.data,
       externalAgents.data?.agents,
+      keeHandoffAvailable,
       interfaceLanguage
     ]
   );
@@ -2237,9 +2263,70 @@ export default function SessionComposerAdapter({
         (!text && !annotationsAttached) ||
         session.submitting ||
         creatorDeciding ||
-        skillLaunchBlocked
+        skillLaunchBlocked ||
+        keeHandoffPending
       )
         return;
+      // 显式 @ 点名 KeeBot（或选中转交入口）的消息不进本会话：改送常驻主会话，
+      // 成功后跳转独立 KeeBot 窗；失败时草稿原地保留，可修改后重试。
+      // 与 composer 的 leading-mention 语义一致：只有整个草稿以 @ 开头才算点名。
+      const keeMentionText = value.trimStart().toLocaleLowerCase();
+      const keeHandoffTargeted =
+        agentId === KEE_HANDOFF_AGENT_ID ||
+        (keeMentionText.startsWith('@') &&
+          composerTokenIndex(
+            keeMentionText,
+            composerAgentToken(KEE_BOT_NAME).toLocaleLowerCase()
+          ) === 0);
+      if (keeHandoffTargeted) {
+        const sourceSessionId = session.state.session?.id;
+        if (!sourceSessionId || !keeHome.homeSessionId) {
+          setNotice(interfaceCopy('KeeBot 暂时不可用，请稍后重试。草稿已保留。'));
+          return;
+        }
+        if (
+          attachments.length ||
+          selectedSkills.length ||
+          currentPlugins.length ||
+          knowledgeBaseIds.length ||
+          resourceReferences.length ||
+          documentReferences.length ||
+          materialDraft
+        ) {
+          setNotice(
+            interfaceCopy('转交仅支持纯文本消息，请先移除附件、插件与各类引用后重试。草稿已保留。')
+          );
+          return;
+        }
+        setNotice(undefined);
+        setKeeHandoffPending(true);
+        try {
+          // 先取一次性提交凭据再转交：网络重试复用同一 token，服务端按原回执幂等重放。
+          const { submissionToken } = await createSessionDraft();
+          const receipt = await keeBotHandoff({
+            sessionId: sourceSessionId,
+            text,
+            submissionToken
+          });
+          if (activeScope.current !== operationScope) return;
+          if (agentId === KEE_HANDOFF_AGENT_ID) onAgentChange?.(undefined);
+          valueRef.current = '';
+          setValue('');
+          persist('');
+          onSubmitted?.();
+          navigate(`/session/${receipt.homeSessionId}`, {
+            ...(receipt.disposition === 'queued' ? { state: { keeHandoffQueued: true } } : {})
+          });
+        } catch (cause) {
+          if (activeScope.current === operationScope)
+            setNotice(
+              cause instanceof Error ? cause.message : interfaceCopy('转交失败，草稿已保留。')
+            );
+        } finally {
+          if (activeScope.current === operationScope) setKeeHandoffPending(false);
+        }
+        return;
+      }
       if (nativeHistory && !nativeHistory.resumeSupported) {
         setNotice(
           interfaceCopy(
@@ -3595,23 +3682,21 @@ export default function SessionComposerAdapter({
             projectHeaderSlot={projectHeaderSlot}
             contextControls={attachedTop ? undefined : null}
             projectHeaderControl={
-              attachedTop || compactViewport
-                ? null
-                : existingSession && mainPath ? (
-                    <ControlButton
-                      type="text"
-                      size="small"
-                      className="sess-project-trigger"
-                      title={mainPath}
-                      aria-haspopup="dialog"
-                      icon={<FolderOpen size={15} aria-hidden />}
-                      onClick={() => setFolderDetailsOpen(true)}
-                    >
-                      {mainPath.split(/[/\\]/).pop() || mainPath}
-                    </ControlButton>
-                  ) : projectChrome
-                    ? projectChrome
-                    : null
+              attachedTop || compactViewport ? null : existingSession && mainPath ? (
+                <ControlButton
+                  type="text"
+                  size="small"
+                  className="sess-project-trigger"
+                  title={mainPath}
+                  aria-haspopup="dialog"
+                  icon={<FolderOpen size={15} aria-hidden />}
+                  onClick={() => setFolderDetailsOpen(true)}
+                >
+                  {mainPath.split(/[/\\]/).pop() || mainPath}
+                </ControlButton>
+              ) : projectChrome ? (
+                projectChrome
+              ) : null
             }
             attachedTop={
               attachedTop || contributions.some((entry) => entry.controls) ? (
@@ -3936,13 +4021,18 @@ export default function SessionComposerAdapter({
               }
             }}
             submitPending={
-              session.submitting || queueEditSubmitting || draftPreparing || creatorDeciding
+              session.submitting ||
+              queueEditSubmitting ||
+              draftPreparing ||
+              creatorDeciding ||
+              keeHandoffPending
             }
             submitDisabled={
               editingQueued
                 ? !value.trim() || session.submitting || queueEditSubmitting || submitBlocked
                 : !hasSendableContent ||
                   stopPending ||
+                  keeHandoffPending ||
                   pickingFolder ||
                   draftModelUnavailable ||
                   (sendMode === 'advance' && fixedModelExpired) ||

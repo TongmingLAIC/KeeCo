@@ -325,6 +325,8 @@ interface ItemPayload {
   toContentRef?: string;
   staled?: boolean;
   linkId?: string;
+  // @KeeBot 转交回执：来源会话里的轻卡片指向常驻主会话。
+  homeSessionId?: string;
 }
 
 const payloadOf = (item: SessionItemView): ItemPayload =>
@@ -2015,6 +2017,59 @@ function ReplyMonitorAction({ target }: { target: ReplyExecution }) {
   );
 }
 
+/** @KeeBot 转交回执：来源会话时间线里的轻卡片，点击打开常驻主会话。 */
+function KeeHandoffNotice({
+  homeSessionId,
+  excerpt
+}: {
+  homeSessionId?: string;
+  excerpt?: string;
+}) {
+  const label = interfaceCopy('已转交 KeeBot');
+  const excerptNode = excerpt ? (
+    <span className="sess-keebot-handoff-excerpt">{excerpt}</span>
+  ) : null;
+  // Router-less embeddings（孤立渲染测试）退化为纯文本，不丢回执事实。
+  if (!useInRouterContext())
+    return (
+      <p className="sess-notice-item" data-kind="keebot-handoff">
+        {label}
+        {excerptNode}
+      </p>
+    );
+  return <KeeHandoffNoticeLink homeSessionId={homeSessionId} label={label} excerpt={excerptNode} />;
+}
+
+function KeeHandoffNoticeLink({
+  homeSessionId,
+  label,
+  excerpt
+}: {
+  homeSessionId?: string;
+  label: string;
+  excerpt: JSX.Element | null;
+}) {
+  const navigate = useNavigate();
+  const layout = useSharedSessionLayout();
+  return (
+    <p className="sess-notice-item" data-kind="keebot-handoff">
+      <button
+        type="button"
+        className="sess-keebot-handoff-link"
+        disabled={!homeSessionId}
+        title={interfaceCopy('打开 KeeBot 会话')}
+        onClick={() => {
+          if (!homeSessionId || layout?.beforeNavigate?.() === false) return;
+          navigate('/session/' + homeSessionId);
+        }}
+      >
+        {label}
+      </button>
+      {excerpt}
+    </p>
+  );
+}
+
 function renderTurnActions(params: {
   turn: TurnEntry;
   feedbackAvailable: boolean;
@@ -3376,6 +3431,14 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
                 <span className="sess-task-handoff-reason">{handoff.reason}</span>
               ) : null}
             </p>
+          );
+        if (payloadOf(item).lastEventType === 'keebot.handoff')
+          return (
+            <KeeHandoffNotice
+              key={item.itemId}
+              homeSessionId={payloadOf(item).homeSessionId}
+              excerpt={payloadOf(item).excerpt}
+            />
           );
         if (payloadOf(item).memory) {
           return !remoteSession ? (
