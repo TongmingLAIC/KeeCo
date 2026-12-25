@@ -204,7 +204,9 @@ button.capability-item-main {
   align-content: start;
   height: calc(var(--card-block) + var(--keeco-space-4) * 2 + 2px);
   min-width: 0;
-  overflow: hidden;
+  /* clip, not hidden: hidden becomes a scroll container that traps the
+     user's wheel before it can chain to the catalog scroller. */
+  overflow: clip;
   padding: var(--keeco-space-4);
   border: 1px solid var(--keeco-color-split);
   border-radius: var(--keeco-radius-lg);
