@@ -7,7 +7,7 @@ import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { localizedAssetField } from '@keeco/contracts';
 import { ArrowUpRight, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { CopyableText, Disclosure, Radio } from '@keeco/components/basic';
 import { CatalogEnableSwitch } from './PluginEnableSwitch';
 import { pluginInstallActive } from './pluginEnablement';
@@ -433,10 +433,20 @@ type Registry = ReturnType<typeof useSkillRegistry>;
 
 export function CreatedSkills({
   registry,
-  frameworkOwner
+  frameworkOwner,
+  localOnly = false,
+  authoredOnly = false,
+  sectionTitle,
+  controls
 }: {
   registry: Registry;
   frameworkOwner: string | undefined;
+  /** Three-section mode: the caller splits the two groups around the KeeCo
+      内置 section, so each half renders on its own. */
+  localOnly?: boolean;
+  authoredOnly?: boolean;
+  sectionTitle?: string;
+  controls?: ReactNode;
 }) {
   const { created: query, createdRows: rows } = registry;
   if (query.isError)
@@ -446,16 +456,20 @@ export function CreatedSkills({
     ({ skill }) => skill.origin === 'authored' || skill.key?.startsWith('creator.')
   );
   const local = rows.filter((row) => !authored.includes(row));
-  const groups = [
-    [copy('本机技能'), local],
-    [copy('KeeCo 创建的技能'), authored]
-  ] as const;
+  const groups: Array<[string, typeof rows]> = localOnly
+    ? [[sectionTitle ?? copy('本机技能'), local]]
+    : authoredOnly
+      ? [[sectionTitle ?? copy('KeeCo 创建的技能'), authored]]
+      : [
+          [copy('本机技能'), local],
+          [copy('KeeCo 创建的技能'), authored]
+        ];
   return (
     <>
       {groups.map(
         ([title, group]) =>
           group.length > 0 && (
-            <CapabilityList key={title} title={title}>
+            <CapabilityList key={title} title={title} controls={controls}>
               {group.map(({ skill, name, description }) => (
                 <CapabilityListItem
                   key={skill.id}

@@ -220,6 +220,21 @@ export function CommunityPluginDirectory({
       reload={() => connection.refetch()}
     />
   ) : null;
+  const accountNotices = connection.data?.enabled ? (
+    <CommunityAccount
+      noticesOnly
+      key={JSON.stringify([
+        category,
+        authSubjectId(user),
+        user?.tenantId,
+        connection.data.settingsUrl,
+        connection.data.account?.id
+      ])}
+      category={category}
+      status={connection.data}
+      reload={() => connection.refetch()}
+    />
+  ) : null;
   return (
     <>
       {canBrowse && (
@@ -232,11 +247,12 @@ export function CommunityPluginDirectory({
         />
       )}
       {canBrowse && renderFilters?.([...tags].map((tag) => ({ value: tag, label: tag })))}
-      {/* The section form's caller renders the chip beside its own heading. */}
+      {/* The section form's caller renders the chip beside its own heading; the
+          full view keeps the notice rows here and the chip on the list header. */}
       {connection.isError ? (
         <LoadFailure title={copy('无法读取社区授权状态')} onRetry={connection.refetch} />
       ) : (
-        !section && accountChip
+        !section && accountNotices
       )}
       {canBrowse ? (
         section ? (

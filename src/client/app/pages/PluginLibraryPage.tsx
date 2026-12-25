@@ -43,6 +43,7 @@ import {
   isLocalSkillPackage
 } from '@keeco/contracts';
 import {
+  CommunityAccount,
   CommunityAuthorization,
   CommunityPluginDirectory,
   useCommunityConnection,
@@ -240,6 +241,31 @@ const sourceEmptyTitles: Record<CapabilityOrigin, Partial<Record<CatalogCategory
 };
 
 /** Package discovery and installation share the same owner-scoped lifecycle for both formats. */
+/** Three-section mode wraps the shared shelves under the KeeCo 内置 heading;
+    other views keep them at the top level. */
+function CatalogGroup({
+  wrap,
+  label,
+  controls,
+  children
+}: {
+  wrap: boolean;
+  label: string;
+  controls?: ReactNode;
+  children: ReactNode;
+}) {
+  if (!wrap) return <>{children}</>;
+  return (
+    <section className="capability-list-section" aria-label={label}>
+      <header>
+        <h2>{label}</h2>
+        {controls}
+      </header>
+      {children}
+    </section>
+  );
+}
+
 export function PluginLibraryPage({
   category,
   management = false
@@ -1484,6 +1510,26 @@ export function PluginLibraryPage({
       go(viewHref('community'));
     }
   };
+  // 技能注册中心默认视图的三节形态：本机 / KeeCo 内置 / 社区；其余筛选态保持
+  // 单列过滤视图，三节的「查看更多」跳到对应过滤视图。
+  const skillsThreeSection =
+    skillDirectory &&
+    !mobile &&
+    !management &&
+    skillRegistry &&
+    !selected &&
+    !community &&
+    !search.trim() &&
+    !group &&
+    !status &&
+    !sourceFilter &&
+    !frameworkOrigin &&
+    !params.has('guide');
+  const skillsMore = (onClick: () => void) => (
+    <Button type="text" className="capability-section-more" onClick={onClick}>
+      {copy('查看更多')}
+    </Button>
+  );
   const sourceOptions = [
     { value: '', label: copy('全部') },
     ...presentOriginOptions(offeredSources)
@@ -2129,7 +2175,7 @@ export function PluginLibraryPage({
               openConnection={openEnterpriseConnection}
             />
           )}
-          {showFrameworkSkills && (
+          {showFrameworkSkills && !skillsThreeSection && (
             <FrameworkSkillDisclosure
               key={frameworkOrigin ?? String(frameworkBookmark)}
               presentation="section"
@@ -2142,7 +2188,16 @@ export function PluginLibraryPage({
               }
             />
           )}
-          {showCreatedSkills && (
+          {skillsThreeSection && showCreatedSkills && (
+            <CreatedSkills
+              registry={skillRecords}
+              frameworkOwner={hasFrameworks ? frameworkOwner : undefined}
+              localOnly
+              sectionTitle={copy('本机')}
+              controls={skillsMore(() => go(viewHref('installed')))}
+            />
+          )}
+          {showCreatedSkills && !skillsThreeSection && (
             <CreatedSkills
               registry={skillRecords}
               frameworkOwner={hasFrameworks ? frameworkOwner : undefined}
@@ -2240,17 +2295,29 @@ export function PluginLibraryPage({
                 )}
                 <ProtocolAgentsList agents={registeredRows} directory={registrations} />
                 {externalAgents}
-                {readEnterprise && (
-                  <EnterpriseCapabilityRows
-                    key={category}
-                    kind={category}
-                    directory={enterpriseDirectory}
-                    heading={
-                      sourceFilter !== 'enterprise' ||
-                      resultCount > enterpriseDirectory.matches.length
-                    }
-                  />
-                )}
+                <CatalogGroup
+                  wrap={skillsThreeSection}
+                  label={copy('KeeCo 内置')}
+                  controls={skillsMore(() => go(viewHref(null, { source: 'builtin' })))}
+                >
+                  {skillsThreeSection && showCreatedSkills && (
+                    <CreatedSkills
+                      registry={skillRecords}
+                      frameworkOwner={hasFrameworks ? frameworkOwner : undefined}
+                      authoredOnly
+                    />
+                  )}
+                  {readEnterprise && (
+                    <EnterpriseCapabilityRows
+                      key={category}
+                      kind={category}
+                      directory={enterpriseDirectory}
+                      heading={
+                        sourceFilter !== 'enterprise' ||
+                        resultCount > enterpriseDirectory.matches.length
+                      }
+                    />
+                  )}
                 {installedSkillRows.length > 0 && (
                   <InstalledSkillSection
                     rows={installedSkillRows}
@@ -2557,6 +2624,53 @@ export function PluginLibraryPage({
                     })}
                   </CapabilityList>
                 ))}
+                </CatalogGroup>
+                {skillsThreeSection &&
+                  (canBrowseCommunity && connection.data?.enabled ? (
+                    <section className="capability-list-section" aria-label={copy('社区')}>
+                      <header>
+                        <h2>{copy('社区')}</h2>
+                        <CommunityAccount
+                          chipOnly
+                          key={JSON.stringify([
+                            category,
+                            authSubjectId(user),
+                            user?.tenantId,
+                            connection.data.settingsUrl,
+                            connection.data.account?.id
+                          ])}
+                          category="skills"
+                          status={connection.data}
+                          reload={() => connection.refetch()}
+                        />
+                      </header>
+                      <CommunityPluginDirectory
+                        category="skills"
+                        search={search}
+                        clear={clearFilters}
+                        group={null}
+                        section={{ limit: 5, onViewMore: () => go(viewHref('community')) }}
+                      />
+                    </section>
+                  ) : connection.isLoading ? (
+                    <CapabilityListSkeleton label={copy('正在读取社区目录')} />
+                  ) : connection.isError ? (
+                    <LoadFailure title={copy('无法读取社区授权状态')} onRetry={connection.refetch} />
+                  ) : (
+                    <section className="capability-list-section" aria-label={copy('社区')}>
+                      <header>
+                        <h2>{copy('社区')}</h2>
+                      </header>
+                      <ContentState
+                        title={copy('关联社区账号后可浏览灵玑社区技能。')}
+                        actions={
+                          <Button onClick={() => setCommunityDrawer(true)}>
+                            {copy('关联社区账号')}
+                          </Button>
+                        }
+                      />
+                    </section>
+                  ))}
               </div>
             )
           )}

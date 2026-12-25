@@ -11,7 +11,8 @@ export function CommunityAccount({
   category,
   status,
   reload,
-  chipOnly = false
+  chipOnly = false,
+  noticesOnly = false
 }: {
   category: HubKind;
   status: Extract<Connection, { enabled: true }>;
@@ -19,6 +20,9 @@ export function CommunityAccount({
   /** Header-chip form: the account button and contribute entries without the
       notice rows, which keep their own strip below the section heading. */
   chipOnly?: boolean;
+  /** Notice-strip form: the expiry/reconnect rows without the account chip,
+      which the section header already carries. */
+  noticesOnly?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [publisherId, setPublisherId] = useState<string>();
@@ -78,8 +82,8 @@ export function CommunityAccount({
     </>
   );
   if (chipOnly) return <span className="community-account-chip-group">{chip}</span>;
-  return (
-    <Space wrap>
+  const notices = (
+    <>
       {status.reconnectRequired && (
         <StatusNotice as="span" tone="warning" role="status">
           {copy('社区授权已失效，请重新授权。')}
@@ -93,6 +97,12 @@ export function CommunityAccount({
           {expiry}
         </StatusNotice>
       )}
+    </>
+  );
+  if (noticesOnly) return <Space wrap>{notices}</Space>;
+  return (
+    <Space wrap>
+      {notices}
       {chip}
     </Space>
   );
