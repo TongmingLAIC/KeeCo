@@ -17,7 +17,7 @@ export interface ExperienceConversion {
       sourceDigest: string;
       content: string;
     }) => Promise<PrivateSkillDraft>;
-    getJob: (id: string) => Promise<ConversionJob>;
+    getJob: (id: string, signal?: AbortSignal) => Promise<ConversionJob>;
     createJob: (body: ConversionJobRequest) => Promise<ConversionJob>;
   };
 }
