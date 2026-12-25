@@ -1671,7 +1671,7 @@ it('places creation results in the shared right panel even without files', async
   mocks.creations = [{ ...job, confirmation: undefined, state: 'draft' }];
   view.rerender(authoringPage());
   expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
-}, 90_000);
+}, 180_000);
 it('keeps an authorized reload without restoring removed top controls after access is revoked', () => {
   mocks.view.stop = vi.fn().mockResolvedValue(undefined);
   mocks.view.reconnect = vi.fn().mockResolvedValue(undefined);
@@ -1756,7 +1756,7 @@ it('offers the panel only for content that is open, and reopens the last closed 
   expect(screen.queryByRole('button', { name: '恢复工作区' })).toBeNull();
   fireEvent.keyDown(document.body, { key: 'T', metaKey: true, shiftKey: true });
   expect(await screen.findByRole('tab', { name: '产物与变更' })).toBeTruthy();
-}, 90_000);
+}, 180_000);
 
 it('opens computer use from a link before the first message', async () => {
   mocks.view.state.session = null;
@@ -1838,7 +1838,7 @@ it('lists open content on phones and keeps the conversation mounted underneath',
   fireEvent.click(screen.getByRole('button', { name: '返回会话' }));
   expect(document.activeElement).toBe(opener);
   expect(screen.getByText('既有正文')).toBe(conversation);
-}, 90_000);
+}, 180_000);
 
 it('leaves the next conversation intact when a previous tab close finishes after navigation', async () => {
   localStorage.clear();

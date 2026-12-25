@@ -297,10 +297,13 @@ afterEach(async () => {
   // release — only runs when the motion ends, so flushing here keeps one
   // test's modal from leaking its claim into the next test's press.
   Modal.destroyAll();
-  await waitFor(() => {
-    flushOverlayMotion();
-    expect(document.querySelector('.ant-modal-root')).toBeNull();
-  }).catch(() => undefined);
+  await waitFor(
+    () => {
+      flushOverlayMotion();
+      expect(document.querySelector('.ant-modal-root')).toBeNull();
+    },
+    { timeout: 1_000 }
+  ).catch(() => undefined);
   cleanup();
   vi.unstubAllGlobals();
   backHarness.calls = [];
