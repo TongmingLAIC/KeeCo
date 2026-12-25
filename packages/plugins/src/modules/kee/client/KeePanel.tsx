@@ -16,6 +16,7 @@ import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useUserDefaultModel } from '@keeco/shared/hooks/useUserDefaultModel';
+import { keeBotLogoUrl } from '@keeco/shared/assets/logos';
 import { KeeActivity } from './KeeActivity';
 import { KeeLoadFailure } from './KeeCard';
 import { KeeFollowUp } from './KeeFollowUp';
@@ -271,6 +272,14 @@ export function KeePanel({
 
   return (
     <div className="kee-panel">
+      {/* The main tab's strip only shows a small label, so the embedded
+          panel carries the name; the /kee page already has its own heading. */}
+      {embedded && (
+        <div className="kee-panel-identity">
+          <img src={keeBotLogoUrl} alt="" aria-hidden />
+          <span>KeeBot</span>
+        </div>
+      )}
       <ViewTabs
         id={viewId}
         appearance="pills"

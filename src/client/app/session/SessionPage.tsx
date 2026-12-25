@@ -81,7 +81,6 @@ import {
   useWorkspaceMainTabHost,
   useWorkspaceMainTabs
 } from '../workspace/WorkspaceMainTabs';
-import { KeeChip } from '@keeco/plugins/kee/client/KeeChip';
 import {
   browserContainerKey,
   containerSubTabs,
@@ -3100,11 +3099,6 @@ function SessionPageContent({
                       </SessionTimeline>
                     )}
                     <div className="sess-composer-context">
-                      {/* One compact chip above the main conversation's composer
-                          jumps into the KeeBot main tab's 总览. */}
-                      {mainTabs && !mobile && !remoteSession && user && (
-                        <KeeChip onOpen={() => mainTabs.openKee('overview')} />
-                      )}
                       {remoteSession &&
                         remoteActions.includes('read') &&
                         !canRespondApproval &&
