@@ -171,6 +171,22 @@
 .plugin-catalog-heading {
   margin-inline: 0;
 }
+/* The bar must pin flush against the scroller top: kill the scroll padding
+ * above it and let the heading own the opening space instead. The gutter is
+ * also pinned to a viewport clamp here: the original gutter carries cqi units,
+ * which resolve against different containers for the scroller's padding and
+ * for the bar inside .plugin-directory — that mismatch leaked content at both
+ * sides of the pinned bar. One cqi-free clamp keeps both sides identical. */
+.capabilities-main .capabilities-content:has(.catalog-anchor-bar) {
+  padding-block-start: 0;
+  --catalog-gutter: clamp(16px, 4vw, 48px);
+}
+.plugin-catalog-heading {
+  margin-block-start: var(--keeco-space-4);
+}
+.plugin-management-return {
+  margin-block-start: var(--keeco-space-4);
+}
 .catalog-anchor-sentinel {
   height: 1px;
 }
@@ -182,6 +198,11 @@
   align-items: center;
   gap: var(--keeco-space-4, 16px);
   min-width: 0;
+  /* Full bleed: the bar covers the whole scroller row (gutters included) so
+   * scrolling content never shows at either side; the inner padding keeps
+   * the tabs and the search on the content grid. */
+  margin-inline: calc(var(--catalog-gutter, var(--keeco-space-3)) * -1);
+  padding-inline: var(--catalog-gutter, var(--keeco-space-3));
   padding-block: var(--keeco-space-2);
   background: var(--keeco-color-bg-container);
   border-bottom: 1px solid transparent;
