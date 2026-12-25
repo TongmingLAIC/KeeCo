@@ -68,6 +68,7 @@ export async function openLocalPluginHost(options: {
     bundles: readonly HostBundle[];
     composition: Composition;
     platform: string;
+    availableOnHost?(bundle: HostBundle): boolean;
     offerProbe?(domain: string): (() => Promise<boolean>) | undefined;
   };
   native?: {

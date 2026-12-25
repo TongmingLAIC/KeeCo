@@ -299,7 +299,7 @@ async function runMcpOperation(
   let outcome: McpCallOutcome;
   const operation = component.tools.find((tool) => tool.name === remoteToolName)?.businessOperation;
   try {
-    outcome = await options.owner.call(
+    const callArgs = [
       invocation.tool
         ? {
             ...invocation,
@@ -321,9 +321,11 @@ async function runMcpOperation(
       component.componentId,
       remoteToolName,
       args,
-      signal ?? undefined,
-      operation ? context.businessOperation : undefined
-    );
+      signal ?? undefined
+    ] as const;
+    outcome = await (operation
+      ? options.owner.call(...callArgs, context.businessOperation)
+      : options.owner.call(...callArgs));
   } catch (error) {
     const code = boundaryCode(error);
     if (code === 'operation_unconfirmed')

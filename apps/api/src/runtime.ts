@@ -292,6 +292,7 @@ export async function createPlatformRuntime(
 
 export interface LocalPlatformRuntimeOptions extends PersonalLocalPluginOptions {
   readonly workspaceEntries?: readonly CompositionEntry[];
+  readonly enabledSystemRecordDomains?: readonly import('@keeco/contracts/system-records').SystemRecordDomain[];
   readonly monitorCapacity: number;
   /** dataRoot database file; the composition opens it exactly once (interfaces.md §2). */
   readonly sqliteFilename: string;
@@ -311,6 +312,15 @@ export async function createLocalPlatformRuntime(
   options: LocalPlatformRuntimeOptions
 ): Promise<PlatformRuntime> {
   const registrations = personalLocalRegistrations(options.sqliteFilename, options);
+  const systemRecordPackages = new Map<
+    string,
+    import('@keeco/contracts/system-records').SystemRecordDomain
+  >([
+    ['@keeco/plugins/calendar', 'calendar'],
+    ['@keeco/plugins/desktop-reminders', 'reminders'],
+    ['@keeco/plugins/desktop-contacts', 'contacts']
+  ] as const);
+  const enabledSystemRecordDomains = new Set(options.enabledSystemRecordDomains ?? []);
   return startPlatformRuntime({
     bundles: [
       platformBundle,
@@ -318,13 +328,18 @@ export async function createLocalPlatformRuntime(
         ...personalLocalBundle,
         entries: [
           ...(options.workspaceEntries ?? []),
-          ...personalLocalBundle.entries.flatMap((entry) =>
-            options.localOwner && entry.id === 'personal-local-storage'
-              ? [{ ...entry }, { id: 'keeco-identity-device', name: '@keeco/identity/device' }]
+          ...personalLocalBundle.entries.flatMap((entry) => {
+            const systemRecordDomain = systemRecordPackages.get(entry.name);
+            const configured =
+              systemRecordDomain && enabledSystemRecordDomains.has(systemRecordDomain)
+                ? { ...entry, disabled: false }
+                : { ...entry };
+            return options.localOwner && entry.id === 'personal-local-storage'
+              ? [configured, { id: 'keeco-identity-device', name: '@keeco/identity/device' }]
               : options.admissionRuns === true && entry.id === 'personal-local-sessions'
-                ? [{ id: 'personal-local-runs', name: '@keeco/personal-local-runs' }, { ...entry }]
-                : [{ ...entry }]
-          ),
+                ? [{ id: 'personal-local-runs', name: '@keeco/personal-local-runs' }, configured]
+                : [configured];
+          }),
           ...(options.admissionRuns === true ? profileEntries('local.admission') : [])
         ]
       }
