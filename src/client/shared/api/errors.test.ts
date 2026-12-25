@@ -115,6 +115,32 @@ describe('availability and gateway key error code translations', () => {
   });
 });
 
+describe('organization sync error code translations', () => {
+  it.each([
+    ['invalid_snapshot', '组织数据快照无效或已过期'],
+    ['org_provider_unavailable', '飞书通讯录来源配置或凭据不可用'],
+    ['org_snapshot_too_large', '组织数据快照过大'],
+    ['org_source_reader_closed', '目录来源验证已结束'],
+    ['organization_required', '组织同步只能用于企业空间'],
+    ['replace_confirmation_required', '替换同步需要先确认'],
+    ['idempotency_conflict', '相同请求的内容不一致'],
+    ['invalid_sync_request', '组织同步请求无效'],
+    ['snapshot_conflict', '预览已过期或内容已变化'],
+    ['source_organization_conflict', '同步来源已切换到其他企业'],
+    ['target_team_missing', '同步目标团队不存在'],
+    ['target_team_conflict', '同步目标团队不可用'],
+    ['org_membership_conflict', '来源成员关系已不属于当前企业'],
+    ['org_email_conflict', '成员邮箱与已有账号或企业成员关系冲突']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(409, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
