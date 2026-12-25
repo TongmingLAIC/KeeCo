@@ -66,6 +66,9 @@ export interface PersonalFilesView {
   folderId: string;
   layout: 'grid' | 'list';
 }
+/** The panel's resident main surfaces; the collapsed pill shows only these. */
+export const mainPanelTabKinds = ['kee', 'materials', 'market', 'settings'] as const;
+
 export type SessionTab =
   | WorkspaceResourceTab
   | PluginWorkspaceTab

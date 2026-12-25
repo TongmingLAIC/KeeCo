@@ -43,18 +43,44 @@
   min-height: 0;
   border-left: 1px solid var(--sess-border);
   background: var(--keeco-color-bg-container, #fff);
+  transition: width 160ms ease-out;
+}
+.sess-tabs[data-resizing] {
+  transition: none;
 }
 .sess-tabs[hidden],
 .sess-tab-panel[hidden] {
   display: none;
 }
-/* 收起 rail：标签条留在右缘，内容区全部隐藏，会话列回占全宽。 */
-.sess-tabs[data-collapsed] .sess-tab-workspace {
-  display: none;
-}
+/* 收起 rail：面板内容整体卸载，右缘只剩一枚悬浮图标药丸。 */
 .sess-tabs[data-collapsed] {
-  align-self: start;
-  width: 340px;
+  align-self: stretch;
+  width: 58px;
+  border-left: 0;
+  background: transparent;
+  /* Below the session window's 32px tab strip, with its 12px gap. */
+  padding-block-start: calc(var(--sess-topbar-h, 32px) + 12px);
+  padding-block-end: var(--keeco-space-3);
+}
+.workspace-collapse-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 48px;
+  margin: 0 10px 0 auto;
+  padding: 4px;
+  background: var(--keeco-color-bg-container, #fff);
+  border: 1px solid var(--sess-border, #e2e8f0);
+  border-radius: 26px;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 10%);
+}
+.workspace-collapse-pill .keeco-editor-tab-action {
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  min-height: 40px;
+  border-radius: 20px;
 }
 .sess-tab-panel {
   position: relative;

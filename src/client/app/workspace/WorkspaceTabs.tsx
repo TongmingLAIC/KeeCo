@@ -51,13 +51,14 @@ import {
   PanelRightClose,
   PanelRightOpen,
   TerminalSquare,
+  Ellipsis,
   Store,
   FolderKanban,
   LibraryBig,
   Bot
 } from 'lucide-react';
 import type { OfficePreviewResize } from '@keeco/plugins/documents/client/OfficePreview';
-import { type SessionTab, type SessionTool } from './useWorkspaceTabs';
+import { mainPanelTabKinds, type SessionTab, type SessionTool } from './useWorkspaceTabs';
 import '../session/SessionTabs.css';
 import {
   WorkspaceNewTabButton,
@@ -81,6 +82,43 @@ const toolIcons = {
   browser: Globe,
   computer: Monitor
 };
+
+/* The collapsed pill shows each tab's strip identity icon. */
+function collapsedTabIcon(tab: SessionTab) {
+  if (tab.kind === 'resource')
+    return workspaceResourceContribution(tab.provider)?.Icon ?? AppWindow;
+  if (tab.kind in toolIcons) return toolIcons[tab.kind as SessionTool];
+  switch (tab.kind) {
+    case 'plugin':
+      return AppWindow;
+    case 'whiteboard':
+      return NotebookPen;
+    case 'interaction-resource':
+      return tab.resourceKind === 'browser' ? Globe : Monitor;
+    case 'repository-review':
+    case 'repository-comparison':
+      return GitPullRequest;
+    case 'project-environment':
+      return Package;
+    case 'project-files':
+    case 'editor-container':
+      return FolderTree;
+    case 'market':
+      return Store;
+    case 'project-details':
+      return FolderKanban;
+    case 'materials':
+      return LibraryBig;
+    case 'kee':
+      return Bot;
+    case 'browser-container':
+      return Globe;
+    case 'terminal-container':
+      return TerminalSquare;
+    default:
+      return FileText;
+  }
+}
 export function WorkspaceTabs({
   scopeToken,
   tabs,
@@ -614,7 +652,72 @@ export function WorkspaceTabs({
           }}
         />
       ) : null}
-      {!compact && !directoryTab && renderHeader()}
+      {collapsedRail && (
+        <div
+          className="workspace-collapse-pill"
+          role="toolbar"
+          aria-label={interfaceCopy('收起的标签页')}
+        >
+          {(() => {
+            const panelTabs = stripTabs.filter((tab) =>
+              (mainPanelTabKinds as readonly string[]).includes(tab.kind)
+            );
+            const visible = panelTabs.slice(0, 4);
+            if (!panelTabs.length)
+              return onRestore ? (
+                <EditorTabAction
+                  htmlType="button"
+                  aria-label={interfaceCopy('打开面板')}
+                  title={interfaceCopy('打开面板')}
+                  onClick={onRestore}
+                >
+                  <PanelRightOpen size={17} />
+                </EditorTabAction>
+              ) : null;
+            return (
+              <>
+                {onRestore && (
+                  <EditorTabAction
+                    htmlType="button"
+                    aria-label={interfaceCopy('展开标签页')}
+                    title={interfaceCopy('展开标签页')}
+                    onClick={onRestore}
+                  >
+                    <PanelRightOpen size={17} />
+                  </EditorTabAction>
+                )}
+                {visible.map((tab) => {
+                  const label = workspaceTabLabel(tab, tabs);
+                  const Icon = collapsedTabIcon(tab);
+                  return (
+                    <EditorTabAction
+                      key={tab.key}
+                      htmlType="button"
+                      aria-label={label.label}
+                      title={label.label}
+                      onClick={() => void onSelect(tab.key)}
+                    >
+                      <Icon size={16} />
+                    </EditorTabAction>
+                  );
+                })}
+                {panelTabs.length > visible.length && onRestore && (
+                  <EditorTabAction
+                    htmlType="button"
+                    aria-label={interfaceCopy('更多标签页')}
+                    title={interfaceCopy('展开标签页')}
+                    onClick={onRestore}
+                  >
+                    <Ellipsis size={16} />
+                  </EditorTabAction>
+                )}
+              </>
+            );
+          })()}
+        </div>
+      )}
+      {!compact && !directoryTab && !collapsedRail && renderHeader()}
+      {!collapsedRail && (
       <div className="sess-tab-workspace">
         <div className="sess-tab-workspace-content">
           {!mobileReader && (
@@ -746,6 +849,7 @@ export function WorkspaceTabs({
           </div>
         </div>
       </div>
+      )}
     </aside>
   );
   const fileReader =
