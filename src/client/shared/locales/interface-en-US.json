@@ -16178,7 +16178,6 @@
   "打开对话": "Open conversation",
   "常驻中": "Resident",
   "KeeBot 有活动任务": "KeeBot has active tasks",
-  "转交给常驻智能体 KeeBot 处理": "Hand off to the resident KeeBot agent",
   "KeeBot 暂时不可用，请稍后重试。草稿已保留。": "KeeBot is unavailable right now. Try again later. Your draft is kept.",
   "转交仅支持纯文本消息，请先移除附件、插件与各类引用后重试。草稿已保留。": "Handoff supports plain text only. Remove attachments, plugins and references first. Your draft is kept.",
   "转交失败，草稿已保留。": "Handoff failed. Your draft is kept.",

@@ -220,10 +220,10 @@ function goalControlTargets(
     .map((goal) => ({ goal, status: to }));
 }
 
-/** The resident KeeBot handoff entry: an explicit @ mention moves the message
- * to the KeeBot home session instead of submitting here. Never a real agent. */
+/** The resident KeeBot handoff: an explicit @KeeBot mention (or a selected
+ * agent carrying that name) moves the message to the KeeBot home session
+ * instead of submitting here. */
 const KEE_BOT_NAME = 'KeeBot';
-const KEE_HANDOFF_AGENT_ID = 'kee:handoff';
 
 export interface SessionComposerSurface {
   projectPicker?: JSX.Element | null;
@@ -965,14 +965,14 @@ export default function SessionComposerAdapter({
   const fixedModelExpired =
     readLocalModels && !agentId && modelId !== 'auto' && models.selectedModelUnavailable;
   const nativeHistory = session.state.session?.externalAgent;
-  // @KeeBot 转交需要常驻主会话与来源会话同时在场；两者缺一就不出现该入口。
+  // @KeeBot 转交需要常驻主会话与来源会话同时在场；两者缺一就在发送时明示不可用。
   const keeHome = useKeeHomeSession(signedIn && !remoteSession && needsAgents);
-  const keeHandoffAvailable =
-    signedIn &&
-    !remoteSession &&
-    !nativeHistory &&
-    Boolean(keeHome.homeSessionId) &&
-    Boolean(session.state.session?.id);
+  // The resident KeeBot surfaces through its published catalog agent (the only
+  // catalog entry named KeeBot); a synthetic twin entry would trip the
+  // duplicate-name guard and block the send entirely.
+  const selectedAgentName =
+    agentName ??
+    (agentId ? (agents.data ?? []).find((agent) => agent.id === agentId)?.name : undefined);
 
   const selectableAgents = useMemo<AgentInputComposerAgent[]>(
     () => [
@@ -983,23 +983,13 @@ export default function SessionComposerAdapter({
         name: agent.name,
         badge: agent.protocol
       })),
-      ...externalAgentOptions(externalAgents.data?.agents ?? []),
-      ...(keeHandoffAvailable
-        ? [
-            {
-              id: KEE_HANDOFF_AGENT_ID,
-              name: KEE_BOT_NAME,
-              description: interfaceCopy('转交给常驻智能体 KeeBot 处理')
-            }
-          ]
-        : [])
+      ...externalAgentOptions(externalAgents.data?.agents ?? [])
     ],
     [
       agents.data,
       installedAgents.data,
       registered.query.data,
       externalAgents.data?.agents,
-      keeHandoffAvailable,
       interfaceLanguage
     ]
   );
@@ -2272,7 +2262,7 @@ export default function SessionComposerAdapter({
       // 与 composer 的 leading-mention 语义一致：只有整个草稿以 @ 开头才算点名。
       const keeMentionText = value.trimStart().toLocaleLowerCase();
       const keeHandoffTargeted =
-        agentId === KEE_HANDOFF_AGENT_ID ||
+        selectedAgentName === KEE_BOT_NAME ||
         (keeMentionText.startsWith('@') &&
           composerTokenIndex(
             keeMentionText,
@@ -2309,7 +2299,7 @@ export default function SessionComposerAdapter({
             submissionToken
           });
           if (activeScope.current !== operationScope) return;
-          if (agentId === KEE_HANDOFF_AGENT_ID) onAgentChange?.(undefined);
+          if (agentId) onAgentChange?.(undefined);
           valueRef.current = '';
           setValue('');
           persist('');

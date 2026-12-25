@@ -1669,6 +1669,26 @@ it('hands an @KeeBot message to the resident home session instead of submitting 
   expect(onSubmitted).toHaveBeenCalledTimes(1);
   expect(input.value).toBe('');
 });
+it('hands off a selected catalog KeeBot agent without a leading mention', async () => {
+  const submit = okSubmit();
+  const onSubmitted = vi.fn();
+  const onAgentChange = vi.fn();
+  keeHome.current = { homeSessionId: 'kee-home', residentStatus: 'active' };
+  keeHandoffCommand();
+  renderWithProps(hookWith(submit, openSessionState()), {
+    scope: 'session:s1',
+    onSubmitted,
+    onAgentChange,
+    agentId: '01a2a758-f7e9-7082-95a3-928044834766',
+    agentName: 'KeeBot'
+  });
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '帮我整理这份资料' } });
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() => expect(router.navigate).toHaveBeenCalledWith('/session/kee-home', {}));
+  expect(submit).not.toHaveBeenCalled();
+  expect(onAgentChange).toHaveBeenCalledWith(undefined);
+  expect(onSubmitted).toHaveBeenCalledTimes(1);
+});
 it('keeps the draft and explains a paused KeeBot instead of submitting locally', async () => {
   const submit = okSubmit();
   keeHome.current = { homeSessionId: 'kee-home', residentStatus: 'active' };
