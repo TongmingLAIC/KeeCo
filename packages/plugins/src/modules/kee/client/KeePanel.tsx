@@ -17,6 +17,7 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useUserDefaultModel } from '@keeco/shared/hooks/useUserDefaultModel';
 import { keeBotLogoUrl } from '@keeco/shared/assets/logos';
+import './KeePage.css';
 import { KeeActivity } from './KeeActivity';
 import { KeeLoadFailure } from './KeeCard';
 import { KeeFollowUp } from './KeeFollowUp';

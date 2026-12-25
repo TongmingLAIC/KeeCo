@@ -15,10 +15,10 @@ import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
 import { SidebarLink, SidebarRailButton } from '@keeco/components/advanced/SidebarNavigation';
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
-import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
 import { warmWorkspaceRoute } from '../routes';
-import { useSharedSessionLayout } from '../session/SessionLayoutContext';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
+import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
+import { useSharedSessionLayout } from '../session/SessionLayoutContext';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { useTabletForm } from '@keeco/shared/hooks/useTabletForm';
 import { WorkspaceMobileNav } from './WorkspaceMobileNav';
@@ -179,6 +179,8 @@ export function WorkspaceNavigation({
   const searchLabel = interfaceCopy('搜索全部内容');
   const [searchCategory, setSearchCategory] = useState<'all' | 'sessions' | 'capabilities'>();
   const searchOpen = searchCategory !== undefined;
+  // Conversation views host the utility buttons in the session top bar.
+  const conversationSurface = /^\/session(\/|$)/.test(location.pathname);
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       if (
@@ -543,18 +545,24 @@ export function WorkspaceNavigation({
           ) : null}
         </div>
         <div className="workspace-rail-utilities">
+          {/* In a conversation the top bar carries the search and application
+              menu; other surfaces keep them here beside the device switcher. */}
           {expanded && deviceSwitcher}
-          <Tooltip {...workspaceRailTooltipProps} title={searchOpen ? undefined : searchLabel}>
-            <SidebarRailButton
-              aria-label={searchLabel}
-              aria-haspopup="dialog"
-              aria-expanded={searchOpen}
-              onClick={() => setSearchCategory('all')}
-            >
-              <NavigationIcon name="search" active={searchOpen} />
-            </SidebarRailButton>
-          </Tooltip>
-          <WorkspaceAccountMenu rail />
+          {(!expanded || !conversationSurface) && (
+            <>
+              <Tooltip {...workspaceRailTooltipProps} title={searchOpen ? undefined : searchLabel}>
+                <SidebarRailButton
+                  aria-label={searchLabel}
+                  aria-haspopup="dialog"
+                  aria-expanded={searchOpen}
+                  onClick={() => setSearchCategory('all')}
+                >
+                  <NavigationIcon name="search" active={searchOpen} />
+                </SidebarRailButton>
+              </Tooltip>
+              <WorkspaceAccountMenu rail />
+            </>
+          )}
         </div>
         {expanded && (
           <div

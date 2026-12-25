@@ -170,7 +170,7 @@ import {
   type ReactNode
 } from 'react';
 import { Modal } from '@keeco/components/basic';
-import { ChevronLeft, Ellipsis, LogIn, PanelRightOpen, Wrench } from 'lucide-react';
+import { ChevronLeft, Ellipsis, LogIn, PanelRightOpen, Search, Wrench } from 'lucide-react';
 import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
 import { useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { useAuth } from '@keeco/shared/auth';
@@ -190,6 +190,7 @@ import { readSkillLaunchSelectionsState } from '../skillLaunchNavigation';
 import { ApiError } from '@keeco/shared/api';
 
 import SessionComposerAdapter from './SessionComposerAdapter';
+import { WorkspaceAccountMenu } from '../workspace/WorkspaceAccountMenu';
 import { usePluginWebsite } from './usePluginWebsite';
 import { CollaborationTasks, memberActivityRows, memberStatusLabel } from './CollaborationActivity';
 import { collaborationActivities } from './collaborationTasks';
@@ -2448,11 +2449,18 @@ function SessionPageContent({
   const headerTitle = headerSession ? sessionTitle(headerSession) : undefined;
   const scrollIntro = embeddedConversation?.scrollIntro;
   const showConversationHeader = !embeddedConversation || mobile || Boolean(scrollIntro);
-  const canOpenWorkspace = !remoteSession && !tabs.active;
+  // Collapsed with tool tabs: the right-edge pill owns reopening, so the
+  // conversation header keeps no second panel button.
+  const canOpenWorkspace =
+    !remoteSession && !tabs.active && !tabs.tabs.some((tab) => tab.kind !== 'start');
   const resumeWorkspace = !mobile && tabs.resumeKey;
   const workspaceLabel = interfaceCopy(resumeWorkspace ? '恢复工作区' : '打开工作区');
   const mobileSessionHeading = mobile && !embeddedConversation && !automationAuthoring;
   const mobileDetail = mobileSessionHeading && Boolean(sessionId);
+  // The header's left slot hosts the composer's project control (portal target).
+  const [projectHeaderSlot, setProjectHeaderSlot] = useState<HTMLSpanElement | null>(null);
+  const headerTools =
+    layout?.navigationOwned && !mobile && !remoteSession ? true : false;
   const mobileStart = mobileSessionHeading && !sessionId && !returnToTask;
   const remoteDetail = mobileDetail && remoteSession && remoteAccess && !connectionRevoked;
   const readOnlyDetail = remoteDetail && peerSessionReadOnly(remoteAccess.actions);
@@ -2717,7 +2725,26 @@ function SessionPageContent({
     </div>
   );
   const conversationHeader = showConversationHeader ? (
-    <div className="sess-conversation-header">{conversationActions}</div>
+    <div className="sess-conversation-header">
+      <span className="sess-header-project-slot" ref={setProjectHeaderSlot} aria-hidden={!projectHeaderSlot || undefined} />
+      {conversationActions}
+      {headerTools ? (
+        <div className="sess-header-session-tools">
+          <ControlButton
+            type="text"
+            htmlType="button"
+            className="sess-icon-button"
+            aria-label={interfaceCopy('搜索全部内容')}
+            title={interfaceCopy('搜索全部内容')}
+            aria-haspopup="dialog"
+            onClick={() => window.dispatchEvent(new CustomEvent('keeco:open-search', { detail: 'all' }))}
+          >
+            <Search size={16} aria-hidden />
+          </ControlButton>
+          <WorkspaceAccountMenu />
+        </div>
+      ) : null}
+    </div>
   ) : null;
   const timelineIntro = scrollIntro ? (
     <>
@@ -3114,6 +3141,7 @@ function SessionPageContent({
                       ) : null}
                     </div>
                     <SessionComposerAdapter
+                      projectHeaderSlot={projectHeaderSlot}
                       {...(readOnlyDetail &&
                       !queueVisible &&
                       !(state.liveRun && remoteActions.includes('control.stop'))

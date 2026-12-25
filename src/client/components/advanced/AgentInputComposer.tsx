@@ -484,6 +484,9 @@ export interface AgentInputComposerProps {
   attachedTop?: ReactNode;
   /** Lightweight context selectors above the input, separate from waiting panels. */
   contextControls?: ReactNode;
+  /** The conversation header hosts the project control; both must be set to render. */
+  projectHeaderSlot?: HTMLElement | null;
+  projectHeaderControl?: ReactNode;
   connection?: {
     status: CollaborationRuntimeStatus;
     label: string;
@@ -621,6 +624,8 @@ export function AgentInputComposer({
   ariaLabel = interfaceCopy('消息输入区'),
   attachedTop,
   contextControls,
+  projectHeaderSlot,
+  projectHeaderControl,
   attachments = [],
   className,
   pluginControl,
@@ -3830,6 +3835,9 @@ export function AgentInputComposer({
           </ul>
         </section>
       ) : null}
+      {projectHeaderSlot && projectHeaderControl
+        ? createPortal(projectHeaderControl, projectHeaderSlot)
+        : null}
       {visibleAlert || contextControls ? (
         <div
           className="agent-input-composer-context-bar"

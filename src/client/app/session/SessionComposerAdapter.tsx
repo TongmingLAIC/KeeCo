@@ -150,6 +150,7 @@ import {
 } from './sessionDraft';
 
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   MobileComposerDraftTarget,
   MobileHomeComposerContext
@@ -248,6 +249,8 @@ interface SessionComposerAdapterProps {
   showStart?: boolean;
   /** Background or remote home surfaces leave local setup to the active composer. */
   promptForModelSetup?: boolean;
+  /** The conversation header's project slot: the project control portals there. */
+  projectHeaderSlot?: HTMLElement | null;
   focusRequest?: string;
   /** Router intent key; keeps fresh-draft preparation ahead of user editing. */
   freshStartKey?: string;
@@ -323,6 +326,7 @@ export default function SessionComposerAdapter({
   prefill,
   showStart,
   promptForModelSetup = true,
+  projectHeaderSlot,
   modelSelectionActive = true,
   focusRequest,
   freshStartKey,
@@ -3588,22 +3592,26 @@ export default function SessionComposerAdapter({
               contributions.length === 1 ? contributions[0].action?.menuLabel : undefined
             }
             folderMentions={folderMentions}
-            contextControls={
-              attachedTop ? undefined : existingSession && mainPath ? (
-                <ControlButton
-                  type="text"
-                  size="small"
-                  className="sess-project-trigger"
-                  title={mainPath}
-                  aria-haspopup="dialog"
-                  icon={<FolderOpen size={15} aria-hidden />}
-                  onClick={() => setFolderDetailsOpen(true)}
-                >
-                  {mainPath.split(/[/\\]/).pop() || mainPath}
-                </ControlButton>
-              ) : (
-                !mobileHomePicker && !mobileProjectStart && projectChrome
-              )
+            projectHeaderSlot={projectHeaderSlot}
+            contextControls={attachedTop ? undefined : null}
+            projectHeaderControl={
+              attachedTop || compactViewport
+                ? null
+                : existingSession && mainPath ? (
+                    <ControlButton
+                      type="text"
+                      size="small"
+                      className="sess-project-trigger"
+                      title={mainPath}
+                      aria-haspopup="dialog"
+                      icon={<FolderOpen size={15} aria-hidden />}
+                      onClick={() => setFolderDetailsOpen(true)}
+                    >
+                      {mainPath.split(/[/\\]/).pop() || mainPath}
+                    </ControlButton>
+                  ) : projectChrome
+                    ? projectChrome
+                    : null
             }
             attachedTop={
               attachedTop || contributions.some((entry) => entry.controls) ? (

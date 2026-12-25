@@ -197,6 +197,10 @@
   padding: 8px 8px 10px;
   margin-top: auto;
 }
+/* Collapsed rail: the search and menu buttons moved to the session top bar. */
+.workspace-sidebar:not([data-expanded]) .workspace-rail-utilities {
+  display: none;
+}
 .workspace-sidebar[data-expanded] .workspace-rail-utilities {
   flex-direction: row;
   align-items: center;
