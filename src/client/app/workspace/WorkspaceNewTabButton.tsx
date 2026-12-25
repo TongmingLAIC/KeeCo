@@ -1,12 +1,13 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { tabCloseMenu, type TabCloseAction } from './workspaceTabActions';
 import { EditorTabAction, EditorTabMenu } from '@keeco/components/advanced/EditorTabStrip';
-import { Dropdown } from '@keeco/components/basic';
 import { Plus, ChevronDown } from 'lucide-react';
 import type { ToolPanelCapability } from './toolPanelCapabilities';
 
-/** How the popup describes the click's effect, derived from the manifest and
-    the session window's live tabs: create, append a sub-tab, or focus. */
+/** How a click on the entry resolves, derived from the manifest and the
+    session window's live tabs: create, append a sub-tab, or focus. The popup
+    itself renders plain icon+label rows — an already-open entry is activated
+    silently instead of announcing its state. */
 export type CapabilityItemState = 'new' | 'append' | 'open';
 export interface WorkspaceCapabilityItem extends Pick<ToolPanelCapability, 'key' | 'label' | 'icon' | 'group'> {
   state: CapabilityItemState;
@@ -16,12 +17,6 @@ const GROUP_LABELS: Record<ToolPanelCapability['group'], string> = {
   workspace: '工作区',
   surfaces: '主标签页',
   settings: '设置'
-};
-
-const STATE_LABELS: Record<CapabilityItemState, string> = {
-  new: '新建',
-  append: '新建子标签页',
-  open: '已打开'
 };
 
 export function WorkspaceNewTabButton({
@@ -56,7 +51,7 @@ export function WorkspaceNewTabButton({
 }) {
   useInterfaceLanguage();
   const capabilityMenu = capabilities?.length ? (
-    <Dropdown
+    <EditorTabMenu
       trigger={['click']}
       placement="bottomRight"
       menu={{
@@ -73,9 +68,6 @@ export function WorkspaceNewTabButton({
                 <span className="workspace-capability-item">
                   <item.icon size={15} aria-hidden />
                   <span>{interfaceCopy(item.label)}</span>
-                  <span className="workspace-capability-state">
-                    {interfaceCopy(STATE_LABELS[item.state])}
-                  </span>
                 </span>
               ),
               title: interfaceCopy(item.label)
@@ -92,7 +84,7 @@ export function WorkspaceNewTabButton({
       >
         <Plus size={18} />
       </EditorTabAction>
-    </Dropdown>
+    </EditorTabMenu>
   ) : null;
   return (
     <>

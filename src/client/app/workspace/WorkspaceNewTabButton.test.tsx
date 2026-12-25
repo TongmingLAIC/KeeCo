@@ -57,13 +57,13 @@ it('lists the declared capabilities in the popup instead of opening the guide', 
   );
   expect(screen.queryByRole('menu')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '新建标签页' }));
-  // Each entry states its effect: appendable ones add a sub-tab, opened
-  // singletons only focus, closed ones create their main tab.
-  expect(await screen.findByRole('menuitem', { name: /终端/ }).then((item) => item.textContent)).toContain(
-    '新建子标签页'
-  );
-  expect(screen.getByRole('menuitem', { name: /能力市场/ }).textContent).toContain('已打开');
-  fireEvent.click(screen.getByRole('menuitem', { name: /终端/ }));
+  // Entries render plain icon+label rows: an already-open capability is
+  // activated silently on click, so no state suffix is announced anywhere.
+  const terminal = await screen.findByRole('menuitem', { name: '终端' });
+  expect(terminal.textContent).toBe('终端');
+  expect(screen.getByRole('menuitem', { name: '能力市场' }).textContent).toBe('能力市场');
+  expect(screen.queryByText(/已打开|新建/)).toBeNull();
+  fireEvent.click(terminal);
   expect(onOpenCapability).toHaveBeenCalledWith('terminal');
   expect(onNew).not.toHaveBeenCalled();
 });
