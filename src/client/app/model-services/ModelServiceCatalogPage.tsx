@@ -28,8 +28,11 @@ import {
   useSelfMaasProviders
 } from '@keeco/shared/hooks';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
+import { ViewTabs } from '@keeco/components/basic/ViewTabs';
+import { capabilitySections } from '../workspace/capabilitySections';
 import { modelServiceText } from '@keeco/shared/modelServicePresentation';
-import { CapabilityCatalogHeader } from '../workspace/CapabilitiesWorkspace';
 import {
   CatalogAnchorBar,
   InstalledCapabilityTabs,
@@ -40,6 +43,7 @@ import { ModelServiceConnectionDialog } from './ModelServiceConnectionDialog';
 import { SelfModelDialog } from '../pages/SelfModelDialog';
 
 export default function ModelServiceCatalogPage() {
+  const mobile = useMobileForm();
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const go = useNavigate();
@@ -185,22 +189,26 @@ export default function ModelServiceCatalogPage() {
   if (!selected && managementView)
     return (
       <ProPageContainer scrollable title={false} className="application-store">
-        <div className="plugin-management-return">
-          <MarketDetailBack
-            placement="heading"
-            label={copy('返回市场')}
-            onBack={() =>
-              setParams(
-                (current) => {
-                  const next = new URLSearchParams(current);
-                  next.delete('view');
-                  return next;
-                },
-                { replace: true, state: location.state }
-              )
-            }
-          />
-        </div>
+        <PageHeader
+          className="catalog-page-header plugin-catalog-heading"
+          title={copy('模型服务')}
+          leading={
+            <MarketDetailBack
+              placement="heading"
+              label={copy('返回市场')}
+              onBack={() =>
+                setParams(
+                  (current) => {
+                    const next = new URLSearchParams(current);
+                    next.delete('view');
+                    return next;
+                  },
+                  { replace: true, state: location.state }
+                )
+              }
+            />
+          }
+        />
         <CatalogAnchorBar
           bar={
             <>
@@ -281,7 +289,32 @@ export default function ModelServiceCatalogPage() {
   if (!selected)
     return (
       <ProPageContainer scrollable title={false} className="application-store">
-        <CapabilityCatalogHeader title={copy('模型服务')} actions={searchField} />
+        <PageHeader
+          className="catalog-page-header plugin-catalog-heading"
+          title={copy('模型服务')}
+          description={mobile ? undefined : copy('浏览、连接和管理可用的模型服务')}
+        />
+        {!mobile && (
+          <CatalogAnchorBar
+            bar={
+              <>
+                <ViewTabs
+                  id="model-catalog-sections"
+                  label={copy('能力分类')}
+                  value="models"
+                  onChange={(key) => {
+                    if (key !== 'models') go(`/market/${key}`);
+                  }}
+                  items={capabilitySections.map(({ key, label: sectionLabel }) => ({
+                    key,
+                    label: copy(sectionLabel)
+                  }))}
+                />
+                <div className="plugin-catalog-sticky-search">{searchField}</div>
+              </>
+            }
+          />
+        )}
         <div ref={list} className="model-service-directory">
           {filtered.length ? (
             <CapabilityCardGrid>

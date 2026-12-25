@@ -97,7 +97,13 @@ export function CatalogAnchorBar({ bar }: { bar: ReactNode }) {
         const entry = entries[entries.length - 1]!;
         setPinned(!entry.isIntersecting && entry.boundingClientRect.top < 1);
       },
-      { root: node.closest('.capabilities-content'), threshold: 0 }
+      {
+        root:
+          node.closest('.capabilities-content') ??
+          node.closest('.pro-page-body') ??
+          node.closest('.application-store'),
+        threshold: 0
+      }
     );
     observer.observe(node);
     return () => observer.disconnect();

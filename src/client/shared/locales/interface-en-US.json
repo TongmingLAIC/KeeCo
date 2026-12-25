@@ -4920,7 +4920,8 @@
   "创建日程": "Create event",
   "创建时间": "Created",
   "创作者中心": "Creator center",
-  "我的作品": "My works",
+
+  "发布、管理你的作品与创作主页": "Publish and manage your works and creator profile",  "我的作品": "My works",
   "还没有作品": "No works yet",
   "还没有智能体作品": "No agents of your own yet",
   "还没有技能作品": "No skills of your own yet",
@@ -6607,7 +6608,8 @@
   "工作流画布": "Workflow canvas",
   "工作流画布操作区": "Workflow canvas controls",
   "工作流目录": "Workflow catalog",
-  "工作流管理": "Workflow management",
+
+  "发现、安装和管理自己的工作流": "Discover, install and manage your workflows",  "工作流管理": "Workflow management",
   "工作流结构校验通过": "Workflow structure validation passed",
   "工作流编辑画布": "Workflow editor canvas",
   "工作流节点": "Workflow nodes",

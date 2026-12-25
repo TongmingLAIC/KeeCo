@@ -38,7 +38,11 @@ import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import worksIcon from '@keeco/shared/assets/mobile/capabilities/catalog/works.svg';
 import { MobileCapabilityBanner } from '../capabilities/MobileCapabilityBanner';
 import '../capabilities/MobileCapabilityWorks.css';
+import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
+import { ViewTabs } from '@keeco/components/basic/ViewTabs';
+import { capabilitySections } from '../../workspace/capabilitySections';
 import { CapabilityCatalogHeader } from '../../workspace/CapabilitiesWorkspace';
+import { CatalogAnchorBar } from '../capabilities/InstalledCapabilityManagement';
 import { CapabilityChoiceMenu, type CapabilityChoice } from '../capabilities/CapabilityChoiceMenu';
 import { capabilityHref } from '../capabilities/capabilityNavigation';
 import type { CatalogInstall } from '../capabilityInventory';
@@ -517,21 +521,43 @@ export function CreatorCenterPage() {
       breadcrumbRender={false}
     >
       <div className="creator-center">
-        <CapabilityCatalogHeader
+        <PageHeader
+          className="catalog-page-header plugin-catalog-heading"
           title={copy('创作者中心')}
-          actions={
-            <div className="application-search">
-              <UnifiedSearchInput
-                presentation={mobile ? 'mobile' : 'default'}
-                aria-label={copy('搜索作品')}
-                placeholder={copy('搜索作品')}
-                value={params.get('q') ?? ''}
-                onChange={(value) => change({ q: value || null })}
-              />
-            </div>
-          }
-          primaryAction={createButton}
+          description={mobile ? undefined : copy('发布、管理你的作品与创作主页')}
+          actions={createButton}
         />
+        {!mobile && (
+          <CatalogAnchorBar
+            bar={
+              <>
+                <ViewTabs
+                  id="creator-catalog-sections"
+                  label={copy('能力分类')}
+                  value="creator"
+                  onChange={(key) => {
+                    if (key !== 'creator') go(`/market/${key}`);
+                  }}
+                  items={capabilitySections.map(({ key, label: sectionLabel }) => ({
+                    key,
+                    label: copy(sectionLabel)
+                  }))}
+                />
+                <div className="plugin-catalog-sticky-search">
+                  <div className="application-search">
+                    <UnifiedSearchInput
+                      presentation={mobile ? 'mobile' : 'default'}
+                      aria-label={copy('搜索作品')}
+                      placeholder={copy('搜索作品')}
+                      value={params.get('q') ?? ''}
+                      onChange={(value) => change({ q: value || null })}
+                    />
+                  </div>
+                </div>
+              </>
+            }
+          />
+        )}
         {mobile && !reading && !failed && !term && works.length > 0 && (
           <MobileCapabilityBanner
             icon={<img src={worksIcon} alt="" />}
