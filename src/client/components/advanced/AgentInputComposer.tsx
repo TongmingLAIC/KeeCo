@@ -3830,24 +3830,26 @@ export function AgentInputComposer({
           </ul>
         </section>
       ) : null}
-      {visibleAlert ? (
-        <ComposerAlertBar
-          message={visibleAlert.message}
-          actionLabel={visibleAlert.actionLabel}
-          onAction={visibleAlert.onAction}
-          onDismiss={() => {
-            if (visibleAlert.onDismiss) visibleAlert.onDismiss();
-            else setDismissedAlertKey(visibleAlert.key);
-          }}
-        />
-      ) : null}
-      {contextControls ? (
+      {visibleAlert || contextControls ? (
         <div
           className="agent-input-composer-context-bar"
-          role="group"
-          aria-label={interfaceCopy('会话上下文')}
+          role={contextControls ? 'group' : undefined}
+          aria-label={contextControls ? interfaceCopy('会话上下文') : undefined}
         >
           {contextControls}
+          {visibleAlert ? (
+            <ComposerAlertBar
+              inline
+              title={visibleAlert.message}
+              message={visibleAlert.message}
+              actionLabel={visibleAlert.actionLabel}
+              onAction={visibleAlert.onAction}
+              onDismiss={() => {
+                if (visibleAlert.onDismiss) visibleAlert.onDismiss();
+                else setDismissedAlertKey(visibleAlert.key);
+              }}
+            />
+          ) : null}
         </div>
       ) : null}
       {attachedTop ? <div className="agent-input-composer-attached">{attachedTop}</div> : null}
@@ -5038,19 +5040,27 @@ function truncateAttachmentName(name: string): string {
 }
 
 function ComposerAlertBar({
+  inline,
+  title,
   message,
   actionLabel,
   onAction,
   onDismiss
 }: {
+  inline?: boolean;
+  title?: string;
   message: string;
   actionLabel?: string;
   onAction?: () => void;
   onDismiss?: () => void;
 }) {
   return (
-    <div className="keeco-composer-alert" role="alert">
-      <AlertCircle size={18} aria-hidden />
+    <div
+      className={inline ? 'keeco-composer-alert is-inline' : 'keeco-composer-alert'}
+      role="alert"
+      title={title}
+    >
+      <AlertCircle size={inline ? 14 : 18} aria-hidden />
       <p>{message}</p>
       {actionLabel && onAction ? (
         <button type="button" onClick={onAction}>
@@ -5059,7 +5069,7 @@ function ComposerAlertBar({
       ) : null}
       {onDismiss ? (
         <button type="button" aria-label={interfaceCopy('关闭错误提示')} onClick={onDismiss}>
-          <X size={20} aria-hidden />
+          <X size={inline ? 14 : 20} aria-hidden />
         </button>
       ) : null}
     </div>

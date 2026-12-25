@@ -2720,6 +2720,45 @@
   border-radius: var(--keeco-radius-md);
 }
 
+/* The notice rides the context row's right end instead of its own line;
+   the message collapses to a tooltip before the row ever wraps. */
+.keeco-composer-alert.is-inline {
+  flex: 0 1 auto;
+  order: 2;
+  margin-left: auto;
+  min-height: var(--composer-context-control-height, 36px);
+  padding: 2px var(--keeco-space-1);
+  background: transparent;
+  border: 0;
+  color: var(--keeco-color-text-secondary);
+}
+
+.keeco-composer-alert.is-inline > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.keeco-composer-alert.is-inline > p {
+  flex: 0 1 auto;
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+}
+
+.keeco-composer-alert.is-inline > button {
+  min-height: 24px;
+  padding-block: 2px;
+}
+
+.agent-input-composer-context-bar:has(.keeco-composer-alert.is-inline) {
+  flex-wrap: nowrap;
+}
+
+@container composer-project (max-width: 560px) {
+  .keeco-composer-alert.is-inline > p {
+    display: none;
+  }
+}
+
 .keeco-composer-alert > svg {
   flex: 0 0 auto;
   color: var(--keeco-color-error);

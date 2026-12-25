@@ -1281,7 +1281,7 @@ describe('AgentInputComposer', () => {
   });
 
   it.each(['full', 'single'] as const)(
-    'places a retired model notice above the %s project toolbar and keeps the draft when changing models',
+    'keeps the retired model notice in the %s project toolbar row and the draft when changing models',
     async (actionLayout) => {
       const onModelChange = vi.fn();
       const onSubmit = vi.fn();
@@ -1303,7 +1303,7 @@ describe('AgentInputComposer', () => {
       const send = screen.getByRole<HTMLButtonElement>('button', { name: '发送消息' });
       expect(notice.closest('[data-agent-composer]')).toBeNull();
       expect(
-        notice.compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING
+        toolbar.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING
       ).toBeTruthy();
       expect(
         toolbar.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING
