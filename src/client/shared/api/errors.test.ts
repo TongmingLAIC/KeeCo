@@ -1017,6 +1017,83 @@ describe('session creator error code translations', () => {
   });
 });
 
+describe('automation, notification and memory error code translations', () => {
+  it.each([
+    ['automation_agent_required', '启用前请选择智能体或插件方案'],
+    ['automation_agent_unavailable', '执行智能体不可用'],
+    ['automation_definition_conflict', '任务已更新，请重新核对'],
+    ['automation_delivery_conflict', '自动化设置无效'],
+    ['automation_idempotency_conflict', '同名请求已在处理中'],
+    ['automation_research_consent_required', '请先确认具体研究来源'],
+    ['automation_research_scope_changed', '研究来源或工具范围已变化'],
+    ['automation_resource_conflict', '同一插件每次只能使用一个方案'],
+    ['automation_resource_unavailable', '插件方案不可用'],
+    ['automation_schedule_exhausted', '执行时间已过，请设置新的时间'],
+    ['automation_source_unavailable', '变更来源不可用'],
+    ['automation_target_conflict', '请选择插件方案或已发布的智能体'],
+    ['automation_task_not_found', '未找到此自动化任务'],
+    ['automation_unavailable', '自动化服务暂不可用'],
+    ['automation_write_key_required', '缺少写入标识'],
+    ['project_not_accessible', '所属项目不可用'],
+    ['notification_invalid', '通知请求无效'],
+    ['notification_not_found', '未找到此通知'],
+    ['notification_unavailable', '通知服务暂不可用'],
+    ['push_unavailable', '推送服务暂不可用'],
+    ['memory_conflict', '记忆已发生变化'],
+    ['memory_deleted', '这条记忆已删除'],
+    ['memory_denied', '当前没有此范围的权限'],
+    ['memory_duplicate', '已有相同的记忆条目'],
+    ['memory_invalid', '请检查记忆内容'],
+    ['memory_unavailable', '记忆插件已停用或暂不可用'],
+    ['console_graph_unavailable', '无法从控制台读取全图'],
+    ['conversion_collaboration_unbound', '尚未关联用于提炼技能的会话'],
+    ['conversion_execution_failed', '生成未完成，已保留本次需求和执行记录'],
+    ['conversion_experience_changed', '来源事项或记忆已变化'],
+    ['conversion_experience_invalid', '请先核对事项经验'],
+    ['conversion_experience_not_accepted', '事项尚未验收'],
+    ['conversion_experience_too_large', '经验材料过长'],
+    ['conversion_experience_unavailable', '事项经验暂不可读取'],
+    ['conversion_idempotency_conflict', '转化幂等键已绑定其他请求'],
+    ['conversion_idempotency_key_invalid', '转化幂等键无效'],
+    ['conversion_job_not_found', '转化任务不存在'],
+    ['conversion_job_write', '无法保存转化任务'],
+    ['conversion_product_unavailable', '生成结果未形成可核对的草稿'],
+    ['conversion_prompt_invalid', '转化提示词不能为空'],
+    ['conversion_request_invalid', '转化请求无效'],
+    ['conversion_route_drift', '建设路由与精确 Binding 不一致'],
+    ['conversion_runtime_unbound', '转化运行时权限服务暂不可用'],
+    ['conversion_source_invalid', '请选择可读取的来源资料'],
+    ['conversion_source_too_large', '来源资料过长'],
+    ['conversion_source_unavailable', '来源资料暂不可读取'],
+    ['conversion_start_failed', '暂时无法开始生成'],
+    ['conversion_target_kind_invalid', '转化目标必须是智能体、技能、插件或工作流'],
+    ['conversion_unavailable', '转化服务暂不可用'],
+    ['workspace_session_unbound', '没有可启动的建设智能体'],
+    ['creation_unavailable', '创作插件当前不可用'],
+    ['session_entry_unavailable', '会话执行暂不可用'],
+    ['runtime_conversation_unavailable', '当前智能体无法打开会话'],
+    ['invalid_context', '账号上下文无效'],
+    ['document_unavailable', '文档服务暂不可用'],
+    ['skill_version_exists', '此技能版本已存在'],
+    ['archive_version_exists', '此插件版本已存在']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(409, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it('translates a message-less missing automation task instead of the HTTP label', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(404, 'Not Found', { error: { code: 'automation_task_not_found' } });
+    expect(error.message).toContain('未找到此自动化任务');
+    expect(error.message).not.toContain('Not Found');
+  });
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
