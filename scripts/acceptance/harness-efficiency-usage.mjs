@@ -17,12 +17,14 @@ export function usageFromWire(raw, protocol) {
     const output = count(raw.output_tokens);
     const cacheRead = count(raw.cache_read_input_tokens);
     const cacheWrite = count(raw.cache_creation_input_tokens);
+    // Some compatible services report only cache reads. Keep the missing detail unknown.
+    const readOnly = measured(cacheRead) && !Object.hasOwn(raw, 'cache_creation_input_tokens');
     return {
       input,
       output,
-      total: total(input, output, cacheRead, cacheWrite),
+      total: total(input, output, cacheRead, readOnly ? 0 : cacheWrite),
       cacheRead,
-      cacheWrite
+      ...(readOnly ? {} : { cacheWrite })
     };
   }
   if (protocol === 'gemini.generate_content') {
@@ -52,7 +54,7 @@ export function usageFromWire(raw, protocol) {
 // envelope already includes them, as do OpenAI and Gemini prompt totals.
 export function inputOf(row) {
   return row && ('cacheRead' in row || 'cacheWrite' in row)
-    ? total(row.input, row.cacheRead, row.cacheWrite)
+    ? total(row.input, row.cacheRead, 'cacheWrite' in row ? row.cacheWrite : 0)
     : count(row?.input);
 }
 

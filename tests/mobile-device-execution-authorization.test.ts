@@ -26,7 +26,7 @@ it('maps only the read-only query to Android and never inherits desktop controls
   for (const name of ['computer.open', 'computer.observe', 'computer.act', 'computer.close'])
     expect(applicationDomain(name)).toBeUndefined();
   expect(applicationDomain('computer.shell')).toBeUndefined();
-  expect(applicationDomain('agenda.events.read')).toBe('agenda');
+  expect(applicationDomain('os.events.list')).toBe('calendar');
 });
 
 it('re-reads the original resource, owner and lease fences after queueing and before publication', async () => {

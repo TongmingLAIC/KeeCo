@@ -98,8 +98,6 @@ try {
         unavailable: [],
         hasMore: false
       };
-    else if (path === '/api/v1/personal-todos') body = { todos: [] };
-    else if (path === '/api/v1/meeting-agenda') body = { events: [], sources: [] };
     else if (path === '/api/v1/running-agents') body = { agents: [], originalApps: [] };
     else if (path === '/api/v1/connections') body = { connections: [] };
     else {

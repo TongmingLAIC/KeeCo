@@ -85,12 +85,7 @@ it('classifies a reader failure before the result as an interruption with unknow
       new Response(body, { headers: { 'content-type': 'application/x-ndjson' } }),
       options()
     )
-  ).rejects.toSatisfy(
-    (error: unknown) =>
-      error instanceof Error &&
-      error.message === 'provider_stream_interrupted' &&
-      !('code' in error)
-  );
+  ).rejects.toMatchObject({ code: 'provider_stream_interrupted', retryable: false });
 });
 
 it('requires an explicit terminal error envelope before marking model unavailability for retry', async () => {
@@ -212,7 +207,7 @@ it('does not expose a gateway HTML error page through JSON parser errors', async
   ).rejects.toThrow(/^connected_model_invalid_response$/);
 });
 
-it('terminates a stream with no byte increment for 120s as a timeout that is not retried', async () => {
+it('terminates a stream with no byte increment for 120s as a timeout with an unknown outcome', async () => {
   vi.useFakeTimers();
   try {
     const cancel = vi.fn();

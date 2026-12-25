@@ -8,6 +8,8 @@ import { z } from 'zod';
 import { toolReadback } from './tool-readback.js';
 
 export const defaultEvidenceCharacters = 4096;
+/** Pages up to this size keep the smaller character default they were recorded with. */
+const smallPageBytes = 8 * 1024;
 
 const evidencePageFields = {
   maxBytes: z.number().int().positive().max(SESSION_TOOL_RESULT_BYTES).optional(),
@@ -127,7 +129,12 @@ export function evidencePage(
   invalidRange = 'tool_result_range_invalid',
   header: Record<string, unknown> = {}
 ) {
-  const { offset = 0, maxCharacters = defaultEvidenceCharacters } = parameters;
+  const { offset = 0, maxBytes } = parameters;
+  const {
+    maxCharacters = typeof maxBytes === 'number' && maxBytes > smallPageBytes
+      ? maxBytes
+      : defaultEvidenceCharacters
+  } = parameters;
   if (
     typeof offset !== 'number' ||
     !Number.isSafeInteger(offset) ||
@@ -227,7 +234,12 @@ export function recordedEvidenceParameters(parameters: Record<string, unknown>, 
     'pageVersion' in receipt &&
     receipt.pageVersion === 1
   )
-    return boundedEvidenceParameters(parameters, true);
+    return boundedEvidenceParameters(
+      'maxBytes' in receipt
+        ? { ...parameters, maxBytes: parameters.maxBytes ?? receipt.maxBytes }
+        : parameters,
+      true
+    );
   if (
     typeof receipt === 'object' &&
     receipt &&

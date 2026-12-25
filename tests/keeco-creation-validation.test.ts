@@ -161,11 +161,28 @@ it('mounts the plugin example against its sealed manifest and executes the decla
   const { ToolRuntime } = await import('@keeco/harness/runtime/tools');
   const { SystemPrompt } = await import('@keeco/harness/runtime/context');
   const { openComposition } = await import('@keeco/plugins/composition');
+  const { generationTools } = await import('@keeco/harness');
   const { releasePluginDeclaration } = await import('@keeco/contracts');
   const candidate = inspectCreationCandidate('Plugin', creationPluginExample());
   const { entries } = candidate.assembly;
   const ctx = new Context();
-  const composition = openComposition(ctx, entries, [{ entries, supply: candidate.supply }]);
+  const authority = { tenantId: newEntityId(), subjectId: newEntityId(), runId: newEntityId() };
+  const scope = { tenantId: authority.tenantId, userId: authority.subjectId };
+  const composition = openComposition(ctx, entries, [{ entries, supply: candidate.supply }], {
+    tools: generationTools(async (runId) => ({
+      kind: 'agent-run',
+      runId,
+      delegationId: runId,
+      scope,
+      initiator: {
+        kind: 'local-owner',
+        ownerId: scope.userId,
+        deviceId: 'device',
+        scope,
+        proof: { kind: 'loopback', channel: 'trusted-host', verifiedAt: new Date(0).toISOString() }
+      }
+    }))
+  });
   try {
     await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false });
     await ctx.plugin(ToolRuntime);
@@ -189,7 +206,8 @@ it('mounts the plugin example against its sealed manifest and executes the decla
       name: 'text.trim',
       arguments: { text: '  完成  ' },
       callId: newEntityId() as never,
-      signal: AbortSignal.timeout(5000)
+      signal: AbortSignal.timeout(5000),
+      authority
     });
     expect(result.isError).not.toBe(true);
     expect(result.content).toEqual([{ type: 'text', text: '{"text":"完成"}' }]);
@@ -197,7 +215,8 @@ it('mounts the plugin example against its sealed manifest and executes the decla
       name: 'text.trim',
       arguments: { text: 123 },
       callId: newEntityId() as never,
-      signal: AbortSignal.timeout(5000)
+      signal: AbortSignal.timeout(5000),
+      authority
     });
     expect(invalid.isError).toBe(true);
   } finally {

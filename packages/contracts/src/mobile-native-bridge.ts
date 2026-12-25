@@ -20,8 +20,6 @@ import {
   type MobilePersonalOperation
 } from './mobile-personal-applications.js';
 export { mobilePersonalPayloads } from './mobile-personal-applications.js';
-import { mobileTodoPayloads, type MobileTodoOperation } from './mobile-todos.js';
-export { mobileTodoPayloads } from './mobile-todos.js';
 import {
   mobileDeviceExecutionPayloads,
   type MobileDeviceExecutionOperation
@@ -455,15 +453,6 @@ export const MOBILE_NATIVE_OPERATIONS = [
   'owner.current',
   'session.list',
   ...(Object.keys(mobilePersonalPayloads) as MobilePersonalOperation[]),
-  'todo.capabilities',
-  'todo.reminders.request',
-  'todo.reminders.open',
-  'todo.links',
-  'todo.list',
-  'todo.get',
-  'todo.create',
-  'todo.update',
-  'todo.delete',
   'project.list',
   'project.get',
   'project.create',
@@ -1062,15 +1051,7 @@ export function validateMobileNativeOperationPayload(
     return parsed.success
       ? { ok: true, value: parsed.data }
       : invalidDetail(
-          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid todo request')
-        );
-  }
-  if (Object.hasOwn(mobileTodoPayloads, operation)) {
-    const parsed = mobileTodoPayloads[operation as MobileTodoOperation].safeParse(payload ?? {});
-    return parsed.success
-      ? { ok: true, value: parsed.data }
-      : invalidDetail(
-          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid todo request')
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid notification request')
         );
   }
   if (Object.hasOwn(mobileCapabilityPayloads, operation)) {

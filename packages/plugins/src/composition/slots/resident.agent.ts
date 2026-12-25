@@ -10,5 +10,7 @@ export interface ResidentAgentDefinition<Spec> {
     spec: Spec;
     skills: readonly { name: string; title: string; description: string; instruction: string }[];
     defaultTasks?(resident: { id: string; agentId: string; homeSessionId: string }): TaskCommand[];
+    /** Write keys of default tasks that an earlier version provisioned. */
+    retiredTasks?(resident: { id: string }): string[];
   };
 }

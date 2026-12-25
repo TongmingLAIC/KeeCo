@@ -17,6 +17,7 @@ export function scopePolicy(scope) {
     prepare: true,
     'source-checks': true,
     'plugin-tests': system || scope === 'plugins',
+    'plugin-boundary': scope === 'plugins',
     'client-tests': client,
     'client-builds': client,
     'backend-tests': client,

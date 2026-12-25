@@ -1,4 +1,4 @@
-import type { RuntimePluginControls } from '../control.js';
+import type { RuntimePluginControls } from '@keeco/plugin-platform/composition/portable';
 import type { PluginRegistration } from '../mount.js';
 export interface DecisionProvider {
   packageKey: string;

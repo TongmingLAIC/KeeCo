@@ -1,5 +1,6 @@
 import {
   feishuModuleOfOperation,
+  pluginAccountOperation,
   type PluginDeclaration,
   type pluginPublicActions
 } from '@keeco/contracts';
@@ -164,12 +165,8 @@ export function feishuAccountPermissionGroups(
   if (!legacyCalendarAccount) return groups;
   for (const [id, title, operation, description] of legacyReaders) {
     const scopes = userScopes(id);
-    const cap = capabilities.get(id);
-    const module =
-      cap?.kind === 'connector' &&
-      cap.operation &&
-      cap.connector &&
-      feishuModuleOfOperation(cap.operation, cap.connector);
+    const account = pluginAccountOperation(capabilities.get(id));
+    const module = account && feishuModuleOfOperation(account.operationId, account.connectorId);
     if (module && scopes.length && !groups.some((group) => group.id === module)) {
       groups.push({
         id: module,

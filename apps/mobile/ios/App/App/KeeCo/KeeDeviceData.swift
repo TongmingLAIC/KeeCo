@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 /// One bounded page of system data for a read the person confirmed on this device.
 /// The trusted realm validates every record again before it leaves the device owner.
 final class KeeDeviceData: KeeDeviceOperation {
-  enum Access { case granted, undetermined, refused }
+  enum Access { case granted, undetermined, refused, unavailable }
   /// `refused` carries the result code the caller is told; `invalid` never says why.
   enum Failure: Error { case invalid, refused(String) }
   static let actions = ["calendar.read", "calendars.read", "event.create", "event.update", "event.delete", "contacts.read", "contact.create", "contact.update", "contact.delete",

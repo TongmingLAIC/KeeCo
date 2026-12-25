@@ -48,7 +48,6 @@ export interface MobileHost {
   };
   local?: MobileApplication;
   accountEntries?(accounts: MobileAccounts | null): MobileEntries;
-  notify?: MobileNotifier;
   domain: string;
   application?: boolean;
   sessionStorage?: {

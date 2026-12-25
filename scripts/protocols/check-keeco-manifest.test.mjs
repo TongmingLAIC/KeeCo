@@ -218,6 +218,14 @@ test('validates connection scopes, authentication methods and endpoint origins i
   rejects((spec) => {
     calendar(spec).scopeAlternatives = { read: ['missing'] };
   }, /unknown scope missing/i);
+  rejects((spec) => {
+    delete spec.operations['feishu-mcp.task-v2-task-patch'].dataClasses;
+  }, /invalid account operation/i);
+  rejects((spec) => {
+    spec.operations['connector.feishu-calendar.list-calendars'] = {
+      ...spec.operations['messages.sendFeishuMessage']
+    };
+  }, /conflicting alias/i);
 });
 
 test('file-only resources reject contains and members is an unknown field', () => {
@@ -339,8 +347,7 @@ test('rejects ambiguous ownership, cycles and order', () => {
 test('rejects unknown operation and authorization references in the publishing plugin', () => {
   const resources = readSample();
   const spec = resources.find((r) => r.metadata.name === 'feishu').spec;
-  const id = 'calendar.list-calendars';
-  const action = spec.publicActions[id];
+  const [id, action] = Object.entries(spec.publicActions).find(([, row]) => row.implementations);
   const operation = spec.operations[id];
   action.implementations.absent = { order: 100 };
   assert.throws(() => checkManifest(encode(resources)), /unknown operation absent/);

@@ -10,9 +10,14 @@ import type { UnifiedMeeting } from '@keeco/plugins/meeting/client';
 import { meetingMarkdown } from '../../../../packages/plugins/src/modules/meeting/client/markdown';
 import { nearbyMeetingAudio } from '../../../../packages/plugins/src/modules/meeting/client/audioEvidence';
 import * as api from '@keeco/shared/api';
+import * as client from '@keeco/shared/api/client';
+
+vi.mock('@keeco/shared/auth', () => ({
+  useAuth: () => ({ user: { kind: 'local-owner', ownerId: 'owner' } })
+}));
 
 beforeEach(() => {
-  vi.spyOn(api, 'apiGet').mockResolvedValue({ todos: [] });
+  vi.spyOn(client, 'apiGet').mockResolvedValue({ access: 'unavailable' });
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
 });
 
@@ -743,69 +748,34 @@ it('aborts an in-flight export when the meeting changes and never downloads the 
   read.mockRestore();
 });
 
-it('recovers backlink reads and drops an old confirmation after the authoritative list changes', async () => {
-  const m = meeting();
-  const title = m.record!.digest!.actions[0]!.text;
-  const source = {
-    sessionId: m.record!.sessionId,
-    meetingId: m.record!.id,
-    revision: 1,
-    index: 0,
-    originRevision: 1,
-    originIndex: 0
-  };
-  const read = vi.mocked(api.apiGet);
-  read.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce({ todos: [] });
-  render(<MeetingRecordPane meeting={m} embedded />);
-  expect(await screen.findByText('关联待办暂不可读。')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '重试' }));
-  await waitFor(() => expect(screen.queryByText('关联待办暂不可读。')).toBeNull());
-  const todo = { id: 'saved', title, completed: false, meetingAction: source };
-  read.mockResolvedValueOnce({ todos: [todo] });
-  const create = vi.spyOn(api, 'apiCommand').mockResolvedValueOnce({ todo });
-  fireEvent.click(screen.getAllByRole('button', { name: '加入我的待办' })[0]!);
-  const preview = within(await screen.findByRole('dialog', { name: '加入我的待办' }));
-  expect(preview.getByText('会议行动项 · 转写 2')).toBeTruthy();
-  expect(preview.getByText(/负责人 · 小林/)).toBeTruthy();
-  expect(preview.getByText(/会议期限 · 下次会前/)).toBeTruthy();
-  expect(preview.getByRole<HTMLInputElement>('textbox', { name: /我的截止日期/ }).value).toBe('');
-  expect(create).not.toHaveBeenCalled();
-  fireEvent.click(preview.getByRole('button', { name: '确认加入' }));
-  expect(await screen.findByRole('link', { name: '查看待办 ' + title })).toBeTruthy();
-  expect(create).toHaveBeenCalledWith('/api/v1/personal-todos', {
-    fromMeeting: {
-      meetingId: source.meetingId,
-      sessionId: source.sessionId,
-      revision: 1,
-      index: 0
-    }
-  });
-  await waitFor(() => expect(read.mock.calls.length).toBeGreaterThanOrEqual(3));
-  fireEvent.focus(window);
-  await waitFor(() => expect(screen.queryByRole('link', { name: '查看待办 ' + title })).toBeNull());
-  create.mockRestore();
-});
-
-it('submits only the personal edits after preview and keeps them available after failure', async () => {
+it('adds a reviewed action to the reminders of this computer and keeps the edits after a failure', async () => {
   const user = userEvent.setup();
-  const create = vi.spyOn(api, 'apiCommand').mockRejectedValue(new Error('暂时无法创建待办'));
+  vi.spyOn(client, 'apiGet').mockResolvedValue({ access: 'granted' });
+  const create = vi
+    .spyOn(client, 'apiCommand')
+    .mockRejectedValueOnce(new Error('暂时无法写入提醒事项'))
+    .mockResolvedValue({});
   render(<MeetingRecordPane meeting={meeting()} embedded />);
-  const open = (await screen.findAllByRole('button', { name: '加入我的待办' }))[0]!;
+  const open = (await screen.findAllByRole('button', { name: '加入提醒事项' }))[0]!;
   fireEvent.click(open);
   fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape', keyCode: 27 });
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(create).not.toHaveBeenCalled();
   fireEvent.click(open);
-  const preview = within(await screen.findByRole('dialog'));
-  const title = preview.getByRole('textbox', { name: '待办名称' });
+  const preview = within(await screen.findByRole('dialog', { name: '加入提醒事项' }));
+  expect(preview.getByText('会议行动项 · 转写 2')).toBeTruthy();
+  expect(preview.getByText(/负责人 · 小林/)).toBeTruthy();
+  expect(preview.getByText(/会议期限 · 下次会前/)).toBeTruthy();
+  const title = preview.getByRole('textbox', { name: '提醒名称' });
   const submit = preview.getByRole<HTMLButtonElement>('button', { name: '确认加入' });
   fireEvent.change(title, { target: { value: '  ' } });
   expect(submit.disabled).toBe(true);
   fireEvent.change(title, { target: { value: '核对配置错误报告' } });
-  fireEvent.change(preview.getByRole('textbox', { name: /验收目标/ }), {
-    target: { value: '报告附上复现日志' }
+  fireEvent.change(preview.getByRole('textbox', { name: /备注/ }), {
+    target: { value: '附上复现日志' }
   });
-  const date = preview.getByRole('textbox', { name: /我的截止日期/ });
+  const date = preview.getByRole<HTMLInputElement>('textbox', { name: /我的截止日期/ });
+  expect(date.value).toBe('');
   await user.click(date);
   await user.paste('2026-02-30');
   await user.tab();
@@ -814,20 +784,35 @@ it('submits only the personal edits after preview and keeps them available after
   await user.keyboard('{Control>}a{/Control}');
   await user.paste('2026-11-13');
   await user.tab();
-  expect(create).not.toHaveBeenCalled();
   fireEvent.click(submit);
   fireEvent.click(submit);
-  expect(await preview.findByText('暂时无法创建待办')).toBeTruthy();
+  expect(await preview.findByText('暂时无法写入提醒事项')).toBeTruthy();
   expect(create).toHaveBeenCalledOnce();
-  expect(create).toHaveBeenCalledWith('/api/v1/personal-todos', {
-    fromMeeting: { meetingId: 'meeting', sessionId: 'session', revision: 1, index: 0 },
-    title: '核对配置错误报告',
-    acceptance: '报告附上复现日志',
-    confirmedDue: { date: '2026-11-13', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }
-  });
-  expect(preview.getByDisplayValue('报告附上复现日志')).toBeTruthy();
-  create.mockRestore();
+  expect(create).toHaveBeenCalledWith(
+    '/api/v1/system-records/reminders',
+    { title: '核对配置错误报告', notes: '附上复现日志', dueOn: '2026-11-13' },
+    { inheritTenantScope: false }
+  );
+  expect(preview.getByDisplayValue('附上复现日志')).toBeTruthy();
+  fireEvent.click(submit);
+  expect(await screen.findByText('已加入系统“提醒事项”')).toBeTruthy();
 });
+
+it.each(['denied', 'restricted', 'unavailable'])(
+  'hides reminder actions when system access is %s',
+  async (access) => {
+    vi.mocked(client.apiGet).mockResolvedValue({ access });
+    render(<MeetingRecordPane meeting={meeting()} embedded />);
+    await waitFor(() =>
+      expect(client.apiGet).toHaveBeenCalledWith('/api/v1/system-records/reminders/access', {
+        signal: expect.any(AbortSignal),
+        inheritTenantScope: false
+      })
+    );
+    expect(await screen.findByText('调查配置失败')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '加入提醒事项' })).toBeNull();
+  }
+);
 
 it('shows saved segment duration before metadata and pauses playback during capture', async () => {
   const m = meeting();

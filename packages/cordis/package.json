@@ -4,6 +4,9 @@
   "private": true,
   "description": "Meta-Framework for Modern JavaScript Applications",
   "license": "MIT",
+  "keeco": {
+    "tier": "kernel"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

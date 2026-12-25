@@ -232,6 +232,11 @@ export function createFeishuDocumentWriter(
         requiredScopes: ['docx:document:write_only'],
         dataClasses,
         resourceType: 'feishu.document-block',
+        businessOperation: {
+          scope: 'feishu.document-block',
+          objectFields: ['blockId'],
+          checkTool: ''
+        },
         inputSchema: z.toJSONSchema(inputSchema),
         timeoutMs: 30_000
       }

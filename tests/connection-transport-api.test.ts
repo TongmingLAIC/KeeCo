@@ -202,7 +202,7 @@ describe('connection transport routes (real identity stores)', () => {
     expect(
       (await connections.select(tenantId, userId, 'test-service', ['echo'])).connectionId
     ).toBe(service.connectionId);
-    expect(connections.adapterOf('devices')).toBeNull();
+    expect(connections.personalConnectorOf('devices')).toBeNull();
   });
 
   it('refuses invitation issuance without any presented token (401, port taxonomy)', async () => {

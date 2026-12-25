@@ -272,15 +272,6 @@ function phoneCatalog(native = false, compact = true) {
     throw new Error(path);
   });
   vi.mocked(apiGet).mockImplementation(async (path) => {
-    if (path === '/api/v1/personal-todos')
-      return {
-        todos: [
-          { completed: false },
-          { completed: true },
-          { completed: false, details: { status: 'cancelled' } }
-        ]
-      } as never;
-    if (path === '/api/v1/meeting-agenda') return { sources: [], events: [] } as never;
     throw new Error(path);
   });
 }
@@ -289,7 +280,7 @@ it('shows live mobile capability summaries, preserves the installed filter and s
   phoneCatalog();
   mount();
   expect(await screen.findByText('1 个智能体可用')).toBeTruthy();
-  expect(await screen.findByText('还有 1 件待办')).toBeTruthy();
+  expect(screen.queryByRole('link', { name: /我的待办|我的联系人|我的日程/ })).toBeNull();
   expect(await screen.findByText('本机默认模型')).toBeTruthy();
   expect(screen.getByRole('link', { name: '已安装' }).getAttribute('href')).toBe(
     '/market/plugins?view=installed'
@@ -1999,9 +1990,9 @@ it('offers a community connection when there are no disabled community plugins',
 it('groups plugins into presentation shelves and keeps the source off the cards', async () => {
   const pkg = { packageId: id(31), digest: 'digest', originalVersion: '1.0', components: [] };
   const applications = [
-    ['agenda', '日程'],
+    ['desktop-reminders', '提醒事项'],
     ['calendar', '系统日历'],
-    ['directory', '通讯录'],
+    ['desktop-contacts', '系统通讯录'],
     ['documents', 'KeeCo Office'],
     ['knowledge-subscription', 'KeeCo 内容订阅'],
     ['meeting', '会议']
@@ -3457,12 +3448,15 @@ async function openMarketplaceFeishuAccount(connected: boolean) {
     name: '飞书',
     digest: 'feishu',
     components: [],
-    calendarSource: id(76),
-    capabilityGroups: [{ id: 'calendar', title: '日历', capabilities: ['calendar.list'] }],
-    publicActions: [{ id: 'calendar.list', title: '查看日历', description: '查看日历' }],
+    capabilityGroups: [
+      { id: 'calendar', title: '日历', capabilities: ['feishu-calendar.list-calendars'] }
+    ],
+    publicActions: [
+      { id: 'feishu-calendar.list-calendars', title: '查看日历', description: '查看日历' }
+    ],
     declaredCapabilities: [
       {
-        id: 'calendar.list',
+        id: 'feishu-calendar.list-calendars',
         kind: 'connector',
         title: '查看日历',
         description: '查看日历',
@@ -3474,15 +3468,6 @@ async function openMarketplaceFeishuAccount(connected: boolean) {
   const fallback = vi.mocked(pluginApiGet).getMockImplementation()!;
   vi.mocked(pluginApiGet).mockImplementation(async (path, options) => {
     if (path.endsWith('/packages')) return { packages: [pkg] } as never;
-    if (path.endsWith('/feishu-calendar/installations')) return [] as never;
-    if (path.endsWith('/feishu-calendar/items/' + pkg.calendarSource))
-      return {
-        item: { id: pkg.calendarSource, name: '飞书日历' },
-        version: { id: id(77), manifest: {} },
-        brandKey: 'feishu',
-        installAvailable: true,
-        installationHosts: ['desktop']
-      } as never;
     if (path.endsWith('/installations'))
       return [
         {
@@ -3539,7 +3524,7 @@ it('opens the personal Feishu account and read-only calendar permissions from th
   const review = within(await screen.findByRole('dialog', { name: '管理连接 · 飞书' }));
   fireEvent.click(review.getByRole('button', { name: '功能设置' }));
   const settings = within(await screen.findByRole('region', { name: '飞书功能设置' }));
-  fireEvent.click(settings.getByRole('tab', { name: '日历与待办' }));
+  fireEvent.click(settings.getByRole('tab', { name: '日历与任务' }));
   expect(screen.queryByRole('button', { name: '连接应用身份' })).toBeNull();
   expect(screen.getByRole('heading', { name: '关于' })).toBeTruthy();
   expect(screen.queryByRole('heading', { name: '功能概览' })).toBeNull();

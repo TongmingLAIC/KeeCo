@@ -4,13 +4,13 @@ import {
   goalDescription,
   handoffDescription,
   conditionDescription
-} from '../../composition/finish-policy.js';
+} from '@keeco/plugin-platform/composition/portable';
 export {
   finishConditionSchema,
   mayFinishOnCondition,
   finishWithoutCondition,
   sessionFinishView
-} from '../../composition/finish-policy.js';
+} from '@keeco/plugin-platform/composition/portable';
 import { z } from 'zod';
 import {
   projectFilePathSchema,
@@ -48,7 +48,7 @@ const planSteps = z
   });
 
 const finishDescription =
-  'Write the final answer once in summary, preserving the requested format. Send no duplicate reply. Ordinary replies without a plan may end directly. By default finish after observing verified results, alone or after one final agent.plan update with all steps verified completed. Alternatively, completedStepIndexes closes already verified steps (including delivery of the final reply) in this call. Unfinished work blocks completed status. Use blocked for concrete unresolved work, session.question for missing user input. Do not present earlier actions or memory saves as work done this turn.';
+  'Write the final answer once in summary, preserving the requested format: the result first, as short as the request allows, without retelling the steps. Send no duplicate reply. Ordinary replies without a plan may end directly. By default finish after observing verified results, alone or after one final agent.plan update with all steps verified completed. Alternatively, completedStepIndexes closes already verified steps (including delivery of the final reply) in this call. Unfinished work blocks completed status. Use blocked for concrete unresolved work, session.question for missing user input. Do not present earlier actions or memory saves as work done this turn.';
 export function sessionProgressTools(
   options: Pick<
     Parameters<typeof agentRuntimeTools>[0],
@@ -140,7 +140,7 @@ export function sessionProgressTools(
             .string()
             .min(1)
             .describe(
-              'The final answer. Required unless reuseCheckpointReply is true; never send an empty summary.'
+              'The final answer, as short as the request allows and without the process. Required unless reuseCheckpointReply is true; never send an empty summary.'
             )
             .optional(),
           reuseCheckpointReply: z.literal(true).optional(),

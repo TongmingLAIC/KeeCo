@@ -119,7 +119,7 @@ it.each(['mas', 'mas-dev'] as const)(
     );
     expect(signOptions.binaries).toContain('/package/KeeCo.app/Contents/Resources/node/bin/node');
     expect(signOptions.binaries).toContain(
-      '/package/KeeCo.app/Contents/Resources/native/system-calendar'
+      '/package/KeeCo.app/Contents/Resources/native/system-records'
     );
     expect(
       signOptions.optionsForFile!('/package/KeeCo.app/Contents/Resources/node/bin/node')

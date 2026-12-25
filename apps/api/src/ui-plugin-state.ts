@@ -2,7 +2,7 @@ import {
   createUIPluginStateReader,
   uiPluginStateRoute,
   type UIPluginBinding
-} from '@keeco/plugins/composition/ui-state';
+} from '@keeco/plugin-platform/composition/portable';
 import { RouteError } from '@keeco/contracts/host-route';
 import { mountHostRoutes } from './host-routes.js';
 import type { Composition } from '@keeco/plugins/composition';

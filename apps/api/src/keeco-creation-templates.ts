@@ -140,7 +140,7 @@ spec:
     {
       path: 'index.js',
       text: `export default {
-  name: 'text-tools-entry', inject: ['tools'],
+  kernel: true, name: 'text-tools-entry', inject: ['tools'],
   apply(ctx) {
     ctx.tools.bind('text.trim', async (args) => {
       if (typeof args.text !== 'string') throw new Error('text 必须为字符串');

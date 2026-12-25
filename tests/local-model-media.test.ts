@@ -8,6 +8,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
+import { callableTools } from '../scripts/acceptance/native-tool-result.mjs';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
@@ -57,7 +58,7 @@ it('executes media and embedding tools on SQLite through the actual Harness, sto
       return;
     }
     if (JSON.stringify(body.messages).includes('data:image/png;base64,' + png)) imageInputs++;
-    const tools = body.tools ?? [];
+    const tools = callableTools(body);
     const selected = tools.find(
       (t: { function: { name: string } }) => t.function.name === operation.replaceAll('.', '_')
     );

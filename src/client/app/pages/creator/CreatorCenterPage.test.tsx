@@ -1,3 +1,4 @@
+import { apiCommand as workspaceCommand } from '@keeco/shared/api';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
@@ -261,6 +262,8 @@ function works() {
 
 beforeEach(() => {
   published.target = null;
+  auth.user.kind = 'local-owner';
+  auth.user.accountId = '';
   auth.user.ownerId = 'owner-one';
   auth.user.id = '';
   auth.user.unavailableFeatures = [];
@@ -315,7 +318,7 @@ it('sits last in the capabilities sidebar and lists only what the user developed
     within(skill)
       .getAllByRole('button')
       .map((button) => button.textContent)
-  ).toEqual(['导出', '发布']);
+  ).toEqual(['转为项目', '导出', '发布']);
 
   // Every stored release of a plugin is one work, shown at its highest version.
   const plugin = list.getByRole('link', { name: 'Ruoyi' });
@@ -391,6 +394,8 @@ it('keeps the header as the only create entry when nothing exists yet', async ()
 });
 
 it('starts each kind from the create menu, and never offers an import', async () => {
+  auth.user.kind = 'account';
+  auth.user.accountId = id(903);
   developedWorks();
   await openCreatorCenter();
   fireEvent.click(screen.getByRole('button', { name: /新建/ }));
@@ -461,7 +466,7 @@ it('offers the enabled community from the publish menu on each kind of work', as
     within(plugin)
       .getAllByRole('button')
       .map((button) => button.textContent)
-  ).toEqual(['发布']);
+  ).toEqual(['转为项目', '发布']);
   fireEvent.click(within(plugin).getByRole('button', { name: '发布' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '灵玑社区' }));
   expect(published.target).toEqual({
@@ -580,6 +585,8 @@ it('offers a connection settings action when a listed enterprise becomes unavail
 });
 
 it('opens a plugin written by hand on the directory picker and its starter', async () => {
+  auth.user.kind = 'account';
+  auth.user.accountId = id(903);
   await openCreatorCenter();
   fireEvent.click(screen.getByRole('button', { name: /新建/ }));
   const menu = within(await screen.findByRole('menu'));
@@ -601,6 +608,8 @@ it('opens a plugin written by hand on the directory picker and its starter', asy
 });
 
 it('lists a plugin once it is saved, and says when the import went through but the install did not', async () => {
+  auth.user.kind = 'account';
+  auth.user.accountId = id(903);
   await openCreatorCenter();
   fireEvent.click(screen.getByRole('button', { name: /新建/ }));
   fireEvent.click(within(await screen.findByRole('menu')).getByText('手工编写'));
@@ -652,14 +661,70 @@ it('drops creation entries the host cannot provide and has no management view', 
   );
   expect(await screen.findByText('还没有作品')).toBeTruthy();
   expect(screen.queryByRole('button', { name: '智能体' })).toBeNull();
-  // A skill by hand needs neither the agent catalog nor conversational authoring.
   fireEvent.click(screen.getAllByRole('button', { name: /新建/ })[0]!);
   const menu = within(await screen.findByRole('menu'));
-  // Neither a skill nor a plugin by hand needs those.
   expect((await menu.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual([
-    '技能手工创建',
-    '插件手工编写'
+    '能力项目在项目文件夹里开发和调试工具、技能'
   ]);
+  fireEvent.click(menu.getByText('能力项目'));
+  expect(await screen.findByLabelText('项目标识')).toBeTruthy();
+  expect(screen.queryByLabelText('希望它做什么？')).toBeNull();
+});
+
+it('opens a working project from a description and retries initialization in the same folder', async () => {
+  const create = vi
+    .mocked(workspaceCommand)
+    .mockResolvedValueOnce({ workspace: { folderName: 'my-tool' } })
+    .mockResolvedValueOnce({ project: { id: id(947) } })
+    .mockRejectedValueOnce(new Error('setup failed'))
+    .mockResolvedValueOnce({ ok: true });
+  await openCreatorCenter();
+  fireEvent.click(screen.getAllByRole('button', { name: /新建/ })[0]!);
+  fireEvent.click(await screen.findByText('能力项目'));
+  const name = ((await screen.findByLabelText('项目标识')) as HTMLInputElement).value;
+  expect(name).toMatch(/^my-tool-[a-f0-9]+$/);
+  fireEvent.change(screen.getByLabelText('希望它做什么？'), { target: { value: '查询天气' } });
+  fireEvent.click(screen.getByRole('button', { name: '创建并打开' }));
+  fireEvent.click(await screen.findByRole('button', { name: '重试初始化' }));
+  await waitFor(() =>
+    expect(screen.getByLabelText('location').textContent).toBe(
+      '/session?project=' + id(947) + '&capability=1'
+    )
+  );
+  expect(screen.getByLabelText('navigation-state').textContent).toContain('查询天气');
+  expect(create.mock.calls.map((call) => call[0])).toEqual([
+    '/api/v1/projects/workspace/resolve',
+    '/api/v1/projects/workspace/create',
+    ...Array(2).fill('/api/v1/projects/' + id(947) + '/capability/init')
+  ]);
+  expect(create.mock.calls[3]?.[1]).toEqual({ name, description: '查询天气' });
+});
+
+it.each([
+  ['团队工具', { kind: 'plugin', id: id(969) }],
+  ['周报写作', { kind: 'skill', id: id(953), revisionId: id(954) }]
+] as const)('copies %s into a new project using the chosen version', async (title, source) => {
+  developedWorks();
+  const create = vi
+    .mocked(workspaceCommand)
+    .mockResolvedValueOnce({ workspace: { folderName: 'tool' } })
+    .mockResolvedValueOnce({ project: { id: id(947) } })
+    .mockResolvedValueOnce({ ok: true });
+  await openCreatorCenter();
+  const item = await screen.findByRole('link', { name: title });
+  fireEvent.click(within(item).getByRole('button', { name: '转为项目' }));
+  const dialog = within(await screen.findByRole('dialog', { name: '转为项目' }));
+  expect(dialog.queryByLabelText('希望它做什么？')).toBeNull();
+  fireEvent.click(dialog.getByRole('button', { name: '创建并打开' }));
+  await waitFor(() =>
+    expect(create).toHaveBeenCalledWith(
+      '/api/v1/projects/' + id(947) + '/capability/init',
+      expect.objectContaining({ source })
+    )
+  );
+  expect(screen.getByLabelText('location').textContent).toBe(
+    '/session?project=' + id(947) + '&capability=1'
+  );
 });
 
 const authoredSkill = {
@@ -758,6 +823,8 @@ it('keeps the editor open and explains when the skill changed elsewhere', async 
 });
 
 it('creates a skill by hand, which then shows among the works', async () => {
+  auth.user.kind = 'account';
+  auth.user.accountId = id(903);
   let created = false;
   const fallback = vi.mocked(pluginApiGet).getMockImplementation()!;
   vi.mocked(pluginApiGet).mockImplementation((path, options) =>

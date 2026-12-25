@@ -7,7 +7,10 @@ export {
   ConnectionsService,
   effectiveConnectionStatus,
   parseLegacyConnectionRecord,
-  type ConnectorAdapter,
+  type PersonalGrant,
+  type PersonalConnectorDefinition,
+  personalOperations,
+  requirePersonalGrant,
   type ManagedConnectorProvider,
   type ConnectionCaller,
   type DeviceConnectionFacts,
@@ -56,7 +59,6 @@ export * from './management-authorization.js';
 export * from './resolve-invoke.js';
 export * from './remote-invoke.js';
 export * from './tools.js';
-export * from './sandbox-proxy.js';
 export * from './auth/common.js';
 export * from './auth/engine.js';
 export * from './auth/device-code.js';

@@ -1,4 +1,4 @@
-import type { LocalPluginAdmission } from '../../../composition/local-authority-contracts.js';
+import type { LocalPluginAdmission } from '@keeco/plugin-platform/composition/portable';
 import type { WhiteboardApplicationGuard } from '@keeco/plugins/whiteboard';
 import { SqliteOwnerError } from '@keeco/storage';
 import { StandardPluginError } from '@keeco/plugin-platform';

@@ -127,7 +127,6 @@ export type PluginPackage = {
   onlineConfigurationKey?: string;
   configurationTenantId?: string;
   localAccounts?: boolean;
-  calendarSource?: string;
   enterpriseId?: string;
   packageId: string;
   packageKey: string;

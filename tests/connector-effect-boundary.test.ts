@@ -4,15 +4,17 @@ import { InMemoryCredentialStore } from '@keeco/credentials';
 import {
   ConnectionsService,
   ConnectorInvokeError,
-  type ConnectorAdapter,
+  personalOperations,
+  requirePersonalGrant,
+  type PersonalGrant,
   type ConnectorInvokeContext
 } from '@keeco/connections';
 
-async function fixture(invoke: ConnectorAdapter['invoke'], explicit = true) {
+async function fixture(invoke: PersonalGrant['invoke'], explicit = true) {
   const tenantId = newEntityId(),
     userId = newEntityId(),
     accountId = newEntityId();
-  const refresh = vi.fn<ConnectorAdapter['refresh']>(async () => ({
+  const refresh = vi.fn<PersonalGrant['refresh']>(async () => ({
     kind: 'refreshed',
     credential: {}
   }));
@@ -22,18 +24,18 @@ async function fixture(invoke: ConnectorAdapter['invoke'], explicit = true) {
     adapters: [
       {
         id: 'write-fixture',
-        title: 'Write fixture',
-        operations: [
+        provider: 'write-fixture',
+        version: '1.0.0',
+        invoke: requirePersonalGrant,
+        operations: personalOperations('write-fixture', [
           {
             id: 'write',
             title: 'Write',
             effect: 'external-unknown',
             ...(explicit ? { effectBoundary: 'explicit' as const } : {})
           }
-        ],
-        connect: async () => ({}),
-        refresh,
-        invoke
+        ]),
+        personalGrant: { title: 'Write fixture', connect: async () => ({}), refresh, invoke }
       }
     ]
   });

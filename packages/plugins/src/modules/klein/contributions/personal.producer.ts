@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { PersonalProducer } from '../../../composition/slots/personal.producer.js';
-import { pluginFilesSchema } from '../../../composition/plugin-upload.js';
+import { pluginFilesSchema } from '@keeco/plugin-platform/composition';
 import { createKleinPlugin } from '../index.js';
 import { KleinPluginHost, type KleinToolchain } from '../host/generated-plugins.js';
 import { kleinTools } from '../host/tools.js';

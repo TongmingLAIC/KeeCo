@@ -11,7 +11,7 @@ import {
 } from '../plugins/sessionActivity';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Button, IconButton, ListItemButton, Modal, SplitHandle } from '@keeco/components/basic';
-import { sessionTitle } from '@keeco/shared/sessionTitle';
+import { sessionTitle, sessionTooltip } from '@keeco/shared/sessionTitle';
 import { SessionHistoryLabel } from './SessionHistoryLabel';
 import { sessionPeers } from '../plugins/sessionPeers';
 import { MobileHomeDevices } from '../desktop/MobileHomeDevices';
@@ -297,9 +297,7 @@ function SessionLayoutHost({
   const navigationSearch = mobileHome
     ? homeDeviceParams(location.search, '').toString()
     : location.search;
-  const conversationHeader =
-    /^\/session(?:\/[^/]+)?\/?$/.test(location.pathname) &&
-    !/^\/session\/agenda\/?$/.test(location.pathname);
+  const conversationHeader = /^\/session(?:\/[^/]+)?\/?$/.test(location.pathname);
   const settingsSurface = isSettingsManagedPath(location.pathname);
   const settingsDetail =
     settingsSurface &&
@@ -616,7 +614,7 @@ function SessionLayoutHost({
           to={`/session/${encodeURIComponent(entry.id)}`}
           className="sess-history-entry"
           aria-current={entry.id === activeId ? 'page' : undefined}
-          title={sessionTitle(entry)}
+          title={sessionTooltip(entry)}
           onClick={() => {
             if (mobile) closeHistory();
           }}
@@ -632,6 +630,7 @@ function SessionLayoutHost({
             session={entry}
             projectName={historyNavigation?.groupName(entry)}
             timeOnly={sessionTitle(entry) === groupName}
+            groupedByDate={groupName === undefined}
           />
           <SessionActivityIndicator sessionId={entry.id} />
           {entry.lifecycle === 'archived' ? <small>{interfaceCopy('归档')}</small> : null}
@@ -653,6 +652,7 @@ function SessionLayoutHost({
         <LoadFailure title={error} onRetry={retryHistory} isFetching={loading} />
       ) : null}
       <GroupedHistory
+        local
         identifySections
         entries={sections}
         activeId={activeId}
@@ -723,60 +723,61 @@ function SessionLayoutHost({
       }}
     />
   );
-  const historyContent = (devicePicker = true) => {
+  const historyContent = () => {
+    const tools = (!historyDevice || !navigation) && (
+      <div className="sess-history-tools">
+        {tablet && navigation ? (
+          <ListItemButton
+            variant="cell"
+            className="tablet-session-search-action"
+            onClick={() =>
+              window.dispatchEvent(new CustomEvent('keeco:open-search', { detail: 'sessions' }))
+            }
+          >
+            <span className="tablet-session-search">
+              <strong>{interfaceCopy('本机')}</strong>
+              <span>
+                {interfaceCopy('搜索会话')} <ChevronRight size={16} />
+              </span>
+            </span>
+          </ListItemButton>
+        ) : (
+          !historyDevice && (
+            <SidebarLink
+              kind="create"
+              to={navigation ? '/' : '/session'}
+              state={navigation ? { newConversation: true } : undefined}
+              className="sess-new-session"
+              onClick={(event) => {
+                if (status === 'unauthenticated') {
+                  event.preventDefault();
+                  openNewSession();
+                } else if (mobile) closeHistory();
+              }}
+            >
+              <Plus size={15} />
+              {interfaceCopy('新会话')}
+            </SidebarLink>
+          )
+        )}
+        {/* The unified workspace collapses history from the rail toggle. */}
+        {!navigation && (
+          <SidebarIconButton
+            htmlType="button"
+            className="sess-icon-button"
+            aria-label={interfaceCopy('收起会话历史')}
+            style={historyDevice ? { marginInlineStart: 'auto' } : undefined}
+            onClick={() => closeHistory()}
+          >
+            <PanelLeft size={16} />
+          </SidebarIconButton>
+        )}
+      </div>
+    );
     return (
       <div className="sess-history-content">
         {mobile ? deviceSwitcher : null}
-        {devicePicker && !historyDevice && (
-          <div className="sess-history-tools">
-            {tablet && navigation ? (
-              <ListItemButton
-                variant="cell"
-                className="tablet-session-search-action"
-                onClick={() =>
-                  window.dispatchEvent(new CustomEvent('keeco:open-search', { detail: 'sessions' }))
-                }
-              >
-                <span className="tablet-session-search">
-                  <strong>{interfaceCopy('本机')}</strong>
-                  <span>
-                    {interfaceCopy('搜索会话')} <ChevronRight size={16} />
-                  </span>
-                </span>
-              </ListItemButton>
-            ) : (
-              !historyDevice && (
-                <SidebarLink
-                  kind="create"
-                  to={navigation ? '/' : '/session'}
-                  state={navigation ? { newConversation: true } : undefined}
-                  className="sess-new-session"
-                  onClick={(event) => {
-                    if (status === 'unauthenticated') {
-                      event.preventDefault();
-                      openNewSession();
-                    } else if (mobile) closeHistory();
-                  }}
-                >
-                  <Plus size={15} />
-                  {interfaceCopy('新会话')}
-                </SidebarLink>
-              )
-            )}
-            {/* The unified workspace collapses history from the rail toggle. */}
-            {!navigation && (
-              <SidebarIconButton
-                htmlType="button"
-                className="sess-icon-button"
-                aria-label={interfaceCopy('收起会话历史')}
-                style={historyDevice ? { marginInlineStart: 'auto' } : undefined}
-                onClick={() => closeHistory()}
-              >
-                <PanelLeft size={16} />
-              </SidebarIconButton>
-            )}
-          </div>
-        )}
+        {!deviceInRail && tools}
         <SidebarDirectory
           density={mobile ? 'touch' : navigation ? 'compact' : undefined}
           className="sess-history-scroll"
@@ -820,7 +821,7 @@ function SessionLayoutHost({
             </SidebarLoadingScope>
           )}
         </SidebarDirectory>
-        {!mobile && !deviceInRail && deviceSwitcher}
+        {deviceInRail ? tools : !mobile && deviceSwitcher}
       </div>
     );
   };

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 254" width="1120" height="254" role="img" aria-labelledby="title detail" font-family="-apple-system, BlinkMacSystemFont, &quot;PingFang SC&quot;, &quot;Microsoft YaHei&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif">
+  <title id="title">一次工作的两种可能收益</title>
+  <desc id="detail">实际行动经独立验收形成当前成果。工作经验只有经过人的选择、独立复用和修订，才有可能形成可以传承的能力。</desc>
+  <rect width="1120" height="254" fill="white"/>
+  <g fill="none" stroke-width="3">
+    <path stroke="#567182" d="M243 127H290V60H334 M600 60H675"/>
+    <path stroke="#007568" d="M290 127V194H334 M600 194H675"/>
+  </g>
+  <g fill="#567182"><path d="M328 53L341 60L328 67Z M667 53L680 60L667 67Z"/></g>
+  <g fill="#007568"><path d="M328 187L341 194L328 201Z M667 187L680 194L667 201Z"/></g>
+  <rect x="4" y="60" width="245" height="134" rx="11" fill="#153449"/>
+  <rect x="348" y="5" width="252" height="110" rx="11" fill="#edf3f6"/>
+  <rect x="348" y="139" width="252" height="110" rx="11" fill="#e4f4ef"/>
+  <rect x="687" y="5" width="429" height="110" rx="11" fill="#edf3f6"/>
+  <rect x="687" y="139" width="429" height="110" rx="11" fill="#007568"/>
+  <g text-anchor="middle" font-size="26" font-weight="600" fill="#153449">
+    <text x="126" y="119" fill="#ffffff" font-size="29">一次工作</text>
+    <text x="126" y="157" fill="#e4f4ef" font-size="22" font-weight="400">决定、行动与反馈</text>
+    <text x="474" y="69">依据目标验收</text>
+    <text x="474" y="188" fill="#00685e">经人认可</text>
+    <text x="474" y="224" font-size="22" font-weight="500" fill="#00685e">独立复用与修订</text>
+    <text x="902" y="50">当次成果</text>
+    <text x="902" y="87" font-weight="500" font-size="23">这一次，工作完成得怎样</text>
+    <text x="902" y="184" fill="#ffffff">长期能力</text>
+    <text x="902" y="221" font-size="23" font-weight="500" fill="#ffffff">下一次，能否自主使用和改进</text>
+  </g>
+</svg>

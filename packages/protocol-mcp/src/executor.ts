@@ -11,6 +11,7 @@ import type { InstalledMcpOwner } from './installed.js';
 import type { InstalledMcpReadyComponent } from './installed-types.js';
 import type { McpCallOutcome } from './service.js';
 import { digest } from './types.js';
+import { mcpInterfaceSchemaDigest, mcpOperationEvidence } from './business-operation.js';
 
 /** Stable capability key shared by candidate projection and live execution. */
 export const standardMcpPluginKey = (packageKey: string, componentId: string): string =>
@@ -296,6 +297,7 @@ async function runMcpOperation(
     }
   }
   let outcome: McpCallOutcome;
+  const operation = component.tools.find((tool) => tool.name === remoteToolName)?.businessOperation;
   try {
     outcome = await options.owner.call(
       invocation.tool
@@ -319,19 +321,37 @@ async function runMcpOperation(
       component.componentId,
       remoteToolName,
       args,
-      signal ?? undefined
+      signal ?? undefined,
+      operation ? context.businessOperation : undefined
     );
   } catch (error) {
-    // Everything the owner throws is refused BEFORE any send (authorization, fence,
-    // admission, conflict); the runtime persists post-send failures as records instead.
     const code = boundaryCode(error);
+    if (code === 'operation_unconfirmed')
+      return externalEffectUnknown('MCP write requires reconciliation.');
+    if (operation && !operation.check) context.notDispatched?.();
     if (code) refuse(`mcp_${code}`);
     const platformCode = (error as { code?: unknown } | null)?.code;
     if (error instanceof Error && typeof platformCode === 'string')
       refuse(`mcp_platform_${platformCode}`);
     throw error;
   }
-  return mapMcpOutcome(outcome);
+  if (outcome.record.state === 'refused') context.notDispatched?.();
+  if (outcome.record.state === 'tool-error' && operation && !operation.check)
+    return externalEffectUnknown('MCP write requires reconciliation.', {
+      intentId: outcome.record.id,
+      result: outcome.record.result
+    });
+  const mapped = mapMcpOutcome(outcome);
+  if (operation?.check && context.businessOperation) {
+    const proof = mcpOperationEvidence(mapped);
+    if (
+      !proof ||
+      proof.operationId !== context.businessOperation.operationId ||
+      proof.inputDigest !== context.businessOperation.inputDigest
+    )
+      refuse('mcp_operation_proof_unverified');
+  }
+  return mapped;
 }
 
 export function createMcpPluginExecutor(options: McpExecutorOptions): McpExecutorRuntime {
@@ -343,9 +363,38 @@ export function createMcpPluginExecutor(options: McpExecutorOptions): McpExecuto
   const operationFor = (name: string): PluginOperation => ({
     name,
     sideEffect: 'external-unknown',
+    businessOperationForTool(tool) {
+      const pin = tool.plugin;
+      const provider = pin?.provider;
+      if (
+        !pin ||
+        pin.packageKey !== packageKey ||
+        provider?.kind !== 'package' ||
+        provider.protocol !== 'mcp' ||
+        provider.sourceId !== pin.installationId ||
+        (options.componentId && options.componentId !== provider.sourceRevisionId) ||
+        !tool.operations.includes(name)
+      )
+        return;
+      const component = componentsFor(
+        options.owner,
+        packageKey,
+        pin.installationId,
+        provider.sourceRevisionId
+      ).find(
+        (row) =>
+          row.controlVersion === pin.installationControlVersion &&
+          row.packageDigest === pin.packageDigest &&
+          mcpInterfaceSchemaDigest(row.tools) === provider.interfaceSchemaDigest
+      );
+      return component?.tools.find((entry) => toolOperationName(entry.name) === name)
+        ?.businessOperation;
+    },
+    operationEvidence: mcpOperationEvidence,
     handler: (context) => runMcpOperation(options, name, context)
   });
   const executor: PluginOperationExecutor = {
+    wrappedArguments: true,
     pluginKey: options.pluginKey,
     version: options.version ?? '1.0.0',
     description:

@@ -7,6 +7,7 @@ import { mkdtemp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
+import { callableTools } from '../scripts/acceptance/native-tool-result.mjs';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { expectedToolApprovals } from './fixtures/expected-tool-approvals.js';
@@ -86,7 +87,7 @@ it('routes native Git tools through session ownership, task modes and revision c
         );
         return;
       }
-      const names = (body.tools ?? []).map(
+      const names = callableTools(body).map(
         (tool: { function: { name: string } }) => tool.function.name
       );
       for (const tool of body.tools ?? []) expect(tool.function.parameters.type).toBe('object');

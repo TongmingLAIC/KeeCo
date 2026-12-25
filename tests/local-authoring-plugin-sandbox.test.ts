@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
+import { callableTools } from '../scripts/acceptance/native-tool-result.mjs';
 import { configSchema } from '@keeco/config';
 import { creatorAgentSpec } from '@keeco/agent-creator';
 import type {
@@ -39,7 +40,7 @@ it.runIf(process.platform === 'darwin')(
           /"skill":"Skill\/(?:create|optimize)-agent"/.test(message.content)
       );
       if (candidate) candidateRequests++;
-      const tools = body.tools ?? [];
+      const tools = callableTools(body);
       const hasToolResult = body.messages.some(
         (message: { role: string }) => message.role === 'tool'
       );

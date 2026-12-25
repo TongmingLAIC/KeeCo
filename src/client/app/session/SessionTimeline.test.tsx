@@ -728,6 +728,19 @@ describe('SessionTimeline', () => {
     expect(notice.closest('[data-item-id]')?.getAttribute('data-item-id')).toBe('input:second');
   });
 
+  it('says on the message that unverifiable earlier material was not used', () => {
+    const state = stateWith([
+      item('input:work', 'user_message', { excerpt: '继续', inputSeq: 1, historyWithheld: true })
+    ]);
+    render(<SessionTimeline draft={false} onSurfaceApplied={vi.fn()} state={state} />);
+    expect(
+      screen
+        .getByText(/较早的部分资料已无法核验/)
+        .closest('[role]')
+        ?.getAttribute('role')
+    ).toBe('status');
+  });
+
   it('shows the changed collaboration input version on the original message', () => {
     const state = stateWith([
       item('input:work', 'user_message', {
@@ -2421,6 +2434,46 @@ describe('SessionTimeline', () => {
     ];
     render(<SessionTimeline state={stateWith(rows)} draft={false} onSurfaceApplied={vi.fn()} />);
     expect(screen.getByText('模型输出达到长度上限，回复不完整。')).toBeTruthy();
+  });
+
+  it('shows a later review on the original action without treating a release as success', () => {
+    const state = stateWith([
+      item('request', 'user_message', { text: '提交操作', inputSeq: 1 }),
+      item('post', 'call', {
+        runId: 'r1',
+        callId: 'tool:post',
+        sourceInputSeq: 1,
+        tool: 'counter.post',
+        status: 'external-unknown'
+      }),
+      item('run:r1', 'notice', {
+        runId: 'r1',
+        sourceInputSeq: 1,
+        lastEventType: 'run.settled',
+        status: 'failed',
+        failure: { code: 'unknown_side_effect', message: 'internal diagnostic' }
+      })
+    ]);
+    const rows = (decision?: 'applied' | 'released') => (
+      <SessionTimeline
+        state={state}
+        operationReviews={{
+          operations: [],
+          reviewed: decision ? [{ runId: 'r1', callId: 'tool:post', state: decision }] : []
+        }}
+        draft={false}
+        onSurfaceApplied={vi.fn()}
+      />
+    );
+    const { rerender } = render(rows());
+    expect(screen.getByText(/有一项操作的结果未确认/)).toBeTruthy();
+    rerender(rows('released'));
+    expect(screen.getAllByText('已允许另发，原结果仍不确定').length).toBeGreaterThan(0);
+    expect(screen.queryByText('结果待核对')).toBeNull();
+    rerender(rows('applied'));
+    expect(screen.getAllByText('已核对，原操作已生效').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/有一项操作的结果未确认/)).toBeNull();
+    expect(screen.queryByText(/internal diagnostic/)).toBeNull();
   });
 
   it('keeps partial work and reports the settlement independently of previous browser reads', () => {
@@ -4130,7 +4183,9 @@ describe('SessionTimeline', () => {
 
     update(4, { ...service, attempt: 4, reason: 'provider_quota_exceeded' });
     expect(screen.getByText('正在重试 4/10，模型服务额度不足')).toBeTruthy();
-    update(5, { ...service, attempt: 10, reason: 'connected_model_unavailable' });
+    update(5, { attempt: 11, reason: 'provider_unreachable' });
+    expect(screen.getByText('连接不上模型服务，网络恢复后自动继续')).toBeTruthy();
+    update(6, { ...service, attempt: 10, reason: 'connected_model_unavailable' });
     expect(screen.getByText('正在重试 10/10，模型服务暂时不可用')).toBeTruthy();
     const statusRow = view.container.querySelector('.sess-turn-model-status');
     state = sessionViewReducer(state, {
@@ -5653,6 +5708,7 @@ it('shows source names in a saved automation reply and preserves ordinary conver
 });
 
 it('renders paused goal recovery guidance without raw admission diagnostics', () => {
+  const openGoals = vi.fn();
   render(
     <SessionTimeline
       state={stateWith([
@@ -5669,12 +5725,14 @@ it('renders paused goal recovery guidance without raw admission diagnostics', ()
       ])}
       draft={false}
       onSurfaceApplied={vi.fn()}
+      onOpenGoals={openGoals}
     />
   );
   const goal = screen.getByRole('region', { name: '目标' });
   expect(goal.textContent).toContain('等待处理');
   expect(goal.textContent).toContain('检查模型连接与授权');
-  expect(goal.textContent).toContain('目标与续行');
+  fireEvent.click(within(goal).getByRole('button', { name: '管理目标' }));
+  expect(openGoals).toHaveBeenCalledOnce();
   expect(goal.textContent).not.toContain('model_unavailable');
 });
 

@@ -9,8 +9,8 @@ import { z } from 'zod';
 import { importManifestPackage, toBundlePackageSupply } from '@keeco/imports';
 import type { HostBundle } from '@keeco/plugins/composition';
 import type { StandardActor } from '@keeco/plugin-platform';
-import type { GeneratedBundleInstaller } from '../../../composition/generated-installation-contracts.js';
-import { decodePluginFiles, pluginFilesSchema } from '../../../composition/plugin-upload.js';
+import type { GeneratedBundleInstaller } from '@keeco/plugin-platform/composition/portable';
+import { decodePluginFiles, pluginFilesSchema } from '@keeco/plugin-platform/composition';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const uploadSchema = z.strictObject({ files: pluginFilesSchema });

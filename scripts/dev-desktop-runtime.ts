@@ -159,12 +159,16 @@ function brandDevelopmentBundle(bundle: string): void {
       '"CFBundleName" = "KeeCo";\n"CFBundleDisplayName" = "KeeCo";\n'
     );
   }
-  const calendarUsage = 'KeeCo 读取你选择的日历，用于整理日程和提醒会议。';
+  const calendarUsage = 'KeeCo 按你的要求查看、新建和修改日程。';
+  const reminderUsage = 'KeeCo 按你的要求查看、新建和完成提醒事项。';
   for (const [key, value] of Object.entries({
     CFBundleName: 'KeeCo',
     CFBundleDisplayName: baseName,
     NSCalendarsUsageDescription: calendarUsage,
-    NSCalendarsFullAccessUsageDescription: calendarUsage
+    NSCalendarsFullAccessUsageDescription: calendarUsage,
+    NSRemindersUsageDescription: reminderUsage,
+    NSRemindersFullAccessUsageDescription: reminderUsage,
+    NSContactsUsageDescription: 'KeeCo 按你的要求查找、新建和修改联系人。'
   })) {
     execFileSync('/usr/bin/plutil', ['-replace', key, '-string', value, plist]);
   }
@@ -187,11 +191,11 @@ export function prepareDevNativeHelpers(root = process.cwd()): void {
       .sort();
     prepareHelper(root, 'computer-use.exe', 'build-computer-windows.mjs', sources);
   } else if (process.platform === 'darwin') {
-    for (const name of ['system-calendar', 'computer-use']) {
+    for (const name of ['system-records', 'computer-use']) {
       prepareHelper(
         root,
         name,
-        'build-system-calendar.mjs',
+        'build-desktop-helper.mjs',
         [join(native, `${name}.swift`), join(native, `${name}-info.plist`)],
         [process.arch, name]
       );

@@ -1,3 +1,4 @@
+import { isMetadataDiscovery } from './session-internal-tools.js';
 import { shippedSessionToolRole } from './session-tool-roles.js';
 import type { ToolExecutionResult } from '@keeco/harness/runtime/tools';
 import { requireDefaultAgentProtocolDeepEqual } from '@keeco/agent-protocol/platform-facilities';
@@ -184,7 +185,6 @@ const FRAMING_TOOLS = new Set([
   'tools.load',
   ...catalogDiscoveryTools,
   'catalog.result',
-  'office.capabilities',
   'session.evidence.read',
   'session.title'
 ]);
@@ -193,7 +193,13 @@ const RECENT_OBSERVATIONS = 128;
 function trackProgress(tools: RunTools['tools'], seen: Set<string>): boolean {
   let advanced = false;
   for (const call of tools) {
-    if (!call.succeeded || call.unproven || call.humanInput || FRAMING_TOOLS.has(call.tool))
+    if (
+      !call.succeeded ||
+      call.unproven ||
+      call.humanInput ||
+      FRAMING_TOOLS.has(call.tool) ||
+      isMetadataDiscovery(call.tool)
+    )
       continue;
     const tool = currentCapabilityId(call.tool);
     if (goalResultFailed(call.value, tool)) continue;
@@ -444,7 +450,6 @@ async function completeFromFinish(
   return 'completed';
 }
 
-/** Record one round of a natural goal; only a stop, a blocking question, a blocked report, two idle rounds or three failed rounds pause it. */
 async function settleNaturalRound(
   options: GoalSettleOptions,
   input: SessionInputRecord,
@@ -496,7 +501,9 @@ async function settleNaturalRound(
       let outcome: SessionGoalRoundOutcome;
       let settle:
         { failureReason?: SessionGoalAttention['reason']; delegationPending?: boolean } | undefined;
-      if (stopped) outcome = 'interrupted';
+      // Retrying an unconfirmed effect in another run could perform it twice. Only an explicit resume may restart the goal.
+      if (stopped || (run.status === 'failed' && run.failure?.code === 'unknown_side_effect'))
+        outcome = 'interrupted';
       else if (run.status === 'failed') {
         outcome = 'failed';
         settle = { failureReason: goalRefusalReason(run.failure?.code ?? '') };

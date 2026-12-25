@@ -1436,6 +1436,10 @@ interface RegisteredInput {
 
 /** A registered tool: its schema plus the execution function. */
 export interface ToolDefinition extends ToolSchema {
+  readonly businessOperation?: import('@keeco/contracts').BusinessOperationDeclaration;
+  readonly operationEvidence?: (
+    value: unknown
+  ) => import('../sessions.js').OperationEvidence | undefined;
   /** Alternate input contract selected by the owning host, never by call arguments. */
   readonly scopedInput?: Pick<ToolSchema, 'parameters' | 'description'> & {
     readonly applies: (scope: ScopeKey) => boolean;
@@ -1460,7 +1464,8 @@ export interface ToolDefinition extends ToolSchema {
   readonly sideEffect?: 'none' | 'idempotent' | 'external-unknown';
   /** Declared resource requirements. The host and resource owner still authorize each call. */
   readonly permissions?: readonly PluginCapabilityPermission[];
-  /** Declared effects of a call. `network` names the argument that lists the hosts it asks to reach. */
+  /** Every effect a call can have outside the session workspace. `network` names the argument
+   * that lists the hosts it asks to reach; the host blocks any other connection. */
   readonly effects?: { readonly network?: string };
   /** Owner attests that both preparation and the body are non-interactive reads. */
   readonly taskReadScope?: 'session-folder' | 'pinned-instructions';
@@ -1601,6 +1606,8 @@ export interface ToolExecutionInput {
    * rather than a model-direct call. See {@link ToolRuntime.execute}.
    */
   readonly parent?: ToolExecutionToken;
+  /** Nobody is asked about this call: one that needs a person's answer is refused. */
+  readonly unattended?: true;
   /** Required caller-owned cancellation for this invocation. */
   readonly signal: AbortSignal;
 }
@@ -1650,6 +1657,7 @@ export interface ToolDispatchExecution extends Omit<ToolExecution, 'signal'> {
  * `tool/result`.
  */
 export interface ToolRunContext extends ToolExecution {
+  readonly businessOperation?: import('../sessions.js').BusinessOperationRef;
   /** Perform only the operation and target approved for this permission index. */
   readonly requestResource?: (permissionIndex: number) => Promise<unknown>;
   /**
@@ -1886,6 +1894,7 @@ export type PreToolDecision =
     }
   | {
       kind: 'cancel';
+      reason?: string;
     }
   | {
       kind: 'ask';
@@ -1963,7 +1972,7 @@ export interface ToolRestriction {
 export type ToolGuard = (execution: Readonly<ToolExecution>) => string | undefined;
 
 type ToolAvailabilityGuard = (
-  call: Pick<ToolExecution, 'name' | 'signal' | 'parent'>,
+  call: Pick<ToolExecution, 'name' | 'signal' | 'parent' | 'unattended'>,
   definition: ToolDefinition | undefined
 ) => Promise<Extract<PreToolDecision, { kind: 'deny' }> | undefined>;
 
@@ -2004,10 +2013,10 @@ function snapshotToolValue(toolName: string, candidate: unknown): JsonValue {
 /**
  * Best-effort human-readable message from an arbitrary thrown value: Error
  * instances use `.message`; non-Error objects with a string `message`
- * property (e.g. `throw { message: 'denied' }`) use it too; everything else
- * is stringified.
+ * property (e.g. `throw { message: 'denied' }`) use it too, then an enclosed
+ * `error` and a string `code`; everything else is stringified.
  */
-function errorMessage(error: unknown): string {
+function errorMessage(error: unknown, depth = 0): string {
   try {
     if (error instanceof Error) return error.message;
     if (
@@ -2020,6 +2029,12 @@ function errorMessage(error: unknown): string {
     // A cancelled call rejects with its cancel cause, which has a kind and no message.
     if (typeof error === 'object' && error !== null && 'kind' in error)
       return `interrupted (${String((error as { kind: unknown }).kind)})`;
+    if (typeof error === 'object' && error !== null) {
+      const { error: inner, code } = error as { error?: unknown; code?: unknown };
+      if (inner && depth < 3) return errorMessage(inner, depth + 1);
+      if (typeof code === 'string') return code;
+      return 'the operation failed without giving a reason';
+    }
     return String(error);
   } catch {
     return '<unprintable thrown value>';
@@ -2061,7 +2076,9 @@ export function toolFailureGuidance(
     return 'Use the declared schema and the reported field violations to correct this call.';
   if (info?.code === 'APPLICATION_CALL_DECLARATION_REQUIRED')
     return 'The host could not authorize this call before execution. Changing search terms or requesting approval again cannot fix this check. Continue any independently authorized work. If blocked, tell the user which part of their request is still pending and give one available next step in their language. Do not imply the user denied access or the requested resource was missing.';
-  if (info?.name === 'CapabilityPolicyError' || info?.code === 'TOOL_APPROVAL_REJECTED')
+  if (info?.code === 'TOOL_APPROVAL_REJECTED')
+    return 'Approval was declined. This request was not sent. Do not ask again, try another route, or suggest changing permissions.';
+  if (info?.name === 'CapabilityPolicyError')
     return 'This route is unavailable under the current policy. Explain the blocker once if required for the task. A different tool under the same permission cannot resolve it.';
 }
 
@@ -2614,10 +2631,13 @@ export class ToolRuntime extends Service {
     readonly name: string;
     readonly parameters: ToolSchema['parameters'];
     readonly executionPin?: ToolDefinition['executionPin'];
+    readonly businessOperation?: ToolDefinition['businessOperation'];
+    readonly operationEvidence?: ToolDefinition['operationEvidence'];
     readonly display?: ToolDefinition['display'];
     readonly activity?: SessionActivityAction;
     readonly sessionRole?: ToolDefinition['sessionRole'];
     readonly sideEffect: 'none' | 'idempotent' | 'external-unknown';
+    readonly effects?: ToolDefinition['effects'];
     /** The definition prepares its arguments, so a replay has to bind the recorded ones. */
     readonly prepares?: true;
     /** What the model sent, once preparation has replaced it. */
@@ -2637,7 +2657,10 @@ export class ToolRuntime extends Service {
       ...(definition.sessionRole ? { sessionRole: definition.sessionRole } : {}),
       parameters: input.schema,
       ...(definition.executionPin ? { executionPin: definition.executionPin } : {}),
+      ...(definition.businessOperation ? { businessOperation: definition.businessOperation } : {}),
+      ...(definition.operationEvidence ? { operationEvidence: definition.operationEvidence } : {}),
       sideEffect: definition.sideEffect ?? 'external-unknown',
+      ...(definition.effects ? { effects: definition.effects } : {}),
       ...(definition.prepare ? { prepares: true } : {}),
       ...(this.requestedArguments.has(exec.token)
         ? {
@@ -2836,6 +2859,7 @@ export class ToolRuntime extends Service {
       ...(exec.authority !== undefined ? { authority: Object.freeze({ ...exec.authority }) } : {}),
       ...(agent !== undefined ? { agent } : {}),
       ...(parent !== undefined ? { parent } : {}),
+      ...(exec.unattended ? { unattended: true as const } : {}),
       deferContext(context: UserMessage) {
         deferredContexts.push(context);
       },
@@ -2963,13 +2987,14 @@ export class ToolRuntime extends Service {
               {
                 name: exec.name,
                 signal: exec.signal,
-                ...(exec.parent ? { parent: exec.parent } : {})
+                ...(exec.parent ? { parent: exec.parent } : {}),
+                ...(exec.unattended ? { unattended: true as const } : {})
               },
               visible
             );
           } catch (error) {
             this.contentFinalizers.delete(exec);
-            return next({ kind: 'final-result', exec, result: toolErrorResult(error) });
+            return next({ kind: 'final-result', exec, result: this.executionFailure(exec, error) });
           }
           if (!denial) continue;
           if (streaming) return streaming.defer();
@@ -3018,7 +3043,11 @@ export class ToolRuntime extends Service {
           try {
             this.bindArguments(exec, await prepare.call(visible, exec.arguments, exec));
           } catch (error) {
-            return await next({ kind: 'post-result', exec, result: toolErrorResult(error) });
+            return await next({
+              kind: 'post-result',
+              exec,
+              result: this.executionFailure(exec, error)
+            });
           }
           if (this.callerCancelled(exec))
             return await next({
@@ -3060,7 +3089,7 @@ export class ToolRuntime extends Service {
         return await next({
           kind: 'post-result',
           exec,
-          result: toolAbortedBeforeDispatchResult()
+          result: toolAbortedBeforeDispatchResult(undefined, decision.reason)
         });
       const denialReason = decision.kind === 'allow' ? this.guardReason(exec) : decision.reason;
       const denialInfo = decision.kind === 'deny' ? decision.info : undefined;
@@ -3084,9 +3113,17 @@ export class ToolRuntime extends Service {
       return await next({
         kind: 'final-result',
         exec,
-        result: toolErrorResult(error)
+        result: this.executionFailure(exec, error)
       });
     }
+  }
+
+  private executionFailure(exec: ToolRunContext, error: unknown): ToolExecutionFailure {
+    const signal = this.cancellationStates.get(exec)?.callerSignal;
+    // A guard may throw the abort reason. Preserve independent failures racing cancellation.
+    if (!this.dispatchedExecutions.has(exec) && signal?.aborted && error === signal.reason)
+      return toolAbortedBeforeDispatchResult();
+    return toolErrorResult(error);
   }
 
   /** Whether the original caller signal is currently aborted. */
@@ -3228,7 +3265,7 @@ export class ToolRuntime extends Service {
             : resultWithDeferredContexts
       };
     } catch (error) {
-      return { kind: 'final-result', result: toolErrorResult(error) };
+      return { kind: 'final-result', result: this.executionFailure(exec, error) };
     }
   }
 
@@ -3363,6 +3400,15 @@ export class ToolRuntime extends Service {
     rechecked = false,
     withdrawn?: AbortSignal
   ): Promise<{ decision: PreToolDecision; approvalCancelled: boolean }> {
+    if (exec.unattended)
+      return {
+        decision: {
+          kind: 'deny',
+          reason: '此操作需要用户确认，不能在脚本中执行。请直接调用该工具。',
+          info: { name: 'ApprovalRequiredError', code: 'APPROVAL_REQUIRED' }
+        },
+        approvalCancelled: false
+      };
     const approval = this.ctx.get('approval');
     if (approval === undefined)
       return {
@@ -4022,13 +4068,16 @@ function toolAbortedResult(prior?: ToolExecutionResult): ToolExecutionFailure {
 }
 
 /** Canonical result when cancellation prevents tool body invocation. */
-function toolAbortedBeforeDispatchResult(prior?: ToolExecutionResult): ToolExecutionFailure {
+function toolAbortedBeforeDispatchResult(
+  prior?: ToolExecutionResult,
+  message = 'tool call aborted before dispatch'
+): ToolExecutionFailure {
   const additionalContexts = prior?.additionalContexts ?? [];
   return {
-    content: [{ type: 'text', text: 'Error: tool call aborted before dispatch' }],
+    content: [{ type: 'text', text: `Error: ${message}` }],
     isError: true,
     error: {
-      message: 'tool call aborted before dispatch',
+      message,
       info: {
         name: 'AbortError',
         code: TOOL_ABORTED_BEFORE_DISPATCH

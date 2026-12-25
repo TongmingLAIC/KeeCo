@@ -8,6 +8,7 @@ import { Button, PrimaryActionButton, Radio } from '@keeco/components/basic';
 import { AUTH_METHOD_IDS } from '@keeco/contracts';
 import { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { connectionRemainingMs } from '@keeco/shared/pluginUI/connectionDeadline';
 import {
   sessionAuthorizations,
   type ServiceAuthorization,
@@ -36,21 +37,31 @@ export function SessionConnectionRequiredCard({
     authorizationWindow?: ReturnType<typeof reserveAuthorizationWindow>;
   } | null>(null);
   const requirement = request.requirement;
-  const authorizationScopes = [
-    ...new Set([...(requirement.authorizationScopes ?? []), ...requirement.requestedScopes])
-  ];
   const fixed = request.status === 'selected';
-  const selected = fixed ? request.selection?.connectionId : selectedConnectionId;
+  const pinned = request.pinnedConnectionId;
   const candidates = requirement.candidates.filter((candidate) => candidate.kind === 'local');
-  const expired = request.status === 'expired' || Date.parse(request.expiresAt) <= Date.now();
+  const choice = fixed ? request.selection?.connectionId : (pinned ?? selectedConnectionId);
+  const candidate = candidates.find((entry) => entry.connectionId === choice);
+  const selected = fixed || pinned || candidate || selectedConnected ? choice : undefined;
+  const reason = candidate?.authorization?.reason ?? requirement.reason;
+  const scopesFor = (connectionId?: string) => [
+    ...new Set([
+      ...(requirement.authorizationScopes ?? []),
+      ...(candidates.find((entry) => entry.connectionId === connectionId)?.authorization
+        ?.requestedScopes ?? requirement.requestedScopes)
+    ])
+  ];
+  const authorizationScopes = scopesFor(selected);
+  const hasExpired = () => connectionRemainingMs(request) === 0;
+  const expired = hasExpired();
   const actionable = !expired && (request.status === 'pending' || (fixed && !request.ready));
   const setup = actionable ? pluginStep : undefined;
   const preparing = useRef<ReturnType<typeof reserveAuthorizationWindow> | null>(null);
   const needsPermission =
-    requirement.reason === 'scope' && candidates.some((c) => c.serviceAuthorization);
+    reason === 'scope' &&
+    (candidate ? candidate.serviceAuthorization : candidates.some((c) => c.serviceAuthorization));
   const reauthorize =
-    !needsPermission &&
-    (fixed || (!selectedConnected && ['scope', 'reauth'].includes(requirement.reason)));
+    !needsPermission && (fixed || ((candidate || pinned) && ['scope', 'reauth'].includes(reason)));
   useEffect(() => {
     setDialog(null);
     return () => {
@@ -62,7 +73,8 @@ export function SessionConnectionRequiredCard({
     request.status,
     request.revision,
     request.requestDigest,
-    request.selection?.connectionId
+    request.selection?.connectionId,
+    pinned
   ]);
   const requiresSetup = !!setup;
   useEffect(() => {
@@ -70,12 +82,12 @@ export function SessionConnectionRequiredCard({
   }, [requiresSetup]);
   useEffect(() => () => dialog?.authorizationWindow?.cancel(), [dialog]);
   async function connect(connectionId?: string) {
-    if (Date.parse(request.expiresAt) <= Date.now() || preparing.current) return;
+    if (hasExpired() || preparing.current || (pinned && pinned !== connectionId)) return;
     const service =
-      requirement.providerId === requirement.connectorId &&
-      !authorizationScopes.length &&
-      (!connectionId ||
-        candidates.some((c) => c.connectionId === connectionId && c.serviceAuthorization)) &&
+      !scopesFor(connectionId).length &&
+      (connectionId
+        ? candidates.some((c) => c.connectionId === connectionId && c.serviceAuthorization)
+        : requirement.providerId === requirement.connectorId) &&
       sessionAuthorizations.get(requirement.providerId);
     const next = {
       ...(connectionId && { connectionId }),
@@ -89,7 +101,7 @@ export function SessionConnectionRequiredCard({
       const ready = await setup.action?.apply();
       if (popup && preparing.current !== popup) return;
       preparing.current = null;
-      if (!ready || Date.parse(request.expiresAt) <= Date.now()) {
+      if (!ready || hasExpired()) {
         popup?.cancel();
         return;
       }
@@ -103,8 +115,9 @@ export function SessionConnectionRequiredCard({
     if (
       !actionable ||
       fixed ||
-      Date.parse(request.expiresAt) <= Date.now() ||
+      hasExpired() ||
       providerId !== requirement.providerId ||
+      (pinned && pinned !== connectionId) ||
       (dialog?.connectionId && dialog.connectionId !== connectionId)
     )
       return;
@@ -123,7 +136,9 @@ export function SessionConnectionRequiredCard({
         </ul>
       )
     });
-  if (actionable && !setup && !fixed && (candidates.length > 0 || selected))
+  if (actionable && !setup && pinned && candidate)
+    fields.push({ label: interfaceCopy('账号'), value: candidate.label });
+  if (actionable && !setup && !pinned && !fixed && (candidates.length > 0 || selected))
     fields.push({
       label: interfaceCopy('选择连接'),
       value: (
@@ -148,14 +163,15 @@ export function SessionConnectionRequiredCard({
   const connectAfterSetup = pending && !selected && !candidates.length;
   const instructions =
     pending &&
+    !(pinned && reason === 'choose') &&
     interfaceCopy(
       needsPermission
         ? '请在 {{provider}} 插件的「管理权限」中启用「{{operation}}」，然后选择账号继续。'
-        : requirement.reason === 'choose'
+        : reason === 'choose'
           ? '请选择用于此次操作的账号。'
-          : requirement.reason === 'scope'
+          : reason === 'scope'
             ? '当前连接缺少此次操作所需的权限，需要补充授权后才能继续。'
-            : requirement.reason === 'reauth'
+            : reason === 'reauth'
               ? '当前连接已失效，需要重新授权后才能继续。'
               : '此操作需要连接 {{provider}}，目前尚无可用连接。',
       { provider: requirement.providerTitle, operation: requirement.operationTitle }
@@ -215,7 +231,7 @@ export function SessionConnectionRequiredCard({
                 {setup.action.label}
               </PrimaryActionButton>
             )}
-            {!setup && !fixed && candidates.length > 0 && (
+            {!setup && !fixed && !pinned && candidates.length > 0 && (
               <Button variant="outlined" disabled={busy} onClick={() => void connect()}>
                 {interfaceCopy('连接其他账号')}
               </Button>
@@ -225,14 +241,14 @@ export function SessionConnectionRequiredCard({
                 loading={busy}
                 disabled={busy || (!selected && candidates.length > 0) || (fixed && !selected)}
                 onClick={() => {
-                  if (Date.parse(request.expiresAt) <= Date.now()) return;
+                  if (hasExpired()) return;
                   if (selected && !reauthorize) void submit(selected);
                   else void connect(selected);
                 }}
               >
                 {interfaceCopy(
                   reauthorize && selected
-                    ? requirement.reason === 'scope'
+                    ? reason === 'scope'
                       ? '补充授权'
                       : '重新授权'
                     : selected || candidates.length > 0
@@ -281,7 +297,7 @@ export function SessionConnectionRequiredCard({
         onClose={() => setDialog(null)}
         providerId={requirement.providerId}
         providerTitle={requirement.providerTitle}
-        requestedScopes={authorizationScopes}
+        requestedScopes={scopesFor(dialog?.connectionId)}
         scopeTitles={requirement.scopeTitles}
         connectionId={dialog?.connectionId}
         returnToKind="session"

@@ -10,9 +10,9 @@
       "import": "./dist/index.js"
     },
     "./agenda": {
-      "keeco-source": "./src/modules/meeting-agenda/entry.ts",
-      "types": "./dist/modules/meeting-agenda/entry.d.ts",
-      "import": "./dist/releases/agenda/dist/plugin.mjs"
+      "keeco-source": "./src/modules/meeting-agenda/index.ts",
+      "types": "./dist/modules/meeting-agenda/index.d.ts",
+      "import": "./dist/modules/meeting-agenda/index.js"
     },
     "./agenda/automation-signals": {
       "types": "./dist/modules/meeting-agenda/automation-signals.d.ts",
@@ -1893,8 +1893,8 @@
       "import": "./src/modules/workflows/client/api/workflowInstallations.ts"
     },
     "./calendar": {
-      "keeco-source": "./src/modules/system/macos/calendar/entry.ts",
-      "types": "./dist/modules/system/macos/calendar/entry.d.ts",
+      "keeco-source": "./src/modules/system-records/calendar/entry.ts",
+      "types": "./dist/modules/system-records/calendar/entry.d.ts",
       "import": "./dist/releases/calendar/dist/plugin.mjs"
     },
     "./calendar/client": {
@@ -4780,8 +4780,8 @@
       "import": "./src/modules/system/android/app-usage/icon.svg"
     },
     "./system-calendar/icon.svg": {
-      "browser": "./src/modules/system/macos/calendar/icon.svg",
-      "import": "./src/modules/system/macos/calendar/icon.svg"
+      "browser": "./src/modules/system-records/calendar/icon.svg",
+      "import": "./src/modules/system-records/calendar/icon.svg"
     },
     "./system-calls/icon.svg": {
       "browser": "./src/modules/system/android/calls/icon.svg",
@@ -5145,9 +5145,9 @@
     },
     "./tencent-meeting/package.json": "./dist/releases/tencent-meeting/package.json",
     "./todos": {
-      "keeco-source": "./src/modules/personal-todos/entry.ts",
-      "types": "./dist/modules/personal-todos/entry.d.ts",
-      "import": "./dist/releases/todos/dist/plugin.mjs"
+      "keeco-source": "./src/modules/personal-todos/index.ts",
+      "types": "./dist/modules/personal-todos/index.d.ts",
+      "import": "./dist/modules/personal-todos/index.js"
     },
     "./todos/automation-signals": {
       "types": "./dist/modules/personal-todos/automation-signals.d.ts",
@@ -5415,7 +5415,52 @@
       "keeco-source": "./src/modules/external-agents/zcode/entry.ts",
       "import": "./dist/releases/zcode/dist/plugin.mjs"
     },
-    "./zcode/package.json": "./dist/releases/zcode/package.json"
+    "./zcode/package.json": "./dist/releases/zcode/package.json",
+    "./desktop-contacts/icon.svg": {
+      "browser": "./src/modules/system-records/contacts/icon.svg",
+      "import": "./src/modules/system-records/contacts/icon.svg"
+    },
+    "./desktop-reminders/icon.svg": {
+      "browser": "./src/modules/system-records/reminders/icon.svg",
+      "import": "./src/modules/system-records/reminders/icon.svg"
+    },
+    "./system-linux-notifications/icon.svg": {
+      "browser": "./src/modules/system/linux/notifications/icon.svg",
+      "import": "./src/modules/system/linux/notifications/icon.svg"
+    },
+    "./system-records/identity": {
+      "types": "./src/modules/system-records/identity.ts",
+      "browser": "./src/modules/system-records/identity.ts",
+      "import": "./dist/modules/system-records/identity.js"
+    },
+    "./system-records/client": {
+      "types": "./src/modules/system-records/client/index.tsx",
+      "browser": "./src/modules/system-records/client/index.tsx",
+      "import": "./src/modules/system-records/client/index.tsx"
+    },
+    "./composition/recorded-results": {
+      "keeco-source": "./src/composition/recorded-results.ts",
+      "types": "./dist/composition/recorded-results.d.ts",
+      "import": "./dist/composition/recorded-results.js"
+    },
+    "./desktop-contacts": {
+      "keeco-source": "./src/modules/system-records/contacts/entry.ts",
+      "types": "./dist/modules/system-records/contacts/entry.d.ts",
+      "import": "./dist/releases/desktop-contacts/dist/plugin.mjs"
+    },
+    "./desktop-contacts/package.json": "./dist/releases/desktop-contacts/package.json",
+    "./desktop-reminders": {
+      "keeco-source": "./src/modules/system-records/reminders/entry.ts",
+      "types": "./dist/modules/system-records/reminders/entry.d.ts",
+      "import": "./dist/releases/desktop-reminders/dist/plugin.mjs"
+    },
+    "./desktop-reminders/package.json": "./dist/releases/desktop-reminders/package.json",
+    "./linux-notifications": {
+      "keeco-source": "./src/modules/system/linux/notifications/entry.ts",
+      "types": "./dist/modules/system/linux/notifications/entry.d.ts",
+      "import": "./dist/releases/linux-notifications/dist/plugin.mjs"
+    },
+    "./linux-notifications/package.json": "./dist/releases/linux-notifications/package.json"
   },
   "files": [
     "dist",
@@ -5597,6 +5642,10 @@
     "@keeco/bench-skillsbench": "0.1.0",
     "@keeco/client-ui": "0.1.0",
     "@keeco/repository-hosting": "0.1.0",
-    "@keeco/plugin-permissions": "0.1.0"
+    "@keeco/plugin-permissions": "0.1.0",
+    "@keeco/kernel-api": "0.1.0"
+  },
+  "keeco": {
+    "tier": "domain"
   }
 }

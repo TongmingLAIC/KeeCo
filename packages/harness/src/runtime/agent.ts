@@ -62,6 +62,13 @@ import type { LlmCallConfig, ResolvedRetryPolicy } from './models.js';
 import type { AssembleContext } from './context.js';
 import type { JsonValue } from './values.js';
 
+const fixedToolLists = new WeakSet<object>();
+/** Requests keep the tool list this agent started with. Later changes stay in its history. */
+export function fixToolList(agent: Agent): void {
+  fixedToolLists.add(agent);
+}
+export const hasFixedToolList = (agent: Agent): boolean => fixedToolLists.has(agent);
+
 // ---------------------------------------------------------------------------
 // Agent identity and pending-work vocabulary
 // ---------------------------------------------------------------------------

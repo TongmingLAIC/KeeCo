@@ -56,7 +56,7 @@ import { formatMeetingClock } from './transcription';
 import { meetingMarkdown } from './markdown';
 import { meetingDetailSections, meetingTopicGroups } from './digest';
 import { nearbyMeetingAudio } from './audioEvidence';
-import { MeetingActionTodo, useMeetingTodos } from './MeetingActionTodo';
+import { MeetingActionTodo, useSystemReminders } from './MeetingActionTodo';
 import { MeetingEvidence } from './MeetingEvidence';
 import type { MeetingSource, MeetingDigest, SessionMeeting } from '@keeco/contracts';
 import { exportMeetingFile } from './meetingExport';
@@ -744,9 +744,7 @@ function MeetingRecordContent({
   const [locatedAudio, setLocatedAudio] = useState<string>();
   const audioPlayer = useRef<HTMLAudioElement>(null);
   const value = m.record;
-  const followups = useMeetingTodos(
-    tab === 'notes' && value?.digest?.actions.length ? value.sessionId : undefined
-  );
+  const reminders = useSystemReminders(tab === 'notes' && !!value?.digest?.actions.length);
   const revisions = history?.revisions ?? value?.revisions;
   useEffect(() => () => exportAbort.current?.abort(), []);
   useEffect(() => {
@@ -931,9 +929,7 @@ function MeetingRecordContent({
         key={`${value.id}:${value.revision}:${index}`}
         meeting={value}
         index={index}
-        linked={followups.todos}
-        confirmed={followups.confirmed}
-        refresh={followups.refresh}
+        reminders={reminders}
       />
     );
   }
@@ -1178,11 +1174,6 @@ function MeetingRecordContent({
               core: true,
               topic: true
             })}
-            {followups.failed && tab === 'notes' && (
-              <StatusNotice as="p" tone="info" role="status">
-                关联待办暂不可读。<Button onClick={followups.refresh}>重试</Button>
-              </StatusNotice>
-            )}
             {section(
               'actions',
               '下一步',

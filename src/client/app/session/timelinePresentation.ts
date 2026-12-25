@@ -2,6 +2,7 @@
 import type { LocalDocumentSave, TimelineFile } from './sessionTimelineFiles';
 import { externalAgentProfile } from '../../shared/assets/logos/coding-agents';
 import type { ConnectionInteractionView, SessionModelRetry } from '@keeco/contracts';
+import { connectionRemainingMs } from '@keeco/shared/pluginUI/connectionDeadline';
 import { record } from './callPresentation';
 import { savedProjectFile, type SavedProjectFile } from './callFilePresentation';
 import {
@@ -787,7 +788,7 @@ export function presentationEntries(
       const waitingConnection = connectionRequests.some(
         (request) =>
           request.runId === currentRunId &&
-          Date.parse(request.expiresAt) > Date.now() &&
+          connectionRemainingMs(request) > 0 &&
           (request.status === 'pending' || (request.status === 'selected' && !request.ready))
       );
       turn.live = pendingQuestion?.item

@@ -616,6 +616,8 @@ export * from './starmap-agent-groups.js';
 export * from './peer-session-attachments.js';
 
 export * from './system-calendar.js';
+export * from './system-notification.js';
+export * from './system-records.js';
 
 export * from './asset-localization.js';
 

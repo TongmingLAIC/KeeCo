@@ -196,6 +196,7 @@ export function createFeishuDomainWriter(options: FeishuDomainWriteBinding): Con
         requiredScopes: ['task:task:writeonly'],
         dataClasses,
         resourceType: 'feishu.task',
+        businessOperation: { scope: 'feishu.task', objectFields: ['taskId'], checkTool: '' },
         inputSchema: z.toJSONSchema(taskInput),
         timeoutMs: 30_000
       },
@@ -207,6 +208,11 @@ export function createFeishuDomainWriter(options: FeishuDomainWriteBinding): Con
         requiredScopes: ['sheets:spreadsheet'],
         dataClasses,
         resourceType: 'feishu.sheet-range',
+        businessOperation: {
+          scope: 'feishu.sheet',
+          objectFields: ['spreadsheetToken', 'sheetId'],
+          checkTool: ''
+        },
         inputSchema: z.toJSONSchema(sheetInput),
         timeoutMs: 30_000
       }

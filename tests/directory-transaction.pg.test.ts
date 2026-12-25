@@ -17,7 +17,9 @@ afterEach(async () => {
 });
 
 async function world(maxConnections: number) {
-  const config = await loadConfig('.local/test-database.yaml');
+  const config = await loadConfig(
+    process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+  );
   if (!config.database) throw new Error('Independent test PostgreSQL is required');
   const schema = `directory_transaction_${randomBytes(8).toString('hex')}`;
   const pool = createPool(

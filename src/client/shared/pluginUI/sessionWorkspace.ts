@@ -25,9 +25,14 @@ export type RegisterFileGuard = (
   guard?: () => boolean | Promise<boolean>,
   canReplacePreview?: () => boolean
 ) => void;
+export interface CapabilityProjectSeed {
+  title: string;
+  source: { kind: 'plugin'; id: string } | { kind: 'skill'; id: string; revisionId: string };
+}
 export interface SessionWorkspaceHost {
   workspaceScope: string;
   sessionId?: string;
+  liveRunId?: string;
   projectId: string | null;
   currentProjectId?: string | null;
   mobile: boolean;
@@ -51,6 +56,11 @@ export interface SessionWorkspaceHost {
     canReplacePreview: (key: string) => boolean;
   };
   readRevision?: (file: ProjectFileRevision & { projectId: string; path: string }) => void;
+  createSession?: (body: {
+    commandKey: string;
+    projectId: string;
+    title: string;
+  }) => Promise<{ sessionId: string }>;
   beforeNavigate?: () => boolean | void;
   onError: (error: string) => void;
   onAsk: (text: string, files?: File[], attachmentIds?: string[], hide?: boolean) => void;

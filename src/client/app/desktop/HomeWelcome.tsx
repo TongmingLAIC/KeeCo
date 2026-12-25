@@ -358,7 +358,7 @@ export function HomeWelcome({
       <div className="home-welcome-content">
         <div className="home-welcome-compose">
           <div className="home-welcome-title">
-            <h1>{interfaceCopy('一念为经，众智为纬')}</h1>
+            <h1>{interfaceCopy('一念起尘埃，众念筑经纬')}</h1>
             {loadingCards && (
               <span
                 className="home-welcome-loading"

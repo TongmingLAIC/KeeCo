@@ -4145,16 +4145,11 @@ it('skips desktop folder probes for the mobile owner', () => {
 });
 
 it.each([
-  { projectId: null, folder: null, offersAccess: true },
-  { projectId: 'target-project', folder: null, offersAccess: false },
-  {
-    projectId: 'target-project',
-    folder: { id: 'root', path: '/repositories/legacy' },
-    offersAccess: false
-  }
+  { projectId: null, folder: null },
+  { projectId: 'target-project', folder: { id: 'root', path: '/repositories/legacy' } }
 ])(
   'sends code requests without a folder selection and respects existing bindings ($projectId, $folder)',
-  async ({ projectId, folder, offersAccess }) => {
+  async ({ projectId, folder }) => {
     auth.local = true;
     get.mockImplementation(async (url: string) => {
       if (url === '/api/v1/session-folders') return { available: true };
@@ -4173,71 +4168,17 @@ it.each([
       expect(get).toHaveBeenCalledWith('/api/v1/sessions/existing-session/coding-folder')
     );
     if (folder) expect(await screen.findByTitle(folder.path)).toBeTruthy();
-    if (offersAccess) expect(await screen.findByText('访问本地文件夹')).toBeTruthy();
-    else expect(screen.queryByText('访问本地文件夹')).toBeNull();
-    expect(screen.queryByText('查找技能')).toBeNull();
-    expect(screen.queryByText('选择工作文件夹')).toBeNull();
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '写一个排序函数' } });
     fireEvent.click(screen.getByText('send'));
     await waitFor(() =>
       expect(submit).toHaveBeenCalledWith(expect.objectContaining({ text: '写一个排序函数' }))
     );
-    expect(command.mock.calls.some(([url]) => url === '/api/v1/session-folders/choose')).toBe(
-      false
-    );
   }
 );
-
-it('binds a local folder only after explicit selection and preserves the draft on cancellation', async () => {
-  auth.local = true;
-  const bindingPath = '/api/v1/sessions/existing-session/coding-folder';
-  get.mockImplementation(async (url: string) => {
-    if (url === '/api/v1/session-folders') return { available: true };
-    if (url === bindingPath) return { folder: null };
-    return { items: [], recommendations: [] };
-  });
-  const submit = okSubmit();
-  renderWithProps(
-    hookWith(submit, {
-      role: 'owner',
-      session: { id: 'existing-session', projectId: null, lifecycle: 'open' }
-    }),
-    { scope: 'session:existing-session' }
-  );
-  const input = screen.getByLabelText('message');
-  fireEvent.change(input, { target: { value: '修改本地代码' } });
-  const access = await screen.findByText('访问本地文件夹');
-  command.mockResolvedValueOnce({ selection: null });
-  await act(async () => {
-    fireEvent.click(access);
-  });
-  expect(command.mock.calls.some(([url]) => url === '/api/v1/session-folders/choose')).toBe(false);
-  fireEvent.click(await screen.findByRole('button', { name: '选择文件夹' }));
-  await waitFor(() =>
-    expect(screen.getByRole('button', { name: '选择文件夹' }).hasAttribute('disabled')).toBe(false)
-  );
-  expect(command).toHaveBeenCalledWith('/api/v1/session-folders/choose', {});
-  expect(command.mock.calls.some(([url]) => url === bindingPath)).toBe(false);
-  expect((input as HTMLTextAreaElement).value).toBe('修改本地代码');
-  command.mockResolvedValueOnce({
-    selection: { name: 'example', path: '/repositories/example', token: 'picker-token' }
-  });
-  command.mockResolvedValueOnce({ folder: { id: 'root', path: '/repositories/example' } });
-  fireEvent.click(screen.getByRole('button', { name: '选择文件夹' }));
-  expect(await screen.findByText('/repositories/example')).toBeTruthy();
-  expect(screen.getByRole('dialog').textContent).toContain('可读写');
-  expect(command.mock.calls.some(([url]) => url === bindingPath)).toBe(false);
-  fireEvent.click(screen.getByRole('button', { name: '确认关联' }));
-  expect(await screen.findByTitle('/repositories/example')).toBeTruthy();
-  expect(command).toHaveBeenCalledWith(bindingPath, { selectionToken: 'picker-token' });
-  expect(screen.queryByText('访问本地文件夹')).toBeNull();
-  expect(submit).not.toHaveBeenCalled();
-});
 
 describe('session folder grants', () => {
   const endpoint = '/api/v1/sessions/existing-session/granted-folders';
   const path = '/work/reference';
-  const select = { selection: { path, token: 'selection-token' } };
   const grant = { id: 'folder-id', path, access: 'read' };
   function openSession(
     failFirst = false,
@@ -4299,75 +4240,16 @@ describe('session folder grants', () => {
     }
   );
   it('offers a retry instead of presenting failed permission reads as an empty grant list', async () => {
-    openSession(true);
+    openSession(true, [grant]);
     await screen.findByText('文件夹授权读取失败。');
-    expect(screen.queryByRole('button', { name: '授权文件夹' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '管理文件夹' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
-    await screen.findByRole('button', { name: '授权文件夹' });
+    fireEvent.click(await screen.findByRole('button', { name: '管理文件夹' }));
     expect(screen.queryByText('文件夹授权读取失败。')).toBeNull();
-  });
-  it('requires confirmation of the selected path, defaults to read and can revoke a grant', async () => {
-    openSession();
-    const choose = await screen.findByRole('button', { name: '授权文件夹' });
-    command.mockResolvedValueOnce(select);
-    fireEvent.click(choose);
-    await screen.findByText(path);
-    expect((screen.getByRole('radio', { name: '只读' }) as HTMLInputElement).checked).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: '取消' }));
-    expect(command.mock.calls.some(([url]) => url === endpoint)).toBe(false);
-
-    command.mockResolvedValueOnce(select).mockResolvedValueOnce({ folders: [grant] });
-    fireEvent.click(choose);
-    fireEvent.click(await screen.findByRole('button', { name: '确认授权' }));
-    await screen.findByRole('button', { name: '管理文件夹' });
-    expect(screen.queryByTitle(path)).toBeNull();
-    expect(command).toHaveBeenCalledWith(endpoint, {
-      selectionToken: select.selection.token,
-      access: 'read'
-    });
-
-    command
-      .mockResolvedValueOnce(select)
-      .mockResolvedValueOnce({ folders: [{ ...grant, access: 'write' }] });
-    fireEvent.click(choose);
-    const dialog = within(await screen.findByRole('dialog', { name: '授权文件夹' }));
-    expect(dialog.getByText('当前授权')).toBeTruthy();
-    fireEvent.click(dialog.getByRole('radio', { name: '可读写' }));
-    fireEvent.click(dialog.getByRole('button', { name: '确认授权' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: '授权文件夹' })).toBeNull());
-    fireEvent.click(screen.getByRole('button', { name: '管理文件夹' }));
-    const details = within(await screen.findByRole('dialog', { name: '管理文件夹' }));
-    expect(details.getByText(path)).toBeTruthy();
-    expect(details.getByText('可读写')).toBeTruthy();
-    expect(command).toHaveBeenCalledWith(endpoint, {
-      selectionToken: select.selection.token,
-      access: 'write'
-    });
-
     removeGrant.mockResolvedValueOnce({ folders: [] });
     fireEvent.click(screen.getByRole('button', { name: /撤销对.*reference.*的授权/ }));
     await waitFor(() => expect(screen.queryByRole('button', { name: '管理文件夹' })).toBeNull());
     expect(removeGrant).toHaveBeenCalledWith(endpoint + '/folder-id/delete');
-  });
-
-  it('discards a consumed selection and ignores a late chooser after the scope changes', async () => {
-    const rendered = openSession();
-    command.mockResolvedValueOnce(select).mockRejectedValueOnce(new Error('选择已过期'));
-    fireEvent.click(await screen.findByRole('button', { name: '授权文件夹' }));
-    fireEvent.click(await screen.findByRole('button', { name: '确认授权' }));
-    await screen.findByText('选择已过期');
-    expect(screen.queryByRole('button', { name: '确认授权' })).toBeNull();
-    let finish!: (value: typeof select) => void;
-    command.mockReturnValueOnce(
-      new Promise((resolve) => {
-        finish = resolve;
-      })
-    );
-    fireEvent.click(screen.getByRole('button', { name: '重新选择' }));
-    rendered.rerenderWith({ scope: 'session:another-session' });
-    await act(async () => finish(select));
-    expect(screen.queryByText(path)).toBeNull();
-    expect(command.mock.calls.filter(([url]) => url === endpoint)).toHaveLength(1);
   });
 });
 

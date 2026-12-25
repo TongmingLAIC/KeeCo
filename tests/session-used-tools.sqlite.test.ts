@@ -222,4 +222,18 @@ it('returns only committed native call names by last use without reading argumen
     }
   });
   expect(await store.listNativeDiscoveredTools('active')).toEqual(['wide']);
+
+  expect(await store.readNativeHistoryBoundary('active')).toBeNull();
+  const withheld = { fromSeq: 4, throughSeq: 9 };
+  const request = (contextEvidence?: unknown) => ({
+    kind: 'model',
+    intent: { request: { contextEvidence } }
+  });
+  await call('dsh:native:boundary:3', request());
+  expect(await store.readNativeHistoryBoundary('active')).toEqual({});
+  await call('dsh:native:boundary:8', {
+    ...request([{ kind: 'keeco.references' }, { kind: 'keeco.history', value: { withheld } }]),
+    second: 6
+  });
+  expect(await store.readNativeHistoryBoundary('active')).toEqual({ withheld });
 });

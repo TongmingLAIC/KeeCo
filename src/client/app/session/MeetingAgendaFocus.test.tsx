@@ -314,7 +314,7 @@ it('retains the mobile agenda draft on a lost response and changes its key only 
   const { ApiError } = await import('@keeco/shared/api');
   const form = await import('@keeco/shared/hooks/useMobileForm');
   const mobile = vi.spyOn(form, 'useMobileForm').mockReturnValue(true);
-  const { mobilePersonalPayloads } = await import('@keeco/contracts/mobile-native-bridge');
+  const { personalAgendaInput } = await import('@keeco/contracts');
   const { personalAgenda } =
     await import('../../../../packages/plugins/src/modules/meeting-agenda/personal');
   const rows: import('../../../../packages/plugins/src/modules/meeting-agenda/recurrence').AgendaRow[] =
@@ -343,7 +343,7 @@ it('retains the mobile agenda draft on a lost response and changes its key only 
     state.snapshot = { sources: [source], events: rows };
     state.command.mockImplementation(async (_url, { action, ...body }) => {
       expect(action).toBe('create-personal-event');
-      const parsed = mobilePersonalPayloads['agenda.create'].parse(body);
+      const parsed = { commandKey: body.commandKey, event: personalAgendaInput.parse(body.event) };
       const saved = await agenda.create('owner', parsed.commandKey, parsed.event).catch((cause) => {
         throw new ApiError(cause.statusCode, cause.message, { error: { code: cause.code } });
       });

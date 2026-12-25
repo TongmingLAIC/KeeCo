@@ -111,7 +111,7 @@ it('prefers the current run and keeps historical receipts out of goal evidence',
   f.ledger.readToolEvidence.mockResolvedValue(original!.evidence as never);
   f.authorizeSource.mockClear();
   // A current Office receipt still needs its own resource owner; history cannot bypass it.
-  await expect(f.read({ callId: 'receipt' })).rejects.toThrow('office_run_evidence_unavailable');
+  await expect(f.read({ callId: 'receipt' })).rejects.toThrow('resource_evidence_unavailable');
   expect(f.authorizeSource).not.toHaveBeenCalled();
 });
 

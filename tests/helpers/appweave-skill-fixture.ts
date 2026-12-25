@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { decodePluginFiles } from '@keeco/plugins/composition/plugin-upload';
+import { decodePluginFiles } from '@keeco/plugin-platform/composition';
 
 interface TaskStore {
   create(kind: string, invocationId: string): { id: string };

@@ -125,7 +125,8 @@ export function permissionDirectory(
       const domain = obtain(id, tool?.serviceTitle || group.title);
       const risk =
         tool?.risk ??
-        (group.id === 'mcp-messages-writing' || entry.id === 'calendar.delete-event'
+        (group.id === 'mcp-messages-writing' ||
+        entry.id === 'feishu-application-calendar-write.delete-event'
           ? 'high-risk-write'
           : group.id === 'mcp-messages' || caps.get(entry.id)?.effect === 'none'
             ? 'read'

@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { configSchema, resolveMailProductApps } from '@keeco/config';
@@ -9,10 +12,15 @@ import {
   createSecretInputAuthMethod,
   personalHostFacts,
   type AttemptHandle,
-  type ConnectorExec
+  EgressService,
+  openSqliteConnectionCoreStore,
+  type ConnectionCoreStore
 } from '@keeco/connections';
-import { InMemoryCredentialStore } from '@keeco/credentials';
-import { AuthorizationPortService } from '@keeco/identity';
+import { credentialKey, InMemoryCredentialStore } from '@keeco/credentials';
+import { newEntityId } from '@keeco/ids';
+import { SqliteDatabase } from '@keeco/storage';
+import { KernelHost } from '@keeco/plugin-platform/kernel';
+import { AuthorizationPortService, DELEGATION_RESOURCE_TYPE } from '@keeco/identity';
 import { openComposition, personalLocalProfile, shippedDeclaration } from '@keeco/plugins';
 import { createMailPlugin } from '@keeco/plugins/mail';
 
@@ -22,10 +30,15 @@ const pkce = '@keeco/connections/auth-oauth-pkce';
 const hostFacts = personalHostFacts('desktop', { confidentialAppStorage: true });
 const localOrigin = 'http://127.0.0.1:9900';
 
-async function mountMail(options: Parameters<typeof createMailPlugin>[0] = {}) {
+async function mountMail(
+  options: Parameters<typeof createMailPlugin>[0] = {},
+  coreStore?: ConnectionCoreStore
+) {
   const ctx = new Context();
   const port = new AuthorizationPortService(ctx, { hostAuthority: 'account' });
-  const composition = openComposition(ctx, personalLocalProfile);
+  const kernel = new KernelHost(['connections', 'tools']);
+  const composition = openComposition(ctx, personalLocalProfile, undefined, kernel.ports);
+  const store = new InMemoryCredentialStore();
   onTestFinished(async () => {
     await composition.dispose();
     await ctx.fiber.dispose();
@@ -34,7 +47,8 @@ async function mountMail(options: Parameters<typeof createMailPlugin>[0] = {}) {
     {
       name: '@keeco/plugins/connections',
       plugin: createConnectionsPlugin({
-        store: new InMemoryCredentialStore(),
+        store,
+        ...(coreStore ? { coreStore, egress: new EgressService(ctx) } : {}),
         hostFacts,
         evaluatorPort: port,
         authorization: port
@@ -46,7 +60,7 @@ async function mountMail(options: Parameters<typeof createMailPlugin>[0] = {}) {
   ]);
   const baseline = port.evaluatorTypes();
   await composition.setEnabled(entry, true);
-  return { composition, connections: ctx.connections, port, baseline };
+  return { composition, connections: ctx.connections, port, baseline, store };
 }
 
 it('exposes only inbox reads and draft creation while the desktop mail plugin is active', async () => {
@@ -222,8 +236,14 @@ it.each([
 );
 
 it('requires the selected mailbox and permission to read the original when drafting a reply', async () => {
-  const { connections } = await mountMail();
-  const mail = connections.registry.connectorOf('mail')!;
+  const root = await mkdtemp(join(tmpdir(), 'keeco-mail-'));
+  const db = await SqliteDatabase.open(join(root, 'test.sqlite'));
+  onTestFinished(async () => {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  const core = await openSqliteConnectionCoreStore(db);
+  const { connections, port, store } = await mountMail({}, core);
   const email = 'owner@example.org';
   const host = 'imap.example.org';
   const login = { email, host, password: 'fixture' };
@@ -231,22 +251,74 @@ it('requires the selected mailbox and permission to read the original when draft
   expect(sameAccount(login, { ...login, password: 'updated' })).toBe(true);
   expect(sameAccount(login, { ...login, host: 'other.example.org' })).toBe(false);
   expect(sameAccount(login, { ...login, email: 'other@example.org' })).toBe(false);
-  const exec: ConnectorExec = {
-    signal: new AbortController().signal,
-    authority: { runId: 'run', callId: 'draft' },
-    secret: async () => login,
-    grant: { grantedScopes: [], disabledModules: [], enabledOperations: ['create-draft'] },
-    fetch: Object.assign(vi.fn<typeof fetch>(), { boundOrigins: [] }),
-    markEffectStarted: vi.fn()
-  };
+  const scope = { tenantId: newEntityId(), userId: newEntityId() };
+  const connectionId = newEntityId();
+  await core.insertConnection({
+    ...scope,
+    connectionId,
+    providerId: 'mail',
+    providerAppId: null,
+    externalAccountId: null,
+    authMethod: 'secret-input',
+    grantedScopes: [],
+    enabledOperations: ['create-draft'],
+    status: 'active',
+    credentialRevision: 1,
+    expiresAt: null,
+    displayLabel: 'Owner'
+  });
+  await store.modifyRecord(scope.tenantId, credentialKey('connection', connectionId), () => login);
+  const revoke = port.evaluator(DELEGATION_RESOURCE_TYPE, {
+    authority: 'account',
+    async evaluate() {
+      return {
+        effect: 'allow',
+        decisionId: newEntityId(),
+        policyVersion: 'fixture',
+        expiresAt: null,
+        obligations: []
+      };
+    }
+  });
+  const markEffectStarted = vi.fn();
+  const runId = newEntityId();
   const draft = { email, to: ['recipient@example.org'], subject: 'Re: Update', text: 'Thanks' };
   const reply = (mailbox: string) =>
-    mail.invoke('create-draft', { ...draft, replyTo: { mailbox, uidValidity: '2', uid: 1 } }, exec);
-  await expect(reply('other@example.org (imap.example.org)')).rejects.toMatchObject({
-    code: 'mail_account_mismatch'
-  });
+    connections.invocation!.invoke({
+      scope,
+      connectionId,
+      connectorId: 'mail',
+      operationId: 'create-draft',
+      principal: {
+        kind: 'agent-run',
+        scope,
+        runId,
+        delegationId: newEntityId(),
+        initiator: {
+          kind: 'account',
+          accountId: newEntityId(),
+          scope,
+          proof: { kind: 'session', sessionId: newEntityId() }
+        }
+      },
+      input: { ...draft, replyTo: { mailbox, uidValidity: '2', uid: 1 } },
+      call: {
+        runId,
+        callId: newEntityId(),
+        operationVersion: '1.0.0',
+        idempotencyKey: newEntityId()
+      },
+      markEffectStarted
+    });
+  await expect(reply('other@example.org (imap.example.org)')).rejects.toThrow(
+    '所选邮箱与邮件不匹配'
+  );
+  await expect(reply('owner@example.org (imap.example.org)')).rejects.toThrow(
+    '回复草稿需要读取原邮件'
+  );
+  revoke();
   await expect(reply('owner@example.org (imap.example.org)')).rejects.toMatchObject({
-    code: 'mail_reply_scope'
+    code: 'authorization_offline'
   });
-  expect(exec.markEffectStarted).not.toHaveBeenCalled();
+  expect(markEffectStarted).not.toHaveBeenCalled();
 });

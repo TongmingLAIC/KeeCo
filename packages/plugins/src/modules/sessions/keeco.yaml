@@ -134,6 +134,16 @@ spec:
         sessions:
           resourceType: sessions
           action: tools.load
+    tools.script:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: 批量读取并整理
+      description: 用一段脚本读取多个文件或网页，只返回需要的内容。 Read several files or pages with one script and return only what is needed.
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: tools.script
     agent.search:
       kind: session
       entry: keeco-sessions

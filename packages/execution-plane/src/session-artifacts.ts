@@ -3,75 +3,52 @@ import type { ToolDispatchIntent } from '@keeco/harness';
 import { isBindingIntact, type ExecutionBinding } from '@keeco/agent-runtime';
 import type { ResourceAuthority, SessionResourceStore } from '@keeco/session';
 import type { SessionResources } from '@keeco/session/portable';
-import { OFFICE_USE_CAPABILITY } from '@keeco/document/task-policy';
-import { OFFICE_PLUGIN_KEY } from '@keeco/plugins/composition/libraries/documents/authorization';
+import type { RecordedProduct, RecordedResultOwner } from '@keeco/kernel-api';
 
 /**
- * Recover artifact links from successful native or plugin Office receipts. The document
- * authority must confirm the exact owner/version/digest before a link is made.
- * Assistant prose and read-only inspections never create artifact facts.
- *
- * Evidence is read through a port (`OfficeCallEvidenceSource`).
- * `capabilityVersion: null` fails closed — a call whose version cannot be
- * proven never becomes an artifact fact.
+ * Links what successful calls saved to their conversation. The plugin states which calls save an
+ * object and how their result names it. The authority over the object must confirm its exact owner,
+ * version and digest before a link is made; assistant prose and reads never create one.
  */
 
-const OFFICE_OPERATIONS = [
-  'create',
-  'transact',
-  'compose',
-  'confirm',
-  'undo',
-  'redo',
-  'export',
-  'startgeneration',
-  'generatepage',
-  'updateoutline'
-] as const;
-const DIRECT_OFFICE_OPERATIONS = new Map<string, string>(
-  OFFICE_OPERATIONS.map((operation) => [`office.${operation}`, operation])
-);
-const OFFICE_CAPABILITIES = [
-  OFFICE_USE_CAPABILITY,
-  `plugin.${OFFICE_PLUGIN_KEY}`,
-  ...DIRECT_OFFICE_OPERATIONS.keys()
-];
+type Products = NonNullable<RecordedResultOwner['products']>;
 const PAGE = 100;
 
-export interface OfficeCallEvidence {
+export interface SavingCall {
   id: string;
   runId: string;
   capabilityId: string;
+  /** Null when the version cannot be proven; such a call never becomes a link. */
   capabilityVersion: string | null;
-  operation: string;
+  /** As the call names it. */
+  operation: string | null;
   binding: unknown;
   sourceInputSeq: number | null;
   answeringInputSeq: number | null;
   result: unknown;
 }
 
-export interface OfficeCallEvidenceQuery {
+export interface SavingCallQuery {
   afterId: string;
   limit: number;
   capabilityIds: readonly string[];
-  operations: readonly string[];
 }
 
 /** Read-only evidence port. It never writes the ledger and never links. */
-export interface OfficeCallEvidenceSource {
+export interface SavingCallSource {
   listSucceededCalls(
     scope: { tenantId: string },
     sessionId: string,
-    query: OfficeCallEvidenceQuery
-  ): Promise<OfficeCallEvidence[]>;
+    query: SavingCallQuery
+  ): Promise<SavingCall[]>;
 }
 
-const rejectedEvidence = (id: string, runId: string): OfficeCallEvidence => ({
+const rejectedCall = (id: string, runId: string): SavingCall => ({
   id,
   runId,
   capabilityId: '',
   capabilityVersion: null,
-  operation: '',
+  operation: null,
   binding: null,
   sourceInputSeq: null,
   answeringInputSeq: null,
@@ -82,12 +59,9 @@ const rejectedEvidence = (id: string, runId: string): OfficeCallEvidence => ({
  * Their value envelope is distinct from the retired agent_calls result shape.
  * Derive the admitted version only from that exact pin in the intact run seal.
  */
-const nativeOfficeEvidence = (
-  row: Record<string, EngineValue>,
-  query: OfficeCallEvidenceQuery
-): OfficeCallEvidence => {
+const nativeCall = (row: Record<string, EngineValue>, query: SavingCallQuery): SavingCall => {
   // Keep rejected rows in the page so a full invalid page cannot truncate replay.
-  const rejected = rejectedEvidence(
+  const rejected = rejectedCall(
     `native:${String(row['run_id'])}:${String(row['call_id'])}`,
     String(row['run_id'])
   );
@@ -109,18 +83,14 @@ const nativeOfficeEvidence = (
   )
     return rejected;
   const tool = binding.tools.find((tool) => tool.capability === intent.executionPin?.capability);
-  const operation =
-    intent.executionPin.operation ??
-    intent.arguments?.['operation'] ??
-    DIRECT_OFFICE_OPERATIONS.get(tool?.capability ?? '');
-  if (!tool || typeof operation !== 'string' || !query.operations.includes(operation))
-    return rejected;
+  if (!tool) return rejected;
+  const operation = intent.executionPin.operation ?? intent.arguments?.['operation'];
   return {
     id: rejected.id,
     runId: rejected.runId,
     capabilityId: tool.capability,
     capabilityVersion: tool.capabilityVersion,
-    operation,
+    operation: typeof operation === 'string' ? operation : null,
     binding,
     sourceInputSeq: numericOrNull(row['source_input_seq']),
     answeringInputSeq: numericOrNull(row['answering_input_seq']),
@@ -128,26 +98,18 @@ const nativeOfficeEvidence = (
   };
 };
 
-const legacyOfficeEvidence = (
-  row: Record<string, EngineValue>,
-  query: OfficeCallEvidenceQuery
-): OfficeCallEvidence => {
-  const operation = typeof row['operation'] === 'string' ? row['operation'] : '';
-  if (!query.operations.includes(operation))
-    return rejectedEvidence(String(row['id']), String(row['run_id']));
-  return {
-    id: String(row['id']),
-    runId: String(row['run_id']),
-    capabilityId: String(row['capability_id']),
-    capabilityVersion:
-      typeof row['capability_version'] === 'string' ? row['capability_version'] : null,
-    operation,
-    binding: parseJson(row['binding']),
-    sourceInputSeq: numericOrNull(row['source_input_seq']),
-    answeringInputSeq: numericOrNull(row['answering_input_seq']),
-    result: parseJson(row['result'])
-  };
-};
+const legacyCall = (row: Record<string, EngineValue>): SavingCall => ({
+  id: String(row['id']),
+  runId: String(row['run_id']),
+  capabilityId: String(row['capability_id']),
+  capabilityVersion:
+    typeof row['capability_version'] === 'string' ? row['capability_version'] : null,
+  operation: typeof row['operation'] === 'string' ? row['operation'] : null,
+  binding: parseJson(row['binding']),
+  sourceInputSeq: numericOrNull(row['source_input_seq']),
+  answeringInputSeq: numericOrNull(row['answering_input_seq']),
+  result: parseJson(row['result'])
+});
 
 const EVIDENCE_TABLES = [
   'agent_runs',
@@ -161,7 +123,7 @@ const EVIDENCE_TABLES = [
  * and `session_resource_links`. Until their owners have created them there is
  * no evidence: the reconciler must not invent links before then.
  */
-export class SqlOfficeCallEvidenceSource implements OfficeCallEvidenceSource {
+export class SqlSavingCallSource implements SavingCallSource {
   private ready = false;
 
   constructor(private readonly engine: Pick<StorageEngine, 'query' | 'describe'>) {}
@@ -177,8 +139,8 @@ export class SqlOfficeCallEvidenceSource implements OfficeCallEvidenceSource {
   async listSucceededCalls(
     scope: { tenantId: string },
     sessionId: string,
-    query: OfficeCallEvidenceQuery
-  ): Promise<OfficeCallEvidence[]> {
+    query: SavingCallQuery
+  ): Promise<SavingCall[]> {
     if (!(await this.tablesReady())) return [];
     const capabilities = query.capabilityIds.map(() => '?').join(',');
     const legacy = await this.engine.query(
@@ -209,10 +171,7 @@ export class SqlOfficeCallEvidenceSource implements OfficeCallEvidenceSource {
        ORDER BY 'native:' || c.run_id || ':' || c.call_id LIMIT ?`,
       [scope.tenantId, sessionId, query.afterId, ...query.capabilityIds, query.limit]
     );
-    return [
-      ...legacy.rows.map((row) => legacyOfficeEvidence(row, query)),
-      ...native.rows.map((row) => nativeOfficeEvidence(row, query))
-    ]
+    return [...legacy.rows.map(legacyCall), ...native.rows.map((row) => nativeCall(row, query))]
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
       .slice(0, query.limit);
   }
@@ -230,67 +189,61 @@ const parseJson = (value: EngineValue | undefined): unknown => {
 const numericOrNull = (value: unknown): number | null =>
   typeof value === 'number' && Number.isSafeInteger(value) ? value : null;
 
-const officeProduct = (
-  value: unknown
-): { documentId: string; version: number; digest: string } | null => {
-  if (!value || typeof value !== 'object') return null;
-  const result = value as { documentId?: unknown; version?: unknown; digest?: unknown };
+/** The object a call saved, once its tool, version and operation match what the run sealed. */
+function savedBy(
+  call: SavingCall,
+  products: readonly Products[],
+  tenantId: string
+): { readonly product: RecordedProduct; readonly userId: string } | null {
+  const owner = products.find(({ tools }) => Object.hasOwn(tools, call.capabilityId));
+  const binding = (call.binding ?? null) as ExecutionBinding | null;
+  const tool = binding?.tools.find((value) => value.capability === call.capabilityId);
+  if (!owner || !binding || !isBindingIntact(binding) || !tool) return null;
+  const performed = owner.tools[call.capabilityId] ?? null;
+  const operation = performed ?? call.operation;
+  const { tenantId: sealedTenant, subject } = binding.principal;
   if (
-    typeof result.documentId !== 'string' ||
-    !result.documentId ||
-    typeof result.version !== 'number' ||
-    !Number.isSafeInteger(result.version) ||
-    result.version < 1 ||
-    typeof result.digest !== 'string' ||
-    !/^(?:sha256:)?[a-f0-9]{64}$/.test(result.digest)
+    sealedTenant !== tenantId ||
+    subject.kind !== 'user' ||
+    call.capabilityVersion === null ||
+    tool.capabilityVersion !== call.capabilityVersion ||
+    operation === null ||
+    !owner.operations.includes(operation) ||
+    (performed !== null && call.operation !== null && call.operation !== performed) ||
+    (call.capabilityId.startsWith('plugin.')
+      ? call.capabilityId !== `plugin.${tool.plugin?.packageKey}` ||
+        !tool.plugin?.installationId ||
+        !tool.operations.includes(operation)
+      : tool.plugin !== null || tool.operations.length !== 0)
   )
     return null;
-  return { documentId: result.documentId, version: result.version, digest: result.digest };
-};
+  const product = owner.read(call.result);
+  return product && { product, userId: subject.id };
+}
 
 /** Host-neutral reconciler. */
 export class SessionArtifacts {
   constructor(
     private readonly resources: SessionResources,
     private readonly authority: Pick<ResourceAuthority, 'describe'>,
-    private readonly evidence: OfficeCallEvidenceSource
+    private readonly calls: SavingCallSource,
+    private readonly products: readonly Products[]
   ) {}
 
   async reconcile(scope: { tenantId: string }, sessionId: string): Promise<void> {
+    const capabilityIds = this.products.flatMap(({ tools }) => Object.keys(tools));
     let afterId = '';
-    for (;;) {
-      const page = await this.evidence.listSucceededCalls(scope, sessionId, {
+    while (capabilityIds.length) {
+      const page = await this.calls.listSucceededCalls(scope, sessionId, {
         afterId,
         limit: PAGE,
-        capabilityIds: OFFICE_CAPABILITIES,
-        operations: OFFICE_OPERATIONS
+        capabilityIds
       });
       for (const call of page) {
-        const binding = (call.binding ?? null) as ExecutionBinding | null;
-        const tool = binding?.tools.find((value) => value.capability === call.capabilityId);
-        const nativeOffice =
-          call.capabilityId === OFFICE_USE_CAPABILITY ||
-          DIRECT_OFFICE_OPERATIONS.get(call.capabilityId) === call.operation;
-        if (
-          !binding ||
-          !isBindingIntact(binding) ||
-          binding.principal.tenantId !== scope.tenantId ||
-          binding.principal.subject.kind !== 'user' ||
-          !tool ||
-          (nativeOffice
-            ? tool.plugin !== null || tool.operations.length !== 0
-            : tool.plugin?.packageKey !== OFFICE_PLUGIN_KEY ||
-              !tool.plugin.installationId ||
-              !tool.operations.includes(call.operation)) ||
-          call.capabilityVersion === null ||
-          tool.capabilityVersion !== call.capabilityVersion
-        )
-          continue;
-        const product = officeProduct(call.result);
-        if (!product) continue;
-        const actor = { type: 'human' as const, id: binding.principal.subject.id };
-        const resourceId = `document:${product.documentId}`;
-        const versionRef = `v${product.version}`;
+        const saved = savedBy(call, this.products, scope.tenantId);
+        if (!saved) continue;
+        const { resourceId, versionRef, digest } = saved.product;
+        const actor = { type: 'human' as const, id: saved.userId };
         const description = await this.authority.describe({
           ...scope,
           actor,
@@ -298,7 +251,7 @@ export class SessionArtifacts {
           resourceId,
           versionRef
         });
-        if (description?.digest !== `sha256:${product.digest.replace(/^sha256:/, '')}`) continue;
+        if (description?.digest !== `sha256:${digest}`) continue;
         await this.resources.link(scope, actor, sessionId, {
           relation: 'artifact_delivery',
           resourceId,

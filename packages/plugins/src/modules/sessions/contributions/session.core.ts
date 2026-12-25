@@ -1,6 +1,7 @@
 import type { CoreSessionTools } from '../../../composition/slots/session.core.js';
 import { catalogDiscoveryTools } from '@keeco/contracts';
 import { sessionAttachmentReader } from '../attachment-tool.js';
+import { scriptReader } from '../script-capability.js';
 export default {
   order: 0,
   value: [
@@ -11,6 +12,7 @@ export default {
         'catalog.consult',
         'catalog.result',
         'tools.load',
+        scriptReader.id,
         'agent.plan',
         'agent.finish',
         'agent.result',

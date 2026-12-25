@@ -4,6 +4,9 @@
   "private": true,
   "description": "Type driven schema validator",
   "license": "MIT",
+  "keeco": {
+    "tier": "contract"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

@@ -1,3 +1,4 @@
+import { recordedResultKind } from './helpers/recorded-results.js';
 import { describe, expect, it, vi } from 'vitest';
 import { NO_RESULT_EVIDENCE } from '@keeco/contracts/operation-result';
 import {
@@ -13,7 +14,8 @@ import {
   coreMemoryInputGuard,
   sessionEvidenceReceiptValue,
   SessionEvidenceReader,
-  withCoreMemoryEvidence
+  coreMemoryHistoryAuthority,
+  recordedHistoryAuthorizer
 } from '@keeco/execution-plane';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 import { readObservation } from '../packages/execution-plane/src/harness/tools.js';
@@ -136,9 +138,8 @@ async function fixture(native = false, part: 'result' | 'arguments' = 'result') 
   const reader: SessionEvidenceReader = new SessionEvidenceReader({
     store: f.store,
     messages: { createContextReader: () => ({ getCall, getMessage: async () => null }) },
-    authorizeSources: withCoreMemoryEvidence(
-      async (_run, entries) => entries.map(() => 'unsupported'),
-      () => memory,
+    authorizeSources: recordedHistoryAuthorizer(
+      [{ owner: recordedResultKind('memory'), history: coreMemoryHistoryAuthority(() => memory) }],
       { runs, reader: () => reader }
     )
   });

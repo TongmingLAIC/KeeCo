@@ -55,6 +55,21 @@ neverAllowed.addAddress('168.63.129.16', 'ipv4');
 neverAllowed.addAddress('fd00:ec2::254', 'ipv6');
 const publicV6 = new BlockList();
 publicV6.addSubnet('2000::', 3, 'ipv6');
+/** Connection failures that waiting can clear, unlike a rejected certificate. */
+const networkErrors: ReadonlySet<string> = new Set([
+  'EADDRNOTAVAIL',
+  'EAI_AGAIN',
+  'ECONNABORTED',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'EHOSTDOWN',
+  'EHOSTUNREACH',
+  'ENETDOWN',
+  'ENETUNREACH',
+  'ENOTFOUND',
+  'EPIPE',
+  'ETIMEDOUT'
+]);
 const fail = (): never => {
   throw Object.assign(
     new ProviderHttpError(
@@ -415,17 +430,35 @@ export function createModelProviderFetch(options: {
         lease.release(false);
         return beforeConnect(error);
       }
+      // Nothing is written until a direct connection opens or a proxy grants its tunnel.
+      let connected = false;
+      client.once('socket', (socket) => {
+        if (client.reusedSocket || !socket.connecting) connected = true;
+        else
+          socket.once(url.protocol === 'https:' ? 'secureConnect' : 'connect', () => {
+            connected = true;
+          });
+      });
+      client.once('proxyConnect', ({ statusCode }: { statusCode: number }) => {
+        if ([502, 503, 504].includes(statusCode))
+          client.destroy(Object.assign(new Error('proxy_tunnel_refused'), { code: 'ENETUNREACH' }));
+      });
       client.once('close', () => lease.release(complete));
-      client.on('error', (error) => {
+      client.on('error', (error: NodeJS.ErrnoException) => {
         complete = false;
-        const failure = new ProviderHttpError(
-          'provider_unreachable',
-          502,
-          'Model provider request failed'
+        const offline = request.signal.aborted || networkErrors.has(error.code ?? '');
+        reject(
+          Object.assign(
+            new ProviderHttpError(
+              'provider_unreachable',
+              502,
+              'Model provider request failed',
+              undefined,
+              connected || offline ? undefined : false
+            ),
+            connected ? {} : { dispatched: false }
+          )
         );
-        if (!proxyUrl && !client.reusedSocket && 'syscall' in error && error.syscall === 'connect')
-          Object.assign(failure, { dispatched: false });
-        reject(failure);
       });
       if (!request.body) client.end();
       else {

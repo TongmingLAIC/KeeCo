@@ -23,9 +23,12 @@ it('revalidates every live authority fact using only the supplied host transacti
     adapters: [
       {
         ...handle.adapter,
-        invoke: async (_operation, _credential, _input, context) => {
-          authority = context.authority;
-          return {};
+        personalGrant: {
+          ...handle.adapter.personalGrant,
+          invoke: async (_operation, _credential, _input, context) => {
+            authority = context.authority;
+            return {};
+          }
         }
       }
     ]

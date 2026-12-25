@@ -1,3 +1,4 @@
+import { recordedResourceUses } from '@keeco/plugins/composition/recorded-results';
 import { supportsFolderWriteRecovery } from '@keeco/execution-plane';
 import {
   executionValueDigest,
@@ -75,7 +76,7 @@ export class LocalFolderRunLedger extends LocalRunLedger {
     private readonly db: SqliteDatabase,
     private readonly runs: RunStore
   ) {
-    super(sqliteEngine(db), localRunLedgerOptions(db));
+    super(sqliteEngine(db), localRunLedgerOptions(db, { resourceUses: recordedResourceUses }));
   }
 
   async listRecoverableResourceCalls(

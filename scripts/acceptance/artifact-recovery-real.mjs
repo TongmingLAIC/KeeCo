@@ -575,6 +575,7 @@ try {
     });
     await page.getByRole('button', { name: 'review.md', exact: true }).click();
     const code = page.getByRole('textbox', { name: '编辑文档原文', exact: true });
+    await page.getByRole('button', { name: '源码', exact: true }).click();
     await code.waitFor();
     const edit = async (text) => {
       await code.focus();
@@ -588,9 +589,9 @@ try {
     );
     await write('# 外部更新\n最新已保存内容。\n', 2);
     await page.getByText('已载入文件的最新内容', { exact: true }).waitFor({ timeout: 25000 });
-    await page.getByRole('button', { name: '渲染文件', exact: true }).click();
+    await page.getByRole('button', { name: '预览', exact: true }).click();
     await page.getByRole('heading', { name: '外部更新', exact: true }).waitFor();
-    await page.getByRole('button', { name: '编辑源文件', exact: true }).click();
+    await page.getByRole('button', { name: '源码', exact: true }).click();
     await check('project_file_manual_save_external_refresh_and_markdown_preview');
     await edit('# 未保存草稿\n请保留我。\n');
     await write('# 冲突版本\n来自另一窗口。\n', 3);
@@ -598,8 +599,11 @@ try {
       .getByText('文件已有更新，未保存的修改已保留。请对照最新内容后继续。', { exact: true })
       .waitFor({ timeout: 25000 });
     assert.equal(await page.getByRole('button', { name: '保存', exact: true }).isEnabled(), false);
-    await page.getByText('对照最新文件内容', { exact: true }).click();
-    await page.locator('details pre').filter({ hasText: '来自另一窗口' }).waitFor();
+    await page
+      .getByRole('region', { name: '对照最新文件内容' })
+      .getByText('来自另一窗口', { exact: false })
+      .first()
+      .waitFor();
     const readRoute = '**/projects/*/files/entry?*';
     await page.route(readRoute, (route) =>
       route.fulfill({
@@ -619,7 +623,7 @@ try {
         exact: true
       })
       .waitFor();
-    await page.getByRole('button', { name: '渲染文件', exact: true }).click();
+    await page.getByRole('button', { name: '预览', exact: true }).click();
     await page.getByRole('heading', { name: '未保存草稿', exact: true }).waitFor();
     await check('project_conflict_and_failed_confirmed_reload_preserve_real_persistent_draft');
     await page.getByRole('button', { name: '保留草稿并继续编辑', exact: true }).click();

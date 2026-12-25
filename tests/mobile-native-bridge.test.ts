@@ -1485,18 +1485,26 @@ describe('native bridge trusted host seam', () => {
         detail: 'request envelope is not serializable JSON'
       }
     });
-    const unknown = await host.handle({
-      kind: 'request',
-      protocol: PROTOCOL,
-      key: KEY,
-      operation: 'shell.exec',
-      payload: null
-    });
-    expect(unknown).toMatchObject({
-      kind: 'failure',
-      key: KEY,
-      failure: { code: 'mobile_bridge_unknown_operation' }
-    });
+    for (const operation of [
+      'shell.exec',
+      'agenda.snapshot',
+      'contact.list',
+      'todo.list',
+      'account.todos'
+    ]) {
+      const unknown = await host.handle({
+        kind: 'request',
+        protocol: PROTOCOL,
+        key: KEY,
+        operation,
+        payload: null
+      });
+      expect(unknown, operation).toMatchObject({
+        kind: 'failure',
+        key: KEY,
+        failure: { code: 'mobile_bridge_unknown_operation' }
+      });
+    }
     const incompatible = await host.handle({
       kind: 'request',
       protocol: { major: 2, minor: 0 },

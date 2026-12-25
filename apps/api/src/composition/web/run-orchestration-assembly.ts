@@ -19,11 +19,13 @@ import {
   sessionPluginComposition,
   type InstallationLifecycleSurface,
   type RunBindingReader,
-  sessionCompactionEvents
+  sessionCompactionEvents,
+  sessionHistoryWithheldEvents
 } from '@keeco/execution-plane';
 import { readResourceIdentity } from '@keeco/identity';
 import type { MonitorService } from '@keeco/monitor';
 import { PgRunLedgerPort, SqlRunToolApprovalPort } from '@keeco/plugin-platform';
+import { recordedResourceUses } from '@keeco/plugins/composition/recorded-results';
 import { canCommitResource } from '@keeco/plugins/composition/session-policy';
 import type { Composition } from '@keeco/plugins';
 import type { RuntimePluginControls } from '@keeco/plugins/composition';
@@ -84,7 +86,11 @@ export function assembleRunLedger(deps: RunOrchestrationAssemblyDeps) {
   const { pool, config, runStore, composition, startupCleanup, runtime, installationLifecycle } =
     deps;
   const apiRunLedger = pool
-    ? new PgRunLedgerPort(pool, { canCommitResource, leaseMs: 30_000 })
+    ? new PgRunLedgerPort(pool, {
+        canCommitResource,
+        resourceUses: recordedResourceUses,
+        leaseMs: 30_000
+      })
     : null;
   // P11/V94 (审批继续): durable bridged tool approvals — same pool gate as
   // the ledger. The orchestrator mounts it on the bridge (the DSH loop's ask
@@ -281,7 +287,8 @@ export function assembleRunRouting(
                     sessionCompactionEvents(sessions)
                   )(input)
                 : false;
-            }
+            },
+            sessionHistoryWithheldEvents(sessions)
           ),
           onRoute: (runId, outcome, note) =>
             monitor.record({

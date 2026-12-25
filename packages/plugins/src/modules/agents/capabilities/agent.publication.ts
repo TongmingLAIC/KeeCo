@@ -1,6 +1,6 @@
 import type { AgentPublicationPort } from '../../../libraries/publication/agent.js';
 import { AppStoreError, type AppStoreSourceRecord } from '@keeco/plugin-platform/resources';
-import type { InstallationScope } from '../../../composition/installation-providers.js';
+import type { InstallationScope } from '@keeco/plugin-platform/composition/portable';
 import type { SkillDependencySource } from '../skill-dependency.js';
 import {
   AgentInstallationHost,

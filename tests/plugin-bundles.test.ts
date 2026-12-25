@@ -79,7 +79,7 @@ describe('versioned Cordis bundles', () => {
       version: pin.version,
       digest: pin.digest,
       plugin: plugin(),
-      openCode: async function* () {
+      readCode: async function* () {
         yield firstBytes;
       }
     };
@@ -88,7 +88,7 @@ describe('versioned Cordis bundles', () => {
       version: '2.0.0',
       digest: digest(secondBytes),
       plugin: plugin(),
-      openCode: async function* () {
+      readCode: async function* () {
         yield secondBytes;
       }
     };
@@ -102,7 +102,7 @@ describe('versioned Cordis bundles', () => {
       preparePublishedComposition(
         root,
         first,
-        [{ ...firstModule, openCode: secondModule.openCode }],
+        [{ ...firstModule, readCode: secondModule.readCode }],
         async () => undefined
       )
     ).rejects.toThrow('bytes do not match the publication');
@@ -232,7 +232,7 @@ describe('versioned Cordis bundles', () => {
           });
         }
       },
-      openCode: async function* () {
+      readCode: async function* () {
         yield apiBytes;
       }
     };
@@ -250,7 +250,7 @@ describe('versioned Cordis bundles', () => {
           });
         }
       },
-      openCode: async function* () {
+      readCode: async function* () {
         yield workerBytes;
       }
     };

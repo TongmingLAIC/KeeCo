@@ -22,12 +22,16 @@ import {
   validateReferenceAdoption,
   referenceRequestFacts,
   sessionHistoryProjection,
+  sectionsWithoutWithheld,
+  historyCuts,
   renderHistoryTranscript,
   historyContentDigest,
   ReferenceMaterialChangedError,
   type AgentReferenceAssembly,
   type AgentHistoryComposer,
+  type AgentInputValidatorIdentity,
   type RunSessionContext,
+  type WithheldHistory,
   type ModelToolSpec,
   type RunStore,
   type AgentReferenceComposer,
@@ -210,16 +214,61 @@ export interface NativeSessionHistoryContext {
   }>;
 }
 
+/** What a Run left out of its sealed history, read from the evidence of its own live request. */
+const withheldByEvidence = new WeakMap<object, WithheldHistory>();
+
+export function nativeWithheldHistory(
+  evidence: readonly { kind: string; value: unknown }[] | undefined
+): WithheldHistory | undefined {
+  const value = evidence?.find((entry) => entry.kind === 'keeco.history')?.value;
+  return value && typeof value === 'object' ? withheldByEvidence.get(value) : undefined;
+}
+
+const WITHHELD_NOTICE =
+  '此前的部分工具结果和回复，来源已无法核验，已从本轮上下文移除。用户的原话全部保留。需要这些内容时重新读取来源。读不到时，在回答中说明缺少哪部分，不要凭印象补写。';
+
+/** The sections a Run uses, with the reason when some are left out. */
+export function historySections(
+  sections: RunSessionContext['sections'],
+  withheld: WithheldHistory | undefined
+): RunSessionContext['sections'] {
+  return withheld
+    ? [
+        ...sectionsWithoutWithheld(sections, withheld),
+        { role: 'notice', text: WITHHELD_NOTICE, inputId: null }
+      ]
+    : sections;
+}
+
+const SOURCE_RECHECK_MS = 1_000;
+const HISTORY_CUT_BUDGET_MS = 60_000;
+
+/** The Run itself may not read this history. Leaving material out cannot help. */
+class RunHistoryRefused extends Error {}
+
+export interface HistoryWithheldFacts {
+  readonly run: Pick<RunRecord, 'id' | 'tenantId' | 'idempotencyKey'>;
+  readonly sessionId: string;
+  readonly answeringInputSeq?: number;
+}
+
 /** Host-owned bridge: one shared history policy, with native data-section encoding only. */
 export function nativeSessionHistoryContext(
-  runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
+  runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun' | 'readNativeHistoryBoundary'>,
   composer: AgentHistoryComposer,
   timeoutMs = 10_000,
   capacityOf?: NativeCapacityResolver,
-  compact?: import('./run-compaction.js').NativeRunCompaction
+  compact?: import('./run-compaction.js').NativeRunCompaction,
+  onWithheld?: (facts: HistoryWithheldFacts) => Promise<unknown>
 ): NativeSessionHistoryContext {
+  type AssembleInput = Parameters<NativeSessionHistoryContext['assemble']>[0];
+  // The first request seals how much history a Run uses. Its later replies build on
+  // that, so a source that fails afterwards stops the Run instead of moving the cut.
+  const boundaries = new WeakMap<RunSessionContext, { withheld?: WithheldHistory }>();
+
   async function bounded<T>(
     upstream: AbortSignal | undefined,
+    limitMs: number,
     operation: (signal: AbortSignal) => Promise<T>
   ): Promise<T> {
     const controller = new AbortController();
@@ -227,7 +276,7 @@ export function nativeSessionHistoryContext(
     signal.throwIfAborted();
     const timer = setTimeout(
       () => controller.abort(new Error('native_history_context_timed_out')),
-      timeoutMs
+      limitMs
     );
     timer.unref?.();
     let abort: (() => void) | undefined;
@@ -245,117 +294,200 @@ export function nativeSessionHistoryContext(
       if (abort) signal.removeEventListener('abort', abort);
     }
   }
+
+  async function draft(input: AssembleInput, withheld?: WithheldHistory) {
+    const snapshot = structuredClone(input.snapshot);
+    const sections = historySections(snapshot.sections, withheld);
+    // The sealed identity rides the return value instead of closure
+    // assignment — control-flow analysis cannot narrow closure-written
+    // locals at the use site (review 2026-10-09 #1).
+    const current = async (active: AbortSignal) => {
+      active.throwIfAborted();
+      const run = await runs.getRun(input.runId);
+      if (
+        !run ||
+        run.id !== input.runId ||
+        run.status !== 'running' ||
+        !run.input.principal ||
+        !run.binding ||
+        !isDeepStrictEqual(run.input.principal, run.binding.principal) ||
+        run.input.principal.tenantId !== run.tenantId ||
+        run.input.principal.workspaceId !== run.workspaceId ||
+        !isDeepStrictEqual(run.input.sessionContext, snapshot) ||
+        !(await runs.revalidateSessionRun?.(run.id))?.ok
+      )
+        throw new RunHistoryRefused('native_history_context_unauthorized');
+      active.throwIfAborted();
+      return {
+        run: { id: run.id, tenantId: run.tenantId, idempotencyKey: run.idempotencyKey },
+        facts: referenceRequestFacts({
+          runId: run.id,
+          principal: run.input.principal,
+          scope: { tenantId: run.tenantId, workspaceId: run.workspaceId },
+          sessionId: snapshot.sessionId,
+          ...(run.input.context ? { reference: run.input.context } : {})
+        }),
+        model: run.binding.model ?? null,
+        principal: run.input.principal as ExecutionPrincipal
+      };
+    };
+    const { run, facts, projected } = await bounded(input.signal, timeoutMs, async (signal) => {
+      const sealed = await current(signal);
+      // D-1/C-1: advisory capacity facts from the sealed model identity,
+      // bounded and cancellable (review 2026-10-09 #4) — an optional fact
+      // never blocks the projection. Failure omits the field; dispatch
+      // re-checks the budget itself.
+      const capacity =
+        capacityOf && sealed.model
+          ? await resolveNativeCapacity(
+              capacityOf,
+              {
+                identifier: sealed.model.identifier,
+                modelCatalogId: sealed.model.modelCatalogId ?? null,
+                principal: sealed.principal
+                  ? { tenantId: sealed.principal.tenantId, userId: sealed.principal.subject.id }
+                  : null
+              },
+              signal
+            )
+          : null;
+      return {
+        run: sealed.run,
+        facts: sealed.facts,
+        projected: await composer.projectHistory({
+          ...sealed.facts,
+          signal,
+          iteration: 0,
+          ...sessionHistoryProjection(sections),
+          tools: input.tools,
+          ...(capacity ? { capacity } : {})
+        })
+      };
+    });
+    if (projected.compactedEntryCount && !projected.historyAdoption)
+      throw new Error('native_history_adoption_unavailable');
+    const text = renderHistoryTranscript(projected.transcript);
+    const adoption = projected.historyAdoption
+      ? { ...projected.historyAdoption, containerDigest: historyContentDigest(text) }
+      : undefined;
+    let inputValidators: readonly AgentInputValidatorIdentity[] | undefined;
+    const validate = async (dispatchSignal?: AbortSignal) => {
+      await bounded(dispatchSignal, timeoutMs, async (active) => {
+        if (!isDeepStrictEqual((await current(active)).facts, facts))
+          throw new RunHistoryRefused('native_history_context_changed');
+        if (adoption)
+          await composer.validateHistory({ ...facts, signal: active }, structuredClone(adoption));
+        active.throwIfAborted();
+      });
+      // The composer repeats a slow check once with a longer window of its own.
+      await bounded(dispatchSignal, timeoutMs * 5, async (active) => {
+        const checked = await composer.validateInput?.(
+          {
+            ...facts,
+            transcript: projected.transcript,
+            ...(withheld ? { withheldHistory: withheld } : {}),
+            signal: active
+          },
+          inputValidators
+        );
+        inputValidators ??= checked;
+        active.throwIfAborted();
+      });
+    };
+    await validate(input.signal);
+    const value = {
+      strategyVersion: projected.strategyVersion,
+      ...(adoption ? { adoption } : {}),
+      ...(withheld ? { withheld } : {})
+    };
+    if (withheld) withheldByEvidence.set(value, withheld);
+    return {
+      run,
+      withheld,
+      assembly: {
+        text,
+        validate,
+        ...(adoption || withheld ? { evidence: { kind: 'keeco.history', value } } : {})
+      }
+    };
+  }
+
+  /** A source may be busy or restarting, so it is asked again before anything is left out. */
+  async function repeated(input: AssembleInput, withheld?: WithheldHistory) {
+    try {
+      return await draft(input, withheld);
+    } catch (error) {
+      input.signal?.throwIfAborted();
+      if (error instanceof RunHistoryRefused) throw error;
+      await new Promise((resolve) => setTimeout(resolve, SOURCE_RECHECK_MS));
+      input.signal?.throwIfAborted();
+      return draft(input, withheld);
+    }
+  }
+
+  /** Keep the longest part of the history whose every source passes. Each candidate runs
+   * all checks itself, so no failure has to be interpreted to decide what may stay. */
+  async function longestVerified(input: AssembleInput) {
+    try {
+      return await repeated(input);
+    } catch (error) {
+      input.signal?.throwIfAborted();
+      const cuts = historyCuts(input.snapshot.sections);
+      if (error instanceof RunHistoryRefused || !cuts.length) throw error;
+      const until = Date.now() + HISTORY_CUT_BUDGET_MS;
+      let verified: Awaited<ReturnType<typeof draft>>;
+      try {
+        verified = await draft(input, cuts[0]);
+      } catch {
+        input.signal?.throwIfAborted();
+        throw error;
+      }
+      let kept = 0;
+      let refused = cuts.length;
+      while (refused - kept > 1 && Date.now() < until) {
+        const middle = (kept + refused) >> 1;
+        try {
+          verified = await draft(input, cuts[middle]);
+          kept = middle;
+        } catch {
+          input.signal?.throwIfAborted();
+          refused = middle;
+        }
+      }
+      return verified;
+    }
+  }
+
   return {
     format: 'transcript',
     ...(compact ? { compact } : {}),
     assemble: async (input) => {
-      const assembly = await bounded(input.signal, async (signal) => {
-        const snapshot = structuredClone(input.snapshot);
-        // The sealed identity rides the return value instead of closure
-        // assignment — control-flow analysis cannot narrow closure-written
-        // locals at the use site (review 2026-10-09 #1).
-        const current = async (active: AbortSignal) => {
-          active.throwIfAborted();
-          const run = await runs.getRun(input.runId);
-          if (
-            !run ||
-            run.id !== input.runId ||
-            run.status !== 'running' ||
-            !run.input.principal ||
-            !run.binding ||
-            !isDeepStrictEqual(run.input.principal, run.binding.principal) ||
-            run.input.principal.tenantId !== run.tenantId ||
-            run.input.principal.workspaceId !== run.workspaceId ||
-            !isDeepStrictEqual(run.input.sessionContext, snapshot) ||
-            !(await runs.revalidateSessionRun?.(run.id))?.ok
-          )
-            throw new Error('native_history_context_unauthorized');
-          active.throwIfAborted();
-          return {
-            facts: referenceRequestFacts({
-              runId: run.id,
-              principal: run.input.principal,
-              scope: { tenantId: run.tenantId, workspaceId: run.workspaceId },
-              sessionId: snapshot.sessionId,
-              ...(run.input.context ? { reference: run.input.context } : {})
-            }),
-            model: run.binding.model ?? null,
-            principal: run.input.principal as ExecutionPrincipal
-          };
-        };
-        const sealed = await current(signal);
-        const facts = sealed.facts;
-        // D-1/C-1: advisory capacity facts from the sealed model identity,
-        // bounded and cancellable (review 2026-10-09 #4) — an optional fact
-        // never blocks the projection. Failure omits the field; dispatch
-        // re-checks the budget itself.
-        const capacity =
-          capacityOf && sealed.model
-            ? await resolveNativeCapacity(
-                capacityOf,
-                {
-                  identifier: sealed.model.identifier,
-                  modelCatalogId: sealed.model.modelCatalogId ?? null,
-                  principal: sealed.principal
-                    ? { tenantId: sealed.principal.tenantId, userId: sealed.principal.subject.id }
-                    : null
-                },
-                signal
-              )
-            : null;
-        const projected = await composer.projectHistory({
-          ...facts,
-          signal,
-          iteration: 0,
-          ...sessionHistoryProjection(snapshot.sections),
-          tools: input.tools,
-          ...(capacity ? { capacity } : {})
-        });
-        if (projected.compactedEntryCount && !projected.historyAdoption)
-          throw new Error('native_history_adoption_unavailable');
-        const text = renderHistoryTranscript(projected.transcript);
-        const adoption = projected.historyAdoption
-          ? { ...projected.historyAdoption, containerDigest: historyContentDigest(text) }
-          : undefined;
-        const inputValidators = await composer.validateInput?.({
-          ...facts,
-          transcript: projected.transcript,
-          signal
-        });
-        const validate = (dispatchSignal?: AbortSignal) =>
-          bounded(dispatchSignal, async (active) => {
-            if (!isDeepStrictEqual((await current(active)).facts, facts))
-              throw new Error('native_history_context_changed');
-            if (adoption)
-              await composer.validateHistory(
-                { ...facts, signal: active },
-                structuredClone(adoption)
-              );
-            await composer.validateInput?.(
-              { ...facts, transcript: projected.transcript, signal: active },
-              inputValidators
+      const recorded =
+        boundaries.get(input.snapshot) ??
+        (await bounded(
+          input.signal,
+          timeoutMs,
+          async () => (await runs.readNativeHistoryBoundary?.(input.runId)) ?? undefined
+        ));
+      const { run, withheld, assembly } = recorded
+        ? await repeated(input, recorded.withheld).catch((cause: unknown) => {
+            input.signal?.throwIfAborted();
+            if (cause instanceof RunHistoryRefused) throw cause;
+            throw new Error(
+              '任务进行中，之前引用的一份资料已无法核验，任务已停止，避免继续使用它。重新发送消息后，会在不含这份资料的情况下继续。',
+              { cause }
             );
-            active.throwIfAborted();
-          });
-        return {
-          text,
-          validate,
-          ...(adoption
-            ? {
-                evidence: {
-                  kind: 'keeco.history',
-                  value: {
-                    strategyVersion: projected.strategyVersion,
-                    adoption
-                  }
-                }
-              }
-            : {})
-        };
-      });
-      // Projection and the final re-read each have a bounded, cancellable window.
-      // A slow projection must not consume the deadline for rechecking live authority.
-      await assembly.validate(input.signal);
+          })
+        : await longestVerified(input);
+      boundaries.set(input.snapshot, withheld ? { withheld } : {});
+      if (withheld && !recorded)
+        await onWithheld?.({
+          run,
+          sessionId: input.snapshot.sessionId,
+          ...(input.snapshot.answeringInputSeq === undefined
+            ? {}
+            : { answeringInputSeq: input.snapshot.answeringInputSeq })
+        }).catch(() => {});
       return assembly;
     }
   };

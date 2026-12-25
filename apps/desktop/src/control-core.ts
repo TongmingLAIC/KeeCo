@@ -3,7 +3,8 @@ import {
   desktopWorkspaceFileSchema,
   nativeBrowserRequestSchema,
   meetingJoinUrl,
-  systemCalendarRequest,
+  parseSystemRecordsRequest,
+  systemNotification,
   hostNetworkTarget,
   hostNetworkRoute,
   type DesktopFileDelivery,
@@ -11,10 +12,10 @@ import {
   type DesktopOriginalFile,
   type HostNetworkResolver,
   type MeetingLaunchReceipt,
-  type SystemCalendarPort
+  type SystemNotification,
+  type SystemRecordAction,
+  type SystemRecordsPort
 } from '@keeco/contracts/desktop-host';
-import { parseAgendaReminderBatch } from './agenda-notifications.js';
-import type { AgendaReminderBatch, AgendaReminderReceipt } from '@keeco/contracts';
 /**
  * Protocol core for the private host-control channel.
  *
@@ -70,6 +71,11 @@ export interface ManagedFilePort {
   prepare(input: DesktopFileDelivery, active: () => boolean): Promise<CommitManagedFile | null>;
 }
 
+export interface SystemRecordsHost {
+  readonly actions: readonly SystemRecordAction[];
+  readonly run: SystemRecordsPort;
+}
+
 export interface HostControlSessionOptions {
   /** Hex nonce written to the 0600 handshake file at startup. */
   nonce: string;
@@ -82,8 +88,9 @@ export interface HostControlSessionOptions {
   resolveSystemProxy?: HostNetworkResolver;
   onBatteryPower?: () => boolean;
   openMeeting?: (url: string, meetingCode?: string) => Promise<MeetingLaunchReceipt | void>;
-  systemCalendar?: SystemCalendarPort;
-  syncAgendaReminders?: (batch: AgendaReminderBatch) => Promise<AgendaReminderReceipt>;
+  systemRecords?: SystemRecordsHost;
+  /** Absent where the system shows no notifications. */
+  showNotification?: (notification: SystemNotification) => void;
   hostInfo: ControlHostInfo;
   /** Sanitized diagnostics only: event codes, never payloads or paths. */
   log?: (event: string, detail?: string) => void;
@@ -197,8 +204,10 @@ export class HostControlSession {
               ? { onBatteryPower: this.options.onBatteryPower() }
               : {}),
             ...(this.options.resolveSystemProxy ? { systemProxy: true } : {}),
-            ...(this.options.systemCalendar ? { systemCalendar: true } : {}),
-            ...(this.options.syncAgendaReminders ? { agendaReminders: true } : {})
+            ...(this.options.systemRecords
+              ? { systemRecords: this.options.systemRecords.actions }
+              : {}),
+            ...(this.options.showNotification ? { systemNotifications: true } : {})
           });
         case 'network.resolveProxy': {
           const target = hostNetworkTarget.safeParse(envelope.body['url']);
@@ -227,11 +236,13 @@ export class HostControlSession {
             };
           }
         }
-        case 'agenda.calendar':
-          if (!this.options.systemCalendar) throw new Error('calendar_unavailable');
+        case 'system.records':
+          if (!this.options.systemRecords) throw new Error('system_records_unavailable');
           return this.ok(
             envelope.id,
-            await this.options.systemCalendar(systemCalendarRequest.parse(envelope.body['request']))
+            await this.options.systemRecords.run(
+              parseSystemRecordsRequest(envelope.body['request'])
+            )
           );
         case 'vault.status':
           return this.ok(envelope.id, await this.options.vault.status());
@@ -321,18 +332,19 @@ export class HostControlSession {
               close: false
             };
           return this.ok(envelope.id, { path: await this.options.chooseProject() });
-        case 'agenda.reminders': {
-          const batch = parseAgendaReminderBatch(envelope.body['batch']);
-          if (!batch || !this.options.syncAgendaReminders)
+        case 'system.notify': {
+          const notification = systemNotification.safeParse(envelope.body['notification']);
+          if (!notification.success || !this.options.showNotification)
             return {
               reply: this.error(
                 envelope.id,
-                'agenda_reminders_unavailable',
-                'Native agenda reminders are unavailable.'
+                'system_notifications_unavailable',
+                'System notifications are unavailable.'
               ),
               close: false
             };
-          return this.ok(envelope.id, await this.options.syncAgendaReminders(batch));
+          this.options.showNotification(notification.data);
+          return this.ok(envelope.id, {});
         }
         case 'meeting.open': {
           const url =

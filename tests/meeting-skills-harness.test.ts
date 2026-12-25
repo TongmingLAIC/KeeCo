@@ -6,6 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
+import { callableTools } from '../scripts/acceptance/native-tool-result.mjs';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { meetingSkillDefinitions } from '../packages/plugins/src/modules/meeting/index.js';
@@ -28,7 +29,9 @@ it('refuses direct meeting skill pins and lets the model read the skill and full
       const body = JSON.parse(Buffer.concat(parts).toString());
       let call: { name: string; arguments: string } | undefined;
       if (body.tools?.length) {
-        const names = body.tools.map((tool: { function: { name: string } }) => tool.function.name);
+        const names = callableTools(body).map(
+          (tool: { function: { name: string } }) => tool.function.name
+        );
         if (step === 0)
           call = {
             name: 'tools_load',

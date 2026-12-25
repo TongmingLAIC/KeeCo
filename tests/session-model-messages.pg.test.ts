@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -223,6 +224,7 @@ it.skipIf(!existsSync(configPath))(
       ]);
       await new SessionItemProjection({ store }).advance(scope, 'session');
       const context = new SessionContextService({
+        recordedResults: recordedResultFacts,
         store,
         admission: new PgSessionAdmission(pool),
         runs: {

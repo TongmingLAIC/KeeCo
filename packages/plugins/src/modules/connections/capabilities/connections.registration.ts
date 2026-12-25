@@ -1,6 +1,6 @@
 import type { PluginRegistration } from '../../../composition/mount.js';
-import type { RuntimePluginControls } from '../../../composition/control.js';
-import { authMethodRegistration } from '../../../composition/connection-auth.js';
+import type { RuntimePluginControls } from '@keeco/plugin-platform/composition/portable';
+import { authMethodRegistration } from '@keeco/plugin-platform/composition';
 import {
   connectionsProjection,
   createConnectionsPlugin,

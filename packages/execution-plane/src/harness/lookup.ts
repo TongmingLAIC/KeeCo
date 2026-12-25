@@ -2,7 +2,7 @@ import { readSources } from '@keeco/plugins/composition/session-policy';
 import { toolResultPolicy } from '@keeco/plugins/composition/tool-results';
 import type { CallCorrelationRecord, ToolDispatchIntent } from '@keeco/harness';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
-import { publicWebLookup } from '@keeco/plugins/composition/tool-discovery';
+import { publicWebLookup } from '@keeco/plugin-platform/composition/portable';
 import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
 import { hasToolResultFailure } from '../tool-result-preview.js';
 import { nativeResultText } from './tool-content.js';

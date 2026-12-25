@@ -106,7 +106,7 @@ it.each(['success', 'expansion', 'late'])(
       },
       () => now
     );
-    const rotated = await createFeishuCalendarConnector(api).refresh({
+    const rotated = await createFeishuCalendarConnector(api).personalGrant.refresh({
       ...app,
       ...input.credential,
       scopes: [...input.grantedScopes, 'offline_access'],

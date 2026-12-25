@@ -18,6 +18,7 @@ import {
   ConnectionRefreshService,
   createConnectionsPlugin
 } from '@keeco/connections';
+import { mailOAuthHooks } from '../packages/plugins/src/modules/mail/oauth.js';
 import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 // Isolated real SQLite/encryption/HTTP protocol fixture; no external account or model acceptance.
@@ -132,6 +133,78 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 const request = () => ({ tenantId, connectionId, expectedRevision: 1 });
+
+it.each([
+  ['original', 200, 'active', 2],
+  ['different', 200, 'reauth_required', 1],
+  ['unknown', 503, 'active', 1]
+] as const)(
+  'only publishes a refreshed token for the bound mailbox (%s)',
+  async (sub, code, state, revision) => {
+    const providerId = 'google-mail';
+    const token = 'https://oauth2.googleapis.com/token';
+    const identity = 'https://openidconnect.googleapis.com/v1/userinfo';
+    const email = 'user@example.org';
+    const sent: [string, string | null][] = [];
+    registry.provider({
+      id: providerId,
+      title: 'Mail',
+      appTypes: ['personal'],
+      clientTypes: ['public'],
+      authMethods: ['oauth-pkce'],
+      scopes: {},
+      endpoints: { origins: [token, identity].map((url) => new URL(url).origin) },
+      hooks: mailOAuthHooks(providerId),
+      redirectPolicy: 'manual',
+      transport: {
+        prepare: async () => ({
+          send: async (request) => {
+            sent.push([request.url, request.headers.get('authorization')]);
+            return request.url === token
+              ? Response.json({ access_token: 'new', refresh_token: 'rotated', expires_in: 3600 })
+              : Response.json({ sub, email, email_verified: true }, { status: code });
+          }
+        })
+      }
+    });
+    const { appId: providerAppId } = await store.saveApp({
+      providerId,
+      appType: 'personal',
+      clientType: 'public',
+      clientId: 'client',
+      redirectUris: [],
+      tenantId,
+      owner: { kind: 'account', id: newEntityId() }
+    });
+    const { id: externalAccountId } = await store.upsertExternalAccount({
+      providerId,
+      providerAppId,
+      subject: 'original',
+      label: email,
+      tenantKey: null
+    });
+    await db.query(
+      "UPDATE connections SET provider_id=?, provider_app_id=?, external_account_id=?, auth_method='oauth-pkce' WHERE id=?",
+      [providerId, providerAppId, externalAccountId, connectionId]
+    );
+    await services[0]!.refresh(request());
+    expect(sent).toEqual([
+      [token, null],
+      [identity, 'Bearer new']
+    ]);
+    expect(await store.connectionOf(connectionId)).toMatchObject({
+      status: state,
+      credentialRevision: revision
+    });
+    expect(
+      await credentials.readRecord(tenantId, credentialKey('connection', connectionId))
+    ).toEqual(
+      revision === 2
+        ? { accessToken: 'new', refreshToken: 'rotated' }
+        : { accessToken: 'old', refreshToken: 'first' }
+    );
+  }
+);
 
 it('coalesces same-host and cross-host refresh and reuses a newer revision for a late 401', async () => {
   const results = await Promise.all([

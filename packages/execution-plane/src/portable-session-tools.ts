@@ -13,12 +13,15 @@ import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
 import { assertSessionToolNamespace } from '@keeco/plugins/composition/tool-namespace';
 import { resolveBoundToolCall } from './bound-tool-call.js';
 
+type Register = (tool: BuiltinToolContribution) => () => void;
+
 /** Host-registered session tools with the same durable dispatch fence as desktop tools. */
 export class PortableSessionTools implements ExecutionTarget {
   readonly id = 'session-tools';
   readonly kind = 'local-trusted' as const;
   readonly trusted = true;
-  private readonly tools: readonly BuiltinToolContribution[];
+  private tools: readonly BuiltinToolContribution[];
+  private readonly followers = new Map<Register, Map<BuiltinToolContribution, () => void>>();
   constructor(
     private readonly store: RunStore,
     tools: readonly BuiltinToolContribution[],
@@ -31,6 +34,43 @@ export class PortableSessionTools implements ExecutionTarget {
   ) {
     for (const tool of tools) assertSessionToolNamespace(tool.id);
     this.tools = [...tools];
+  }
+  get capabilities(): string[] {
+    return this.tools.map((tool) => tool.id);
+  }
+  /** Adds tools whose owner may stop. Each leaves the runtime when its owner does. */
+  registerOwnedContributions(tools: readonly BuiltinToolContribution[]): void {
+    for (const tool of tools) {
+      if (!tool.lifecycle?.active) throw new Error('native_tool_owner_unavailable');
+      assertSessionToolNamespace(tool.id);
+      if (this.canExecute(tool.id)) throw new Error('native_tool_contribution_conflict');
+      tool.lifecycle.onDispose(() => {
+        this.tools = this.tools.filter((entry) => entry !== tool);
+        for (const held of this.followers.values()) {
+          held.get(tool)?.();
+          held.delete(tool);
+        }
+      });
+      this.tools = [...this.tools, tool];
+      for (const [register, held] of this.followers) held.set(tool, register(tool));
+    }
+  }
+  /** Registers the current and every later tool elsewhere until the returned release. */
+  follow(register: Register): () => void {
+    const held = new Map<BuiltinToolContribution, () => void>();
+    this.followers.set(register, held);
+    const release = () => {
+      this.followers.delete(register);
+      for (const retract of held.values()) retract();
+      held.clear();
+    };
+    try {
+      for (const tool of this.tools) held.set(tool, register(tool));
+    } catch (error) {
+      release();
+      throw error;
+    }
+    return release;
   }
   canExecute(id: string) {
     return this.tools.some((tool) => tool.id === id);

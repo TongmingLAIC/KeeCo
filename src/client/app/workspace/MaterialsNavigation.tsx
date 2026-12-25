@@ -5,7 +5,6 @@ import type {
   ResourceNavigation,
   ResourceSection
 } from '@keeco/shared/pluginUI/resourceNavigation';
-import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { apiQuery } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
@@ -158,17 +157,16 @@ const useNavigation = composeContributionHooks(
 
 type NavigationItem = Pick<ResourceSection, 'key' | 'label' | 'icon' | 'href'> & {
   heading?: string;
-  size?: number;
   state?: unknown;
 };
 
 function useSections(
   area: MaterialArea,
-  current: string
+  current: string,
+  presentation: 'sidebar' | 'tabs'
 ): {
   sections: readonly NavigationItem[];
   selected: string;
-  grouped?: boolean;
 } {
   const [params] = useSearchParams();
   const { state } = useLocation();
@@ -206,45 +204,39 @@ function useSections(
       current === 'self' && (type === 'document' || type === 'attachment') ? type : current;
     return { sections, selected };
   }
-  const sections = visibleSections(area).filter(({ key }) => {
-    const panel = filePanel(key);
-    return !panel || panelAvailable(panel);
-  });
-  const panel = area === 'files' ? filePanel(current) : undefined;
-  const param = panel?.navigationParam;
-  const directory = sections.find((item) => item.key === current);
-  if (!directory || !param || !panel?.navigationGroups?.length)
-    return { sections, selected: current };
+  let selected = current;
+  const sections = visibleSections(area).flatMap<NavigationItem>((directory) => {
+    const panel = filePanel(directory.key);
+    if (panel && !panelAvailable(panel)) return [];
+    const param = panel?.navigationParam;
+    const active = directory.key === current;
+    if (
+      area !== 'files' ||
+      (presentation === 'tabs' && !active) ||
+      !param ||
+      !panel?.navigationGroups?.length
+    )
+      return [directory];
 
-  const entries = panel.navigationGroups.flatMap(({ label: heading, items }) =>
-    items.map(({ scene, label, icon }, index) => ({
-      key: scene ? current + ':' + scene : current,
-      label,
-      icon,
-      state,
-      size: scene ? 20 : 24,
-      href: scene ? directory.href + '&' + new URLSearchParams({ [param]: scene }) : directory.href,
-      ...(index === 0 ? { heading } : {})
-    }))
-  );
-  const active = current + ':' + params.get(param);
-  const otherPlaces = sections
-    .filter((item) => item !== directory)
-    .map((item) => ({
-      ...item,
-      icon:
-        item.key === 'self'
-          ? spectrumIcons.folder
-          : item.key === 'local'
-            ? spectrumIcons.desktop
-            : item.icon,
-      size: 24
-    }));
-  return {
-    grouped: true,
-    sections: [...otherPlaces, ...entries],
-    selected: entries.some((item) => item.key === active) ? active : current
-  };
+    const scene = active ? params.get(param) : null;
+    return panel.navigationGroups.flatMap(({ label: heading, items }) =>
+      items.map((item, index) => {
+        const key = item.scene ? directory.key + ':' + item.scene : directory.key;
+        if (item.scene === scene) selected = key;
+        return {
+          key,
+          label: item.label,
+          icon: item.icon,
+          state: active ? state : undefined,
+          href: item.scene
+            ? directory.href + '&' + new URLSearchParams({ [param]: item.scene })
+            : directory.href,
+          ...(index === 0 ? { heading } : {})
+        };
+      })
+    );
+  });
+  return { sections, selected };
 }
 
 /** Flat section chips for the session window's materials main tab. */
@@ -284,7 +276,7 @@ export function MaterialsMobileHead({
   current: string;
   owner?: 'page' | 'workspace';
 }) {
-  const { sections, selected } = useSections(area, current);
+  const { sections, selected } = useSections(area, current, 'tabs');
   const [params] = useSearchParams();
   if (area === 'knowledge' && resourceSection(current)?.hideMobileNavigation?.(params, owner))
     return null;
@@ -328,25 +320,25 @@ export function MaterialsNavigation({
   sidebar?: WorkspaceSidebar | undefined;
 }) {
   const recent = useMaterialHistory()?.items ?? [];
-  const { sections, selected, grouped } = useSections(area, current);
+  const { sections, selected } = useSections(area, current, 'sidebar');
   return (
     <nav
       className="materials-navigation"
-      data-grouped={grouped}
+      data-area={area}
       id={sidebar?.id}
       hidden={sidebar?.open === false}
       aria-label={interfaceCopy(area === 'files' ? '文件位置' : '知识分类')}
     >
       <h2>{interfaceCopy(area === 'files' ? '文件' : '知识')}</h2>
       <div className="materials-places">
-        {sections.map(({ key, label, icon: Icon, href, size, heading, state }) => (
+        {sections.map(({ key, label, icon: Icon, href, heading, state }) => (
           <Fragment key={key}>
             {heading && <h3>{interfaceCopy(heading)}</h3>}
             <Link to={href} state={state} aria-current={key === selected ? 'page' : undefined}>
               <Icon
                 data-icon={key}
                 data-active={key === selected || undefined}
-                size={size ?? 17}
+                size={area === 'files' ? 20 : 17}
                 strokeWidth={1.7}
                 aria-hidden
               />
@@ -354,18 +346,18 @@ export function MaterialsNavigation({
             </Link>
           </Fragment>
         ))}
+        {area === 'files' && recent.length > 0 && (
+          <>
+            <h3>{interfaceCopy('最近')}</h3>
+            {recent.map((item) => (
+              <Link key={item.href} to={item.href} title={item.name}>
+                <FileTypeIcon name={item.name} mediaType={item.mediaType} size={20} />
+                <span>{item.name}</span>
+              </Link>
+            ))}
+          </>
+        )}
       </div>
-      {area === 'files' && !grouped && recent.length > 0 && (
-        <div className="materials-recent">
-          <h2>{interfaceCopy('最近')}</h2>
-          {recent.map((item) => (
-            <Link key={item.href} to={item.href} title={item.name}>
-              <FileTypeIcon name={item.name} line size={16} />
-              <span>{item.name}</span>
-            </Link>
-          ))}
-        </div>
-      )}
     </nav>
   );
 }

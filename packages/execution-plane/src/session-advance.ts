@@ -1363,7 +1363,7 @@ export class SessionAdvance {
               : {}),
             status,
             kind: call.kind,
-            attemptCount: 1,
+            attemptCount: call.intent?.notDispatched || call.receipt?.previouslyApplied ? 0 : 1,
             sourceInputSeq: run.sourceInputSeq ?? null,
             answeringInputSeq: run.answeringInputSeq ?? null,
             timelineAt: call.intentRecordedAt ?? changedAt,

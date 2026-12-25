@@ -1,7 +1,6 @@
 import { App, ConfigProvider } from '@keeco/components/basic';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { useState } from 'react';
 import { ProjectFileEditor, ProjectFileReader } from './ProjectFileEditor';
 import { readProjectFileContent } from './projectFileContent';
 import { writeProjectFile, readProjectFileBlob } from '@keeco/plugins/projects/client/projectApi';
@@ -23,62 +22,24 @@ vi.mock('@keeco/components/advanced/fileExplorer/FileContentDiff', () => ({
     </section>
   )
 }));
-const officeMock = vi.hoisted(() => ({
-  instance: null as {
-    trigger: ReturnType<typeof vi.fn>;
-    focus: ReturnType<typeof vi.fn>;
-  } | null,
-  setPresent: null as ((present: boolean) => void) | null
+vi.mock('@keeco/plugins/documents/client/OfficeCodeEditor', () => ({
+  OfficeCodeEditor: ({
+    value,
+    onChange,
+    readOnly
+  }: {
+    value: string;
+    onChange: (value: string) => void;
+    readOnly: boolean;
+  }) => (
+    <textarea
+      aria-label="项目原文"
+      value={value}
+      readOnly={readOnly}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  )
 }));
-
-vi.mock('@keeco/plugins/documents/client/OfficeCodeEditor', async () => {
-  const { useEffect, useState } = await import('react');
-  return {
-    OfficeCodeEditor: ({
-      value,
-      onChange,
-      readOnly,
-      onMount,
-      onDispose
-    }: {
-      value: string;
-      onChange: (value: string) => void;
-      readOnly: boolean;
-      onMount?: (instance: {
-        trigger: ReturnType<typeof vi.fn>;
-        focus: ReturnType<typeof vi.fn>;
-      }) => void;
-      onDispose?: () => void;
-    }) => {
-      const [present, setPresent] = useState(true);
-      useEffect(() => {
-        officeMock.setPresent = setPresent;
-        return () => {
-          officeMock.setPresent = null;
-        };
-      }, []);
-      useEffect(() => {
-        if (!present) return;
-        const instance = { trigger: vi.fn(), focus: vi.fn() };
-        officeMock.instance = instance;
-        onMount?.(instance);
-        return () => {
-          officeMock.instance = null;
-          onDispose?.();
-        };
-      }, [present]);
-      if (!present) return null;
-      return (
-        <textarea
-          aria-label="项目原文"
-          value={value}
-          readOnly={readOnly}
-          onChange={(event) => onChange(event.target.value)}
-        />
-      );
-    }
-  };
-});
 const file = {
   path: 'a.ts',
   version: 4,
@@ -222,7 +183,7 @@ it.each([true, false])(
   }
 );
 
-it('rereads the original binary after a workspace change and on manual refresh', async () => {
+it('rereads the original binary after a workspace change and a failed update check', async () => {
   const actions = document.createElement('div');
   document.body.append(actions);
   try {
@@ -260,7 +221,12 @@ it('rereads the original binary after a workspace change and on manual refresh',
         expect.any(AbortSignal)
       )
     );
-    vi.mocked(readProjectFileContent).mockResolvedValue(image(6));
+    expect(screen.queryByRole('button', { name: '重新读取文件' })).toBeNull();
+    vi.mocked(readProjectFileContent)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(image(6));
+    fireEvent(window, new CustomEvent('keeco-project-files-changed', { detail: 'p' }));
+    await screen.findByRole('button', { name: '重新读取文件' });
     fireEvent.click(screen.getByRole('button', { name: '重新读取文件' }));
     await waitFor(() =>
       expect(readProjectFileBlob).toHaveBeenLastCalledWith(
@@ -460,7 +426,8 @@ it('preserves a durable draft when a confirmed reload fails', async () => {
     const input = await screen.findByLabelText<HTMLTextAreaElement>('项目原文');
     fireEvent.change(input, { target: { value: 'important draft' } });
     vi.mocked(readProjectFileContent).mockRejectedValue(new Error('offline'));
-    fireEvent.click(screen.getByRole('button', { name: '重新读取文件' }));
+    fireEvent(window, new CustomEvent('keeco-project-files-changed', { detail: 'p' }));
+    fireEvent.click(await screen.findByRole('button', { name: '重新读取文件' }));
     fireEvent.click(await screen.findByRole('button', { name: '放弃修改' }));
     await screen.findByText('offline');
     expect(input.value).toBe('important draft');
@@ -506,11 +473,7 @@ it('preserves a conflicting draft and guards closing until the user decides to d
     expect(await decision).toBe(false);
     vi.mocked(writeProjectFile).mockResolvedValue({ file: { ...file, version: 5 } });
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
-    await waitFor(() =>
-      expect((screen.getByRole('button', { name: '保存' }) as HTMLButtonElement).disabled).toBe(
-        true
-      )
-    );
+    await waitFor(() => expect(screen.queryByRole('button', { name: '保存' })).toBeNull());
     expect(await guard()).toBe(true);
   } finally {
     actions.remove();
@@ -580,33 +543,30 @@ it('recovers failed-save content after remount, keeps the old baseline and block
   expect(((await screen.findByLabelText('项目原文')) as HTMLTextAreaElement).value).toBe('remote');
 });
 
-it('drops the editor reference when the editor is destroyed inside a live tab, so undo and redo never reach a disposed instance', async () => {
-  const Harness = () => {
-    const [container, setContainer] = useState<HTMLDivElement | null>(null);
-    return (
-      <App>
-        <div ref={setContainer} data-testid="file-actions" />
-        <ProjectFileEditor
-          projectId="p"
-          path="a.ts"
-          tabKey="p:a.ts"
-          actionsContainer={container}
-          registerGuard={() => {}}
-        />
-      </App>
+it('previews the unsaved source and keeps the draft when switching modes', async () => {
+  const actions = document.createElement('div');
+  document.body.append(actions);
+  try {
+    render(
+      <ProjectFileEditor
+        projectId="p"
+        path="draft.md"
+        tabKey="p:draft.md"
+        actionsContainer={actions}
+        registerGuard={vi.fn()}
+      />
     );
-  };
-  render(<Harness />);
-  await screen.findByLabelText('项目原文');
-  await waitFor(() => expect(officeMock.instance).toBeTruthy());
-  fireEvent.click(screen.getByRole('button', { name: '撤销' }));
-  expect(officeMock.instance!.trigger).toHaveBeenCalledWith('workbench', 'undo', null);
-  // The editor dies (preview switch, binary change, tab teardown) while the page lives on.
-  await act(async () => {
-    officeMock.setPresent?.(false);
-  });
-  expect(officeMock.instance).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '撤销' }));
-  fireEvent.click(screen.getByRole('button', { name: '重做' }));
-  expect(officeMock.instance).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: '源码' }));
+    expect(screen.queryByRole('button', { name: '保存' })).toBeNull();
+    const input = await screen.findByRole('textbox');
+    fireEvent.change(input, { target: { value: '# Draft' } });
+    fireEvent.click(screen.getByRole('button', { name: '预览' }));
+    await screen.findByRole('heading', { name: 'Draft' });
+    expect(screen.getByRole('button', { name: '保存' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '源码' }));
+    expect(screen.getByDisplayValue('# Draft')).toBe(input);
+    expect(writeProjectFile).not.toHaveBeenCalled();
+  } finally {
+    actions.remove();
+  }
 });

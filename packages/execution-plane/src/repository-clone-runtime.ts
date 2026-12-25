@@ -1,3 +1,4 @@
+import { currentHostPlatform } from '@keeco/connections';
 import { constants } from 'node:fs';
 import {
   copyFile,
@@ -21,8 +22,6 @@ import {
 import { ProjectError } from '@keeco/session/portable';
 import { type ProjectGitCommandResult } from '@keeco/session';
 import { ContainerRepositoryGitRuntime } from './repository-git-runtime.js';
-import { currentHostPlatform } from '@keeco/connections';
-
 type Input = Parameters<RepositoryCloneRunner['run']>[0];
 const targetChanged = () =>
   new ProjectError('project_conflict', '目标目录已出现其他内容，请核对后继续；下载结果已保留。');

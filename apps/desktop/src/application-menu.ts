@@ -10,7 +10,6 @@ export const MENU_DESTINATIONS = [
   { label: '应用', path: '/applications' },
   { label: '应用商店', path: '/market' },
   { label: '通知', path: '/notifications' },
-  { label: '日程', path: '/session/agenda' },
   { label: '我的', path: '/profile' }
 ] as const;
 

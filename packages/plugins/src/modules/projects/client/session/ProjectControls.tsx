@@ -4,7 +4,11 @@ import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
-import { Button as ControlButton, IconButton } from '@keeco/components/basic/Controls';
+import {
+  BorderlessButtons,
+  Button as ControlButton,
+  IconButton
+} from '@keeco/components/basic/Controls';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import type {
   ProjectCatalogView,
@@ -675,7 +679,7 @@ export function ProjectPicker({
     }
   }
   return (
-    <>
+    <BorderlessButtons value>
       <PickerPopover
         overlaySize="compact"
         open={open && !disabled}
@@ -854,7 +858,7 @@ export function ProjectPicker({
           choose(project);
         }}
       />
-    </>
+    </BorderlessButtons>
   );
 }
 
@@ -915,6 +919,7 @@ function LocalProjectContext({ project }: { project: ProjectView }) {
       <ProjectFolderSummary project={project} />
       {branches?.branches.length ? (
         <ControlButton
+          type="text"
           htmlType="button"
           className="sess-text-button"
           aria-label={interfaceCopy('当前分支：{{v0}}，切换分支', {

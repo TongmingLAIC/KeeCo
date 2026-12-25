@@ -3,13 +3,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider, type Location } from 'react-router-dom';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { MobileShellProvider, MobileShellTopBar } from '@keeco/components/mobile/MobileShell';
-import PersonalContactsPage from '@keeco/plugins/directory/client/PersonalContactsPage';
 import { starmapMarketHref, starmapProjection } from '@keeco/plugins/starmap/client';
 import * as mobileDevice from '@keeco/shared/api/mobileDevice';
 import { loginLandingPath } from '@keeco/shared/auth/loginFlow';
 import { MOBILE_FORM_QUERY } from '@keeco/shared/hooks/useMobileForm';
 import { UISurfaceProvider } from '@keeco/shared/pluginUI/index';
-import { TodoHomeSection } from '../../desktop/TodoHomeSection';
 import { createApplicationUI } from '../../plugins/runtime';
 import StarmapPage from '../../../../../packages/plugins/src/modules/starmap/client/StarmapPage';
 import { MobileCapabilities } from './MobileCapabilities';
@@ -67,8 +65,6 @@ async function openTool(entry: Partial<Location> = { pathname: '/market' }, star
   const router = createMemoryRouter(
     [
       { path: '/market', element: <MobileCapabilities /> },
-      { path: '/contacts', element: <PersonalContactsPage /> },
-      { path: '/', element: <TodoHomeSection /> },
       { path: '/starmap', element: <StarmapPage /> },
       { path: '*', element: <div /> }
     ],
@@ -190,8 +186,6 @@ it('respects browser cancellation and explains how to continue without the brows
 });
 
 it.each([
-  ['我的待办', '/?homeView=todos', false],
-  ['我的联系人', '/contacts', false],
   ['KeeCo 链图', '/starmap', true],
   ['KeeCo 链图', '/starmap', false]
 ] as const)(
@@ -201,28 +195,11 @@ it.each([
     fireEvent.click(screen.getByRole('link', { name: new RegExp(name) }));
     const { pathname, search } = router.state.location;
     expect(pathname + search).toBe(path);
-    if (path === '/contacts')
-      fireEvent.change(screen.getByLabelText('搜索联系人'), { target: { value: '林一' } });
-    if (path === '/starmap') await screen.findByText(active ? '添加连接' : '插件已停用或暂不可用');
+    await screen.findByText(active ? '添加连接' : '插件已停用或暂不可用');
     fireEvent.click(await screen.findByRole('button', { name: /^返回/ }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/market'));
   }
 );
-
-it('restores the exact plugin and prior directory state from the mobile todo list', async () => {
-  const origin = {
-    pathname: '/market/plugins',
-    search: '?plugin=%40keeco%2Fplugins%2Ftodos&digest=release&panel=settings',
-    state: { marketReturnTo: { pathname: '/market/plugins', search: '?view=installed&q=待办' } }
-  };
-  const router = await openTool({
-    pathname: '/',
-    search: '?homeView=todos',
-    state: { marketReturnTo: origin }
-  });
-  fireEvent.click(screen.getByRole('button', { name: '返回上一详情' }));
-  expect(router.state.location).toMatchObject(origin);
-});
 
 it('returns from the map to the exact plugin release and its filtered source', async () => {
   const origin = {
@@ -247,8 +224,8 @@ it('keeps the device topology as the destination when it launched the map', asyn
 });
 
 it.each([
-  ['/contacts', '', { pathname: '//outside.invalid' }, '/'],
-  ['/', '?homeView=todos', { pathname: '/market/plugins', search: '?q=x#break' }, '/'],
+  ['/starmap', '', { pathname: '//outside.invalid' }, starmapMarketHref],
+  ['/starmap', '', { pathname: '/market/plugins', search: '?q=x#break' }, starmapMarketHref],
   ['/starmap', '', { pathname: '/market/../settings' }, starmapMarketHref]
 ] as const)(
   'refuses an invalid tool origin at %s%s',

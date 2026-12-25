@@ -23,7 +23,6 @@ function FeishuCatalogAccounts({ children }: { children: ReactNode }) {
 export const feishuCatalogDetail: CatalogDetailProvider = ({
   pkg,
   enabledId,
-  resourceControls,
   renderCapabilities
 }) => {
   if ((pkg.hostKey ?? pkg.builtin) !== 'feishu') return;
@@ -37,7 +36,6 @@ export const feishuCatalogDetail: CatalogDetailProvider = ({
     <FeishuPluginPermissions
       pkg={pkg}
       installationId={enabledId}
-      resourceControls={resourceControls}
       renderCapabilities={renderCapabilities}
     />
   );

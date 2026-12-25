@@ -1,6 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { LocalActor } from '../../../composition/local-authority-contracts.js';
+import type { LocalActor } from '@keeco/plugin-platform/composition/portable';
 import type {
   PersonalProducerRoutes,
   PersonalProducerSessionRoutes

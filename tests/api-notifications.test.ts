@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { configSchema } from '@keeco/config';
 import { buildApp } from '../apps/api/src/app.js';
-import { InMemoryNotificationStore, NotificationService } from '@keeco/plugins/notifications';
+import { InMemoryNotificationStore, NotificationService } from '@keeco/notification-service';
 import { registerNotificationRoutes } from '../packages/plugins/src/modules/notifications/host/routes.js';
 
 /**

@@ -1,0 +1,1 @@
+DROP INDEX agent_call_correlations_unsettled_tools;

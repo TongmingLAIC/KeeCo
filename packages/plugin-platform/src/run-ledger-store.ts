@@ -1,7 +1,18 @@
 import {
+  executionValueDigest,
+  prepareBusinessOperation,
+  claimBusinessOperation,
+  settleBusinessOperation,
+  listPendingOperations,
+  resolvePendingOperation,
+  type BusinessDisposition,
+  isBindingIntact,
   readNativeFinalization,
+  recordCallResources,
   runDeadlineExceeded,
   validNativeReferenceRevision,
+  type ExecutionBinding,
+  type ResourceUses,
   type RunRecord
 } from '@keeco/agent-runtime';
 import {
@@ -29,6 +40,7 @@ import {
   sameModelDispatchInput,
   cancelledFinishReceipt,
   cancelledStreamedReadReceipt,
+  HOST_INTERRUPTED,
   isSessionPlanWaitIntent,
   validNativeModelEntry,
   validNativeInputContinuation,
@@ -51,7 +63,7 @@ import {
   type WriterClaim
 } from '@keeco/harness';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
-import { loadModelInputs, storeModelInput } from './model-input-parts.js';
+import { loadModelInputs, storeModelInput } from '@keeco/agent-runtime';
 import { unknownSideEffectFailure } from './unknown-effect.js';
 
 /**
@@ -135,6 +147,8 @@ export interface SqlRunLedgerOptions {
   readonly expiredLeaseRefuses: boolean;
   /** The host's resource owners join `commitResourceResult` on this engine. */
   readonly canCommitResource?: (capability: string) => boolean;
+  /** Kept in `agent_call_resources` with every tool receipt this ledger records. */
+  readonly resourceUses?: ResourceUses | undefined;
   /** Writer lease window; keep the default unless a role needs longer. */
   readonly leaseMs?: number;
   /** The clock of leases and timestamps; the database clock when absent. */
@@ -288,6 +302,7 @@ export class SqlRunLedger implements RunLedgerPort {
   readonly modelInputContinuationProtocol = 'native-input-continuation-v1' as const;
   readonly resourceCommitProtocol?: 'pg-atomic-v1';
   private readonly canCommitResource?: (capability: string) => boolean;
+  private readonly resourceUses: ResourceUses | undefined;
   readonly commitResourceResult?: (
     record: CallCorrelationRecord & { readonly writerFence: string },
     execute: () => Promise<DispatchReceipt>
@@ -316,6 +331,7 @@ export class SqlRunLedger implements RunLedgerPort {
     this.clock = options.now;
     this.prepare = options.prepare;
     this.modelInputParts = options.modelInputParts === true;
+    this.resourceUses = options.resourceUses;
     if (options.canCommitResource) {
       this.canCommitResource = options.canCommitResource;
       this.resourceCommitProtocol = 'pg-atomic-v1';
@@ -363,6 +379,88 @@ export class SqlRunLedger implements RunLedgerPort {
 
   private owns(column: string) {
     return ownsExecution(this.engine, column);
+  }
+
+  prepareOperation(input: Parameters<NonNullable<RunLedgerPort['prepareOperation']>>[0]) {
+    const { ownership, ...operation } = input;
+    return this.exclusive(ownership.runId, async (tx) => {
+      await this.assertLiveHold(tx, ownership);
+      return prepareBusinessOperation(tx, {
+        ...operation,
+        runId: ownership.runId,
+        source: 'native'
+      });
+    });
+  }
+
+  listPendingOperations(sessionId: string, accountId: string) {
+    return this.engine.transact((tx) => listPendingOperations(tx, sessionId, accountId));
+  }
+
+  listOperationReviews(sessionId: string, accountId: string) {
+    return this.engine.transact(async (tx) => {
+      const reviewed = (
+        await tx.query(
+          `SELECT b.run_id,b.call_id,b.state FROM agent_business_operations b
+        JOIN agent_runs r ON r.id=b.run_id WHERE r.session_id=? AND b.actor_id=?
+          AND b.evidence IS NOT NULL AND b.state IN ('applied','not-applied','released')`,
+          [sessionId, accountId]
+        )
+      ).rows.map((row) => ({
+        runId: String(row['run_id']),
+        callId: String(row['call_id']),
+        state: row['state'] as 'applied' | 'not-applied' | 'released'
+      }));
+      return { operations: await listPendingOperations(tx, sessionId, accountId), reviewed };
+    });
+  }
+
+  resolvePendingOperation(sessionId: string, accountId: string, input: BusinessDisposition) {
+    return this.engine.transact((tx) => resolvePendingOperation(tx, sessionId, accountId, input));
+  }
+
+  private async pendingExternalRequest(
+    tx: StorageTransaction,
+    runId: string,
+    intent: ToolDispatchIntent
+  ): Promise<boolean> {
+    const pin = intent.executionPin;
+    if (!pin) return false;
+    const owned = this.owns('r.execution_scope');
+    // Filter out other principals before reading any arguments. The sealed target is checked below.
+    const owner = (alias: 'target' | 'r') =>
+      `COALESCE(CAST(${alias}.input -> 'principal' -> 'accountAuthentication' -> 'accountId' AS TEXT),
+                CAST(${alias}.input -> 'enterpriseMembership' -> 'accountId' AS TEXT),
+                CAST(${alias}.input -> 'principal' -> 'localOwnerAuthentication' -> 'ownerId' AS TEXT))`;
+    const candidates = await tx.query(
+      `SELECT c.run_id, c.intent
+         FROM agent_call_correlations c
+         JOIN agent_runs r ON r.id = c.run_id
+         JOIN agent_runs target ON target.id = ?
+          AND target.tenant_id = r.tenant_id AND target.workspace_id = r.workspace_id
+        WHERE c.kind = 'tool' AND c.dispatch_state IN ('in-flight', 'external-unknown')
+          AND NOT EXISTS (SELECT 1 FROM agent_business_operations b WHERE b.run_id=c.run_id AND b.call_id=c.call_id AND b.source='native')
+          AND c.pin_capability = ? AND c.run_id <> target.id AND ${owned.sql}
+          AND ${owner('target')} = ${owner('r')}`,
+      [runId, pin.capability, ...owned.params]
+    );
+    let target: string | undefined;
+    for (const row of candidates.rows) {
+      const prior = parse<ToolDispatchIntent>(row['intent']);
+      if (
+        !prior ||
+        prior.notDispatched ||
+        prior.withinWorkspace ||
+        prior.sideEffect !== 'external-unknown' ||
+        prior.executionPin?.operation !== pin.operation ||
+        !sameRequestArguments(prior, intent)
+      )
+        continue;
+      target ??= await externalTarget(tx, runId, pin);
+      if (!target) return false;
+      if (target === (await externalTarget(tx, String(row['run_id']), pin))) return true;
+    }
+    return false;
   }
 
   /** Writes the run row first so that it is held until the transaction ends; false when there is none. */
@@ -896,6 +994,14 @@ export class SqlRunLedger implements RunLedgerPort {
       : (input.modelInput ?? input.intent);
     if (this.prepare) await this.prepareRequestColumns();
     const { ownership } = input;
+    const external =
+      input.kind === 'tool' &&
+      (input.intent?.sideEffect === 'external-unknown' || !!input.intent?.businessOperation) &&
+      !input.intent.withinWorkspace &&
+      !input.intent.notDispatched &&
+      !input.replayOnly
+        ? input.intent
+        : undefined;
     return this.exclusive(ownership.runId, async (tx): Promise<BeginDispatchResult> => {
       // The run row before the writer mapping, as a claim takes them. It
       // serializes child reservations and every fresh native dispatch.
@@ -1053,6 +1159,23 @@ export class SqlRunLedger implements RunLedgerPort {
         if (!(await this.toolInputCurrent(tx, ownership.runId, input.toolProposalSeq)))
           return { state: 'refused', reason: 'tool-input-changed' };
       }
+      if (external && !external.businessOperation?.check) {
+        // Unmigrated intents still fence writes even without a business receipt.
+        const unknown = await tx.query(
+          `SELECT c.provider_or_tool, c.intent FROM agent_call_correlations c
+            WHERE c.run_id = ? AND c.kind = 'tool' AND c.dispatch_state = 'external-unknown'
+              AND NOT EXISTS (SELECT 1 FROM agent_business_operations b WHERE b.run_id=c.run_id AND b.call_id=c.call_id AND b.source='native'
+                AND (b.state IN ('applied','not-applied','released') OR b.check_tool IS NOT NULL))`,
+          [ownership.runId]
+        );
+        if (
+          unknown.rows.some((prior) =>
+            repeatsUnconfirmedOperation(prior, input.providerOrTool, external)
+          ) ||
+          (await this.pendingExternalRequest(tx, ownership.runId, external))
+        )
+          return { state: 'refused', reason: 'prior-effect-unconfirmed' };
+      }
       let superseded: CorrelationRow | undefined;
       if (input.continuedFrom) {
         const link = input.continuedFrom;
@@ -1156,6 +1279,22 @@ export class SqlRunLedger implements RunLedgerPort {
         runDeadlineExceeded(deadlineOf(run), this.hostNow())
       )
         return { state: 'refused', reason: 'budget_exhausted' };
+      const operation = external?.executionPin
+        ? await claimBusinessOperation(tx, {
+            source: 'native',
+            runId: ownership.runId,
+            callId: input.callId,
+            attemptId: input.attemptId,
+            tool: input.providerOrTool,
+            ...external.executionPin,
+            arguments: external.arguments,
+            ...(external.businessOperation ? { declaration: external.businessOperation } : {})
+          })
+        : undefined;
+      if (operation?.state === 'confirmation-required')
+        return { state: 'refused', reason: 'prior-operation-confirmation-required' };
+      if (operation?.state === 'blocked')
+        return { state: 'refused', reason: 'prior-effect-unconfirmed' };
       const inserted = await tx.query(
         `INSERT INTO agent_call_correlations
            (run_id, call_id, attempt_id, provider_or_tool, kind, writer_fence,
@@ -1209,7 +1348,43 @@ export class SqlRunLedger implements RunLedgerPort {
         }),
         ownership.runId
       ]);
-      return { state: 'new', fence: ownership.writerFence };
+      if (operation?.state === 'applied') {
+        const receipt: DispatchReceipt = {
+          outcome: 'succeeded',
+          previouslyApplied: true,
+          toolResultVersion: 'native-tool-result-v1',
+          result: {
+            isError: false,
+            value: { previouslyApplied: true },
+            content: [{ type: 'text', text: '该笔操作已有生效凭证，本次未重复发送。' }]
+          }
+        };
+        await this.recordIn(
+          tx,
+          {
+            runId: ownership.runId,
+            callId: input.callId,
+            attemptId: input.attemptId,
+            writerFence: ownership.writerFence,
+            providerOrTool: input.providerOrTool,
+            kind: 'tool'
+          },
+          receipt
+        );
+        return { state: 'completed', receipt };
+      }
+      return {
+        state: 'new',
+        fence: ownership.writerFence,
+        ...(operation?.operationId && operation.inputDigest && external?.businessOperation
+          ? {
+              businessOperation: {
+                operationId: operation.operationId,
+                inputDigest: operation.inputDigest
+              }
+            }
+          : {})
+      };
     });
   }
 
@@ -1369,7 +1544,33 @@ export class SqlRunLedger implements RunLedgerPort {
       ],
       record.kind === 'model' ? 'ledger.modelReceipt' : 'ledger.toolReceipt'
     );
-    if (updated.changes === 1) return;
+    if (updated.changes === 1) {
+      if (record.kind !== 'model' && !record.intent?.withinWorkspace)
+        await settleBusinessOperation(tx, {
+          source: 'native',
+          runId: record.runId,
+          callId: record.callId,
+          attemptId: record.attemptId,
+          outcome: receipt.outcome,
+          ...(receipt.operationEvidence ? { proof: receipt.operationEvidence } : {})
+        });
+      const result = receipt.result as { value?: unknown; isError?: boolean } | undefined;
+      if (
+        this.resourceUses &&
+        record.kind !== 'model' &&
+        receipt.outcome === 'succeeded' &&
+        !result?.isError
+      )
+        await recordCallResources(tx, this.resourceUses, {
+          runId: record.runId,
+          callId: record.callId,
+          tool: record.providerOrTool,
+          args: record.intent?.arguments,
+          result: result?.value,
+          at: now.toISOString()
+        });
+      return;
+    }
     const present = await this.readCorrelation(tx, record.runId, record.callId);
     if (
       !present ||
@@ -1384,6 +1585,39 @@ export class SqlRunLedger implements RunLedgerPort {
         expectedFence: record.writerFence,
         cause: 'fence-mismatch'
       });
+  }
+
+  async settleInterruptedCalls(
+    ownership: SessionOwnershipRecord,
+    receipts: ReadonlyMap<string, DispatchReceipt>
+  ): Promise<void> {
+    if (
+      [...receipts.values()].some(({ outcome }) => outcome === 'succeeded' || outcome === 'failed')
+    )
+      throw new Error('interrupted_call_outcome_invalid');
+    await this.exclusive(ownership.runId, async (tx) => {
+      await this.assertLiveHold(tx, ownership);
+      const now = (await this.now(tx)).toISOString();
+      for (const [callId, receipt] of receipts)
+        await tx.query(
+          `UPDATE agent_call_correlations
+              SET receipt = ?, receipt_recorded_at = ?, dispatch_state = ?,
+                  runtime_call_id = COALESCE(runtime_call_id, ?)
+            WHERE run_id = ? AND call_id = ? AND receipt IS NULL
+              AND dispatch_state IN ('in-flight', 'external-unknown')
+              AND (writer_fence IS NULL OR writer_fence <> ?)`,
+          [
+            json(receipt),
+            now,
+            receipt.outcome === 'external-unknown' ? 'external-unknown' : 'completed',
+            callId.startsWith('tool:') ? callId.slice(5) : null,
+            ownership.runId,
+            callId,
+            ownership.writerFence
+          ],
+          'ledger.settleInterrupted'
+        );
+    });
   }
 
   async hasCorrelation(runId: string, callId: string): Promise<boolean> {
@@ -1479,15 +1713,41 @@ export class SqlRunLedger implements RunLedgerPort {
           );
           own.forEach((row, index) => intents.set(row, inputs[index]!));
         }
+        const reviews = new Map<string, CallCorrelationRecord['reviewedEffect']>();
+        if (
+          rows.some(
+            (row) =>
+              row['kind'] === 'tool' &&
+              (row['dispatch_state'] === 'external-unknown' ||
+                parse<ToolDispatchIntent>(row['intent'])?.priorEffectUnconfirmed)
+          )
+        ) {
+          const results = await this.engine.query(
+            `SELECT b.run_id,b.call_id,COALESCE(p.state,b.state) AS effect
+            FROM agent_business_operations b LEFT JOIN agent_business_operations p
+              ON b.related_id=p.operation_id AND b.actor_id=p.actor_id
+            WHERE (b.run_id,b.call_id) IN (VALUES ${batch.map(() => '(?, ?)').join(', ')})
+              AND b.source='native' AND (b.evidence IS NOT NULL OR b.state='blocked')`,
+            batch.flatMap((call) => [call.runId, call.callId])
+          );
+          for (const row of results.rows) {
+            const effect = row['effect'];
+            if (effect === 'applied' || effect === 'not-applied' || effect === 'released')
+              reviews.set(JSON.stringify([row['run_id'], row['call_id']]), effect);
+          }
+        }
         for (const row of rows) {
           const current = correlation(row);
           const record = this.toRecord(
             intents.has(row) ? { ...current, intent: intents.get(row)! } : current
           );
           const purpose = row['request_purpose'];
-          records.push(
-            typeof purpose === 'string' ? { ...record, requestPurpose: purpose } : record
-          );
+          const reviewedEffect = reviews.get(JSON.stringify([record.runId, record.callId]));
+          records.push({
+            ...record,
+            ...(reviewedEffect ? { reviewedEffect } : {}),
+            ...(typeof purpose === 'string' ? { requestPurpose: purpose } : {})
+          });
         }
       } catch (error) {
         // Long writing runs retain several full model inputs. Split the finite
@@ -1782,6 +2042,12 @@ export class SqlRunLedger implements RunLedgerPort {
           WHERE run_id = ? AND dispatch_state = 'in-flight'
             AND (writer_fence IS NULL OR writer_fence <> ?)`,
         [record.runId, fence]
+      );
+      await tx.query(
+        `UPDATE agent_business_operations SET state='unknown'
+        WHERE run_id=? AND source='native' AND state='in-flight' AND call_id IN (
+          SELECT call_id FROM agent_call_correlations WHERE run_id=? AND dispatch_state='external-unknown')`,
+        [record.runId, record.runId]
       );
       return {
         claimed: true,
@@ -2212,6 +2478,7 @@ export class SqlRunLedger implements RunLedgerPort {
       readonly writerFence?: string;
     }
   ): Promise<BridgeRunSettlement> {
+    if (this.prepare) await this.prepareRequestColumns();
     return this.exclusive(runId, async (tx): Promise<BridgeRunSettlement> => {
       if (!(await this.holdRun(tx, runId, false))) return { settled: false, outcome: 'failed' };
       const run = (await tx.query('SELECT status FROM agent_runs WHERE id = ?', [runId])).rows[0];
@@ -2260,16 +2527,49 @@ export class SqlRunLedger implements RunLedgerPort {
       if (pendingInputs.rows.length && !abandoning && !failedAttempt)
         return { settled: false, outcome: 'failed', blocked: 'input-pending' };
       // Execution has finished, so nothing more will arrive for a recorded
-      // unknown outcome. It keeps the run from success.
-      const unknown = (
+      // unknown outcome. It keeps the run from success, unless the host stopped
+      // during a call confined to the workspace and a later workspace call shows
+      // the run went on from its actual state.
+      const unknowns = (
         await tx.query(
-          `SELECT call_id, provider_or_tool, receipt FROM agent_call_correlations
+          `SELECT call_id, provider_or_tool, intent, receipt, receipt_recorded_at
+             FROM agent_call_correlations c
             WHERE run_id = ? AND receipt IS NOT NULL AND receipt_outcome = 'external-unknown'
+              AND NOT EXISTS (SELECT 1 FROM agent_business_operations b WHERE b.run_id=c.run_id AND b.call_id=c.call_id AND b.source='native' AND b.state='applied')
               AND provider_or_tool <> 'bridge-settlement'
-            ORDER BY receipt_recorded_at DESC, call_id DESC LIMIT 1`,
+            ORDER BY receipt_recorded_at DESC, call_id DESC`,
           [runId]
         )
-      ).rows[0];
+      ).rows;
+      const checked = unknowns.length
+        ? (
+            await tx.query(
+              `SELECT intent, receipt_recorded_at FROM agent_call_correlations
+                WHERE run_id = ? AND kind = 'tool' AND receipt_outcome = 'succeeded'
+                ORDER BY receipt_recorded_at DESC, call_id DESC`,
+              [runId]
+            )
+          ).rows.find((row) => parse<ToolDispatchIntent>(row['intent'])?.withinWorkspace)
+        : undefined;
+      const checkedAt = Date.parse(text(checked?.['receipt_recorded_at']) ?? '');
+      const unknown = unknowns.find(
+        (row) =>
+          !parse<ToolDispatchIntent>(row['intent'])?.withinWorkspace ||
+          parse<DispatchReceipt>(row['receipt'])?.reason !== HOST_INTERRUPTED ||
+          !(checkedAt >= Date.parse(text(row['receipt_recorded_at']) ?? ''))
+      );
+      const priorUnconfirmed =
+        (
+          await tx.query(
+            `SELECT 1 FROM agent_call_correlations c
+          WHERE run_id = ? AND kind = 'tool'
+            AND NOT EXISTS (SELECT 1 FROM agent_business_operations b JOIN agent_business_operations p ON p.operation_id=b.related_id
+              WHERE b.run_id=c.run_id AND b.call_id=c.call_id AND b.source='native' AND p.state='applied')
+            AND CAST(intent -> 'notDispatched' AS TEXT) = 'true'
+            AND CAST(intent -> 'priorEffectUnconfirmed' AS TEXT) = 'true' LIMIT 1`,
+            [runId]
+          )
+        ).rows.length > 0;
       const unknownFailure =
         unknown && fallback.forceFailure !== true
           ? unknownSideEffectFailure({
@@ -2279,11 +2579,13 @@ export class SqlRunLedger implements RunLedgerPort {
               receipt: unknown['receipt']
             })
           : undefined;
+      // A delivery review can finish after the answer. Its receipt is internal to the decision.
       const last = (
         await tx.query(
           `SELECT kind, intent, receipt FROM agent_call_correlations
             WHERE run_id = ? AND receipt_recorded_at IS NOT NULL
               AND dispatch_state = 'completed' AND provider_or_tool <> 'bridge-settlement'
+              AND (kind <> 'model' OR COALESCE(request_purpose, '') <> 'tool-review')
             ORDER BY receipt_recorded_at DESC,
               CASE WHEN provider_or_tool = 'agent.finish' THEN 0 ELSE 1 END, call_id DESC LIMIT 1`,
           [runId]
@@ -2305,6 +2607,7 @@ export class SqlRunLedger implements RunLedgerPort {
         : null;
       const failed =
         fallback.forceFailure === true ||
+        priorUnconfirmed ||
         !!unknownFailure ||
         !receipt ||
         receipt.outcome !== 'succeeded' ||
@@ -2324,18 +2627,20 @@ export class SqlRunLedger implements RunLedgerPort {
           "UPDATE agent_runs SET status = 'failed', failure = ?, updated_at = ? WHERE id = ?",
           [
             json({
-              code:
-                !fallback.forceFailure && finalization?.status === 'blocked'
+              code: priorUnconfirmed
+                ? 'unknown_side_effect'
+                : !fallback.forceFailure && finalization?.status === 'blocked'
                   ? 'task_blocked'
                   : (unknownFailure?.code ?? fallback.failureCode ?? 'bridge_receipt_failed'),
               // The unknown effect names the failure only when it is the reason the run failed.
-              message:
-                (unknownFailure && finalization?.status !== 'blocked'
-                  ? unknownFailure.message
-                  : fallback.failureMessage) ??
-                (finalization?.status === 'blocked' ? finalization.summary : undefined) ??
-                receipt?.reason ??
-                'Execution ended without a successful receipt',
+              message: priorUnconfirmed
+                ? '此前的操作结果待核对，本次未重复发送。请先到目标服务核对记录。'
+                : ((unknownFailure && finalization?.status !== 'blocked'
+                    ? unknownFailure.message
+                    : fallback.failureMessage) ??
+                  (finalization?.status === 'blocked' ? finalization.summary : undefined) ??
+                  receipt?.reason ??
+                  'Execution ended without a successful receipt'),
               ...(fallback.failureRetryCount === undefined
                 ? {}
                 : { retryCount: fallback.failureRetryCount })
@@ -2575,6 +2880,72 @@ export class SqlRunLedger implements RunLedgerPort {
       );
     return input.event;
   }
+}
+
+/** Compare only sealed ownership and destination, never a session token or an entire run digest. */
+async function externalTarget(
+  tx: StorageTransaction,
+  runId: string,
+  pin: NonNullable<ToolDispatchIntent['executionPin']>
+): Promise<string | undefined> {
+  const row = (
+    await tx.query(
+      `SELECT tenant_id, workspace_id, binding, CAST(input -> 'principal' AS TEXT) AS principal,
+            CAST(input -> 'enterpriseMembership' AS TEXT) AS membership
+       FROM agent_runs WHERE id = ?`,
+      [runId]
+    )
+  ).rows[0];
+  const binding = parse<ExecutionBinding>(row?.['binding']);
+  if (!row || !binding || !isBindingIntact(binding)) return;
+  const principal = binding.principal;
+  if (
+    principal.tenantId !== row['tenant_id'] ||
+    principal.workspaceId !== row['workspace_id'] ||
+    canonicalIntent(principal) !== canonicalIntent(parse(row['principal']))
+  )
+    return;
+  const membership = parse<RunRecord['input']['enterpriseMembership']>(row['membership']);
+  const account = principal.accountAuthentication?.accountId ?? membership?.accountId;
+  const local = principal.localOwnerAuthentication?.ownerId;
+  if (
+    (!account && !local) ||
+    (account && local) ||
+    (membership && membership.accountId !== account)
+  )
+    return;
+  const tool = binding.tools.find((t) => t.capability === pin.capability);
+  if (!tool || (pin.operation && !tool.operations.includes(pin.operation))) return;
+  return executionValueDigest([
+    principal.tenantId,
+    principal.workspaceId,
+    account ? ['account', account] : ['local-owner', local],
+    membership,
+    tool.plugin?.installationId ?? null,
+    tool.plugin?.provider?.sourceRevisionId ?? null,
+    tool.connector?.connectionId ?? null,
+    tool.connector?.storeBinding?.installationId ?? null
+  ]);
+}
+
+function repeatsUnconfirmedOperation(row: Row, tool: string, intent: ToolDispatchIntent): boolean {
+  const prior = parse<ToolDispatchIntent>(row['intent']);
+  if (!prior || prior.withinWorkspace || prior.notDispatched) return false;
+  // A changed optional field cannot prove a new business operation. A separate lookup has its own pin.
+  if (prior.executionPin?.operation && intent.executionPin?.operation)
+    return (
+      prior.executionPin.capability === intent.executionPin.capability &&
+      prior.executionPin.operation === intent.executionPin.operation
+    );
+  return row['provider_or_tool'] === tool && sameRequestArguments(prior, intent);
+}
+
+function sameRequestArguments(prior: ToolDispatchIntent, intent: ToolDispatchIntent): boolean {
+  return (
+    canonicalIntent(prior.arguments) === canonicalIntent(intent.arguments) ||
+    canonicalIntent(prior.requestedArguments ?? prior.arguments) ===
+      canonicalIntent(intent.requestedArguments ?? intent.arguments)
+  );
 }
 
 function matchesToolIntent(row: CorrelationRow, expected: ToolDispatchIntent): boolean {

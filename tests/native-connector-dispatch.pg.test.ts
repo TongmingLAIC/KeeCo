@@ -245,6 +245,12 @@ test('observes a native dispatch through a separate PostgreSQL pool and refuses 
     ).toBeNull();
     const delayedPreparation = {
       ...requestInput,
+      requirement: {
+        ...requestInput.requirement,
+        candidates: [
+          { kind: 'local' as const, connectionId: newEntityId(), label: 'Another account' }
+        ]
+      },
       reference: { ...requestInput.reference, callId: 'tool:answer-delayed' }
     };
     const delayedRequest = (await store.recordConnectionRequest(delayedPreparation))!;
@@ -289,7 +295,7 @@ test('observes a native dispatch through a separate PostgreSQL pool and refuses 
       [runId]
     );
     const expiredInput = {
-      ...requestInput,
+      ...delayedPreparation,
       reference: { ...requestInput.reference, callId: 'tool:expires-while-writing' }
     };
     expect(await observed.recordConnectionRequest(expiredInput)).toBeNull();

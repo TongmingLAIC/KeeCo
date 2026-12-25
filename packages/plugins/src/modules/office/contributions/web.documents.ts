@@ -2,7 +2,7 @@ import type { Fiber } from '@keeco/cordis';
 import { builtinTemplateManifest } from '@keeco/office';
 import type { SkillService } from '@keeco/skills';
 import { pgTransaction, postgresEngine } from '@keeco/storage';
-import { resolveProfile } from '../../../composition/bundle.js';
+import { resolveProfile } from '@keeco/plugin-platform/composition';
 import { openComposition } from '../../../composition/mount.js';
 import { cordisHost, officeScopeBundle } from '../../../composition/profiles/index.js';
 import type { WebDocumentContribution } from '../../../composition/slots/web.documents.js';

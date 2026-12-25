@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useMemo, useState } from 'react';
+import { Suspense, useCallback, useMemo, useState, type ReactNode } from 'react';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { FileAccessFailure } from '@keeco/shared/domain/fileAccess';
@@ -50,11 +50,11 @@ export function useFilePreviewRead(
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{
     identity: object;
-    failure?: { message: string; access: FileAccessFailure | undefined };
+    failure?: { message: string; access: FileAccessFailure | undefined; retry: boolean };
   }>();
   const onFailure = useCallback(
-    (message: string, access?: FileAccessFailure) => {
-      setResult({ identity, failure: { message, access } });
+    (message: string, access?: FileAccessFailure, retry = true) => {
+      setResult({ identity, failure: { message, access, retry } });
     },
     [identity]
   );
@@ -79,6 +79,7 @@ export function FilePreviewContent({
   onFailure,
   onRead,
   registerCloseGuard,
+  actions,
   actionsContainer,
   readBlob,
   purpose = 'file'
@@ -87,10 +88,11 @@ export function FilePreviewContent({
   readBlob?: (signal: AbortSignal) => Promise<Blob>;
   entry: FileEntry;
   onClose: () => void;
-  onFailure: (message: string, access?: FileAccessFailure) => void;
+  onFailure: (message: string, access?: FileAccessFailure, retry?: boolean) => void;
   onRead?: () => void;
   registerCloseGuard?: (guard: (() => boolean | Promise<boolean>) | undefined) => void;
   actionsContainer?: HTMLElement | null;
+  actions?: ReactNode;
 }) {
   const { inlineSource, editorView: Editor, kind } = filePreviewPresentation(entry);
   const { id, localFile } = entry;
@@ -116,7 +118,7 @@ export function FilePreviewContent({
       <LocalTextPreview
         entry={entry}
         registerCloseGuard={registerCloseGuard}
-        actionsContainer={actionsContainer}
+        actions={actions}
         onRead={onRead}
         onFailure={onFailure}
       />
@@ -143,6 +145,7 @@ export function FilePreviewContent({
       mediaType={entry.mediaType}
       sizeBytes={entry.sizeBytes}
       loadBlob={loadBlob}
+      actions={actions}
       onFailure={onFailure}
       onRead={onRead}
     />

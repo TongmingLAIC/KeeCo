@@ -45,6 +45,7 @@ import {
   SqlRunToolApprovalPort,
   createSessionPersistencePlugin
 } from '@keeco/plugin-platform';
+import { recordedResourceUses } from '@keeco/plugins/composition/recorded-results';
 import { canCommitResource } from '@keeco/plugins/composition/session-policy';
 import { SecretsBox } from '@keeco/secrets';
 import { Context, type Fiber } from '@keeco/cordis';
@@ -246,7 +247,7 @@ export function createAcpCliStores(config: AppConfig, onLost: () => void): AcpCl
   }
   const pool = createPool(config.database, onLost, config.runtime.authority);
   return {
-    runStore: new PgRunStore(pool),
+    runStore: new PgRunStore(pool, undefined, recordedResourceUses),
     protocolStore: new SqlAcpProtocolStore(postgresEngine(pool, { detached: true })),
     pool
   };
@@ -336,7 +337,11 @@ export async function createAcpCliRuntime(
   // without a pool the orchestrator stays null and every run keeps the
   // legacy loop — explicit either/or, never both (I-12).
   const acpLedger = stores.pool
-    ? new PgRunLedgerPort(stores.pool, { canCommitResource, leaseMs: 30_000 })
+    ? new PgRunLedgerPort(stores.pool, {
+        canCommitResource,
+        resourceUses: recordedResourceUses,
+        leaseMs: 30_000
+      })
     : null;
   // P11/V94 (审批继续): durable bridged tool approvals — same pool gate as
   // the ledger; the bridge mounts the approval service on the generation so

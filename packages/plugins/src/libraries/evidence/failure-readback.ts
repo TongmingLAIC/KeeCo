@@ -1,18 +1,13 @@
-import { isRecordedOfficeUseTool } from '@keeco/document/task-policy';
-import { isRecordedMeetingTool } from '@keeco/contracts/meeting-tools';
+import { recordedResultOwner } from '../../composition/recorded-results.js';
+
 /** Shared with automatic tool-result projections. Resource-owned and derived
  * receipts cannot be treated as ordinary Run-scoped output. */
-export function toolEvidenceOwner(
-  tool: string
-): 'run' | 'office' | 'memory' | 'meeting' | 'sessionResource' | 'readback' | 'sessionPlan' {
+export function toolEvidenceOwner(tool: string): string {
   if (tool === 'agent.executePlan') return 'sessionPlan';
   if (tool === 'session.resource.read' || tool === 'project.material.read')
     return 'sessionResource';
-  if (isRecordedOfficeUseTool(tool)) return 'office';
-  if (tool === 'memory.read') return 'memory';
-  if (isRecordedMeetingTool(tool)) return 'meeting';
   if (['agent.result', 'session.evidence.read'].includes(tool)) return 'readback';
-  return 'run';
+  return recordedResultOwner(tool)?.kind ?? 'run';
 }
 
 /** Failure text is diagnostic history, never successful resource evidence.

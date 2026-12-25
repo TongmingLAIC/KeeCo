@@ -86,3 +86,36 @@ it('loads phone slides and sheet windows serially and discards late replies on f
   expect(book.terminate).toHaveBeenCalledOnce();
   expect(onFailure).not.toHaveBeenCalled();
 });
+
+it('turns slides by page and blocks overlapping requests while rendering', async () => {
+  const worker = { postMessage: vi.fn(), terminate: vi.fn(), onmessage: vi.fn() };
+  vi.stubGlobal(
+    'Worker',
+    vi.fn(function () {
+      return worker;
+    })
+  );
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static override createObjectURL = vi.fn(() => 'blob:slide');
+      static override revokeObjectURL = vi.fn();
+    }
+  );
+  render(<OfficeBytesPreview bytes={new Uint8Array(1)} format="pptx" onFailure={vi.fn()} />);
+  const reply = () =>
+    act(async () => {
+      worker.onmessage({ data: { result: { targets: ['1', '2'], svg: '<svg/>' } } });
+    });
+  await reply();
+  expect(screen.queryByRole('combobox')).toBeNull();
+  const next = screen.getByRole<HTMLButtonElement>('button', { name: '下一张幻灯片' });
+  fireEvent.click(next);
+  expect(next.disabled).toBe(true);
+  expect(worker.postMessage).toHaveBeenLastCalledWith({ page: 1, row: 1, column: 1 });
+  await reply();
+  expect(screen.getByText('2 / 2')).toBeTruthy();
+  expect(next.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '上一张幻灯片' }));
+  expect(worker.postMessage).toHaveBeenLastCalledWith({ page: 0, row: 1, column: 1 });
+});

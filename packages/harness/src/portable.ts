@@ -19,7 +19,11 @@
 export * from './sessions.js';
 export * from './model-input.js';
 export * from './native-input-continuation.js';
-export { bundleToolContract, verifyPluginCapabilities } from './runtime/plugin-capabilities.js';
+export {
+  bundleToolContract,
+  declaredTool,
+  verifyPluginCapabilities
+} from './runtime/plugin-capabilities.js';
 export { decisionRequestDigest } from './runtime/decision-protocol.js';
 export type { HumanDecisionProvider, DecisionPolicy } from './runtime/decision.js';
 export {

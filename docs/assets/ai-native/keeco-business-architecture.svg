@@ -1,0 +1,391 @@
+<svg role="img" xmlns="http://www.w3.org/2000/svg" aria-labelledby="business-heading business-desc" width="1552" viewBox="-20 -16 776 579" height="1158" font-family="-apple-system, BlinkMacSystemFont, &quot;PingFang SC&quot;, &quot;Microsoft YaHei&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" stroke-linecap="round" stroke-linejoin="round" xmlns:xlink="http://www.w3.org/1999/xlink">
+  <title id="business-heading">KeeCo 业务架构</title>
+  <desc id="business-desc">五个业务层次中，人、智能体与应用各自可以采取的行动。每一行可独立开展。</desc>
+  <defs>
+    <path id="grid" fill="none" stroke="#c7d7df" stroke-width="1.6" d="M16 12h.01M16 24h.01M16 36h.01M16 48h.01M28 12h.01M28 24h.01M28 36h.01M28 48h.01M40 12h.01M40 24h.01M40 36h.01M40 48h.01M52 12h.01M52 24h.01M52 36h.01M52 48h.01M64 12h.01M64 24h.01M64 36h.01M64 48h.01M76 12h.01M76 24h.01M76 36h.01M76 48h.01M88 12h.01M88 24h.01M88 36h.01M88 48h.01M100 12h.01M100 24h.01M100 36h.01M100 48h.01M112 12h.01M112 24h.01M112 36h.01M112 48h.01M124 12h.01M124 24h.01M124 36h.01M124 48h.01M136 12h.01M136 24h.01M136 36h.01M136 48h.01"/>
+  </defs>
+  <rect x="-20" y="-16" width="776" height="579" fill="#ffffff"/>
+  <g id="business-title">
+    <g transform="translate(2 4) scale(.124)">
+      <path d="M105 53C92 37 74 36 59 50L33 73C16 88 17 112 33 126C48 139 67 138 82 125L155 68C173 54 194 56 207 68C224 83 225 106 209 121C195 135 176 133 163 120" stroke="#153449" stroke-width="32.258" fill="none"/>
+    </g>
+    <text x="39" y="22" font-size="17" font-weight="600" fill="#153449" text-anchor="start">KeeCo</text>
+    <path d="M106 9v15" stroke="#c7d7df" stroke-width="1" fill="none"/>
+    <text x="119" y="22" font-size="16" font-weight="600" fill="#153449" text-anchor="start">业务架构</text>
+    <text x="198" y="21" font-size="12" font-weight="400" fill="#466173" text-anchor="start">设计提案</text>
+  </g>
+  <g id="participants">
+    <g transform="translate(370 55) scale(0.94)">
+      <circle cx="0" cy="-4" r="3.15" fill="#e5f2ff" stroke="#1e68b7" stroke-width="1.436"/>
+      <path d="M-6 7V5Q-6 1 0 1Q6 1 6 5V7Z" stroke="#1e68b7" stroke-width="1.436" fill="#e5f2ff"/>
+    </g>
+    <text x="386" y="60" font-size="14" font-weight="500" fill="#153449" text-anchor="start">人</text>
+    <path d="M370 73V495.5" stroke="#1e68b7" stroke-width="0.9" fill="none" stroke-dasharray="1.5 4.5"/>
+    <g transform="translate(494 55) scale(0.94)">
+      <path d="M0 -9V-5M-9 -1V3M9 -1V3" stroke="#bd5618" stroke-width="1.489" fill="none"/>
+      <rect x="-7" y="-5" width="14" height="12" rx="3" fill="#ffead6" stroke="#bd5618" stroke-width="1.436"/>
+      <path d="M-3 0V2M3 0V2" stroke="#bd5618" stroke-width="1.649" fill="none"/>
+    </g>
+    <text x="510" y="60" font-size="14" font-weight="500" fill="#153449" text-anchor="start">智能体</text>
+    <path d="M494 73V495.5" stroke="#bd5618" stroke-width="0.9" fill="none" stroke-dasharray="1.5 4.5"/>
+    <g transform="translate(618 55) scale(0.94)">
+      <rect x="-8" y="-7" width="16" height="14" rx="2" fill="#ddf4ea" stroke="#007568" stroke-width="1.383"/>
+      <path d="M-8 -2H8M-2 -2V7" stroke="#007568" stroke-width="1.33" fill="none"/>
+    </g>
+    <text x="634" y="60" font-size="14" font-weight="500" fill="#153449" text-anchor="start">应用</text>
+    <path d="M618 73V495.5" stroke="#007568" stroke-width="0.9" fill="none" stroke-dasharray="1.5 4.5"/>
+    <text x="238" y="60" font-size="13" font-weight="500" fill="#466173" text-anchor="start">业务层次</text>
+    <g id="ecosystem-caption">
+      <path d="M199 131.476H228" stroke="#7791a1" stroke-width="0.85" fill="none"/>
+      <circle cx="199" cy="131.476" r="2" fill="#ffffff" stroke="#7791a1" stroke-width="0.9"/>
+      <text x="238" y="119.5" font-size="16" font-weight="600" fill="#153449" text-anchor="start">生态层</text>
+      <text x="238" y="140.5" font-size="12" font-weight="400" fill="#466173" text-anchor="start">共享与流通</text>
+      <circle cx="370" cy="123.5" r="4.2" fill="#ffffff" stroke="#1e68b7" stroke-width="1.35"/>
+      <circle cx="370" cy="123.5" r="1.7" fill="#1e68b7" stroke="none"/>
+      <text x="384" y="128.5" font-size="14" font-weight="400" fill="#153449" text-anchor="start">发布作品</text>
+      <circle cx="494" cy="123.5" r="4.2" fill="#ffffff" stroke="#bd5618" stroke-width="1.35"/>
+      <circle cx="494" cy="123.5" r="1.7" fill="#bd5618" stroke="none"/>
+      <text x="508" y="128.5" font-size="14" font-weight="400" fill="#153449" text-anchor="start">匹配供需</text>
+      <circle cx="618" cy="123.5" r="4.2" fill="#ffffff" stroke="#007568" stroke-width="1.35"/>
+      <circle cx="618" cy="123.5" r="1.7" fill="#007568" stroke="none"/>
+      <text x="632" y="128.5" font-size="14" font-weight="400" fill="#153449" text-anchor="start">开放服务</text>
+    </g>
+    <g id="team-caption">
+      <path d="M199 224.476H228" stroke="#7791a1" stroke-width="0.85" fill="none"/>
+      <circle cx="199" cy="224.476" r="2" fill="#ffffff" stroke="#7791a1" stroke-width="0.9"/>
+      <text x="238" y="212.5" font-size="16" font-weight="600" fill="#153449" text-anchor="start">组织协作层</text>
+      <text x="238" y="233.5" font-size="12" font-weight="400" fill="#466173" text-anchor="start">委托与责任</text>
+      <circle cx="370" cy="216.5" r="4.2" fill="#ffffff" stroke="#1e68b7" stroke-width="1.35"/>
+      <circle cx="370" cy="216.5" r="1.7" fill="#1e68b7" stroke="none"/>
+      <text x="384" y="221.5" font-size="14" font-weight="400" fill="#153449" text-anchor="start">约定分工</text>
+      <circle cx="494" cy="216.5" r="4.2" fill="#ffffff" stroke="#bd5618" stroke-width="1.35"/>
+      <circle cx="494" cy="216.5" r="1.7" fill="#bd5618" stroke="none"/>
+      <text x="508" y="221.5" font-size="14" font-weight="400" fill="#153449" text-anchor="start">受托协调</text>
+      <circle cx="618" cy="216.5" r="4.2" fill="#ffffff" stroke="#007568" stroke-width="1.35"/>
+      <circle cx="618" cy="216.5" r="1.7" fill="#007568" stroke="none"/>
+      <text x="632" y="221.5" font-size="14" font-weight="400" fill="#153449" text-anchor="start">记录承诺</text>
+    </g>
+    <g id="create-caption">
+      <path d="M199 317.476H228" stroke="#7791a1" stroke-width="0.85" fill="none"/>
+      <circle cx="199" cy="317.476" r="2" fill="#ffffff" stroke="#7791a1" stroke-width="0.9"/>
+      <text x="238" y="305.5" font-size="16" font-weight="600" fill="#153449" text-anchor="start">创造与演进层</text>
+      <text x="238" y="326.5" font-size="12" font-weight="400" fill="#466173" text-anchor="start">经验与复用</text>
+      <circle cx="370" cy="309.5" r="4.2" fill="#ffffff" stroke="#1e68b7" stroke-width="1.35"/>
+      <circle cx="370" cy="309.5" r="1.7" fill="#1e68b7" stroke="none"/>
+      <text x="384" y="314.5" font-size="14" font-weight="400" fill="#153449" text-anchor="start">定义规则</text>
+      <circle cx="494" cy="309.5" r="4.2" fill="#ffffff" stroke="#bd5618" stroke-width="1.35"/>
+      <circle cx="494" cy="309.5" r="1.7" fill="#bd5618" stroke="none"/>
+      <text x="508" y="314.5" font-size="14" font-weight="400" fill="#153449" text-anchor="start">生成应用</text>
+      <circle cx="618" cy="309.5" r="4.2" fill="#ffffff" stroke="#007568" stroke-width="1.35"/>
+      <circle cx="618" cy="309.5" r="1.7" fill="#007568" stroke="none"/>
+      <text x="632" y="314.5" font-size="14" font-weight="400" fill="#153449" text-anchor="start">验证变更</text>
+    </g>
+    <g id="delivery-caption">
+      <path d="M199 410.476H228" stroke="#7791a1" stroke-width="0.85" fill="none"/>
+      <circle cx="199" cy="410.476" r="2" fill="#ffffff" stroke="#7791a1" stroke-width="0.9"/>
+      <text x="238" y="398.5" font-size="16" font-weight="600" fill="#153449" text-anchor="start">使用与交付层</text>
+      <text x="238" y="419.5" font-size="12" font-weight="400" fill="#466173" text-anchor="start">执行与验收</text>
+      <circle cx="370" cy="402.5" r="4.2" fill="#ffffff" stroke="#1e68b7" stroke-width="1.35"/>
+      <circle cx="370" cy="402.5" r="1.7" fill="#1e68b7" stroke="none"/>
+      <text x="384" y="407.5" font-size="14" font-weight="400" fill="#153449" text-anchor="start">确认成果</text>
+      <circle cx="494" cy="402.5" r="4.2" fill="#ffffff" stroke="#bd5618" stroke-width="1.35"/>
+      <circle cx="494" cy="402.5" r="1.7" fill="#bd5618" stroke="none"/>
+      <text x="508" y="407.5" font-size="14" font-weight="400" fill="#153449" text-anchor="start">代办任务</text>
+      <circle cx="618" cy="402.5" r="4.2" fill="#ffffff" stroke="#007568" stroke-width="1.35"/>
+      <circle cx="618" cy="402.5" r="1.7" fill="#007568" stroke="none"/>
+      <text x="632" y="407.5" font-size="14" font-weight="400" fill="#153449" text-anchor="start">返回回执</text>
+    </g>
+    <g id="connect-caption">
+      <path d="M199 503.476H228" stroke="#7791a1" stroke-width="0.85" fill="none"/>
+      <circle cx="199" cy="503.476" r="2" fill="#ffffff" stroke="#7791a1" stroke-width="0.9"/>
+      <text x="238" y="491.5" font-size="16" font-weight="600" fill="#153449" text-anchor="start">连接层</text>
+      <text x="238" y="512.5" font-size="12" font-weight="400" fill="#466173" text-anchor="start">关系与资源</text>
+      <circle cx="370" cy="495.5" r="4.2" fill="#ffffff" stroke="#1e68b7" stroke-width="1.35"/>
+      <circle cx="370" cy="495.5" r="1.7" fill="#1e68b7" stroke="none"/>
+      <text x="384" y="500.5" font-size="14" font-weight="400" fill="#153449" text-anchor="start">授权接入</text>
+      <circle cx="494" cy="495.5" r="4.2" fill="#ffffff" stroke="#bd5618" stroke-width="1.35"/>
+      <circle cx="494" cy="495.5" r="1.7" fill="#bd5618" stroke="none"/>
+      <text x="508" y="500.5" font-size="14" font-weight="400" fill="#153449" text-anchor="start">发现能力</text>
+      <circle cx="618" cy="495.5" r="4.2" fill="#ffffff" stroke="#007568" stroke-width="1.35"/>
+      <circle cx="618" cy="495.5" r="1.7" fill="#007568" stroke="none"/>
+      <text x="632" y="500.5" font-size="14" font-weight="400" fill="#153449" text-anchor="start">提供数据</text>
+    </g>
+  </g>
+  <g id="business-stack">
+    <path d="M8 128.5v372" stroke="#c7d7df" stroke-width="0.85" fill="none" stroke-dasharray="2 4"/>
+    <path d="M44.9 101.6v372" stroke="#c7d7df" stroke-width="0.85" fill="none" stroke-dasharray="2 4"/>
+    <path d="M160.5 160.4v372" stroke="#c7d7df" stroke-width="0.85" fill="none" stroke-dasharray="2 4"/>
+    <path d="M198.4 132.5v372" stroke="#c7d7df" stroke-width="0.85" fill="none" stroke-dasharray="2 4"/>
+    <g transform="translate(3 455.6) scale(0.997)">
+      <g id="connect-drawing">
+        <g transform="matrix(1 .2 -.63 .46 42 17)">
+          <path d="M0 60H155V0L158 5V65H3Z" stroke="#7791a1" stroke-width="1.114" fill="#edf3f6"/>
+          <path d="M155 60L158 65" stroke="#7791a1" stroke-width="1.048" fill="none"/>
+          <path d="M0 0H155V60H0Z" stroke="#7791a1" stroke-width="1.245" fill="#ffffff"/>
+          <path d="M6 6H149V54H6Z" stroke="#c7d7df" stroke-width="0.983" fill="none"/>
+          <use xlink:href="#grid"/>
+          <circle cx="6" cy="6" r="1.7" fill="#ffffff" stroke="#7791a1" stroke-width="0.852"/>
+          <circle cx="6" cy="54" r="1.7" fill="#ffffff" stroke="#7791a1" stroke-width="0.852"/>
+          <circle cx="149" cy="6" r="1.7" fill="#ffffff" stroke="#7791a1" stroke-width="0.852"/>
+          <circle cx="149" cy="54" r="1.7" fill="#ffffff" stroke="#7791a1" stroke-width="0.852"/>
+          <path d="M12 62.5H26M31 62.5H34" stroke="#1e68b7" stroke-width="1.703" fill="none"/>
+        </g>
+        <g transform="translate(40 42) scale(0.93)">
+          <g transform="translate(0 0) scale(1)">
+            <path d="M-17 -9V0A17 6 0 0 0 17 0V-9Z" stroke="#1e68b7" stroke-width="1.025" fill="#e5f2ff"/>
+            <ellipse cx="0" cy="-9" rx="17" ry="6" fill="#ffffff" stroke="#1e68b7" stroke-width="1.025"/>
+            <path d="M-11 -1L-7 .2" stroke="#1e68b7" stroke-width="1.51" fill="none"/>
+          </g>
+          <g transform="translate(0 -9) scale(1)">
+            <path d="M-17 -9V0A17 6 0 0 0 17 0V-9Z" stroke="#1e68b7" stroke-width="1.025" fill="#b7d8fa"/>
+            <ellipse cx="0" cy="-9" rx="17" ry="6" fill="#ffffff" stroke="#1e68b7" stroke-width="1.025"/>
+            <path d="M-11 -1L-7 .2" stroke="#1e68b7" stroke-width="1.51" fill="none"/>
+          </g>
+          <g transform="translate(0 -18) scale(1)">
+            <path d="M-17 -9V0A17 6 0 0 0 17 0V-9Z" stroke="#1e68b7" stroke-width="1.025" fill="#e5f2ff"/>
+            <ellipse cx="0" cy="-9" rx="17" ry="6" fill="#ffffff" stroke="#1e68b7" stroke-width="1.025"/>
+            <path d="M-11 -1L-7 .2" stroke="#1e68b7" stroke-width="1.51" fill="none"/>
+          </g>
+        </g>
+        <path d="M57 41L77 45M115 53L137 57" stroke="#1e68b7" stroke-width="1.705" fill="none"/>
+        <g transform="translate(96 49) rotate(11)">
+          <path d="M-23 -4H-18V-8H-5V8H-18V4H-23Z" stroke="#1e68b7" stroke-width="1.103" fill="#e5f2ff"/>
+          <path d="M-5 -4H2M-5 4H2" stroke="#1e68b7" stroke-width="1.605" fill="none"/>
+          <path d="M7 -8H18V-4H23V4H18V8H7Z" stroke="#bd5618" stroke-width="1.103" fill="#ffead6"/>
+        </g>
+        <g transform="matrix(1 .2 0 1 127 15)">
+          <path d="M0 0L3 -2H46V33L43 35Z" stroke="#7791a1" stroke-width="0.853" fill="#edf3f6"/>
+          <rect x="0" y="0" width="43" height="35" rx="1.4" fill="#ffffff" stroke="#7791a1" stroke-width="1.003"/>
+          <rect x="1" y="1" width="41" height="6" rx="1" fill="#edf3f6" stroke="none"/>
+          <path d="M0 7H43" stroke="#c7d7df" stroke-width="0.802" fill="none"/>
+          <circle cx="4" cy="3.5" r="1.05" fill="#1e68b7" stroke="none"/>
+          <circle cx="8" cy="3.5" r="1.05" fill="#bd5618" stroke="none"/>
+          <rect x="4" y="11" width="10" height="20" rx="2" fill="#e5f2ff" stroke="none"/>
+          <path d="M7 14h4" stroke="#1e68b7" stroke-width="0.903" fill="none"/>
+          <path d="M7 19h4" stroke="#1e68b7" stroke-width="0.903" fill="none"/>
+          <path d="M7 24h4" stroke="#1e68b7" stroke-width="0.903" fill="none"/>
+          <rect x="18" y="11" width="21" height="7" rx="2" fill="#b7d8fa" stroke="none"/>
+          <path d="M19 23h17" stroke="#7791a1" stroke-width="0.953" fill="none"/>
+          <path d="M19 28h17" stroke="#7791a1" stroke-width="0.953" fill="none"/>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(3 362.6) scale(0.997)">
+      <g id="delivery-drawing">
+        <g transform="matrix(1 .2 -.63 .46 42 17)">
+          <path d="M0 60H155V0L158 5V65H3Z" stroke="#7791a1" stroke-width="1.114" fill="#edf3f6"/>
+          <path d="M155 60L158 65" stroke="#7791a1" stroke-width="1.048" fill="none"/>
+          <path d="M0 0H155V60H0Z" stroke="#7791a1" stroke-width="1.245" fill="#ffffff"/>
+          <path d="M6 6H149V54H6Z" stroke="#c7d7df" stroke-width="0.983" fill="none"/>
+          <use xlink:href="#grid"/>
+          <circle cx="6" cy="6" r="1.7" fill="#ffffff" stroke="#7791a1" stroke-width="0.852"/>
+          <circle cx="6" cy="54" r="1.7" fill="#ffffff" stroke="#7791a1" stroke-width="0.852"/>
+          <circle cx="149" cy="6" r="1.7" fill="#ffffff" stroke="#7791a1" stroke-width="0.852"/>
+          <circle cx="149" cy="54" r="1.7" fill="#ffffff" stroke="#7791a1" stroke-width="0.852"/>
+          <path d="M12 62.5H26M31 62.5H34" stroke="#1e68b7" stroke-width="1.703" fill="none"/>
+        </g>
+        <g transform="matrix(1 .2 0 1 42 0)">
+          <path d="M0 0L3 -2H54V38L51 40Z" stroke="#7791a1" stroke-width="0.853" fill="#edf3f6"/>
+          <rect x="0" y="0" width="51" height="40" rx="1.4" fill="#ffffff" stroke="#7791a1" stroke-width="1.003"/>
+          <rect x="1" y="1" width="49" height="6" rx="1" fill="#edf3f6" stroke="none"/>
+          <path d="M0 7H51" stroke="#c7d7df" stroke-width="0.802" fill="none"/>
+          <circle cx="4" cy="3.5" r="1.05" fill="#1e68b7" stroke="none"/>
+          <circle cx="8" cy="3.5" r="1.05" fill="#bd5618" stroke="none"/>
+          <rect x="5" y="11" width="6" height="6" rx="1" fill="#ddf4ea" stroke="#007568" stroke-width="0.903"/>
+          <path d="M15 14h29" stroke="#7791a1" stroke-width="1.003" fill="none"/>
+          <path d="M6 13l2 2 4 -5" stroke="#007568" stroke-width="1.204" fill="none"/>
+          <rect x="5" y="20" width="6" height="6" rx="1" fill="#ddf4ea" stroke="#007568" stroke-width="0.903"/>
+          <path d="M15 23h29" stroke="#7791a1" stroke-width="1.003" fill="none"/>
+          <path d="M6 22l2 2 4 -5" stroke="#007568" stroke-width="1.204" fill="none"/>
+          <rect x="5" y="29" width="6" height="6" rx="1" fill="#ffffff" stroke="#7791a1" stroke-width="0.903"/>
+          <path d="M15 32h29" stroke="#7791a1" stroke-width="1.003" fill="none"/>
+        </g>
+        <path d="M98 42l13 3m-3 -5 4 5 -6 3" stroke="#1e68b7" stroke-width="1.304" fill="none"/>
+        <g transform="translate(133 19) scale(1)">
+          <g transform="matrix(1 .2 -.63 .46 0 0)">
+            <rect x="0" y="0" width="36" height="32" rx="0" fill="#ffead6" stroke="#bd5618" stroke-width="1.179"/>
+            <rect x="15" y="0" width="7" height="32" rx="0" fill="#ffffff" stroke="#bd5618" stroke-width="1.114"/>
+          </g>
+          <path d="M-20.16 14.72l36 7.2v23l-36 -7.2Z" stroke="#bd5618" stroke-width="0.853" fill="#ffead6"/>
+          <path d="M36 7.2l-20.16 14.72v23l20.16 -14.72Z" stroke="#bd5618" stroke-width="0.853" fill="#edf3f6"/>
+        </g>
+        <path d="M128 37v10l3 -2 4 3v-10" stroke="#bd5618" stroke-width="0.853" fill="#ffffff"/>
+        <circle cx="152" cy="59" r="10" fill="#ddf4ea" stroke="#007568" stroke-width="1.204"/>
+        <g transform="translate(152 59) scale(1)">
+          <path d="M-5 0L-1 4L6 -4" stroke="#007568" stroke-width="1.906" fill="none"/>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(3 269.6) scale(0.997)">
+      <g id="create-drawing">
+        <g transform="matrix(1 .2 -.63 .46 42 17)">
+          <path d="M0 60H155V0L158 5V65H3Z" stroke="#7791a1" stroke-width="1.114" fill="#edf3f6"/>
+          <path d="M155 60L158 65" stroke="#7791a1" stroke-width="1.048" fill="none"/>
+          <path d="M0 0H155V60H0Z" stroke="#7791a1" stroke-width="1.245" fill="#ffffff"/>
+          <path d="M6 6H149V54H6Z" stroke="#c7d7df" stroke-width="0.983" fill="none"/>
+          <use xlink:href="#grid"/>
+          <circle cx="6" cy="6" r="1.7" fill="#ffffff" stroke="#7791a1" stroke-width="0.852"/>
+          <circle cx="6" cy="54" r="1.7" fill="#ffffff" stroke="#7791a1" stroke-width="0.852"/>
+          <circle cx="149" cy="6" r="1.7" fill="#ffffff" stroke="#7791a1" stroke-width="0.852"/>
+          <circle cx="149" cy="54" r="1.7" fill="#ffffff" stroke="#7791a1" stroke-width="0.852"/>
+          <path d="M12 62.5H26M31 62.5H34" stroke="#1e68b7" stroke-width="1.703" fill="none"/>
+        </g>
+        <g transform="matrix(1 .2 0 1 42 0)">
+          <path d="M0 0L3 -2H54V36L51 38Z" stroke="#7791a1" stroke-width="0.853" fill="#edf3f6"/>
+          <rect x="0" y="0" width="51" height="38" rx="1.4" fill="#ffffff" stroke="#7791a1" stroke-width="1.003"/>
+          <rect x="1" y="1" width="49" height="6" rx="1" fill="#edf3f6" stroke="none"/>
+          <path d="M0 7H51" stroke="#c7d7df" stroke-width="0.802" fill="none"/>
+          <circle cx="4" cy="3.5" r="1.05" fill="#1e68b7" stroke="none"/>
+          <circle cx="8" cy="3.5" r="1.05" fill="#bd5618" stroke="none"/>
+          <path d="M16 14L10 20L16 26M33 14L39 20L33 26M27 12L22 28" stroke="#1e68b7" stroke-width="1.805" fill="none"/>
+          <path d="M8 33h18M31 33h7" stroke="#7791a1" stroke-width="1.003" fill="none"/>
+        </g>
+        <g transform="matrix(1 .2 0 1 109 12)">
+          <path d="M0 0L3 -2H58V37L55 39Z" stroke="#7791a1" stroke-width="0.853" fill="#edf3f6"/>
+          <rect x="0" y="0" width="55" height="39" rx="1.4" fill="#ffffff" stroke="#7791a1" stroke-width="1.003"/>
+          <rect x="1" y="1" width="53" height="6" rx="1" fill="#edf3f6" stroke="none"/>
+          <path d="M0 7H55" stroke="#c7d7df" stroke-width="0.802" fill="none"/>
+          <circle cx="4" cy="3.5" r="1.05" fill="#1e68b7" stroke="none"/>
+          <circle cx="8" cy="3.5" r="1.05" fill="#bd5618" stroke="none"/>
+          <rect x="4" y="11" width="10" height="24" rx="2" fill="#e5f2ff" stroke="none"/>
+          <path d="M7 14h4" stroke="#1e68b7" stroke-width="0.903" fill="none"/>
+          <path d="M7 19h4" stroke="#1e68b7" stroke-width="0.903" fill="none"/>
+          <path d="M7 24h4" stroke="#1e68b7" stroke-width="0.903" fill="none"/>
+          <rect x="18" y="11" width="33" height="7" rx="2" fill="#b7d8fa" stroke="none"/>
+          <path d="M19 23h29" stroke="#7791a1" stroke-width="0.953" fill="none"/>
+          <path d="M19 28h29" stroke="#7791a1" stroke-width="0.953" fill="none"/>
+          <path d="M19 33h29" stroke="#7791a1" stroke-width="0.953" fill="none"/>
+        </g>
+        <path d="M85 39H104m-5 -4 5 4 -5 4" stroke="#1e68b7" stroke-width="1.505" fill="none"/>
+        <g transform="translate(69 58) rotate(-16)">
+          <path d="M0 0L10 -4H62Q67 0 62 4H10Z" stroke="#bd5618" stroke-width="1.003" fill="#ffead6"/>
+          <path d="M10 -4V4M54 -4V4M14 -1H50" stroke="#bd5618" stroke-width="0.903" fill="none"/>
+          <path d="M1 0L5 -2V2Z" stroke="#bd5618" stroke-width="1.003" fill="#bd5618"/>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(3 176.6) scale(0.997)">
+      <g id="team-drawing">
+        <g transform="matrix(1 .2 -.63 .46 42 17)">
+          <path d="M0 60H155V0L158 5V65H3Z" stroke="#7791a1" stroke-width="1.114" fill="#edf3f6"/>
+          <path d="M155 60L158 65" stroke="#7791a1" stroke-width="1.048" fill="none"/>
+          <path d="M0 0H155V60H0Z" stroke="#7791a1" stroke-width="1.245" fill="#ffffff"/>
+          <path d="M6 6H149V54H6Z" stroke="#c7d7df" stroke-width="0.983" fill="none"/>
+          <use xlink:href="#grid"/>
+          <circle cx="6" cy="6" r="1.7" fill="#ffffff" stroke="#7791a1" stroke-width="0.852"/>
+          <circle cx="6" cy="54" r="1.7" fill="#ffffff" stroke="#7791a1" stroke-width="0.852"/>
+          <circle cx="149" cy="6" r="1.7" fill="#ffffff" stroke="#7791a1" stroke-width="0.852"/>
+          <circle cx="149" cy="54" r="1.7" fill="#ffffff" stroke="#7791a1" stroke-width="0.852"/>
+          <path d="M12 62.5H26M31 62.5H34" stroke="#1e68b7" stroke-width="1.703" fill="none"/>
+        </g>
+        <path d="M45 42L102 28L153 54L86 60Z" stroke="#1e68b7" stroke-width="1.003" fill="none" stroke-dasharray="3 2"/>
+        <g transform="translate(104 30) scale(1)">
+          <ellipse cx="0" cy="1" rx="12" ry="4" fill="#edf3f6" stroke="#c7d7df" stroke-width="0.903"/>
+          <path d="M-9 0V-7C-9 -16 9 -16 9 -7V0Q0 5 -9 0Z" stroke="#bd5618" stroke-width="1.003" fill="#ffead6"/>
+          <circle cx="0" cy="-19" r="6" fill="#ffffff" stroke="#bd5618" stroke-width="1.153"/>
+          <path d="M-5 -6V0M5 -6V0" stroke="#bd5618" stroke-width="0.853" fill="none"/>
+        </g>
+        <g transform="translate(44 41) scale(1)">
+          <ellipse cx="0" cy="1" rx="12" ry="4" fill="#edf3f6" stroke="#c7d7df" stroke-width="0.903"/>
+          <path d="M-9 0V-7C-9 -16 9 -16 9 -7V0Q0 5 -9 0Z" stroke="#1e68b7" stroke-width="1.003" fill="#e5f2ff"/>
+          <circle cx="0" cy="-19" r="6" fill="#ffffff" stroke="#1e68b7" stroke-width="1.153"/>
+          <path d="M-5 -6V0M5 -6V0" stroke="#1e68b7" stroke-width="0.853" fill="none"/>
+        </g>
+        <g transform="translate(154 54) scale(1)">
+          <ellipse cx="0" cy="1" rx="12" ry="4" fill="#edf3f6" stroke="#c7d7df" stroke-width="0.903"/>
+          <path d="M-9 0V-7C-9 -16 9 -16 9 -7V0Q0 5 -9 0Z" stroke="#1e68b7" stroke-width="1.003" fill="#e5f2ff"/>
+          <circle cx="0" cy="-19" r="6" fill="#ffffff" stroke="#1e68b7" stroke-width="1.153"/>
+          <path d="M-5 -6V0M5 -6V0" stroke="#1e68b7" stroke-width="0.853" fill="none"/>
+        </g>
+        <g transform="translate(75 31) scale(1)">
+          <g transform="matrix(1 .2 -.63 .46 0 0)">
+            <rect x="0" y="0" width="44" height="43" rx="0" fill="#ffffff" stroke="#7791a1" stroke-width="1.179"/>
+            <path d="M6 9H29M6 15H36M6 21H25" stroke="#7791a1" stroke-width="1.31" fill="none"/>
+            <path d="M5 34Q19 19 16 34L26 30" stroke="#1e68b7" stroke-width="1.965" fill="none"/>
+          </g>
+          <path d="M-27.09 19.78l44 8.8v3l-44 -8.8Z" stroke="#7791a1" stroke-width="0.853" fill="#edf3f6"/>
+          <path d="M44 8.8l-27.09 19.78v3l27.09 -19.78Z" stroke="#7791a1" stroke-width="0.853" fill="#e5f2ff"/>
+        </g>
+        <circle cx="109" cy="54" r="8.5" fill="#ddf4ea" stroke="#007568" stroke-width="1.204"/>
+        <g transform="translate(109 54) scale(0.85)">
+          <path d="M-5 0L-1 4L6 -4" stroke="#007568" stroke-width="2.242" fill="none"/>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(3 83.6) scale(0.997)">
+      <g id="ecosystem-drawing">
+        <g transform="matrix(1 .2 -.63 .46 42 17)">
+          <path d="M0 60H155V0L158 5V65H3Z" stroke="#7791a1" stroke-width="1.114" fill="#edf3f6"/>
+          <path d="M155 60L158 65" stroke="#7791a1" stroke-width="1.048" fill="none"/>
+          <path d="M0 0H155V60H0Z" stroke="#7791a1" stroke-width="1.245" fill="#ffffff"/>
+          <path d="M6 6H149V54H6Z" stroke="#c7d7df" stroke-width="0.983" fill="none"/>
+          <use xlink:href="#grid"/>
+          <circle cx="6" cy="6" r="1.7" fill="#ffffff" stroke="#7791a1" stroke-width="0.852"/>
+          <circle cx="6" cy="54" r="1.7" fill="#ffffff" stroke="#7791a1" stroke-width="0.852"/>
+          <circle cx="149" cy="6" r="1.7" fill="#ffffff" stroke="#7791a1" stroke-width="0.852"/>
+          <circle cx="149" cy="54" r="1.7" fill="#ffffff" stroke="#7791a1" stroke-width="0.852"/>
+          <path d="M12 62.5H26M31 62.5H34" stroke="#1e68b7" stroke-width="1.703" fill="none"/>
+        </g>
+        <path d="M39 42L92 34L152 52L113 66L39 42" stroke="#1e68b7" stroke-width="1.003" fill="none" stroke-dasharray="3 3"/>
+        <g transform="translate(43 14) scale(1)">
+          <g transform="translate(0 0) scale(1)">
+            <g transform="matrix(1 .2 -.63 .46 0 0)">
+              <rect x="0" y="0" width="21" height="16" rx="0" fill="#ffffff" stroke="#1e68b7" stroke-width="1.179"/>
+            </g>
+            <path d="M-10.08 7.36l21 4.2v18l-21 -4.2Z" stroke="#1e68b7" stroke-width="0.853" fill="#e5f2ff"/>
+            <path d="M21 4.2l-10.08 7.36v18l10.08 -7.36Z" stroke="#1e68b7" stroke-width="0.853" fill="#edf3f6"/>
+          </g>
+          <g transform="matrix(1 .2 0 1 -10 7)">
+            <rect x="4" y="4" width="2.3" height="3" rx="0" fill="#1e68b7" stroke="none"/>
+            <rect x="4" y="10" width="2.3" height="3" rx="0" fill="#1e68b7" stroke="none"/>
+            <rect x="9" y="4" width="2.3" height="3" rx="0" fill="#1e68b7" stroke="none"/>
+            <rect x="9" y="10" width="2.3" height="3" rx="0" fill="#1e68b7" stroke="none"/>
+            <rect x="14" y="4" width="2.3" height="3" rx="0" fill="#1e68b7" stroke="none"/>
+            <rect x="14" y="10" width="2.3" height="3" rx="0" fill="#1e68b7" stroke="none"/>
+          </g>
+        </g>
+        <g transform="translate(145 25) scale(1)">
+          <g transform="translate(0 0) scale(1)">
+            <g transform="matrix(1 .2 -.63 .46 0 0)">
+              <rect x="0" y="0" width="21" height="16" rx="0" fill="#ffffff" stroke="#007568" stroke-width="1.179"/>
+            </g>
+            <path d="M-10.08 7.36l21 4.2v18l-21 -4.2Z" stroke="#007568" stroke-width="0.853" fill="#ddf4ea"/>
+            <path d="M21 4.2l-10.08 7.36v18l10.08 -7.36Z" stroke="#007568" stroke-width="0.853" fill="#edf3f6"/>
+          </g>
+          <g transform="matrix(1 .2 0 1 -10 7)">
+            <rect x="4" y="4" width="2.3" height="3" rx="0" fill="#007568" stroke="none"/>
+            <rect x="4" y="10" width="2.3" height="3" rx="0" fill="#007568" stroke="none"/>
+            <rect x="9" y="4" width="2.3" height="3" rx="0" fill="#007568" stroke="none"/>
+            <rect x="9" y="10" width="2.3" height="3" rx="0" fill="#007568" stroke="none"/>
+            <rect x="14" y="4" width="2.3" height="3" rx="0" fill="#007568" stroke="none"/>
+            <rect x="14" y="10" width="2.3" height="3" rx="0" fill="#007568" stroke="none"/>
+          </g>
+        </g>
+        <g transform="translate(117 45) scale(1)">
+          <g transform="translate(0 0) scale(1)">
+            <g transform="matrix(1 .2 -.63 .46 0 0)">
+              <rect x="0" y="0" width="21" height="16" rx="0" fill="#ffffff" stroke="#bd5618" stroke-width="1.179"/>
+            </g>
+            <path d="M-10.08 7.36l21 4.2v18l-21 -4.2Z" stroke="#bd5618" stroke-width="0.853" fill="#ffead6"/>
+            <path d="M21 4.2l-10.08 7.36v18l10.08 -7.36Z" stroke="#bd5618" stroke-width="0.853" fill="#edf3f6"/>
+          </g>
+          <g transform="matrix(1 .2 0 1 -10 7)">
+            <rect x="4" y="4" width="2.3" height="3" rx="0" fill="#bd5618" stroke="none"/>
+            <rect x="4" y="10" width="2.3" height="3" rx="0" fill="#bd5618" stroke="none"/>
+            <rect x="9" y="4" width="2.3" height="3" rx="0" fill="#bd5618" stroke="none"/>
+            <rect x="9" y="10" width="2.3" height="3" rx="0" fill="#bd5618" stroke="none"/>
+            <rect x="14" y="4" width="2.3" height="3" rx="0" fill="#bd5618" stroke="none"/>
+            <rect x="14" y="10" width="2.3" height="3" rx="0" fill="#bd5618" stroke="none"/>
+          </g>
+        </g>
+        <g transform="translate(90 21) scale(1)">
+          <ellipse cx="0" cy="23" rx="21" ry="6" fill="#e5f2ff" stroke="#1e68b7" stroke-width="0.802"/>
+          <circle cx="0" cy="0" r="18" fill="#e5f2ff" stroke="#1e68b7" stroke-width="1.153"/>
+          <ellipse cx="0" cy="0" rx="8" ry="18" fill="none" stroke="#1e68b7" stroke-width="0.853"/>
+          <path d="M-18 0H18M-15 -10Q0 -5 15 -10M-15 10Q0 5 15 10" stroke="#1e68b7" stroke-width="0.903" fill="none"/>
+          <circle cx="8" cy="-7" r="2.8" fill="#bd5618" stroke="#ffffff" stroke-width="0.802"/>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

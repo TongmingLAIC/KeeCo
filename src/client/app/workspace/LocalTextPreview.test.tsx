@@ -64,25 +64,24 @@ it('restores a local tab from the catalog and saves the original with its curren
   const changed = vi.fn();
   window.addEventListener(FILE_CATALOG_CHANGED, changed, { once: true });
   render(<FilePreviewContent entry={file} {...props} />);
-  await screen.findByText('a b');
+  await screen.findByDisplayValue('a b');
+  expect(screen.queryByRole('button', { name: '保存' })).toBeNull();
   expect(read).toHaveBeenCalledWith('/api/v1/files/entry', {
     query: { kind: 'attachment', id: file.id },
     signal: expect.any(AbortSignal)
   });
-  fireEvent.click(screen.getByRole('button', { name: '编辑源文件' }));
   fireEvent.change(screen.getByRole('textbox'), { target: { value: 'a\nnew\n' } });
   fireEvent.keyDown(screen.getByRole('textbox'), { key: 's', metaKey: true });
-  await screen.findByText('a new');
+  await waitFor(() => expect(screen.queryByRole('button', { name: '保存' })).toBeNull());
   expect(save).toHaveBeenCalledWith('/api/v1/files/local-content', {
     method: 'POST',
     body: { id: file.id, expectedDigest: detail.localDigest, text: 'a\r\nnew\r\n' },
     signal: expect.any(AbortSignal)
   });
   expect(changed).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole('button', { name: '编辑源文件' }));
   fireEvent.change(screen.getByRole('textbox'), { target: { value: '' } });
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
-  await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('button', { name: '保存' })).toBeNull());
   expect(save).toHaveBeenLastCalledWith(
     '/api/v1/files/local-content',
     expect.objectContaining({ body: { id: file.id, expectedDigest: next, text: '' } })
@@ -102,8 +101,6 @@ it('keeps the draft and confirms before replacing it with a changed local file',
       <FilePreviewContent entry={detail} registerCloseGuard={guard} {...props} />
     </App>
   );
-  await screen.findByText('a b');
-  fireEvent.click(screen.getByRole('button', { name: '编辑源文件' }));
   fireEvent.change(screen.getByRole('textbox'), { target: { value: 'draft' } });
   expect(guard).toHaveBeenLastCalledWith(expect.any(Function));
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
@@ -118,7 +115,7 @@ it('keeps the draft and confirms before replacing it with a changed local file',
       expect(screen.getByDisplayValue('draft')).toBeTruthy();
     }
   }
-  await screen.findByText('disk');
+  await screen.findByDisplayValue('disk');
   expect(guard).toHaveBeenLastCalledWith(undefined);
 });
 
@@ -127,10 +124,10 @@ it('does not offer editing when the local file is read-only or the source is pai
     <FilePreviewContent entry={{ ...file, preview: 'original' }} {...props} />
   );
   await screen.findByText('original');
-  expect(screen.queryByRole('button', { name: '编辑源文件' })).toBeNull();
+  expect(screen.queryByRole('textbox')).toBeNull();
   rerender(
     <FilePreviewContent entry={detail} readBlob={async () => new Blob(['paired'])} {...props} />
   );
   await screen.findByText('paired');
-  expect(screen.queryByRole('button', { name: '编辑源文件' })).toBeNull();
+  expect(screen.queryByRole('textbox')).toBeNull();
 });

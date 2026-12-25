@@ -90,10 +90,8 @@ describe('native runtime reminders', () => {
       ]);
     }
     expect(suggestedReadTools(request('只用以下材料整理月报，不要查其他文件'))).toEqual([]);
-    expect(suggestedReadTools(request('把日程里的复盘会往后挪半小时'))).toEqual([
-      'agenda.events.read'
-    ]);
-    expect(suggestedReadTools(request('把这条待办标为完成'))).toEqual(['todos.read']);
+    expect(suggestedReadTools(request('把日程里的复盘会往后挪半小时'))).toEqual(['os.events.list']);
+    expect(suggestedReadTools(request('把这条待办标为完成'))).toEqual(['os.reminders.list']);
     expect(suggestedReadTools(request('不要查日历，帮我整理下面的日程'))).toEqual([]);
     expect(suggestedReadTools(request('周报怎么写'))).toEqual([]);
   });
@@ -288,7 +286,7 @@ describe('native runtime reminders', () => {
       content: [{ type: 'text', text: 'Find sources.' }]
     });
     const receipt = (marker: string, statusCode = 200) => ({
-      result: { statusCode, body: 'x'.repeat(5000) + marker + 'x'.repeat(5000) }
+      result: { statusCode, body: 'x'.repeat(25_000) + marker + 'x'.repeat(25_000) }
     });
     const reminder = (marker: string) => {
       const values = [receipt('a'), receipt(marker)];

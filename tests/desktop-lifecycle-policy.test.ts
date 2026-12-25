@@ -24,9 +24,7 @@ async function withDesktopHost(
     app: EventEmitter & { isHidden: () => boolean };
     powerMonitor: EventEmitter & { isOnBatteryPower: () => boolean };
     enforce: ReturnType<typeof vi.fn<() => Promise<void>>>;
-    expire: ReturnType<typeof vi.fn<() => void>>;
     updates: UpdateHooks;
-    syncReminders: () => Promise<void>;
     webContents: EventEmitter;
     activity: () => unknown[];
     setStartupDark: (dark: unknown, childFrame?: boolean) => unknown;
@@ -40,7 +38,6 @@ async function withDesktopHost(
   duringStartupMaintenance?: (powerMonitor: EventEmitter) => void,
   options?: {
     initialIdleState?: 'active' | 'idle' | 'locked' | 'unknown';
-    nextExpiryDelayMs?: () => number | null;
     firstLaunch?: boolean;
   }
 ) {
@@ -54,8 +51,6 @@ async function withDesktopHost(
     enteredMaintenance.resolve();
     return releaseMaintenance.promise;
   });
-  const expire = vi.fn<() => void>();
-  let syncReminders!: () => Promise<void>;
   const noop = () => undefined;
   const startup: string[] = [];
   const dismissPoster = vi.fn();
@@ -133,6 +128,7 @@ async function withDesktopHost(
     },
     powerSaveBlocker: { start: () => 1, stop: noop },
     Menu: { setApplicationMenu: noop, buildFromTemplate: noop, getApplicationMenu: noop },
+    Notification: { isSupported: () => false },
     safeStorage: {},
     session: {
       defaultSession: {
@@ -183,10 +179,7 @@ async function withDesktopHost(
   }));
   vi.doMock('../apps/desktop/src/host-control.js', () => ({
     HostControlServer: {
-      start: async ({ syncAgendaReminders }: { syncAgendaReminders: () => Promise<void> }) => {
-        syncReminders = syncAgendaReminders;
-        return { socketPath: 'test-socket', noncePath: 'test-nonce' };
-      }
+      start: async () => ({ socketPath: 'test-socket', noncePath: 'test-nonce' })
     }
   }));
   vi.doMock('../apps/desktop/src/backend-supervisor.js', async (importOriginal) => ({
@@ -198,14 +191,6 @@ async function withDesktopHost(
       };
       drain = async () => ({ clean: true });
       snapshot = noop;
-    }
-  }));
-  vi.doMock('../apps/desktop/src/agenda-notifications.js', () => ({
-    AgendaNotifications: class {
-      expire = expire;
-      sync = noop;
-      nextExpiryDelayMs = options?.nextExpiryDelayMs ?? (() => null);
-      dispose = noop;
     }
   }));
   vi.doMock('../apps/desktop/src/companion-window.js', () => ({
@@ -239,9 +224,7 @@ async function withDesktopHost(
       app,
       powerMonitor,
       enforce,
-      expire,
       updates,
-      syncReminders,
       webContents,
       settingsPath: join(root, 'desktop-settings.json'),
       startup,
@@ -297,7 +280,6 @@ async function withDesktopHost(
     vi.doUnmock('../apps/desktop/src/vault.js');
     vi.doUnmock('../apps/desktop/src/host-control.js');
     vi.doUnmock('../apps/desktop/src/backend-supervisor.js');
-    vi.doUnmock('../apps/desktop/src/agenda-notifications.js');
     vi.doUnmock('../apps/desktop/src/companion-window.js');
     await rm(root, { recursive: true, force: true });
   }
@@ -383,99 +365,19 @@ describe('desktop power pause and window activity lifecycle', () => {
     });
   });
 
-  it('does not poll empty reminders and replaces the deadline on sync', async () => {
-    let remaining: number | null = null;
-    await withDesktopHost(
-      async ({ expire, syncReminders }) => {
-        vi.advanceTimersByTime(60 * 60_000);
-        expect(expire).not.toHaveBeenCalled();
-        remaining = 60_000;
-        await syncReminders();
-        vi.advanceTimersByTime(40_000);
-        await syncReminders();
-        vi.advanceTimersByTime(59_999);
-        expect(expire).not.toHaveBeenCalled();
-        remaining = null;
-        vi.advanceTimersByTime(100);
-        expect(expire).toHaveBeenCalledTimes(1);
-
-        remaining = 60_000;
-        await syncReminders();
-        remaining = null;
-        await syncReminders();
-        vi.advanceTimersByTime(120_000);
-        expect(expire).toHaveBeenCalledTimes(1);
-      },
-      undefined,
-      { nextExpiryDelayMs: () => remaining }
-    );
-  });
-
-  it('expires reminders and rearms the lease after unlocking during update installation', async () => {
-    await withDesktopHost(
-      async ({ powerMonitor, enforce, expire, updates, activity }) => {
-        vi.advanceTimersByTime(10_000);
-        expect(expire).toHaveBeenCalledTimes(1);
-        powerMonitor.emit('lock-screen');
-        await updates.prepareInstall();
-        powerMonitor.emit('unlock-screen');
-        vi.advanceTimersByTime(10_000);
-        vi.advanceTimersByTime(31 * 60_000);
-        expect(enforce).toHaveBeenCalledTimes(1);
-        expect(expire).toHaveBeenCalledTimes(1);
-        expect(activity().at(-1)).toEqual({ visible: false, capturing: false });
-
-        await updates.recoverInstall();
-        expect(enforce).toHaveBeenCalledTimes(2);
-        expect(expire).toHaveBeenCalledTimes(2);
-        expect(activity().at(-1)).toEqual({ visible: true, capturing: false });
-        vi.advanceTimersByTime(10_000);
-        expect(expire).toHaveBeenCalledTimes(3);
-      },
-      undefined,
-      { nextExpiryDelayMs: () => 9_950 }
-    );
-  });
-
-  it('keeps the reminder lease stopped if the screen locks during installation', async () => {
-    await withDesktopHost(async ({ powerMonitor, expire, updates }) => {
-      await updates.prepareInstall();
+  it('stays paused after unlocking during update installation until it is recovered', async () => {
+    await withDesktopHost(async ({ powerMonitor, enforce, updates, activity }) => {
       powerMonitor.emit('lock-screen');
-      await updates.recoverInstall();
-      vi.advanceTimersByTime(10_000);
-      expect(expire).not.toHaveBeenCalled();
-
+      await updates.prepareInstall();
       powerMonitor.emit('unlock-screen');
-      expect(expire).toHaveBeenCalledTimes(1);
-      vi.advanceTimersByTime(10_000);
-      expect(expire).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(31 * 60_000);
+      expect(enforce).toHaveBeenCalledTimes(1);
+      expect(activity().at(-1)).toEqual({ visible: false, capturing: false });
+
+      await updates.recoverInstall();
+      expect(enforce).toHaveBeenCalledTimes(2);
+      expect(activity().at(-1)).toEqual({ visible: true, capturing: false });
     });
-  });
-
-  it('stops an armed reminder lease on lock during installation and rearms it on recovery', async () => {
-    await withDesktopHost(
-      async ({ powerMonitor, expire, updates, activity }) => {
-        vi.advanceTimersByTime(10_000);
-        expect(expire).toHaveBeenCalledTimes(1);
-
-        await updates.prepareInstall();
-        powerMonitor.emit('lock-screen');
-        vi.advanceTimersByTime(10_000);
-        expect(expire).toHaveBeenCalledTimes(1);
-        expect(activity().at(-1)).toEqual({ visible: false, capturing: false });
-
-        powerMonitor.emit('unlock-screen');
-        vi.advanceTimersByTime(10_000);
-        expect(expire).toHaveBeenCalledTimes(1);
-
-        await updates.recoverInstall();
-        expect(expire).toHaveBeenCalledTimes(2);
-        vi.advanceTimersByTime(10_000);
-        expect(expire).toHaveBeenCalledTimes(3);
-      },
-      undefined,
-      { nextExpiryDelayMs: () => 9_950 }
-    );
   });
 
   it('preserves capture release on canceled navigation and resets activity on commit', async () => {
@@ -676,44 +578,18 @@ describe('desktop power pause and window activity lifecycle', () => {
     ).toEqual({ visible: true, capturing: true });
   });
 
-  it('expires active agenda notifications once after screen lock without recurring interval, seeds locked startup, clamps backward clock jumps, and tracks macOS deferred hide/unhide', async () => {
-    let lockExpired = true;
-    const expiryDelay = vi.fn(() => (lockExpired ? null : 45_000));
+  it('starts paused on a locked screen, clamps backward clock jumps and tracks macOS deferred hide/unhide', async () => {
     await withDesktopHost(
-      async ({ app, powerMonitor, enforce, expire, activity, setAppHidden }) => {
-        expire.mockImplementation(() => {
-          lockExpired = true;
-        });
-        // Startup is locked with no pending notifications.
+      async ({ app, powerMonitor, enforce, activity, setAppHidden }) => {
         vi.advanceTimersByTime(35 * 60_000);
         expect(enforce).toHaveBeenCalledTimes(1);
-        expect(expire).not.toHaveBeenCalled();
 
         // Simulate backward clock jump before unlock: maintenance delay must stay clamped <= 30 min.
         vi.setSystemTime(100_000);
         powerMonitor.emit('unlock-screen');
-        expect(expire).toHaveBeenCalledTimes(1);
         vi.advanceTimersByTime(30 * 60_000);
         expect(enforce).toHaveBeenCalledTimes(2);
 
-        // Lock screen schedules one-shot expiry at remaining deadline (~45s); if a heartbeat pushes the
-        // deadline out once, the timer re-arms and still clears cleanly without a 10s interval.
-        lockExpired = false;
-        const countBeforeLock = expire.mock.calls.length;
-        expire.mockImplementationOnce(() => {
-          lockExpired = false;
-        });
-        powerMonitor.emit('lock-screen');
-        vi.advanceTimersByTime(44_900);
-        expect(expire).toHaveBeenCalledTimes(countBeforeLock);
-        vi.advanceTimersByTime(200);
-        expect(expire).toHaveBeenCalledTimes(countBeforeLock + 1);
-        vi.advanceTimersByTime(45_100);
-        expect(expire).toHaveBeenCalledTimes(countBeforeLock + 2);
-        vi.advanceTimersByTime(60_000);
-        expect(expire).toHaveBeenCalledTimes(countBeforeLock + 2);
-
-        powerMonitor.emit('unlock-screen');
         if (process.platform === 'darwin') {
           app.emit('did-resign-active');
           setAppHidden(true);
@@ -725,7 +601,7 @@ describe('desktop power pause and window activity lifecycle', () => {
         }
       },
       undefined,
-      { initialIdleState: 'locked', nextExpiryDelayMs: expiryDelay }
+      { initialIdleState: 'locked' }
     );
   });
 });

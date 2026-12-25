@@ -1,3 +1,5 @@
+import { newEntityId } from '@keeco/ids';
+import { serveKernelRoutes } from '@keeco/plugin-platform/composition';
 import { collaborationBridge } from '../collaboration-bridge.js';
 import type { PersonalSharedServices } from '@keeco/plugins/composition/bindings/personal.shared';
 import type { PersonalApplicationService } from '@keeco/plugins/composition/bindings/personal.application';
@@ -20,6 +22,8 @@ import resources, {
 } from '@keeco/plugins/composition/bindings/personal.resource';
 import { IntegrationFailure } from '@keeco/plugins/composition/libraries/skills/snapshots';
 import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
+import { openNotificationDelivery } from '@keeco/plugins/composition';
+import { desktopNotifications } from '../desktop-notification-plugin.js';
 import { openFrameworkMcpRegistry } from '../framework-mcp-registry.js';
 import { registerFrameworkSkillRoutes } from '../framework-skill-routes.js';
 import { FrameworkSkills } from '../framework-skills.js';
@@ -32,7 +36,6 @@ import {
 } from '../gateway-tts.js';
 import { pluginHostErrorCode, pluginHostErrorLogFields } from '../plugin-host-capabilities.js';
 import { localMcpListenerScan } from '../local-mcp-discovery.js';
-import { localTodosAuthority } from '../local-todos-authority.js';
 import { PluginBrowserHost } from '../plugin-browser-host.js';
 import type { PluginEngineCall } from '../plugin-engine-host.js';
 import { PluginEngineHost } from '../plugin-engine-host.js';
@@ -48,7 +51,7 @@ import { openSqliteHighlights } from '@keeco/highlights';
 import { createLocalOwnerPrincipalPlugin } from '@keeco/identity';
 import { PersonalLocalModelAccessPolicy, ProviderCredentialResolver } from '@keeco/model-gateway';
 import type { DesktopExternalAgentDiscovery } from '@keeco/plugins/composition/libraries/external-protocol';
-import { applyResidentAgentsSchema } from '@keeco/local-schema';
+import { applyNotificationsSchema, applyResidentAgentsSchema } from '@keeco/local-schema';
 import { workspaceProfile } from '../local-workspace-profile.js';
 import { openSqliteProjects } from '@keeco/session';
 import {
@@ -82,23 +85,15 @@ import { createLocalPluginEngines } from '../local-plugin-engines.js';
 import { createLocalPerformanceReader } from '../local-performance.js';
 import { registerLocalProductRoutes } from '../local-product-routes.js';
 import { CommunityModelHub } from '../community-model-hub.js';
-import { taskProvider } from '../personal-todos.js';
 import { type ProtocolAgentRegistry } from '../protocol-agent-registry.js';
 import { CatalogSpeechModels, listTtsSpeechModels } from '../speech-models.js';
 import type { IdentityScope } from './identity.js';
+import { connectKernelData } from './kernel-data.js';
 
 /** Declared by a later part; read only once that part has run. */
 type Later = {
   meetings: {
-    withAction<T>(
-      request: FastifyRequest,
-      subjectId: string,
-      selection: import('@keeco/contracts').MeetingActionSelection,
-      consume: (
-        point: import('@keeco/contracts').MeetingDigest['actions'][number],
-        origin: import('@keeco/contracts').MeetingActionPosition
-      ) => Promise<T>
-    ): Promise<T>;
+    withOwnAction: import('../session-meetings.js').SessionMeetings['withOwnAction'];
     notices(
       actor: import('@keeco/plugins/composition/libraries/recordings').MeetingActor,
       sessionId: string
@@ -185,7 +180,6 @@ export async function composeHostServices(d: IdentityScope) {
     sandbox,
     secrets,
     sessions,
-    todoPlugin,
     workspacePlugins
   } = d;
   const later = d as unknown as Later;
@@ -239,33 +233,11 @@ export async function composeHostServices(d: IdentityScope) {
         : null;
       (request as { keecoPrincipal?: Principal | null }).keecoPrincipal = resolved;
     });
+    serveKernelRoutes(app, d.runtime.kernel.routes);
     if (credentialStore && connectionCoreStore) {
       const bundle = feishuPlugin;
       d.product.feishuPermissions({
         principalOf: keecoPrincipalOf,
-        ...(options.hostProfile !== 'mobile'
-          ? {
-              backgroundTodos: async () => {
-                const owner = await d.owners.current();
-                if (!owner || !todoService || owner.ownerId !== todoOwner.ownerId) return null;
-                const binding = await bundle.context({
-                  tenantId: owner.tenantId,
-                  subjectKind: 'user',
-                  subjectId: owner.userId
-                });
-                if (!binding) return null;
-                const proof = await localExecutionPrincipal(owner);
-                return {
-                  principal: {
-                    ...proof.localOwnerAuthentication,
-                    scope: { tenantId: owner.tenantId, userId: owner.userId }
-                  },
-                  installationId: binding.installationId,
-                  service: todoService
-                };
-              }
-            }
-          : {}),
         connections: d.runtime.context.connections,
         core: connectionCoreStore,
         credentials: credentialStore,
@@ -524,26 +496,40 @@ export async function composeHostServices(d: IdentityScope) {
       register({ database: d.database, projects, sessions })
     )
   );
-  const todoAuthority = localTodosAuthority({
-    plugin: () => todoPlugin,
+  const { kernel } = d.runtime;
+  await connectKernelData(app, kernel, {
+    database: d.database,
+    secrets,
+    plugin: d.localHostPlugin,
     authorization: d.runtime.context.authorization,
     owner: () => d.owners.current(),
-    policy: async (ownerId, capability, action) => {
+    principal: localExecutionPrincipal,
+    policy: async (ownerId, permission, action) => {
       const actor = await resolveActor();
       if (!actor || actor.ownerId !== ownerId)
-        throw Object.assign(new Error('待办权限服务暂不可用。'), { statusCode: 503 });
-      return businessPermissions.withApplicationPolicy(actor.userId, capability, action);
+        throw Object.assign(new Error('应用权限服务暂不可用。'), {
+          statusCode: 503,
+          applicationPublicMessage: '应用权限服务暂不可用。'
+        });
+      return businessPermissions.withApplicationPolicy(actor.userId, permission, action);
     }
   });
-  const tasks = taskProvider();
-  const todoService = await tasks?.local(d.database, todoAuthority.admission);
-  if (tasks && todoService) {
-    app.addHook('onClose', async () => todoService.dispose());
-    await d.runtime.composition.mountAll([
-      tasks.register(todoService, todoAuthority.evaluator, 'host')
-    ]);
-  }
-  const todoOwner = (await d.owners.current())!;
+  const channel = options.hostProfile === 'mobile' ? undefined : options.hostKey;
+  if (channel?.systemRecords && channel.systemRecordActions)
+    kernel.systemRecords.connect({
+      actions: await channel.systemRecordActions(),
+      run: (request) =>
+        channel.systemRecords!(
+          request.kind === 'run' && request.action === 'events.open'
+            ? { ...request, eventUid: newEntityId() }
+            : request
+        )
+    });
+  await d.runtime.composition.mountAll(
+    kernel.shipped.flatMap(({ packageKey, module }) =>
+      module && kernel.serves(packageKey) ? [{ name: packageKey, ...module }] : []
+    )
+  );
   const applicationServices: PersonalApplicationService[] = [];
   for (const application of d.personalPlugins.applications) {
     const service = await application.open?.({
@@ -571,28 +557,39 @@ export async function composeHostServices(d: IdentityScope) {
     service.routes?.(app);
     applicationServices.push(service);
   }
-  const sharedApplicationServices: PersonalSharedServices = todoService
-    ? { todos: todoService }
-    : {};
-  const sinks = applicationServices.flatMap((service) => {
+  const sharedApplicationServices: PersonalSharedServices = {};
+  for (const service of applicationServices) {
     for (const key of Object.keys(service.shared ?? {}))
       if (Object.hasOwn(sharedApplicationServices, key))
         throw new Error('Duplicate shared application service: ' + key);
     Object.assign(sharedApplicationServices, service.shared);
-    return service.notify ? [service.notify] : [];
+  }
+  await applyNotificationsSchema(d.database);
+  const notifications = openNotificationDelivery(sqliteEngine(d.database));
+  const announce =
+    d.desktopSystem.notifications && options.hostKey?.showNotification
+      ? desktopNotifications(
+          d.desktopSystem.notifications,
+          options.hostKey.showNotification.bind(options.hostKey)
+        )
+      : undefined;
+  const notificationProducer = notifications && {
+    async create(message: Parameters<typeof notifications.create>[0]) {
+      const row = await notifications.create(message);
+      // The stored record is the delivery; the system pop-up is an extra that may be refused.
+      await announce?.(row).catch((error: unknown) =>
+        app.log.warn({ err: error }, 'system notification was not shown')
+      );
+      return row;
+    }
+  };
+  if (notificationProducer) d.runtime.kernel.notifications.connect(notificationProducer);
+  notifications?.routes(app, {
+    resolveActor: (request) =>
+      (request as { keecoPrincipal?: Principal | null }).keecoPrincipal?.kind === 'local-owner'
+        ? d.host.actor(request)
+        : null
   });
-  if (sinks.length > 1) throw new Error('ambiguous_notification_sink');
-  const notificationProducer = sinks[0];
-  if (todoService)
-    d.product.personalTodos({
-      service: todoService,
-      withMeetingAction: (...args) => later.meetings.withAction(...args),
-      reminders: Boolean(notificationProducer),
-      invocation: (request) => {
-        const principal = (request as { keecoPrincipal?: Principal | null }).keecoPrincipal;
-        return principal?.kind === 'local-owner' ? { kind: 'human', principal } : null;
-      }
-    });
   const sharedPlugins =
     options.hostProfile === 'mobile'
       ? []
@@ -863,70 +860,6 @@ export async function composeHostServices(d: IdentityScope) {
     };
     for (const producer of producers.values()) producer.registerRoutes?.(routes);
   }
-  if (tasks && todoService && notificationProducer) {
-    const { deliver: deliverTodoReminders, watch: startTodoReminderPump } = tasks;
-    const deliverLocalTodoReminders = async () => {
-      const owner = await d.owners.current();
-      if (!owner || owner.ownerId !== todoOwner.ownerId) return;
-      // A disabled installation has no background work. Recheck on each tick so
-      // enabling it resumes reminders without restarting the host.
-      if (
-        !(await todoPlugin.context({
-          tenantId: owner.tenantId,
-          subjectId: owner.userId,
-          subjectKind: 'user'
-        }))
-      )
-        return;
-      const proof = await localExecutionPrincipal(owner);
-      const invocation = {
-        kind: 'background' as const,
-        principal: {
-          ...proof.localOwnerAuthentication,
-          scope: { tenantId: owner.tenantId, userId: owner.userId }
-        }
-      };
-      const current = todoService.forInvocation(invocation);
-      type TodoDeliverPort = Parameters<typeof deliverTodoReminders>[0];
-      const reminderPort = {
-        list: (cursor?: string) => current.list(owner.ownerId, cursor),
-        listPending: (cursor?: string) => current.listReminderCandidates(owner.ownerId, cursor),
-        deliver: (todo: Parameters<TodoDeliverPort['deliver']>[0], sourceKey: string) =>
-          d.database.withCommitGuard(
-            [
-              {
-                sql: 'SELECT id FROM personal_todos WHERE owner_id=? AND id=? AND revision=? AND deleted=0 AND completed=0',
-                params: [owner.ownerId, todo.id, todo.revision],
-                expectRows: 1
-              }
-            ],
-            async () => {
-              await current.get(owner.ownerId, todo.id);
-              await notificationProducer.create({
-                sourceKey,
-                tenantId: owner.tenantId,
-                userId: owner.userId,
-                title: todo.title.slice(0, 160),
-                body: todo.details?.description.slice(0, 2000) ?? '',
-                level: 'info',
-                actionLabel: '查看待办',
-                actionRoute: '/?homeView=todos&todoId=' + todo.id
-              });
-            }
-          )
-      };
-      await deliverTodoReminders(reminderPort);
-    };
-    let stopTodoReminders: ReturnType<typeof startTodoReminderPump> | undefined;
-    app.addHook('onReady', async () => {
-      stopTodoReminders = startTodoReminderPump(deliverLocalTodoReminders, (error) =>
-        app.log.warn({ err: error }, 'todo reminder delivery failed')
-      );
-    });
-    app.addHook('onClose', async () => {
-      await stopTodoReminders?.();
-    });
-  }
   d.product.highlights({
     service: await openSqliteHighlights(d.database),
     discovery: null
@@ -1039,10 +972,9 @@ export async function composeHostServices(d: IdentityScope) {
     ownerItems,
     residentAgentStore,
     applicationServices,
+    notifications,
     notificationProducer,
     sharedApplicationServices,
-    tasks,
-    todoService,
     sharedPlugins,
     scanMcpListeners,
     memoryTarget,

@@ -77,7 +77,6 @@ export interface NativeSessionCapabilities extends Omit<
   management?: ManagementPort;
   automations?: SessionAutomationTools;
   evidence?: Pick<import('./session-evidence.js').SessionEvidenceReader, 'read' | 'readCallResult'>;
-  officeRunEvidence?: import('./run-evidence.js').RunEvidenceAuthorizer;
   /** Project materials/search; absent = the tools fail closed with a clear error. */
   projects?: import('./project-tools.js').ProjectToolsAccess;
   projectFiles?: ProjectFileToolsPort;
@@ -101,6 +100,7 @@ import {
 import { newEntityId } from '@keeco/ids';
 import { HarnessError } from '@keeco/harness/runtime/types';
 import { coreMemoryRunEvidenceAuthorizer } from './core-memory-evidence.js';
+import { runScript } from './script-sandbox.js';
 
 const localPathSearchId = sessionToolFor('localPathSearch');
 const projectSourceTools = workspaceSources
@@ -291,6 +291,7 @@ export class NativeAgentTools implements ExecutionTarget {
         runtime: {
           store,
           catalog: this,
+          script: { run: runScript },
           beforeFinish: async (run, checks) => {
             const owners = this.sessionOwners?.();
             await owners?.beforeCodingFinish?.(run, checks);
@@ -302,24 +303,25 @@ export class NativeAgentTools implements ExecutionTarget {
             if (!validate) throw new Error('goal_completion_context_unavailable');
             return validate(run, report, signal);
           },
-          officeRunEvidence: () => this.sessionOwners?.()?.officeRunEvidence ?? null,
           historicalResult: (run, input, signal) =>
             this.sessionOwners?.()?.evidence?.readCallResult(run, input, signal) ??
             Promise.resolve(null),
           resourceRunEvidence: async (owner, run, evidence, signal) => {
-            const authorizers = this.sessionOwners?.()?.resourceRunEvidence;
-            if (!authorizers || !Object.hasOwn(authorizers, owner))
-              throw new Error('resource_evidence_unavailable');
-            await authorizers[owner]!(run, evidence, signal);
-          },
-          memoryEvidence: async (run, evidence, signal) => {
             const memory = options.memory?.();
-            if (!memory) throw new Error('core_memory_evidence_unavailable');
-            await coreMemoryRunEvidenceAuthorizer(memory, store, options.memoryContexts).authorize(
-              run,
-              evidence,
-              signal
-            );
+            const authorizers: NativeSessionCapabilities['resourceRunEvidence'] = {
+              ...(memory
+                ? {
+                    memory: coreMemoryRunEvidenceAuthorizer(memory, store, options.memoryContexts)
+                      .authorize
+                  }
+                : {}),
+              ...this.sessionOwners?.()?.resourceRunEvidence
+            };
+            if (!Object.hasOwn(authorizers, owner.kind)) {
+              if (!owner.owns(evidence.tool)) return;
+              throw new Error('resource_evidence_unavailable');
+            }
+            await authorizers[owner.kind]!(run, evidence, signal);
           }
         } satisfies AgentRuntimeToolHost,
         memory: {
@@ -596,6 +598,10 @@ export class NativeAgentTools implements ExecutionTarget {
       !(await this.options.canSearchLocalPaths?.(run).catch(() => false))
     )
       visible.delete(localPathSearchId);
+    for (const id of visible) {
+      const tool = this.toolIndex.get(id);
+      if (tool?.availableForRun && !(await tool.availableForRun(run))) visible.delete(id);
+    }
     const session = run.input.sessionContext;
     const local = workspaceSources?.local.filter((id) => visible.has(id)) ?? [];
     if (local.length) {
@@ -997,6 +1003,7 @@ export class NativeAgentTools implements ExecutionTarget {
       readonly native?: import('@keeco/contracts').NativeToolDispatchReference;
       readonly ownerSnapshot?: unknown;
       readonly waitForChild?: <T>(work: () => Promise<T>, signal: AbortSignal) => Promise<T>;
+      readonly nested?: import('./script-sandbox.js').ScriptCall;
       readonly toolCatalog?: readonly import('@keeco/agent-runtime').ModelToolSpec[];
     }
   ): Promise<Record<string, unknown>> {

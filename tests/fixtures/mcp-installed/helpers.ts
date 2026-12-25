@@ -59,6 +59,7 @@ export const principal: InstalledMcpPrincipal = {
 export interface LoopbackPeer {
   url: string;
   calls: { name: string; arguments: Record<string, unknown> }[];
+  handleTool?: (name: string, meta: Record<string, unknown>) => unknown;
   authorizations: (string | undefined)[];
   lists: number;
   requests: string[];

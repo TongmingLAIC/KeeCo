@@ -1,3 +1,4 @@
+import { recordedResultKind } from './helpers/recorded-results.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { expect, it } from 'vitest';
@@ -15,7 +16,8 @@ import {
   SessionModelMessages,
   SqlSessionMessageEvidenceSource,
   SessionEvidenceReader,
-  withCoreMemoryEvidence
+  coreMemoryHistoryAuthority,
+  recordedHistoryAuthorizer
 } from '@keeco/execution-plane';
 import { memoryMaterialDigest, type ResourceMemoryMaterials } from '@keeco/memory';
 import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
@@ -95,9 +97,13 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       const reader: SessionEvidenceReader = new SessionEvidenceReader({
         store: sessions,
         messages,
-        authorizeSources: withCoreMemoryEvidence(
-          async (_run, entries) => entries.map(() => 'unsupported'),
-          () => memory,
+        authorizeSources: recordedHistoryAuthorizer(
+          [
+            {
+              owner: recordedResultKind('memory'),
+              history: coreMemoryHistoryAuthority(() => memory)
+            }
+          ],
           { runs, reader: () => reader }
         )
       });

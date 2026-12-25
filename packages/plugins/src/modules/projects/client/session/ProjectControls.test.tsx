@@ -117,11 +117,17 @@ it('keeps project creation in the selector menu without projects', async () => {
     description: '可选。选择主文件夹后，可继续添加辅助文件夹。'
   });
   expect(addFolder.classList.contains('ant-btn-variant-text')).toBe(true);
+  expect(addFolder.dataset.hoverStyle).not.toBe('outlined');
+  const location = screen.getByRole('button', { name: '更改位置' });
+  expect(location.classList.contains('ant-btn-variant-text')).toBe(true);
   expect(screen.getByRole('group', { name: '主文件夹 可读写' })).toBeTruthy();
   const appearance = screen.getByRole('button', { name: '选择项目图标和颜色' });
   expect(appearance.classList.contains('ant-btn-variant-text')).toBe(true);
   const submit = screen.getByRole('button', { name: '创建并使用' });
   expect(submit.classList.contains('ant-btn-variant-solid')).toBe(true);
+  fireEvent.click(addFolder);
+  const auxiliary = await screen.findByRole('button', { name: '添加辅助文件夹' });
+  expect(auxiliary.classList.contains('ant-btn-variant-text')).toBe(true);
 });
 
 it('uses the workspace projects icon in the conversation project selector', () => {
@@ -641,10 +647,15 @@ it('shows only the current branch and switches through the existing branch list'
     return { branch: 'feature', head: branchReview.head };
   });
   render(<ProjectPicker projectId="project" onSelect={vi.fn()} />);
-  fireEvent.click(await screen.findByRole('button', { name: '当前分支：main，切换分支' }));
-  expect(
-    (await screen.findByRole('button', { name: '切换到 main' })).getAttribute('aria-current')
-  ).toBe('true');
+  const trigger = await screen.findByRole('button', { name: '当前分支：main，切换分支' });
+  expect(trigger.classList.contains('ant-btn-variant-text')).toBe(true);
+  fireEvent.click(trigger);
+  const current = await screen.findByRole('button', { name: '切换到 main' });
+  expect(current.getAttribute('aria-current')).toBe('true');
+  const refresh = screen.getByRole('button', { name: '刷新分支' });
+  for (const button of [current, refresh]) {
+    expect(button.classList.contains('ant-btn-variant-text')).toBe(true);
+  }
   expect(screen.queryByText(/个变更/)).toBeNull();
   expect(screen.queryByLabelText('搜索或创建分支')).toBeNull();
   fireEvent.change(screen.getByLabelText('搜索分支'), { target: { value: 'new-branch' } });

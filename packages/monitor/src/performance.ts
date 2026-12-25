@@ -65,11 +65,7 @@ const readCapabilities = new Set([
   'project.search',
   'project.read',
   'project.materials.list',
-  'project.sessions.search',
-  'organization.people.search',
-  'organization.teams.search',
-  'todos.read',
-  'notifications.read'
+  'project.sessions.search'
 ]);
 
 /** Metrics classification only. The caller first verifies the admitted read-only intent. */

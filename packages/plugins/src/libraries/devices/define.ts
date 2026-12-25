@@ -1,5 +1,5 @@
-import type { Copy } from '../../composition/device-protocol.js';
-export * from '../../composition/device-protocol.js';
+import type { Copy } from '@keeco/plugin-platform/composition/portable';
+export * from '@keeco/plugin-platform/composition/portable';
 
 export const text = (zh: string, en: string): Copy => ({ 'zh-CN': zh, en });
 export const summary = (...parts: (Copy | false)[]) => {

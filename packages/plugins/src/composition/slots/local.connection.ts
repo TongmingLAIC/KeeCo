@@ -8,7 +8,7 @@ import type {
 import type { HostFacts } from '@keeco/contracts';
 import type { Context } from '@keeco/cordis';
 import type { SqliteDatabase } from '@keeco/storage';
-import type { RuntimePluginControls } from '../control.js';
+import type { RuntimePluginControls } from '@keeco/plugin-platform/composition/portable';
 import type { Composition } from '../mount.js';
 
 export type LocalConnectionProvider = (host: {

@@ -2,7 +2,7 @@ import type { ExternalSkillPublicationSource } from './external-publication.js';
 import {
   ResourcePreparationPoller,
   ResourcePreparationWork
-} from '../../composition/resource-preparation-poller.js';
+} from '@keeco/plugin-platform/composition';
 import { newEntityId } from '@keeco/ids';
 import {
   AppStoreError,

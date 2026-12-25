@@ -1,4 +1,5 @@
 import { nativeInstructionsV1, executionInstructionsV1 } from './session-guidance-v1.js';
+import { nativeInstructionsV5 } from './session-guidance-v5.js';
 import type { ExecutionBinding } from './execution/binding.js';
 import { catalogSearchTools, type AssetLocalization } from '@keeco/contracts';
 import type { DriverTranscriptEntry, AgentContextComposer } from '@keeco/agent-protocol';
@@ -47,6 +48,7 @@ export function nativeSessionInstructions(
   coordinate: boolean
 ) {
   if (version === undefined || version === 1) return nativeInstructionsV1(coordinate);
+  if (version === 5) return nativeInstructionsV5(coordinate);
   return [
     version === 4 ? directExecutionGuidance : SESSION_TOOL_USE_GUIDANCE,
     version === 3 ? lookupGuidance : '',
@@ -60,6 +62,7 @@ export function nativeSessionInstructions(
 }
 
 export function sessionExecutionInstructions(binding: ExecutionBinding | null | undefined) {
+  if (binding?.sessionGuidanceVersion === 5) return nativeInstructionsV5(false);
   if (binding?.sessionGuidanceVersion === 3)
     return SESSION_EXECUTION_INSTRUCTIONS + '\n\n' + lookupGuidance;
   return binding && binding.sessionGuidanceVersion !== 2 && binding.sessionGuidanceVersion !== 4

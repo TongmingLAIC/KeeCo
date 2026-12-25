@@ -4,6 +4,7 @@ import type { AgentInputGuard } from '@keeco/agent-context';
 import {
   nativeToolReceiptLocator,
   readRunScope,
+  sectionsWithoutWithheld,
   sessionToolEvidence,
   type RunStore,
   type RunToolEvidence
@@ -21,14 +22,10 @@ import {
   type AgentMemoryContexts
 } from '@keeco/plugins/composition/libraries/memory-source';
 import { coreMemoryRunEvidenceAuthorizer } from './core-memory-evidence.js';
-import { budgetedRunResultView } from './tool-result-preview.js';
-import type { SessionEvidenceOptions, SessionEvidenceReader } from './session-evidence.js';
-import {
-  authorizeMemoryCopy,
-  memoryHistoryValue,
-  validateMemorySessionCopy,
-  type MemoryEvidenceLineagePorts
-} from './memory-evidence-lineage.js';
+import { isRunResultView } from './tool-result-preview.js';
+import type { RecordedResultAuthority } from './recorded-results.js';
+import type { SessionEvidenceReader } from './session-evidence.js';
+import { memoryHistoryValue, validateMemorySessionCopy } from './memory-evidence-lineage.js';
 
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -63,45 +60,12 @@ const parseEvidence = (text: string): unknown => {
   }
 };
 
-/** Extend a domain router without making Memory depend on Office or its backend. */
-export function withCoreMemoryEvidence(
-  fallback: SessionEvidenceOptions['authorizeSources'],
-  memory: () => AgentMemorySource | null,
-  lineage?: MemoryEvidenceLineagePorts
-): SessionEvidenceOptions['authorizeSources'] {
-  return async (run, evidence, signal, ancestry, sourceScope) => {
+/** Recorded memory is judged by the memory's own history rule, or by still being what it reads now. */
+export function coreMemoryHistoryAuthority(
+  memory: () => AgentMemorySource | null
+): RecordedResultAuthority['history'] {
+  return async (run, evidence, signal) => {
     signal?.throwIfAborted();
-    const results: (boolean | 'unsupported')[] = evidence.map(() => 'unsupported');
-    const other = evidence.flatMap((entry, index) =>
-      entry.tool !== 'memory.read' &&
-      !(lineage && ['agent.result', 'session.evidence.read'].includes(entry.tool))
-        ? [{ entry, index }]
-        : []
-    );
-    if (other.length) {
-      const decisions = await fallback(
-        run,
-        other.map(({ entry }) => entry),
-        signal,
-        ancestry,
-        sourceScope
-      );
-      if (decisions.length !== other.length) throw new Error('memory_evidence_router_incomplete');
-      other.forEach(({ index }, position) => {
-        results[index] = decisions[position]!;
-      });
-    }
-    const selected = evidence.flatMap((entry, index) =>
-      entry.tool === 'memory.read' ? [{ entry, index }] : []
-    );
-    if (lineage) {
-      for (let index = 0; index < evidence.length; index++) {
-        const entry = evidence[index]!;
-        if (['agent.result', 'session.evidence.read'].includes(entry.tool))
-          results[index] = await authorizeMemoryCopy(run, entry, lineage, signal, ancestry);
-      }
-    }
-    if (!selected.length) return results;
     const owner = memory();
     if (!owner) throw new Error('core_memory_evidence_unavailable');
     const current = await readAgentMemory(owner, {
@@ -111,30 +75,33 @@ export function withCoreMemoryEvidence(
       ...(signal ? { signal } : {}),
       ...(run.input.sessionContext ? { sessionId: run.input.sessionContext.sessionId } : {})
     });
-    for (const { entry, index } of selected) {
+    const results: (boolean | 'unsupported')[] = [];
+    for (const entry of evidence) {
       try {
         const value = memoryHistoryValue(entry.content);
         if (Object.keys(value).length !== 1 || typeof value.text !== 'string') {
-          results[index] = 'unsupported';
+          results.push('unsupported');
           continue;
         }
         const previous =
           value.text === '' ? null : parseResourceMemoryMaterials(JSON.parse(value.text));
-        results[index] = owner.authorizeHistory
-          ? await owner.authorizeHistory(
-              {
-                runId: run.id,
-                tenantId: run.tenantId,
-                userId: run.input.principal!.subject.id,
-                sessionId: run.input.sessionContext?.sessionId ?? null,
-                ...(run.input.principal?.delegatedBy ? { delegated: true } : {}),
-                ...(signal ? { signal } : {})
-              },
-              previous
-            )
-          : isDeepStrictEqual(previous, current === null ? null : JSON.parse(current));
+        results.push(
+          owner.authorizeHistory
+            ? await owner.authorizeHistory(
+                {
+                  runId: run.id,
+                  tenantId: run.tenantId,
+                  userId: run.input.principal!.subject.id,
+                  sessionId: run.input.sessionContext?.sessionId ?? null,
+                  ...(run.input.principal?.delegatedBy ? { delegated: true } : {}),
+                  ...(signal ? { signal } : {})
+                },
+                previous
+              )
+            : isDeepStrictEqual(previous, current === null ? null : JSON.parse(current))
+        );
       } catch {
-        results[index] = 'unsupported';
+        results.push('unsupported');
       }
     }
     return results;
@@ -224,12 +191,14 @@ export function coreMemoryInputGuard(
         if ('bindingProof' in run) throw new Error('core_memory_input_context_changed');
         return run;
       };
-      const historical = run.input.sessionContext
-        ? sessionToolEvidence(run.input.sessionContext.sections)
-        : [];
+      const sections = sectionsWithoutWithheld(
+        run.input.sessionContext?.sections ?? [],
+        request.withheldHistory
+      );
+      const historical = sessionToolEvidence(sections);
       // A known memory trace must not fall through to opaque user text when
       // the Session decoder cannot prove a complete call/result pair.
-      for (const section of run.input.sessionContext?.sections ?? []) {
+      for (const section of sections) {
         if (section.role !== 'notice') continue;
         let wrapper: unknown;
         let trace: unknown;
@@ -399,7 +368,7 @@ export function coreMemoryInputGuard(
             : sameJson(evidence.result.content, receiptContent) ||
               (locator &&
                 sourceRun().binding?.sessionContinuityVersion === 1 &&
-                result.content === budgetedRunResultView(evidence)))
+                isRunResultView(evidence, (view) => view === result.content)))
         )
           throw new Error('core_memory_input_evidence_mismatch');
         return evidence.arguments.content;
@@ -540,7 +509,8 @@ export function coreMemoryInputGuard(
             typeof parameters.digest !== 'string'
           )
             throw new Error('core_memory_input_copy_invalid');
-          const sources = historical.filter(
+          // A read in this Run was authorized on its own, even for a source left out of the history.
+          const sources = sessionToolEvidence(run.input.sessionContext?.sections ?? []).filter(
             (entry) =>
               entry.reference === parameters.reference && entry.digest === parameters.digest
           );

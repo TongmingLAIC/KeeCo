@@ -49,7 +49,6 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
     artifacts,
     asr,
     authorizeAgentAuthoring,
-    businessPermissions,
     candidateConfigurations,
     candidateEvidence,
     candidatePluginResolutions,
@@ -81,7 +80,6 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
     matter,
     modelPins,
     nativeAgentBuild,
-    notificationPolicy,
     notifications,
     officeUseWrites,
     options,
@@ -239,10 +237,9 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
   });
   // Notifications (P15 batch 1): owner-scoped list + mark-read; the legacy
   // module has no public create route (Create is an internal module port).
-  if (notifications && pool && businessPermissions) {
+  if (notifications) {
     notifications.routes(app, {
       resolveActor: d.host.actor,
-      withReadPolicy: notificationPolicy,
       hasPushAccountSession: (request) =>
         Boolean(
           request.accountPrincipal?.authentication ??

@@ -179,7 +179,9 @@
   }
   .keeco-editor-tab {
     border-radius: var(--keeco-radius-md);
-    min-width: clamp(7rem, 30cqw, 16rem);
+  }
+  .keeco-editor-tab-select.keeco-button {
+    justify-content: flex-start;
   }
   .keeco-editor-tab[data-active='true'] {
     border-color: transparent;
@@ -193,6 +195,21 @@
   .keeco-editor-tab .keeco-editor-tab-select.ant-btn {
     min-height: 24px;
   }
+  /* A single tab reads as the panel's title. */
+  .keeco-editor-tab:only-child {
+    max-width: 100%;
+    background: transparent;
+  }
+  .keeco-editor-tab:only-child:not(:hover, :focus-within, [data-dirty='true'])
+    .keeco-editor-tab-close {
+    opacity: 0;
+  }
+}
+/* A file fills its tab whichever source it came from. */
+.sess-tab-panel .sess-artifact-stage {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
 }
 .sess-tabs .sess-tab-panel[hidden] {
   display: none;
@@ -228,10 +245,6 @@
 .workspace-mobile-open-items {
   padding: var(--keeco-space-4);
 }
-.workspace-mobile-open-items h2 {
-  margin: 0;
-  font-size: var(--keeco-font-section);
-}
 .workspace-mobile-open-items > div > :first-child {
   justify-content: start;
   flex: 1;
@@ -239,13 +252,6 @@
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: start;
-}
-.sess-tab-start[data-compact] {
-  min-height: auto;
-  padding: var(--keeco-space-4);
-}
-.sess-tab-start[data-compact]::after {
-  display: none;
 }
 
 .sess-tab-workspace {

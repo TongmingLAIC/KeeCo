@@ -108,8 +108,8 @@ export async function generateWithEmptyCompletionRetry(
       for (const delta of toolDeltas) request.onDelta?.(delta);
       return response;
     } catch (error) {
-      // A consumer may already be reading against this attempt. A replacement
-      // generation cannot reuse that declaration or reset its identity.
+      // A consumer may already be reading against this attempt. Only the host
+      // that can discard that read may request a replacement generation.
       if (declared) throw error;
       if (previewed) request.onDelta?.({ reset: true });
       // Only a refusal that reported no inference and no output may be retried

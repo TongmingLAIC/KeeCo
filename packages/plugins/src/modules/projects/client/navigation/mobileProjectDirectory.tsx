@@ -6,7 +6,7 @@ import type { ProjectView } from '@keeco/contracts';
 import type { SessionSummary } from '@keeco/shared/pluginUI/sessionHistory';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { projectHref, projectManagementHref } from '../projectApi';
-import { MobileProjectProgress, useProjectTodos } from '../pages/MobileProjectProgress';
+import { MobileProjectProgress } from '../pages/MobileProjectProgress';
 import {
   projectNavigationKey,
   readProjectNavigation
@@ -15,11 +15,6 @@ import {
   projectNavigationGroups,
   type NavigationProject
 } from '../session/projectNavigationGroups';
-
-function FeaturedProgress({ project }: { project: NavigationProject }) {
-  const { todos } = useProjectTodos(project.members, 'summary');
-  return <MobileProjectProgress segmented todos={todos} sessionCount={project.sessionCount} />;
-}
 
 export function mobileProjectDirectory({
   catalog,
@@ -81,7 +76,7 @@ export function mobileProjectDirectory({
             <span className="sess-sr-only">
               {interfaceCopy(isPinned ? '置顶项目' : '最近项目')} {group.name}
             </span>
-            <FeaturedProgress project={group} />
+            <MobileProjectProgress sessionCount={group.sessionCount} />
           </Link>
         ) : undefined
     };

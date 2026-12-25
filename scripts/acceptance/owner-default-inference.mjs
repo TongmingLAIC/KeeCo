@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { configPath, loadConfig } from '@keeco/config';
 import { SecretsAccess } from '@keeco/secrets';
 import { resolvePersonalDataRoot } from '@keeco/storage';
+import { parameterProfileOf } from '@keeco/model-adapters';
+import { modelParameterCapabilities } from '@keeco/model-gateway/portable';
 import {
   createNativeModelCall,
   PersonalLocalModelAccessPolicy,
@@ -94,6 +96,10 @@ export async function openOwnerDefaultInference({ outputLimit = 4096 } = {}) {
     return {
       modelId: selected.route.upstreamModelId,
       protocol: selected.route.protocol,
+      parameterProfile: parameterProfileOf(
+        selected.route.protocol,
+        modelParameterCapabilities(selected)
+      ),
       contextLength: selected.model.contextLength,
       maxOutputTokens: Math.min(selected.model.maxOutputTokens ?? outputLimit, outputLimit),
       async request(body, signal) {

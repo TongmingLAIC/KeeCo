@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -40,6 +41,7 @@ function harness() {
     { kind: 'skill' as const, id: 'other/guide', skills: [{ skillId: 'guide', revisionId: 'r1' }] }
   ]);
   const port = createAgentRunSessionExecutionPort({
+    recordedResults: recordedResultFacts,
     runs,
     runStore,
     workspaceId: 'workspace',

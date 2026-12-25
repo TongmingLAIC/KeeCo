@@ -7,7 +7,7 @@ import {
   type HTMLAttributes,
   type ReactNode
 } from 'react';
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { Dropdown, type ButtonProps, type DropdownProps } from '../basic';
 import { Button } from '../basic/Controls';
 import { Input } from '../basic';
@@ -32,41 +32,17 @@ export const EditorTabHeader = forwardRef<
 export const EditorTabList = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(
   function EditorTabList({ className, ...props }, ref) {
     useInterfaceLanguage();
-    const { ref: list, edges, nudge } = useOverflowScroll<HTMLDivElement>();
+    const { ref: list, edges } = useOverflowScroll<HTMLDivElement>();
     useImperativeHandle(ref, () => list.current!, []);
     return (
-      <div className="keeco-editor-tab-list-shell">
-        {edges.overflow && (
-          <EditorTabAction
-            htmlType="button"
-            className="keeco-editor-tab-scroll"
-            data-hidden={!edges.start || undefined}
-            tabIndex={!edges.start ? -1 : undefined}
-            aria-label={interfaceCopy('向左滚动标签页')}
-            onClick={() => nudge(-1)}
-          >
-            <ChevronLeft size={16} aria-hidden />
-          </EditorTabAction>
-        )}
-        <div
-          {...props}
-          ref={list}
-          role="tablist"
-          className={['keeco-editor-tab-list', className].filter(Boolean).join(' ')}
-        />
-        {edges.overflow && (
-          <EditorTabAction
-            htmlType="button"
-            className="keeco-editor-tab-scroll"
-            data-hidden={!edges.end || undefined}
-            tabIndex={!edges.end ? -1 : undefined}
-            aria-label={interfaceCopy('向右滚动标签页')}
-            onClick={() => nudge(1)}
-          >
-            <ChevronRight size={16} aria-hidden />
-          </EditorTabAction>
-        )}
-      </div>
+      <div
+        {...props}
+        ref={list}
+        role="tablist"
+        data-more-start={edges.start || undefined}
+        data-more-end={edges.end || undefined}
+        className={['keeco-editor-tab-list', className].filter(Boolean).join(' ')}
+      />
     );
   }
 );

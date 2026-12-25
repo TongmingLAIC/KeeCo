@@ -1161,7 +1161,7 @@ describe('AgentInputComposer', () => {
     render(<Controls />);
     fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
     const effort = within(await screen.findByRole('group', { name: '推理强度' }));
-    const defaults = effort.getByRole('menuitemradio', { name: '默认', checked: true });
+    const defaults = effort.getByRole('menuitemradio', { name: '默认（中）', checked: true });
     fireEvent.click(effort.getByRole('menuitemradio', { name: '极高' }));
     expect(change).toHaveBeenLastCalledWith('reasoning.effort', 'xhigh');
     fireEvent.click(defaults);

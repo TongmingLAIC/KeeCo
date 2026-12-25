@@ -1,3 +1,4 @@
+import { trialTool, verificationTool } from '../trial-tool.js';
 import { join } from 'node:path';
 import type { RepositoryHostingOptions } from '@keeco/repository-hosting';
 import { ConnectorInvokeError } from '@keeco/connections';
@@ -195,7 +196,7 @@ export default {
         { service: 'peerSync', plugin: createPeerSyncPlugin(sync, files.authority) }
       ];
     },
-    create({ service, access: accessFolder, workspaceTarget, authorize }) {
+    create({ service, trial, access: accessFolder, workspaceTarget, authorize }) {
       const environmentTools = service('workspaceEnvironments')
         ? projectEnvironmentNativeTools(() => {
             const workspaceEnvironments = service('workspaceEnvironments');
@@ -308,7 +309,12 @@ export default {
           })
         : [];
 
-      return { commands: codeProcessTools, preparation: environmentTools };
+      return {
+        commands: trial
+          ? [...codeProcessTools, verificationTool(trial, authorize), trialTool(trial, authorize)]
+          : codeProcessTools,
+        preparation: environmentTools
+      };
     }
   } satisfies PersonalWorkspace
 };

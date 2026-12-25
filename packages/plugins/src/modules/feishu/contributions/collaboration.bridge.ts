@@ -16,6 +16,7 @@ import {
   knowledgeConsentCard
 } from '../capabilities/collaboration.channels.js';
 import { judgeFeishuWork } from '../capabilities/collaboration.judgment.js';
+import { jobReads } from '../host/job-reads.js';
 import { registerFeishuPermissionRoutes } from '../host/permissions.js';
 
 export default {
@@ -24,6 +25,7 @@ export default {
     id: collaborationApplication.id,
     revision: FEISHU_APP_REVISION,
     catalog: feishuMcpCatalog,
+    jobReads,
     calendar(store) {
       const { attachFeishuHost, feishuSource, calendarSource } = store;
       if (!attachFeishuHost || !feishuSource || !calendarSource) return;

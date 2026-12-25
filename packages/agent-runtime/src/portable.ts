@@ -50,12 +50,23 @@ export * from './native-finalization.js';
 export * from './native-discovery.js';
 export * from './domain/toolInput.js';
 export * from './store/port.js';
+export { loadModelInputs, storeModelInput } from './store/model-input-parts.js';
 export type { ModelInputTransition } from './model-input-recovery.js';
 export * from './store/memory.js';
 export * from './store/session-ledger.js';
 export { authorizeMeetingResearch } from './store/meeting-research-authorization.js';
 export { releasedRunSql, sentNowInputSql } from './store/queue-position.js';
 export { blockingQuestionSql } from './store/blocking-question.js';
+export {
+  listPendingOperations,
+  resolvePendingOperation,
+  type BusinessDisposition,
+  prepareBusinessOperation,
+  claimBusinessOperation,
+  settleBusinessOperation,
+  type BusinessOperationInput
+} from './store/business-operations.js';
+export { recordCallResources, type ResourceUses } from './store/call-resources.js';
 export * from './execution/model.js';
 export * from './execution/model-origin.js';
 export * from './execution/tool-schema.js';
@@ -88,6 +99,7 @@ export { directExternalCapability } from './execution/direct-external.js';
 export { requiresLedgerDriver, routeBeforeHarness } from './execution/driver-routing.js';
 
 export type { BindRunConnectionInput, RunConnectionSelection } from './run-connection-binding.js';
+export { RunConnectionOperationConflict } from './run-connection-binding.js';
 
 export type { NativeToolDispatchSnapshot } from './native-tool-dispatch.js';
 
@@ -103,4 +115,4 @@ export type {
   NativeConnectionChoice
 } from './connection-request.js';
 
-export { nativeToolPreparationQuery } from './connection-request.js';
+export { ConnectionRequestDismissed, nativeToolPreparationQuery } from './connection-request.js';

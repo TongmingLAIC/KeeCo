@@ -10,10 +10,8 @@ import {
 import {
   assertSessionMaintenanceRequestScope,
   assertSessionMaintenanceEvidenceScope,
-  authorizeSessionMaintenanceEvidenceCopy,
   sessionEvidenceReceiptValue,
   sessionEvidenceMatchesReceipt,
-  type SessionEvidenceLineagePorts,
   type SessionMaintenanceSourceAuthorizer
 } from '@keeco/execution-plane';
 
@@ -22,12 +20,10 @@ import {
 export function createLocalMemoryMaintenanceAuthorizer(options: {
   db: Pick<SqliteDatabase, 'withLifecycleCommitGuard'>;
   runs: Pick<RunStore, 'getHistorySource' | 'readToolEvidence'>;
-  reader: SessionEvidenceLineagePorts['reader'];
   memory(): ResourceMemoryProvider | null;
-  fallback?: SessionMaintenanceSourceAuthorizer;
   owner(): Promise<{ ownerId: string; deviceId: string; tenantId: string; userId: string } | null>;
 }): SessionMaintenanceSourceAuthorizer {
-  return async (request, entries, signal, sourceScope, ancestry) => {
+  return async (request, entries, signal, sourceScope) => {
     signal?.throwIfAborted();
     assertSessionMaintenanceRequestScope(sourceScope, request);
     return options.db.withLifecycleCommitGuard(sourceScope, async () => {
@@ -39,35 +35,6 @@ export function createLocalMemoryMaintenanceAuthorizer(options: {
           assertSessionMaintenanceEvidenceScope(sourceScope, request, entry);
         };
         assertScope();
-        if (entry.tool === 'agent.result' || entry.tool === 'session.evidence.read') {
-          const authorizeCopy = () =>
-            authorizeSessionMaintenanceEvidenceCopy(
-              request,
-              entry,
-              { runs: options.runs, reader: options.reader },
-              (tool) => tool === 'memory.read',
-              signal,
-              sourceScope,
-              ancestry
-            );
-          const allowed = await authorizeCopy();
-          decisions.push(allowed);
-          assertScope();
-          // A sole successful copy has no later domain await in this batch.
-          // Mixed batches still revisit its full lineage after other sources.
-          if (allowed === true && entries.length > 1)
-            revalidate.push(async () => {
-              assertScope();
-              if ((await authorizeCopy()) !== true)
-                throw new Error('memory_maintenance_source_denied');
-              assertScope();
-            });
-          continue;
-        }
-        if (entry.tool !== 'memory.read') {
-          decisions.push('unsupported');
-          continue;
-        }
         const memory = options.memory();
         if (!memory?.authorizeHistory) throw new Error('memory_maintenance_owner_unavailable');
         if (!options.runs.getHistorySource || !options.runs.readToolEvidence)
@@ -148,24 +115,6 @@ export function createLocalMemoryMaintenanceAuthorizer(options: {
               throw new Error('memory_maintenance_source_denied');
             await verify();
           });
-      }
-      const other = entries.flatMap((entry, index) =>
-        decisions[index] === 'unsupported' ? [{ entry, index }] : []
-      );
-      if (other.length && options.fallback) {
-        const resolved = await options.fallback(
-          request,
-          other.map(({ entry }) => entry),
-          signal,
-          sourceScope,
-          ancestry
-        );
-        if (resolved.length !== other.length)
-          throw new Error('memory_maintenance_router_incomplete');
-        other.forEach(({ entry, index }, position) => {
-          assertSessionMaintenanceEvidenceScope(sourceScope, request, entry);
-          decisions[index] = resolved[position]!;
-        });
       }
       for (const check of revalidate) await check();
       signal?.throwIfAborted();

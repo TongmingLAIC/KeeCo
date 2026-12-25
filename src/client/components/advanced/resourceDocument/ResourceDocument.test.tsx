@@ -44,6 +44,7 @@ describe('resource document', () => {
       </>
     );
     const headings = Array.from(container.querySelectorAll('h1,h2'));
+    expect(screen.queryByText('本页内容')).toBeNull();
     expect(new Set(headings.map((heading) => heading.id)).size).toBe(6);
     fireEvent.click(screen.getAllByRole('link', { name: '跳到第二项' })[1]!);
     expect(scroll).toHaveBeenCalledTimes(1);
@@ -72,12 +73,13 @@ describe('resource document', () => {
     const { container } = render(
       <ResourceDocument markdown={'## 起步\n\n### 配置'}>
         <h2>使用方式</h2>
+        <h2>示例</h2>
       </ResourceDocument>
     );
     const desktop = container.querySelector('.resource-document-toc-desktop')!;
     const mobile = container.querySelector('.resource-document-toc-mobile')!;
     const links = Array.from(desktop.querySelectorAll('a'));
-    expect(links.map((link) => link.textContent)).toEqual(['起步', '配置', '使用方式']);
+    expect(links.map((link) => link.textContent)).toEqual(['起步', '配置', '使用方式', '示例']);
     expect(Array.from(mobile.querySelectorAll('a')).map((link) => link.hash)).toEqual(
       links.map((link) => link.hash)
     );

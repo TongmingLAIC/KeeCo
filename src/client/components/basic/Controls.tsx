@@ -22,6 +22,7 @@ import './optionControls.css';
 import '../ControlPresentations.css';
 
 export const ButtonDefaultType = createContext<'default' | 'text'>('default');
+export const BorderlessButtons = createContext(false);
 const ButtonPresentationContext = createContext<
   'report-action' | 'connection-review-action' | undefined
 >(undefined);
@@ -116,6 +117,7 @@ export const Button = forwardRef<
 ) {
   useInterfaceLanguage();
   const groupType = useContext(ButtonDefaultType);
+  const borderless = useContext(BorderlessButtons);
   const inheritedPresentation = useContext(ButtonPresentationContext);
   const resolvedPresentation = presentation ?? inheritedPresentation;
   const lightweight =
@@ -123,7 +125,7 @@ export const Button = forwardRef<
     hoverStyle ||
     (props.icon && props.children == null) ||
     (props.role && lightControlRoles.has(props.role));
-  const resolvedType =
+  const requestedType =
     type ??
     (mobileAction === 'primary'
       ? 'primary'
@@ -134,6 +136,9 @@ export const Button = forwardRef<
           : lightweight
             ? 'text'
             : groupType);
+  const appearance = variant ?? buttonVariants[requestedType];
+  const useText = borderless && (appearance === 'outlined' || appearance === 'dashed');
+  const resolvedType = useText ? 'text' : requestedType;
   const resolvedColor =
     color ??
     (variant
@@ -157,7 +162,7 @@ export const Button = forwardRef<
       {...props}
       ref={ref}
       data-button-type={resolvedType}
-      data-hover-style={hoverStyle}
+      data-hover-style={borderless && hoverStyle === 'outlined' ? 'highlight' : hoverStyle}
       data-mobile-action={mobileAction}
       aria-label={
         props['aria-label'] ?? (typeof props.children === 'string' ? props.children : undefined)

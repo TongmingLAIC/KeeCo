@@ -1,5 +1,4 @@
 import { ZodError } from 'zod';
-import type { Plugin } from '@keeco/cordis';
 import {
   ConnectionInvokeError,
   ConnectorInvokeError,
@@ -101,16 +100,6 @@ export function createFeishuNativeCalendarConnector(): ConnectorDefinition {
           '飞书日历读取失败，请检查授权或稍后重试。'
         );
       }
-    }
-  };
-}
-
-export function createFeishuCalendarPlugin(): Plugin.Object {
-  return {
-    name: 'keeco-feishu-calendar',
-    inject: ['connections'],
-    apply(ctx) {
-      ctx.connections.connector(createFeishuNativeCalendarConnector());
     }
   };
 }

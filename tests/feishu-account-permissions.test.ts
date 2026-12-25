@@ -1,4 +1,4 @@
-import { pluginPublicActions } from '@keeco/contracts';
+import { pluginAccountOperation, pluginPublicActions } from '@keeco/contracts';
 import { feishuProviderDefinition } from '@keeco/plugins/feishu';
 import { shippedDeclaration } from '@keeco/plugins/composition';
 import { describe, expect, it } from 'vitest';
@@ -106,9 +106,10 @@ it('matches each published permission group at dispatch, including identically n
       const ids = [action.id, ...(action.implementations ?? [])];
       expect(entry.scopes.length).toBeGreaterThan(0);
       for (const cap of d.capabilities) {
-        if (cap.kind !== 'connector' || !ids.includes(cap.id)) continue;
-        if (!cap.operation || !cap.connector) throw Error('Missing connector target for ' + cap.id);
-        expect(permissionModule(cap.operation, cap.connector), cap.id).toBe(group.id);
+        if (!ids.includes(cap.id)) continue;
+        const account = pluginAccountOperation(cap);
+        if (!account) throw Error('Missing account operation for ' + cap.id);
+        expect(permissionModule(account.operationId, account.connectorId), cap.id).toBe(group.id);
         covered.add(cap.id);
       }
     }

@@ -93,6 +93,7 @@ export interface ExternalAccountRecord {
 export interface ConnectionIndexRecord {
   /** Non-secret connection identity, published with authorization or migration. */
   readonly displayLabel?: string;
+  readonly accountSubject?: string;
   readonly connectionId: string;
   readonly tenantId: string;
   readonly userId: string;
@@ -140,17 +141,6 @@ export interface AuthAttemptRecord {
   readonly expiresAt: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
-}
-
-export type PreferenceLevel = 'session' | 'project' | 'global';
-
-export interface ConnectionPreferenceRecord {
-  readonly tenantId: string;
-  readonly userId: string;
-  readonly level: PreferenceLevel;
-  readonly refId: string;
-  readonly connectorId: string;
-  readonly connectionId: string;
 }
 
 export interface ConnectionCoreStore {
@@ -265,15 +255,6 @@ export interface ConnectionCoreStore {
   tryAcquireAttemptLease(attemptId: string, owner: string, until: string): Promise<boolean>;
   /** 过期由清理任务标记，不删除。 */
   markExpiredAttempts(now: string): Promise<number>;
-  /** 偏好。 */
-  setPreference(record: Omit<ConnectionPreferenceRecord, never>): Promise<void>;
-  preferenceOf(input: {
-    tenantId: string;
-    userId: string;
-    level: PreferenceLevel;
-    refId: string;
-    connectorId: string;
-  }): Promise<ConnectionPreferenceRecord | null>;
 }
 
 // ---- 共享的行折算 ----
@@ -1513,47 +1494,6 @@ export class SqlConnectionCoreStore implements ConnectionCoreStore {
       [now, now]
     );
     return rows.length;
-  }
-
-  async setPreference(record: ConnectionPreferenceRecord): Promise<void> {
-    await this.engine.query(
-      `INSERT INTO connection_preferences (tenant_id, user_id, level, ref_id, connector_id, connection_id)
-       VALUES (?,?,?,?,?,?)
-       ON CONFLICT (tenant_id, user_id, level, ref_id, connector_id) DO UPDATE SET
-         connection_id=excluded.connection_id`,
-      [
-        record.tenantId,
-        record.userId,
-        record.level,
-        record.refId,
-        record.connectorId,
-        record.connectionId
-      ]
-    );
-  }
-
-  async preferenceOf(input: {
-    tenantId: string;
-    userId: string;
-    level: PreferenceLevel;
-    refId: string;
-    connectorId: string;
-  }): Promise<ConnectionPreferenceRecord | null> {
-    const { rows } = await this.engine.query(
-      `SELECT * FROM connection_preferences
-        WHERE tenant_id=? AND user_id=? AND level=? AND ref_id=? AND connector_id=?`,
-      [input.tenantId, input.userId, input.level, input.refId, input.connectorId]
-    );
-    const row = rows[0];
-    if (!row) return null;
-    return {
-      tenantId: String(row['tenant_id']),
-      userId: String(row['user_id']),
-      level: String(row['level']) as PreferenceLevel,
-      refId: String(row['ref_id']),
-      connectorId: String(row['connector_id']),
-      connectionId: String(row['connection_id'])
-    };
   }
 }
 

@@ -88,18 +88,14 @@ import { createMobilePlugin as create85 } from '@keeco/plugins/notification-acce
 import { createMobilePlugin as create86 } from '@keeco/plugins/reminders/mobile';
 import { createMobilePlugin as create87 } from '@keeco/plugins/weather/mobile';
 import { createMobilePlugin as create88 } from '@keeco/plugins/computer/mobile';
-import { createMobilePlugin as create89 } from '@keeco/plugins/directory/mobile';
-import { createMobilePlugin as create90 } from '@keeco/plugins/feishu/mobile';
-import { createMobilePlugin as create91 } from '@keeco/plugins/agenda/mobile';
-import { createMobilePlugin as create92 } from '@keeco/plugins/meeting/mobile';
-import { createMobilePlugin as create93 } from '@keeco/plugins/notifications/mobile';
-import { createMobilePlugin as create94 } from '@keeco/plugins/documents/mobile';
-import { createMobilePlugin as create95 } from '@keeco/plugins/permission-control/mobile';
-import { createMobilePlugin as create96 } from '@keeco/plugins/todos/mobile';
-import { createMobilePlugin as create97 } from '@keeco/plugins/projects/mobile';
-import { createMobilePlugin as create98 } from '@keeco/plugins/sessions/mobile';
-import { createMobilePlugin as create99 } from '@keeco/plugins/starmap/mobile';
-import { createMobilePlugin as create100 } from '@keeco/plugins/system-one/mobile';
+import { createMobilePlugin as create89 } from '@keeco/plugins/feishu/mobile';
+import { createMobilePlugin as create90 } from '@keeco/plugins/meeting/mobile';
+import { createMobilePlugin as create91 } from '@keeco/plugins/documents/mobile';
+import { createMobilePlugin as create92 } from '@keeco/plugins/permission-control/mobile';
+import { createMobilePlugin as create93 } from '@keeco/plugins/projects/mobile';
+import { createMobilePlugin as create94 } from '@keeco/plugins/sessions/mobile';
+import { createMobilePlugin as create95 } from '@keeco/plugins/starmap/mobile';
+import { createMobilePlugin as create96 } from '@keeco/plugins/system-one/mobile';
 export const systemFactories = {
   'android-accessibility': create0,
   'android-alarms': create1,
@@ -190,16 +186,12 @@ export const systemFactories = {
   reminders: create86,
   weather: create87,
   computer: create88,
-  directory: create89,
-  feishu: create90,
-  agenda: create91,
-  meeting: create92,
-  notifications: create93,
-  documents: create94,
-  'permission-control': create95,
-  todos: create96,
-  projects: create97,
-  sessions: create98,
-  starmap: create99,
-  'system-one': create100
+  feishu: create89,
+  meeting: create90,
+  documents: create91,
+  'permission-control': create92,
+  projects: create93,
+  sessions: create94,
+  starmap: create95,
+  'system-one': create96
 };

@@ -3,6 +3,7 @@ import { pgExecutor, postgresEngine, postgresTransactionEngine } from '@keeco/st
 import type { StorageEngine } from '@keeco/storage/driver';
 import { SqlRunStore, type RunCompositionAdmission, type SqlRunStoreOptions } from './sql-store.js';
 import { SessionLedger, type SessionVerdict } from './session-ledger.js';
+import type { ResourceUses } from './call-resources.js';
 import type { RunStore } from './port.js';
 
 /** The Session tables and peer authorizations of the Web host's database. */
@@ -26,10 +27,15 @@ function pgSessionHost(engine: StorageEngine): SqlRunStoreOptions {
 
 /** The run ledger on the Web host and worker's PostgreSQL database. */
 export class PgRunStore extends SqlRunStore implements RunStore {
-  constructor(pool: Pool, compositionAdmission?: RunCompositionAdmission) {
+  constructor(
+    pool: Pool,
+    compositionAdmission?: RunCompositionAdmission,
+    resourceUses?: ResourceUses
+  ) {
     const engine = postgresEngine(pool);
     super(engine, {
       composition: compositionAdmission,
+      resourceUses,
       hostTransaction: () => pgExecutor(pool) !== pool,
       ...pgSessionHost(engine)
     });

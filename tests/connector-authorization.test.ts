@@ -591,6 +591,40 @@ const submissionOf = (idempotencyKey: string) => ({
 });
 
 describe('admission: connector selections through ExecutionBindingAuthority', () => {
+  it.each([TEST_CONNECTOR_ID, 'other-provider'])(
+    'allows a second account only on a separate provider (%s)',
+    async (provider) => {
+      const { f, authority } = admissionFixture(true);
+      const first = await f.connect();
+      f.service.registerAdapter({ ...f.handle.adapter, id: 'sibling', provider });
+      const second = await f.service.connect({
+        tenantId: TENANT,
+        userId: USER,
+        connectorId: 'sibling',
+        visibility: 'personal',
+        account: { consentCode: 'pair' }
+      });
+      const resolution = await authority.resolveForSubmission({
+        submission: submissionOf('connector-conflict'),
+        principal: graphPrincipal,
+        scope: { tenantId: TENANT, workspaceId: graphPrincipal.workspaceId },
+        agent: null,
+        existing: null,
+        connectors: [
+          {
+            connectorId: TEST_CONNECTOR_ID,
+            connectionId: first.connectionId,
+            operations: ['echo']
+          },
+          { connectorId: 'sibling', connectionId: second.connectionId, operations: ['wait'] }
+        ]
+      });
+      if (provider === TEST_CONNECTOR_ID)
+        expect(isRefusal(resolution) && resolution.reason).toBe('connector_unauthorized');
+      else expect(resolution.ok).toBe(true);
+    }
+  );
+
   it('seals connector pins on a free-run submission (references, never credentials)', async () => {
     const { f, authority } = admissionFixture(true);
     const view = await f.connect({ account: { operations: ['echo'] } });
@@ -1412,13 +1446,16 @@ describe('http-request connector adapter (T6 first service)', () => {
   });
 
   it('connect enforces consent quality and normalizes the audience origin', async () => {
-    await expect(adapter.connect({ accessToken: 'short' })).rejects.toMatchObject({
+    await expect(adapter.personalGrant.connect({ accessToken: 'short' })).rejects.toMatchObject({
       code: 'http_request_consent_invalid'
     });
     await expect(
-      adapter.connect({ accessToken: 'long-enough-token', audience: 'http://api.example.com' })
+      adapter.personalGrant.connect({
+        accessToken: 'long-enough-token',
+        audience: 'http://api.example.com'
+      })
     ).rejects.toMatchObject({ code: 'http_request_https_required' });
-    const sealedCredential = await adapter.connect({
+    const sealedCredential = await adapter.personalGrant.connect({
       accessToken: 'long-enough-token',
       audience: 'https://api.example.com/some/path?query=1'
     });
@@ -1430,11 +1467,13 @@ describe('http-request connector adapter (T6 first service)', () => {
   });
 
   it('requires a service origin and refuses credentials without a destination', async () => {
-    await expect(adapter.connect({ accessToken: 'long-enough-token' })).rejects.toMatchObject({
+    await expect(
+      adapter.personalGrant.connect({ accessToken: 'long-enough-token' })
+    ).rejects.toMatchObject({
       code: 'http_request_consent_invalid'
     });
     await expect(
-      adapter.invoke(
+      adapter.personalGrant.invoke(
         'get',
         { kind: 'bearer', token: 'legacy-token' },
         { url: 'https://api.example.com' },
@@ -1444,17 +1483,17 @@ describe('http-request connector adapter (T6 first service)', () => {
   });
 
   it('refresh is honest: out-of-band bearer tokens never pretend to rotate', async () => {
-    await expect(adapter.refresh(credential)).resolves.toEqual({ kind: 'expired' });
-    await expect(adapter.refresh(null)).rejects.toMatchObject({
+    await expect(adapter.personalGrant.refresh(credential)).resolves.toEqual({ kind: 'expired' });
+    await expect(adapter.personalGrant.refresh(null)).rejects.toMatchObject({
       code: 'http_request_bad_credential'
     });
   });
 
   it('invoke refuses unsafe targets before any DNS resolution', async () => {
     const invoke = (input: Record<string, unknown>, operation = 'get') =>
-      adapter.invoke(operation, credential, input, {});
+      adapter.personalGrant.invoke(operation, credential, input, {});
     await expect(
-      adapter.invoke('get', null, { url: 'https://a.example.com' }, {})
+      adapter.personalGrant.invoke('get', null, { url: 'https://a.example.com' }, {})
     ).rejects.toMatchObject({ code: 'http_request_bad_credential' });
     await expect(invoke({ url: 'not-a-url' })).rejects.toMatchObject({
       code: 'http_request_invalid_url'
@@ -1474,12 +1513,12 @@ describe('http-request connector adapter (T6 first service)', () => {
   });
 
   it('invoke enforces the consented audience on every call', async () => {
-    const scoped = await adapter.connect({
+    const scoped = await adapter.personalGrant.connect({
       accessToken: 'long-enough-token',
       audience: 'https://api.example.com'
     });
     await expect(
-      adapter.invoke('get', scoped, { url: 'https://evil.example.com/x' }, {})
+      adapter.personalGrant.invoke('get', scoped, { url: 'https://evil.example.com/x' }, {})
     ).rejects.toMatchObject({ code: 'http_request_audience_mismatch' });
   });
 
@@ -1491,7 +1530,7 @@ describe('http-request connector adapter (T6 first service)', () => {
       }
     });
     await expect(
-      adapter.invoke(
+      adapter.personalGrant.invoke(
         'get',
         { ...credential, audience: 'https://localhost' },
         { url: 'https://localhost/x' },
@@ -1499,7 +1538,7 @@ describe('http-request connector adapter (T6 first service)', () => {
       )
     ).rejects.toMatchObject({ code: 'http_request_blocked_host' });
     await expect(
-      adapter.invoke(
+      adapter.personalGrant.invoke(
         'get',
         { ...credential, audience: 'https://no-such-host.invalid' },
         { url: 'https://no-such-host.invalid/x' },

@@ -109,6 +109,9 @@ export class ConnectionRefreshService implements EgressRefreshCoordinator {
           if (
             row?.status !== 'active' ||
             row.tenantId !== tenantId ||
+            row.providerId !== current.providerId ||
+            row.providerAppId !== current.providerAppId ||
+            row.externalAccountId !== current.externalAccountId ||
             row.credentialRevision !== revision ||
             registry.providerOf(current.providerId) !== provider
           )
@@ -174,6 +177,16 @@ export class ConnectionRefreshService implements EgressRefreshCoordinator {
               authMethod: current.authMethod,
               connectionId: current.connectionId,
               providerAppId: current.providerAppId,
+              subjectOf: async () => {
+                if (!current.externalAccountId) return;
+                const external = await store.externalAccountOf(current.externalAccountId);
+                await validate();
+                if (
+                  external?.providerId === current.providerId &&
+                  external.providerAppId === current.providerAppId
+                )
+                  return external.subject;
+              },
               credential,
               app,
               grantedScopes: current.grantedScopes,

@@ -71,6 +71,9 @@
       "path": "./packages/contracts"
     },
     {
+      "path": "./packages/developer"
+    },
+    {
       "path": "./packages/document"
     },
     {
@@ -171,6 +174,9 @@
     },
     {
       "path": "./packages/client-ui"
+    },
+    {
+      "path": "./packages/kernel-api"
     }
   ]
 }

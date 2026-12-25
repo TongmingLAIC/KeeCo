@@ -11,8 +11,8 @@ import type {
 } from '@keeco/document';
 import type { MonitorService } from '@keeco/monitor';
 import type { Pool } from 'pg';
-import type { CompositionPatch } from '../compose.js';
-import type { RuntimePluginControls } from '../control.js';
+import type { CompositionPatch } from '@keeco/plugin-platform/composition/portable';
+import type { RuntimePluginControls } from '@keeco/plugin-platform/composition/portable';
 import type { Composition } from '../mount.js';
 
 export interface WebDocumentService extends AttachmentReader {

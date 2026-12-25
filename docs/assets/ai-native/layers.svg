@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 332" width="1120" height="332" role="img" aria-labelledby="title detail" font-family="-apple-system, BlinkMacSystemFont, &quot;PingFang SC&quot;, &quot;Microsoft YaHei&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif">
+  <title id="title">灵玑生态中的职责分工</title>
+  <desc id="detail">三层分别表示领域应用、KeeCo 提供的框架与灵玑 OS 探索的基础设施。</desc>
+  <rect x="0" y="0" width="1120" height="332" rx="0" fill="#FFFFFF"/>
+  <rect x="1" y="5" width="1118" height="90" rx="10" fill="#EDF3F6"/>
+  <text x="34" y="60" font-size="29" font-weight="650" fill="#153449" text-anchor="start">AI 原生应用生态</text>
+  <path d="M490 28 v44" fill="none" stroke="#B6C9D3" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="526" y="59" font-size="25" font-weight="500" fill="#456173" text-anchor="start">领域应用、专业交互与跨应用协作</text>
+  <rect x="1" y="121" width="1118" height="90" rx="10" fill="#007568"/>
+  <text x="34" y="176" font-size="29" font-weight="650" fill="#FFFFFF" text-anchor="start">KeeCo AI 原生应用基础框架</text>
+  <path d="M490 144 v44" fill="none" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="526" y="175" font-size="25" font-weight="500" fill="#FFFFFF" text-anchor="start">应用开发、能力组合、受控运行与人机协作</text>
+  <rect x="1" y="237" width="1118" height="90" rx="10" fill="#153449"/>
+  <text x="34" y="292" font-size="29" font-weight="650" fill="#FFFFFF" text-anchor="start">灵玑 OS</text>
+  <path d="M490 260 v44" fill="none" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="526" y="291" font-size="25" font-weight="500" fill="#FFFFFF" text-anchor="start">面向人、机、物协作的智能体基础设施</text>
+  <path d="M244 95 v26" fill="none" stroke="#456173" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="244" cy="95" r="4" fill="#FFFFFF"/>
+  <circle cx="244" cy="121" r="4" fill="#A4BCBF"/>
+  <path d="M244 211 v26" fill="none" stroke="#456173" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="244" cy="211" r="4" fill="#FFFFFF"/>
+  <circle cx="244" cy="237" r="4" fill="#A4BCBF"/>
+</svg>

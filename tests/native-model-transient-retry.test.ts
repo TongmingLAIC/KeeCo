@@ -1,7 +1,7 @@
 /**
- * Governed model requests retry transient failures before a tool is declared.
- * Replacement streams reset uncommitted output and one durable dispatch
- * records the final result or the last failure after the retry budget.
+ * Governed model requests retry transient failures. Replacement streams reset
+ * uncommitted output and one durable dispatch records the final result or the
+ * last failure after the retry budget.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MODEL_EXECUTION_TIMEOUT_MS } from '@keeco/agent-protocol';
@@ -222,31 +222,52 @@ describe('governed model dispatch', () => {
   });
 
   it.each(['provider_stream_interrupted', 'provider_timeout', 'provider_unreachable'] as const)(
-    'does not retry %s after the provider reports usage',
+    'repeats a sent request that ended in %s at most five times',
     async (code) => {
       const client = new ScriptedClient();
       const usage = { promptTokens: 4, completionTokens: 2, totalTokens: 6 };
-      client.script = (attempt) => {
-        if (attempt > 1) return ANSWER;
-        throw new ProviderHttpError(code, 0, code, usage);
+      client.script = () => {
+        throw new ProviderHttpError(code, 0, code, usage, false);
       };
-      await expect(collect(streamOf(client))).rejects.toMatchObject({ code, usage });
-      expect(client.calls).toHaveLength(1);
+      await expect(collect(streamOf(client))).rejects.toMatchObject({
+        code,
+        failure: { retryCount: 5 }
+      });
+      expect(client.calls).toHaveLength(6);
     }
   );
 
-  it('does not retry after a streamed tool declaration may have reached the scheduler', async () => {
+  it('does not repeat a request its transport refused to send', async () => {
     const client = new ScriptedClient();
-    client.script = (_attempt, request) => {
-      const call = { index: 0, id: 'example-1', name: 'example.read', arguments: '{}' };
-      request.onDelta?.({ toolCall: call });
-      request.onDelta?.({ toolCallComplete: call });
-      throw new ProviderHttpError('provider_stream_interrupted', 0, 'interrupted stream');
+    client.script = () => {
+      throw Object.assign(
+        new ProviderHttpError('provider_unreachable', 502, 'certificate', undefined, false),
+        { dispatched: false }
+      );
     };
-    await expect(collect(streamOf(client))).rejects.toMatchObject({
-      code: 'provider_stream_interrupted'
-    });
+    await expect(collect(streamOf(client))).rejects.toMatchObject({ code: 'provider_unreachable' });
     expect(client.calls).toHaveLength(1);
+  });
+
+  it('replaces a response that broke after declaring a tool and reserves its identity', async () => {
+    const client = new ScriptedClient();
+    const call = { id: 'example-1', name: 'example.read', arguments: '{}' };
+    client.script = (attempt, request) => {
+      request.onDelta?.({ toolCall: { index: 0, ...call } });
+      request.onDelta?.({ toolCallComplete: { index: 0, ...call } });
+      if (attempt === 1)
+        throw new ProviderHttpError('provider_stream_interrupted', 0, 'interrupted stream');
+      return { content: null, toolCalls: [call] };
+    };
+    const chunks = await collect(streamOf(client));
+    expect(client.calls.map((request) => request.reservedToolCallIds)).toEqual([
+      undefined,
+      [call.id]
+    ]);
+    const replacement = chunks.slice(chunks.findIndex((chunk) => chunk.type === 'stream-reset'));
+    expect(
+      replacement.filter((chunk) => chunk.type === 'block-end' && chunk.block.type === 'tool-call')
+    ).toHaveLength(1);
   });
 
   it.each([400, 401, 404, 408, 413, 500, 502, 504])('does not repeat HTTP %i', async (status) => {
@@ -737,6 +758,40 @@ describe('a bridged run meets a transient refusal', () => {
     expect(result.modelCalls[0]!.receipt).toMatchObject({ outcome: 'failed', usage });
   });
 
+  it('waits out ten minutes without a network, shows the status and then continues', async () => {
+    vi.useFakeTimers();
+    try {
+      const startedAt = Date.now();
+      const pending = runToSettlement('offline', () => {
+        if (Date.now() - startedAt < 10 * 60_000)
+          throw new ProviderHttpError('provider_unreachable', 502, 'Model provider request failed');
+        return ANSWER;
+      });
+      await vi.advanceTimersByTimeAsync(11 * 60_000);
+      const result = await pending;
+      expect(result.turnEnd).toEqual({ kind: 'completed' });
+      expect(result.modelCalls).toHaveLength(1);
+      expect(result.retryFrames[0]?.progress).toEqual({
+        attempt: 1,
+        reason: 'provider_unreachable'
+      });
+      expect(result.retryFrames.at(-1)?.progress).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops waiting for the network when the person cancels', async () => {
+    const { runId } = ownershipFor('offline-cancel');
+    // A cancelled run has no settlement to wait for.
+    void runToSettlement('offline-cancel', () => {
+      throw new ProviderHttpError('provider_unreachable', 502, 'Model provider request failed');
+    }).catch(() => undefined);
+    await until(() => retryFrames.at(-1)?.runId === runId);
+    expect(await orchestrator.cancelBridgedRun(runId)).toBe(true);
+    expect(ledger.correlationsOf(runId)[0]?.receipt?.outcome).toBe('cancelled');
+  });
+
   it('preserves the public summary, usage and failure code of a billed interruption', async () => {
     const usage = { promptTokens: 7, completionTokens: 5, totalTokens: 12 };
     const result = await runToSettlement('billed-interruption', (_attempt, request) => {
@@ -750,8 +805,12 @@ describe('a bridged run meets a transient refusal', () => {
       );
     });
 
-    expect(result.attempts).toBe(1);
-    expect(result.retryFrames).toEqual([]);
+    expect(result.attempts).toBe(6);
+    expect(result.retryFrames.findLast((frame) => frame.progress)?.progress).toEqual({
+      attempt: 5,
+      maxRetries: 5,
+      reason: 'provider_stream_interrupted'
+    });
     expect(result.failureCode).toBe('provider_stream_interrupted');
     expect(result.modelCalls[0]!.receipt).toMatchObject({
       outcome: 'failed',

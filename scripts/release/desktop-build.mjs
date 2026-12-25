@@ -20,7 +20,7 @@ import ts from 'typescript';
 import yaml from 'js-yaml';
 import semver from 'semver';
 import { buildPackageManifest } from './manifest.mjs';
-import { buildDesktopHelper, buildSystemCalendar } from './build-system-calendar.mjs';
+import { buildDesktopHelper } from './build-desktop-helper.mjs';
 import { buildWindowsComputer } from './build-computer-windows.mjs';
 import { readDefaultEnterprise } from './client-config.mjs';
 import { stageRelease } from './stage.mjs';
@@ -479,9 +479,9 @@ async function main() {
   }));
   await stageDesktopConfig(config.extraResources, work, defaultEnterprise);
   if (platform === 'darwin') {
-    const calendarHelper = join(work, 'native', 'system-calendar');
-    await buildSystemCalendar(calendarHelper, arch);
-    config.extraResources.push({ from: calendarHelper, to: 'native/system-calendar' });
+    const recordsHelper = join(work, 'native', 'system-records');
+    await buildDesktopHelper('system-records', recordsHelper, arch);
+    config.extraResources.push({ from: recordsHelper, to: 'native/system-records' });
     if (!store) {
       const computerHelper = join(work, 'native', 'computer-use');
       await buildDesktopHelper('computer-use', computerHelper, arch);

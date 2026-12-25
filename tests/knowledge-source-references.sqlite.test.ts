@@ -7,7 +7,7 @@ import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { KnowledgeSubscriptionPlans } from '../packages/plugins/src/modules/knowledge-subscription/host/plans.js';
 import { initializeCdnSettings } from '../packages/plugins/src/modules/knowledge-subscription/host/cdn-settings.js';
-import type { LocalPluginAdmission } from '../packages/plugins/src/composition/local-authority-contracts.js';
+import type { LocalPluginAdmission } from '../packages/plugin-platform/src/composition/local-authority-contracts.js';
 
 it.each(
   ['News "Lab"', String.raw`News\Lab`].flatMap((name) =>

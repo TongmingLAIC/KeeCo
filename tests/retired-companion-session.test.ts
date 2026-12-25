@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -169,6 +170,7 @@ it('treats a reserved personal-companion session as an ordinary session', async 
   ]);
 
   const context = new SessionContextService({
+    recordedResults: recordedResultFacts,
     store,
     admission: localSessionAdmission(database, idle),
     runs: { getRun: async () => null }
@@ -236,6 +238,7 @@ it('treats a reserved personal-companion session as an ordinary session', async 
     revalidateSessionRun: async () => ({ ok: true })
   } satisfies Pick<RunStore, 'getRun' | 'revalidateSessionRun'>;
   const port = createAgentRunSessionExecutionPort({
+    recordedResults: recordedResultFacts,
     runs: fixture.service,
     workspaceId: principal.workspaceId,
     nativeTools: tools,

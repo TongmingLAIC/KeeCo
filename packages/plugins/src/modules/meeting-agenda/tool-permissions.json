@@ -1,5 +1,0 @@
-{
-  "applicationDomain": true,
-  "linkedActions": ["agenda.events.delete"],
-  "goalOperations": ["agenda.mutateEvent"]
-}

@@ -1,6 +1,5 @@
 import { expect, it, vi } from 'vitest';
 import { simpleParser } from 'mailparser';
-import type { ConnectorExec } from '@keeco/connections';
 import { invokeCloud } from '../cloud.js';
 
 const email = 'user@example.org';
@@ -25,10 +24,9 @@ const googleMessage = {
 
 function execute(provider: 'google-mail' | 'microsoft-mail', ...responses: unknown[]) {
   const requests: Request[] = [];
-  const exec: ConnectorExec = {
+  const exec = {
     signal: new AbortController().signal,
-    authority: { runId: 'run', callId: 'call' },
-    grant: { grantedScopes: [], disabledModules: [], enabledOperations: [] },
+    enabledOperations: [],
     markEffectStarted: vi.fn(),
     fetch: Object.assign(
       async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -159,7 +157,7 @@ it('blocks cross-account drafts, unapproved replies and routes injected through 
       { ...draft, replyTo: mref },
       {
         ...exec,
-        grant: { grantedScopes: [], disabledModules: [], enabledOperations: ['create-draft'] }
+        enabledOperations: ['create-draft']
       }
     )
   ).rejects.toMatchObject({ code: 'mail_reply_scope' });

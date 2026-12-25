@@ -57,6 +57,7 @@ function Card({
   respond: (response: ConnectionInteractionResponse) => Promise<void>;
 }) {
   const [selected, select] = useState<string>();
+  const [connected, setConnected] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   return (
@@ -64,7 +65,11 @@ function Card({
       <SessionConnectionRequiredCard
         request={value}
         selectedConnectionId={selected}
-        onSelect={select}
+        selectedConnected={connected}
+        onSelect={(id, fresh) => {
+          select(id);
+          setConnected(!!fresh);
+        }}
         busy={busy}
         error={error}
         onRespond={async (answer) => {
@@ -194,42 +199,45 @@ it('keeps provider app registration out of the session when a scoped authorizati
   expect(mocks.get).not.toHaveBeenCalled();
 });
 
-it('keeps the selected Gitee account on plugin reauthorization and lets the user cancel', async () => {
-  const respond = vi.fn();
-  mocks.get.mockResolvedValue({ available: true, phase: 'idle', mode: 'gitee-selection' });
-  render(
-    <Card
-      respond={respond}
-      value={{
-        ...request,
-        status: 'selected',
-        selection: { kind: 'local', connectionId: 'work' },
-        requirement: {
-          ...request.requirement,
-          providerId: 'gitee',
-          providerTitle: 'Gitee',
-          connectorId: 'gitee',
-          operationId: 'branches',
-          operationTitle: '查看分支',
-          requestedScopes: [],
-          reason: 'reauth',
-          candidates: [
-            { kind: 'local', connectionId: 'work', label: '工作账号', serviceAuthorization: true }
-          ]
-        }
-      }}
-    />
-  );
-  fireEvent.click(screen.getByRole('button', { name: '重新授权' }));
-  const dialog = within(await screen.findByRole('dialog'));
-  await dialog.findByRole('button', { name: '重新授权 Gitee' });
-  expect(dialog.getByText('沿用此连接已授权的操作。')).toBeTruthy();
-  fireEvent.click(dialog.getByRole('button', { name: '取消' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(mocks.begin).not.toHaveBeenCalled();
-  expect(mocks.command).not.toHaveBeenCalled();
-  expect(respond).not.toHaveBeenCalled();
-});
+it.each(['gitee', 'gitee-repository'])(
+  'keeps the selected Gitee account on %s reauthorization and lets the user cancel',
+  async (connectorId) => {
+    const respond = vi.fn();
+    mocks.get.mockResolvedValue({ available: true, phase: 'idle', mode: 'gitee-selection' });
+    render(
+      <Card
+        respond={respond}
+        value={{
+          ...request,
+          status: 'selected',
+          selection: { kind: 'local', connectionId: 'work' },
+          requirement: {
+            ...request.requirement,
+            providerId: 'gitee',
+            providerTitle: 'Gitee',
+            connectorId,
+            operationId: 'branches',
+            operationTitle: '查看分支',
+            requestedScopes: [],
+            reason: 'reauth',
+            candidates: [
+              { kind: 'local', connectionId: 'work', label: '工作账号', serviceAuthorization: true }
+            ]
+          }
+        }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '重新授权' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await dialog.findByRole('button', { name: '重新授权 Gitee' });
+    expect(dialog.getByText('沿用此连接已授权的操作。')).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: '取消' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(mocks.begin).not.toHaveBeenCalled();
+    expect(mocks.command).not.toHaveBeenCalled();
+    expect(respond).not.toHaveBeenCalled();
+  }
+);
 
 it('directs an existing account to operation permissions without repeating web consent', async () => {
   const respond = vi.fn();
@@ -335,12 +343,11 @@ it('reauthorizes the already selected connection without replacing or resubmitti
   expect(screen.queryByRole('radio')).toBeNull();
   expect(respond).not.toHaveBeenCalled();
 });
-it('keeps a newly connected choice available if its request answer fails', async () => {
-  const respond = vi.fn().mockRejectedValue(new Error('答复未送达'));
-  mocks.continue.mockResolvedValue({
+function completedConnection(connectionId: string) {
+  return {
     completed: true,
     connection: {
-      connectionId: 'new-connection',
+      connectionId,
       providerId: 'github',
       appId: null,
       externalAccountId: null,
@@ -351,7 +358,95 @@ it('keeps a newly connected choice available if its request answer fails', async
       credentialRevision: 1,
       expiresAt: null
     }
+  };
+}
+it('requests only the selected account’s scope alternative and clears a withdrawn choice', async () => {
+  const respond = vi.fn();
+  const personal = { kind: 'local' as const, connectionId: 'personal', label: '个人账号' };
+  const value: ConnectionInteractionView = {
+    ...request,
+    requirement: {
+      ...request.requirement,
+      authorizationScopes: ['offline_access'],
+      scopeTitles: { profile: '个人资料' },
+      candidates: [
+        {
+          kind: 'local',
+          connectionId: 'work',
+          label: '工作账号',
+          authorization: { reason: 'scope', requestedScopes: ['profile'] }
+        },
+        personal
+      ]
+    }
+  };
+  const { rerender } = render(<Card respond={respond} value={value} />);
+  fireEvent.click(screen.getByRole('radio', { name: '个人账号' }));
+  expect(screen.getByRole('button', { name: '使用此连接' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('radio', { name: '工作账号' }));
+  expect(screen.getByText('个人资料')).toBeTruthy();
+  rerender(
+    <Card
+      respond={respond}
+      value={{
+        ...value,
+        requirement: { ...value.requirement, candidates: [personal] }
+      }}
+    />
+  );
+  expect(screen.queryByText('刚刚连接的账号')).toBeNull();
+  expect((screen.getByRole('button', { name: '使用此连接' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+  rerender(<Card respond={respond} value={value} />);
+  fireEvent.click(screen.getByRole('radio', { name: '工作账号' }));
+  fireEvent.click(screen.getByRole('button', { name: '补充授权' }));
+  expect(await screen.findByLabelText('访问令牌')).toBeTruthy();
+  expect(mocks.begin).toHaveBeenCalledExactlyOnceWith({
+    providerId: 'github',
+    connectionId: 'work',
+    requestedScopes: ['offline_access', 'profile'],
+    returnTo: { kind: 'session' }
   });
+  expect(respond).not.toHaveBeenCalled();
+});
+it('reauthorizes a pending run pin without offering a switch and answers only for the pinned account', async () => {
+  const respond = vi.fn();
+  const value: ConnectionInteractionView = {
+    ...request,
+    pinnedConnectionId: 'work',
+    requirement: {
+      ...request.requirement,
+      reason: 'reauth',
+      candidates: [request.requirement.candidates[0]!]
+    }
+  };
+  const { rerender } = render(<Card respond={respond} />);
+  fireEvent.click(screen.getByRole('radio', { name: '个人账号' }));
+  rerender(<Card respond={respond} value={value} />);
+  expect(screen.getByText('工作账号')).toBeTruthy();
+  expect(screen.queryByRole('radio')).toBeNull();
+  expect(screen.queryByRole('button', { name: '连接其他账号' })).toBeNull();
+  expect(screen.getByRole('button', { name: '取消本次调用' })).toBeTruthy();
+  for (const id of ['personal', 'work']) {
+    mocks.continue.mockResolvedValueOnce(completedConnection(id));
+    fireEvent.click(screen.getByRole('button', { name: '重新授权' }));
+    fireEvent.change(await screen.findByLabelText('访问令牌'), {
+      target: { value: 'isolated-token' }
+    });
+    expect(mocks.begin).toHaveBeenLastCalledWith(expect.objectContaining({ connectionId: 'work' }));
+    fireEvent.click(screen.getByRole('button', { name: '连接' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    if (id === 'personal') expect(respond).not.toHaveBeenCalled();
+  }
+  expect(respond).toHaveBeenCalledExactlyOnceWith({
+    kind: 'selected',
+    selection: { kind: 'local', connectionId: 'work' }
+  });
+});
+it('keeps a newly connected choice available if its request answer fails', async () => {
+  const respond = vi.fn().mockRejectedValue(new Error('答复未送达'));
+  mocks.continue.mockResolvedValue(completedConnection('new-connection'));
   render(
     <Card
       respond={respond}
@@ -400,20 +495,23 @@ it('shows provider scope titles while submitting the original scope identifiers 
   );
 });
 
-it('does not offer reauthorization after a selected request expires', () => {
-  render(
-    <Card
-      value={{
-        ...request,
-        status: 'selected',
-        expiresAt: '2000-01-01T00:00:00Z',
-        selection: { kind: 'local', connectionId: 'work' }
-      }}
-      respond={vi.fn()}
-    />
-  );
-  expect(screen.getByRole('status').textContent).toBe('连接请求已过期');
-  expect(screen.queryByRole('button')).toBeNull();
-  expect(screen.queryByRole('radio')).toBeNull();
-  expect(mocks.begin).not.toHaveBeenCalled();
-});
+it.each(['2000-01-01T00:00:00Z', 'invalid'])(
+  'does not offer reauthorization with an expired or invalid deadline (%s)',
+  (expiresAt) => {
+    render(
+      <Card
+        value={{
+          ...request,
+          status: 'selected',
+          expiresAt,
+          selection: { kind: 'local', connectionId: 'work' }
+        }}
+        respond={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('status').textContent).toBe('连接请求已过期');
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(mocks.begin).not.toHaveBeenCalled();
+  }
+);

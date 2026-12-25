@@ -103,6 +103,16 @@ spec:
           protocol: anthropic.messages
           operations: { model.language.generate: 1.0.0 }
           discovery: { mode: list, endpoint: coding-catalog, protocol: openai.models }
+          parameterProfiles:
+            - models: [glm-5.4, glm-5.3, glm-5.3-flash]
+              profile:
+                revision: glm-coding-effort-1
+                controls:
+                  - id: reasoning.effort
+                    label: 推理强度
+                    widget: select
+                    options: [{ value: low, label: 低 }, *high, *max]
+                    bindings: [{ target: body, path: output_config.effort }]
           setup:
             order: 1
             suggestedModel: glm-5.3-flash

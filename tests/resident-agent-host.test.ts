@@ -3,7 +3,6 @@ import { realpath, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { configSchema } from '@keeco/config';
-import { automationSignals, sqliteAutomationSignalReader } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
 import { expect, it } from 'vitest';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
@@ -68,7 +67,7 @@ it('adopts a private Session, protects it and exposes the same installed Agent a
     expect(inventory.statusCode, inventory.body).toBe(200);
     expect(inventory.json()).not.toContainEqual(
       expect.objectContaining({
-        revision: expect.objectContaining({ packageKey: '@keeco/plugins/agenda' })
+        revision: expect.objectContaining({ packageKey: '@keeco/plugins/calendar' })
       })
     );
     const sessionId = newEntityId();
@@ -95,7 +94,7 @@ it('adopts a private Session, protects it and exposes the same installed Agent a
     expect(created.statusCode, created.body).toBe(200);
     expect(replay.json()).toEqual(created.json());
     const view = created.json();
-    expect(view).toMatchObject({ homeSessionId: sessionId, status: 'active', version: '2.2.5' });
+    expect(view).toMatchObject({ homeSessionId: sessionId, status: 'active', version: '2.2.6' });
     const history = () => host!.app.inject({ url: '/api/v1/sessions?historyOnly=true', headers });
     expect((await history()).json().sessions).not.toContainEqual(
       expect.objectContaining({ id: sessionId })
@@ -112,15 +111,18 @@ it('adopts a private Session, protects it and exposes the same installed Agent a
         .map((entry: { invocationName: string }) => entry.invocationName)
         .sort()
     ).toEqual(['attention', 'daily-brief', 'follow-through', 'get-to-know', 'stand-in']);
-    expect(view.attention).toHaveLength(9);
+    expect(view.attention).toHaveLength(6);
     expect(view.attention).toContainEqual(
       expect.objectContaining({
         enabled: false,
-        name: '关联飞书的待办变更',
-        schedule: expect.objectContaining({ source: 'todos.feishu-changes@1', resource: 'owner' })
+        name: '决定变更',
+        schedule: expect.objectContaining({
+          source: 'highlights.decision-change@1',
+          resource: 'owner'
+        })
       })
     );
-    expect(view.attention.filter((item: { enabled: boolean }) => item.enabled)).toHaveLength(5);
+    expect(view.attention.filter((item: { enabled: boolean }) => item.enabled)).toHaveLength(3);
     const reminder = view.attention.find((item: { enabled: boolean }) => item.enabled);
     expect(reminder.reviewMode).toBe('remind');
     const changed = await host.app.inject({
@@ -293,58 +295,27 @@ it('adopts a private Session, protects it and exposes the same installed Agent a
     const privateRead = await host.app.inject({ url, headers: { host: headers.host, origin } });
     expect(privateRead.statusCode).toBe(401);
 
-    const db = host.runtime.context.sqliteDatabase;
-    const local = { provider: 'keeco', connection: 'manual', enabled: true };
-    const startsAt = new Date(Date.now() + 60_000).toISOString();
-    const endsAt = new Date(Date.now() + 180_000).toISOString();
-    const agendaIds = [];
-    for (const source of [
-      local,
-      local,
-      { ...local, enabled: false },
-      { ...local, provider: 'feishu', connection: 'connected' }
-    ]) {
-      const sourceId = newEntityId();
-      const id = newEntityId();
-      agendaIds.push(id);
-      await db.query('INSERT INTO meeting_agenda_sources(id,owner_id,body) VALUES(?,?,?)', [
-        sourceId,
-        ownerId,
-        JSON.stringify(source)
-      ]);
-      await db.query(
-        'INSERT INTO meeting_agenda_events(id,owner_id,source_id,external_id,body) VALUES(?,?,?,?,?)',
-        [
-          id,
-          ownerId,
-          sourceId,
-          id,
-          JSON.stringify({ startsAt, endsAt, status: 'scheduled', title: id })
-        ]
-      );
-    }
-    const signals = automationSignals(sqliteAutomationSignalReader(db), 'sqlite', async (actor) =>
-      actor.tenantId === tenantId && actor.userId === userId ? { tenantId, userId, ownerId } : null
+    await host.runtime.context.automation.provisionOwnerReview(
+      { tenantId, userId },
+      {
+        idempotencyKey: `resident:${view.id}:todos`,
+        name: '待办快到期了',
+        prompt: '提醒',
+        agentId: view.agentId,
+        targetSessionId: sessionId,
+        deliveryPolicy: 'owner_review',
+        permission: 'request_approval',
+        enabled: true,
+        schedule: { kind: 'change', source: 'todos.due@1', resource: 'owner', timezone: 'UTC' }
+      }
     );
-    const agenda = await signals.snapshot({ tenantId, userId }, 'calendar.changes@1', 'owner');
-    expect(agenda).toHaveLength(2);
-    expect(agenda).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: agendaIds[0],
-          conflicts: [agendaIds[1]],
-          link: '/session/agenda?event=' + agendaIds[0]
-        }),
-        expect.objectContaining({
-          id: agendaIds[1],
-          conflicts: [agendaIds[0]],
-          link: '/session/agenda?event=' + agendaIds[1]
-        })
-      ])
-    );
-    await expect(
-      signals.snapshot({ tenantId, userId: newEntityId() }, 'calendar.changes@1', 'owner')
-    ).rejects.toThrow('automation_source_scope_unavailable');
+    const kept = await host.app.inject({ url, headers });
+    expect(
+      kept
+        .json()
+        .attention.map((item: { name: string }) => item.name)
+        .sort()
+    ).toEqual(view.attention.map((item: { name: string }) => item.name).sort());
   } finally {
     await host?.close();
     await root.cleanup();

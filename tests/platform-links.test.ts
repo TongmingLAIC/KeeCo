@@ -6,7 +6,7 @@ import {
   directoryLinkType,
   linkSetupGuidance,
   normalizeStoredLinkTarget
-} from '@keeco/plugins/platform-links';
+} from '@keeco/plugin-platform/platform-links';
 
 const roots: string[] = [];
 afterEach(async () => {

@@ -4,6 +4,7 @@ import { decimalToPicos, formatPicos } from '@keeco/usage/money';
 import { aggregate, summarizeHarnessReport } from './harness-efficiency-summary.mjs';
 
 const families = {
+  response: ['brief'],
   input: ['direct', 'attachment'],
   execution: ['planned', 'graph'],
   readback: ['core-readback', 'readback'],
@@ -50,8 +51,8 @@ function checkedSamples(report, tasks) {
   } else
     assert(
       (report.inference === undefined || report.inference === 'isolated') &&
+        Number.isSafeInteger(report.requestLimit) &&
         report.requestLimit > 0 &&
-        report.spendLimitMicros > 0 &&
         report.results?.every((row) => row.fixture === undefined),
       'Only isolated inference reports can be compared'
     );
@@ -67,6 +68,20 @@ function checkedSamples(report, tasks) {
   const { samples, overall } = summarizeHarnessReport(report);
   assert(overall.n && overall.graded === overall.n, 'Expected a nonempty, fully graded report');
   assert(overall.reconciliation.ok, 'Provider calls and usage receipts do not reconcile');
+  if (!fixture) {
+    assert(overall.reconciliation.attempts <= report.requestLimit, 'Request limit exceeded');
+    const usageOnly =
+      report.inference === 'isolated' &&
+      report.spendLimitMicros === undefined &&
+      report.pricingDigest === undefined &&
+      report.results.every((row) =>
+        row.usage.every(({ currency, costDecimal }) => currency === null && costDecimal === null)
+      );
+    assert(
+      usageOnly || (Number.isSafeInteger(report.spendLimitMicros) && report.spendLimitMicros > 0),
+      'Expected a spend limit or explicitly unpriced usage'
+    );
+  }
   const rows = new Map(samples.map((row) => [key(row), row]));
   const repeats = report.repeats ?? Math.max(...samples.map((row) => row.sample));
   assert(rows.size === samples.length, 'Duplicate sample');
@@ -119,6 +134,7 @@ function checkedSamples(report, tasks) {
 
 function metrics(rows, fixture) {
   const { n, passed, metrics: m, totalCost, costPerSuccess } = aggregate(rows);
+  const total = (field) => (m[field]?.n === n ? m[field].total : null);
   const searches = rows.flatMap((row) => row.searches);
   const counts = (key) =>
     Object.fromEntries(
@@ -147,6 +163,16 @@ function metrics(rows, fixture) {
       : {
           totalCost,
           costPerSuccess,
+          finalCharacters: total('finalCharacters'),
+          reasoningCharacters: total('reasoningCharacters'),
+          inputTokens: total('inputTokens'),
+          outputTokens: total('outputTokens'),
+          uncachedInputTokens: total('uncachedInputTokens'),
+          cacheReadTokens: total('cacheReadTokens'),
+          cacheHitRate:
+            total('inputTokens') && total('cacheReadTokens') !== null
+              ? total('cacheReadTokens') / total('inputTokens')
+              : null,
           totalTokens: m.tokens.total,
           tokensPerSuccess: passed ? m.tokens.total / passed : null,
           p95Tokens: m.tokens.p95
@@ -201,7 +227,8 @@ export function summarizeResourceReads(report) {
   };
 }
 
-export function compareHarnessReports(before, after, { fixture = false } = {}) {
+export function compareHarnessReports(before, after, { fixture = false, vary } = {}) {
+  assert(vary === undefined || (!fixture && ['guidance', 'effort'].includes(vary)));
   // Pick one manifest for both sides. checkedSamples rejects partial and mixed suites.
   const reads = fixture && detailTasks.has(before.results?.[0]?.id);
   const familyOf = reads ? detailTasks : fixture ? transferTasks : realTasks;
@@ -222,7 +249,9 @@ export function compareHarnessReports(before, after, { fixture = false } = {}) {
     'spendLimitMicros',
     'plansEnabled',
     'reuseModelTransport',
-    'sessionGuidanceVersion',
+    'parameterProfileDigest',
+    ...(vary === 'guidance' ? [] : ['sessionGuidanceVersion']),
+    ...(vary === 'effort' ? [] : ['reasoningEffort']),
     'sessionContinuityVersion'
   ])
     assert(before[field] === after[field], 'Reports differ in ' + field);
@@ -250,6 +279,7 @@ export function compareHarnessReports(before, after, { fixture = false } = {}) {
   const changed = rows.filter((row) => row.passed !== right.get(key(row)).passed);
   return {
     taskDigest: before.taskDigest,
+    ...(vary ? { vary } : {}),
     ...(fixture
       ? {
           synthetic: true,
@@ -282,6 +312,7 @@ if (import.meta.main) {
   const paths = process.argv.slice(2);
   const fixture = paths[0] === '--fixture';
   if (fixture) paths.shift();
+  const vary = paths[0]?.startsWith('--vary=') ? paths.shift().slice(7) : undefined;
   assert(
     paths.length === 2 || (fixture && paths.length === 1),
     'Pass baseline and candidate reports, or --fixture with two transfer reports or one or two detail reports'
@@ -292,6 +323,6 @@ if (import.meta.main) {
   const summary =
     reports.length === 1
       ? summarizeResourceReads(reports[0])
-      : compareHarnessReports(...reports, { fixture });
+      : compareHarnessReports(...reports, { fixture, vary });
   console.log(JSON.stringify(summary, null, 2));
 }

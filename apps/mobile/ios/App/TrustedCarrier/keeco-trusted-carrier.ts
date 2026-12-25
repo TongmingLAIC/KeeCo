@@ -59,7 +59,6 @@ import {
   mobileMeetingPayloads,
   mobileFilesPayloads,
   mobilePersonalPayloads,
-  mobileTodoPayloads,
   type MobileNativeCapabilityName,
   type MobileNativeOperation
 } from '@keeco/contracts/mobile-native-bridge';
@@ -159,9 +158,7 @@ const BRIDGE_ENTRY = 'native.bridge';
 const BRIDGE_DOMAIN_OPERATIONS: readonly string[] = [
   'owner.bootstrap',
   'owner.current',
-  ...Object.keys(mobileTodoPayloads),
-  // Connected-account access has its own authority. These are the installed local applications.
-  ...Object.keys(mobilePersonalPayloads).filter((name) => name !== 'account.todos'),
+  ...Object.keys(mobilePersonalPayloads),
   'session.list',
   'session.create',
   'session.edit',

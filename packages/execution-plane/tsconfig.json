@@ -71,6 +71,9 @@
       "path": "../harness"
     },
     {
+      "path": "../kernel-api"
+    },
+    {
       "path": "../cordis"
     },
     {

@@ -32,7 +32,7 @@ describe('project process helpers', () => {
       }))
     };
     const text = [
-      'noise\n'.repeat(2500),
+      'noise\n'.repeat(10_000),
       'main.ts(2,4): error TS2345: argument type mismatch',
       '  at convert (file:///workspace/lib.ts:3:2)',
       '  at unsafe (/outside/client/main.ts:1:1)',

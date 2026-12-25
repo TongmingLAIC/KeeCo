@@ -3,12 +3,7 @@ import { afterEach, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, pgTransaction, postgresEngine } from '@keeco/storage';
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
-import {
-  NotificationService,
-  SqlNotificationStore,
-  type NotificationAdmission,
-  type NotificationInvocation
-} from '@keeco/plugins/notifications';
+import { NotificationService, SqlNotificationStore } from '@keeco/notification-service';
 import {
   boundedTestDatabase,
   dropTestSchema,
@@ -53,47 +48,15 @@ async function world(maxConnections: number) {
     [accountId]
   );
   const owner = { tenantId: registered.tenantId, userId: ownerRow.rows[0]!.owner_user_id };
-  const invocation: NotificationInvocation = {
-    kind: 'human',
-    principal: {
-      kind: 'account',
-      accountId,
-      scope: owner,
-      proof: { kind: 'session', sessionId: registered.login.principal.session.id }
-    }
-  };
-  let rejectFinal = false;
-  // Real account/session and DB transaction. Production application grants and
-  // the online-Web composition remain separate acceptance requirements.
-  const admission: NotificationAdmission = async (
-    original,
-    selected,
-    _capability,
-    _args,
-    action
-  ) => {
-    if (
-      original !== invocation ||
-      selected.tenantId !== owner.tenantId ||
-      selected.userId !== owner.userId
-    )
-      throw new Error('owner_mismatch');
-    return pgTransaction(pool, async () => {
-      const result = await action();
-      if (rejectFinal) throw new Error('final_authorization_denied');
-      return result;
-    });
-  };
   const store = new SqlNotificationStore(postgresEngine(pool));
-  const { service, producer } = NotificationService.managed(store, admission, async () => {});
-  cleanup.push(async () => service.dispose());
+  const service = new NotificationService(store);
   return {
     pool,
     owner,
     store,
-    access: service.forInvocation(invocation),
+    service,
     create: (sourceKey = 'original') =>
-      producer.create({
+      service.create({
         ...owner,
         sourceKey,
         title: 'Transaction-owned notification',
@@ -101,10 +64,7 @@ async function world(maxConnections: number) {
         level: 'info',
         actionLabel: '',
         actionRoute: ''
-      }),
-    rejectFinal: () => {
-      rejectFinal = true;
-    }
+      })
   };
 }
 
@@ -112,8 +72,8 @@ it('creates, reads and acknowledges notifications on the original single Postgre
   const w = await world(1);
   await pgTransaction(w.pool, async (client) => {
     const original = await w.create();
-    expect((await w.access.list(w.owner.tenantId, w.owner.userId)).data).toEqual([original]);
-    const receipt = await w.access.markRead(w.owner.tenantId, w.owner.userId, original.id);
+    expect((await w.service.list(w.owner.tenantId, w.owner.userId, 20)).data).toEqual([original]);
+    const receipt = await w.service.markRead(w.owner.tenantId, w.owner.userId, original.id);
     expect(receipt.readAt).toBeInstanceOf(Date);
     expect((await w.create()).id).toBe(original.id);
     expect((await client.query('SELECT read_at FROM app_notifications')).rows[0].read_at).toEqual(
@@ -134,18 +94,6 @@ it('rolls back an internal notification when its original producing transaction 
     })
   ).rejects.toThrow('producer_commit_denied');
   expect((await w.store.list(w.owner.tenantId, w.owner.userId, 20)).data).toEqual([]);
-}, 30000);
-
-it('rolls back an acknowledgement when original admission rejects at final commit', async () => {
-  const w = await world(2);
-  const notification = await w.create();
-  w.rejectFinal();
-  await expect(
-    w.access.markRead(w.owner.tenantId, w.owner.userId, notification.id)
-  ).rejects.toThrow('final_authorization_denied');
-  const persisted = await w.store.list(w.owner.tenantId, w.owner.userId, 20);
-  expect(persisted.data).toEqual([notification]);
-  expect(persisted.unreadCount).toBe(1);
 }, 30000);
 
 it('uses the owner status from the original transaction rather than another connection snapshot', async () => {

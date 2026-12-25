@@ -328,7 +328,7 @@ export class OpenAIResponsesModelAdapter implements ModelClient {
   async generate(request: AdapterGenerateRequest): Promise<ProviderTurn> {
     const rendered = await materializeModelInput(request);
     const restoreName = openAiToolNameRestorer(rendered.tools, rendered.transcript);
-    const callId = toolCallIds(rendered.transcript, newCallId);
+    const callId = toolCallIds(rendered.transcript, newCallId, request.reservedToolCallIds);
     const body: Record<string, unknown> = {
       ...responsesInput(rendered, this.options.model),
       stream: request.stream === true

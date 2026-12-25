@@ -41,6 +41,13 @@ import {
   type McpTool
 } from './types.js';
 
+import {
+  MCP_OPERATION_KEY,
+  mcpOperationDeclaration,
+  validateMcpOperationCatalog,
+  mcpOperationReference
+} from './business-operation.js';
+
 function connectionError(cause: unknown): McpBoundaryError | undefined {
   const visited = new Set<Error>();
   while (cause instanceof Error && !visited.has(cause)) {
@@ -80,6 +87,8 @@ export interface McpCall {
   readonly signal?: AbortSignal;
   /** Ephemeral host-owned transport context. Never model arguments or persisted intent data. */
   readonly hostMetadata?: Readonly<Record<string, Json>>;
+  /** From this point, a missing durable result is not proof of a refusal. */
+  readonly onDispatch?: () => void;
   /** A synchronous notification consumer; throwing or exceeding the cap fails the call closed. */
   readonly onProgress?: (progress: Json) => void;
   /**
@@ -102,7 +111,7 @@ export interface McpCallOutcome {
  * (invocation identity), same catalog reconciliation and result limits as the
  * per-call mode — only the transport lifetime differs.
  */
-export interface McpStatefulCall extends Pick<McpCall, 'hostMetadata'> {
+export interface McpStatefulCall extends Pick<McpCall, 'hostMetadata' | 'onDispatch'> {
   readonly invocation: InvocationContext;
   readonly toolName: string;
   readonly arguments: Record<string, unknown>;
@@ -662,6 +671,7 @@ export class McpClientRuntime {
           capabilityId: capabilityId(approved.id, tool.name),
           description: tool.description ?? '',
           inputSchema: tool.inputSchema,
+          ...mcpOperationDeclaration(tool),
           ...(tool.annotations
             ? { annotations: { readOnlyHint: tool.annotations.readOnlyHint === true } }
             : {}),
@@ -669,7 +679,10 @@ export class McpClientRuntime {
         });
         if (all.length > this.limits.maxTools) throw new McpBoundaryError('tool_limit');
       }
-      if (!result.nextCursor) return all;
+      if (!result.nextCursor) {
+        validateMcpOperationCatalog(all);
+        return all;
+      }
       if (cursors.has(result.nextCursor)) throw new McpBoundaryError('pagination_cycle');
       cursors.add(result.nextCursor);
       cursor = result.nextCursor;
@@ -993,13 +1006,18 @@ export class McpClientRuntime {
       return code <= 0x1f || code === 0x7f;
     });
   }
+
   readResource(
     invocation: InvocationContext,
     connectionId: string,
     uri: string,
     callerSignal?: AbortSignal
   ): Promise<McpResourceContents[]> {
-    if (!McpClientRuntime.validResourceUri(uri))
+    const control = [...(typeof uri === 'string' ? uri : '')].some((character) => {
+      const code = character.codePointAt(0) ?? 0;
+      return code <= 0x1f || code === 0x7f;
+    });
+    if (typeof uri !== 'string' || !uri || uri.length > 2048 || control)
       return Promise.reject(new McpBoundaryError('invalid_resource_uri'));
     return this.track(async (signal) => {
       const approved = await this.approve(
@@ -1031,7 +1049,8 @@ export class McpClientRuntime {
     approved: ApprovedMcpConnection,
     toolName: string,
     args: Json,
-    signal: AbortSignal
+    signal: AbortSignal,
+    hostMetadata?: McpCall['hostMetadata']
   ): Promise<{ claimed: McpIntent } | { replay: McpCallOutcome }> {
     const identity = digest([
       scopeOf(invocation),
@@ -1054,7 +1073,15 @@ export class McpClientRuntime {
       callId: invocation.callId,
       attemptId: invocation.attemptId,
       generation: invocation.generation,
-      requestDigest: digest([approved, invocation.bindingDigest, toolName, args]),
+      requestDigest: digest([
+        approved,
+        invocation.bindingDigest,
+        toolName,
+        args,
+        ...(hostMetadata?.[MCP_OPERATION_KEY] === undefined
+          ? []
+          : [hostMetadata[MCP_OPERATION_KEY]])
+      ]),
       createdAt: new Date().toISOString()
     });
     if (admitted.outcome === 'conflict') throw new McpBoundaryError('intent_conflict');
@@ -1196,7 +1223,14 @@ export class McpClientRuntime {
       signal
     );
     const args = checkedJson(input.arguments, this.limits.maxFrameBytes);
-    const admitted = await this.admitCall(invocation, approved, input.toolName, args, signal);
+    const admitted = await this.admitCall(
+      invocation,
+      approved,
+      input.toolName,
+      args,
+      signal,
+      input.hostMetadata
+    );
     if ('replay' in admitted) return admitted.replay;
     let session: Session;
     let lease: BorrowedSession | undefined;
@@ -1244,7 +1278,7 @@ export class McpClientRuntime {
     session: Session,
     invocation: InvocationContext,
     approved: ApprovedMcpConnection,
-    input: Pick<McpCall, 'toolName' | 'onProgress' | 'onCatalog' | 'hostMetadata'>,
+    input: Pick<McpCall, 'toolName' | 'onProgress' | 'onCatalog' | 'hostMetadata' | 'onDispatch'>,
     args: Json,
     claimed: McpIntent,
     signal: AbortSignal
@@ -1260,6 +1294,20 @@ export class McpClientRuntime {
       if (input.onCatalog) await input.onCatalog(tools);
       const tool = tools.find((candidate) => candidate.name === input.toolName);
       if (!tool) throw new McpBoundaryError('tool_missing');
+      const reference = input.hostMetadata?.[MCP_OPERATION_KEY];
+      if (
+        reference !== undefined
+          ? !tool.businessOperation || !mcpOperationReference(reference)
+          : tool.businessOperation && !tool.businessOperation.check
+      )
+        throw new McpBoundaryError('operation_reference_invalid');
+      if (
+        tool.businessOperation?.check &&
+        args &&
+        typeof args === 'object' &&
+        Object.keys(args).some((key) => !tool.businessOperation!.objectFields.includes(key))
+      )
+        throw new McpBoundaryError('invalid_arguments');
       const checked = this.validators.getValidator(tool.inputSchema)(args);
       // Field-level violations travel with the refusal so the caller can correct
       // the call instead of retrying the same arguments.
@@ -1274,6 +1322,7 @@ export class McpClientRuntime {
       for (let round = 0; ; round++) {
         if (signal.aborted) throw new McpBoundaryError('canceled');
         await this.approve(invocation, approved.id, 'call', input.toolName, approved, signal);
+        if (!toolSent) input.onDispatch?.();
         toolSent = true;
         const result = await session.client.request(
           {
@@ -1413,13 +1462,9 @@ export class McpClientRuntime {
         this.stop.signal,
         ...(input.signal ? [input.signal] : [])
       ]);
-      // The live approval scope: connect now, list/call while a call is in
-      // flight. Serialized per session so the scope is never ambiguous.
       let scope: ApprovalScope = { operation: 'connect' };
       let closed = false;
       let closing: Promise<void> | undefined;
-      // Set synchronously at admission (before any await) — a concurrent
-      // call refuses with session_busy instead of interleaving scopes.
       let busy = false;
       let inFlight: Promise<unknown> | undefined;
       const session = await this.open(
@@ -1436,15 +1481,12 @@ export class McpClientRuntime {
           closed = true;
           input.signal?.removeEventListener('abort', onLifetimeAbort);
           try {
-            // The in-flight call is bounded by its own per-call timeout;
-            // it settles its record itself — its failure is not ours.
             await (inFlight ?? Promise.resolve());
           } catch {
             // The in-flight call already settled its own record.
           }
           await session.close();
         })());
-      // The caller's session signal dying must fence new calls and close the child without leaking.
       if (input.signal?.aborted) onLifetimeAbort();
       else input.signal?.addEventListener('abort', onLifetimeAbort, { once: true });
       const runSerialized = <T>(
@@ -1531,7 +1573,8 @@ export class McpClientRuntime {
               approvedNow,
               call.toolName,
               args,
-              signal
+              signal,
+              call.hostMetadata
             );
             if ('replay' in admitted) return admitted.replay;
             scope = {

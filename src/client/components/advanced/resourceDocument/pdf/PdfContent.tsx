@@ -2,10 +2,9 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
-import { Button } from '@keeco/components/basic';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { FileControls, FilePager } from '@keeco/components/advanced/FileControls';
 import { loadPdf, usePdfPage } from './pdfRendering';
 import './PdfContent.css';
 
@@ -14,11 +13,13 @@ export function PdfContent({
   url,
   bytes,
   name,
+  actions,
   onFailure
 }: {
   url?: string;
   bytes?: Uint8Array;
   name: string;
+  actions?: ReactNode;
   onFailure: (message: string) => void;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -79,30 +80,20 @@ export function PdfContent({
       ) : (
         <PdfPage pdf={pdf} page={page} failure={failure} />
       )}
-      {!mobile && pdf && pdf.numPages > 1 ? (
-        <div className="pdf-content-controls" role="toolbar" aria-label={interfaceCopy('PDF 翻页')}>
-          {page > 1 ? (
-            <Button
-              type="text"
-              aria-label={interfaceCopy('PDF 上一页')}
-              onClick={() => setPage(page - 1)}
+      {!mobile && pdf && (pdf.numPages > 1 || actions) ? (
+        <FileControls aria-label={interfaceCopy('PDF 翻页')}>
+          {pdf.numPages > 1 ? (
+            <FilePager
+              previousLabel={interfaceCopy('PDF 上一页')}
+              nextLabel={interfaceCopy('PDF 下一页')}
+              onPrevious={page > 1 ? () => setPage(page - 1) : undefined}
+              onNext={page < pdf.numPages ? () => setPage(page + 1) : undefined}
             >
-              <ChevronLeft size={15} />
-            </Button>
+              {page} / {pdf.numPages}
+            </FilePager>
           ) : null}
-          <span aria-live="polite">
-            {page} / {pdf.numPages}
-          </span>
-          {page < pdf.numPages ? (
-            <Button
-              type="text"
-              aria-label={interfaceCopy('PDF 下一页')}
-              onClick={() => setPage(page + 1)}
-            >
-              <ChevronRight size={15} />
-            </Button>
-          ) : null}
-        </div>
+          {actions}
+        </FileControls>
       ) : null}
     </div>
   );

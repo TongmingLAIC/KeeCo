@@ -113,7 +113,7 @@ export function createPersonalLocalSubmissionResolver(
       options.subjects ?? (async (principal) => [principal])
     );
   return new ExecutionBindingAuthority({
-    sessionGuidanceVersion: options.sessionGuidanceVersion ?? 1,
+    sessionGuidanceVersion: options.sessionGuidanceVersion ?? 5,
     sessionContinuityVersion: options.sessionContinuityVersion,
     ...(options.sessionPluginContext ? { sessionPluginContext: options.sessionPluginContext } : {}),
     directExternalDelegation: true,

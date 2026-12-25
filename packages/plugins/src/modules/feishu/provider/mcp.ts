@@ -13,7 +13,11 @@ import {
 } from '@keeco/protocol-mcp/sdk';
 import { z } from 'zod';
 import { catalogCall, discoverFeishuTools, discoveryOperations } from './mcp-discovery.js';
-import type { HostNetworkResolver } from '@keeco/contracts';
+import {
+  accountOperationManifests,
+  type HostNetworkResolver,
+  type PluginDeclaration
+} from '@keeco/contracts';
 import { createCatalogSync, publicCatalogSource } from './catalog-sync.js';
 import {
   authorizedCatalogTool,
@@ -116,7 +120,8 @@ async function connectRemote(name: string, exec: ConnectorExec): Promise<McpTool
 }
 
 export function createFeishuMcpConnector(
-  resolve?: HostNetworkResolver
+  resolve?: HostNetworkResolver,
+  declaration?: PluginDeclaration
 ): ConnectorDefinition & { feishuCatalog: ReturnType<typeof createCatalogSync> } {
   const feishuCatalog = createCatalogSync();
   const currentCatalog = async (exec: ConnectorExec) =>
@@ -131,25 +136,26 @@ export function createFeishuMcpConnector(
     provider: 'feishu',
     version: '1.0.0',
     includeGrant: true,
-    applicationSyncOperations: ['task-v2-task-patch'],
-    operations: [
-      ...discoveryOperations,
-      ...feishuMcpTools.map<ConnectorDefinition['operations'][number]>((tool) => ({
-        id: tool.id,
-        title: tool.title,
-        version: '1.0.0',
-        effect: tool.write ? 'external-unknown' : 'none',
-        requiredScopes: [],
-        requiredScopeAlternatives: tool.scopes,
-        credentialIdentities: ['user'],
-        dataClasses: tool.write
-          ? ['personal-write', 'enterprise-write', 'external-write']
-          : ['personal-read', 'enterprise-read'],
-        resourceType: 'feishu.mcp',
-        inputSchema,
-        timeoutMs: 60_000
-      }))
-    ],
+    operations: declaration
+      ? accountOperationManifests(declaration, 'feishu', 'feishu-mcp', 60_000)
+      : [
+          ...discoveryOperations,
+          ...feishuMcpTools.map<ConnectorDefinition['operations'][number]>((tool) => ({
+            id: tool.id,
+            title: tool.title,
+            version: '1.0.0',
+            effect: tool.write ? 'external-unknown' : 'none',
+            requiredScopes: [],
+            requiredScopeAlternatives: tool.scopes,
+            credentialIdentities: ['user'],
+            dataClasses: tool.write
+              ? ['personal-write', 'enterprise-write', 'external-write']
+              : ['personal-read', 'enterprise-read'],
+            resourceType: 'feishu.mcp',
+            inputSchema,
+            timeoutMs: 60_000
+          }))
+        ],
     async invoke(id, raw, exec) {
       exec.signal.throwIfAborted();
       if (id === 'discover') {

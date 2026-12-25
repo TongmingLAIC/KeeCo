@@ -41,7 +41,7 @@ import {
 import { SqlAkoStore } from '@keeco/plugins/skills';
 import { SqlHubContributionStore, SqlSkillHubStore, SqlSkillPublicationStore } from '@keeco/skills';
 import { createAgendaStore, type AgendaStore } from '@keeco/plugins/agenda';
-import { SqlNotificationStore } from '@keeco/plugins/notifications';
+import { SqlNotificationStore } from '@keeco/notification-service';
 import { createWhiteboardStore, type WhiteboardStore } from '@keeco/plugins/whiteboard';
 import {
   LocalSessionAdmission,

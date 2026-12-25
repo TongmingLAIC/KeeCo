@@ -15,11 +15,9 @@ const args = process.argv.slice(2);
 const arg = (key) => args[args.indexOf(key) + 1];
 if (!args.includes('--app') || !args.includes('--evidence') || process.platform !== 'darwin') {
   throw new Error(
-    'Usage (macOS): node scripts/acceptance/desktop-package.mjs --app <installed.app> --evidence <dir> [--version <expected-version>] [--mas] [--design] [--recurrence] [--hold] [--hold-after-relaunch] [--review-timeout-ms <milliseconds>]'
+    'Usage (macOS): node scripts/acceptance/desktop-package.mjs --app <installed.app> --evidence <dir> [--version <expected-version>] [--mas] [--design] [--hold] [--hold-after-relaunch] [--review-timeout-ms <milliseconds>]'
   );
 }
-if (args.includes('--recurrence') && !args.includes('--design'))
-  throw new Error('--recurrence requires --design to establish the test interface language.');
 const app = resolve(arg('--app'));
 const evidence = resolve(arg('--evidence'));
 const desktopPackage = JSON.parse(
@@ -305,10 +303,7 @@ try {
     .digest('hex');
   const ownerId = await boot();
   const design = args.includes('--design') ? await import('./desktop-design.mjs') : null;
-  let designState, recurrenceState;
-  const recurrence = args.includes('--recurrence')
-    ? await import('./desktop-agenda-recurrence.mjs')
-    : null;
+  let designState;
   report.checks.push('installed_app_first_launch_os_keychain_sqlite_uuidv7_no_login');
   report.checks.push('same_origin_owner_bootstrap_and_cross_origin_header_rejection');
   const html = await fetch(origin).then((r) => r.text());
@@ -335,14 +330,6 @@ try {
   report.checks.push('local_owner_highlights_and_personal_memory_routes');
   if (design)
     designState = await design.firstLaunch({ page: reviewPage, origin, request, evidence, report });
-  if (recurrence)
-    recurrenceState = await recurrence.firstLaunch({
-      page: reviewPage,
-      origin,
-      request,
-      evidence,
-      report
-    });
   if (args.includes('--hold')) {
     await writeFile(
       join(evidence, 'visual-handoff.json'),
@@ -369,15 +356,6 @@ try {
       evidence,
       report,
       state: designState
-    });
-  if (recurrence)
-    await recurrence.relaunch({
-      page: reviewPage,
-      origin,
-      request,
-      evidence,
-      report,
-      state: recurrenceState
     });
   if (args.includes('--hold-after-relaunch')) {
     await writeFile(

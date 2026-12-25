@@ -24,6 +24,8 @@ import type {
 } from '../domain/approval.js';
 import type { AcceptedRunHistory } from '../execution/history.js';
 import type { RunContextReference } from '../context.js';
+import type { BusinessOperationInput, BusinessOperationProof } from './business-operations.js';
+import type { PriorOperationState } from '../execution/target.js';
 
 /**
  * Persistence port for the authoritative run ledger. Every mutating operation
@@ -205,7 +207,18 @@ export type SubmitOutcome =
   | { outcome: 'duplicate'; run: RunRecord }
   | { outcome: 'conflict'; run: RunRecord };
 
+export type WorkflowOperation = Pick<
+  BusinessOperationInput,
+  'operation' | 'arguments' | 'declaration'
+>;
+export interface WorkflowEffectEvidence {
+  notDispatched?: true;
+  checking?: true;
+  proof?: BusinessOperationProof;
+}
+
 export interface CreateCallInput {
+  businessOperation?: WorkflowOperation;
   callId: string;
   runId: string;
   kind: CallKind;
@@ -420,6 +433,14 @@ export interface RunStore {
   ): Promise<import('../native-tool-dispatch.js').NativeToolDispatchSnapshot | null>;
   /** Durable attempt facts for authorization at resource execution boundaries. */
   getAttempt(attemptId: string): Promise<AttemptRecord | null>;
+  claimWorkflowOperation?(
+    claim: DispatchClaim,
+    operation: WorkflowOperation
+  ): Promise<{
+    state: 'new' | PriorOperationState | 'stale' | 'invalid';
+    operationId?: string;
+    inputDigest?: string;
+  }>;
   /** One storage snapshot fences the final authorization decision after asynchronous checks. */
   isDispatchCurrent(input: {
     runId: string;
@@ -433,6 +454,17 @@ export interface RunStore {
     runId: string,
     connectorId: string
   ): Promise<import('../run-connection-binding.js').RunConnectionSelection | null>;
+  getRunConnectionPin(
+    runId: string,
+    connectorId: string,
+    scope: import('../run-connection-binding.js').RunConnectionScope
+  ): Promise<import('../run-connection-binding.js').RunConnectionPin | null>;
+  pinPreparedConnection(
+    reference: import('@keeco/contracts').NativeToolPreparationReference,
+    connectorId: string,
+    connectionId: string,
+    account: import('../run-connection-binding.js').RunConnectionAccount
+  ): Promise<boolean>;
   /** Atomically admits the first choice or returns the existing winner; null means stale dispatch. */
   bindRunConnection(
     input: import('../run-connection-binding.js').BindRunConnectionInput
@@ -547,6 +579,12 @@ export interface RunStore {
   ): Promise<import('../tool-evidence.js').RunToolEvidence | null>;
   /** Only names from committed native discovery calls, newest first. */
   listNativeDiscoveredTools?(runId: string): Promise<string[]>;
+  /** How much sealed history this Run's model requests use. Null before its first request. */
+  readNativeHistoryBoundary?(
+    runId: string
+  ): Promise<{ withheld?: import('../context-evidence.js').WithheldHistory } | null>;
+  /** The last request of a native Run's own conversation, as its kernel recorded it. */
+  readNativeLastRequest?(runId: string): Promise<Record<string, unknown> | null>;
   /** Successful native calls by last use. Names confer no visibility or execution rights. */
   listNativeUsedTools?(runId: string): Promise<string[]>;
   /** Arguments of the successful native calls of these tools in every Run of the Run's Session. */
@@ -625,6 +663,7 @@ export interface RunStore {
   applyReceipt(input: {
     attemptId: string;
     receipt: ExecutionReceipt;
+    evidence?: WorkflowEffectEvidence;
     authorization?: { subject: string };
     now: Date;
   }): Promise<ApplyReceiptResult>;

@@ -4,14 +4,14 @@
   "metadata": {
     "key": "keeco.kee",
     "name": "KeeBot",
-    "description": "常驻在你身边的个人智能体。它记住你确认过的偏好和常做的事，把你交代的事、许下的承诺和在等的回复记下来并持续跟进；每天汇总待办、日程和等你确认的事项生成简报；在共享会话里，按你授予的范围代你回应其他成员。",
+    "description": "常驻在你身边的个人智能体。它记住你确认过的偏好和常做的事，把你交代的事、许下的承诺和在等的回复记下来并持续跟进；每天汇总目标进展和等你确认的事项生成简报；在共享会话里，按你授予的范围代你回应其他成员。",
     "tags": ["个人助理", "事项跟进", "每日简报", "个人记忆"],
     "i18n": {
       "defaultLocale": "zh-CN",
       "translations": {
         "zh-CN": {
           "name": "KeeBot",
-          "description": "常驻在你身边的个人智能体。它记住你确认过的偏好和常做的事，把你交代的事、许下的承诺和在等的回复记下来并持续跟进；每天汇总待办、日程和等你确认的事项生成简报；在共享会话里，按你授予的范围代你回应其他成员。",
+          "description": "常驻在你身边的个人智能体。它记住你确认过的偏好和常做的事，把你交代的事、许下的承诺和在等的回复记下来并持续跟进；每天汇总目标进展和等你确认的事项生成简报；在共享会话里，按你授予的范围代你回应其他成员。",
           "tags.count": "4",
           "tags.0": "个人助理",
           "tags.1": "事项跟进",
@@ -20,7 +20,7 @@
         },
         "en": {
           "name": "KeeBot",
-          "description": "Your resident personal agent. It remembers the preferences and routines you confirm, keeps track of what you hand over, the commitments you make and the replies you are waiting for, and follows them through; it prepares a daily brief from your open items, calendar and pending approvals; and in shared sessions it answers other members within the scope you grant.",
+          "description": "Your resident personal agent. It remembers the preferences and routines you confirm, keeps track of what you hand over, the commitments you make and the replies you are waiting for, and follows them through; it prepares a daily brief from your goals and pending approvals; and in shared sessions it answers other members within the scope you grant.",
           "tags.count": "4",
           "tags.0": "Personal assistant",
           "tags.1": "Follow-through",

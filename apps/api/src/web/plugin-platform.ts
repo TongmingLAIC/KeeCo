@@ -52,16 +52,6 @@ type Later = {
           actor: { tenantId: string; userId: string },
           publish: () => void
         ) => Promise<void>;
-        withTodos: <T>(
-          proof: import('@keeco/identity').ResourceAuthentication | undefined,
-          required: readonly string[],
-          action: () => Promise<T>
-        ) => Promise<T>;
-        withNotifications: <T>(
-          proof: import('@keeco/identity').ResourceAuthentication | undefined,
-          capability: string,
-          action: () => Promise<T>
-        ) => Promise<T>;
         withMeetingRead: <T>(
           proof: import('@keeco/identity').ResourceAuthentication | undefined,
           action: () => Promise<T>
@@ -206,6 +196,7 @@ export async function composePluginPlatform(d: StorageScope) {
                 ),
               declaredBundleAccess(context, {
                 artifacts,
+                runStore: () => d.runStore,
                 withArtifactRead: async (p, id, task) => {
                   if (!later.applicationPolicy) throw Error('plugin_resource_resolver_unavailable');
                   return later.applicationPolicy.withResourceAccess(

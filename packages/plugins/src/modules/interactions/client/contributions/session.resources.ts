@@ -1,4 +1,4 @@
-import { sessionResourceGuide } from '../session/sessionResourceGuide';
+import { sessionResourceActions } from '../session/sessionResourceActions';
 import type { InteractionTab } from '../session/useInteractionTabs';
 declare module '@keeco/shared/pluginUI/sessionWorkspace' {
   interface WorkspaceTabTypes {
@@ -7,5 +7,5 @@ declare module '@keeco/shared/pluginUI/sessionWorkspace' {
 }
 import { useResourceWorkspace } from '@keeco/plugins/interactions/client/session/workspace';
 
-const value = { useResourceWorkspace, sessionResourceGuide };
+const value = { useResourceWorkspace, sessionResourceActions };
 export default { value };

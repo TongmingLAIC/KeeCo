@@ -4,6 +4,7 @@ import {
   AgentRunBridge,
   HarnessBootstrap,
   defineNativeToolDefinitions,
+  offeredInSession,
   sessionPluginComposition
 } from '@keeco/execution-plane';
 import type {
@@ -12,6 +13,8 @@ import type {
   ExecutionBinding,
   ExecutionTarget
 } from '@keeco/agent-runtime';
+import { definePlugin, type Call } from '@keeco/kernel-api';
+import type { Principal } from '@keeco/contracts';
 import type { ToolRuntime } from '@keeco/harness/runtime/tools';
 import { ToolRuntime as ScopedTools } from '@keeco/harness/runtime/tools';
 import { SystemPrompt } from '@keeco/harness/runtime/context';
@@ -578,4 +581,74 @@ it('mounts only the requested default installation and shares concurrent loads i
     await scope.dispose();
     await root.fiber.dispose();
   }
+});
+
+it('gives a kernel plugin a live Call for each prompt and only the session capabilities', async () => {
+  const principal = {
+    kind: 'agent-run',
+    runId: 'run',
+    delegationId: 'delegation',
+    scope: { tenantId: 'tenant', userId: 'user' },
+    initiator: {
+      kind: 'account',
+      accountId: 'account',
+      scope: { tenantId: 'tenant', userId: 'user' },
+      proof: { kind: 'session', sessionId: 'session' }
+    }
+  } satisfies Principal;
+  let active = true;
+  const calls: Call[] = [];
+  const plugin = definePlugin({
+    name: 'kernel-session',
+    inject: ['systemPrompt'],
+    apply(ctx) {
+      ctx.systemPrompt.section({ name: 'kernel-rule', order: 1, text: 'Keep {{braces}} literal.' });
+      ctx.systemPrompt.context({
+        name: 'kernel-context',
+        order: 1,
+        text: async (call) => {
+          calls.push(call);
+          return `reader ${call.principal.kind}`;
+        }
+      });
+    }
+  });
+  const binding = {
+    bindingId: 'kernel-binding',
+    pluginComposition: [
+      {
+        selection: { cordis: { sourceNamespace: 'fixture', packageKey: 'kernel' }, operations: [] },
+        version: '1',
+        entry: { id: 'kernel', name: 'kernel-session' },
+        provide: [],
+        inject: ['systemPrompt']
+      }
+    ],
+    tools: []
+  } as unknown as ExecutionBinding;
+  const ctx = new Context();
+  try {
+    await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false });
+    await ctx.plugin(ScopedTools);
+    for (const entry of await sessionPluginComposition(
+      binding,
+      [],
+      async () => Promise.reject(new Error('no agent in this scope')),
+      async () => ({ id: 'kernel', name: 'kernel-session', plugin }),
+      undefined,
+      undefined,
+      { runId: 'run', principalOf: async () => (active ? principal : null) }
+    ))
+      await ctx.plugin(entry);
+    const prompt = JSON.stringify(await ctx.systemPrompt.assemble({}));
+    expect(prompt).toContain('Keep {{braces}} literal.');
+    expect(prompt).toContain('reader agent-run');
+    expect(calls).toMatchObject([{ principal, origin: 'agent' }]);
+    active = false;
+    await expect(ctx.systemPrompt.assemble({})).rejects.toMatchObject({ code: 'denied' });
+  } finally {
+    await ctx.fiber.dispose();
+  }
+  expect(offeredInSession(plugin)).toEqual(['systemPrompt']);
+  expect(offeredInSession({ name: 'cordis', apply() {} })).toContain('sessionCapabilities');
 });

@@ -1,3 +1,4 @@
+import { createRepositoryReadConnector } from './repository-native.js';
 import type { RepositoryHostingProtocol } from './protocol.js';
 import {
   repositorySegmentSchema,
@@ -11,7 +12,8 @@ import {
 } from '@keeco/contracts';
 import {
   ConnectorInvokeError,
-  type ConnectorAdapter,
+  personalOperations,
+  type PersonalConnectorDefinition,
   type ConnectorInvokeContext
 } from '@keeco/connections';
 import { createHttpRequestConnector, type HttpRequestConnectorOptions } from '@keeco/connections';
@@ -134,7 +136,7 @@ export function createRepositoryHostingApi(
   });
   const transport: RepositoryHostingTransport = options.transport ?? {
     async post({ url, token, body, signal }) {
-      const response = await http.invoke(
+      const response = await http.personalGrant.invoke(
         'post',
         { kind: 'bearer', token, audience: endpoint.origin },
         { url, body },
@@ -143,7 +145,7 @@ export function createRepositoryHostingApi(
       return { status: Number(response.status), json: response.json };
     },
     async get({ url, token, signal }) {
-      const response = await http.invoke(
+      const response = await http.personalGrant.invoke(
         'get',
         { kind: 'bearer', token, audience: endpoint.origin },
         { url },
@@ -198,11 +200,25 @@ export function createRepositoryHostingApi(
 export function createRepositoryHostingConnector(
   protocol: RepositoryHostingProtocol,
   options: RepositoryHostingOptions = {}
-): ConnectorAdapter {
+): PersonalConnectorDefinition {
   const provider = protocol.id;
   const endpoint = protocol;
   const { transport, get, account } = createRepositoryHostingApi(protocol, options);
   const mode = repositoryOAuthMode(provider, options.oauth);
+  const renewal = (oauth: Credential['oauth']) => {
+    if (
+      !oauth?.refreshToken ||
+      !options.oauth ||
+      oauth.clientId !== options.oauth.clientId ||
+      (oauth.refreshExpiresAt !== undefined && oauth.refreshExpiresAt <= Date.now())
+    )
+      return;
+    return {
+      app: options.oauth,
+      refreshToken: oauth.refreshToken,
+      refreshExpiresAt: oauth.refreshExpiresAt
+    };
+  };
   const needsAuthorization = () =>
     new ConnectorInvokeError(
       'repository_access_denied',
@@ -212,9 +228,16 @@ export function createRepositoryHostingConnector(
     );
   return {
     id: provider,
-    defaultAuthorizationMethod: options.oauth ? 'oauth' : 'access-token',
-    title: endpoint.title,
-    resultFailure(operation, output) {
+    provider,
+    version: '1.0.0',
+    async invoke(operation, input, exec) {
+      if (mode || exec.authority.runId === null) throw needsAuthorization();
+      const reads = createRepositoryReadConnector(protocol);
+      if (!reads.operations.some((op) => op.id === operation)) throw needsAuthorization();
+      return reads.invoke(operation, input, exec);
+    },
+    resultFailure(operation, value) {
+      const output = object(value) ?? {};
       if (operation === 'integrate') {
         const result = object(output.result);
         if (result?.state === 'complete') return null;
@@ -256,7 +279,7 @@ export function createRepositoryHostingConnector(
             message: '合并请求创建结果未确认。请查询原提交记录和远端列表，不要重新提交。'
           };
     },
-    operations: [
+    operations: personalOperations(provider, [
       ...(options.cloneJobs ? repositoryCloneJobOperations : []),
       ...(options.cloneJobs?.reviewRecovery && options.cloneJobs.recover
         ? repositoryCloneRecoveryOperations
@@ -337,255 +360,276 @@ export function createRepositoryHostingConnector(
           ]
         : []),
       ...repositoryReadOperations
-    ],
-    async connect(input) {
-      const consent = repositoryOAuthConsent(input);
-      if (
-        options.oauth &&
-        (consent?.clientId !== options.oauth.clientId || consent?.access?.kind !== mode)
-      )
-        throw needsAuthorization();
-      const token = consent?.tokens.accessToken ?? input.accessToken;
-      if (typeof token !== 'string' || token.length < 8 || token.length > 4096 || /\s/.test(token))
-        throw new ConnectorInvokeError('repository_invalid_token', '请输入有效的访问令牌。');
-      const verified = await account(token);
-      if (!consent) return { provider, token, ...verified } satisfies Credential;
-      const { accessToken: _token, ...rotation } = consent.tokens;
-      return {
-        provider,
-        token,
-        ...verified,
-        ...(consent.access && { access: consent.access }),
-        oauth: { ...rotation, clientId: consent.clientId }
-      } satisfies Credential;
-    },
-    async updateCredential(value, input) {
-      const previous = credentialOf(value, provider);
-      const updated = credentialOf(await this.connect(input), provider);
-      if (previous.access && !updated.access) throw needsAuthorization();
-      if (previous.externalAccountId !== updated.externalAccountId)
-        throw new ConnectorInvokeError(
-          'repository_account_mismatch',
-          '授权账号与原连接不一致，请使用原账号重新授权。'
-        );
-      return updated;
-    },
-    accountLabel(value) {
-      return `${endpoint.title} · ${credentialOf(value, provider).login}`;
-    },
-    async refresh(value) {
-      const credential = credentialOf(value, provider);
-      const renew = async () => {
-        const oauth = credential.oauth;
+    ]),
+    personalGrant: {
+      title: endpoint.title,
+      defaultAuthorizationMethod: options.oauth ? 'oauth' : 'access-token',
+      ...(options.oauth ? { sessionAuthorization: 'oauth' as const } : {}),
+      accountSubject: (value) => credentialOf(value, provider).externalAccountId,
+      async connect(input) {
+        const consent = repositoryOAuthConsent(input);
         if (
-          !oauth?.refreshToken ||
-          !options.oauth ||
-          oauth.clientId !== options.oauth.clientId ||
-          (oauth.refreshExpiresAt !== undefined && oauth.refreshExpiresAt <= Date.now())
+          options.oauth &&
+          (consent?.clientId !== options.oauth.clientId || consent?.access?.kind !== mode)
         )
-          return { kind: 'expired' } as const;
-        const tokens = await refreshRepositoryOAuth(protocol, options.oauth, oauth.refreshToken);
-        if (!tokens) return { kind: 'expired' } as const;
-        const { accessToken, ...rotation } = tokens;
-        const verified = await account(accessToken);
-        if (verified.externalAccountId !== credential.externalAccountId)
-          return { kind: 'expired' } as const;
+          throw needsAuthorization();
+        const token = consent?.tokens.accessToken ?? input.accessToken;
+        if (
+          typeof token !== 'string' ||
+          token.length < 8 ||
+          token.length > 4096 ||
+          /\s/.test(token)
+        )
+          throw new ConnectorInvokeError('repository_invalid_token', '请输入有效的访问令牌。');
+        const verified = await account(token);
+        if (!consent) return { provider, token, ...verified } satisfies Credential;
+        const { accessToken: _token, ...rotation } = consent.tokens;
         return {
-          kind: 'refreshed',
-          credential: {
-            ...credential,
-            ...verified,
-            token: accessToken,
-            oauth: {
-              ...(tokens.refreshToken ? {} : { refreshToken: oauth.refreshToken }),
-              ...rotation,
-              clientId: oauth.clientId
-            }
-          } satisfies Credential
-        } as const;
-      };
-      if (credential.oauth?.expiresAt !== undefined && credential.oauth.expiresAt <= Date.now())
-        return renew();
-      try {
-        const verified = await account(credential.token);
-        if (verified.externalAccountId !== credential.externalAccountId) return { kind: 'expired' };
-        return { kind: 'refreshed', credential: { ...credential, ...verified } };
-      } catch (error) {
-        if (error instanceof ConnectorInvokeError && error.code === 'repository_token_invalid')
-          return renew();
-        throw error;
-      }
-    },
-    async invoke(operation, value, input, context: ConnectorInvokeContext) {
-      const credential = credentialOf(value, provider);
-      if (
-        mode &&
-        (credential.access?.kind !== mode || credential.oauth?.clientId !== options.oauth?.clientId)
-      )
-        throw needsAuthorization();
-      if (credential.oauth?.expiresAt !== undefined && credential.oauth.expiresAt <= Date.now())
-        throw statusError(401);
-      const getWithCredential = (path: string, signal = context.signal) =>
-        get(credential.token, path, signal);
-      const repositoryGet = credential.access
-        ? scopeRepositoryRequests(protocol, credential.access, getWithCredential)
-        : getWithCredential;
-      if (credential.access && operation === 'repositories') {
-        const result = await scopedRepositoryPage(
-          protocol,
-          credential.access,
-          input,
-          getWithCredential
-        );
-        await context.authority?.revalidate();
-        return { ...result };
-      }
-      if (
-        repositoryIntegrationOperations.some((item) => item.id === operation) ||
-        repositoryPushOperations.some((item) => item.id === operation) ||
-        operation === 'fetch' ||
-        repositoryComparisonOperations.some((item) => item.id === operation)
-      ) {
-        if (!options.push)
-          throw new ConnectorInvokeError('repository_unavailable', '当前宿主未接入项目推送。');
-        return invokeRepositoryPush(
-          operation,
-          input,
-          context,
           provider,
-          options.push,
-          async (target) => {
-            const result = await repositoryGet(
-              `/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}`,
-              context.signal
-            );
-            const resolved = repository(protocol, result.json);
-            if (resolved.owner !== target.owner || resolved.name !== target.repo)
-              throw new ConnectorInvokeError(
-                'repository_review_changed',
-                '仓库身份已变化，请重新选择仓库。'
+          token,
+          ...verified,
+          ...(consent.access && { access: consent.access }),
+          oauth: { ...rotation, clientId: consent.clientId }
+        } satisfies Credential;
+      },
+      async updateCredential(value, input) {
+        const previous = credentialOf(value, provider);
+        const updated = credentialOf(await this.connect(input), provider);
+        if (previous.access && !updated.access) throw needsAuthorization();
+        if (previous.externalAccountId !== updated.externalAccountId)
+          throw new ConnectorInvokeError(
+            'repository_account_mismatch',
+            '授权账号与原连接不一致，请使用原账号重新授权。'
+          );
+        return updated;
+      },
+      accountLabel(value) {
+        return `${endpoint.title} · ${credentialOf(value, provider).login}`;
+      },
+      authorizationExpired(value) {
+        const { oauth } = credentialOf(value, provider);
+        return oauth?.expiresAt !== undefined && oauth.expiresAt <= Date.now() && !renewal(oauth);
+      },
+      async refresh(value) {
+        const credential = credentialOf(value, provider);
+        const renew = async () => {
+          const grant = renewal(credential.oauth);
+          if (!grant) return { kind: 'expired' } as const;
+          const tokens = await refreshRepositoryOAuth(protocol, grant.app, grant.refreshToken);
+          if (!tokens) return { kind: 'expired' } as const;
+          const { accessToken, ...rotation } = tokens;
+          const verified = await account(accessToken);
+          if (verified.externalAccountId !== credential.externalAccountId)
+            return { kind: 'expired' } as const;
+          return {
+            kind: 'refreshed',
+            credential: {
+              ...credential,
+              ...verified,
+              token: accessToken,
+              oauth: {
+                ...(tokens.refreshToken
+                  ? {}
+                  : {
+                      refreshToken: grant.refreshToken,
+                      ...(grant.refreshExpiresAt !== undefined && {
+                        refreshExpiresAt: grant.refreshExpiresAt
+                      })
+                    }),
+                ...rotation,
+                clientId: grant.app.clientId
+              }
+            } satisfies Credential
+          } as const;
+        };
+        if (credential.oauth?.expiresAt !== undefined && credential.oauth.expiresAt <= Date.now())
+          return renew();
+        try {
+          const verified = await account(credential.token);
+          if (verified.externalAccountId !== credential.externalAccountId)
+            return { kind: 'expired' };
+          return { kind: 'refreshed', credential: { ...credential, ...verified } };
+        } catch (error) {
+          if (error instanceof ConnectorInvokeError && error.code === 'repository_token_invalid')
+            return renew();
+          throw error;
+        }
+      },
+      async invoke(operation, value, input, context: ConnectorInvokeContext) {
+        const credential = credentialOf(value, provider);
+        if (
+          mode &&
+          (credential.access?.kind !== mode ||
+            credential.oauth?.clientId !== options.oauth?.clientId)
+        )
+          throw needsAuthorization();
+        if (credential.oauth?.expiresAt !== undefined && credential.oauth.expiresAt <= Date.now())
+          throw statusError(401);
+        const getWithCredential = (path: string, signal = context.signal) =>
+          get(credential.token, path, signal);
+        const repositoryGet = credential.access
+          ? scopeRepositoryRequests(protocol, credential.access, getWithCredential)
+          : getWithCredential;
+        if (credential.access && operation === 'repositories') {
+          const result = await scopedRepositoryPage(
+            protocol,
+            credential.access,
+            input,
+            getWithCredential
+          );
+          await context.authority?.revalidate();
+          return { ...result };
+        }
+        if (
+          repositoryIntegrationOperations.some((item) => item.id === operation) ||
+          repositoryPushOperations.some((item) => item.id === operation) ||
+          operation === 'fetch' ||
+          repositoryComparisonOperations.some((item) => item.id === operation)
+        ) {
+          if (!options.push)
+            throw new ConnectorInvokeError('repository_unavailable', '当前宿主未接入项目推送。');
+          return invokeRepositoryPush(
+            operation,
+            input,
+            context,
+            provider,
+            options.push,
+            async (target) => {
+              const result = await repositoryGet(
+                `/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}`,
+                context.signal
               );
-            return { repository: resolved, token: credential.token, login: credential.login };
-          },
-          async (target, expectedRepository, branch, signal) => {
-            await context.authority?.revalidate();
-            const path = `/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}`;
-            const response = object(
-              (await repositoryGet(`${path}/branches/${encodeURIComponent(branch)}`, signal)).json
-            );
-            const commit = oid(object(response?.commit)?.sha);
-            if (response?.name !== branch || !commit)
-              throw new ConnectorInvokeError(
-                'repository_invalid_response',
-                '远端未返回可核验的分支提交。'
+              const resolved = repository(protocol, result.json);
+              if (resolved.owner !== target.owner || resolved.name !== target.repo)
+                throw new ConnectorInvokeError(
+                  'repository_review_changed',
+                  '仓库身份已变化，请重新选择仓库。'
+                );
+              return { repository: resolved, token: credential.token, login: credential.login };
+            },
+            async (target, expectedRepository, branch, signal) => {
+              await context.authority?.revalidate();
+              const path = `/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}`;
+              const response = object(
+                (await repositoryGet(`${path}/branches/${encodeURIComponent(branch)}`, signal)).json
               );
-            const current = repository(protocol, (await repositoryGet(path, signal)).json);
-            if (
-              current.externalId !== expectedRepository.externalId ||
-              current.fullName !== expectedRepository.fullName
-            )
-              throw new ConnectorInvokeError(
-                'repository_review_changed',
-                '核验期间仓库身份发生变化，请重新选择仓库。'
-              );
-            await context.authority?.revalidate();
-            return commit.toLowerCase();
-          }
-        );
-      }
-      if (repositoryWriteOperations.some((item) => item.id === operation)) {
-        if (!options.submissions || !transport.post)
-          throw new ConnectorInvokeError('repository_unavailable', '当前宿主未接入远端提交。');
-        return invokeRepositoryWrite(
-          protocol,
-          operation,
-          input,
-          context,
-          options.submissions,
-          async (path) => {
+              const commit = oid(object(response?.commit)?.sha);
+              if (response?.name !== branch || !commit)
+                throw new ConnectorInvokeError(
+                  'repository_invalid_response',
+                  '远端未返回可核验的分支提交。'
+                );
+              const current = repository(protocol, (await repositoryGet(path, signal)).json);
+              if (
+                current.externalId !== expectedRepository.externalId ||
+                current.fullName !== expectedRepository.fullName
+              )
+                throw new ConnectorInvokeError(
+                  'repository_review_changed',
+                  '核验期间仓库身份发生变化，请重新选择仓库。'
+                );
+              await context.authority?.revalidate();
+              return commit.toLowerCase();
+            }
+          );
+        }
+        if (repositoryWriteOperations.some((item) => item.id === operation)) {
+          if (!options.submissions || !transport.post)
+            throw new ConnectorInvokeError('repository_unavailable', '当前宿主未接入远端提交。');
+          return invokeRepositoryWrite(
+            protocol,
+            operation,
+            input,
+            context,
+            options.submissions,
+            async (path) => {
+              await context.authority?.revalidate();
+              return repositoryGet(path);
+            },
+            async (path, body) => {
+              if (credential.access) {
+                const root = path.slice(0, path.lastIndexOf('/'));
+                await repositoryGet(root);
+                await context.authority?.revalidate();
+              }
+              return transport.post!({
+                url: `${endpoint.origin}${endpoint.prefix}${path}`,
+                token: credential.token,
+                body,
+                ...(context.signal ? { signal: context.signal } : {})
+              });
+            }
+          );
+        }
+        if (repositoryReviewOperations.some((item) => item.id === operation)) {
+          const result = await invokeRepositoryReview(protocol, operation, input, async (path) => {
             await context.authority?.revalidate();
             return repositoryGet(path);
-          },
-          async (path, body) => {
-            if (credential.access) {
-              const root = path.slice(0, path.lastIndexOf('/'));
-              await repositoryGet(root);
-              await context.authority?.revalidate();
-            }
-            return transport.post!({
-              url: `${endpoint.origin}${endpoint.prefix}${path}`,
-              token: credential.token,
-              body,
-              ...(context.signal ? { signal: context.signal } : {})
-            });
-          }
-        );
-      }
-      if (repositoryReviewOperations.some((item) => item.id === operation)) {
-        const result = await invokeRepositoryReview(protocol, operation, input, async (path) => {
+          });
           await context.authority?.revalidate();
-          return repositoryGet(path);
-        });
-        await context.authority?.revalidate();
+          return result;
+        }
+        if (operation === 'clone') {
+          const parsed = repositoryCloneRequestSchema.safeParse(input);
+          if (!parsed.success || !options.clone || !context.authority)
+            throw new ConnectorInvokeError(
+              'repository_invalid_input',
+              '当前无法克隆仓库，请重新选择目标文件夹。'
+            );
+          const result = await repositoryGet(
+            `/repos/${encodeURIComponent(parsed.data.owner)}/${encodeURIComponent(parsed.data.repo)}`,
+            context.signal
+          );
+          return repositoryCloneResult(
+            await options.clone({
+              request: parsed.data,
+              repository: repository(protocol, result.json),
+              token: credential.token,
+              login: credential.login,
+              authority: context.authority
+            })
+          );
+        }
+        if (operation === 'clone-project') {
+          const parsed = repositoryProjectCloneOperationSchema.safeParse(input);
+          if (!parsed.success || !options.cloneProject || !context.authority)
+            throw new ConnectorInvokeError(
+              'repository_invalid_input',
+              '当前无法从仓库创建项目，请检查项目名称和连接授权。'
+            );
+          const result = await repositoryGet(
+            `/repos/${encodeURIComponent(parsed.data.owner)}/${encodeURIComponent(parsed.data.repo)}`,
+            context.signal
+          );
+          context.signal?.throwIfAborted();
+          await context.authority.revalidate();
+          const { projectName, ...request } = parsed.data;
+          return repositoryCloneResult(
+            await options.cloneProject({
+              request: { ...request, name: projectName },
+              repository: repository(protocol, result.json),
+              token: credential.token,
+              login: credential.login,
+              authority: context.authority
+            })
+          );
+        }
+        if (
+          [...repositoryCloneJobOperations, ...repositoryCloneRecoveryOperations].some(
+            (item) => item.id === operation
+          )
+        ) {
+          if (!options.cloneJobs)
+            throw new ConnectorInvokeError(
+              'repository_unavailable',
+              '当前宿主未接入仓库克隆任务。'
+            );
+          return invokeRepositoryCloneJob(operation, input, context, provider, options.cloneJobs);
+        }
+        const result = await invokeRepositoryRead(protocol, operation, input, repositoryGet);
+        if (credential.access) await context.authority?.revalidate();
         return result;
       }
-      if (operation === 'clone') {
-        const parsed = repositoryCloneRequestSchema.safeParse(input);
-        if (!parsed.success || !options.clone || !context.authority)
-          throw new ConnectorInvokeError(
-            'repository_invalid_input',
-            '当前无法克隆仓库，请重新选择目标文件夹。'
-          );
-        const result = await repositoryGet(
-          `/repos/${encodeURIComponent(parsed.data.owner)}/${encodeURIComponent(parsed.data.repo)}`,
-          context.signal
-        );
-        return repositoryCloneResult(
-          await options.clone({
-            request: parsed.data,
-            repository: repository(protocol, result.json),
-            token: credential.token,
-            login: credential.login,
-            authority: context.authority
-          })
-        );
-      }
-      if (operation === 'clone-project') {
-        const parsed = repositoryProjectCloneOperationSchema.safeParse(input);
-        if (!parsed.success || !options.cloneProject || !context.authority)
-          throw new ConnectorInvokeError(
-            'repository_invalid_input',
-            '当前无法从仓库创建项目，请检查项目名称和连接授权。'
-          );
-        const result = await repositoryGet(
-          `/repos/${encodeURIComponent(parsed.data.owner)}/${encodeURIComponent(parsed.data.repo)}`,
-          context.signal
-        );
-        context.signal?.throwIfAborted();
-        await context.authority.revalidate();
-        const { projectName, ...request } = parsed.data;
-        return repositoryCloneResult(
-          await options.cloneProject({
-            request: { ...request, name: projectName },
-            repository: repository(protocol, result.json),
-            token: credential.token,
-            login: credential.login,
-            authority: context.authority
-          })
-        );
-      }
-      if (
-        [...repositoryCloneJobOperations, ...repositoryCloneRecoveryOperations].some(
-          (item) => item.id === operation
-        )
-      ) {
-        if (!options.cloneJobs)
-          throw new ConnectorInvokeError('repository_unavailable', '当前宿主未接入仓库克隆任务。');
-        return invokeRepositoryCloneJob(operation, input, context, provider, options.cloneJobs);
-      }
-      const result = await invokeRepositoryRead(protocol, operation, input, repositoryGet);
-      if (credential.access) await context.authority?.revalidate();
-      return result;
     }
   };
 }

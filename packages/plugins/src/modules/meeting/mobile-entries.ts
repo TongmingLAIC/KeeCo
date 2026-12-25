@@ -12,7 +12,7 @@ import {
   type MeetingService
 } from './portable.js';
 import { createMeetingTaskPort } from './portable.js';
-import { trustedRouteEntry } from '../../composition/mobile-route.js';
+import { trustedRouteEntry } from '@keeco/plugin-platform/composition/portable';
 import { applyMeetingSchema } from '@keeco/local-schema';
 import { sqliteEngine } from '@keeco/storage/driver';
 

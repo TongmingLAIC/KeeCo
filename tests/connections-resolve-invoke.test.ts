@@ -13,6 +13,7 @@ import type {
 import type { AuthorizationRequest } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import {
+  connectionSubject,
   ConnectionInvocationService,
   ConnectionInvokeError,
   createHttpRemoteInvokeChannel,
@@ -69,27 +70,11 @@ function connectionOf(overrides: Partial<ConnectionIndexRecord> = {}): Connectio
 }
 
 /** 只实现 resolve/invoke 用到的存储面；其余方法按需补齐。 */
-function fakeStore(
-  connections: readonly ConnectionIndexRecord[],
-  preferences: Record<string, string> = {}
-) {
+function fakeStore(connections: readonly ConnectionIndexRecord[]) {
   return {
     connectionOf: async (id: string) => connections.find((row) => row.connectionId === id) ?? null,
     listConnections: async (tenant: string, user: string) =>
-      connections.filter((row) => row.tenantId === tenant && row.userId === user),
-    preferenceOf: async (input: { level: string; refId: string; connectorId: string }) => {
-      const connectionId = preferences[`${input.level}:${input.refId}:${input.connectorId}`];
-      return connectionId
-        ? {
-            tenantId,
-            userId,
-            level: input.level as 'session',
-            refId: input.refId,
-            connectorId: input.connectorId,
-            connectionId
-          }
-        : null;
-    }
+      connections.filter((row) => row.tenantId === tenant && row.userId === user)
   } as unknown as ConnectionCoreStore;
 }
 
@@ -145,6 +130,7 @@ function githubRegistry(
 function serviceOf(options: {
   registry: ConnectorRegistry;
   store: ConnectionCoreStore;
+  permitsSecret?: ConstructorParameters<typeof ConnectionInvocationService>[0]['permitsSecret'];
   credentials?: InMemoryCredentialStore;
   egress?: EgressService;
   decisions?: Decision[];
@@ -164,6 +150,7 @@ function serviceOf(options: {
   let decisionIndex = 0;
   return new ConnectionInvocationService({
     registry: options.registry,
+    ...(options.permitsSecret ? { permitsSecret: options.permitsSecret } : {}),
     store: options.store,
     credentials: options.credentials ?? fakeCredentials(),
     egress: options.egress ?? new EgressService(new Context()),
@@ -331,7 +318,10 @@ describe('installed application dispatch', () => {
       service.invoke({ ...invokeBase, principal: accountPrincipal })
     ).rejects.toMatchObject({ code: 'authorization_refused' });
     await expect(
-      service.invokeApplicationRead({
+      service.invoke({
+        origin: 'user',
+        connectionId: 'conn-1',
+        subject: connectionSubject(connectionOf()),
         ...invokeBase,
         principal: accountPrincipal,
         validateResourceAuthority: async () => {}
@@ -351,7 +341,7 @@ describe('installed application dispatch', () => {
       observedRequests: requests,
       store: fakeStore([connectionOf()])
     });
-    expect(await service.invokeInstalledApplication(request)).toMatchObject({
+    expect(await service.invoke(request)).toMatchObject({
       output: { read: true }
     });
     expect(requests.length).toBeGreaterThan(0);
@@ -369,7 +359,7 @@ describe('installed application dispatch', () => {
     const registry = githubRegistry(invoke);
     const service = serviceOf({ registry, store: fakeStore([connectionOf()]) });
     await expect(
-      service.invokeInstalledApplication({
+      service.invoke({
         ...request,
         resource: { ...request.resource, scope: { ...scope, userId: 'another' } }
       })
@@ -377,7 +367,7 @@ describe('installed application dispatch', () => {
     Object.assign(registry.connectorOf('github-repos')!.operations[0]!, {
       effect: 'external-unknown'
     });
-    await expect(service.invokeInstalledApplication(request)).rejects.toMatchObject({
+    await expect(service.invoke(request)).rejects.toMatchObject({
       code: 'authorization_refused'
     });
     expect(invoke).not.toHaveBeenCalled();
@@ -436,7 +426,7 @@ describe('installed application dispatch', () => {
       observedRequests: requests,
       store: fakeStore([connectionOf()])
     });
-    await service.invokeInstalledApplication({
+    await service.invoke({
       ...request,
       invocation: { kind: 'agent', principal, context, withCommitGuard }
     });
@@ -449,7 +439,7 @@ describe('installed application dispatch', () => {
       )
     ).toBe(true);
     await expect(
-      service.invokeInstalledApplication({
+      service.invoke({
         ...request,
         invocation: {
           kind: 'agent',
@@ -470,7 +460,10 @@ it('audits a governed application read without fabricating an agent Run or call 
     return (await exec.fetch('https://api.github.com/user')).json();
   });
   const service = serviceOf({ registry, store: fakeStore([connectionOf()]), egress });
-  const result = await service.invokeApplicationRead({
+  const result = await service.invoke({
+    origin: 'user',
+    connectionId: 'conn-1',
+    subject: connectionSubject(connectionOf()),
     scope,
     connectorId: 'github-repos',
     operationId: 'repos-list',
@@ -496,7 +489,10 @@ it('refuses application reads when their exact resource authority is revoked', a
   });
   const service = serviceOf({ registry, store: fakeStore([connectionOf()]) });
   await expect(
-    service.invokeApplicationRead({
+    service.invoke({
+      origin: 'user',
+      connectionId: 'conn-1',
+      subject: connectionSubject(connectionOf()),
       scope,
       connectorId: 'github-repos',
       operationId: 'repos-list',
@@ -516,7 +512,10 @@ it('refuses write operations through the human application read entry before dis
   Object.assign(operation, { effect: 'external-unknown' });
   const service = serviceOf({ registry, store: fakeStore([connectionOf()]) });
   await expect(
-    service.invokeApplicationRead({
+    service.invoke({
+      origin: 'user',
+      connectionId: 'conn-1',
+      subject: connectionSubject(connectionOf()),
       scope,
       connectorId: 'github-repos',
       operationId: 'repos-list',
@@ -609,75 +608,22 @@ describe('connection resolution order (§4.3)', () => {
     ).rejects.toMatchObject({ code: 'connection_forbidden' });
   });
 
-  it('prefers session over project over global preferences, then a unique active connection', async () => {
-    const twoActive = [
-      connectionOf({ connectionId: 'conn-a' }),
-      connectionOf({ connectionId: 'conn-b' })
-    ];
-    const sessionFirst = serviceOf({
-      registry: githubRegistry(async () => ({})),
-      store: fakeStore(twoActive, {
-        'session:session-9:github-repos': 'conn-a',
-        'project:project-7:github-repos': 'conn-b',
-        'global:global:github-repos': 'conn-b'
-      })
-    });
-    expect(
-      await sessionFirst.resolve({
-        scope,
-        connectorId: 'github-repos',
-        sessionRef: 'session-9',
-        projectRef: 'project-7'
-      })
-    ).toEqual({ kind: 'local', connectionId: 'conn-a' });
-
-    const projectOverGlobal = serviceOf({
-      registry: githubRegistry(async () => ({})),
-      store: fakeStore(twoActive, {
-        'project:project-7:github-repos': 'conn-b',
-        'global:global:github-repos': 'conn-a'
-      })
-    });
-    expect(
-      await projectOverGlobal.resolve({
-        scope,
-        connectorId: 'github-repos',
-        projectRef: 'project-7'
-      })
-    ).toEqual({ kind: 'local', connectionId: 'conn-b' });
-
-    const globalOnly = serviceOf({
-      registry: githubRegistry(async () => ({})),
-      store: fakeStore([connectionOf({ connectionId: 'conn-a' })], {
-        'global:global:github-repos': 'conn-a'
-      })
-    });
-    expect(await globalOnly.resolve({ scope, connectorId: 'github-repos' })).toEqual({
-      kind: 'local',
-      connectionId: 'conn-a'
-    });
-
-    const uniqueWithoutPreference = serviceOf({
-      registry: githubRegistry(async () => ({})),
-      store: fakeStore([connectionOf({ connectionId: 'conn-only' })])
-    });
-    expect(await uniqueWithoutPreference.resolve({ scope, connectorId: 'github-repos' })).toEqual({
-      kind: 'local',
-      connectionId: 'conn-only'
-    });
-  });
-
-  it('ignores preferences pointing at connections that no longer exist or are unusable', async () => {
+  it('never resolves an ambiguous account from an old session or project preference', async () => {
     const service = serviceOf({
       registry: githubRegistry(async () => ({})),
-      store: fakeStore([connectionOf({ connectionId: 'conn-live' })], {
-        'global:global:github-repos': 'conn-gone'
+      store: fakeStore([
+        connectionOf({ connectionId: 'conn-a' }),
+        connectionOf({ connectionId: 'conn-b' })
+      ])
+    });
+    expect(
+      await service.resolve({
+        scope,
+        connectorId: 'github-repos',
+        sessionRef: 's',
+        projectRef: 'p'
       })
-    });
-    expect(await service.resolve({ scope, connectorId: 'github-repos' })).toEqual({
-      kind: 'local',
-      connectionId: 'conn-live'
-    });
+    ).toMatchObject({ kind: 'required', reason: 'choose' });
   });
 
   it('excludes revoked, pending, and expired connections from usable candidates', async () => {
@@ -830,8 +776,7 @@ describe('connection invocation (§4.4/§4.5)', () => {
       // 这些复查守卫的正是这个窗口，单线程同构存储走不到这里。
       const midFlight = {
         connectionOf: async () => record,
-        listConnections: async () => [connectionOf()],
-        preferenceOf: async () => null
+        listConnections: async () => [connectionOf()]
       } as unknown as ConnectionCoreStore;
       const invoke = vi.fn(async () => ({ ok: true }));
       const service = serviceOf({ registry: githubRegistry(invoke), store: midFlight });
@@ -1374,6 +1319,7 @@ it('refuses conflicting native and legacy semantics for the same capability and 
         id: 'github-repos',
         operations: [
           {
+            ...adapter.operations[0]!,
             id: 'repos-list',
             title: 'write',
             version: '1.0.0',
@@ -1546,10 +1492,20 @@ it.each([
     Object.assign(connector, { needsSecret: true, marksOwnWrites });
     Object.assign(connector.operations[0]!, { effect: 'external-unknown' });
     const mark = vi.fn();
-    const service = serviceOf({ registry, store: fakeStore([connectionOf()]) });
-    await expect(
-      service.invoke({ ...invokeBase, principal: accountPrincipal, markEffectStarted: mark })
-    ).rejects.toMatchObject({ code: 'connector_invocation_failed' });
+    const request = { ...invokeBase, principal: accountPrincipal, markEffectStarted: mark };
+    const config = { registry, store: fakeStore([connectionOf({ authMethod: 'secret-input' })]) };
+    await expect(serviceOf(config).invoke(request)).rejects.toMatchObject({
+      code: 'authorization_refused'
+    });
+    expect(mark).not.toHaveBeenCalled();
+    const service = serviceOf({
+      ...config,
+      permitsSecret: (adapter, provider) =>
+        adapter === connector && provider === registry.providerOf('github')
+    });
+    await expect(service.invoke(request)).rejects.toMatchObject({
+      code: 'connector_invocation_failed'
+    });
     expect(mark).toHaveBeenCalledTimes(marked);
   }
 );
@@ -1839,7 +1795,11 @@ describe('operation preparation for durable connection interactions', () => {
         operationId: 'repos-list',
         operationVersion: '1.0.0'
       })
-    ).toEqual({ kind: 'ready', selection: { kind: 'local', connectionId: 'conn-1' } });
+    ).toEqual({
+      kind: 'ready',
+      subject: connectionSubject(connectionOf()),
+      selection: { kind: 'local', connectionId: 'conn-1' }
+    });
   });
 });
 
@@ -2198,4 +2158,85 @@ it('rechecks original authorization after awaiting the trusted resource hook', a
   ).rejects.toMatchObject({ code: 'authorization_refused', message: 'original grant revoked' });
   expect(credentials.readRecord).not.toHaveBeenCalled();
   expect(fetchImpl).not.toHaveBeenCalled();
+});
+describe('account handles', () => {
+  it('lists non-secret accounts and refuses a previously issued handle when the same connection switches subjects', async () => {
+    const row = connectionOf({ providerAppId: 'app', externalAccountId: 'original' });
+    const registry = githubRegistry(async () => ({}));
+    const service = serviceOf({
+      registry,
+      store: fakeStore([row, connectionOf({ connectionId: 'other', userId: 'another' })])
+    });
+    const [account] = await service.accounts(accountPrincipal, 'github');
+    expect(account).toEqual({
+      connectionId: 'conn-1',
+      subject: connectionSubject(row),
+      identity: 'user',
+      usable: true,
+      label: 'GitHub'
+    });
+    const request = {
+      origin: 'job' as const,
+      scope,
+      connectionId: 'conn-1',
+      subject: account!.subject,
+      principal: accountPrincipal,
+      connectorId: 'github-repos',
+      operationId: 'repos-list',
+      input: {},
+      validateResourceAuthority: async () => {}
+    };
+    await expect(service.open(request)).rejects.toMatchObject({ code: 'authorization_refused' });
+    Object.assign(registry.connectorOf('github-repos')!, { jobOperations: ['repos-list'] });
+    const handle = await service.open(request);
+    await expect(handle.fetch('https://api.github.com/user')).resolves.toMatchObject({
+      status: 200
+    });
+    await expect(
+      handle.fetch('https://api.github.com/user', { method: 'POST' })
+    ).rejects.toMatchObject({ code: 'authorization_refused' });
+    Object.assign(row, { externalAccountId: 'replaced' });
+    await expect(handle.fetch('https://api.github.com/user')).rejects.toBeDefined();
+    await expect(service.open(request)).rejects.toMatchObject({ code: 'connection_reauth' });
+    handle.close();
+    await expect(handle.fetch('https://api.github.com/user')).rejects.toMatchObject({
+      code: 'connector_canceled'
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+  it('requires a declared job permission and stable write key before any effect', async () => {
+    const row = connectionOf();
+    const registry = githubRegistry(async () => ({}));
+    const entry = registry.connectorOf('github-repos')!;
+    Object.assign(entry.operations[0]!, { effect: 'external-unknown' });
+    const service = serviceOf({ registry, store: fakeStore([row]) });
+    const markEffectStarted = vi.fn();
+    const input = {
+      origin: 'job' as const,
+      scope,
+      connectionId: row.connectionId,
+      subject: connectionSubject(row),
+      principal: accountPrincipal,
+      connectorId: entry.id,
+      operationId: 'repos-list',
+      operationVersion: '1.0.0',
+      input: {},
+      validateResourceAuthority: async () => {},
+      markEffectStarted,
+      key: 'one'
+    };
+    await expect(service.open(input)).rejects.toMatchObject({ code: 'authorization_refused' });
+    Object.assign(entry, { jobOperations: ['repos-list'] });
+    await expect(service.open({ ...input, key: '' })).rejects.toMatchObject({
+      code: 'authorization_refused'
+    });
+    await expect(service.open({ ...input, subject: '' })).rejects.toMatchObject({
+      code: 'authorization_refused'
+    });
+    const handle = await service.open(input);
+    expect(markEffectStarted).not.toHaveBeenCalled();
+    await handle.fetch('https://api.github.com/user', { method: 'PATCH' });
+    expect(markEffectStarted).toHaveBeenCalledTimes(1);
+    handle.close();
+  });
 });

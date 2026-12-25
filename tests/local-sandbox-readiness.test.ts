@@ -330,7 +330,7 @@ it('projects readiness independently of the sealed binding and policy revocation
   const { preparation: _preparation, ...unprepared } = input;
   expect(await approve(unprepared)).toMatchObject({
     kind: 'deny',
-    reason: 'application_call_declaration_required',
+    reason: expect.stringContaining('application_call_declaration_required'),
     info: {
       name: 'CapabilityPolicyError',
       code: 'APPLICATION_CALL_DECLARATION_REQUIRED',

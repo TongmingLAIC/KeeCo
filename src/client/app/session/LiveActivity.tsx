@@ -197,13 +197,15 @@ export function TurnLiveStatus({
       >
         {showProgress && <span className="sess-live-dot" aria-hidden />}
         <span className="sess-live-label" role="status">
-          {detail
-            ? interfaceCopy('正在重试 {{v0}}/{{v1}}，{{v2}}', {
-                v0: attempt,
-                v1: maxRetries,
-                v2: detail
-              })
-            : interfaceCopy('正在重试 {{v0}}/{{v1}}', { v0: attempt, v1: maxRetries })}
+          {maxRetries === undefined
+            ? interfaceCopy('连接不上模型服务，网络恢复后自动继续')
+            : detail
+              ? interfaceCopy('正在重试 {{v0}}/{{v1}}，{{v2}}', {
+                  v0: attempt,
+                  v1: maxRetries,
+                  v2: detail
+                })
+              : interfaceCopy('正在重试 {{v0}}/{{v1}}', { v0: attempt, v1: maxRetries })}
         </span>
       </div>
     );

@@ -369,17 +369,11 @@ try {
       (status) => status === 'succeeded',
       'the session to go idle'
     );
-  // The goal pane is a workspace tab: the conversation header opens the
-  // workspace, whose start page lists the pane under its further tools.
+  // The goal pane is a workspace tab opened from the goal's own card.
   const goalPane = page.locator('.sess-goal-pane');
   const openGoals = async () => {
     if (!(await goalPane.isVisible())) {
-      await page.getByRole('button', { name: /^(打开|恢复)工作区$/ }).click();
-      if (!(await goalPane.isVisible())) {
-        await page.getByRole('button', { name: '更多工具', exact: true }).click();
-        await page.getByRole('menuitem', { name: '目标与续行', exact: true }).click();
-        await page.keyboard.press('Escape');
-      }
+      await page.getByRole('button', { name: '管理目标', exact: true }).last().click();
     }
     await goalPane.waitFor();
   };
@@ -429,9 +423,7 @@ try {
   await openGoals();
   await card(LIFECYCLE).getByText('等待处理', { exact: true }).waitFor();
   await card(LIFECYCLE).getByText('目标在等待你的回答。').waitFor();
-  await goalRegion
-    .getByText('在“打开工作区 → 更多工具 → 目标与续行”中重试。', { exact: false })
-    .waitFor();
+  await goalRegion.getByRole('button', { name: '管理目标', exact: true }).first().waitFor();
   await page.screenshot({ path: join(evidence, 'goal-question.png'), animations: 'disabled' });
   report.checks.push(
     'a blocking question asked inside a round pauses the goal, replaces the composer and is listed as waiting in the goal pane'
@@ -585,11 +577,10 @@ try {
   await backToConversation.click();
   await backToConversation.waitFor({ state: 'hidden' });
   await textbox.waitFor();
-  // The compact header names the workspace entry differently; the hint follows it.
   await page
     .locator('section.sess-plan[aria-label="目标"]')
     .filter({ hasText: REVOKED })
-    .getByText('在“工具 → 更多工具 → 目标与续行”中重试。', { exact: false })
+    .getByRole('button', { name: '管理目标', exact: true })
     .waitFor();
   await page.getByRole('button', { name: '打开扩展菜单', exact: true }).click();
   // The narrow add sheet names the choice by its action, not by its command.

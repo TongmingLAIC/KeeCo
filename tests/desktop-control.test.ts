@@ -1,10 +1,9 @@
 import { HostKeyProvider, SocketHostControlTransport } from '../apps/api/src/host-key-provider.js';
 import { newEntityId } from '@keeco/ids';
 import type {
-  AgendaReminderBatch,
-  AgendaReminderReceipt,
   DesktopFileReceipt,
-  SystemCalendarPort
+  SystemNotification,
+  SystemRecordsRequest
 } from '@keeco/contracts';
 import { lstat, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -17,7 +16,8 @@ import {
   isMasterKey,
   type ControlFileSelectionPort,
   type ControlVaultPort,
-  type ControlVaultStatus
+  type ControlVaultStatus,
+  type SystemRecordsHost
 } from '../apps/desktop/src/control-core.js';
 import { HostControlServer } from '../apps/desktop/src/host-control.js';
 import { managedFileDelivery } from '../apps/desktop/src/managed-file-delivery.js';
@@ -115,16 +115,16 @@ function session(
     nativeBrowser?: import('@keeco/contracts').NativeBrowserPort;
     chooseProject?: () => Promise<string | null>;
     openMeeting?: (url: string) => Promise<void>;
-    systemCalendar?: SystemCalendarPort;
-    syncAgendaReminders?: (batch: AgendaReminderBatch) => Promise<AgendaReminderReceipt>;
+    systemRecords?: SystemRecordsHost;
+    showNotification?: (notification: SystemNotification) => void;
   } = {}
 ): HostControlSession {
   return new HostControlSession({
     nonce: options.nonce ?? NONCE,
     vault: options.vault ?? fakeVault().port,
     files: options.files ?? { resolve: () => null },
-    ...(options.systemCalendar ? { systemCalendar: options.systemCalendar } : {}),
-    ...(options.syncAgendaReminders ? { syncAgendaReminders: options.syncAgendaReminders } : {}),
+    ...(options.systemRecords ? { systemRecords: options.systemRecords } : {}),
+    ...(options.showNotification ? { showNotification: options.showNotification } : {}),
     ...(options.nativeBrowser ? { nativeBrowser: options.nativeBrowser } : {}),
     hostInfo: HOST_INFO,
     ...(options.openMeeting ? { openMeeting: options.openMeeting } : {}),
@@ -887,91 +887,60 @@ it('limits native meeting launch to authenticated requests and validated meeting
   expect(reply).not.toContain('secret');
 });
 
-it('keeps native reminder synchronization behind the host handshake and bounded payload validator', async () => {
-  const batches: AgendaReminderBatch[] = [];
-  const syncAgendaReminders = async (batch: AgendaReminderBatch) => {
-    batches.push(batch);
-    return { supported: true, shown: [], failed: [] };
-  };
-  const batch = {
-    accountId: newEntityId(),
-    reminders: [
-      {
-        eventId: newEntityId(),
-        title: '例会',
-        startsAt: null,
-        revision: 'a'.repeat(64),
-        announce: true
-      }
-    ]
-  };
-  const unsigned = session({ syncAgendaReminders });
-  expect(
-    parse((await unsigned.handleLine(request('notify', 'agenda.reminders', { batch }))).reply).ok
-  ).toBe(false);
-  expect(batches).toEqual([]);
-  const target = session({ syncAgendaReminders });
+it('shows only well-formed notifications, and only after the authenticated handshake', async () => {
+  const shown: SystemNotification[] = [];
+  const target = session({ showNotification: (value) => shown.push(value) });
+  const notification = { id: newEntityId(), title: '任务已完成', body: '', route: '/session' };
+  const notify = async (on: HostControlSession, body: object) =>
+    parse((await on.handleLine(request('notify', 'system.notify', { notification: body }))).reply);
+  expect((await notify(target, notification)).ok).toBe(false);
+
   await handshake(target);
   expect(parse((await target.handleLine(request('info', 'host.info'))).reply).result).toMatchObject(
-    { agendaReminders: true }
+    { systemNotifications: true }
   );
-  expect(
-    parse(
-      (
-        await target.handleLine(
-          request('notify', 'agenda.reminders', { batch: { ...batch, url: 'https://evil.test' } })
-        )
-      ).reply
-    ).ok
-  ).toBe(false);
-  expect(batches).toEqual([]);
-  expect(
-    parse((await target.handleLine(request('notify', 'agenda.reminders', { batch }))).reply).result
-  ).toEqual({ supported: true, shown: [], failed: [] });
-  expect(batches).toEqual([batch]);
+  expect((await notify(target, { ...notification, url: 'https://evil.test' })).ok).toBe(false);
+  expect((await notify(target, { ...notification, route: '//evil.test' })).ok).toBe(false);
+  expect(shown).toEqual([]);
+  expect((await notify(target, notification)).ok).toBe(true);
+  expect(shown).toEqual([notification]);
+
+  const silent = session();
+  await handshake(silent);
+  expect((await notify(silent, notification)).ok).toBe(false);
 });
 
-it('accepts only typed native calendar operations after the authenticated handshake', async () => {
-  const calls: unknown[] = [];
-  const systemCalendar: SystemCalendarPort = async (value) => {
-    calls.push(value);
-    return { permission: 'not-determined' };
+it('accepts only typed system record operations after the authenticated handshake', async () => {
+  const calls: SystemRecordsRequest[] = [];
+  const systemRecords: SystemRecordsHost = {
+    actions: ['events.list'],
+    run: async (value) => {
+      calls.push(value);
+      return { status: 'access', access: 'not-determined' };
+    }
   };
-  const unsigned = session({ systemCalendar });
-  expect(
-    parse(
-      (
-        await unsigned.handleLine(
-          request('cal', 'agenda.calendar', { request: { action: 'authorize' } })
-        )
-      ).reply
-    ).ok
-  ).toBe(false);
+  const ask = { kind: 'request', domain: 'calendar' };
+  const send = async (target: HostControlSession, value: unknown) =>
+    parse((await target.handleLine(request('cal', 'system.records', { request: value }))).reply);
+  expect((await send(session({ systemRecords }), ask)).ok).toBe(false);
   expect(calls).toEqual([]);
-  const target = session({ systemCalendar });
+  const target = session({ systemRecords });
   await handshake(target);
   expect(parse((await target.handleLine(request('info', 'host.info'))).reply).result).toMatchObject(
-    { systemCalendar: true }
+    { systemRecords: ['events.list'] }
   );
   for (const bad of [
-    { action: 'write' },
-    { action: 'read', calendarId: 'id' },
-    { action: 'authorize', path: '/private/data' }
+    { kind: 'run', action: 'events.write', input: {} },
+    { kind: 'run', action: 'events.list', input: {} },
+    { kind: 'request', domain: 'calendar', path: '/private/data' }
   ])
-    expect(
-      parse((await target.handleLine(request('cal', 'agenda.calendar', { request: bad }))).reply).ok
-    ).toBe(false);
+    expect((await send(target, bad)).ok).toBe(false);
   expect(calls).toEqual([]);
-  expect(
-    parse(
-      (
-        await target.handleLine(
-          request('cal', 'agenda.calendar', { request: { action: 'authorize' } })
-        )
-      ).reply
-    ).result
-  ).toEqual({ permission: 'not-determined' });
-  expect(calls).toEqual([{ action: 'authorize' }]);
+  expect((await send(target, ask)).result).toEqual({
+    status: 'access',
+    access: 'not-determined'
+  });
+  expect(calls).toEqual([ask]);
 });
 
 it('carries native-browser requests through the authenticated host channel without exposing CDP to renderer IPC', async () => {

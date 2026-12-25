@@ -8,6 +8,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
+import { callableTools } from '../scripts/acceptance/native-tool-result.mjs';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { configSchema } from '@keeco/config';
 import { WorkflowAuthoringService, openSqliteAgentPlatformStore } from '@keeco/agent-platform';
@@ -39,12 +40,12 @@ it('authors an optional workflow through authorized session calls, audit and iso
         )
         .map((m) => m.content!)
     );
-    observed.push((body.tools ?? []).map((t) => t.function.name));
+    observed.push(callableTools(body).map((t) => t.function.name));
     receipts.push(...body.messages.filter((m) => m.role === 'tool').map((m) => m.content ?? ''));
     const done = body.messages.some(
       (m) => m.role === 'tool' && m.tool_call_id === `work-${operation}`
     );
-    const tool = body.tools?.find(
+    const tool = callableTools(body).find(
       (t) => t.function.name.includes('workflow') && t.function.name.endsWith(`_${operation}`)
     );
     if (tool && !done && beforeToolCall) {
@@ -52,7 +53,7 @@ it('authors an optional workflow through authorized session calls, audit and iso
       beforeToolCall = undefined;
       await hook();
     }
-    const discover = body.tools?.find((t) => t.function.name === 'tools_load');
+    const discover = callableTools(body).find((t) => t.function.name === 'tools_load');
     const call = !done && (tool ?? discover);
     const fn = call
       ? {

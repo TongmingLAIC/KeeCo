@@ -1,7 +1,7 @@
 import type { ModelPublicationPort } from '../../../libraries/publication/model.js';
 import { AppStoreError } from '@keeco/plugin-platform/resources';
 import { MODEL_DESCRIPTOR_PRODUCER } from '@keeco/model-gateway';
-import type { InstallationScope } from '../../../composition/installation-providers.js';
+import type { InstallationScope } from '@keeco/plugin-platform/composition/portable';
 import { ModelPublicationSource } from '../publication.js';
 
 export { ModelPublicationSource, type ModelPublicationAuthority } from '../publication.js';

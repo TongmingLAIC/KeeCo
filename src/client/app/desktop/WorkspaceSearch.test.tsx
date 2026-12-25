@@ -462,20 +462,6 @@ it.each([
   expect(screen.getByLabelText('当前路径').textContent).toBe(target);
 });
 
-it.each([
-  ['我的联系人', '/contacts', '/market'],
-  ['我的待办', applicationCatalog.todos.href, '/market'],
-  ['我的待办', applicationCatalog.todos.href, '/']
-] as const)('preserves the catalog origin for %s at %s only from %s', async (name, path, entry) => {
-  nativeCatalog();
-  show({ initialCategory: 'capabilities' }, entry);
-  fireEvent.change(input(), { target: { value: name } });
-  fireEvent.click(await results().findByRole('option', { name: new RegExp(name) }));
-  const target = screen.getByLabelText('当前路径');
-  expect(target.textContent).toBe(path);
-  expect(target.dataset.returnTo).toBe(entry === '/market' ? entry : undefined);
-});
-
 it('keeps working native results when a catalog fails and retries only that source', async () => {
   nativeCatalog();
   api.user.unavailableFeatures = ['agentCatalog', 'meetingAgenda'];

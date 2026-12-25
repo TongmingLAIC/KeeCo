@@ -25,15 +25,44 @@ export function responsesInput(
   };
 }
 
+/** Messages caches nothing unless the request marks where a repeated beginning ends. */
+const cached = { cache_control: { type: 'ephemeral' } };
+
+function markCached(message: { content?: unknown } | undefined): void {
+  if (!message) return;
+  if (typeof message.content === 'string') {
+    if (message.content) message.content = [{ type: 'text', text: message.content, ...cached }];
+    return;
+  }
+  const blocks = message.content as { type?: string; text?: string }[] | undefined;
+  const last = blocks?.at(-1);
+  if (last && !(last.type === 'text' && !last.text))
+    blocks![blocks!.length - 1] = { ...last, ...cached };
+}
+
 export function anthropicInput(
   request: ModelGenerateRequest,
   model: string
 ): Record<string, unknown> {
   const system = joinedInstructions(request.instructions);
+  const messages = toAnthropicMessages(request.transcript) as {
+    role: string;
+    content?: unknown;
+  }[];
+  const { stableEntries } = request;
+  if (stableEntries) {
+    const stable = toAnthropicMessages(request.transcript.slice(0, stableEntries)).length;
+    // A lookup reaches back only a few blocks, so the end of the previous request is marked too.
+    const reply = messages.slice(0, stable).findLastIndex(({ role }) => role === 'assistant');
+    markCached(messages[stable - 1]);
+    if (reply > 0 && reply < stable - 1) markCached(messages[reply - 1]);
+  }
   return {
     model,
-    messages: toAnthropicMessages(request.transcript),
-    ...(system ? { system } : {}),
+    messages,
+    ...(system
+      ? { system: stableEntries ? [{ type: 'text', text: system, ...cached }] : system }
+      : {}),
     ...(request.tools.length ? { tools: anthropicTools(request.tools) } : {})
   };
 }

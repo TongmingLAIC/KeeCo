@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 313" width="1120" height="313" role="img" aria-labelledby="title detail" font-family="-apple-system, BlinkMacSystemFont, &quot;PingFang SC&quot;, &quot;Microsoft YaHei&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif">
+  <title id="title">工作怎样参与应用的形成</title>
+  <desc id="detail">开发者提供专业能力，人和组织决定目标和取舍，运行中的应用随事实改变。经人认可的判断进入下一次工作。</desc>
+  <defs>
+    <marker id="green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#007568"/></marker>
+    <marker id="slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#456173"/></marker>
+  </defs>
+  <rect x="0" y="0" width="1120" height="313" rx="0" fill="#FFFFFF"/>
+  <rect x="3" y="3" width="320" height="102" rx="10" fill="#EDF3F6"/>
+  <text x="163" y="43" font-size="27" font-weight="600" fill="#153449" text-anchor="middle">开发者</text>
+  <text x="163" y="80" font-size="22" font-weight="500" fill="#153449" text-anchor="middle">专业能力与必要边界</text>
+  <rect x="3" y="133" width="320" height="102" rx="10" fill="#EDF3F6"/>
+  <text x="163" y="173" font-size="27" font-weight="600" fill="#153449" text-anchor="middle">人与组织</text>
+  <text x="163" y="210" font-size="22" font-weight="500" fill="#153449" text-anchor="middle">目标、判断与责任</text>
+  <rect x="409" y="68" width="324" height="102" rx="10" fill="#E4F4EF"/>
+  <text x="571" y="108" font-size="27" font-weight="600" fill="#007568" text-anchor="middle">AI 组织当次应用行为</text>
+  <text x="571" y="145" font-size="22" font-weight="500" fill="#153449" text-anchor="middle">行动、界面与协作</text>
+  <rect x="808" y="68" width="307" height="102" rx="10" fill="#EDF3F6"/>
+  <text x="961.5" y="108" font-size="27" font-weight="600" fill="#153449" text-anchor="middle">当事人评价结果</text>
+  <text x="961.5" y="145" font-size="22" font-weight="500" fill="#153449" text-anchor="middle">哪些决定以后仍然适用</text>
+  <path d="M326 54H363V99H399" fill="none" stroke="#456173" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#slate)"/>
+  <path d="M326 184H363V141H399" fill="none" stroke="#007568" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#green)"/>
+  <path d="M737 119H798" fill="none" stroke="#007568" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#green)"/>
+  <path d="M962 172V280H161" fill="none" stroke="#007568" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M161 280V242" fill="none" stroke="#007568" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#green)"/>
+  <rect x="330" y="249" width="481" height="58" rx="10" fill="#FFFFFF"/>
+  <text x="570" y="288" font-size="24" font-weight="600" fill="#007568" text-anchor="middle">经人确认后，成为下一次工作的依据</text>
+</svg>

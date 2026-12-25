@@ -12,6 +12,7 @@
  *
  * WRITTEN, NOT RUN — executed in the unified verification phase.
  */
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { describe, expect, it } from 'vitest';
 import {
   AgentRunService,
@@ -190,6 +191,7 @@ describe('session run port skill gates (US11 human consent surface)', () => {
       makeId: (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2)}`
     });
     const port = createAgentRunSessionExecutionPort({
+      recordedResults: recordedResultFacts,
       runs,
       runStore,
       workspaceId: WORKSPACE,

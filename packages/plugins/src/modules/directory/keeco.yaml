@@ -4,159 +4,39 @@ metadata:
   name: directory
   version: 1.0.0
   icon: icon.svg
-  title: 通讯录
-  description: 保存你自己的联系人，也可以查找企业和团队里的成员。个人通讯录里的联系人可以新建、修改和删除；连接企业后，可以在会话里按姓名或部门查找成员和团队。读取和管理通讯录分别授权。
+  title: 企业通讯录
+  description: 在会话中按姓名或邮箱查找同事，按名称查找团队和部门。查询范围限于已获授权的企业，共享会话只返回所有参与者都有权查看的结果。
   purpose: integrations
   section: builtin
   i18n:
     en:
-      title: Contacts
-      description: Keep your own contacts and look up people and teams in your organization. Personal contacts can be created, updated and removed; once an enterprise is connected, search for members and teams by name or department in a conversation. Reading and managing the directory are authorized separately.
+      title: Company directory
+      description: Find colleagues by name or email and teams by name. Searches cover only authorized organizations. Shared conversations show only results that all participants can access.
   tags:
-    zh-CN:
-      - 联系人
-    en:
-      - Contacts
+    zh-CN: [同事, 团队, 部门]
+    en: [Colleagues, Teams, Departments]
 spec:
   patches:
     insert:
       - id: keeco-personal-contacts
         name: '@keeco/plugins/directory'
-  platforms: [windows, macos, linux, ios, android, web]
+  platforms: [web]
   permissions:
     directory.read:
       order: 1
       resourceType: directory
-      title: 读取通讯录
-      description: 查看个人通讯录，以及查找企业和团队的成员。
-
+      title: 读取企业通讯录
+      description: 查找有权查看的企业成员、团队和部门。
       group: 成员与通讯录
       effect: none
-      hosts:
-        - desktop
-        - web
-    directory.create:
-      order: 2
-      resourceType: directory
-      title: 新建联系人
-      description: 在个人通讯录里新建联系人。
-
-      group: 成员与通讯录
-      effect: idempotent
-      hosts:
-        - desktop
-    directory.update:
-      order: 3
-      resourceType: directory
-      title: 修改联系人
-      description: 修改个人通讯录里的联系人。
-
-      group: 成员与通讯录
-      effect: idempotent
-      hosts:
-        - desktop
-    directory.delete:
-      order: 4
-      resourceType: directory
-      title: 删除联系人
-      description: 删除个人通讯录里的联系人。
-
-      group: 成员与通讯录
-      effect: idempotent
-      hosts:
-        - desktop
+      hosts: [web]
   operations:
-    directory.searchPeople:
-      kind: application
-      entry: keeco-personal-contacts
-      version: 1.0.0
-      title: 查找联系人
-
-      description: 按姓名或关键词查找个人通讯录里的联系人。
-
-      operation: searchPeople
-      availability: host
-      permissions:
-        directory:
-          resourceType: directory
-          action: directory.read
-    directory.searchTeams:
-      kind: application
-      entry: keeco-personal-contacts
-      version: 1.0.0
-      title: 查找团队
-
-      description: 按名称查找团队。
-
-      operation: searchTeams
-      availability: host
-      permissions:
-        directory:
-          resourceType: directory
-          action: directory.read
-    directory.list:
-      kind: application
-      entry: keeco-personal-contacts
-      version: 1.0.0
-      title: 查看通讯录
-
-      description: 分页列出当前账号的联系人。
-
-      operation: list
-      availability: host
-      permissions:
-        directory:
-          resourceType: directory
-          action: directory.read
-    directory.create:
-      kind: application
-      entry: keeco-personal-contacts
-      version: 1.0.0
-      title: 新建联系人
-
-      description: 在个人通讯录里新建一个联系人。
-
-      operation: create
-      availability: host
-      permissions:
-        directory:
-          resourceType: directory
-          action: directory.create
-    directory.update:
-      kind: application
-      entry: keeco-personal-contacts
-      version: 1.0.0
-      title: 修改联系人
-
-      description: 修改联系人的姓名、电话等信息。
-
-      operation: update
-      availability: host
-      permissions:
-        directory:
-          resourceType: directory
-          action: directory.update
-    directory.remove:
-      kind: application
-      entry: keeco-personal-contacts
-      version: 1.0.0
-      title: 删除联系人
-
-      description: 从个人通讯录里删除联系人。
-
-      operation: remove
-      availability: host
-      permissions:
-        directory:
-          resourceType: directory
-          action: directory.delete
     organization.people.search:
       kind: session
       entry: keeco-personal-contacts
       version: 1.0.0
       title: 查找同事
       description: 按姓名或邮箱查询有权查看的企业成员。 Find colleagues by name or email in the company directory.
-      availability: host
       permissions:
         directory:
           resourceType: directory
@@ -167,7 +47,6 @@ spec:
       version: 1.0.0
       title: 查找团队或部门
       description: 在有权查看的公司通讯录中按名称查询团队或部门。 Find a team or department in the company directory.
-      availability: host
       permissions:
         directory:
           resourceType: directory

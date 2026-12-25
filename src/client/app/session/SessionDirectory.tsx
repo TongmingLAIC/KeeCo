@@ -14,8 +14,9 @@ import { GroupedHistory, HistorySection, historyDateGroups } from './SessionHist
 import { MobileSessionRow } from './MobileSessionList';
 import { NativeAgentBadge } from '@keeco/components/advanced/NativeAgentBadge';
 import { SessionHistoryLabel } from './SessionHistoryLabel';
-import { sessionTitle } from '@keeco/shared/sessionTitle';
+import { sessionTitle, sessionTooltip } from '@keeco/shared/sessionTitle';
 import { mobileSessionTime } from '@keeco/shared/mobileSessionTime';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import {
   ActivityIndicator,
   higherPriorityActivity,
@@ -62,6 +63,7 @@ export function SessionDirectory({
   beforeNavigate?: (() => boolean) | undefined;
 }) {
   useInterfaceLanguage();
+  const sidebar = !useMobileForm() && !home;
   const location = useLocation();
   const grouped = new Map<string, { project: DirectoryProject; sessions: DirectoryRow[] }>();
   for (const project of projects) grouped.set(project.id, { project, sessions: [] });
@@ -79,6 +81,9 @@ export function SessionDirectory({
     const activity = liveSessionActivity(session.liveRun);
     const title = sessionTitle(session);
     const nested = Boolean(session.project || groupName);
+    const avatar = (session.externalAgent || (sidebar && !groupName)) && (
+      <NativeAgentBadge iconOnly fallback="keeco" source={session.externalAgent} />
+    );
     const time =
       home &&
       !sessionHistory(session)?.timestamp &&
@@ -89,7 +94,7 @@ export function SessionDirectory({
         kind={home ? 'mobile' : 'entry'}
         className="sess-history-entry"
         nested={nested}
-        title={title}
+        title={sessionTooltip(session)}
         aria-current={session.active ? 'page' : undefined}
         to={session.href}
         state={home ? { sessionReturnTo: location.pathname + location.search } : undefined}
@@ -97,8 +102,12 @@ export function SessionDirectory({
           if (beforeNavigate?.() === false) event.preventDefault();
         }}
       >
-        {!nested && <MessageSquare size={15} aria-hidden />}
-        <SessionHistoryLabel session={session} timeOnly={title === groupName} />
+        {sidebar ? avatar : !nested && <MessageSquare size={15} aria-hidden />}
+        <SessionHistoryLabel
+          session={session}
+          timeOnly={title === groupName}
+          groupedByDate={!nested}
+        />
         {time && (
           <small>
             <time dateTime={session.updatedAt}>{time}</time>
@@ -107,9 +116,7 @@ export function SessionDirectory({
         {session.readOnly && <small>{interfaceCopy('只读')}</small>}
         {/* The desktop session rows render the external agent badge and the
             archive marker; the directory rows must not drop them. */}
-        {session.externalAgent && (
-          <NativeAgentBadge iconOnly fallback="keeco" source={session.externalAgent} />
-        )}
+        {!sidebar && avatar}
         {session.lifecycle === 'archived' && <small>{interfaceCopy('归档')}</small>}
         {local ? (
           <SessionActivityIndicator sessionId={session.id} />
@@ -148,6 +155,7 @@ export function SessionDirectory({
         </HistorySection>
       )}
       <GroupedHistory
+        local={local}
         entries={sections}
         activeId={sections.find((s) => s.active)?.id}
         renderEntry={renderSession}

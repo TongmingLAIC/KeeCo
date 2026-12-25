@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { Notification, NotificationService } from '@keeco/notification-service';
 import type { StorageEngine } from '@keeco/storage';
 
 export interface NotificationSink {
@@ -14,26 +15,14 @@ export interface NotificationSink {
   }): Promise<unknown>;
 }
 
-export interface NotificationDelivery extends NotificationSink {
-  markRead(
-    tenantId: string,
-    userId: string,
-    id: string
-  ): Promise<{
-    id: string;
-    readAt: Date | null;
-    updatedAt: Date;
-  }>;
+export interface NotificationDelivery
+  extends NotificationSink, Pick<NotificationService, 'list' | 'markRead'> {
+  create(message: Parameters<NotificationSink['create']>[0]): Promise<Notification>;
   routes(
     app: FastifyInstance,
     host: {
       resolveActor(request: FastifyRequest): { tenantId: string; userId: string } | null;
-      withReadPolicy<T>(
-        request: FastifyRequest,
-        capability: string,
-        action: () => Promise<T>
-      ): Promise<T>;
-      hasPushAccountSession(request: FastifyRequest): boolean;
+      hasPushAccountSession?(request: FastifyRequest): boolean;
     }
   ): void;
 }
