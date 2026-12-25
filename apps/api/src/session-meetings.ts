@@ -11,6 +11,7 @@ import type {
   SessionRecordAccess as MeetingService
 } from '@keeco/plugins/composition/libraries/recordings';
 import { DocumentError } from '@keeco/document';
+import { personalDataOwnerId } from '@keeco/identity';
 import type { MeetingActionSelection } from '@keeco/contracts';
 import { RouteError } from '@keeco/contracts/host-route';
 import { meetingRoutes, type MeetingRouteContext } from '@keeco/contracts/meeting-routes';
@@ -25,7 +26,7 @@ export function sessionMeetings(
   ) => MeetingService | undefined | Promise<MeetingService | undefined>
 ) {
   const resolveActor = (request: FastifyRequest): MeetingActor | null => host.principal(request);
-  const service = async (request: FastifyRequest) => {
+  const service = async (request?: FastifyRequest) => {
     const current = await resolve(request);
     if (!current) throw new PluginUnavailableError('会议插件');
     return current;
@@ -84,6 +85,28 @@ export function sessionMeetings(
       const actor = resolveActor(request);
       if (!actor) throw Object.assign(new Error('需要有效身份。'), { statusCode: 401 });
       return (await service(request)).withAction(actor, subjectId, selection, consume);
+    },
+    /** The same for a caller the kernel identified, with a refusal in words for that person. */
+    async withOwnAction<T>(
+      actor: MeetingActor,
+      selection: MeetingActionSelection,
+      consume: (
+        point: import('@keeco/contracts').MeetingDigest['actions'][number],
+        origin: import('@keeco/contracts').MeetingActionPosition
+      ) => Promise<T>
+    ): Promise<T> {
+      try {
+        const meetings = await service();
+        return await meetings.withAction(actor, personalDataOwnerId(actor), selection, consume);
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          'statusCode' in error &&
+          !('applicationPublicMessage' in error)
+        )
+          Object.assign(error, { applicationPublicMessage: error.message });
+        throw error;
+      }
     },
     async notices(actor: MeetingActor, sessionId: string) {
       const current = await resolve();

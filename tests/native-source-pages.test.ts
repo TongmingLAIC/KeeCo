@@ -79,7 +79,7 @@ it('delivers the full attachment window and its next cursor in both loops', asyn
   };
   const result = attachmentTextWindow(source, { offset: 400 });
   const { visible, body } = await read(result, true, capabilityId);
-  expect(Buffer.byteLength(body)).toBeGreaterThan(SESSION_TOOL_RESULT_BYTES);
+  expect(Buffer.byteLength(body)).toBeGreaterThan(8 * 1024);
   expect(result.nextOffset).toBe(400 + result.text.length);
   expect(visible).toEqual([
     { type: 'text', text: body },
@@ -181,7 +181,9 @@ it('finds the exact remaining range even after a seek to the end of a document',
 });
 
 it('keeps a contiguous source window in the native receipt and resumes on the next whole line', async () => {
-  const source = 'header\n'.repeat(480) + 'const value = "模型窗口的精确值😀\\n";\r\n'.repeat(101);
+  const source =
+    'header\n'.repeat(480) +
+    `const value = "${'模型窗口的精确值😀'.repeat(20)}\\n";\r\n`.repeat(101);
   const raw = page(source, 0, { start: 481, count: 80 });
   const { saved, visible, body } = await read(raw);
   expect(saved.file).toEqual(file);
@@ -206,7 +208,7 @@ it('keeps a contiguous source window in the native receipt and resumes on the ne
 });
 
 it('continues inside a long line by UTF-16 offset without splitting an emoji or losing text', async () => {
-  const source = '😀'.repeat(4500) + '\r\nend';
+  const source = '😀'.repeat(15_000) + '\r\nend';
   let next = page(source, 0, { start: 1, count: 1 });
   let restored = '';
   for (let i = 0; i < 10; i++) {
@@ -226,7 +228,7 @@ it('continues inside a long line by UTF-16 offset without splitting an emoji or 
 });
 
 it('keeps oversized directory instructions available through the original receipt', async () => {
-  const raw = { ...page('code'), instructions: [{ path: 'AGENTS.md', text: 'a'.repeat(9000) }] };
+  const raw = { ...page('code'), instructions: [{ path: 'AGENTS.md', text: 'a'.repeat(45_000) }] };
   const { saved, visible } = await read(raw);
   expect(saved).toEqual(raw);
   expect(visible).toHaveLength(1);
@@ -239,7 +241,7 @@ it('keeps oversized directory instructions available through the original receip
 });
 
 it('shows the declared fields of a large result, how much of it is shown and where the rest is', async () => {
-  const row = (index: number) => ({ id: `event-${index}`, title: '周会'.repeat(40) });
+  const row = (index: number) => ({ id: `event-${index}`, title: '周会'.repeat(250) });
   const value = {
     events: Array.from({ length: 50 }, (_, index) => ({ ...row(index), raw: 'x'.repeat(400) })),
     coverage: { total: 61, returned: 50 },
@@ -292,7 +294,7 @@ it('keeps every edit reference from the named list and leaves unshown details re
       due: null,
       timeZone: 'UTC',
       list: 'tasks',
-      tags: ['x'.repeat(500)],
+      tags: ['x'.repeat(900)],
       recurrence: null
     }
   }));
@@ -322,7 +324,7 @@ it('locates omitted rows using owner-selected columns without disclosing undecla
   const rows = Array.from({ length: 40 }, (_, i) => ({
     title: 'row-' + i,
     time: i,
-    body: 'x'.repeat(600),
+    body: 'x'.repeat(1500),
     hidden: 'private'
   }));
   const output = z.toJSONSchema(

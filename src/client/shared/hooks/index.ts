@@ -280,7 +280,7 @@ export function useSubmitFeedback(
 // ---- Employee notifications ----
 
 export function useAppNotifications(
-  params?: { limit?: number; connectionId?: string },
+  params?: { limit?: number },
   options?: QueryOpts<AppNotificationsResponse>
 ) {
   const { user, status } = useAuth();
@@ -295,12 +295,11 @@ export function useAppNotifications(
 }
 
 export function useMarkAppNotificationRead(
-  options?: UseMutationOptions<AppNotificationReadReceipt, ApiError, string>,
-  connectionId?: string
+  options?: UseMutationOptions<AppNotificationReadReceipt, ApiError, string>
 ) {
   const qc = useQueryClient();
   return useMutation<AppNotificationReadReceipt, ApiError, string>({
-    mutationFn: (id) => notificationsApi.markRead(id, connectionId),
+    mutationFn: notificationsApi.markRead,
     onSuccess: (...args) => {
       qc.invalidateQueries({ queryKey: queryKeys.notifications.all });
       options?.onSuccess?.(...args);

@@ -55,9 +55,11 @@ import {
   ModelParameterError,
   parameterProfileOf,
   parameterProfileDigest,
+  lowestEffort,
   resolveModelParameters,
   requestedModelParameters
 } from '@keeco/model-adapters/providers/parameters';
+import { sessionParameterDefaults } from '@keeco/contracts/omniroute/model-parameters';
 import {
   matchesAgentSelection,
   matchesModelSelection,
@@ -364,6 +366,8 @@ export interface ResolvedModelView {
   readonly routeProtocol: string;
   readonly upstreamModelId: string;
   readonly providerBaseUrl: string;
+  /** Calls may move to another service. Parameters sealed for one service pin them to it. */
+  readonly failover?: boolean;
 }
 
 /**
@@ -1210,14 +1214,15 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       selected?.parameters ?? requestedParameters,
       selected?.parameterProfileRevision ?? submission.modelParameterProfileRevision,
       releaseModel?.routing?.protocol ?? releaseModel?.routeProtocol,
-      input.preferLowEffort === true &&
+      sessionCapabilities &&
         this.deps.sessionGuidanceVersion !== undefined &&
         !input.model &&
         !releaseModel &&
-        !agent &&
-        !input.agentDebug &&
-        !requestedParameters &&
-        !submission.modelParameterProfileRevision
+        !input.agentDebug
+        ? input.preferLowEffort && !agent
+          ? 'brief'
+          : 'session'
+        : undefined
     );
     if (!model.ok) return model;
     if (
@@ -2855,7 +2860,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     parameters?: import('@keeco/model-adapters/providers/parameters').ModelParameterSelections,
     expectedRevision?: string,
     ingressProtocol?: string,
-    preferLowEffort = false
+    defaults?: 'brief' | 'session'
   ): Promise<{ readonly ok: true; readonly model: BoundModel } | FactRefusal> {
     if (!this.deps.model)
       return refuse(
@@ -2890,7 +2895,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       parameters,
       expectedRevision,
       ingressProtocol,
-      preferLowEffort
+      defaults
     );
     if (!resolved.ok) return resolved;
     return { ok: true, model: resolved.model };
@@ -2952,19 +2957,16 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     parameters?: import('@keeco/model-adapters/providers/parameters').ModelParameterSelections,
     expectedRevision?: string,
     ingressProtocol?: string,
-    preferLowEffort = false
+    defaults?: 'brief' | 'session'
   ): Promise<{ readonly ok: true; readonly model: BoundModel } | FactRefusal> {
+    const chosen = expectedRevision !== undefined || Object.keys(parameters ?? {}).length > 0;
     let view: ResolvedModelView;
     try {
-      view = await authority.resolveAuthorized(
-        subject,
-        identifier,
-        catalogId,
-        ingressProtocol,
-        preferLowEffort ||
-          expectedRevision !== undefined ||
-          Object.keys(parameters ?? {}).length > 0
-      );
+      const resolve = (optional: boolean) =>
+        authority.resolveAuthorized(subject, identifier, catalogId, ingressProtocol, optional);
+      view = await resolve(chosen || !!defaults);
+      // Only a choice is worth more than the ability to continue on another service.
+      if (view.failover && !chosen && defaults) view = await resolve(false);
     } catch (error) {
       if (error instanceof ModelAuthorityError) {
         if (error.code === 'model_not_authorized')
@@ -2992,19 +2994,13 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         view.routing?.protocol ?? view.routeProtocol,
         view.protocolCapabilities
       );
-      const effort = preferLowEffort
-        ? profile?.controls.find((control) => control.id === 'reasoning.effort')
-        : undefined;
-      const low =
-        effort?.widget === 'select' &&
-        effort.default === undefined &&
-        effort.options?.some((option) => option.value === 'low') &&
-        effort.bindings.every(
-          ({ values }) => !values || !Object.keys(values).length || Object.hasOwn(values, 'low')
-        );
+      const initial = defaults ? sessionParameterDefaults(profile) : {};
       const values = resolveModelParameters(
         profile,
-        low ? { 'reasoning.effort': 'low' } : parameters,
+        {
+          ...(defaults === 'brief' ? lowestEffort(profile, initial) : initial),
+          ...parameters
+        },
         expectedRevision
       );
       return {

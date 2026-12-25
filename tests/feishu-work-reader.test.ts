@@ -3,7 +3,8 @@ import { newEntityId } from '@keeco/ids';
 import { ConnectionInvocationService, EgressService } from '@keeco/connections';
 import { AuthorizationPortService } from '@keeco/identity';
 import { Context } from '@keeco/cordis';
-import type { FeishuWorkSettings } from '@keeco/contracts';
+import { pluginAccountOperation, type FeishuWorkSettings } from '@keeco/contracts';
+import { shippedDeclaration } from '@keeco/plugins/composition';
 import {
   createFeishuDomainReaders,
   feishuMcpCatalog,
@@ -138,7 +139,15 @@ function fixture() {
       })
     }
   };
-  const mcp = createFeishuMcpConnector();
+  const declaration = shippedDeclaration('feishu');
+  const connector = createFeishuMcpConnector(undefined, declaration);
+  const mcp = {
+    ...connector,
+    jobOperations: declaration.capabilities.flatMap((cap) => {
+      const account = pluginAccountOperation(cap);
+      return account?.job && account.connectorId === connector.id ? [account.operationId] : [];
+    })
+  };
   const domains = createFeishuDomainReaders({
     identity: 'app',
     dataClasses: ['enterprise-read']

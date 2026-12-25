@@ -32,7 +32,9 @@ it('owns builtin services through Bundle installations, fences stopped bindings 
         state: async () => 'available',
         current: async () => ({ keyId: 'isolated', key }),
         historical: async () => null,
-        close: async () => {}
+        close: async () => {},
+        systemRecordActions: async () => ['events.list', 'contacts.list', 'reminders.list'],
+        systemRecords: async () => ({ status: 'records', records: [] })
       }
     }
   );
@@ -45,14 +47,13 @@ it('owns builtin services through Bundle installations, fences stopped bindings 
     };
     const platform = host.pluginPlatform!;
     for (const domain of [
-      'agenda',
-      'todos',
-      'notifications',
+      'calendar',
+      'desktop-reminders',
       'whiteboard',
       'meeting',
       'sessions',
       'projects',
-      'directory'
+      'desktop-contacts'
     ]) {
       const authority = hostPluginAuthority(host, domain);
       const original = await hostPluginBinding(host, domain);
@@ -87,8 +88,8 @@ it('owns builtin services through Bundle installations, fences stopped bindings 
       await authority.assert(actor, replacement);
       await expect(authority.assert(actor, original)).rejects.toThrow();
     }
-    const original = await hostPluginBinding(host, 'todos');
-    const authority = hostPluginAuthority(host, 'todos');
+    const original = await hostPluginBinding(host, 'desktop-reminders');
+    const authority = hostPluginAuthority(host, 'desktop-reminders');
     const installed = await platform.service.inspect(actor, original.installationId);
     const asset = installed.revision.assets.find((row) =>
       installed.revision.components.find((row) => row.id === 'host')!.assetPaths.includes(row.path)
@@ -125,7 +126,7 @@ it('owns builtin services through Bundle installations, fences stopped bindings 
       }
     };
     const tools: BoundTool[] = Array.from({ length: 32 }, () => ({
-      capability: 'todos.read',
+      capability: 'os.reminders.list',
       capabilityVersion: '1',
       plugin: null,
       operations: [],
@@ -161,7 +162,7 @@ it('owns builtin services through Bundle installations, fences stopped bindings 
     }
     const failed = await platform.service.inspect(actor, original.installationId);
     expect(failed.control.phase).toBe('release_failed');
-    expect(await hostPluginAuthority(host, 'todos').resolve(actor)).toBeNull();
+    expect(await hostPluginAuthority(host, 'desktop-reminders').resolve(actor)).toBeNull();
     const recovered = await platform.service.recover(
       actor,
       original.installationId,
@@ -172,7 +173,7 @@ it('owns builtin services through Bundle installations, fences stopped bindings 
       (await platform.service.enable(actor, original.installationId, recovered.controlVersion))
         .observedState
     ).toBe('active');
-    await hostPluginBinding(host, 'todos');
+    await hostPluginBinding(host, 'desktop-reminders');
   } finally {
     await host.close();
     await rm(root, { recursive: true, force: true });

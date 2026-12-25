@@ -1,4 +1,3 @@
-import { SESSION_TOOL_RESULT_BYTES } from '@keeco/agent-runtime/portable';
 import { truncateText, utf8ByteLength } from '@keeco/contracts/utf8';
 import { isResultRecord as record, type ToolResultProvider } from '../../../tool-results.js';
 
@@ -13,9 +12,9 @@ const provider: ToolResultProvider = (tool) => {
   if (tool !== 'project.process.run' && tool !== 'project.process.review') return;
   return {
     ...(tool === 'project.process.run' ? { completedCommand } : {}),
-    preview({ value, read, totalCharacters, bytes }) {
+    preview({ value, read, totalCharacters, bytes, limit }) {
       if (!record(value)) return;
-      const command = localCommandPreview(value, read, totalCharacters);
+      const command = localCommandPreview(value, read, totalCharacters, limit);
       if (command && utf8ByteLength(command) < bytes) return command;
     }
   };
@@ -26,7 +25,8 @@ const provider: ToolResultProvider = (tool) => {
 function localCommandPreview(
   receipt: Record<string, unknown>,
   read: Record<string, string>,
-  totalCharacters: number
+  totalCharacters: number,
+  limit: number
 ) {
   const page = receipt.executions;
   const history = { version: 'tool-result-preview-v1', totalCharacters, read };
@@ -61,7 +61,7 @@ function localCommandPreview(
         note: 'Execution index only. Use project.process.review with executionId for the command, scope, diagnostics and output.'
       }
     });
-    return utf8ByteLength(index) <= SESSION_TOOL_RESULT_BYTES ? index : null;
+    return utf8ByteLength(index) <= limit ? index : null;
   }
   const value = Array.isArray(page) ? page[0] : receipt;
   if (!record(value)) return null;
@@ -98,7 +98,7 @@ function localCommandPreview(
       note: 'Partial command receipt. Read omitted fields from this result. Stream truncation still applies.'
     }
   });
-  return utf8ByteLength(content) <= SESSION_TOOL_RESULT_BYTES ? content : null;
+  return utf8ByteLength(content) <= limit ? content : null;
 }
 
 export default { order: 0, value: { module: 'project-files', provider } };

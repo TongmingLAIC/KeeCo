@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   sessionDocumentReferencesSchema,
@@ -769,6 +770,7 @@ describe('document human and AI collaboration boundary', () => {
       .spyOn(runs, 'prepareSessionExecution')
       .mockResolvedValue({ outcome: 'refused', reason: 'observed', message: 'Observed binding' });
     const port = createAgentRunSessionExecutionPort({
+      recordedResults: recordedResultFacts,
       runs,
       runStore,
       workspaceId: 'workspace-1',

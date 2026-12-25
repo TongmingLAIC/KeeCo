@@ -149,12 +149,14 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       target.bindSessionCapabilities(
         () =>
           ({
-            officeRunEvidence: officeRunEvidenceAuthorizer(
-              pool,
-              new SqlDocumentStore(postgresEngine(pool), testDocumentContent(pool)),
-              new PgRunStore(pool)
-            )
-          }) as NativeSessionCapabilities
+            resourceRunEvidence: {
+              office: officeRunEvidenceAuthorizer(
+                pool,
+                new SqlDocumentStore(postgresEngine(pool), testDocumentContent(pool)),
+                new PgRunStore(pool)
+              ).authorize
+            }
+          }) as unknown as NativeSessionCapabilities
       );
       for (const kind of ['legacy', 'harness']) {
         const run = (await store.getRun(kind))!;

@@ -5,7 +5,7 @@ import {
   type PluginDeliveryDocument
 } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
-import { pluginNetworkReader } from '@keeco/plugins/composition/network-reader';
+import { pluginNetworkReader } from '@keeco/plugin-platform/composition/portable';
 import type { SafeWebTransport } from '@keeco/websearch';
 import { z } from 'zod';
 import type { PluginEngineCall, PluginEngineRegistration } from './plugin-engine-host.js';
@@ -165,7 +165,7 @@ export function pluginModelRequest(value: unknown): ModelGenerateRequest {
   };
 }
 
-export { pluginNetworkReader } from '@keeco/plugins/composition/network-reader';
+export { pluginNetworkReader } from '@keeco/plugin-platform/composition/portable';
 
 export function createPluginHostCapabilities(options: {
   input: PluginEngineCall;

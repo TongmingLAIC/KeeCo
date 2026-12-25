@@ -9,7 +9,7 @@ describe('desktop home routing', () => {
     expect(homeDeviceParams(search, 'other').has('homeProject')).toBe(false);
     expect(homeDeviceParams(search, '').has('homeProject')).toBe(false);
   });
-  it('keeps the todo list, detail and calendar filters in the homepage workspace', () => {
+  it('opens old todo and calendar bookmarks on home unless they include a session prompt', () => {
     const search =
       '?homeView=todos&todoId=019a55b0-0000-7000-8000-000000000001&homeDate=2026-11-05&homeSpan=week';
     expect(isDesktopHome({ pathname: '/', search })).toBe(true);

@@ -66,7 +66,7 @@ it('toggles a favorite for the current owner and keeps its installation referenc
   ).toBe('true');
   fireEvent.click(screen.getByRole('button', { name: '取消收藏示例插件' }));
   expect(readHomeFavorites('owner')).toEqual([]);
-  expect(screen.getByRole('heading', { name: '一念为经，众智为纬' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '一念起尘埃，众念筑经纬' })).toBeTruthy();
 });
 
 it('keeps the saved favorite unchanged when the displayed name switches languages', () => {

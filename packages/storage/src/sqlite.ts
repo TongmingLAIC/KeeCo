@@ -618,7 +618,8 @@ export class SqliteDatabase {
         workerMs?: number
       ): void;
       reject(error: Error, savepointStatements?: number): void;
-      timer: ReturnType<typeof setTimeout>;
+      readonly deadlineMs: number;
+      timer?: ReturnType<typeof setTimeout> | undefined;
       writes: boolean;
       describe?: (effects: TableEffects) => void;
     }
@@ -729,6 +730,7 @@ export class SqliteDatabase {
       if (!waiting) return;
       clearTimeout(waiting.timer);
       this.pending.delete(message.id);
+      this.startDeadline();
       if (
         typeof message.totalChanges === 'number' &&
         message.totalChanges !== this.lastTotalChanges
@@ -765,6 +767,19 @@ export class SqliteDatabase {
     } finally {
       clearTimeout(readyTimer!);
     }
+  }
+
+  /** The worker answers in order: only the request it is serving uses up its deadline. */
+  private startDeadline(): void {
+    const [serving] = this.pending.values();
+    if (!serving || serving.timer) return;
+    const due = performance.now() + serving.deadlineMs;
+    serving.timer = setTimeout(() => {
+      serving.timer = undefined;
+      // A timer this late means the host itself was suspended, not that the request ran long.
+      if (performance.now() - due > SUSPENSION_LATENESS_MS) this.startDeadline();
+      else this.recover(new SqliteOwnerError('sqlite_request_deadline'));
+    }, serving.deadlineMs);
   }
 
   /**
@@ -970,15 +985,6 @@ export class SqliteDatabase {
         if (writes) this.reads.written(written);
         rejectRequest(error);
       };
-      const arm = () => {
-        const due = performance.now() + deadlineMs;
-        return setTimeout(() => {
-          const request = this.pending.get(id)!;
-          // A timer this late means the host itself was suspended, not that the request ran long.
-          if (performance.now() - due > SUSPENSION_LATENESS_MS) request.timer = arm();
-          else this.recover(new SqliteOwnerError('sqlite_request_deadline'));
-        }, deadlineMs);
-      };
       this.pending.set(id, {
         resolve: (answer, workerMs) => {
           if (timing && workerMs !== undefined) timing.workerMs = workerMs;
@@ -1004,10 +1010,11 @@ export class SqliteDatabase {
                 reject(error);
               }
             : reject,
-        timer: arm(),
+        deadlineMs,
         writes,
         ...(describe && { describe })
       });
+      this.startDeadline();
       worker.postMessage({
         id,
         ...(describe && { describe: true }),

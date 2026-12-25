@@ -162,16 +162,6 @@ it('isolates accounts and sessions and restores hidden/empty workspaces without 
   expect(hook.result.current.tabs).toEqual([]);
   expect(hook.result.current.restored).toBe(true);
 });
-it('reuses a restored empty chooser instead of accumulating blank tabs', () => {
-  writeWorkspaceLayout('new', {
-    tabs: [{ key: 'start:1', kind: 'start', title: '新标签页' }],
-    active: 'start:1',
-    full: false
-  });
-  const { result } = renderHook(() => useWorkspaceTabs('new', true));
-  act(() => result.current.newTab());
-  expect(result.current.tabs.map((t) => t.key)).toEqual(['start:1']);
-});
 it('validates corrupt caches, deduplicates keys, and never persists previews or unknown properties', () => {
   localStorage.setItem(workspaceLayoutKey('broken'), '{');
   expect(readWorkspaceLayout('broken')).toBeUndefined();
@@ -215,7 +205,7 @@ it('validates corrupt caches, deduplicates keys, and never persists previews or 
   ).not.toThrow();
 });
 
-it('preserves the guide alongside documents while dropping unrecognized pages', () => {
+it('keeps documents while dropping retired and unrecognized pages', () => {
   localStorage.setItem(
     workspaceLayoutKey('files'),
     JSON.stringify({
@@ -235,8 +225,8 @@ it('preserves the guide alongside documents while dropping unrecognized pages', 
     })
   );
   const restored = readWorkspaceLayout('files')!;
-  expect(restored.tabs).toEqual([{ key: 'start:1', kind: 'start', title: '新标签页' }, doc, code]);
-  expect(restored.active).toBe('start:1');
+  expect(restored.tabs).toEqual([doc, code]);
+  expect(restored.active).toBe(doc.key);
   writeWorkspaceLayout('files', restored);
   expect(localStorage.getItem(workspaceLayoutKey('files'))).not.toMatch(/artifacts|private/);
 });
@@ -256,17 +246,6 @@ it('restores the last viewed tab after hiding and remounting, never a retired or
   act(() => second.result.current.close(doc.key));
   expect(second.result.current.resumeKey).toBe(code.key);
   expect(second.result.current.active).toBeNull();
-});
-
-it('retains an inactive guide in place when reloading the selected content page', () => {
-  const first = renderHook(() => useWorkspaceTabs('inactive-guide', true));
-  act(() => first.result.current.newTab());
-  const guide = first.result.current.tabs[0]!;
-  act(() => first.result.current.open(doc));
-  first.unmount();
-  const restored = renderHook(() => useWorkspaceTabs('inactive-guide', true));
-  expect(restored.result.current.tabs).toEqual([guide, doc]);
-  expect(restored.result.current.active).toBe(doc.key);
 });
 
 it('replaces the launch chooser with a resource tab, persists only its descriptor and deduplicates reopening', () => {

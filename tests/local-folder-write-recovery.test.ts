@@ -62,6 +62,10 @@ it.each([
   ['edit-before', 'cancelled'],
   ['edit-before', 'edit-retry'],
   ['edit-after', 'recover'],
+  ['write-before-receipt', 'recover'],
+  ['edit-before-receipt', 'recover'],
+  ['write-after-receipt', 'recover'],
+  ['edit-after-receipt', 'recover'],
   ['edit-after', 'user-edit'],
   ['before', 'revoke'],
   ['after', 'revoke'],
@@ -69,7 +73,7 @@ it.each([
   ['before', 'replace'],
   ['after', 'replace']
 ])(
-  'reconciles the original folder write after SIGKILL %s replacement with %s',
+  'reconciles the original folder write after SIGKILL at %s with %s',
   async (point, following) => {
     const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-folder-crash-')));
     const folder = join(root, 'repository');
@@ -97,8 +101,11 @@ it.each([
         await rename(replacement, file);
       }
       const stage = (await readdir(folder)).find((name) => name.startsWith('.keeco-write-'));
-      expect(stage).toBeTruthy();
-      expect((await stat(join(folder, stage!))).mode & 0o777).toBe(0o700);
+      if (point.endsWith('-receipt')) expect(stage).toBeUndefined();
+      else {
+        expect(stage).toBeTruthy();
+        expect((await stat(join(folder, stage!))).mode & 0o777).toBe(0o700);
+      }
       const before = await stat(file, { bigint: true });
       const recovered = await worker(root, following);
       const after = await stat(file, { bigint: true });
@@ -115,7 +122,8 @@ it.each([
         });
         expect(recovered.version).toBe(2);
         expect(await readFile(file, 'utf8')).toBe(committed);
-        expect(after.ino === before.ino).toBe(point.endsWith('after'));
+        expect(after.ino === before.ino).toBe(!point.endsWith('before'));
+        if (point.endsWith('-receipt')) expect(after.ctimeNs).toBe(before.ctimeNs);
         expect(after.mode & 0o777n).toBe(0o444n);
         const replay = await worker(root, 'recover');
         expect(replay.error).toBeUndefined();
@@ -147,7 +155,14 @@ it.each([
         expect(recovered.error).toBeTruthy();
         if (following === 'user-edit')
           expect(await readFile(file, 'utf8')).toBe('user saved after publication');
-        if (following === 'replace' || following === 'user-edit')
+        if (following === 'correction') {
+          expect(recovered.receipt).toMatchObject({
+            outcome: 'external-unknown',
+            reason: 'host_interrupted'
+          });
+          expect(await readFile(file, 'utf8')).toBe(original);
+          expect(await readdir(folder)).not.toContain(stage);
+        } else if (following === 'replace' || following === 'user-edit')
           expect([null, 'external-unknown']).toContain(recovered.receipt?.outcome ?? null);
         else expect(recovered.receipt).toBeNull();
         if (following === 'revoke') expect(await readdir(folder)).not.toContain(stage);

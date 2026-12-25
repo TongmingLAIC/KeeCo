@@ -1,6 +1,7 @@
 import { newEntityId } from '@keeco/ids';
 import {
   buildExecutionBinding,
+  type BoundConnectorTool,
   type CallRecord,
   type DispatchClaim,
   type ExecutionPrincipal,
@@ -22,7 +23,8 @@ export const capability = 'connector.fixture.read';
 export async function dispatched(
   store: RunStore,
   claim: (call: CallRecord, now: Date) => Promise<DispatchClaim | null> = (_call, now) =>
-    store.claimDispatch({ workerId: 'fixture', leaseTtlMs: 30_000, now })
+    store.claimDispatch({ workerId: 'fixture', leaseTtlMs: 30_000, now }),
+  additional: readonly BoundConnectorTool[] = []
 ) {
   const now = new Date();
   const runId = newEntityId();
@@ -46,7 +48,14 @@ export async function dispatched(
           accountLabel: null,
           grantedOperations: ['read']
         }
-      }
+      },
+      ...additional.map((connector) => ({
+        capability: 'connector.' + connector.connectorId + '.read',
+        capabilityVersion: '1.0.0',
+        plugin: null,
+        operations: ['read'],
+        connector
+      }))
     ],
     skills: [],
     budget,
@@ -62,7 +71,7 @@ export async function dispatched(
     idempotencyKey: runId,
     idempotencyDigest: runId,
     prompt: '',
-    tools: [capability],
+    tools: binding.tools.map((tool) => tool.capability),
     budget,
     binding,
     principal,

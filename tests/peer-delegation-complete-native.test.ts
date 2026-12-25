@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
+import { callableTools } from '../scripts/acceptance/native-tool-result.mjs';
 import { createServer } from 'node:http';
 import { SqlDelegationOutboxStore, delegationOrderDigest } from '@keeco/session';
 import { PeerTrustError } from '@keeco/identity';
@@ -381,8 +382,8 @@ it('delegates tools and fixed materials through native plugins with remote appro
       taskCalls++;
       const expiryCase = JSON.stringify(body.messages).includes('isolated-expiry-case');
       const toolStep = expiryCase ? 1 : taskCalls;
-      const names = (body.tools ?? []).map((t: { function: { name: string } }) => t.function.name);
-      expect(names.slice().sort()).toEqual(['agent_plan', 'tools_load']);
+      const names = callableTools(body).map((t: { function: { name: string } }) => t.function.name);
+      expect(names.slice().sort()).toEqual(['agent_plan', 'tools_call', 'tools_load']);
       if (taskCalls === 2) expect(names).toContain('agent_plan');
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const delta =

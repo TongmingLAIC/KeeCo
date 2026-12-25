@@ -347,7 +347,7 @@ describe('current Run core memory receipt authorization', () => {
     const target = new NativeAgentTools({ store: f.runs as unknown as RunStore });
     try {
       await expect(target.invokeTool('agent.result', { callId: 'alias' }, f.run)).rejects.toThrow(
-        'core_memory_evidence_unavailable'
+        'resource_evidence_unavailable'
       );
     } finally {
       await target.close();

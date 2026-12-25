@@ -20,7 +20,12 @@ import type {
   PluginInstallationView,
   PluginPackageView
 } from '@keeco/agent-runtime';
-import { digest, standardMcpPluginKey, type InstalledMcpStore } from '@keeco/protocol-mcp';
+import {
+  digest,
+  standardMcpPluginKey,
+  mcpInterfaceSchemaDigest,
+  type InstalledMcpStore
+} from '@keeco/protocol-mcp';
 
 export { standardMcpPluginKey } from '@keeco/protocol-mcp';
 
@@ -272,13 +277,7 @@ export class StandardMcpPluginCatalog
           typeof revision.originalManifest['description'] === 'string'
             ? revision.originalManifest['description']
             : '';
-        const interfaceSchemaDigest = sha256(
-          tools.map((tool) => ({
-            name: tool.name,
-            inputSchema: tool.inputSchema,
-            ...(tool.outputSchema ? { outputSchema: tool.outputSchema } : {})
-          }))
-        );
+        const interfaceSchemaDigest = mcpInterfaceSchemaDigest(tools);
         const definitionRevisionDigest = pluginDefinitionDigest({
           key: pluginKey,
           interfaceSchemaDigest,

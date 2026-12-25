@@ -4,7 +4,7 @@ import { releasePluginDirectoryMetadata, type CordisInventoryEntry } from '@keec
 import { shippedBundleIcon, type HostBundle } from './host-bundle.js';
 import { hostBundles } from './host-bundles.generated.js';
 import type { Composition } from './mount.js';
-import { isControlledImplementation } from './control.js';
+import { isControlledImplementation } from '@keeco/plugin-platform/composition/portable';
 import {
   apiProfile,
   personalLocalProfile,

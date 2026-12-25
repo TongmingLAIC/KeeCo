@@ -45,6 +45,7 @@ import { ToolPluginLink } from './ToolPluginLink';
 import { PluginIdentityIcon } from '../plugins/catalog/PluginIdentityIcon';
 import { toolIcon } from './tool-presentation/toolIcon';
 import { toolFailureText } from './executionFailure';
+import { useOperationReview } from './operationReviews';
 import A2uiSurface from '@keeco/components/advanced/genui/A2uiSurface';
 import './tool-presentation/tool.css';
 
@@ -144,6 +145,10 @@ function ToolCallTree({
   const grouped = useContext(ProcessGroupContext);
   const summary = useContext(CallSummaries)?.get(item.itemId);
   const view = presentCall(item.payload, i18n.language);
+  const reviewed = useOperationReview(
+    view.status === 'unknown' ? record(item.payload)?.runId : undefined,
+    record(item.payload)?.callId ?? null
+  );
   const enterpriseProvided = record(item.payload)?.enterpriseProvided === true;
   const linkedFile = callFile(item, descendants);
   const summaryOnly = executionRelation === true || view.category === 'discovery';
@@ -279,19 +284,25 @@ function ToolCallTree({
         }
       : undefined;
   const pending = hasPendingApproval(item.payload);
-  const statusLabel = pending ? interfaceCopy('等待确认') : (summary?.status ?? view.statusLabel);
+  const statusLabel = pending
+    ? interfaceCopy('等待确认')
+    : (reviewed ?? summary?.status ?? view.statusLabel);
   const activity = view.activity;
-  const errorText = summaryOnly
-    ? (view.publicFailure ??
-      (view.error == null
+  const errorText = reviewed
+    ? undefined
+    : summaryOnly
+      ? (view.publicFailure ??
+        (view.error == null
+          ? undefined
+          : (toolFailureText(view.error, view.failureCode) ?? view.activity?.result)))
+      : view.error == null
         ? undefined
-        : (toolFailureText(view.error, view.failureCode) ?? view.activity?.result)))
-    : view.error == null
-      ? undefined
-      : formatCallValue(view.error);
-  const outputText = summary
-    ? (summary.note ?? summary.status)
-    : (activity?.result ?? (view.hasOutput ? callOutputText(view.output) : undefined));
+        : formatCallValue(view.error);
+  const outputText =
+    reviewed ??
+    (summary
+      ? (summary.note ?? summary.status)
+      : (activity?.result ?? (view.hasOutput ? callOutputText(view.output) : undefined)));
   const inputFields = record(view.input);
   const command =
     !summaryOnly && view.category === 'command'
@@ -442,7 +453,7 @@ function ToolCallTree({
         running={view.status === 'running'}
         open={expanded}
         onToggle={() => setExpanded(!expanded)}
-        status={summary?.status ?? rowStatus}
+        status={reviewed ?? summary?.status ?? rowStatus}
         grouped={grouped}
         subject={file ? undefined : subjectNode}
         fileLink={

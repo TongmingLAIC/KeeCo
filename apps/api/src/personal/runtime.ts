@@ -1,4 +1,4 @@
-import { scheduleProvider } from '../meeting-agenda.js';
+import { setTimeout as delay } from 'node:timers/promises';
 import { profileEntries } from '@keeco/plugins/composition';
 import { mountDesktopSystemPlugins } from '../desktop-system-plugins.js';
 import { ownerItemSessionOwnedTools } from '../owner-item-tools.js';
@@ -10,7 +10,6 @@ import {
 } from '@keeco/model-gateway';
 import { ExternalContentScanner } from '@keeco/plugin-platform/resources';
 import { migrateLocalConnectorCredentials } from '../local-connector-migration.js';
-import { createLocalGoalCalendarObserver } from '../local-goal-calendar.js';
 import { DesktopOriginalFiles } from '../desktop-original-files.js';
 import { DesktopProjectAccess } from '../desktop-project-access.js';
 import { requestPrincipal, type StoredHost } from '../host.js';
@@ -129,10 +128,16 @@ export async function composeRuntime(d: BootScope) {
         subjectKind: 'user' as const,
         subjectId: owner.userId
       };
-      if (!d.permissionPlugin) throw new PluginUnavailableError();
-      const binding = await d.permissionPlugin.resolve(actor);
-      const policy = runtime.context.get('permissionControl');
-      if (!binding || !policy) throw new PluginUnavailableError();
+      if (!d.permissionPlugin) throw new PluginUnavailableError('权限控制插件');
+      let binding = await d.permissionPlugin.resolve(actor);
+      let policy = runtime.context.get('permissionControl');
+      // Every tool depends on this decision, so a plugin that is just being replaced is awaited.
+      for (let waited = 0; (!binding || !policy) && waited < 5_000; waited += 250) {
+        await delay(250);
+        binding = await d.permissionPlugin.resolve(actor);
+        policy = runtime.context.get('permissionControl');
+      }
+      if (!binding || !policy) throw new PluginUnavailableError('权限控制插件');
       const decision = await policy.decide(facts);
       await d.permissionPlugin.assert(actor, binding);
       return decision;
@@ -623,15 +628,6 @@ export async function composeRuntime(d: BootScope) {
       localOwnerAuthentication: ceiling.facts.localOwnerAuthentication
     };
   };
-  const observeCalendar =
-    options.hostProfile !== 'mobile'
-      ? createLocalGoalCalendarObserver({
-          database,
-          principal: localExecutionPrincipal,
-          todos: () => runtime.context.get('personalTodos'),
-          agenda: () => scheduleProvider()?.current(runtime.context)
-        })
-      : undefined;
   // Owner facts a credential write depended on must still hold where it commits.
   const credentialOwnerChecks = new AsyncLocalStorage<
     Map<string, import('@keeco/storage').GuardStatement>
@@ -814,7 +810,6 @@ export async function composeRuntime(d: BootScope) {
     externalSkillPackages,
     authorityCeilingSource,
     localExecutionPrincipal,
-    observeCalendar,
     credentialStore,
     localHostFacts,
     localConnection,

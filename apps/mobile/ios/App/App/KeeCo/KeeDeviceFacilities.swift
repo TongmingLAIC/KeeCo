@@ -1082,7 +1082,9 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
     }
     guard data.available else { finish(job, "failed", job.folders == nil ? "data_unavailable" : "folder_unavailable"); return }
     if !data.confirms { read(); return }
-    if data.access == .refused {
+    let access = data.access
+    if access == .unavailable { finish(job, "failed", "data_unavailable"); return }
+    if access == .refused {
       if job.agentRead || (job.approved && ["location.read", "weather.read"].contains(job.action)) {
         finish(job, "failed", "permission_denied")
       } else { refuse(job, host, title: data.title, subject: data.subject) }
@@ -1096,7 +1098,12 @@ final class KeeDeviceFacilities: NSObject, PHPickerViewControllerDelegate, MFMes
     }
     // A runtime grant can start the first OS read prompt, but must not expand an add-only grant.
     let authorize = { (then: @escaping () -> Void) in
-      if data.access == .granted { then(); return }
+      switch data.access {
+      case .granted: then(); return
+      case .unavailable: self.finish(job, "failed", "data_unavailable"); return
+      case .refused: self.finish(job, "failed", "permission_denied"); return
+      case .undetermined: break
+      }
       if job.agentRead && !Self.firstReadPrompt(job.action) {
         self.finish(job, "failed", "permission_denied"); return
       }

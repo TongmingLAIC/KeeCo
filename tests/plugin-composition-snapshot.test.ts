@@ -1,6 +1,6 @@
 import { Context, Service } from '@keeco/cordis';
 import { expect, it } from 'vitest';
-import { runtimeManagementEntries } from '../packages/plugins/src/composition/projection.js';
+import { runtimeManagementEntries } from '../packages/plugin-platform/src/composition/projection.js';
 import { openComposition } from '../packages/plugins/src/composition/mount.js';
 
 it('projects market availability from actual Loader Fiber state', async () => {

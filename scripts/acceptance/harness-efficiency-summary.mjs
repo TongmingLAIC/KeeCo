@@ -98,6 +98,10 @@ function sampleMetrics(result, protocol, attemptsById) {
   const rounds = searches?.map((tool) => measured(tool.searchRound));
   const reports = calls?.map((call) => measured(call.usage?.total)).filter(Number.isFinite);
   const complete = calls?.length > 0 && reports.length === calls.length;
+  const sumMeasured = (rows, field) =>
+    rows?.length && rows.every((row) => measured(row[field]) !== null)
+      ? rows.reduce((sum, row) => sum + row[field], 0)
+      : null;
   const count = (field) =>
     tools?.every((tool) => typeof tool[field] === 'boolean')
       ? tools.filter((tool) => tool[field]).length
@@ -137,6 +141,10 @@ function sampleMetrics(result, protocol, attemptsById) {
       tokens: complete ? reports.reduce((sum, n) => sum + n, 0) : null,
       inputTokens: complete ? measured(result.efficiency?.inputTokens) : null,
       outputTokens: complete ? measured(result.efficiency?.outputTokens) : null,
+      cacheReadTokens: complete ? measured(result.efficiency?.cacheReadTokens) : null,
+      uncachedInputTokens: complete ? measured(result.efficiency?.uncachedInputTokens) : null,
+      finalCharacters: sumMeasured(result.turns, 'finalCharacters'),
+      reasoningCharacters: sumMeasured(calls, 'reasoningCharacters'),
       toolAttempts: tools?.length ?? null,
       toolCalls: count('dispatched'),
       failedToolAttempts: tools?.filter((tool) => tool.failure).length ?? null,

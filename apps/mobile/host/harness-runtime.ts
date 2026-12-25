@@ -1,4 +1,5 @@
 import type { ContextPolicyService } from '@keeco/harness';
+import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { installRuntimeServices } from './harness-services.js';
 import { mobileDeviceDiscovery } from './mobile-device-discovery.js';
 import type { MobileRuntimeService } from '@keeco/plugins/composition/bindings/mobile.runtime';
@@ -68,7 +69,6 @@ export async function openMobileHarness(input: {
   client: ModelClient;
   instructions: ExecutionInstructionProvider;
   deviceInstructions: string;
-  tools: readonly BuiltinToolContribution[];
   readTools: ReadonlySet<string>;
   target: PortableSessionTools;
   publish(frame: SessionPreviewFrame): void;
@@ -156,47 +156,52 @@ export async function openMobileHarness(input: {
     runs: { loadRunBinding: (id) => input.stores.runs.getRun(id) }
   });
   const registeredRoutes = new Set<string>();
-  const definitions = defineNativeToolDefinitions({
-    specs: input.tools.map((tool) => ({
-      id: tool.id,
-      description: tool.description,
-      schema: z.toJSONSchema(tool.schema, { io: 'input' }),
-      sideEffect: tool.sideEffect ?? 'none',
-      ...(tool.id.startsWith('device.')
-        ? {
-            // Only the native operation can distinguish a cancelled action from a successful
-            // query about a cancelled job. Keep that fact outside model-facing content.
-            presentationMeta: (_args: unknown, result: unknown) =>
-              result &&
-              typeof result === 'object' &&
-              'status' in result &&
-              result.status === 'cancelled'
-                ? { deviceCancelled: true }
-                : null
-          }
-        : {}),
-      ...(input.target.describeCapability(tool.id)?.display
-        ? { display: input.target.describeCapability(tool.id)!.display }
-        : {})
-    })),
-    runFor: async (request) => {
-      request.signal.throwIfAborted();
-      const mapping = request.runtimeSessionId
-        ? await input.ledger.resolveRunForSession(request.runtimeSessionId)
-        : null;
-      const run = mapping ? await input.stores.runs.getRun(mapping.runId) : null;
-      if (!run?.binding || run.status !== 'running' || run.barrier.active)
-        throw new Error('native_run_context_required');
-      if (run.input.sessionContext && !(await input.stores.runs.revalidateSessionRun?.(run.id))?.ok)
-        throw new Error('session_authorization_revoked');
-      request.signal.throwIfAborted();
-      return run;
-    },
-    invoke: (...args) => input.target.invokeTool(...args)
-  });
-  const discovery = definitions.find((tool) => tool.name === 'tools.load');
-  if (discovery) {
-    const catalog = new Map(definitions.map((tool) => [tool.name, tool]));
+  const catalog = new Map<string, ToolDefinition>();
+  const define = (tool: BuiltinToolContribution) =>
+    defineNativeToolDefinitions({
+      specs: [
+        {
+          id: tool.id,
+          description: tool.description,
+          schema: z.toJSONSchema(tool.schema, { io: 'input' }),
+          sideEffect: tool.sideEffect ?? 'none',
+          ...(tool.id.startsWith('device.')
+            ? {
+                // Only the native operation can distinguish a cancelled action from a successful
+                // query about a cancelled job. Keep that fact outside model-facing content.
+                presentationMeta: (_args: unknown, result: unknown) =>
+                  result &&
+                  typeof result === 'object' &&
+                  'status' in result &&
+                  result.status === 'cancelled'
+                    ? { deviceCancelled: true }
+                    : null
+              }
+            : {}),
+          ...(input.target.describeCapability(tool.id)?.display
+            ? { display: input.target.describeCapability(tool.id)!.display }
+            : {})
+        }
+      ],
+      runFor: async (request) => {
+        request.signal.throwIfAborted();
+        const mapping = request.runtimeSessionId
+          ? await input.ledger.resolveRunForSession(request.runtimeSessionId)
+          : null;
+        const run = mapping ? await input.stores.runs.getRun(mapping.runId) : null;
+        if (!run?.binding || run.status !== 'running' || run.barrier.active)
+          throw new Error('native_run_context_required');
+        if (
+          run.input.sessionContext &&
+          !(await input.stores.runs.revalidateSessionRun?.(run.id))?.ok
+        )
+          throw new Error('session_authorization_revoked');
+        request.signal.throwIfAborted();
+        return run;
+      },
+      invoke: (...args) => input.target.invokeTool(...args)
+    })[0]!;
+  const bindDiscovery = (discovery: ToolDefinition) => {
     registerSessionInitialTools(discovery, async (runId) => {
       const run = await input.stores.runs.getRun(runId);
       const principal = run?.input.principal;
@@ -265,11 +270,22 @@ export async function openMobileHarness(input: {
         names.filter(mobileDeviceDiscovery(run.input.prompt, run.input.sessionContext).accepts)
       );
     });
-  }
-  for (const definition of definitions) ctx.tools.register(definition);
-  // Authorization projects the exact registered schemas, including the shared
-  // native bridge constraints; it must not reconstruct a second definition.
-  const unregisterCapabilities = input.capabilityCatalog.register(definitions);
+  };
+  const unregisterCapabilities = input.target.follow((tool) => {
+    const definition = define(tool);
+    if (definition.name === 'tools.load') bindDiscovery(definition);
+    const releases = [
+      ctx.tools.register(definition),
+      // Authorization projects the exact registered schemas, including the shared
+      // native bridge constraints; it must not reconstruct a second definition.
+      input.capabilityCatalog.register([definition])
+    ];
+    catalog.set(definition.name, definition);
+    return () => {
+      catalog.delete(definition.name);
+      for (const release of releases) release();
+    };
+  });
   const orchestrator = new AgentRunOrchestrator({
     bootstrap: { activeGeneration: generation },
     ledger: input.ledger,

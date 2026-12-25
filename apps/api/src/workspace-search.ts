@@ -23,7 +23,6 @@ export type {
 } from '@keeco/contracts/workspace-search';
 import { PluginUnavailableError } from './plugin-errors.js';
 import { listedPublication } from './file-publications.js';
-import { pgExecutor } from '@keeco/storage';
 import { SqlSessionSearch, type SqlProjects } from '@keeco/session';
 import type { webPluginPolicy } from './web-plugin-policy.js';
 
@@ -359,7 +358,6 @@ export function registerWorkspaceSearchRoutes(
       query: string,
       take: number
     ) => Promise<SearchRow[]>;
-    withNotificationRead?<T>(request: FastifyRequest, action: () => Promise<T>): Promise<T>;
   }
 ): void {
   app.post(workspaceSearchRoute.path, async (request, reply) => {
@@ -423,25 +421,6 @@ export function registerWorkspaceSearchRoutes(
               if (source.category === 'files')
                 return searchFileObjects(pool, options.contentStore, sql, subject, query, take);
               const params = [subject.tenantId, subject.userId, query, take, 0];
-              if (source.category === 'other') {
-                if (options.withNotificationRead) {
-                  try {
-                    return await options.withNotificationRead(request, () =>
-                      pgExecutor(pool).query<SearchRow>(sql, params)
-                    );
-                  } catch (error) {
-                    if (
-                      !(error instanceof PluginUnavailableError) &&
-                      !(error instanceof Error && 'statusCode' in error && error.statusCode === 403)
-                    )
-                      throw error;
-                  }
-                }
-                return pool.query<SearchRow>(
-                  automationSearch + ' ORDER BY updated_at DESC LIMIT $4 OFFSET $5',
-                  params
-                );
-              }
               if (source.category === 'capabilities') params.push(parsed.data.language);
               return pool.query<SearchRow>(sql, params);
             })

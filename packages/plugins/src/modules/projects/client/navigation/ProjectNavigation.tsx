@@ -4,7 +4,7 @@ import { moveSessionToProject, PROJECT_DRAG_TYPE } from '../pages/sessionOrganiz
 import type { SessionSummary } from '@keeco/shared/pluginUI/sessionHistory';
 import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailure';
 import { StateIcon, StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { sessionTitle } from '@keeco/shared/sessionTitle';
+import { sessionTooltip } from '@keeco/shared/sessionTitle';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import {
@@ -342,6 +342,7 @@ export function SidebarProjects({
           <div className="sess-project-heading">
             <h2>
               <SidebarSectionButton
+                inline={!mobile}
                 htmlType="button"
                 className="sess-section-toggle"
                 aria-expanded={!preferences.sectionCollapsed}
@@ -875,7 +876,7 @@ function ProjectTreeRow({
                       state={home ? { sessionReturnTo: '/' } : undefined}
                       onClick={onOpen}
                       aria-current={session.id === activeId ? 'page' : undefined}
-                      title={sessionTitle(session)}
+                      title={sessionTooltip(session)}
                     >
                       <NativeAgentBadge
                         iconOnly

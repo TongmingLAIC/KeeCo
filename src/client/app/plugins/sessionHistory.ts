@@ -10,6 +10,7 @@ interface HistoryPresentation {
   id: string;
   title(): string;
   Icon: LucideIcon;
+  OutlineIcon?: LucideIcon;
   describe(entry: HistoryEntry):
     | {
         grouped: boolean;

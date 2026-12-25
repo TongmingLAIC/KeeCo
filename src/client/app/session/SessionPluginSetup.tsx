@@ -9,6 +9,7 @@ import { AuthContext } from '@keeco/shared/auth';
 import { authSubjectId, authSubjectKind } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { ConnectionPluginStep } from '@keeco/shared/pluginUI/connections';
+import { connectionRemainingMs } from '@keeco/shared/pluginUI/connectionDeadline';
 import { standardPluginActionFailure } from '../plugins/catalog/standardFailure';
 import {
   applyPluginLifecycle,
@@ -51,10 +52,10 @@ type Step = ConnectionPluginStep | 'ready' | null;
 type StepProps = {
   target: PluginLifecycleTarget;
   children(step: Step): ReactNode;
-  expiresAt?: string;
+  request?: ConnectionInteractionView;
 };
 
-function PluginStep({ target, children, expiresAt }: StepProps) {
+function PluginStep({ target, children, request }: StepProps) {
   useInterfaceLanguage();
   const user = useContext(AuthContext)?.user;
   const client = useQueryClient();
@@ -70,23 +71,18 @@ function PluginStep({ target, children, expiresAt }: StepProps) {
   const [review, setReview] = useState<PluginLifecycle>();
   const [failure, setFailure] = useState('');
   const [expired, setExpired] = useState(false);
+  useEffect(() => () => mutation.current?.abort(), []);
   useEffect(() => {
-    const remaining = expiresAt ? Date.parse(expiresAt) - Date.now() : Infinity;
+    const remaining = request ? connectionRemainingMs(request) : Infinity;
     const timer =
       remaining < 2 ** 31
-        ? setTimeout(
-            () => {
-              mutation.current?.abort();
-              setExpired(true);
-            },
-            Math.max(0, remaining)
-          )
+        ? setTimeout(() => {
+            mutation.current?.abort();
+            setExpired(true);
+          }, Math.ceil(remaining))
         : undefined;
-    return () => {
-      clearTimeout(timer);
-      mutation.current?.abort();
-    };
-  }, [expiresAt]);
+    return () => clearTimeout(timer);
+  }, [request]);
   function refresh() {
     setFailure('');
     void query.refetch();
@@ -137,8 +133,7 @@ function PluginStep({ target, children, expiresAt }: StepProps) {
         ? copy(connection ? '启用并继续' : '启用插件')
         : copy(connection ? '安装并继续' : '安装并启用');
   async function apply() {
-    if (!plugin || mutation.current || (expiresAt && Date.parse(expiresAt) <= Date.now()))
-      return false;
+    if (!plugin || mutation.current || (request && !connectionRemainingMs(request))) return false;
     const controller = new AbortController();
     mutation.current = controller;
     setReview(plugin);
@@ -148,7 +143,7 @@ function PluginStep({ target, children, expiresAt }: StepProps) {
       return (
         !controller.signal.aborted &&
         result.kind === 'ready' &&
-        (!expiresAt || Date.parse(expiresAt) > Date.now())
+        (!request || connectionRemainingMs(request) > 0)
       );
     } catch (cause) {
       if (!controller.signal.aborted) {
@@ -218,7 +213,7 @@ export function ConnectionPluginSetup({
   if (
     !authSubjectId(user) ||
     (request.status !== 'pending' && !(request.status === 'selected' && !request.ready)) ||
-    Date.parse(request.expiresAt) <= Date.now()
+    !connectionRemainingMs(request)
   )
     return children();
   const { providerId } = request.requirement;
@@ -236,7 +231,7 @@ export function ConnectionPluginSetup({
         request.expiresAt
       ])}
       target={{ providerId }}
-      expiresAt={request.expiresAt}
+      request={request}
     >
       {(step) => children(step && step !== 'ready' ? step : undefined)}
     </PluginStep>

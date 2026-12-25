@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { expect, it, vi } from 'vitest';
+import { callableToolNames } from '../scripts/acceptance/native-tool-result.mjs';
 import { SessionResources } from '@keeco/session';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
@@ -41,7 +42,7 @@ it('submits a plan from a normal Session and pairs the graph result with the ini
       );
       return;
     }
-    const tools = body.tools?.map((t: { function: { name: string } }) => t.function.name) ?? [];
+    const tools = callableToolNames(body);
     steps.push({ tools, messages: body.messages });
     const planTurn =
       planning &&
@@ -202,6 +203,28 @@ it('submits a plan from a normal Session and pairs the graph result with the ini
         current: async () => ({ keyId: 'test', key }),
         historical: async () => null,
         chooseProjectDirectory: async () => join(root, 'project'),
+        systemRecordActions: async () => ['events.list', 'reminders.list', 'reminders.create'],
+        systemRecords: async (request) => {
+          if (request.kind !== 'run') return { status: 'access', access: 'granted' };
+          if (request.action === 'events.list') return { status: 'records', records: [] };
+          if (request.action !== 'reminders.list') throw new Error('unexpected write');
+          const next = request.input['cursor'] === '1';
+          return {
+            status: 'records',
+            records: [
+              {
+                ref: next ? 'second' : 'first',
+                title: next ? '待办 0' : '待办 1',
+                notes: '',
+                completed: false,
+                list: '本机',
+                priority: 'none',
+                recurring: false
+              }
+            ],
+            ...(next ? {} : { cursor: '1' })
+          };
+        },
         close: async () => {}
       }
     });
@@ -397,11 +420,12 @@ it('submits a plan from a normal Session and pairs the graph result with the ini
     expect(failed?.content).toContain('session_member_result_unavailable');
     expect(failed?.content).not.toContain('独立结论 47');
 
-    await setLocalPluginAvailability(host, headers, boot.owner.ownerId, 'agenda', [
-      'agenda.events.read'
+    await setLocalPluginAvailability(host, headers, boot.owner.ownerId, 'calendar', [
+      'os.events.list'
     ]);
-    for (let index = 0; index < 51; index++)
-      await api('/api/v1/personal-todos', { title: `待办 ${index}`, commandKey: `plan-${index}` });
+    await setLocalPluginAvailability(host, headers, boot.owner.ownerId, 'desktop-reminders', [
+      'os.reminders.list'
+    ]);
     const applicationPlan = {
       version: 'session-plan/v1',
       title: '对照日程与待办',
@@ -412,13 +436,13 @@ it('submits a plan from a normal Session and pairs the graph result with the ini
             calendar: [
               {
                 id: 'A',
-                op: 'agenda_events_read',
-                args: { from: { input: 'from' }, until: { input: 'until' } }
+                op: 'os_events_list',
+                args: { startAt: { input: 'from' }, endAt: { input: 'until' } }
               }
             ],
-            todos: [{ id: 'B', op: 'todos.read', args: {} }]
+            todos: [{ id: 'B', op: 'os.reminders.list', args: {} }]
           },
-          join: { mode: 'all', export: { events: 'calendar.A.events', todos: 'todos.B.todos' } }
+          join: { mode: 'all', export: { events: 'calendar.A.events', todos: 'todos.B.reminders' } }
         }
       ],
       return: ['events', 'todos']
@@ -434,9 +458,9 @@ it('submits a plan from a normal Session and pairs the graph result with the ini
       expect(child?.status).toBe('succeeded');
       const calls = await host.runs!.store.listCalls(String(child!.id));
       expect(calls.map((call) => call.capabilityId).sort()).toEqual([
-        'agenda.events.read',
-        'todos.read',
-        'todos.read'
+        'os.events.list',
+        'os.reminders.list',
+        'os.reminders.list'
       ]);
     }
     applications = {
@@ -444,14 +468,14 @@ it('submits a plan from a normal Session and pairs the graph result with the ini
       steps: [
         {
           id: 'C',
-          op: 'todos.delete',
-          args: { id: { literal: 'x' }, expectedRevision: { literal: 1 } }
+          op: 'os.reminders.create',
+          args: { title: { literal: '待办 0' } }
         }
       ],
-      return: ['C.id']
+      return: ['C.ref']
     };
     const refused = await turn(added.json().id);
-    expect(planReply()).toContain('session_plan_operation_unsupported:todos.delete');
+    expect(planReply()).toContain('session_plan_operation_unsupported:os.reminders.create');
     expect(refused.runs).toHaveLength(1);
 
     await mkdir(join(root, 'project'));

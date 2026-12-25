@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, type ComponentType } from 'react';
+import { createContext, useContext, useMemo, type ComponentType, type ReactNode } from 'react';
 import type { apiRequest } from '@keeco/shared/api/client';
 import type { FileEntry } from '@keeco/shared/api/types/files';
 import type { FileAccessFailure } from '@keeco/shared/domain/fileAccess';
@@ -16,6 +16,8 @@ export interface FileBytesPreviewProps {
   name: string;
   mediaType: string;
   bytes: Uint8Array;
+  /** Owner actions such as download; the viewer shows them among its own controls. */
+  actions?: ReactNode;
   onFailure: (message: string) => void;
 }
 

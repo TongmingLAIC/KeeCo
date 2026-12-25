@@ -17,7 +17,7 @@ import { feishuInstalledDescriptions } from './calendar-releases.js';
 import {
   ResourcePreparationPoller,
   ResourcePreparationWork
-} from '../../composition/resource-preparation-poller.js';
+} from '@keeco/plugin-platform/composition';
 
 /** Enable has a new control plan ID, but may retain the exact admitted graph.
  * Never use a failed candidate or another installation to establish retention. */

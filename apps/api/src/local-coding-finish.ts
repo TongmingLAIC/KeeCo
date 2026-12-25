@@ -1,3 +1,4 @@
+import { resourceOperation } from '@keeco/plugins/composition/resource-policy';
 import { HarnessError } from '@keeco/harness/runtime/types';
 import type { Context } from '@keeco/cordis';
 import type { RunRecord } from '@keeco/agent-runtime';
@@ -160,7 +161,8 @@ export async function verifyLocalCodingFinish(
   sessionId: string,
   runId: string,
   checks: SessionFinishChecks = { editPaths: [] },
-  files?: FileChecks
+  files?: FileChecks,
+  verifiedCases?: () => Promise<boolean>
 ) {
   const { operations, touches, unattributed, moved, running } = await localFileChanges(db, runId);
   if (running)
@@ -198,6 +200,16 @@ export async function verifyLocalCodingFinish(
     );
   }
   const review = await execution.reviewTestedSource(actor, rootId, sessionId, runId, requiresTest);
+  // A complete offline suite can supply a missing full test, never excuse an outstanding check.
+  if (
+    !review.ok &&
+    requiresTest &&
+    !checks.goalVerificationCallIds &&
+    review.issues.length === 1 &&
+    review.issues[0]?.reason === 'missing-full' &&
+    (await verifiedCases?.())
+  )
+    return;
   if (!review.ok)
     throw new HarnessError(
       `No passing test receipt for required checks on the current files (${review.issues.length} outstanding). ${JSON.stringify(review.issues.slice(0, 4))}. Inspect executionId with project.process.review. Resolve unknown outcomes and missing inputs first. Rerun failed or stale checks with the same command, cwd and sourcePaths after corrections. For missing-full, run a relevant test without sourcePaths.${kept.length ? ` This Run created ${JSON.stringify(kept.slice(0, 4))}. Remove any that only helped with this task: a removed helper needs no test.` : ''}`,
@@ -260,7 +272,14 @@ export async function openCodingDelivery(
   run: Pick<RunRecord, 'id' | 'binding'>,
   verify: () => Promise<void>
 ): Promise<OpenDelivery[]> {
-  if (!run.binding?.tools.some((tool) => tool.capability === 'project.process.run')) return [];
+  if (
+    !run.binding?.tools.some(
+      ({ capability }) =>
+        capability === 'project.process.run' ||
+        capability === resourceOperation('verifyProjectCases')
+    )
+  )
+    return [];
   const { rows } = await db.query(
     `SELECT provider_or_tool AS tool, call_id, json_extract(intent,'$.arguments.path') AS path
        FROM agent_call_correlations WHERE run_id=? AND kind='tool'

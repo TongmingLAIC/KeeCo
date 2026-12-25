@@ -1,5 +1,8 @@
 import type { AppStoreOwner } from '@keeco/contracts';
-import type { InstallationProvider, InstallationScope } from '../installation-providers.js';
+import type {
+  InstallationProvider,
+  InstallationScope
+} from '@keeco/plugin-platform/composition/portable';
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- Each provider declares the services it owns.
 export interface ResourceExtensions {}

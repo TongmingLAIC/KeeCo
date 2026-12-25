@@ -1,9 +1,69 @@
 import { forwardRef } from 'react';
-import type { LucideIcon, LucideProps } from 'lucide-react';
-import { spectrumArtwork, type SpectrumIconName } from '../assets/spectrum';
+import {
+  Activity,
+  Database,
+  File,
+  FileArchive,
+  FileAudio,
+  FileBraces,
+  FileCode,
+  FileCog,
+  FileImage,
+  FilePen,
+  FilePlay,
+  FileSpreadsheet,
+  FileTerminal,
+  FileText,
+  FileType,
+  Folder,
+  FolderOpen,
+  FolderTree,
+  LayoutGrid,
+  Monitor,
+  NotebookText,
+  PanelTop,
+  Subtitles,
+  type LucideIcon,
+  type LucideProps
+} from 'lucide-react';
+import { spectrumArtwork } from '../assets/spectrum';
 import './SpectrumIcon.css';
 
-export type { SpectrumIconName } from '../assets/spectrum';
+const icons = {
+  ...spectrumArtwork,
+  chart: Activity,
+  desktop: Monitor,
+  directory: FolderTree,
+  document: FileText,
+  folder: Folder,
+  'folder-open': FolderOpen,
+  template: LayoutGrid,
+  'file-archive': FileArchive,
+  'file-audio': FileAudio,
+  'file-code': FileCode,
+  'file-config': FileCog,
+  'file-csv': FileSpreadsheet,
+  'file-design': FilePen,
+  'file-font': FileType,
+  'file-html': FileCode,
+  'file-image': FileImage,
+  'file-json': FileBraces,
+  'file-markdown': FileText,
+  'file-notebook': NotebookText,
+  'file-pdf': FileText,
+  'file-script': FileTerminal,
+  'file-sheet': FileSpreadsheet,
+  'file-slides': PanelTop,
+  'file-sql': Database,
+  'file-style': FileCode,
+  'file-subtitle': Subtitles,
+  'file-text': FileText,
+  'file-unknown': File,
+  'file-vector': FileImage,
+  'file-video': FilePlay,
+  'file-word': FileText
+};
+export type SpectrumIconName = keyof typeof icons;
 
 /** Navigation glyphs use their optical inset. Standalone marks can fit the artwork to their slot. */
 export const SpectrumIcon = forwardRef<
@@ -13,8 +73,28 @@ export const SpectrumIcon = forwardRef<
   { name, size = 24, fitArtwork = false, className, children, ...props },
   ref
 ) {
-  const variants = [...spectrumArtwork[name]].sort((a, b) => a.size - b.size);
+  const source = icons[name];
   const requested = Number(size) || 24;
+  const classes = ['keeco-spectrum-icon', className].filter(Boolean).join(' ');
+  if (!Array.isArray(source)) {
+    const Icon = source;
+    return (
+      <Icon
+        strokeWidth={requested > 24 ? 1.5 : 1.7}
+        {...props}
+        ref={ref}
+        size={size}
+        className={classes}
+        fill="none"
+        aria-hidden="true"
+        focusable="false"
+        data-spectrum-icon={name}
+      >
+        {children}
+      </Icon>
+    );
+  }
+  const variants = [...source].sort((a, b) => a.size - b.size);
   const artwork =
     variants.find((item) => item.size === requested) ??
     variants.find((item) => item.size >= requested) ??
@@ -23,7 +103,7 @@ export const SpectrumIcon = forwardRef<
     <svg
       {...props}
       ref={ref}
-      className={['keeco-spectrum-icon', className].filter(Boolean).join(' ')}
+      className={classes}
       width={size}
       height={size}
       viewBox={

@@ -1,3 +1,4 @@
+import { CalendarClock } from 'lucide-react';
 import type { HistoryEntry } from '@keeco/shared/pluginUI/sessionHistory';
 import type { ProjectSessionEntry } from '@keeco/contracts';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
@@ -16,6 +17,7 @@ export const automationHistory = {
   id: 'scheduled-session-list',
   title: () => interfaceCopy('定时任务运行记录'),
   Icon: spectrumIcons.calendar,
+  OutlineIcon: CalendarClock,
   describe(entry: HistoryEntry) {
     if (!entry.scheduledTask && !entry.scheduledAt && !entry.scheduledTaskName) return;
     return {

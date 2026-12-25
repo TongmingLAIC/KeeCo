@@ -97,15 +97,27 @@ export async function assertLocalOverwrite(
   )
     return missing();
 
-  const evidence = await runs.readNativeToolEvidenceBatch(
-    native.runId,
-    pages.map((p) => p.callId)
+  // The request may repeat reads of earlier turns. Only this Run and those in its sealed context
+  // can own one.
+  const digests = new Map(pages.map((page) => [page.callId as string, page.digest as string]));
+  const owners = await db.query(
+    `SELECT run_id, json_group_array(call_id) AS call_ids FROM agent_call_correlations
+     WHERE call_id IN (SELECT value FROM json_each(?)) AND kind = 'tool'
+       AND dispatch_state = 'completed' AND receipt_outcome = 'succeeded'
+       AND (run_id = ? OR run_id IN (
+         SELECT json_extract(s.value, '$.runId') FROM agent_runs r
+         JOIN json_each(r.input, '$.sessionContext.sections') s WHERE r.id = ?))
+     GROUP BY run_id`,
+    [JSON.stringify([...digests.keys()]), native.runId, native.runId]
   );
-  if (!evidence) return missing();
   const ranges: { start: number; end: number }[] = [];
-  for (const [index, read] of evidence.entries()) {
+  const evidence = await Promise.all(
+    owners.rows.map((owner) =>
+      runs.readNativeToolEvidenceBatch(String(owner.run_id), JSON.parse(String(owner.call_ids)))
+    )
+  );
+  for (const read of evidence.flatMap((batch) => batch ?? [])) {
     if (
-      read.callId !== pages[index].callId ||
       currentCapabilityId(read.tool) !== 'workspace.files.read' ||
       !read.arguments ||
       JSON.parse(read.arguments.content)?.path !== file.path
@@ -124,7 +136,7 @@ export async function assertLocalOverwrite(
       !Number.isSafeInteger(page.offset) ||
       page.offset < 0 ||
       typeof page.text !== 'string' ||
-      executionValueDigest(page) !== pages[index].digest
+      executionValueDigest(page) !== digests.get(read.callId)
     )
       continue;
     const end = page.offset + page.text.length;

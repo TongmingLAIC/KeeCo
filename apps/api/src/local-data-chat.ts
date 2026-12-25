@@ -12,6 +12,7 @@ import {
   createDataMaintenanceSourceAuthorizer
 } from './local-data-history-source.js';
 import {
+  createDataRunResultAuthorizer,
   createLocalDataModelSourceValidator,
   createNativeDataModelSourceValidator
 } from './local-data-model-sources.js';
@@ -55,6 +56,7 @@ export function mountLocalDataChat(options: AnalysisOptions) {
     assertSessionMaintenanceEvidenceScope,
     createDataHistorySourceAuthorizer,
     createDataMaintenanceSourceAuthorizer,
+    createDataRunResultAuthorizer,
     createLocalDataModelSourceValidator,
     createNativeDataModelSourceValidator,
     boundDataGenerationBody,

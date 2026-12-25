@@ -308,23 +308,13 @@ export const feedbackApi = {
 // ---- Employee notifications ----
 
 export const notificationsApi = {
-  list: (params?: { limit?: number; connectionId?: string }) =>
-    params?.connectionId
-      ? apiCommand<AppNotificationsResponse>('/api/v1/account/resources/todos', {
-          connectionId: params.connectionId,
-          input: { action: 'notifications', limit: params.limit ?? 20 }
-        })
-      : apiQuery<AppNotificationsResponse>('/api/v1/notifications', { query: asQuery(params) }),
-  markRead: (id: string, connectionId?: string) =>
-    connectionId
-      ? apiCommand<AppNotificationReadReceipt>('/api/v1/account/resources/todos', {
-          connectionId,
-          input: { action: 'notification-read', id }
-        })
-      : apiCommand<AppNotificationReadReceipt>(
-          `/api/v1/notifications/${encodeURIComponent(id)}/read`,
-          {}
-        )
+  list: (params?: { limit?: number }) =>
+    apiQuery<AppNotificationsResponse>('/api/v1/notifications', { query: asQuery(params) }),
+  markRead: (id: string) =>
+    apiCommand<AppNotificationReadReceipt>(
+      `/api/v1/notifications/${encodeURIComponent(id)}/read`,
+      {}
+    )
 };
 
 // ---- Identity: tenants (center) ----

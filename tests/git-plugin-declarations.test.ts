@@ -5,7 +5,7 @@ import {
   createRepositoryHostingConnector,
   createRepositoryReadConnector
 } from '@keeco/repository-hosting';
-import { adaptLegacyConnector, type ConnectorDefinition } from '@keeco/connections';
+import { type ConnectorDefinition } from '@keeco/connections';
 import { parseManifest } from '@keeco/imports/manifest';
 import { readHostBundle } from '@keeco/plugins/composition';
 import { repositoryProtocol } from '@keeco/plugins/composition/repository-protocols';
@@ -19,8 +19,7 @@ const providers = ['github', 'gitee'] as const;
 type Provider = (typeof providers)[number];
 type Declaration = {
   kind: string;
-  connector: string;
-  operation: string;
+  dataClasses: string[];
   title: string;
   version: string;
   effect: string;
@@ -41,7 +40,9 @@ function declaredOperations(provider: Provider) {
 }
 
 /** Both connectors of a provider, with every trusted host port present. */
-function registeredOperations(provider: Provider) {
+function registeredOperations(
+  provider: Provider
+): Map<string, ConnectorDefinition['operations'][number]> {
   const adapter = createRepositoryHostingConnector(repositoryProtocol(provider), {
     cloneJobs: { list: never, get: never, cancel: never, reviewRecovery: never, recover: never },
     push: {
@@ -61,13 +62,13 @@ function registeredOperations(provider: Provider) {
     cloneProject: never
   });
   const definitions: ConnectorDefinition[] = [
-    adaptLegacyConnector(adapter, { provider }),
+    adapter,
     createRepositoryReadConnector(repositoryProtocol(provider))
   ];
   return new Map(
     definitions.flatMap((definition) =>
       definition.operations.map(
-        (operation) => [`${definition.id}:${operation.id}`, operation] as const
+        (operation) => [`${definition.id}.${operation.id}`, operation] as const
       )
     )
   );
@@ -77,9 +78,10 @@ for (const provider of providers) {
   it(`${provider} names the input schema of every connector operation after that operation`, () => {
     const schemas = Object.keys(JSON.parse(source(`${provider}/schemas/operations.json`)).$defs);
     for (const [id, operation] of declaredOperations(provider)) {
-      expect(schemas, id).toContain(`${provider}.${operation.operation}`);
+      const action = Object.values(operation.permissions)[0]!.action;
+      expect(schemas, id).toContain(`${provider}.${action}`);
       expect(operation.input?.$ref, id).toBe(
-        `schemas/operations.json#/$defs/${provider}.${operation.operation}`
+        `schemas/operations.json#/$defs/${provider}.${action}`
       );
     }
   });
@@ -87,24 +89,24 @@ for (const provider of providers) {
   it(`${provider} declares what its connectors register`, () => {
     const registered = registeredOperations(provider);
     const declared = declaredOperations(provider);
-    expect([...registered.keys()].sort()).toEqual(
-      declared.map(([, operation]) => `${operation.connector}:${operation.operation}`).sort()
-    );
+    expect([...registered.keys()].sort()).toEqual(declared.map(([id]) => id).sort());
     for (const [id, operation] of declared) {
-      const actual = registered.get(`${operation.connector}:${operation.operation}`)!;
+      const actual = registered.get(id)!;
       expect(
         {
           title: actual.title,
           version: actual.version,
           effect: actual.effect,
           resourceType: actual.resourceType,
-          action: operation.operation
+          dataClasses: actual.dataClasses,
+          action: actual.id
         },
         id
       ).toEqual({
         title: operation.title,
         version: operation.version,
         effect: operation.effect,
+        dataClasses: operation.dataClasses,
         resourceType: Object.values(operation.permissions)[0]!.resourceType,
         action: Object.values(operation.permissions)[0]!.action
       });

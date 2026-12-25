@@ -54,7 +54,6 @@ import { bindMessageTools } from '@keeco/components/advanced/conversation/messag
 import type { DeliveryMedia } from './SessionMedia';
 import { PluginDeliveryMessage } from './PluginDeliveryMessage';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { GoalCompletion } from './GoalCompletion';
 import {
   MessageActionButton,
@@ -160,6 +159,7 @@ import { HostQuestionReply } from './dsh/HostQuestionReply';
 import { QuestionResultSequence } from './QuestionResultSequence';
 import { ApprovalResult } from '../genui/ApprovalResult';
 import { callSummary, CallSummaries } from '../plugins/recordedCalls';
+import { SessionReviews, useOperationReview } from './operationReviews';
 import { approvalResultStatus } from '../genui/approvalPresentation';
 import ReplyFeedback from './ReplyFeedback';
 import { completedReplyRun } from './productTaskObservations';
@@ -203,6 +203,7 @@ export interface BranchFrom {
 }
 
 interface SessionTimelineProps {
+  operationReviews?: import('./sessionApi').OperationReviews | undefined;
   deliveries?: readonly SessionResourceLink[] | undefined;
   /** Compact assistant entry: current exchange and results; full history remains in the main session. */
   presentation?: 'full' | 'assistant' | 'member';
@@ -254,6 +255,7 @@ interface SessionTimelineProps {
   /** The branch being created, as `${placement}:${inputSeq}`. */
   branching?: string;
   onOpenSession?: (sessionId: string) => void;
+  onOpenGoals?: (() => void) | undefined;
 }
 
 interface ItemPayload {
@@ -281,6 +283,7 @@ interface ItemPayload {
   rejected?: boolean;
   retrying?: boolean;
   sourceRevisionChanged?: boolean;
+  historyWithheld?: boolean;
   collaborationSourcesChanged?: boolean;
   collaborationSourceRevisions?: {
     kind: string;
@@ -429,6 +432,9 @@ function FailureMessage({
   const viewer = useContext(AuthContext)?.user;
   const payload = payloadOf(item);
   const recovery = isRunRecoveryFailure(payload);
+  const reviewed = useOperationReview(
+    payload.failure?.code === 'unknown_side_effect' ? payload.runId : undefined
+  );
   const toolRecovery = !recovery && toolRetryStopReason(payload);
   const failedItem =
     toolRecovery && payload.runId
@@ -443,7 +449,7 @@ function FailureMessage({
   const toolReason =
     failedCall &&
     (failedCall.publicFailure ?? toolFailureText(failedCall.error, failedCall.failureCode));
-  const reason = toolReason ?? knownFailureText(payload);
+  const reason = reviewed ?? toolReason ?? knownFailureText(payload);
   const description =
     failedCall && !failedCall.localFileAction && reason
       ? interfaceCopy('{{v0}} · {{v1}}', { v0: failedCall.label, v1: reason })
@@ -515,6 +521,7 @@ function messageSourceHref(search: string, itemId: string): string {
 }
 
 const ViewerDeviceContext = createContext<string | undefined>(undefined);
+const OpenGoalsContext = createContext<(() => void) | undefined>(undefined);
 
 function UserMessageItem({
   item,
@@ -625,6 +632,11 @@ function UserMessageItem({
               v{change.from} → v{change.to}
             </span>
           ))}
+        </StatusNotice>
+      ) : null}
+      {payload.historyWithheld ? (
+        <StatusNotice as="span" tone="info" className="sess-item-flag" role="status">
+          {interfaceCopy('较早的部分资料已无法核验，本轮没有使用。需要时可让 KeeCo 重新读取。')}
         </StatusNotice>
       ) : null}
       {payload.retrying && !payload.rejected ? (
@@ -1024,7 +1036,7 @@ function PlanItem({
   completedOnly?: boolean;
 }): JSX.Element {
   useInterfaceLanguage();
-  const compact = useMobileForm();
+  const openGoals = useContext(OpenGoalsContext);
   const payload = payloadOf(item);
   const [expanded, setExpanded] = useState(false);
   // The plan's summary bar never slides backward: appending steps lowers the
@@ -1052,15 +1064,13 @@ function PlanItem({
         {payload.status === 'complete' ? <GoalCompletion completion={payload.completion} /> : null}
         {payload.objective ? <p className="sess-plan-objective">{payload.objective}</p> : null}
         {payload.status === 'paused' && goalAttentionText(payload.attention) ? (
-          <p className="sess-goal-attention">
-            {goalAttentionText(payload.attention)}{' '}
-            {interfaceCopy(
-              compact
-                ? ' 在“工具 → 更多工具 → 目标与续行”中重试。'
-                : ' 在“打开工作区 → 更多工具 → 目标与续行”中重试。'
-            )}
-          </p>
+          <p className="sess-goal-attention">{goalAttentionText(payload.attention)}</p>
         ) : null}
+        {openGoals && (
+          <ActionButton type="link" size="small" inline onClick={openGoals}>
+            {interfaceCopy('管理目标')}
+          </ActionButton>
+        )}
       </section>
     );
   const steps = payload.steps ?? [];
@@ -3338,6 +3348,7 @@ function UnplacedSessionFiles({
 }
 
 export default function SessionTimeline({
+  operationReviews,
   deliveries,
   presentation = 'full',
   collaboration,
@@ -3373,6 +3384,7 @@ export default function SessionTimeline({
   restoring,
   restoreDisabled,
   onOpenSession,
+  onOpenGoals,
   scrollIntro,
   children,
   tail
@@ -4644,7 +4656,9 @@ export default function SessionTimeline({
       <LinkReferenceContext.Provider
         value={!draft && !remoteSession && presentation === 'full' ? onReferenceLink : undefined}
       >
-        {timeline}
+        <SessionReviews.Provider value={operationReviews}>
+          <OpenGoalsContext.Provider value={onOpenGoals}>{timeline}</OpenGoalsContext.Provider>
+        </SessionReviews.Provider>
       </LinkReferenceContext.Provider>
     </ViewerDeviceContext.Provider>
   );

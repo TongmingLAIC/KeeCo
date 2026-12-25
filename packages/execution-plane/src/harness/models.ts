@@ -31,9 +31,11 @@
  */
 
 import type {} from '@keeco/harness/runtime/agent-loop';
-import { startHarnessTiming } from '@keeco/harness/core';
+import { isPermissionReview, startHarnessTiming } from '@keeco/harness/core';
 import {
+  isAgentLoopRequest,
   LlmAdapter,
+  requestSourceOf,
   type PreparedAdapterCall,
   type ResolvedRetryPolicy
 } from '@keeco/harness/runtime/models';
@@ -48,12 +50,10 @@ import {
   type ContentBlock
 } from '@keeco/harness/runtime/types';
 import { joinContextSections } from '@keeco/harness/runtime/context';
-import { SESSION_TRANSCRIPT_SECTION_PREFIX } from './context.js';
+import { nativeWithheldHistory, SESSION_TRANSCRIPT_SECTION_PREFIX } from './context.js';
 import { receiptUsageToRuntime } from './native-model-receipt.js';
 import type {
-  ModelContentPart,
   DriverTranscriptEntry,
-  DriverTranscriptToolCall,
   InvocationContext,
   ModelClient,
   ModelGenerateRequest,
@@ -69,6 +69,21 @@ import {
   publishNativeTiming,
   publishNativeModelContext
 } from './runs.js';
+import { encodeEntries, WireCallDecoder, wireTools, type WireTools } from './wire.js';
+import { standingSections } from './wire-messages.js';
+import {
+  contentBlocks,
+  interruptedReplies,
+  mapMessage,
+  UnsupportedContentError
+} from './message-mapping.js';
+import {
+  mapSessionRequest,
+  type MappedRequest,
+  type MappingInput,
+  type SessionHistory
+} from './session-request.js';
+export { UnsupportedContentError };
 
 /** Builds the governed client one adapter generation binds to. */
 export type GovernedClientFactory = (providerRoute: string) => ModelClient;
@@ -103,10 +118,17 @@ export type GovernedInvocationResolver = (
 
 /** Host-owned context policy applied to the complete mapped current Run transcript. */
 export interface GovernedHistoryProjection {
+  /** The same verified history, with earlier turns written the way they were sent then. */
+  replay?(
+    invocation: InvocationContext,
+    history: { readonly text: string; readonly entries: readonly DriverTranscriptEntry[] },
+    options: Pick<GenerateOptions, 'provider' | 'model' | 'contextEvidence' | 'signal'>
+  ): Promise<SessionHistory>;
   project(
     invocation: InvocationContext,
     request: ModelGenerateRequest,
-    hasNativeSessionHistory?: boolean
+    hasNativeSessionHistory?: boolean,
+    withheldHistory?: import('@keeco/agent-runtime').WithheldHistory
   ): Promise<{
     transcript: DriverTranscriptEntry[];
     strategyVersion: string;
@@ -114,22 +136,6 @@ export interface GovernedHistoryProjection {
     adoption?: import('@keeco/agent-runtime').AgentHistoryAdoption;
     validate(signal?: AbortSignal): Promise<void>;
   }>;
-}
-
-/**
- * Content the governed pipeline cannot carry: the block type and role
- * are named in the refusal — never silently converted to empty text.
- */
-export class UnsupportedContentError extends Error {
-  constructor(
-    readonly blockType: string,
-    readonly role: string
-  ) {
-    super(
-      `governed model pipeline cannot carry '${blockType}' blocks in ${role} messages; refusing the dispatch rather than dropping content`
-    );
-    this.name = 'UnsupportedContentError';
-  }
 }
 
 /**
@@ -212,7 +218,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
   private async prepareDispatch(
     client: ModelClient,
     options: GenerateOptions
-  ): Promise<{ client: ModelClient; request: ModelGenerateRequest }> {
+  ): Promise<{ client: ModelClient; request: ModelGenerateRequest; wire?: WireTools }> {
     assertNativeModelInput(options, !!this.boundNamespace);
     // R03.1/R03.2: a registered resolver is the ONLY source of identity. A
     // call it cannot bind — unmapped session, sessionless request, run
@@ -247,12 +253,27 @@ export class GovernedLlmAdapter extends LlmAdapter {
       retry.recordRoute(selected.route);
     }
     const contextStarted = Date.now();
-    const mapped = mapNativeModelParts(selected ? { ...options, ...selected.route } : options);
+    const routed = selected ? { ...options, ...selected.route } : options;
+    // One tool list for the session: later tools and earlier turns are part of the conversation.
+    const wire =
+      invocation?.keepsToolList && isAgentLoopRequest(requestSourceOf(options))
+        ? wireTools(options.tools ?? [])
+        : undefined;
+    const session = wire && mapSessionRequest(routed, wire);
+    const mapped = session ?? mapNativeModelParts(routed);
+    const replayed =
+      wire && mapped.history && invocation
+        ? await this.historyProjection?.replay?.(invocation, mapped.history, routed)
+        : undefined;
+    const earlier = replayed?.entries ?? mapped.history?.entries ?? [];
+    const turn = session?.live(replayed ?? { entries: earlier, materials: [], facts: [] });
+    const live = turn?.transcript ?? mapped.transcript;
     const request: ModelGenerateRequest = {
       acceptTruncatedOutput: true,
       ...(mapped.previousOutputTokens ? { previousOutputTokens: mapped.previousOutputTokens } : {}),
       diagnosticPurpose: options.purpose ?? 'model',
-      transcript: mapped.transcript,
+      ...(isPermissionReview(options) ? { lowestEffort: true as const } : {}),
+      transcript: live,
       tools: mapped.tools,
       ...(mapped.instructions.length ? { instructions: mapped.instructions } : {}),
       stream: true,
@@ -272,30 +293,51 @@ export class GovernedLlmAdapter extends LlmAdapter {
               ...request,
               ...(options.signal ? { signal: options.signal } : {})
             },
-            !!mapped.history
+            !!mapped.history,
+            mapped.history && nativeWithheldHistory(options.contextEvidence)
           )
         : undefined;
-    request.transcript = [
-      ...(mapped.history?.entries ?? []),
-      ...(projected?.transcript ?? mapped.transcript)
-    ];
+    const historyReceipts =
+      options.contextEvidence?.filter((entry) => entry.kind === 'keeco.history') ?? [];
+    if (historyReceipts.length > 1) throw new Error('native_history_adoption_ambiguous');
+    const history = historyReceipts[0]?.value as
+      | {
+          strategyVersion: string;
+          adoption?: import('@keeco/agent-runtime').AgentHistoryAdoption;
+          withheld?: import('@keeco/agent-runtime').WithheldHistory;
+        }
+      | undefined;
+    if (
+      historyReceipts.length &&
+      (!options.beforeDispatch ||
+        !(history?.adoption ? history.adoption.containerDigest : history?.withheld))
+    )
+      throw new Error('native_history_adoption_validator_unavailable');
+    request.transcript = [...earlier, ...(projected?.transcript ?? live)];
     const guidance = attachmentReadGuidance(request.transcript);
-    if (guidance.length) request.instructions = [...(request.instructions ?? []), ...guidance];
+    if (wire && turn) {
+      const { transcript } = request;
+      if (guidance.length)
+        transcript.splice(transcript.length - turn.afterHost, 0, {
+          role: 'user',
+          content: `Current runtime guidance.\n\n${guidance.join('\n')}`
+        });
+      if (session?.standing) transcript.unshift({ role: 'user', content: session.standing });
+      const sealed = [history?.adoption, projected?.adoption].flatMap(
+        (adoption) => adoption?.entries.map((entry) => entry.toolCallId) ?? []
+      );
+      request.transcript = encodeEntries(transcript, wire, new Set(sealed));
+      request.stableEntries =
+        transcript.length - Math.max(turn.changing, turn.afterHost) - Number(guidance.length > 0);
+    } else if (guidance.length)
+      request.instructions = [...(request.instructions ?? []), ...guidance];
     const receipts =
       options.contextEvidence?.filter((entry) => entry.kind === 'keeco.references') ?? [];
     if (receipts.length > 1) throw new Error('native_context_adoption_ambiguous');
     const references = receipts[0]?.value as AgentReferenceAssembly | undefined;
     if (references?.references.length && !options.beforeDispatch)
       throw new Error('native_context_adoption_validator_unavailable');
-    const historyReceipts =
-      options.contextEvidence?.filter((entry) => entry.kind === 'keeco.history') ?? [];
-    if (historyReceipts.length > 1) throw new Error('native_history_adoption_ambiguous');
-    const history = historyReceipts[0]?.value as
-      | { strategyVersion: string; adoption: import('@keeco/agent-runtime').AgentHistoryAdoption }
-      | undefined;
-    if (historyReceipts.length && (!history?.adoption?.containerDigest || !options.beforeDispatch))
-      throw new Error('native_history_adoption_validator_unavailable');
-    if (history && history.strategyVersion !== history.adoption.strategy.version)
+    if (history?.adoption && history.strategyVersion !== history.adoption.strategy.version)
       throw new Error('native_history_strategy_mismatch');
     let sessionAdoption = history?.adoption;
     if (mapped.history && sessionAdoption) {
@@ -321,7 +363,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
     request.contextPack = createContextPackManifest(request, {
       strategyVersion: projected?.adoption
         ? projected.strategyVersion
-        : (history?.strategyVersion ?? 'native-complete-v2'),
+        : ((history?.adoption && history.strategyVersion) ?? 'native-complete-v2'),
       ...(historyAdoption ? { historyAdoption } : {}),
       ...(projected?.inputValidators ? { inputValidators: projected.inputValidators } : {}),
       ...(references ? { references } : {})
@@ -342,7 +384,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
       }
       publishNativeModelContext(options, current);
     };
-    return { client, request };
+    return { client, request, ...(wire ? { wire } : {}) };
   }
 
   private async *dispatch(
@@ -367,9 +409,10 @@ export class GovernedLlmAdapter extends LlmAdapter {
 
     const queue = new AsyncStreamQueue();
     const blocks = new StreamingBlocks();
+    const decoder = initial.wire && new WireCallDecoder(initial.wire);
     const onDelta = (delta: ModelStreamDelta) => {
       if (fusedSignal.aborted) return;
-      for (const chunk of blocks.onDelta(delta)) queue.push(chunk);
+      for (const chunk of blocks.onDelta(decoder?.onDelta(delta) ?? delta)) queue.push(chunk);
     };
     request.onDelta = onDelta;
     void validateModelDispatch(request)
@@ -380,10 +423,11 @@ export class GovernedLlmAdapter extends LlmAdapter {
         return dispatchWithModelRetry(
           initial.client,
           request,
-          (progress) => {
-            if (!progress && retry) selection?.close(retry.attemptId);
-            retry?.publish(progress);
-          },
+          retry &&
+            ((progress) => {
+              if (!progress) selection?.close(retry.attemptId);
+              retry.publish(progress);
+            }),
           (startedAt, reason) =>
             publishNativeTiming(options, 'retry', startedAt, { errorCode: reason }),
           retry && selection
@@ -406,7 +450,8 @@ export class GovernedLlmAdapter extends LlmAdapter {
         // R03.4: settle under the same stable block ids the deltas used —
         // streamed content is never replayed, missing tails are completed,
         // and usage/finish are emitted exactly once.
-        for (const chunk of blocks.settle(response)) queue.push(chunk);
+        for (const chunk of blocks.settle(decoder?.response(response) ?? response))
+          queue.push(chunk);
         queue.finish();
       })
       .catch((error: unknown) => queue.fail(error));
@@ -505,9 +550,9 @@ class StreamingBlocks {
   onDelta(delta: ModelStreamDelta): StreamChunk[] {
     const chunks: StreamChunk[] = [];
     if (delta.reset) {
-      if (this.confirmedIds.size) throw new Error('provider_reset_after_tool_declaration');
       chunks.push({ type: 'stream-reset' });
       this.toolCalls.clear();
+      this.confirmedIds.clear();
       this.text = this.reasoning = this.summary = null;
     }
     if (delta.text !== undefined) {
@@ -760,14 +805,27 @@ export function mapNativeModelRequest(
   return { transcript: [...(history?.entries ?? []), ...transcript], tools, instructions };
 }
 
-/** Sections that rarely change within a Run. */
-const standingSections = new Set([
-  'session_capabilities',
-  'available_skills',
-  'available_mcp_servers',
-  'available_plugins',
-  'available_agents'
-]);
+/** The same request for a session with a fixed tool list. */
+export function mapSessionModelRequest(
+  options: MappingInput
+): ReturnType<typeof mapNativeModelRequest> {
+  const wire = wireTools(options.tools ?? []);
+  const session = mapSessionRequest(options, wire);
+  const entries = session.history?.entries ?? [];
+  const { transcript } = session.live({ entries, materials: [], facts: [] });
+  return {
+    transcript: encodeEntries(
+      [
+        ...(session.standing ? [{ role: 'user' as const, content: session.standing }] : []),
+        ...entries,
+        ...transcript
+      ],
+      wire
+    ),
+    tools: session.tools,
+    instructions: session.instructions
+  };
+}
 
 /** Split off what every snapshot so far has repeated, so it can keep its first position. */
 function standingContext(snapshots: GenerateOptions['messages']): {
@@ -867,124 +925,39 @@ function messagesWithCurrentContext(
   ];
 }
 
-function mapNativeModelParts(
-  options: Pick<GenerateOptions, 'provider' | 'model' | 'messages' | 'tools' | 'system'>
-) {
+function mapNativeModelParts(options: MappingInput): MappedRequest {
   let history: { text: string; entries: DriverTranscriptEntry[] } | undefined;
   const instructions: string[] = [];
   if (options.system !== undefined) instructions.push(options.system);
   const transcript: DriverTranscriptEntry[] = [];
-  let previousOutputTokens: number | undefined;
-  const interrupted = new Set<string>();
-  for (const message of options.messages) {
-    if (message.role === 'assistant' || message.source?.kind === 'user')
-      previousOutputTokens = undefined;
-    if (message.source?.kind === 'runtime-notice' && message.source.outputRecovery) {
-      const recovery = message.source.outputRecovery;
-      interrupted.add(recovery.afterMessageId);
-      previousOutputTokens = recovery.previousOutputTokens;
-    }
-  }
+  const { interrupted, previousOutputTokens } = interruptedReplies(options.messages);
   for (const message of messagesWithCurrentContext(options.messages, interrupted)) {
-    const role = (message as { role?: unknown }).role;
-    const blocks = contentBlocks(message);
-    switch (role) {
-      case 'system':
-      case 'developer': {
-        // System-prompt and developer text join the trusted instructions;
-        // developer tool-change blocks are projection artifacts the runtime
-        // should have consumed — reaching the adapter raw is a refusal.
-        for (const block of blocks) {
-          if (block.type === 'text') instructions.push(block.text);
-          else if (block.type === 'tool-addition' || block.type === 'tool-removal')
-            throw new UnsupportedContentError(block.type, 'developer');
-          else throw new UnsupportedContentError(block.type, role);
-        }
-        break;
+    if (
+      message.role === 'user' &&
+      message.source?.kind === 'runtime-context' &&
+      message.source.form === 'snapshot'
+    ) {
+      const blocks = contentBlocks(message);
+      const sections = message.source.sections;
+      const marked = sections.filter((section) =>
+        section.name.startsWith(SESSION_TRANSCRIPT_SECTION_PREFIX)
+      );
+      if (marked.length) {
+        if (
+          marked.length !== 1 ||
+          blocks.length !== 1 ||
+          blocks[0]?.type !== 'text' ||
+          blocks[0].text !== joinContextSections(sections)
+        )
+          throw new Error('context_history_container_mismatch');
+        const text = marked[0]!.text;
+        history = { text, entries: readHistoryTranscript(text) };
+        const remaining = joinContextSections(sections.filter((section) => section !== marked[0]));
+        if (remaining) transcript.push({ role: 'user', content: remaining });
+        continue;
       }
-      case 'user': {
-        if (message.source?.kind === 'runtime-context' && message.source.form === 'snapshot') {
-          const sections = message.source.sections;
-          const marked = sections.filter((section) =>
-            section.name.startsWith(SESSION_TRANSCRIPT_SECTION_PREFIX)
-          );
-          if (marked.length) {
-            if (
-              marked.length !== 1 ||
-              blocks.length !== 1 ||
-              blocks[0]?.type !== 'text' ||
-              blocks[0].text !== joinContextSections(sections)
-            )
-              throw new Error('context_history_container_mismatch');
-            const text = marked[0]!.text;
-            history = { text, entries: readHistoryTranscript(text) };
-            const remaining = joinContextSections(
-              sections.filter((section) => section !== marked[0])
-            );
-            if (remaining) transcript.push({ role: 'user', content: remaining });
-            break;
-          }
-        }
-        transcript.push({ role: 'user', ...mapContent(blocks, 'user') });
-        break;
-      }
-      case 'assistant': {
-        if (message.id && interrupted.has(message.id)) {
-          const partial = blocks
-            .flatMap((block) => (block.type === 'text' ? [block.text] : []))
-            .join('');
-          if (partial.trim()) transcript.push({ role: 'assistant', content: partial });
-          break;
-        }
-        const text: string[] = [];
-        const reasoning: string[] = [];
-        const toolCalls: DriverTranscriptToolCall[] = [];
-        for (const block of blocks) {
-          if (block.type === 'text') text.push(block.text);
-          else if (block.type === 'tool-call')
-            toolCalls.push({
-              id: block.id,
-              name: block.name,
-              arguments: block.arguments
-            });
-          else if (block.type === 'image' || block.type === 'file') continue;
-          else if (block.type === 'reasoning') {
-            // Replay only to the route/model that produced this assistant turn.
-            // Protocol adapters decide how this separate field is represented.
-            if (
-              message.source?.kind === 'model' &&
-              message.source.provider === options.provider &&
-              message.source.model === options.model
-            )
-              reasoning.push(block.text);
-          } else throw new UnsupportedContentError(block.type, 'assistant');
-        }
-        transcript.push({
-          role: 'assistant',
-          ...mapContent(
-            blocks.filter((block) => block.type !== 'tool-call' && block.type !== 'reasoning'),
-            'assistant'
-          ),
-          ...(toolCalls.length ? { toolCalls } : {}),
-          ...(reasoning.length ? { reasoning: reasoning.join('') } : {})
-        });
-        break;
-      }
-      case 'tool': {
-        const callId =
-          (message as { toolCallId?: unknown }).toolCallId ??
-          (message as { source?: { callId?: unknown } }).source?.callId;
-        transcript.push({
-          role: 'tool',
-          ...mapContent(blocks, 'tool'),
-          ...(typeof callId === 'string' ? { toolCallId: callId } : {}),
-          ...(message.role === 'tool' && message.isError === true ? { isError: true } : {})
-        });
-        break;
-      }
-      default:
-        throw new UnsupportedContentError(String(role), '(unknown role)');
     }
+    transcript.push(...mapMessage(message, options, interrupted, instructions));
   }
   return {
     transcript,
@@ -996,60 +969,6 @@ function mapNativeModelParts(
       inputSchema: tool.parameters
     })),
     instructions
-  };
-}
-
-function contentBlocks(message: unknown): readonly ContentBlock[] {
-  const content = (message as { content?: unknown }).content;
-  if (Array.isArray(content)) return content as ContentBlock[];
-  return [];
-}
-
-/** Keep durable media references; the bound client resolves bytes under the Run principal. */
-function mapContent(
-  blocks: readonly ContentBlock[],
-  role: string
-): Pick<DriverTranscriptEntry, 'content' | 'contentParts'> {
-  const parts: ModelContentPart[] = [];
-  for (const block of blocks) {
-    if (block.type === 'text') parts.push({ type: 'text', text: block.text });
-    else if (block.type === 'reasoning' && role === 'tool') continue;
-    else if (block.type === 'image' || block.type === 'file') {
-      if (block.type === 'image' && block.offloaded) {
-        parts.push({
-          type: 'text',
-          text: `Historical image unloaded. To show it, use ![caption](/api/v1/agent-attachments/download?attachmentId=${encodeURIComponent(block.attachment.attachmentId)}). Read the attachment only to inspect its contents.`
-        });
-        continue;
-      }
-      const mime = block.attachment.mimeType ?? 'application/octet-stream';
-      parts.push({
-        type:
-          block.type === 'image'
-            ? 'image'
-            : mime.startsWith('audio/')
-              ? 'audio'
-              : mime.startsWith('video/')
-                ? 'video'
-                : 'file',
-        source: {
-          kind: 'attachment',
-          attachmentId: block.attachment.attachmentId,
-          mediaType: mime,
-          byteSize: block.attachment.byteSize,
-          name: block.attachment.name,
-          ...(block.attachment.digest ? { digest: block.attachment.digest } : {})
-        },
-        name: block.attachment.name
-      });
-    } else throw new UnsupportedContentError(block.type, role);
-  }
-  return {
-    content: parts
-      .filter((part) => part.type === 'text')
-      .map((part) => part.text)
-      .join(''),
-    ...(parts.some((part) => part.type !== 'text') ? { contentParts: parts } : {})
   };
 }
 

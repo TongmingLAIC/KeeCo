@@ -7,7 +7,7 @@ import {
 import type { ContextModelCapacity } from '@keeco/agent-protocol';
 import { RouteError } from '@keeco/contracts/host-route';
 import { CatalogError } from '@keeco/model-gateway/portable';
-import { generateWithEmptyCompletionRetry } from '@keeco/model-adapters';
+import { generateWithEmptyCompletionRetry, ProviderHttpError } from '@keeco/model-adapters';
 import { verifyConnectionInstance } from './device-authorization.js';
 import { assetI18nSchema } from '@keeco/contracts';
 
@@ -37,6 +37,31 @@ import type {
 } from '@keeco/model-gateway/portable';
 
 import { DEVICE_MODEL_STREAM_TYPE, readDeviceModelResponse } from './device-model-stream.js';
+
+const UNSENT = new Set([
+  'EAI_AGAIN',
+  'ECONNREFUSED',
+  'EHOSTUNREACH',
+  'ENETDOWN',
+  'ENETUNREACH',
+  'ENOTFOUND',
+  'UND_ERR_CONNECT_TIMEOUT'
+]);
+
+/** A peer request that failed in transport. Unless it provably never left this
+ * device, the peer may have run it. */
+function peerFailure(error: unknown, unsent: boolean): unknown {
+  if (!(error instanceof Error)) return error;
+  if (!(error instanceof TypeError) && !(unsent && error.name === 'TimeoutError')) return error;
+  const code = (error.cause as { code?: string } | undefined)?.code ?? '';
+  return new ProviderHttpError(
+    'provider_unreachable',
+    0,
+    'provider_unreachable',
+    undefined,
+    unsent || UNSENT.has(code) ? undefined : false
+  );
+}
 
 /**
  * Enterprise connected-models registrar (phase 5d enterprise, 2026-10-23),
@@ -145,7 +170,11 @@ export class LocalConnectedModels {
         item.state === 'connected'
     );
     if (!current) throw new ModelAuthorityError('model_not_authorized', 'device_access_revoked');
-    await verifyConnectionInstance(current, this.deps.fetchImpl ?? fetch);
+    await verifyConnectionInstance(current, this.deps.fetchImpl ?? fetch).catch(
+      (error: unknown) => {
+        throw peerFailure(error, true);
+      }
+    );
     const credential = await this.deps.credentials.outboundCredentialOf(current.targetScope);
     if (
       credential?.kind !== 'ok' ||
@@ -158,7 +187,9 @@ export class LocalConnectedModels {
       if (idleTimer) clearTimeout(idleTimer);
       idleTimer = setTimeout(
         () =>
-          idle.abort(Object.assign(new Error('provider_timeout'), { code: 'provider_timeout' })),
+          idle.abort(
+            new ProviderHttpError('provider_timeout', 0, 'provider_timeout', undefined, false)
+          ),
         180_000
       );
       idleTimer.unref?.();
@@ -189,7 +220,9 @@ export class LocalConnectedModels {
             action === 'conversation' ? packetizeDeviceModelConversation(input) : input
           )
         }
-      );
+      ).catch((error: unknown) => {
+        throw active.aborted ? error : peerFailure(error, action !== 'conversation');
+      });
       if (response.status === 401) {
         await this.deps.links.finish(current);
         throw new ModelAuthorityError('model_not_authorized', 'device_access_revoked');
@@ -224,7 +257,10 @@ export class LocalConnectedModels {
     }
   }
 
-  async list(principal: ConnectedPrincipal): Promise<ConnectedModel[]> {
+  async list(
+    principal: ConnectedPrincipal,
+    onUnavailable?: (connection: AccountConnection, error: unknown) => void
+  ): Promise<ConnectedModel[]> {
     const actor = await this.owner(principal);
     const connections = (await this.deps.links.list(actor.ownerId)).filter(
       (item) => item.state === 'connected'
@@ -241,7 +277,8 @@ export class LocalConnectedModels {
             resource: model,
             identifier: connectedIdentifierOf(connection, model)
           }));
-        } catch {
+        } catch (error) {
+          onUnavailable?.(connection, error);
           // An unavailable connection must not take the person's local models away.
           // Actual dispatch resolves the exact connection and fails closed below.
           return [];
@@ -252,7 +289,18 @@ export class LocalConnectedModels {
   }
 
   private async resolve(principal: ConnectedPrincipal, identifier: string) {
-    const model = (await this.list(principal)).find((item) => item.identifier === identifier);
+    let offline: unknown;
+    const model = (
+      await this.list(principal, (connection, error) => {
+        if (
+          identifier.startsWith(`${prefix}${encodeURIComponent(connection.id)}/`) &&
+          error instanceof ProviderHttpError &&
+          error.code === 'provider_unreachable'
+        )
+          offline = error;
+      })
+    ).find((item) => item.identifier === identifier);
+    if (!model && offline) throw offline;
     if (!model)
       throw new ModelAuthorityError(
         'model_not_authorized',

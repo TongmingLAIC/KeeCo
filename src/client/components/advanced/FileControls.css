@@ -1,0 +1,72 @@
+.file-mode-switch {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+}
+.file-mode-switch .keeco-button[aria-pressed='true'] {
+  background: var(--keeco-color-primary-soft);
+}
+.file-controls {
+  position: sticky;
+  bottom: var(--keeco-space-3);
+  z-index: 2;
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--keeco-space-3));
+  margin: auto auto var(--keeco-space-3);
+  padding: 3px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
+  box-shadow: var(--keeco-shadow-popup);
+}
+.file-controls[data-align='end'] {
+  margin-inline-end: var(--keeco-space-4);
+}
+.file-controls-note {
+  padding-inline: var(--keeco-space-2);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  white-space: nowrap;
+}
+.file-pager {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+}
+.file-pager > span {
+  min-width: 48px;
+  text-align: center;
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-label);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* An editor scrolls inside itself; its controls stay on the frame around it. */
+.file-editor {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.file-editor-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.file-editor-body[hidden] {
+  display: none;
+}
+.file-editor > .file-controls {
+  position: absolute;
+  inset-inline-end: 0;
+}

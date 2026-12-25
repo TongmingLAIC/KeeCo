@@ -1,5 +1,4 @@
 import { useState, useEffect, type ComponentProps } from 'react';
-import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import {
   WhiteboardDialog,
   WhiteboardSurface,
@@ -58,27 +57,6 @@ export function useDrawingWorkspace({
           onAsk={(text, files, ids) => onAsk(text, files, ids, true)}
         />
       );
-    },
-    guide(openFromGuide: (tab: DrawingTab) => void) {
-      return whiteboard.available
-        ? [
-            {
-              key: 'whiteboard-new',
-              label: interfaceCopy('新建白板'),
-              onClick: () => whiteboard.open()
-            },
-            {
-              key: 'whiteboard-open',
-              label: interfaceCopy('打开白板'),
-              onClick: () =>
-                openFromGuide({
-                  key: 'whiteboard-library',
-                  kind: 'whiteboard',
-                  title: interfaceCopy('白板')
-                })
-            }
-          ]
-        : [];
     }
   };
 }

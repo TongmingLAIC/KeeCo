@@ -87,7 +87,7 @@ export class BridgeApprovalService implements ApprovalService {
   constructor(
     private readonly holds: Pick<ReadonlyMap<string, ApprovalHold>, 'get'>,
     private readonly approvals: BridgeApprovals,
-    private readonly ledger?: Pick<RunLedgerPort, 'loadRunInputs'>
+    private readonly ledger?: Pick<RunLedgerPort, 'loadRunInputs' | 'prepareOperation'>
   ) {}
 
   async check(
@@ -121,6 +121,19 @@ export class BridgeApprovalService implements ApprovalService {
       );
       if (invalid) return invalid;
     }
+    const operation =
+      (facts.businessOperation || (facts.sideEffect === 'external-unknown' && !facts.effects)) &&
+      facts.executionPin &&
+      this.ledger?.prepareOperation
+        ? await this.ledger.prepareOperation({
+            ownership: hold.ownership,
+            callId: 'tool:' + exec.callId,
+            tool: exec.name,
+            ...facts.executionPin,
+            arguments: args as Record<string, unknown>,
+            ...(facts.businessOperation ? { declaration: facts.businessOperation } : {})
+          })
+        : undefined;
     const preventRepeat = policy?.preventRepeat(exec.name);
     const cancellation = toolCancellation(exec.name, facts.executionPin?.capability);
     if ((preventRepeat || cancellation) && exec.agent) {
@@ -154,7 +167,9 @@ export class BridgeApprovalService implements ApprovalService {
     const signal = AbortSignal.any([exec.signal, hold.abort.signal]);
     const policyInput: Parameters<RunToolApprovalPolicy>[0] = {
       ...(preparation ? { preparation } : {}),
-      mandatoryReason,
+      mandatoryReason: operation?.confirmNew
+        ? '同一对象已有生效记录，本次操作或内容不同。再次提交可能重复，请确认这是新的操作。'
+        : mandatoryReason,
       runId: hold.ownership.runId,
       tenantId: hold.ownership.tenantId,
       callId: String(exec.callId),
@@ -242,6 +257,8 @@ export class BridgeApprovalService implements ApprovalService {
         sha256Hex(JSON.stringify(args)),
         decision.approvalRevision
       );
+    if (operation && decision.kind === 'ask')
+      return { ...decision, reason: (decision.reason ?? '') + ' · 操作 ' + operation.operationId };
     return decision;
   }
 

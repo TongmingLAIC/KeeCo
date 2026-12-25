@@ -249,7 +249,7 @@ if (desktopLocal) {
     'apps/desktop/src/preload.cjs',
     ...(process.platform === 'win32'
       ? ['apps/desktop/native/computer-use-windows', 'scripts/release/build-computer-windows.mjs']
-      : ['apps/desktop/native', 'scripts/release/build-system-calendar.mjs'])
+      : ['apps/desktop/native', 'scripts/release/build-desktop-helper.mjs'])
   ]) {
     assetWatchers.push(
       watch(

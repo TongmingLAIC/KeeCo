@@ -1,7 +1,7 @@
 import type { LocalOwnerStoreOptions } from '@keeco/identity';
 import type { SqliteDatabase } from '@keeco/storage/local';
 import { pluginResourceRegistration } from './plugin-resources.js';
-import { deviceOwnerRegistration } from './device-owner.js';
+import { deviceOwnerRegistration } from '@keeco/plugin-platform/composition';
 import type { Context, Plugin } from '@keeco/cordis';
 import {
   AgentRunService,
@@ -44,9 +44,12 @@ import {
   applyModelPublicationRevisionSchema
 } from '@keeco/local-schema';
 import { sqliteEngine } from '@keeco/storage/driver';
-import { createCompositionPlugin, createCompositionRevision } from './preset.js';
+import {
+  createCompositionPlugin,
+  createCompositionRevision
+} from '@keeco/plugin-platform/composition/portable';
 import { personalLocalProfile, type CompositionEntry } from './profiles/index.js';
-import { sqliteOwnerRegistration } from './sqlite-owner.js';
+import { sqliteOwnerRegistration } from '@keeco/plugin-platform/composition';
 import type { PluginRegistration } from './mount.js';
 
 /**

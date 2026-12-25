@@ -6,7 +6,7 @@ import { newEntityId } from '@keeco/ids';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { initializeCdnSettings } from '../packages/plugins/src/modules/knowledge-subscription/host/cdn-settings.js';
 import { KnowledgeSubscriptionPlans } from '../packages/plugins/src/modules/knowledge-subscription/host/plans.js';
-import type { LocalPluginAdmission } from '../packages/plugins/src/composition/local-authority-contracts.js';
+import type { LocalPluginAdmission } from '../packages/plugin-platform/src/composition/local-authority-contracts.js';
 
 // A narration is proven per model and voice. What a person already used before
 // verification existed stays usable, a changed voice or model needs a new proof,

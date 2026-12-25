@@ -55,7 +55,7 @@ export async function trustedWorkerModules(
       version: code.version,
       digest: code.digest,
       plugin,
-      openCode: async function* () {
+      readCode: async function* () {
         yield code.bytes;
       },
       ...(config !== undefined ? { config } : {})
@@ -100,8 +100,8 @@ async function archivedWorkerModules(
       version: pin.version,
       digest: pin.digest,
       plugin: plugin as WorkerPublishedModule['plugin'],
-      openCode: async function* () {
-        for await (const chunk of recovery.openCode(name)) yield chunk;
+      readCode: async function* () {
+        for await (const chunk of recovery.readCode(name)) yield chunk;
       },
       ...(config !== undefined ? { config } : {})
     });

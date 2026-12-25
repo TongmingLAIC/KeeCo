@@ -6,23 +6,38 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import { SqliteDatabase } from '@keeco/storage';
-import { sqliteEngine } from '@keeco/storage/driver';
+import { sqliteCommitFence, sqliteEngine } from '@keeco/storage/driver';
 import { officeDeliveryCheck } from '../packages/plugins/src/modules/office/contributions/session.delivery.js';
 import {
   SqliteRunStore,
   PgMirroringSessionLedgerQueries,
   buildExecutionBinding,
-  workingRunIdentity
+  workingRunIdentity,
+  type ResourceUses
 } from '@keeco/agent-runtime';
+import { LocalRunLedger } from '@keeco/plugin-platform';
+import { recordedResourceUses } from '@keeco/plugins/composition/recorded-results';
 import { openSqliteSessionStore } from '@keeco/session';
 import { SqliteDocumentStore, documentDigest, type DocumentConsumerGuard } from '@keeco/document';
 import { docxEngine, officePlatform, pptxEngine, xlsxEngine } from '@keeco/office/portable';
 import { openOfficeUseWrites } from '@keeco/plugins/documents';
 import {
-  createLocalOfficeWorkingResourceContributor,
-  localOfficeWorkingResourceSource
-} from '../apps/api/src/local-office-working-context.js';
+  createOfficeWorkingResourceContributor,
+  officeWorkingResourceSource,
+  type OfficeWorkingPorts
+} from '@keeco/execution-plane';
+import { officeUseAuthorizer } from '@keeco/plugins/composition/libraries/documents/session-authority';
 import { evidenceFixture } from './fixtures/session-evidence.js';
+import { officeCalls } from './helpers/office-calls.js';
+
+const officePorts = (db: SqliteDatabase, access: DocumentConsumerGuard): OfficeWorkingPorts => ({
+  authorize: officeUseAuthorizer(sqliteEngine(db)),
+  access,
+  fence: sqliteCommitFence(db),
+  consume: (task) => db.withReadConsumerGuard(task)
+});
+const workingSource = (db: SqliteDatabase, access: DocumentConsumerGuard) =>
+  officeWorkingResourceSource(sqliteEngine(db), officePorts(db, access));
 
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -108,136 +123,19 @@ async function ledger(kind: 'legacy' | 'harness') {
       }
     );
   const identity = (await runs.getWorkingIdentity(runId))!;
-  let counter = 0;
-  const insert = async (
-    value: Record<string, unknown>,
-    options: {
-      operation?: string;
-      outcome?: string;
-      documentId?: string;
-      otherLedger?: boolean;
-      isError?: boolean;
-      state?: string;
-      /** The single `office.use` tool that recorded calls before each operation had its own. */
-      envelope?: boolean;
-    } = {}
-  ) => {
-    const id = newEntityId(),
-      at = new Date(Date.UTC(2026, 10, 2, 0, 0, ++counter)).toISOString();
-    const operation = options.operation ?? 'compose';
-    const tool = options.envelope ? 'office.use' : `office.${operation}`;
-    const args = {
-      ...(options.envelope ? { operation } : {}),
-      arguments: {
-        documentId: options.documentId ?? value.documentId,
-        plan: { text: 'PRIVATE_PLAN'.repeat(10000) }
-      }
-    };
-    if ((kind === 'legacy') !== !!options.otherLedger)
-      await db.query(
-        `INSERT INTO agent_calls(id,run_id,task_id,kind,status,capability_id,input,generation,attempt_count,result,created_at,updated_at)
-      VALUES(?,?,?,'tool',?,?,?,1,1,?,?,?)`,
-        [
-          id,
-          runId,
-          newEntityId(),
-          options.outcome ?? 'succeeded',
-          tool,
-          JSON.stringify(args),
-          JSON.stringify(value),
-          at,
-          at
-        ]
-      );
-    else
-      await db.query(
-        `INSERT INTO agent_call_correlations(run_id,call_id,attempt_id,provider_or_tool,dispatch_state,kind,intent_recorded_at,receipt_recorded_at,intent,receipt)
-      VALUES(?,?,?,?,?,'tool',?,?,?,?)`,
-        [
-          runId,
-          id,
-          newEntityId(),
-          tool,
-          options.state ?? 'completed',
-          at,
-          at,
-          JSON.stringify({ arguments: args }),
-          JSON.stringify({
-            outcome: options.outcome ?? 'succeeded',
-            result: { value, isError: options.isError ?? false }
-          })
-        ]
-      );
-    return id;
-  };
+  const insert = await officeCalls(sqliteEngine(db), {
+    id: runId,
+    kind,
+    tenantId: principal.tenantId,
+    sessionId
+  });
   return { root, db, runs, access, identity, insert, binding, sessionId, runId, principal };
 }
 
-async function world(kind: 'legacy' | 'harness', existing?: Record<string, unknown>) {
+async function world(kind: 'legacy' | 'harness') {
   const w = await ledger(kind);
-  if (existing) await w.insert(existing);
-  return { ...w, source: await localOfficeWorkingResourceSource(w.db, w.access) };
+  return { ...w, source: workingSource(w.db, w.access) };
 }
-
-it.each([
-  { history: true, checksum: 'a5f1adfffa650d9c43427c7e543452cb239506f1d9b506cb193208856b22b84e' },
-  { history: false, checksum: 'af08d0141469c749ab6a549f9a81cbe9f0ee49d8c1be4c58305307a46ceb28c8' }
-])('upgrades and reopens Office receipts with v2 history operations: $history', async (v2) => {
-  const { db, access, insert } = await ledger('harness');
-  const open = () => localOfficeWorkingResourceSource(db, access);
-  const migrate = db.migrate.bind(db);
-  const setup = vi.spyOn(db, 'migrate').mockImplementation(async (domain, version, statements) => {
-    if (version > 2) return;
-    if (version === 2 && v2.history)
-      statements = statements.map(({ sql, ...options }) => ({
-        sql: sql.replaceAll("'generatepage'", "'generatepage', 'applybrand', 'undo', 'redo'"),
-        ...options
-      }));
-    await migrate(domain, version, statements);
-  });
-  await open();
-  setup.mockRestore();
-  const documentId = newEntityId();
-  for (const otherLedger of [false, true])
-    for (const operation of ['generatepage', 'applybrand', 'undo', 'redo'])
-      await insert(
-        { documentId, version: 1, digest: 'a'.repeat(64) },
-        { operation, otherLedger, envelope: true }
-      );
-  const counts = async () =>
-    (
-      await db.query(`SELECT count(office_document_id) AS n FROM agent_calls
-      UNION ALL SELECT count(office_document_id) FROM agent_call_correlations`)
-    ).rows.map((row) => row.n);
-  expect(await counts()).toEqual(v2.history ? [4, 4] : [1, 1]);
-  await open();
-  await open();
-  expect(await counts()).toEqual([1, 1]);
-  const domain = 'office-working-receipts';
-  expect(
-    (
-      await db.query(
-        'SELECT version, checksum FROM keeco_domain_migrations WHERE domain=? ORDER BY version',
-        [domain]
-      )
-    ).rows
-  ).toMatchObject([
-    { version: 1 },
-    { version: 2, checksum: v2.checksum },
-    { version: 3 },
-    { version: 4 }
-  ]);
-});
-
-it('refuses an unknown Office receipt migration', async () => {
-  const { db, access } = await world('legacy');
-  await db.query(
-    "UPDATE keeco_domain_migrations SET checksum='unknown' WHERE domain='office-working-receipts' AND version=2"
-  );
-  await expect(localOfficeWorkingResourceSource(db, access)).rejects.toMatchObject({
-    code: 'sqlite_migration_checksum_mismatch'
-  });
-});
 
 it('rechecks input and the entire model binding without sharing a mutable snapshot', async () => {
   const { db, runs, runId, binding } = await world('harness');
@@ -341,7 +239,7 @@ it.each([
   { kind: 'harness', envelope: false },
   { kind: 'harness', envelope: true }
 ] as const)(
-  'projects only bounded successful $kind receipts from the correct ledger, envelope: $envelope',
+  'projects only bounded successful $kind receipts, envelope: $envelope',
   async ({ kind, envelope }) => {
     const w = await world(kind);
     const record = w.insert;
@@ -355,7 +253,6 @@ it.each([
     });
     for (const id of ids) await w.insert(value(id));
     const latest = await w.insert({ ...value(ids[9]!), version: 2 });
-    await w.insert(value(newEntityId()), { otherLedger: true });
     for (const operation of ['open', 'export', 'propose', 'undo'])
       await w.insert(value(newEntityId()), { operation });
     for (const field of ['proposalId', 'candidate', 'reviewScopes', 'status'])
@@ -367,8 +264,8 @@ it.each([
     await w.insert(value(newEntityId()), { outcome: 'failed' });
     if (kind === 'harness') {
       await w.insert(value(newEntityId()), { isError: true });
-      await w.insert(value(newEntityId()), { state: 'in-flight' });
     }
+    await w.insert(value(newEntityId()), { pending: true });
     const statements: { sql: string; rows: Record<string, unknown>[] }[] = [];
     const transact = w.db.transact.bind(w.db);
     vi.spyOn(w.db, 'transact').mockImplementation((work) =>
@@ -387,14 +284,14 @@ it.each([
     expect(facts.resources).toHaveLength(8);
     expect(facts.resources[0]).toMatchObject({ callId: latest, documentId: ids[9], version: 2 });
     expect(JSON.stringify(facts)).not.toMatch(/PRIVATE_PLAN|PRIVATE_BODY/);
-    const rows = statements.find(({ sql }) => sql.includes('AS document_id'))!.rows;
+    const rows = statements.find(({ sql }) => sql.includes('agent_call_resources'))!.rows;
     expect(rows).toHaveLength(8);
     expect(Object.keys(rows[0]!).sort()).toEqual([
       'call_id',
       'digest',
-      'document_id',
       'operation',
       'recorded_at',
+      'resource_id',
       'total',
       'version'
     ]);
@@ -439,16 +336,43 @@ it.each(['permission', 'membership', 'binding', 'status'] as const)(
   }
 );
 
-it.each(['legacy', 'harness'] as const)(
-  'derives the receipt columns over %s rows recorded before them',
-  async (kind) => {
-    const documentId = newEntityId();
-    const w = await world(kind, { documentId, version: 1, digest: 'a'.repeat(64) });
-    expect((await w.source.read(w.identity))!.resources).toMatchObject([
-      { documentId, version: 1 }
-    ]);
-  }
-);
+it('keeps what a call used exactly once, with the receipt that lands', async () => {
+  const w = await world('harness');
+  const value = { documentId: newEntityId(), version: 1, digest: 'a'.repeat(64) };
+  const settle = async (callId: string, uses: ResourceUses, writerFence = `fence-${w.runId}`) =>
+    new LocalRunLedger(sqliteEngine(w.db), { resourceUses: uses }).recordReceipt(
+      {
+        runId: w.runId,
+        callId,
+        attemptId: `attempt-${callId}`,
+        providerOrTool: 'office.create',
+        kind: 'tool',
+        intent: { arguments: { arguments: {} } } as never,
+        writerFence
+      },
+      { outcome: 'succeeded', result: { value, isError: false } }
+    );
+  const used = async (callId: string) =>
+    (
+      await w.db.query(
+        `SELECT c.dispatch_state, count(r.call_id) AS used FROM agent_call_correlations c
+          LEFT JOIN agent_call_resources r ON r.run_id=c.run_id AND r.call_id=c.call_id
+          WHERE c.call_id=? GROUP BY c.dispatch_state`,
+        [callId]
+      )
+    ).rows[0];
+  const callId = await w.insert(value, { operation: 'create', pending: true });
+  await expect(settle(callId, recordedResourceUses, 'lost')).rejects.toThrow('late write refused');
+  expect(await used(callId)).toEqual({ dispatch_state: 'in-flight', used: 0 });
+  await settle(callId, recordedResourceUses);
+  await settle(callId, recordedResourceUses);
+  expect(await used(callId)).toEqual({ dispatch_state: 'completed', used: 1 });
+  const unreadable = await w.insert(value, { operation: 'create', pending: true });
+  await settle(unreadable, () => {
+    throw new Error('unreadable');
+  });
+  expect(await used(unreadable)).toEqual({ dispatch_state: 'completed', used: 0 });
+});
 
 it('does not demand document permission for an empty resource projection', async () => {
   const w = await world('harness');
@@ -473,7 +397,7 @@ it('rebuilds the same bounded resources after closing and reopening the owner da
         return action();
       }
     );
-  const source = await localOfficeWorkingResourceSource(reopened, access);
+  const source = workingSource(reopened, access);
   expect(await source.read(identity)).toEqual(before);
   await reopened.query('UPDATE working_document_policy SET enabled=0');
   await expect(source.read(identity)).rejects.toThrow();
@@ -601,9 +525,9 @@ it('rejects input drift after the last resource action', async () => {
     Object.assign(w.identity, { driverVersion: w.identity.driverVersion + 1 });
     return value;
   };
-  await expect(
-    (await localOfficeWorkingResourceSource(w.db, access)).read(w.identity)
-  ).rejects.toThrow('office_working_context_access_denied');
+  await expect(workingSource(w.db, access).read(w.identity)).rejects.toThrow(
+    'working_resources_access_denied'
+  );
 });
 
 it('rejects cancellation and membership revocation during final resource consumption', async () => {
@@ -616,9 +540,9 @@ it('rejects cancellation and membership revocation during final resource consump
     controller.abort(new Error('cancelled'));
     return value;
   };
-  await expect(
-    (await localOfficeWorkingResourceSource(w.db, access)).read(w.identity, controller.signal)
-  ).rejects.toThrow('cancelled');
+  await expect(workingSource(w.db, access).read(w.identity, controller.signal)).rejects.toThrow(
+    'cancelled'
+  );
   const revoked: DocumentConsumerGuard = async (_actor, _operation, validate, action) => {
     await validate();
     const value = await action();
@@ -627,9 +551,7 @@ it('rejects cancellation and membership revocation during final resource consump
     ]);
     return value;
   };
-  await expect(
-    (await localOfficeWorkingResourceSource(w.db, revoked)).read(w.identity)
-  ).rejects.toThrow();
+  await expect(workingSource(w.db, revoked).read(w.identity)).rejects.toThrow();
 });
 
 function collaborationEdits(format: 'docx' | 'xlsx' | 'pptx') {
@@ -757,13 +679,13 @@ it.each([
       { documentId, version: 1, digest },
       { operation: format === 'pptx' ? 'generatepage' : 'transact' }
     );
-    const contributor = await createLocalOfficeWorkingResourceContributor({
-      db: w.db,
-      runs: w.runs,
+    const contributor = createOfficeWorkingResourceContributor(
+      sqliteEngine(w.db),
+      w.runs,
       documents,
-      documentAccess: w.access,
-      history: (await evidenceFixture()).reader
-    });
+      officePorts(w.db, w.access),
+      (await evidenceFixture()).reader
+    );
     const request = {
       runId: w.runId,
       principal: w.principal,
@@ -848,13 +770,13 @@ it.each(
   );
   await w.insert({ documentId, version: 1, digest });
   const history = (await evidenceFixture()).reader;
-  const contributor = await createLocalOfficeWorkingResourceContributor({
-    db: w.db,
-    runs: w.runs,
+  const contributor = createOfficeWorkingResourceContributor(
+    sqliteEngine(w.db),
+    w.runs,
     documents,
-    documentAccess: w.access,
+    officePorts(w.db, w.access),
     history
-  });
+  );
   const request = {
     runId: w.runId,
     principal: structuredClone(w.principal),

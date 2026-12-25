@@ -21,6 +21,7 @@ import {
   FilePlus,
   FolderPlus,
   GitBranch,
+  Puzzle,
   Package,
   Pencil,
   Scissors,
@@ -93,6 +94,7 @@ function ProjectFiles({
   const [quickOpen, setQuickOpen] = useState(false);
   const treeRoot = useRef<HTMLDivElement>(null);
   const [directory, setDirectory] = useState('');
+  const [manifestProject, setManifestProject] = useState<string>();
   const [dialog, setDialog] = useState<
     | { action: 'create'; parent: string }
     | { action: 'folder'; parent: string }
@@ -478,6 +480,13 @@ function ProjectFiles({
     async (parent: ExplorerEntry | null, signal: AbortSignal, cursor?: string) => {
       const result = await listProjectFiles(projectId, parent?.key ?? '', cursor, signal);
       if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+      if (!parent) {
+        if (
+          result.entries.some((entry) => entry.name === 'keeco.yaml' && entry.kind !== 'directory')
+        )
+          setManifestProject(projectId);
+        else if (!cursor) setManifestProject(undefined);
+      }
       return {
         entries: [
           ...result.entries.map((entry) => {
@@ -679,6 +688,16 @@ function ProjectFiles({
                   label: interfaceCopy('源代码管理'),
                   icon: <GitBranch size={15} />,
                   onClick: () => open.openGit?.(projectId)
+                }
+              ]
+            : []),
+          ...(!readOnly && open?.openCapability && !directory && manifestProject === projectId
+            ? [
+                {
+                  key: 'project-capability',
+                  label: interfaceCopy('能力调试'),
+                  icon: <Puzzle size={15} />,
+                  onClick: () => open.openCapability?.(projectId)
                 }
               ]
             : []),

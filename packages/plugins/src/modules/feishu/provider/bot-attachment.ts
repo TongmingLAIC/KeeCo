@@ -35,6 +35,11 @@ export function createFeishuBotConnector(): ConnectorDefinition {
           ['im:resource', 'im:message']
         ],
         resourceType: 'feishu.bot-attachment',
+        businessOperation: {
+          scope: 'feishu.bot-attachment',
+          objectFields: ['receiveId', 'attachmentId'],
+          checkTool: ''
+        },
         dataClasses: ['personal-write', 'enterprise-write', 'external-write'],
         credentialIdentities: ['app'],
         inputSchema: z.toJSONSchema(input),

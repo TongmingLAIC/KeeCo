@@ -50,7 +50,7 @@ const reviews = {
     items: [
       [FileText, '读取云文档', '查看你有权访问的文档内容。'],
       [ShieldCheck, '不申请写入权限', '追加段落前需另行授权并确认。'],
-      [CalendarDays, '不包含日历', '需要时再单独开启日历同步。']
+      [CalendarDays, '不包含日历', '访问日历时需另行授权。']
     ]
   },
   calendar: {

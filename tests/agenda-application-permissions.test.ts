@@ -9,7 +9,7 @@ import { CapabilityPermissions, SqliteCapabilityPermissionStorage } from '@keeco
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 
-it('does not turn full_access into undeclared agenda or files permissions, while preserving non-application delegation', async () => {
+it('does not turn full_access into undeclared calendar or files permissions, while preserving non-application delegation', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-agenda-permissions-'));
   const db = await SqliteDatabase.open(join(root, 'store.sqlite'));
   try {
@@ -37,7 +37,7 @@ it('does not turn full_access into undeclared agenda or files permissions, while
       model: null,
       skills: [],
       budget,
-      tools: ['agenda.events.read', 'files.read', 'fixture.echo'].map((capability) => ({
+      tools: ['os.events.list', 'files.read', 'fixture.echo'].map((capability) => ({
         capability,
         capabilityVersion: '1.0.0',
         plugin: null,
@@ -56,7 +56,7 @@ it('does not turn full_access into undeclared agenda or files permissions, while
       idempotencyKey: runId,
       idempotencyDigest: runId,
       prompt: '',
-      tools: ['agenda.events.read', 'files.read', 'fixture.echo'],
+      tools: ['os.events.list', 'files.read', 'fixture.echo'],
       budget,
       binding,
       principal,
@@ -69,7 +69,7 @@ it('does not turn full_access into undeclared agenda or files permissions, while
     const storage = await SqliteCapabilityPermissionStorage.open(db, store);
     const permissions = new CapabilityPermissions(storage);
     const offer = {
-      capability: 'agenda.events.read',
+      capability: 'os.events.list',
       title: '读取日程',
       executorKey: 'builtin:assistant',
       scope: { kind: 'resources' as const, contextIds: ['personal'] },

@@ -212,11 +212,20 @@ describe('native prepared model continuation', () => {
           : {})
       };
       if (['entered', 'unknown-tool', 'new-input-no-protocol'].includes(mode)) {
-        await expect(orchestrator.selectOrCreate(recoveredStart)).rejects.toThrow(
-          /input_reconciliation_required/
+        const resumed = await orchestrator.selectOrCreate(recoveredStart);
+        if (resumed.path !== 'bridge') throw new Error('expected resumed bridge');
+        await resumed.run.whenIdle();
+        const calls = await ledger.loadCorrelations('run');
+        expect(calls.find((call) => call.callId === savedCallId)?.receipt?.outcome).toBe(
+          'cancelled'
         );
-        expect(client.calls).toHaveLength(0);
-        expect(ledger.inputState('run', 'input').processed).toBe(false);
+        if (mode === 'unknown-tool')
+          expect(calls.find((call) => call.callId === 'unsettled-tool')?.receipt?.outcome).toBe(
+            'external-unknown'
+          );
+        expect(JSON.stringify(client.calls[0]!.transcript)).toContain('Keep the original goal');
+        expect(ledger.inputState('run', 'input').processed).toBe(true);
+        if (hasNewInput) expect(ledger.inputState('run', 'later-input').processed).toBe(true);
         return;
       }
       let second = await orchestrator.selectOrCreate(recoveredStart);

@@ -116,10 +116,10 @@
     ],
     "packages/plugin-platform/src/run-ledger.ts": ["PgRunLedgerPort"],
     "packages/plugin-platform/src/standard-sqlite.ts": ["openSqliteStandardPluginStore"],
-    "packages/plugins/src/composition/publication-sqlite.ts": [
+    "packages/plugin-platform/src/composition/publication-sqlite.ts": [
       "openSqliteCompositionPublicationStore"
     ],
-    "packages/plugins/src/composition/sqlite-owner.ts": ["sqliteOwnerRegistration"],
+    "packages/plugin-platform/src/composition/sqlite-owner.ts": ["sqliteOwnerRegistration"],
     "packages/agent-platform/src/sql-store.ts": [
       "openSqliteAgentPlatformTables",
       "sqliteAgentPlatformOptions"
@@ -396,7 +396,6 @@
     "apps/api/src/local-data-models.ts",
     "apps/api/src/local-managed-documents.ts",
     "apps/api/src/local-office-publication-review.ts",
-    "apps/api/src/local-office-working-context.ts",
     "apps/api/src/local-owner-items.ts",
     "apps/api/src/local-resource-directory.ts",
     "apps/api/src/local-revision-tasks.ts",
@@ -454,7 +453,7 @@
     "packages/plugin-platform/src/runtime-session-schema.ts",
     "packages/plugin-platform/src/standard-sqlite.ts",
     "packages/plugin-platform/src/trusted-service-owner.ts",
-    "packages/plugins/src/composition/publication-sqlite.ts",
+    "packages/plugin-platform/src/composition/publication-sqlite.ts",
     "packages/agent-platform/src/sql-store.ts",
     "packages/agent-platform/src/sqlite.ts",
     "packages/plugins/src/modules/directory/personal.ts",
@@ -466,7 +465,6 @@
     "packages/plugins/src/modules/knowledge-subscription/host/plans.ts",
     "packages/plugins/src/modules/knowledge/open.ts",
     "packages/plugins/src/modules/memory/host/local-client.ts",
-    "packages/plugins/src/modules/personal-todos/service.ts",
     "packages/plugins/src/modules/project-files/local-environments.ts",
     "packages/plugins/src/modules/project-files/local-execution.ts",
     "packages/plugins/src/modules/project-files/local-files.ts",

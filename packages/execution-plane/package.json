@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "license": "AGPL-3.0-only",
+  "keeco": {
+    "tier": "kernel"
+  },
   "type": "module",
   "exports": {
     ".": {
@@ -49,9 +52,11 @@
     "@keeco/contracts": "0.1.0",
     "@keeco/credentials": "0.1.0",
     "@keeco/session": "0.1.0",
+    "quickjs-wasi": "2.2.0",
     "unicode-segmenter": "0.17.3",
     "zod": "4.6.6",
     "@keeco/harness": "0.1.0",
+    "@keeco/kernel-api": "0.1.0",
     "@keeco/cordis": "0.1.0",
     "@keeco/cordis-plugin-loader": "0.1.0",
     "@keeco/plugins": "0.1.0",

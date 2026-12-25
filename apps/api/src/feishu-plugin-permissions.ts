@@ -3,16 +3,14 @@ import type { FastifyInstance } from 'fastify';
 import { collaborationBridge } from './collaboration-bridge.js';
 import { readFeishuChannelResponse } from './feishu-channel-delivery-authority.js';
 import { sameOrigin } from './management-credentials.js';
-import { registerFeishuTodoSync, type BackgroundTodos } from './feishu-todo-sync.js';
 
-type Options = Omit<CollaborationPermissions, 'sameOrigin' | 'sync' | 'response'> & {
-  backgroundTodos?: BackgroundTodos;
-};
-export function registerFeishuPermissionRoutes(app: FastifyInstance, o: Options) {
+export function registerFeishuPermissionRoutes(
+  app: FastifyInstance,
+  options: Omit<CollaborationPermissions, 'sameOrigin' | 'response'>
+) {
   collaborationBridge()?.permissions(app, {
-    ...o,
+    ...options,
     sameOrigin,
-    response: readFeishuChannelResponse,
-    sync: (access) => registerFeishuTodoSync(app, { ...o, ...access })
+    response: readFeishuChannelResponse
   });
 }

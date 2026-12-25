@@ -10,7 +10,7 @@ import { ListItemButton } from '@keeco/components/basic/ListItemButton';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { TextInput as Input } from '@keeco/components/basic/TextFields';
 import { formatMeetingClock } from './transcription';
-import { MeetingActionTodo, useMeetingTodos } from './MeetingActionTodo';
+import { MeetingActionTodo, useSystemReminders } from './MeetingActionTodo';
 import {
   companionAllowanceLabel,
   companionModel,
@@ -470,8 +470,8 @@ export function MobileMeetingCompanion({ meeting }: { meeting: UnifiedMeeting })
 
 export function MeetingCompanion({ meeting: m }: { meeting: UnifiedMeeting }) {
   const record = m.record;
-  const todos = useMeetingTodos(
-    record?.status === 'ended' && record.digest?.actions.length ? record.sessionId : undefined
+  const reminders = useSystemReminders(
+    record?.status === 'ended' && !!record.digest?.actions.length
   );
   const mobile = useMobileForm();
   const { model, intents } = companionProps(m);
@@ -511,9 +511,7 @@ export function MeetingCompanion({ meeting: m }: { meeting: UnifiedMeeting }) {
           key={`${record.id}:${record.revision}:${index}`}
           meeting={record}
           index={index}
-          linked={todos.todos}
-          confirmed={todos.confirmed}
-          refresh={todos.refresh}
+          reminders={reminders}
         />
       )}
     />,

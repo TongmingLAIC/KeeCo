@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { HostFacts } from '@keeco/contracts';
 import {
-  adaptLegacyConnector,
   ConnectorRegistry,
   ConnectorRegistryError,
   createCliAuthMethod,
@@ -9,9 +8,7 @@ import {
   personalAppClientTypesOn,
   providerCatalog,
   type AuthMethodDefinition,
-  type AuthorizedFetch,
   type ConnectorDefinition,
-  type ConnectorRefreshResult,
   type ProviderDefinition
 } from '@keeco/connections';
 
@@ -324,75 +321,6 @@ describe('provider catalog view (§4.4)', () => {
     productOnly.provider(providerOf());
     const productEntry = providerCatalog(productOnly, host)[0]!;
     expect(productEntry.personalAppClientTypes).toEqual([]);
-  });
-});
-
-describe('legacy adapter bridge (§13)', () => {
-  it('maps a legacy adapter into a connector definition with honest legacy facts', async () => {
-    const invoke = vi.fn(
-      async (
-        _operation: string,
-        _credential: unknown,
-        _input: unknown,
-        context: { markEffectStarted(): void }
-      ) => {
-        context.markEffectStarted();
-        return { ok: true };
-      }
-    );
-    const def = adaptLegacyConnector({
-      id: 'old-connector',
-      title: '旧连接器',
-      operations: [
-        { id: 'do-thing', title: '做事', effect: 'idempotent', version: '2.0.0', timeoutMs: 5_000 }
-      ],
-      connect: async () => ({}),
-      refresh: async (): Promise<ConnectorRefreshResult> => ({ kind: 'expired' }),
-      invoke,
-      resultFailure: () => ({ code: 'provider_said_no', message: '被拒' })
-    });
-    expect(def.id).toBe('old-connector');
-    expect(def.provider).toBe('old-connector');
-    expect(def.needsSecret).toBe(true);
-    expect(def.operations[0]).toMatchObject({
-      id: 'do-thing',
-      effect: 'idempotent',
-      version: '2.0.0',
-      timeoutMs: 5_000,
-      requiredScopes: [],
-      resourceType: 'legacy.old-connector'
-    });
-    expect(def.resultFailure?.('do-thing', {})).toEqual({
-      code: 'provider_said_no',
-      message: '被拒'
-    });
-
-    const markEffectStarted = vi.fn();
-    const authority = { runId: 'run-1', callId: 'call-1' };
-    // AuthorizedFetch 是带 boundOrigins 事实属性的受限 fetch；用 Object.assign
-    // 组出同形夹具（不触网，恒返回空 JSON）。
-    const fixtureFetch: AuthorizedFetch = Object.assign(async () => new Response('{}'), {
-      boundOrigins: ['https://legacy.example'] as readonly string[]
-    });
-    const output = await def.invoke(
-      'do-thing',
-      { q: 1 },
-      {
-        fetch: fixtureFetch,
-        signal: new AbortController().signal,
-        markEffectStarted,
-        authority,
-        secret: async () => ({ token: 'legacy-secret' })
-      }
-    );
-    expect(output).toEqual({ ok: true });
-    expect(markEffectStarted).toHaveBeenCalledTimes(1);
-    expect(invoke).toHaveBeenCalledWith(
-      'do-thing',
-      { token: 'legacy-secret' },
-      { q: 1 },
-      expect.objectContaining({ signal: expect.any(AbortSignal) })
-    );
   });
 });
 

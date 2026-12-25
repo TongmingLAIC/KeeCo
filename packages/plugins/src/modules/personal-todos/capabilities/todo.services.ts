@@ -1,17 +1,16 @@
-import type { PluginRegistration } from '../../../composition/mount.js';
-import { createPersonalTodosPlugin } from '@keeco/plugins/todos';
 export {
   InternalTodos,
   PersonalTodos,
   TodoError,
-  createPersonalTodosPlugin,
+  createTodosPlugin,
   deliverTodoReminders,
   personalTodoInvalid,
   personalTodoRefusal,
   personalTodoRoutes,
   personalTodoToolDefinitions,
   personalTodoTools,
-  startTodoReminderPump
+  startTodoReminderPump,
+  todosRelease
 } from '@keeco/plugins/todos';
 export type {
   ApplicationInvocation,
@@ -19,9 +18,3 @@ export type {
   PersonalTodoRoutePort,
   TodoAdmission
 } from '@keeco/plugins/todos';
-
-export function todosRegistration(
-  ...args: Parameters<typeof createPersonalTodosPlugin>
-): PluginRegistration {
-  return { name: '@keeco/plugins/todos', plugin: createPersonalTodosPlugin(...args) };
-}

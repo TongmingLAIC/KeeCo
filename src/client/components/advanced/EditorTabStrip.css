@@ -8,18 +8,12 @@
   border-bottom: 1px solid var(--ant-color-border-secondary);
   background: var(--ant-color-fill-quaternary);
 }
-.keeco-editor-tab-list-shell {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  align-self: stretch;
-  gap: 2px;
-}
 .keeco-editor-tab-list {
   container: tabstrip / inline-size;
   display: flex;
   flex: 1;
   min-width: 0;
+  align-self: stretch;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -34,7 +28,7 @@
   padding: 0 3px 0 8px;
   border-radius: 0;
   position: relative;
-  touch-action: pan-y;
+  touch-action: pan-x;
   user-select: none;
   flex-shrink: 0;
 }
@@ -88,13 +82,6 @@
   min-width: 32px;
   padding: 0;
 }
-.keeco-editor-tab-scroll.ant-btn {
-  align-self: center;
-}
-.keeco-editor-tab-scroll[data-hidden='true'] {
-  visibility: hidden;
-  pointer-events: none;
-}
 .keeco-editor-tab .keeco-editor-tab-close {
   flex-basis: 28px;
   width: 28px;
@@ -131,6 +118,24 @@
 
 .keeco-editor-tab-list::-webkit-scrollbar {
   display: none;
+}
+/* Tabs fade out where the strip continues. */
+.keeco-editor-tab-list:is([data-more-start], [data-more-end]) {
+  --fade-start: 0px;
+  --fade-end: 0px;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    var(--keeco-color-media-backdrop) var(--fade-start),
+    var(--keeco-color-media-backdrop) calc(100% - var(--fade-end)),
+    transparent
+  );
+}
+.keeco-editor-tab-list[data-more-start] {
+  --fade-start: var(--keeco-space-6);
+}
+.keeco-editor-tab-list[data-more-end] {
+  --fade-end: var(--keeco-space-6);
 }
 .keeco-editor-tab[data-drop]::after {
   content: '';
@@ -189,14 +194,11 @@
   border-bottom: 1px solid var(--keeco-color-split);
   pointer-events: none;
 }
-/* A positioned shell keeps the tabs painting above the header's ::before
+/* A positioned list keeps the tabs painting above the header's ::before
    split line once they overflow it. */
-.keeco-editor-tab-header[data-variant='card'] .keeco-editor-tab-list-shell {
+.keeco-editor-tab-header[data-variant='card'] .keeco-editor-tab-list {
   position: relative;
   flex: 0 1 auto;
-  gap: var(--keeco-space-1);
-}
-.keeco-editor-tab-header[data-variant='card'] .keeco-editor-tab-list {
   container-type: normal;
   align-items: stretch;
   gap: var(--keeco-space-1);

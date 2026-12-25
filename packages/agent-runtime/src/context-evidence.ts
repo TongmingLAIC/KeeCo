@@ -3,8 +3,10 @@
 // into Node-free closures (the mobile trusted bundle) that re-export this
 // module. The context-evidence subpath is the actual owner of these symbols.
 export {
+  sectionsWithoutWithheld,
   sessionToolEvidence,
-  type SessionToolEvidence
+  type SessionToolEvidence,
+  type WithheldHistory
 } from '@keeco/agent-protocol/context-evidence';
 import type { RunRecord } from './domain/state.js';
 

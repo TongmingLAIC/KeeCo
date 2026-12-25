@@ -1,3 +1,4 @@
+import { recordedResultKind } from './helpers/recorded-results.js';
 import { expect, it, vi } from 'vitest';
 import { isDeepStrictEqual } from 'node:util';
 import { jsonDomainDeepEqual } from '@keeco/contracts/json-domain';
@@ -10,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SqliteDatabase } from '@keeco/storage';
 import * as evidenceOwner from '../packages/execution-plane/src/session-evidence.js';
-import { withCoreMemoryEvidence } from '../packages/execution-plane/src/core-memory-input.js';
+import { recordedHistoryAuthorizer } from '../packages/execution-plane/src/recorded-results.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 
 type Scope = evidenceOwner.SessionEvidenceSourceScope;
@@ -172,15 +173,20 @@ it('does not create a source scope for an altered original trace', async () => {
   expect(authorizeSources).not.toHaveBeenCalled();
 });
 
-it('forwards the same scoped proof and ancestry through the existing Memory router', async () => {
+it('forwards the same scoped proof and ancestry through the shared router', async () => {
   const f = await evidenceFixture();
-  const authorizeSources = withCoreMemoryEvidence(
-    async (run, entries, _signal, ancestry, scope) => {
-      expect(ancestry).toEqual([]);
-      evidenceOwner.assertSessionEvidenceSourceScope(scope, run, entries[0]!);
-      return [true];
-    },
-    () => null
+  const authorizeSources = recordedHistoryAuthorizer(
+    [
+      {
+        owner: recordedResultKind('office'),
+        history: async (run, entries, _signal, ancestry, scope) => {
+          expect(ancestry).toEqual([]);
+          evidenceOwner.assertSessionEvidenceSourceScope(scope, run, entries[0]!);
+          return [true];
+        }
+      }
+    ],
+    { runs: { readToolEvidence: async () => null }, reader: () => undefined }
   );
   const reader = new evidenceOwner.SessionEvidenceReader({
     store: f.store,

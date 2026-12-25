@@ -13,12 +13,21 @@ import {
   PeerSessionBindingSchema,
   PeerTaskLimitsSchema,
   catalogDiscoveryTools,
+  parseConnectorCapability,
   type ExecutionCommand,
   type ExecutionReceipt,
   type NativeToolDispatchReference,
   type NativeToolPreparationReference
 } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
+import type { WithheldHistory } from '../context-evidence.js';
+import { loadModelInputs } from './model-input-parts.js';
+import {
+  claimBusinessOperation,
+  prepareBusinessOperation,
+  settleBusinessOperation
+} from './business-operations.js';
+import { toolUserArguments } from '../domain/toolInput.js';
 import { nativeDiscoveryNames, releasedToolNames } from '../native-discovery.js';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import { requireDefaultAgentRuntimeHash } from '../platform-facilities.js';
@@ -27,6 +36,8 @@ import { graphDeadlineAfterApproval } from '../graph/deadline.js';
 import {
   admitConnectionRequest,
   admitConnectionResponse,
+  ConnectionRequestDismissed,
+  connectionRequestTarget,
   nativeConnectionChoiceSnapshot,
   preparedConnectionRequestSnapshot,
   toConnectionRequest,
@@ -41,9 +52,16 @@ import {
   type NativeToolDispatchSnapshot
 } from '../native-tool-dispatch.js';
 import {
+  compatiblePin,
+  connectionPinScope,
+  legacyConnectionPin,
   nativeRunConnectionAdmission,
   runConnectionAdmission,
+  RunConnectionOperationConflict,
   type BindRunConnectionInput,
+  type RunConnectionAccount,
+  type RunConnectionPin,
+  type RunConnectionScope,
   type RunConnectionSelection
 } from '../run-connection-binding.js';
 import {
@@ -126,6 +144,8 @@ import type {
   RunAuthoritySnapshot,
   RunInputSnapshot,
   RunStore,
+  WorkflowOperation,
+  WorkflowEffectEvidence,
   SessionRunAdmission,
   SubmitOutcome,
   SubmitRunInput
@@ -152,6 +172,7 @@ import {
 } from './session-ledger.js';
 import { discussionReviewGuard } from './discussion-review.js';
 import { blockingQuestionSql } from './blocking-question.js';
+import { recordCallResources, type ResourceUses } from './call-resources.js';
 import { dispatchedEarlierSql, releasedRunSql, sentNowInputSql } from './queue-position.js';
 import {
   buildExecutionBinding,
@@ -198,6 +219,8 @@ export interface SqlRunStoreOptions {
   hostTransaction?: (() => boolean) | undefined;
   /** The Session tables beside the ledger. Without them a Session Run is refused. */
   sessions?: SessionLedger | undefined;
+  /** Kept in `agent_call_resources` with every call this store settles. */
+  resourceUses?: ResourceUses | undefined;
   /** The host's judgment of a peer authorization that a Session input carries. */
   peerSession?: ((on: Executor, evidence: unknown) => Promise<boolean>) | undefined;
   /**
@@ -1812,6 +1835,66 @@ export class SqlRunStore {
     return row ? text(row['run_id']) : null;
   }
 
+  async claimWorkflowOperation(claim: DispatchClaim, operation: WorkflowOperation) {
+    const { run, call, attempt } = claim;
+    const stale = new Error('workflow dispatch expired');
+    try {
+      return await this.writeRun(run.id, async (tx) => {
+        await this.lockRow(tx, 'agent_attempts', attempt.id);
+        const row = await this.lockRow(tx, 'agent_calls', call.id);
+        const record = await this.lockRun(tx, run.id);
+        if (
+          !record ||
+          !run.binding ||
+          row?.['capability_id'] !== call.capabilityId ||
+          row['kind'] !== 'tool' ||
+          row['capability_version'] !== call.capabilityVersion
+        )
+          throw stale;
+        const deadline = runDeadlineAt(toRun(record)) ?? Infinity;
+        const current = async () => {
+          const now = await tx.now();
+          const query = legacyDispatchQuery(
+            {
+              runId: run.id,
+              callId: call.id,
+              attemptId: attempt.id,
+              generation: attempt.generation,
+              bindingDigest: run.binding!.closureDigest
+            },
+            now
+          );
+          return (
+            Date.parse(now) < deadline &&
+            (await tx.query(query.sql, query.params)).rows.length === 1
+          );
+        };
+        if (!(await current())) throw stale;
+        const result = await claimBusinessOperation(tx, {
+          ...operation,
+          source: 'workflow',
+          runId: run.id,
+          callId: call.id,
+          attemptId: attempt.id,
+          tool: call.capabilityId,
+          capability: call.capabilityId
+        });
+        if (!(await current())) throw stale;
+        return result;
+      });
+    } catch (error) {
+      if (error === stale) return { state: 'stale' as const };
+      if (
+        error instanceof Error &&
+        ['business_operation_identity_changed', 'business_operation_object_missing'].includes(
+          error.message
+        )
+      )
+        return { state: 'invalid' as const };
+      throw error;
+    }
+  }
+
   /**
    * A receipt settles its attempt, but only the current lease generation on an
    * active call advances the Run; anything else is archived as a fact.
@@ -1819,6 +1902,7 @@ export class SqlRunStore {
   async applyReceipt(input: {
     attemptId: string;
     receipt: ExecutionReceipt;
+    evidence?: WorkflowEffectEvidence;
     authorization?: { subject: string };
     now: Date;
   }): Promise<ApplyReceiptResult> {
@@ -1862,11 +1946,30 @@ export class SqlRunStore {
       if (!callRow || !runRow) throw new Error('Ledger references missing records');
       const call = toCall(callRow);
       const run = toRun(runRow);
-      if (
+      const archived =
         attempt.generation !== run.leaseGeneration ||
         call.generation !== run.leaseGeneration ||
-        call.status !== 'dispatched'
+        call.status !== 'dispatched';
+      if (
+        call.kind === 'tool' &&
+        (call.sideEffect === 'external-unknown' || input.evidence?.checking)
       ) {
+        const outcome = archived
+          ? 'external-unknown'
+          : input.receipt.outcome === 'succeeded'
+            ? 'succeeded'
+            : input.evidence?.notDispatched
+              ? 'not-applied'
+              : 'external-unknown';
+        await settleBusinessOperation(tx, {
+          runId,
+          callId: call.id,
+          attemptId: attempt.id,
+          outcome,
+          ...(input.evidence?.proof && !archived ? { proof: input.evidence.proof } : {})
+        });
+      }
+      if (archived) {
         await this.emit(
           tx,
           attempt.runId,
@@ -1922,6 +2025,15 @@ export class SqlRunStore {
           )
         ).rows[0]!
       );
+      if (this.options.resourceUses && call.kind === 'tool' && callStatus === 'succeeded')
+        await recordCallResources(tx, this.options.resourceUses, {
+          runId: attempt.runId,
+          callId: call.id,
+          tool: call.capabilityId,
+          args: call.input,
+          result: callResult,
+          at: iso(input.now)
+        });
       await this.emit(
         tx,
         attempt.runId,
@@ -2076,6 +2188,13 @@ export class SqlRunStore {
       now,
       attempt.id
     ]);
+    if (call.kind === 'tool' && call.sideEffect === 'external-unknown')
+      await settleBusinessOperation(tx, {
+        runId,
+        callId: call.id,
+        attemptId: attempt.id,
+        outcome: 'external-unknown'
+      });
     const finishCancel = async (via: string): Promise<boolean> => {
       if (run.status !== 'canceling' || (await tx.query(IN_FLIGHT, [runId])).rows.length)
         return false;
@@ -2493,6 +2612,33 @@ export class SqlRunStore {
       ])
     ).rows[0];
     if (!task) throw new Error(`Run ${input.runId} has no task`);
+    if (input.businessOperation && !input.preDispatchError) {
+      try {
+        await prepareBusinessOperation(tx, {
+          ...input.businessOperation,
+          source: 'workflow',
+          runId: run.id,
+          callId: input.callId,
+          tool: input.capabilityId,
+          capability: input.capabilityId
+        });
+      } catch (error) {
+        if (
+          !(error instanceof Error) ||
+          !['business_operation_owner_required', 'business_operation_object_missing'].includes(
+            error.message
+          )
+        )
+          throw error;
+        input = {
+          ...input,
+          preDispatchError: {
+            code: error.message,
+            message: '无法确定本次操作的账户或目标对象，未发送请求。'
+          }
+        };
+      }
+    }
     const record = toCall(
       (
         await tx.query(
@@ -2619,10 +2765,25 @@ export class SqlRunStore {
         const row = (await tx.query(query.sql, query.params)).rows[0];
         if (!row) return null;
         this.assertComposition(row);
-        const admitted = admitConnectionRequest(input, toRun(row), { preparation_now: now });
+        const run = toRun(row);
+        const admitted = admitConnectionRequest(input, run, { preparation_now: now });
         if (!admitted) return null;
         const response = answer ? admitConnectionResponse(answer, admitted.details) : null;
         if (answer && !response) return null;
+        const matching = async (
+          request: typeof admitted.details,
+          status: 'pending' | 'dismissed'
+        ) => {
+          const { rows } = await tx.query(
+            `SELECT * FROM agent_run_connection_requests
+             WHERE run_id = ? AND binding_digest = ? AND call_id <> ? AND status = ?`,
+            [run.id, reference.bindingDigest, reference.callId, status]
+          );
+          const key = connectionRequestTarget(run, request);
+          return rows
+            .map(toConnectionRequest)
+            .filter((row) => connectionRequestTarget(run, row) === key);
+        };
         if (answer && response) {
           const identity = [
             answer.requestId,
@@ -2653,9 +2814,36 @@ export class SqlRunStore {
             !requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(record.response, response)
           )
             throw stale;
+          if (
+            answer.account &&
+            response.kind === 'selected' &&
+            (answer.account.scope.providerId !== admitted.details.requirement.providerId ||
+              !(await this.pinAccount(
+                tx,
+                run,
+                admitted.details.requirement.connectorId,
+                response.selection,
+                answer.account
+              )))
+          )
+            throw stale;
+          if (response.kind === 'dismissed') {
+            for (const other of await matching(record, 'pending'))
+              await tx.query(
+                `UPDATE agent_run_connection_requests SET status='cancelled', revision=revision+1
+                 WHERE id=? AND status='pending' AND expires_at>?`,
+                [other.id, now]
+              );
+          }
           await live(tx, admitted.runDeadline);
           return record;
         }
+        if (
+          (await matching(admitted.details, 'dismissed')).some(
+            (row) => row.response?.kind === 'dismissed'
+          )
+        )
+          throw new ConnectionRequestDismissed();
         await tx.query(
           `INSERT INTO agent_run_connection_requests
              (id, run_id, call_id, binding_digest, request_digest, details, expires_at)
@@ -2688,6 +2876,61 @@ export class SqlRunStore {
       });
     } catch (error) {
       if (error === stale) return null;
+      throw error;
+    }
+  }
+
+  async pinPreparedConnection(
+    reference: NativeToolPreparationReference,
+    connectorId: string,
+    connectionId: string,
+    account: RunConnectionAccount
+  ): Promise<boolean> {
+    const stale = new Error('connection preparation expired');
+    try {
+      return await this.writeRun(reference.runId, async (tx) => {
+        if (!(await this.lockNativeRun(tx, reference.runId))) return false;
+        const prepared = async () => {
+          const now = await tx.now();
+          const query = nativePreparationQuery(this.engine, reference, now, reference.callId);
+          const row = (await tx.query(query.sql, query.params)).rows[0];
+          if (!row) return null;
+          this.assertComposition(row);
+          const run = toRun(row);
+          const observed = preparedConnectionRequestSnapshot(reference, run, {
+            connection_request: joinedRequest(row),
+            preparation_now: now
+          });
+          if (
+            !observed ||
+            (observed.kind === 'request' &&
+              (observed.expired ||
+                observed.request.status !== 'selected' ||
+                observed.request.requirement.connectorId !== connectorId ||
+                observed.request.requirement.providerId !== account.scope.providerId ||
+                observed.request.response?.kind !== 'selected' ||
+                observed.request.response.selection.connectionId !== connectionId))
+          )
+            return null;
+          const connector = run.binding?.tools.find(
+            (t) => t.connector?.connectorId === connectorId
+          )?.connector;
+          return connector &&
+            (connector.connectionId === null || connector.connectionId === connectionId)
+            ? run
+            : null;
+        };
+        const run = await prepared();
+        if (
+          !run ||
+          !(await this.pinAccount(tx, run, connectorId, { kind: 'local', connectionId }, account))
+        )
+          return false;
+        if (!(await prepared())) throw stale;
+        return true;
+      });
+    } catch (error) {
+      if (error === stale) return false;
       throw error;
     }
   }
@@ -2791,8 +3034,11 @@ export class SqlRunStore {
   async bindRunConnection(input: BindRunConnectionInput): Promise<RunConnectionSelection | null> {
     const stale = new Error('run connection dispatch expired');
     try {
-      return await this.writeRun(input.runId, async (tx) => {
+      const result = await this.writeRun(input.runId, async (tx) => {
         let fence: () => Promise<boolean>;
+        let accepted: RunRecord;
+        let dispatch:
+          Pick<NativeToolDispatchSnapshot, 'capabilityId' | 'arguments' | 'sideEffect'> | undefined;
         if (input.native) {
           const native = input.native;
           // The native ledger order: Run, writer mapping, correlation. A native
@@ -2803,24 +3049,42 @@ export class SqlRunStore {
             [input.runId, input.callId]
           );
           const now = await tx.now();
-          const query = nativeDispatchQuery(this.engine, native, now);
+          const query = nativeDispatchQuery(this.engine, native, now, native.callId);
           const row = (await tx.query(query.sql, query.params)).rows[0];
           if (!row) return null;
           this.assertComposition(row);
           const run = toRun(row);
+          const snapshot = nativeToolDispatchSnapshot(native, run, {
+            ...dispatchRow(row),
+            native_now: now
+          });
+          if (!snapshot || !nativeRunConnectionAdmission(input, run, snapshot)) return null;
+          const choice = nativeConnectionChoiceSnapshot(snapshot, run, {
+            connection_request: joinedRequest(row),
+            native_now: now
+          });
           if (
-            !nativeRunConnectionAdmission(
-              input,
-              run,
-              nativeToolDispatchSnapshot(native, run, { ...dispatchRow(row), native_now: now })
-            )
+            !choice ||
+            (choice.kind === 'selected' &&
+              (input.selection.kind !== 'local' ||
+                choice.selection.connectionId !== input.selection.connectionId))
           )
             return null;
+          accepted = run;
+          if (
+            run.binding?.tools.find((tool) => tool.capability === snapshot.capabilityId)?.connector
+              ?.unbound
+          )
+            dispatch = snapshot;
           const deadline = iso(new Date(runDeadlineAt(run) ?? MAX_DEADLINE));
           fence = async () => {
             const at = await tx.now();
             const current = nativeDispatchQuery(this.engine, native, at);
-            return deadline > at && (await tx.query(current.sql, current.params)).rows.length > 0;
+            return (
+              deadline > at &&
+              (choice.kind === 'absent' || choice.expiresAt > at) &&
+              (await tx.query(current.sql, current.params)).rows.length > 0
+            );
           };
         } else {
           // Attempt, call, then Run: the order of every settling writer.
@@ -2840,17 +3104,29 @@ export class SqlRunStore {
           if (!call) return null;
           const row = await this.lockRun(tx, input.runId);
           const run = row ? toRun(row) : null;
+          const record = toCall(call);
           if (
+            !run ||
             !runConnectionAdmission(
               input,
               run,
-              toCall(call),
+              record,
               toAttempt(attempt),
               Date.parse(await tx.now())
             )
           )
             return null;
-          const deadline = iso(new Date(runDeadlineAt(run!) ?? MAX_DEADLINE));
+          accepted = run;
+          if (
+            run.binding?.tools.find((tool) => tool.capability === record.capabilityId)?.connector
+              ?.unbound
+          )
+            dispatch = {
+              capabilityId: record.capabilityId,
+              arguments: toolUserArguments(record.input),
+              sideEffect: record.sideEffect
+            };
+          const deadline = iso(new Date(runDeadlineAt(run) ?? MAX_DEADLINE));
           fence = async () => {
             const at = await tx.now();
             const current = legacyDispatchQuery(input, at);
@@ -2866,6 +3142,11 @@ export class SqlRunStore {
           [input.runId, input.runId, input.connectorId, input.bindingDigest]
         );
         if (!protocol.rows.length || !(await fence())) return null;
+        if (
+          input.account &&
+          !(await this.pinAccount(tx, accepted, input.connectorId, input.selection, input.account))
+        )
+          return null;
         await tx.query(
           `INSERT INTO agent_run_connections (run_id, connector_id, binding_digest, selection)
            VALUES (?, ?, ?, ?) ON CONFLICT (run_id, connector_id) DO NOTHING`,
@@ -2878,8 +3159,34 @@ export class SqlRunStore {
           )
         ).rows[0];
         if (!bound || !(await fence())) throw stale;
-        return parse<RunConnectionSelection>(bound['selection']);
+        const winner = parse<RunConnectionSelection>(bound['selection']);
+        // Only the connection that won the Run binding determines the conflict scope.
+        if (
+          winner &&
+          dispatch &&
+          (dispatch.sideEffect === 'external-unknown' || input.businessOperation?.check)
+        ) {
+          const operation = parseConnectorCapability(dispatch.capabilityId);
+          if (!operation || winner.kind !== 'local') throw stale;
+          const claimed = await claimBusinessOperation(tx, {
+            source: input.native ? 'native' : 'workflow',
+            runId: input.runId,
+            callId: input.callId,
+            attemptId: input.attemptId,
+            capability: dispatch.capabilityId,
+            tool: dispatch.capabilityId,
+            operation: operation.operationId,
+            arguments: dispatch.arguments,
+            resolvedConnectionId: winner.connectionId,
+            ...(input.businessOperation ? { declaration: input.businessOperation } : {})
+          });
+          if (!(await fence())) throw stale;
+          if (claimed.state !== 'new') return new RunConnectionOperationConflict(claimed.state);
+        }
+        return winner;
       });
+      if (result instanceof RunConnectionOperationConflict) throw result;
+      return result;
     } catch (error) {
       if (error === stale) return null;
       throw error;
@@ -3473,6 +3780,69 @@ export class SqlRunStore {
     return rows.map((row) => text(row['id']));
   }
 
+  private async readPin(
+    on: Pick<StorageTransaction, 'query'>,
+    runId: string,
+    { key, aliases, sealed, bindingDigest }: ReturnType<typeof connectionPinScope>
+  ): Promise<RunConnectionPin | null> {
+    const row = (
+      await on.query(
+        `SELECT p.connection_id, p.account_subject FROM agent_run_account_pins p
+       JOIN agent_runs r ON r.id = p.run_id AND r.closure_digest = p.binding_digest
+       WHERE p.provider_key = ? LIMIT 1`,
+        [key]
+      )
+    ).rows[0];
+    let pin: RunConnectionPin | null = row
+      ? {
+          selection: { kind: 'local', connectionId: text(row['connection_id']) },
+          subject: text(row['account_subject'])
+        }
+      : null;
+    if (sealed) pin = legacyConnectionPin(pin, sealed.selection);
+    // Legacy rows prove a choice only for their own Run and accepted installation.
+    const legacy = await on.query(
+      'SELECT connector_id, selection FROM agent_run_connections WHERE run_id = ? AND binding_digest = ?',
+      [runId, bindingDigest]
+    );
+    for (const row of legacy.rows) {
+      if (aliases.has(text(row['connector_id']))) {
+        const selection = parse<RunConnectionSelection>(row['selection']);
+        if (!selection) throw new Error('connection_pin_invalid');
+        pin = legacyConnectionPin(pin, selection);
+      }
+    }
+    return pin;
+  }
+
+  async getRunConnectionPin(runId: string, connectorId: string, scope: RunConnectionScope) {
+    const run = await this.getRun(runId);
+    if (!run) return null;
+    return this.readPin(this.engine, run.id, connectionPinScope(run, connectorId, scope));
+  }
+
+  private async pinAccount(
+    tx: StorageTransaction,
+    run: RunRecord,
+    connectorId: string,
+    selection: RunConnectionSelection,
+    account: RunConnectionAccount
+  ) {
+    if (!account.subject || selection.kind !== 'local' || !selection.connectionId) return false;
+    const scope = connectionPinScope(run, connectorId, account.scope);
+    await tx.lock('run-connection/' + scope.key);
+    if (run.sessionId && !(await this.revalidateSessionRunIn(tx, run.id, run.sessionId)).ok)
+      return false;
+    const current = await this.readPin(tx, run.id, scope);
+    if (!compatiblePin(current, selection, account.subject)) return false;
+    await tx.query(
+      `INSERT INTO agent_run_account_pins(provider_key, run_id, binding_digest, connection_id, account_subject)
+       VALUES (?, ?, ?, ?, ?) ON CONFLICT(provider_key, run_id) DO NOTHING`,
+      [scope.key, run.id, scope.bindingDigest, selection.connectionId, account.subject]
+    );
+    return true;
+  }
+
   async getRunConnection(
     runId: string,
     connectorId: string
@@ -3685,6 +4055,34 @@ export class SqlRunStore {
         for (const name of releasedToolNames(receipt.result.value)) released.add(name);
       return held;
     });
+  }
+
+  async readNativeHistoryBoundary(runId: string) {
+    const { rows } = await this.engine.query(
+      `SELECT intent -> 'request' -> 'contextEvidence' AS evidence FROM agent_call_correlations
+       WHERE run_id = ? AND kind = 'model' AND call_id LIKE 'dsh:%:boundary:%'
+       ORDER BY intent_recorded_at DESC, call_id DESC LIMIT 1`,
+      [runId]
+    );
+    if (!rows[0]) return null;
+    const evidence = parse<{ kind?: unknown; value?: { withheld?: WithheldHistory } }[]>(
+      rows[0]['evidence']
+    );
+    const withheld = evidence?.find((entry) => entry.kind === 'keeco.history')?.value?.withheld;
+    return withheld ? { withheld } : {};
+  }
+
+  async readNativeLastRequest(runId: string) {
+    const { rows } = await this.engine.query(
+      `SELECT intent FROM agent_call_correlations
+       WHERE run_id = ? AND kind = 'model' AND call_id LIKE 'dsh:%:boundary:%'
+       ORDER BY intent_recorded_at DESC, call_id DESC LIMIT 1`,
+      [runId]
+    );
+    const [input] = await loadModelInputs(this.engine, runId, [
+      parse<{ request?: Record<string, unknown> }>(rows[0]?.['intent'] ?? null)
+    ]);
+    return input?.request ?? null;
   }
 
   async listNativeUsedTools(runId: string): Promise<string[]> {

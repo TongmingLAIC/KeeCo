@@ -17,7 +17,7 @@ import {
   SqlNotificationStore,
   type CreateNotification,
   type NotificationStore
-} from '@keeco/plugins/notifications';
+} from '@keeco/notification-service';
 import { openSqliteNotificationStore } from './helpers/local-stores.js';
 
 /**

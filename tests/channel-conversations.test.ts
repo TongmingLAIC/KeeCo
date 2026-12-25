@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { describe, expect, it } from 'vitest';
 import { AgentRunService, InMemoryRunStore } from '@keeco/agent-runtime';
 import { createAgentRunSessionExecutionPort } from '@keeco/execution-plane';
@@ -309,6 +310,7 @@ describe('preflight service-actor gate (US11 internal lanes)', () => {
       makeId: (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2)}`
     });
     const port = createAgentRunSessionExecutionPort({
+      recordedResults: recordedResultFacts,
       runs,
       runStore,
       workspaceId: SCOPE.workspaceId,

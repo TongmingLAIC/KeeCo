@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 610" width="1120" height="610" role="img" aria-labelledby="title detail" font-family="-apple-system, BlinkMacSystemFont, &quot;PingFang SC&quot;, &quot;Microsoft YaHei&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif">
+  <title id="title">需要人工确认的控制路径</title>
+  <desc id="detail">运行时接纳目标，智能体提议，人确认变更，领域应用校验后提交。条件变化时重新核对。</desc>
+  <defs>
+    <marker id="green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#007568"/></marker>
+    <marker id="slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#456173"/></marker>
+    <marker id="brown" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#9A5029"/></marker>
+  </defs>
+  <rect x="0" y="0" width="1120" height="610" rx="0" fill="#FFFFFF"/>
+  <rect x="1" y="3" width="218" height="55" rx="10" fill="#153449"/>
+  <text x="110" y="40" font-size="24" font-weight="620" fill="#FFFFFF" text-anchor="middle">人</text>
+  <path d="M110 60 V520" fill="none" stroke="#C7D8DF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+  <rect x="281" y="3" width="218" height="55" rx="10" fill="#153449"/>
+  <text x="390" y="40" font-size="24" font-weight="620" fill="#FFFFFF" text-anchor="middle">智能体</text>
+  <path d="M390 60 V520" fill="none" stroke="#C7D8DF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+  <rect x="572" y="3" width="218" height="55" rx="10" fill="#007568"/>
+  <text x="681" y="40" font-size="24" font-weight="620" fill="#FFFFFF" text-anchor="middle">KeeCo 运行时</text>
+  <path d="M681 60 V520" fill="none" stroke="#C7D8DF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+  <rect x="900" y="3" width="218" height="55" rx="10" fill="#153449"/>
+  <text x="1009" y="40" font-size="24" font-weight="620" fill="#FFFFFF" text-anchor="middle">领域应用</text>
+  <path d="M1009 60 V520" fill="none" stroke="#C7D8DF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+  <circle cx="110" cy="110" r="5" fill="#456173"/>
+  <path d="M110 110 H678" fill="none" stroke="#456173" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#slate)"/>
+  <text x="285.5" y="97" font-size="22" font-weight="550" fill="#153449" text-anchor="middle">提交目标和约束</text>
+  <circle cx="681" cy="168" r="5" fill="#456173"/>
+  <path d="M681 168 H393" fill="none" stroke="#456173" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#slate)"/>
+  <text x="535.5" y="155" font-size="22" font-weight="550" fill="#153449" text-anchor="middle">提供获准上下文</text>
+  <circle cx="390" cy="226" r="5" fill="#456173"/>
+  <path d="M390 226 H678" fill="none" stroke="#456173" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#slate)"/>
+  <text x="535.5" y="213" font-size="22" font-weight="550" fill="#153449" text-anchor="middle">提出候选行动</text>
+  <circle cx="681" cy="284" r="5" fill="#007568"/>
+  <path d="M681 284 H113" fill="none" stroke="#007568" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#green)"/>
+  <text x="285.5" y="271" font-size="22" font-weight="550" fill="#007568" text-anchor="middle">提交差异与执行依据</text>
+  <circle cx="110" cy="342" r="5" fill="#007568"/>
+  <path d="M110 342 H678" fill="none" stroke="#007568" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#green)"/>
+  <text x="285.5" y="329" font-size="22" font-weight="550" fill="#007568" text-anchor="middle">确认范围及对象版本</text>
+  <circle cx="681" cy="400" r="5" fill="#007568"/>
+  <path d="M681 400 H1006" fill="none" stroke="#007568" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#green)"/>
+  <text x="845" y="387" font-size="22" font-weight="550" fill="#007568" text-anchor="middle">复核授权与执行条件后派发</text>
+  <circle cx="1009" cy="458" r="5" fill="#007568"/>
+  <path d="M1009 458 H684" fill="none" stroke="#007568" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#green)"/>
+  <text x="845" y="445" font-size="22" font-weight="550" fill="#007568" text-anchor="middle">校验并提交，返回业务回执</text>
+  <circle cx="681" cy="516" r="5" fill="#007568"/>
+  <path d="M681 516 H113" fill="none" stroke="#007568" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#green)"/>
+  <text x="303.5" y="503" font-size="22" font-weight="550" fill="#007568" text-anchor="middle">核验结果并更新进度</text>
+  <rect x="2" y="543" width="1116" height="63" rx="10" fill="#FBF0E6"/>
+  <text x="25" y="584" font-size="24" font-weight="650" fill="#9A5029" text-anchor="start">条件失效</text>
+  <path d="M151 575 h43" fill="none" stroke="#9A5029" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#brown)"/>
+  <text x="219" y="584" font-size="23" font-weight="500" fill="#153449" text-anchor="start">停止原提交，读取当前状态，重新判定允许的后续动作与确认范围。</text>
+</svg>

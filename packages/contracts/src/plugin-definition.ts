@@ -105,7 +105,7 @@ export const reservedPluginDirectories: readonly string[] = history.reservedDire
 
 const renamedBuiltins = new Set(history.renamed);
 const withdrawn = new Map(
-  history.withdrawn.flatMap((row) => row.packages.map((key) => [key, row.message] as const))
+  history.withdrawn.flatMap((row) => row.packages.map((key) => [key, row] as const))
 );
 
 export function storedBuiltinPackageName(name: string): string {
@@ -113,11 +113,13 @@ export function storedBuiltinPackageName(name: string): string {
   return match && renamedBuiltins.has(match[1]!) ? '@keeco/plugins/' + match[1] : name;
 }
 
-export function withdrawalReason(name: string) {
-  return withdrawn.get(storedBuiltinPackageName(name));
+export function withdrawalReason(name: string, hostFamily?: string) {
+  const rule = withdrawn.get(storedBuiltinPackageName(name));
+  if (rule?.hosts && (!hostFamily || !rule.hosts.includes(hostFamily))) return undefined;
+  return rule?.message;
 }
-export function isWithdrawnBuiltinPackage(name: string) {
-  return withdrawalReason(name) !== undefined;
+export function isWithdrawnBuiltinPackage(name: string, hostFamily?: string) {
+  return withdrawalReason(name, hostFamily) !== undefined;
 }
 
 export const pluginPackageNameSchema = z

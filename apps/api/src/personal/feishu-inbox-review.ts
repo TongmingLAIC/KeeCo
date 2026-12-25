@@ -1,3 +1,4 @@
+import { connectionSubject } from '@keeco/connections';
 import { requireCollaboration } from '../collaboration-bridge.js';
 import { z } from 'zod';
 import {
@@ -15,9 +16,6 @@ const source = z.tuple([
   z.uuidv7(),
   z.string().regex(/^oc_[\w-]{1,100}$/)
 ]);
-const history = 'im-v1-message-list';
-const inbox = 'mail-v1-user-mailbox-message-list';
-const message = 'mail-v1-user-mailbox-message-get';
 const fields = z.object({
   message_id: z.string().min(1).max(1024),
   subject: z.string().optional(),
@@ -64,6 +62,7 @@ export async function readFeishuInbox(d: RunLedgerScope, work: AutomationWork) {
     const service = connections?.invocation;
     const credentials = d.credentialStore;
     const collaborationApplication = requireCollaboration();
+    const { jobReads } = collaborationApplication;
     const provider = connections?.registry.providerOf(collaborationApplication.id);
     if (!service || !credentials || !provider || !connections.management) throw unavailable();
     const user = {
@@ -147,8 +146,8 @@ export async function readFeishuInbox(d: RunLedgerScope, work: AutomationWork) {
         provider.hooks.defaultModuleParent
       );
       if (disabled.includes('mcp-messages') || disabled.includes('mcp-mail')) throw unavailable();
-      for (const op of [history, inbox, message]) {
-        const tool = service.operationOf('feishu-mcp', op);
+      for (const op of [jobReads.operations.chat[0], ...jobReads.operations.mail]) {
+        const tool = service.operationOf(jobReads.group, op);
         if (
           tool?.effect !== 'none' ||
           (row.enabledOperations.length && !row.enabledOperations.includes(op)) ||
@@ -166,19 +165,12 @@ export async function readFeishuInbox(d: RunLedgerScope, work: AutomationWork) {
       );
     };
     await validate();
-    const read = async (operationId: string, args: Record<string, unknown>) => {
-      const result = await service.invokeApplicationRead({
-        principal,
-        scope: actor,
-        connectorId: 'feishu-mcp',
-        connectionId,
-        operationId,
-        input: { arguments: args },
-        signal,
-        validateResourceAuthority: validate
-      });
-      return z.object({ structuredContent: z.record(z.string(), z.unknown()) }).parse(result.output)
-        .structuredContent;
+    const access = {
+      service,
+      principal,
+      account: { connectionId, subject: connectionSubject(account) },
+      signal,
+      verify: validate
     };
 
     // Both the preparation and admission passes use the occurrence's window, including after a retry.
@@ -190,7 +182,7 @@ export async function readFeishuInbox(d: RunLedgerScope, work: AutomationWork) {
         has_more: z.boolean()
       })
       .parse(
-        await read(history, {
+        await jobReads.read(access, 'chat', {
           params: {
             container_id_type: 'chat',
             container_id: chatId,
@@ -201,11 +193,11 @@ export async function readFeishuInbox(d: RunLedgerScope, work: AutomationWork) {
           }
         })
       );
-    const mail = z
-      .object({ items: z.array(z.string()).max(4), has_more: z.boolean() })
-      .parse(
-        await read(inbox, { params: { folder_id: 'INBOX', only_unread: true, page_size: 4 } })
-      );
+    const mail = z.object({ items: z.array(z.string()).max(4), has_more: z.boolean() }).parse(
+      await jobReads.read(access, 'mail', {
+        params: { folder_id: 'INBOX', only_unread: true, page_size: 4 }
+      })
+    );
     const records = new Map<string, { title: string; 摘录: string }>();
     const gaps: string[] = [];
     if (chat.has_more) gaps.push('会话还有更早消息');
@@ -231,7 +223,7 @@ export async function readFeishuInbox(d: RunLedgerScope, work: AutomationWork) {
     for (const id of new Set(mail.items)) {
       const item = fields
         .extend({ message_id: z.literal(id) })
-        .parse((await read(message, { path: { message_id: id } })).message);
+        .parse((await jobReads.read(access, 'mail', { path: { message_id: id } })).message);
       if (item.security_level?.is_risk) {
         gaps.push('未展示风险邮件 ' + id);
         continue;

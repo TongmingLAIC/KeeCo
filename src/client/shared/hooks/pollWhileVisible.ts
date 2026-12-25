@@ -28,8 +28,9 @@ export function pollWhileVisible(
   document.addEventListener('visibilitychange', run, { signal });
   if (immediate) void run();
   else schedule();
-  return () => {
+  const stop = () => {
     controller.abort();
     window.clearTimeout(timer);
   };
+  return Object.assign(stop, { refresh: run });
 }

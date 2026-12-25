@@ -20,7 +20,7 @@ const run = {
   },
   binding: { sessionContinuityVersion: 1 }
 } as unknown as RunRecord;
-const line = '汉🙂"\\\t\u0000'.repeat(1000) + '\r\n';
+const line = '汉🙂"\\\t\u0000'.repeat(5000) + '\r\n';
 const value = { 'a/b': [{ '~': 'first\r\n' + line + 'last' }] };
 const selection = { fieldPath: '/a~1b/0/~0', startLine: 2, endLine: 2 };
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
@@ -45,7 +45,7 @@ function resultTool() {
       })
     },
     catalog: { describeCapability: () => null },
-    memoryEvidence: authorize
+    resourceRunEvidence: authorize
   }).find((entry) => entry.id === 'agent.result')!;
   const schema = evidenceInputSchema(tool.id, tool.schema);
   const read = (range: Record<string, unknown>) =>
@@ -193,7 +193,7 @@ it('charges the history reference to each page and rechecks access after a parti
 
 it('returns a smaller result index with an entry cursor when metadata alone exceeds the page', async () => {
   const entries = Array.from({ length: 50 }, (_, i) => ({
-    callId: 'tool:' + i + '汉'.repeat(50),
+    callId: 'tool:' + i + '汉'.repeat(300),
     tool: 'project.process.run',
     arguments: {},
     value: {},

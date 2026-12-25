@@ -14,7 +14,8 @@ import { Button as ControlButton, CloseButton } from '@keeco/components/basic/Co
 import type { JSX } from 'react';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Code2, Download, Eye, MessageSquarePlus, PanelLeftOpen } from 'lucide-react';
+import { FileModeSwitch } from '@keeco/components/advanced/FileControls';
+import { Download, MessageSquarePlus, PanelLeftOpen } from 'lucide-react';
 import { snapshotViewerFor } from '../plugins/filePreviews';
 import { useSessionDocuments } from '@keeco/shared/pluginUI/sessionDocuments';
 import {
@@ -90,6 +91,7 @@ function ArtifactDetail({
   const heading = description ?? (failed ? undefined : known);
   const kind = artifactKind(heading?.name, heading?.mediaType);
   const name = heading?.name || '文件';
+  const switchable = description && artifactHasSource(kind, name);
   const pinnedDocument = Boolean(description?.documentId && description.documentVersion);
   useEffect(() => {
     if (heading?.name)
@@ -104,30 +106,7 @@ function ArtifactDetail({
   ].filter(Boolean);
   const actions = (
     <>
-      {description && artifactHasSource(kind) ? (
-        <>
-          <ControlButton
-            htmlType="button"
-            className="sess-icon-button"
-            aria-label={interfaceCopy('预览')}
-            title={interfaceCopy('预览')}
-            aria-pressed={mode === 'preview'}
-            onClick={() => setMode('preview')}
-          >
-            <Eye size={16} />
-          </ControlButton>
-          <ControlButton
-            htmlType="button"
-            className="sess-icon-button"
-            aria-label={interfaceCopy('代码')}
-            title={interfaceCopy('代码')}
-            aria-pressed={mode === 'source'}
-            onClick={() => setMode('source')}
-          >
-            <Code2 size={16} />
-          </ControlButton>
-        </>
-      ) : null}
+      {switchable && <FileModeSwitch mode={mode} onChange={setMode} />}
       {onReference && resourceId && versionRef ? (
         <ControlButton
           htmlType="button"
@@ -229,7 +208,7 @@ function ArtifactDetail({
             versionRef={versionRef}
             description={description}
             historical={historical}
-            mode={artifactHasSource(kind) ? mode : 'preview'}
+            mode={switchable ? mode : 'preview'}
             onClose={onBack ?? (() => undefined)}
           />
         )}

@@ -1,4 +1,3 @@
-import { isRecordedOfficeUseTool } from '@keeco/document/task-policy';
 import { isDeepStrictEqual } from 'node:util';
 import { sameLocalOwnerExecutionAuthority } from '@keeco/contracts';
 import type { RunStore } from '@keeco/agent-runtime';
@@ -8,7 +7,6 @@ import { reviewScopeValid } from '@keeco/office';
 import {
   assertSessionMaintenanceRequestScope,
   assertSessionMaintenanceEvidenceScope,
-  authorizeSessionMaintenanceEvidenceCopy,
   officeReceipt,
   officeReceiptAttachmentProof,
   verifyOfficeUndoRevisions,
@@ -16,16 +14,15 @@ import {
   type officeEvidenceAuthorizer,
   type SessionMaintenanceSourceAuthorizer,
   type SessionMaintenanceSourceRequest,
-  type SessionMaintenanceEvidenceScope,
-  type SessionEvidenceLineagePorts
+  type SessionMaintenanceEvidenceScope
 } from '@keeco/execution-plane';
+import { isOfficeHistoryTool } from '@keeco/plugins/composition/libraries/documents/host/history-tools';
 
 /** Original Office revisions retain their original selection authority. Current
  * maintenance access belongs to the Session owner and never borrows a Run. */
 export function createLocalOfficeMaintenanceAuthorizer(options: {
   db: Pick<SqliteDatabase, 'withLifecycleCommitGuard'>;
   runs: Pick<RunStore, 'getHistorySource' | 'readToolEvidence'>;
-  reader: SessionEvidenceLineagePorts['reader'];
   documents: Pick<DocumentStore, 'readRevisionMetadata'>;
   sourceScopes: NonNullable<Parameters<typeof officeEvidenceAuthorizer>[2]>;
   documentAccess: DocumentConsumerGuard;
@@ -36,7 +33,7 @@ export function createLocalOfficeMaintenanceAuthorizer(options: {
     scope: SessionMaintenanceEvidenceScope
   ): Promise<void>;
 }): SessionMaintenanceSourceAuthorizer {
-  return async (request, entries, signal, sourceScope, ancestry) => {
+  return async (request, entries, signal, sourceScope) => {
     signal?.throwIfAborted();
     assertSessionMaintenanceRequestScope(sourceScope, request);
     return options.db.withLifecycleCommitGuard(sourceScope, async () => {
@@ -48,34 +45,6 @@ export function createLocalOfficeMaintenanceAuthorizer(options: {
           assertSessionMaintenanceEvidenceScope(sourceScope, request, entry);
         };
         assertScope();
-        if (entry.tool === 'agent.result' || entry.tool === 'session.evidence.read') {
-          const authorizeCopy = () =>
-            authorizeSessionMaintenanceEvidenceCopy(
-              request,
-              entry,
-              { runs: options.runs, reader: options.reader },
-              isRecordedOfficeUseTool,
-              signal,
-              sourceScope,
-              ancestry
-            );
-          const allowed = await authorizeCopy();
-          decisions.push(allowed);
-          assertScope();
-          // A sole copy already completed the helper and has no later source.
-          if (allowed === true && entries.length > 1)
-            revalidate.push(async () => {
-              assertScope();
-              if ((await authorizeCopy()) !== true)
-                throw new Error('office_maintenance_source_denied');
-              assertScope();
-            });
-          continue;
-        }
-        if (!isRecordedOfficeUseTool(entry.tool)) {
-          decisions.push('unsupported');
-          continue;
-        }
         const parsed = officeReceipt(entry);
         if (!parsed) {
           decisions.push('unsupported');
@@ -106,7 +75,7 @@ export function createLocalOfficeMaintenanceAuthorizer(options: {
             principal.localOwnerAuthentication,
             originalPrincipal.localOwnerAuthentication
           ) ||
-          !origin.binding?.tools.some((tool) => isRecordedOfficeUseTool(tool.capability))
+          !origin.binding?.tools.some((tool) => isOfficeHistoryTool(tool.capability))
         )
           throw new Error('office_maintenance_origin_denied');
         const expectedOrigin = structuredClone(origin);

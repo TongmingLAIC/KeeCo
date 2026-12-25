@@ -3,9 +3,7 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { parseLeadingSessionCommand } from '@keeco/contracts';
 import { useSessionLocalFolder } from './useSessionLocalFolder';
-import { useSessionGrantedFolders, type FolderGrantSelection } from './useSessionGrantedFolders';
-import { FolderAccessBadge } from '@keeco/components/advanced/FolderAccessBadge';
-import { SessionFolderGrantDialog } from '@keeco/components/advanced/SessionFolderGrantDialog';
+import { useSessionGrantedFolders } from './useSessionGrantedFolders';
 import { SessionFolderDetails } from './SessionFolderDetails';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
@@ -56,7 +54,7 @@ import {
 import type { JSX, ReactNode } from 'react';
 import { Modal } from '@keeco/components/basic';
 import type { ProjectView } from '@keeco/contracts';
-import { sessionProjects, type LocalFolderSelection } from '../plugins/sessionProjects';
+import { sessionProjects } from '../plugins/sessionProjects';
 import { sessionComposer } from '../plugins/sessionComposer';
 import {
   captureSessionDraft,
@@ -70,7 +68,7 @@ import {
   type SessionDraftSnapshot
 } from './sessionDraft';
 import type { SessionExecutionOptions } from '@keeco/contracts';
-import { Crosshair, FolderLock, FolderOpen, Pencil, X } from 'lucide-react';
+import { Crosshair, FolderOpen, Pencil, X } from 'lucide-react';
 import type { SessionComposerContribution } from '@keeco/shared/pluginUI/composer';
 
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -189,7 +187,7 @@ export interface SessionComposerAdapterProps {
   modelSelectionActive?: boolean;
   workspaceCommands?: readonly import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerCommand[];
   workspaceCommandError?: string;
-  workspaceAction?: AgentInputComposerExtensionAction | undefined;
+  workspaceActions?: readonly AgentInputComposerExtensionAction[];
   /** Hosts may arrange introductory content around the same complete composer. */
   renderSurface?: (surface: SessionComposerSurface) => JSX.Element;
   contributions?: readonly SessionComposerContribution[];
@@ -300,7 +298,7 @@ function SessionComposerContent({
   remoteComposer,
   workspaceCommands = [],
   workspaceCommandError,
-  workspaceAction,
+  workspaceActions = [],
   scope,
   contributions = [],
   session,
@@ -607,11 +605,7 @@ function SessionComposerContent({
     if (modeSwitch && liveRunId !== modeSwitch.runId) setModeSwitch(undefined);
   }, [liveRunId, modeSwitch]);
   const [submitFailure, setSubmitFailure] = useState<string>();
-  const [pickingFolder, setPickingFolder] = useState(false);
-  const folderAction = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
-  const [folderDialog, setFolderDialog] = useState<{
-    selection?: LocalFolderSelection;
-  }>();
+  const [folderDetailsOpen, setFolderDetailsOpen] = useState(false);
   const [contributionCreating, setContributionCreating] = useState(false);
   const contributionCreation = useRef<
     | {
@@ -632,8 +626,7 @@ function SessionComposerContent({
     currentContributionScope.current = contributionScope;
     contributionCreation.current = undefined;
     setContributionCreating(false);
-    setPickingFolder(false);
-    setFolderDialog(undefined);
+    setFolderDetailsOpen(false);
     return () => {
       currentContributionScope.current = {};
     };
@@ -1206,7 +1199,6 @@ function SessionComposerContent({
     mobileMedia.busy ||
     mobileMedia.unfinished ||
     contributionCreating ||
-    pickingFolder ||
     draftPreparing ||
     Boolean(contributionNavigationReason) ||
     session.submitting ||
@@ -1363,6 +1355,7 @@ function SessionComposerContent({
         />
         {projectContext && hasPreviousSessionDraft(userId, scope) ? (
           <ControlButton
+            type="text"
             htmlType="button"
             className="sess-text-button"
             disabled={projectSwitchBlocked}
@@ -1411,46 +1404,6 @@ function SessionComposerContent({
     if (localFolder.error && localFolder.error !== grantedFolders.error)
       setNotice(localFolder.error.message);
   }, [localFolder.error, grantedFolders.error]);
-  const canGrant = grantedFolders.available && !grantedFolders.error && !restrictedInput;
-  const grantBlocked =
-    pickingFolder || !!locked || grantedFolders.loading || !!grantedFolders.revoking;
-  const grantScope = useMemo(
-    () => ({}),
-    [contributionScope, grantOwner, existingSession?.id, canGrant, locked]
-  );
-  const [grantPrompt, setGrantPrompt] = useState<{
-    scope: object;
-    selection: FolderGrantSelection;
-  }>();
-  const [folderDetailsOpen, setFolderDetailsOpen] = useState(false);
-  const grantChooser = useRef<object | null>(null);
-  useEffect(() => {
-    setGrantPrompt(undefined);
-    setFolderDetailsOpen(false);
-    if (grantChooser.current) {
-      grantChooser.current = null;
-      setPickingFolder(false);
-    }
-  }, [grantScope]);
-  async function chooseGrantFolder() {
-    if (!canGrant || grantBlocked || grantChooser.current) return;
-    grantChooser.current = grantScope;
-    setGrantPrompt(undefined);
-    setPickingFolder(true);
-    try {
-      const { selection } = await grantedFolders.choose();
-      if (selection && grantChooser.current === grantScope)
-        setGrantPrompt({ scope: grantScope, selection });
-    } catch (cause) {
-      if (grantChooser.current === grantScope)
-        setNotice(sessionProjects?.message(cause) ?? interfaceCopy('当前入口不可用。'));
-    } finally {
-      if (grantChooser.current === grantScope) {
-        grantChooser.current = null;
-        setPickingFolder(false);
-      }
-    }
-  }
   const mainPath = localFolder.folder?.path;
   const folderMentions = [
     ...new Set([
@@ -1459,43 +1412,6 @@ function SessionComposerContent({
       ...grantedFolders.folders.map(({ path }) => path)
     ])
   ];
-
-  async function chooseLocalFolder(selection?: LocalFolderSelection) {
-    if (!localFolder.canChoose || currentProjectId || projectAssignmentBlocked) return;
-    setPickingFolder(true);
-    try {
-      if (!selection) {
-        const result = await localFolder.choose();
-        if (result.selection && currentContributionScope.current === contributionScope) {
-          setFolderDialog({ selection: result.selection });
-        }
-        return;
-      }
-      const target =
-        existingSession?.id ??
-        (
-          await createEmptySession({
-            commandKey: createClientIdempotencyKey('folder-session'),
-            title: selection.name.slice(0, 120)
-          })
-        ).sessionId;
-      if (currentContributionScope.current !== contributionScope) return;
-      await localFolder.bind(target, selection.token);
-      if (currentContributionScope.current !== contributionScope) return;
-      setFolderDialog(undefined);
-      if (!existingSession && userId) {
-        saveSessionDraftSnapshot(userId, `session:${target}`, currentSnapshotRef.current());
-        navigate('/session/' + target);
-      }
-    } catch (cause) {
-      if (currentContributionScope.current === contributionScope) {
-        setFolderDialog(undefined);
-        setNotice(sessionProjects?.message(cause) ?? interfaceCopy('当前入口不可用。'));
-      }
-    } finally {
-      if (currentContributionScope.current === contributionScope) setPickingFolder(false);
-    }
-  }
 
   const compactModelId =
     modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId;
@@ -1613,7 +1529,6 @@ function SessionComposerContent({
         settleQueueEdit(valueRef.current === value ? editingQueued.stash : undefined);
         return;
       }
-      if (pickingFolder) return false;
       if (
         !reviewedPlan &&
         (leading?.type === 'goal' || (goalMode && !leading)) &&
@@ -2028,7 +1943,6 @@ function SessionComposerContent({
       locked,
       stopPending,
       editingQueued,
-      pickingFolder,
       preparingFresh,
       requiredModelUnavailable,
       pluginDraft,
@@ -2645,81 +2559,6 @@ function SessionComposerContent({
               onClose={() => setFolderDetailsOpen(false)}
             />
           )}
-          {grantPrompt?.scope === grantScope && (
-            <SessionFolderGrantDialog
-              path={grantPrompt.selection.path}
-              currentAccess={
-                grantedFolders.folders.find((folder) => folder.path === grantPrompt.selection.path)
-                  ?.access
-              }
-              onClose={() => setGrantPrompt((prior) => (prior === grantPrompt ? undefined : prior))}
-              retryDisabled={grantBlocked}
-              onSelectAgain={() => void chooseGrantFolder()}
-              onConfirm={(access) => grantedFolders.grant(grantPrompt.selection.token, access)}
-            />
-          )}
-          <Modal
-            title={interfaceCopy(folderDialog?.selection ? '已选择本地文件夹' : '选择本地文件夹')}
-            open={!!folderDialog && localFolder.canChoose && !currentProjectId}
-            overlaySize="compact"
-            confirmLoading={pickingFolder}
-            cancelText={interfaceCopy('取消')}
-            onCancel={() => {
-              if (!pickingFolder) setFolderDialog(undefined);
-            }}
-            afterOpenChange={(open) => {
-              if (open) folderAction.current?.focus();
-              else composerInput.current?.focus();
-            }}
-            footer={(_, { CancelBtn }) => (
-              <>
-                <CancelBtn />
-                <ControlButton
-                  ref={folderAction}
-                  type="primary"
-                  loading={pickingFolder}
-                  disabled={projectAssignmentBlocked}
-                  onClick={() => void chooseLocalFolder(folderDialog?.selection)}
-                >
-                  {interfaceCopy(folderDialog?.selection ? '确认关联' : '选择文件夹')}
-                </ControlButton>
-              </>
-            )}
-          >
-            <dl className="sess-project-folder-selection">
-              {folderDialog?.selection ? (
-                <>
-                  <dt>{interfaceCopy('文件夹')}</dt>
-                  <dd>
-                    <strong>{folderDialog.selection.path}</strong>
-                    <ControlButton
-                      type="text"
-                      disabled={projectAssignmentBlocked}
-                      onClick={() => void chooseLocalFolder()}
-                    >
-                      {interfaceCopy('重新选择')}
-                    </ControlButton>
-                  </dd>
-                </>
-              ) : (
-                <>
-                  <dt>{interfaceCopy('当前设备')}</dt>
-                  <dd>{user?.deviceName || interfaceCopy('本机')}</dd>
-                </>
-              )}
-              <dt>{interfaceCopy('使用范围')}</dt>
-              <dd>{interfaceCopy('本会话')}</dd>
-              <dt>{interfaceCopy('访问权限')}</dt>
-              <dd>
-                <FolderAccessBadge access="write" />
-              </dd>
-            </dl>
-            <StatusNotice tone="info">
-              {interfaceCopy(
-                '此文件夹将成为本会话的工作目录。会话可在其中读取、新建、修改和删除文件。'
-              )}
-            </StatusNotice>
-          </Modal>
           <Modal
             title={interfaceCopy('目标项目已有草稿')}
             open={!!projectConflict}
@@ -2727,6 +2566,7 @@ function SessionComposerContent({
             footer={[
               <ControlButton
                 key="cancel"
+                type="text"
                 htmlType="button"
                 className="sess-text-button"
                 onClick={() => setProjectConflict(undefined)}
@@ -2735,6 +2575,7 @@ function SessionComposerContent({
               </ControlButton>,
               <ControlButton
                 key="target"
+                type="text"
                 htmlType="button"
                 className="sess-text-button"
                 onClick={() => resolveProjectConflict(false)}
@@ -2743,6 +2584,7 @@ function SessionComposerContent({
               </ControlButton>,
               <ControlButton
                 key="current"
+                type="primary"
                 htmlType="button"
                 className="sess-project-primary"
                 onClick={() => resolveProjectConflict(true)}
@@ -2936,31 +2778,7 @@ function SessionComposerContent({
               </>
             }
             extensionActions={[
-              ...(workspaceAction ? [workspaceAction] : []),
-              ...(localFolder.canChoose && !currentProjectId
-                ? [
-                    {
-                      id: 'local-folder',
-                      label: interfaceCopy('访问本地文件夹'),
-                      description: interfaceCopy('设为本会话可读写的工作目录'),
-                      icon: FolderOpen,
-                      disabled: projectAssignmentBlocked,
-                      onSelect: () => setFolderDialog({})
-                    }
-                  ]
-                : []),
-              ...(canGrant
-                ? [
-                    {
-                      id: 'grant-folder',
-                      label: interfaceCopy('授权文件夹'),
-                      description: interfaceCopy('选择文件夹并设置本会话的访问权限'),
-                      icon: FolderLock,
-                      disabled: grantBlocked,
-                      onSelect: () => void chooseGrantFolder()
-                    }
-                  ]
-                : []),
+              ...workspaceActions,
               ...(!mainPath && grantedFolders.folders.length
                 ? [
                     {
@@ -3123,7 +2941,6 @@ function SessionComposerContent({
                 ? !value.trim() || session.submitting || queueEditSubmitting || submitBlocked
                 : !hasSendableContent ||
                   stopPending ||
-                  pickingFolder ||
                   requiredModelUnavailable ||
                   (sendMode === 'advance' && fixedModelExpired) ||
                   launchBlocked ||

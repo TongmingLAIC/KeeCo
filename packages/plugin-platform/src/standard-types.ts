@@ -169,6 +169,7 @@ export interface StandardResourceContext {
 /** Exact installed contribution admitted by the host. Package coordinates never identify an owner. */
 export type { PluginComponentBinding } from '@keeco/contracts';
 export interface StandardResourceOwner {
+  readonly hostFamily?: string;
   /** Process-owned resources can disappear before the durable receipt changes. */
   capabilityReady?(installationId: string, resourceId: string): boolean;
   /** Safe, bounded failure category. Never return remote messages, credentials or process output. */

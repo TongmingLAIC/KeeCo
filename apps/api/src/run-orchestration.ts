@@ -114,7 +114,7 @@ export async function composeRunOrchestration(d: {
   if (!host) return { runOrchestration: null };
   if (d.host?.engine && host.durable)
     host.release(storeMonitorTimings(d.host.engine, runtime.monitor));
-  const load = (binding: ExecutionBinding, lifecycle?: Composition[5]) => {
+  const load = (binding: ExecutionBinding, lifecycle?: Composition[5], runId?: string) => {
     const catalog = readCatalogOnce(host.catalog);
     return sessionPluginComposition(
       binding,
@@ -122,12 +122,13 @@ export async function composeRunOrchestration(d: {
       host.nativeRun,
       (entry) => host.module(entry, binding, catalog),
       host.guard,
-      lifecycle
+      lifecycle,
+      { principalOf: (id) => runtime.kernel.tools.principalOf(id), runId }
     );
   };
   const compositions = new GraphSessionCompositions({
     owner: runtime.context,
-    plugins: load,
+    plugins: (binding, runId) => load(binding, undefined, runId),
     active: runUnfinished(host.runs)
   });
   host.release(() => compositions.close());

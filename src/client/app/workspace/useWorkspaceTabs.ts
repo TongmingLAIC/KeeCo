@@ -10,7 +10,6 @@ import type { SessionDocumentFile } from '@keeco/shared/pluginUI/sessionDocument
 import type { FileEntry } from './FileEntries';
 import { fileEntryKey } from '../../shared/pluginUI/fileNavigation';
 import type { EditorScopeContinuation } from '@keeco/shared/pluginUI/editorDraftStorage';
-import { canCloseWorkspaceTab } from './workspaceTabActions';
 
 /** A mounted tab occurrence, not just a reusable resource key. */
 export interface WorkspaceTabTarget {
@@ -35,7 +34,7 @@ export type SessionTab =
   | WorkspaceResourceTab
   | ContributedTab
   | { key: string; kind: 'session-agent'; title: string; memberKey: string }
-  | { key: string; kind: SessionTool | 'start'; title: string }
+  | { key: string; kind: SessionTool; title: string }
   | { key: string; kind: 'document'; title: string; file: SessionDocumentFile }
   | { key: string; kind: 'file'; title: string; entry: FileEntry }
   | { key: string; kind: 'artifact'; title: string; resourceId: string; versionRef: string };
@@ -207,9 +206,7 @@ export function useWorkspaceTabs(
           selected = pinTab(selected);
         const replaced = base.tabs.find((item) => item.key === replaceTab?.key);
         const replacementKey =
-          replaced && (replaced.kind === 'start' || tabPresentation(replaced).replaceable)
-            ? replaced.key
-            : undefined;
+          replaced && tabPresentation(replaced).replaceable ? replaced.key : undefined;
         const remove = (item: SessionTab) =>
           matches(item) ||
           item.key === replacementKey ||
@@ -354,33 +351,6 @@ export function useWorkspaceTabs(
     },
     [update]
   );
-  const newTab = useCallback(
-    (full?: boolean) => {
-      update((previous) => {
-        const base = previous;
-        const existing = base.tabs.find((tab) => tab.kind === 'start');
-        let key = existing?.key;
-        if (!key) {
-          do {
-            key = `start:${++sequence.current}`;
-          } while (base.tabs.some((tab) => tab.key === key));
-        }
-        const tab: SessionTab = existing ?? {
-          key,
-          kind: 'start',
-          title: interfaceCopy('新标签页')
-        };
-        return {
-          ...base,
-          tabs: existing ? base.tabs : [...base.tabs, tab],
-          active: key,
-          lastActive: key,
-          full: full ?? base.full
-        };
-      });
-    },
-    [update]
-  );
   const hide = useCallback(
     () =>
       update((previous) => ({
@@ -459,7 +429,7 @@ export function useWorkspaceTabs(
   const closeMany = useCallback(
     (keys: string[]) =>
       update((previous) => {
-        const closing = new Set(keys.filter((key) => canCloseWorkspaceTab(previous.tabs, key)));
+        const closing = new Set(keys);
         const index = previous.tabs.findIndex((tab) => tab.key === previous.active);
         const tabs = previous.tabs.filter((tab) => !closing.has(tab.key));
         const next =
@@ -467,9 +437,7 @@ export function useWorkspaceTabs(
         const active =
           previous.active && closing.has(previous.active) ? (next?.key ?? null) : previous.active;
         const removed = previous.tabs.flatMap((tab, index) =>
-          closing.has(tab.key) && tab.kind !== 'start'
-            ? [{ tab, index, order: previous.tabs.map((item) => item.key) }]
-            : []
+          closing.has(tab.key) ? [{ tab, index, order: previous.tabs.map((item) => item.key) }] : []
         );
         if (tabs.length === previous.tabs.length) return previous;
         const closed = [
@@ -554,19 +522,6 @@ export function useWorkspaceTabs(
     () => update((previous) => ({ ...previous, full: !previous.full })),
     [update]
   );
-  const onKeyDown = useCallback(
-    (event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'preventDefault'>) => {
-      if (
-        (event.metaKey || event.ctrlKey) &&
-        event.shiftKey &&
-        ['b', 'f'].includes(event.key.toLowerCase())
-      ) {
-        event.preventDefault();
-        newTab(event.key.toLowerCase() === 'f');
-      }
-    },
-    [newTab]
-  );
   return {
     ...current,
     isCurrent,
@@ -579,7 +534,6 @@ export function useWorkspaceTabs(
     openTool,
     updateLocation,
     resumeKey: current.active ?? current.lastActive ?? current.tabs.at(-1)?.key,
-    newTab,
     hide,
     hideIfActive,
     rename,
@@ -592,7 +546,6 @@ export function useWorkspaceTabs(
     lastClosed,
     restoreClosed,
     toggleFull,
-    setRatio,
-    onKeyDown
+    setRatio
   };
 }

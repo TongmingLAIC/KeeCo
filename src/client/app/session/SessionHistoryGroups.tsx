@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
   SidebarItemButton,
@@ -6,7 +6,15 @@ import {
 } from '@keeco/components/advanced/SidebarNavigation';
 import { historySections, type HistoryEntry } from '../plugins/sessionHistory';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { sessionTitle } from '@keeco/shared/sessionTitle';
+import {
+  ActivityIndicator,
+  higherPriorityActivity,
+  liveSessionActivity,
+  useSessionActivities,
+  type SessionActivityState
+} from './SessionActivityIndicator';
 
 export function historyDateGroups<T extends { updatedAt?: string | undefined }>(entries: T[]) {
   const today = new Date();
@@ -72,21 +80,43 @@ export function HistorySection({
   );
 }
 
-export function GroupedHistory<T extends HistoryEntry & { id: string; title: string }>({
+export function GroupedHistory<
+  T extends HistoryEntry & { id: string; title: string; liveRun?: unknown }
+>({
   entries,
   renderEntry,
   activeId,
-  identifySections
+  identifySections,
+  local
 }: {
   entries: T[];
   renderEntry: (entry: T, groupName: string) => ReactNode;
   activeId?: string | null | undefined;
   identifySections?: boolean;
+  /** Local rows read the live-run roster; rows of another device carry their own run. */
+  local?: boolean;
 }) {
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const mobile = useMobileForm();
+  const activities = useSessionActivities();
+  const groupActivity = (rows: T[]) =>
+    rows.reduce<SessionActivityState | undefined>((current, entry) => {
+      const activity = local
+        ? activities.get(entry.id)?.activity
+        : liveSessionActivity(entry.liveRun);
+      return activity ? higherPriorityActivity(activity, current) : current;
+    }, undefined);
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const [limits, setLimits] = useState<Record<string, number>>({});
-  if (!entries.length) return null;
-  return historySections(entries, sessionTitle).map(({ id, title, Icon, groups }) => (
+  const sections = historySections(entries, sessionTitle);
+  const activeKey = sections
+    .flatMap(({ id, groups }) =>
+      Array.from(groups, ([groupId, group]) => ({ key: id + ':' + groupId, group }))
+    )
+    .find(({ group }) => group.entries.some((entry) => entry.id === activeId))?.key;
+  useEffect(() => {
+    if (activeKey) setToggled((current) => ({ ...current, [activeKey]: true }));
+  }, [activeKey, activeId]);
+  return sections.map(({ id, title, Icon, OutlineIcon, groups }) => (
     <HistorySection
       key={id}
       {...(identifySections ? { id } : {})}
@@ -95,7 +125,9 @@ export function GroupedHistory<T extends HistoryEntry & { id: string; title: str
     >
       {Array.from(groups, ([groupId, group]) => {
         const key = id + ':' + groupId;
-        const expanded = !collapsed.has(key);
+        const expanded = toggled[key] ?? mobile;
+        const activity = expanded ? undefined : groupActivity(group.entries);
+        const Mark = (!mobile && OutlineIcon) || Icon;
         const limit = limits[key] ?? 5;
         return (
           <div className="sess-project-tree-item" key={key}>
@@ -107,19 +139,17 @@ export function GroupedHistory<T extends HistoryEntry & { id: string; title: str
                 className="sess-project-tree-name"
                 aria-expanded={expanded}
                 title={group.name}
-                onClick={() =>
-                  setCollapsed((current) => {
-                    const next = new Set(current);
-                    if (!next.delete(key)) next.add(key);
-                    return next;
-                  })
-                }
+                onClick={() => setToggled((current) => ({ ...current, [key]: !expanded }))}
               >
                 <span className="sess-project-tree-mark" aria-hidden>
-                  <Icon size={20} />
+                  <Mark size={mobile ? 20 : 18} />
                 </span>
                 <span className="sess-project-title">{group.name}</span>
-                <ChevronDown className="sess-project-disclosure" size={14} aria-hidden />
+                {activity ? (
+                  <ActivityIndicator activity={activity} />
+                ) : (
+                  <ChevronDown className="sess-project-disclosure" size={14} aria-hidden />
+                )}
               </SidebarItemButton>
             </div>
             {expanded && (

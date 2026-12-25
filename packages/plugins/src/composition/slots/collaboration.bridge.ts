@@ -11,6 +11,7 @@ import type {
 import type {
   AuthorizedFetch,
   ConnectionsHost,
+  ConnectionInvocationService,
   ConnectionCoreStore,
   EgressService
 } from '@keeco/connections';
@@ -43,15 +44,6 @@ export type CollaborationPermissions = {
     signal: AbortSignal,
     budget: { remaining: number }
   ): Promise<Record<string, unknown>>;
-  sync(port: {
-    authorize(
-      principal: Owner,
-      installationId: string,
-      hostname: string,
-      connectionId: string
-    ): Promise<string>;
-    disabled(tenant: string, connection: string): Promise<readonly string[]>;
-  }): void;
 };
 
 type Platform = Extract<z.infer<typeof appStoreFeishuPlatformSchema>, { status: 'verified' }>;
@@ -61,7 +53,26 @@ type ApplicationRead = {
   grantedScopes: readonly string[];
   signal: AbortSignal;
 };
+export type CollaborationRead = 'chat' | 'message' | 'mail' | 'approval' | 'group' | 'search';
+export interface CollaborationJobReads {
+  readonly group: string;
+  readonly operations: Readonly<Record<CollaborationRead, readonly [string, ...string[]]>>;
+  readonly catalog: Readonly<Record<'approval' | 'group', readonly string[]>>;
+  read(
+    access: {
+      service: Pick<ConnectionInvocationService, 'invoke' | 'operationOf'>;
+      principal: Extract<Principal, { kind: 'local-owner' }>;
+      account: { connectionId: string; subject: string };
+      signal: AbortSignal;
+      verify(): Promise<void>;
+    },
+    kind: CollaborationRead,
+    args: Record<string, unknown>,
+    name?: string
+  ): Promise<Record<string, unknown>>;
+}
 export interface CollaborationBridge {
+  readonly jobReads: CollaborationJobReads;
   readonly id: string;
   readonly revision: string;
   readonly catalog: readonly {

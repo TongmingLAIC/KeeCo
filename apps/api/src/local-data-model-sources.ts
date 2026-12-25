@@ -2,7 +2,8 @@ import {
   withoutNativeToolReceipt,
   type ExecutionBinding,
   type RunStore,
-  type RunRecord
+  type RunRecord,
+  type RunToolEvidence
 } from '@keeco/agent-runtime';
 import { budgetedRunResultView } from '@keeco/execution-plane';
 import {
@@ -218,6 +219,31 @@ function modelSourceValidator<Run extends ModelSourceRun, Ref extends { id: stri
         throw new Error('data_application_source_operation_changed');
       signal?.throwIfAborted();
     }
+  };
+}
+
+/** A result of the run itself, read again. A result that is not Data's needs nothing from Data. */
+export function createDataRunResultAuthorizer<Run extends ModelSourceRun>(
+  ports: DataModelSourcePorts<Run>
+) {
+  return async (run: Run, receipt: RunToolEvidence, signal?: AbortSignal): Promise<void> => {
+    signal?.throwIfAborted();
+    const operation = await resolveDataSourceOperation(run, receipt.tool, ports.resolveOperation);
+    if (operation === null) return;
+    if (!receipt.arguments) throw invalid();
+    let args: unknown, output: unknown;
+    try {
+      args = JSON.parse(receipt.arguments.content);
+      output = JSON.parse(receipt.result.content);
+    } catch {
+      throw invalid();
+    }
+    if (!record(args) || !record(output)) throw invalid();
+    const { tool, sources, evidence } = recordedDataResultSources(operation, args, output);
+    await ports.consume(run, tool, args, sources, signal, evidence, receipt);
+    if ((await resolveDataSourceOperation(run, receipt.tool, ports.resolveOperation)) !== operation)
+      throw new Error('data_application_source_operation_changed');
+    signal?.throwIfAborted();
   };
 }
 

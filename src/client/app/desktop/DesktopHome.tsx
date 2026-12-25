@@ -1,5 +1,6 @@
 import { workspaceApplications } from '../plugins/workspaceApplications';
 import { useSessionHome } from '../plugins/sessionHome';
+import { useHomeResourceActions } from '../plugins/useSessionResources';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { homeTasks, useTaskPage } from '@keeco/shared/pluginUI/workspaceTodos';
 import { TodoHomeSection } from './TodoHomeSection';
@@ -17,7 +18,7 @@ import { GuestLoginButton } from '@keeco/components/advanced/auth/GuestAccess';
 import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Bell, Search, Settings2 } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { applicationCatalog } from '../../shared/applications/catalog';
@@ -104,6 +105,13 @@ function HomeSession(props: DesktopHomeProps) {
   const [agent, setAgent] = useState<AgentInputComposerAgent | undefined>(() =>
     loadSessionDraftAgent(user?.id, 'new')
   );
+  const saveDraft = useRef<() => boolean>(undefined);
+  const guardDraft = useCallback((guard: (() => boolean) | undefined) => {
+    saveDraft.current = guard;
+  }, []);
+  const resourceActions = useHomeResourceActions((kind) => {
+    if (saveDraft.current?.() !== false) navigate('/session?panel=' + kind);
+  });
   const params = new URLSearchParams(location.search);
   const homeActive = !props.background && !props.composerHidden && !params.has('homeDevice');
   const launch =
@@ -133,6 +141,8 @@ function HomeSession(props: DesktopHomeProps) {
             ? location.key
             : undefined
         }
+        workspaceActions={user ? resourceActions : []}
+        onNavigationGuard={guardDraft}
         workspaceCommands={home.commands}
         workspaceCommandError={home.error}
         prefill={

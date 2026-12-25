@@ -140,7 +140,8 @@ it('renders existing PDF bytes through the shared canvas engine with contextual 
   expect(new TextDecoder().decode(pdfEngine.getDocument.mock.calls[0][0].data)).toBe(
     '%PDF-existing'
   );
-  expect(screen.queryByRole('button', { name: 'PDF 上一页' })).toBeNull();
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'PDF 上一页' }).disabled).toBe(true);
+  expect(screen.getByText('1 / 2')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'PDF 下一页' }));
   expect(screen.queryByRole('img', { name: 'PDF 第 2 页' })).toBeNull();
   expect(screen.getByText('正在载入 PDF 页面…')).toBeTruthy();
@@ -148,7 +149,8 @@ it('renders existing PDF bytes through the shared canvas engine with contextual 
   await waitFor(() =>
     expect(screen.getByRole('img', { name: 'PDF 第 2 页' }).getAttribute('aria-busy')).toBe('false')
   );
-  expect(screen.queryByRole('button', { name: 'PDF 下一页' })).toBeNull();
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'PDF 下一页' }).disabled).toBe(true);
+  expect(screen.getByText('2 / 2')).toBeTruthy();
   expect(failure).not.toHaveBeenCalled();
   expect(fetchAgain).not.toHaveBeenCalled();
   expect(URL.createObjectURL).not.toHaveBeenCalled();

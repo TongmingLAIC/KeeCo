@@ -315,8 +315,8 @@ try {
     await page.screenshot({ path: join(evidence, `conversation-${size.width}.png`) });
     await checkHeader('返回首页');
     await sessionActions.click();
-    const workspace = actions.getByRole('button', { name: '打开工作区', exact: true });
-    await workspace.click({ trial: true });
+    await actions.waitFor();
+    assert.equal(await actions.getByRole('button', { name: '恢复工作区', exact: true }).count(), 0);
     const menuBox = await actions.boundingBox();
     assert.ok(
       menuBox &&
@@ -326,12 +326,11 @@ try {
       JSON.stringify({ size, menuBox })
     );
     await page.screenshot({ path: join(evidence, `menu-${size.width}.png`) });
-    await workspace.click();
-    await page.getByRole('navigation', { name: '工具快捷入口' }).waitFor();
-    await page.getByRole('button', { name: '返回会话', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await actions.waitFor({ state: 'hidden' });
     assert.equal(await composer.inputValue(), '保留这段未发送的草稿');
     report.checks.push(
-      `${size.width}px: one header, composer and menu inside viewport; workspace round trip keeps draft`
+      `${size.width}px: one header, composer and menu inside viewport; the menu keeps the draft and offers no empty workspace`
     );
   }
   await page.setViewportSize({ width: 390, height: 844 });
@@ -369,11 +368,10 @@ try {
   assert.equal(await page.locator('.mobile-page-header').filter({ visible: true }).count(), 0);
   assert.equal(await header.filter({ visible: true }).count(), 1);
   await composer.fill('新会话草稿');
-  await page.getByRole('button', { name: '打开工作区', exact: true }).click();
-  await page.getByRole('button', { name: '返回会话', exact: true }).click();
+  assert.equal(await page.getByRole('button', { name: '恢复工作区', exact: true }).count(), 0);
   assert.equal(await composer.inputValue(), '新会话草稿');
   await page.screenshot({ path: join(evidence, 'new-session.png') });
-  report.checks.push('new session has one header and keeps draft across workspace switch');
+  report.checks.push('new session has one header, no empty workspace entry and keeps its draft');
   await page.waitForLoadState('networkidle');
   await page.goto(`${uiOrigin}/session/${session}`);
   await header.waitFor();

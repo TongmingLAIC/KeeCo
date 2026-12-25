@@ -26,7 +26,6 @@ import {
 } from '@keeco/plugins/composition';
 import { publishNativeRunObservation } from '../cordis-native-events.js';
 import { createInteractionPermissionBoundary } from '../interaction-compose.js';
-import { PluginUnavailableError } from '../plugin-errors.js';
 import { sessionRuntimeSummaries } from '../session-catalog.js';
 import { workspaceSkillProvider } from '../workspace-skill-provider.js';
 import { invocationOf } from '@keeco/agent-runtime';
@@ -38,7 +37,6 @@ import {
   type NativeAgentTools
 } from '@keeco/execution-plane';
 import { join } from 'node:path';
-import type { FastifyRequest } from 'fastify';
 import { WebPluginAdmission } from '../web-plugin-admission.js';
 import { webPluginPolicy } from '../web-plugin-policy.js';
 import type { SkillsAndSandboxScope } from './skills-sandbox.js';
@@ -187,17 +185,6 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
   const businessPermissions = pool
     ? new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list)
     : null;
-  const notificationPolicy = async <T>(
-    request: FastifyRequest,
-    capability: string,
-    action: () => Promise<T>
-  ) => {
-    if (!pool || !businessPermissions) throw new Error('notification_policy_unavailable');
-    const auth = request.sessionPrincipal?.accountAuthentication;
-    if (!auth) throw Object.assign(new Error('notification_account_required'), { statusCode: 403 });
-    if (!applicationPolicy) throw new PluginUnavailableError('通知');
-    return applicationPolicy.withNotifications(auth, capability, action);
-  };
   const businessModules =
     pool && businessPermissions
       ? await mountBusinessCapabilities({
@@ -401,6 +388,14 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
     writable: true
   });
   const nativeToolsHost = nativeAgentTools as NativeAgentTools;
+  runtime.kernel.tools.connect({
+    registerOwnedContributions: (tools) => nativeToolsHost.registerOwnedContributions(tools),
+    principalOf: createRunPrincipalReader({
+      store: runStore,
+      hostAuthority: 'account',
+      proofActive: runActorActive
+    })
+  });
   nativeToolsHost.registerCapabilities({
     register: (definitions) => runtime.harness.registerCapabilityTools(definitions),
     runFor: nativeRunResolver
@@ -509,7 +504,6 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
     applicationPolicy,
     fileReadPolicy,
     businessPermissions,
-    notificationPolicy,
     nativeAgentTools,
     interactionPermissionBoundary,
     nativeRunResolver,

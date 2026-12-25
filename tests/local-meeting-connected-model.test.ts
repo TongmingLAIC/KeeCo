@@ -1,5 +1,6 @@
 import { setLocalPluginAvailability } from './helpers/local-application-permissions.js';
 import { meetingModelReply } from '../scripts/acceptance/meeting-model.mjs';
+import { callableTools } from '../scripts/acceptance/native-tool-result.mjs';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -206,11 +207,16 @@ it('routes meeting analysis through the selected enterprise connection and recov
     });
     expect(conversations.length).toBeGreaterThan(2);
     expect(conversations[0]).toMatchObject({ tenantId, resourceId: modelId });
-    expect((conversations[0]!.tools as Array<{ id: string }>).map((tool) => tool.id)).toEqual(
+    const { tools, transcript } = conversations[0]!;
+    const offered = callableTools({
+      tools: (tools as Array<{ id: string }>).map(({ id }) => ({ function: { name: id } })),
+      messages: transcript
+    }).map((tool) => tool.function.name.replaceAll('.', '_'));
+    expect(offered).toEqual(
       expect.arrayContaining([
-        'meeting.transcript.read',
-        'meeting.transcript.wait',
-        'meeting.notes.update'
+        'meeting_transcript_read',
+        'meeting_transcript_wait',
+        'meeting_notes_update'
       ])
     );
     const beforeRevocation = conversations.length;

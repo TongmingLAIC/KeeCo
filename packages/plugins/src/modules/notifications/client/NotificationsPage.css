@@ -11,10 +11,7 @@
 }
 .app-notifications-header {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--keeco-space-4);
   padding-bottom: var(--keeco-space-3);
   border-bottom: 1px solid var(--keeco-color-split);
 }

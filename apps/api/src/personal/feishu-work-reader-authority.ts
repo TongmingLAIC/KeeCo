@@ -1,3 +1,5 @@
+import { connectionSubject } from '@keeco/connections';
+import type { CollaborationRead } from '@keeco/plugins/composition/bindings/collaboration.bridge';
 import { requireCollaboration } from '../collaboration-bridge.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
@@ -19,22 +21,8 @@ type Grant = {
   capability: string;
   verify: () => Promise<void>;
 };
-const catalog = {
-  approval: ['approval.instances.get', 'approval.tasks.query'],
-  group: ['im.chats.get']
-} as const;
-type CatalogRead = (typeof catalog)[keyof typeof catalog][number];
-const allowed = {
-  search: ['im-v1-chat-search'],
-  group: ['discover', 'catalog-read'],
-  chat: ['im-v1-message-list', 'im-v1-message-get'],
-  message: ['im-v1-message-get'],
-  mail: ['mail-v1-user-mailbox-message-list', 'mail-v1-user-mailbox-message-get'],
-  approval: ['discover', 'catalog-read'],
-  form: ['read-instance'],
-  budget: ['read-sheet-range']
-} as const;
-type ReadKind = keyof typeof allowed;
+const enterpriseOperations = { form: 'read-instance', budget: 'read-sheet-range' } as const;
+type ReadKind = CollaborationRead | keyof typeof enterpriseOperations;
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 export class WorkSourceError extends Error {}
@@ -105,6 +93,7 @@ export function createWorkAuthority(d: RunLedgerScope) {
     const service = connections?.invocation;
     const management = connections?.management;
     const collaborationApplication = requireCollaboration();
+    const { jobReads } = collaborationApplication;
     const provider = connections?.registry.providerOf(collaborationApplication.id);
     const credentials = d.credentialStore;
     const currentCore = d.connectionCoreStore;
@@ -248,7 +237,7 @@ export function createWorkAuthority(d: RunLedgerScope) {
           ? 'feishu-approvals-enterprise'
           : kind === 'budget'
             ? 'feishu-data-enterprise'
-            : 'feishu-mcp';
+            : jobReads.group;
       const disabled = await readDisabledConnectionModules(
         credentials!,
         scope.tenantId,
@@ -257,7 +246,8 @@ export function createWorkAuthority(d: RunLedgerScope) {
         provider!.hooks.defaultDisabledModules,
         provider!.hooks.defaultModuleParent
       );
-      for (const op of allowed[kind]) {
+      const operations = enterprise ? [enterpriseOperations[kind]] : jobReads.operations[kind];
+      for (const op of operations) {
         const operation = service!.operationOf(connectorId, op);
         const module = provider!.hooks.permissionModule?.(op, connectorId);
         requireAccess(
@@ -271,7 +261,7 @@ export function createWorkAuthority(d: RunLedgerScope) {
         );
       }
       if (kind === 'approval' || kind === 'group') {
-        for (const name of catalog[kind]) {
+        for (const name of jobReads.catalog[kind]) {
           const entry = collaborationApplication.catalog.find((t) => t.name === name);
           requireAccess(
             entry?.risk === 'read' &&
@@ -294,37 +284,28 @@ export function createWorkAuthority(d: RunLedgerScope) {
       return { row, connectorId };
     }
 
-    async function personal(
-      kind: 'chat' | 'message' | 'mail' | 'approval' | 'group' | 'search',
-      args: Record<string, unknown>,
-      name?: CatalogRead
-    ) {
-      const operationId = name
-        ? 'catalog-read'
-        : kind === 'mail' && 'path' in args
-          ? 'mail-v1-user-mailbox-message-get'
-          : allowed[kind][0];
-      const { row, connectorId } = await check(kind);
-      const verify = async () => {
-        await check(kind);
-      };
-      const result = await service!.invokeApplicationRead({
-        principal,
-        scope,
-        connectorId,
-        connectionId: row.connectionId,
-        operationId,
-        input: name ? { name, arguments: args } : { arguments: args },
-        signal,
-        validateResourceAuthority: verify
-      });
+    async function personal(kind: CollaborationRead, args: Record<string, unknown>, name?: string) {
+      const { row } = await check(kind);
+      const result = await jobReads.read(
+        {
+          service: service!,
+          principal,
+          account: { connectionId: row.connectionId, subject: connectionSubject(row) },
+          signal,
+          verify: async () => {
+            await check(kind);
+          }
+        },
+        kind,
+        args,
+        name
+      );
       await check(kind, true);
-      return z.object({ structuredContent: z.record(z.string(), z.unknown()) }).parse(result.output)
-        .structuredContent;
+      return result;
     }
     async function enterprise(kind: 'form' | 'budget', input: Record<string, string>) {
       const { row, connectorId } = await check(kind);
-      const operationId = allowed[kind][0];
+      const operationId = enterpriseOperations[kind];
       const operation = service!.operationOf(connectorId, operationId);
       requireAccess(operation?.effect === 'none', '此飞书读取操作不可用。');
       const capability = connectorId + '.' + operationId;
@@ -336,7 +317,7 @@ export function createWorkAuthority(d: RunLedgerScope) {
       const grant = { active: true, id, capability, principal, verify };
       const result = await grants
         .run(grant, () =>
-          service!.invokeInstalledApplication({
+          service!.invoke({
             scope,
             invocation: { kind: 'background', principal },
             capability,

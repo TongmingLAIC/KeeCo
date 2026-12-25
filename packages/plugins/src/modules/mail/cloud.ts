@@ -3,13 +3,17 @@ import {
   ConnectionInvokeError,
   ConnectorEffectUnknownError,
   ConnectorInvokeError,
-  EgressError,
-  type ConnectorExec
+  EgressError
 } from '@keeco/connections';
+import type { AccountHandle } from '@keeco/kernel-api';
 import { inputs } from './inputs.js';
 import { microsoftAccount } from './oauth.js';
 import { gmail } from './gmail.js';
 import { graph } from './graph.js';
+
+type MailSession = Pick<AccountHandle, 'enabledOperations' | 'fetch' | 'markEffectStarted'> & {
+  signal: AbortSignal;
+};
 
 const token = z
   .string()
@@ -65,7 +69,7 @@ async function json<T>(response: Response, schema: z.ZodType<T>): Promise<T> {
   return schema.parse(await response.json());
 }
 
-async function save(exec: ConnectorExec, draft: { url: string; body: unknown }) {
+async function save(exec: MailSession, draft: { url: string; body: unknown }) {
   exec.signal.throwIfAborted();
   exec.markEffectStarted();
   try {
@@ -92,7 +96,7 @@ export async function invokeCloud(
   provider: 'google-mail' | 'microsoft-mail',
   operation: string,
   input: unknown,
-  exec: ConnectorExec
+  exec: MailSession
 ) {
   const api = provider === 'google-mail' ? gmail : graph;
   const read: CloudRead = async (url, schema, headers = {}) =>
@@ -128,11 +132,8 @@ export async function invokeCloud(
           throw new ConnectorInvokeError('mail_account_mismatch', '请核对保存草稿的邮箱地址。');
         if (draft.replyTo) {
           checkMailbox(draft.replyTo.mailbox);
-          const grant = exec.grant;
-          if (
-            !grant ||
-            (grant.enabledOperations.length && !grant.enabledOperations.includes('read-message'))
-          )
+          const { enabledOperations } = exec;
+          if (enabledOperations.length && !enabledOperations.includes('read-message'))
             throw new ConnectorInvokeError(
               'mail_reply_scope',
               '回复草稿需要读取原邮件，请先授权阅读邮件或改为新建草稿。'

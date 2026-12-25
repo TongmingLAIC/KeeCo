@@ -25,7 +25,6 @@ import {
   parseFrameworkMcpConfig
 } from '../apps/api/src/local-mcp-discovery.js';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { NotificationService } from '@keeco/plugins/notifications';
 import { configSchema } from '@keeco/config';
 import { discoverCodexExecutable } from '@keeco/plugins/external-agents';
 import { customMcpSupply } from '../apps/api/src/custom-mcp-connector.js';
@@ -34,7 +33,6 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { AgentRpc } from '../packages/plugins/src/modules/external-agents/rpc.js';
-import { openSqliteNotificationStore } from './helpers/local-stores.js';
 
 const codex = await discoverCodexExecutable(process.env.PATH);
 async function fixture(localMcpListeners: () => Promise<string[]> = async () => []) {
@@ -78,21 +76,6 @@ async function fixture(localMcpListeners: () => Promise<string[]> = async () => 
     project,
     owner: boot.owner,
     database: host.runtime.context.sqliteDatabase,
-    seedNotification: async (title: string) => {
-      const service = new NotificationService(
-        await openSqliteNotificationStore(host.runtime.context.sqliteDatabase)
-      );
-      return service.create({
-        tenantId: boot.owner.tenantId,
-        userId: boot.owner.userId,
-        title,
-        sourceKey: 'test-mcp',
-        body: 'Private content',
-        level: 'info',
-        actionLabel: '',
-        actionRoute: ''
-      });
-    },
     get: (url: string) => host.app.inject({ url, headers }),
     post: (url: string, payload: object) =>
       host.app.inject({ method: 'POST', url, payload, headers }),
@@ -368,126 +351,6 @@ it('imports a standalone skill through the plugin ledger and unlinks only an own
     await f.close();
   }
 }, 120000);
-it('serves only approved plugin tools to MCP clients, preserves the endpoint across restart and enforces revocation', async () => {
-  const f = await fixture();
-  let client: Client | undefined;
-  try {
-    const title = 'Isolated shared todo';
-    const todo = await f.post('/api/v1/personal-todos', { title, commandKey: 'mcp-example' });
-    expect(todo.statusCode, todo.body).toBe(200);
-    const rows = (await f.get('/api/v1/standard-plugins/installations')).json();
-    const plugin = rows.find(
-      (r: { revision: { packageKey: string } }) => r.revision.packageKey === '@keeco/plugins/todos'
-    );
-    const path = '/api/v1/plugin-mcp/installations/' + plugin.installation.id;
-    const key = plugin.revision.packageKey;
-    const create = await f.post(path, { key, client: 'Codex', tools: ['todos_read'] });
-    expect(create.statusCode, create.body).toBe(200);
-    const { id, url, token } = create.json();
-    expect((await fetch(url)).status).toBe(401);
-    expect(
-      (
-        await fetch(url, {
-          headers: { authorization: 'Bearer ' + token, origin: 'http://untrusted.example' }
-        })
-      ).status
-    ).toBe(403);
-    const connect = async () => {
-      client = new Client({ name: 'isolated-test', version: '1' });
-      await client.connect(
-        new StreamableHTTPClientTransport(new URL(url), {
-          requestInit: { headers: { authorization: 'Bearer ' + token } }
-        })
-      );
-      return client;
-    };
-    let connected = await connect();
-    expect((await connected.listTools()).tools.map((t) => t.name)).toEqual(['todos_read']);
-    const unlisted = await connected
-      .callTool({ name: 'todos_get', arguments: { id: todo.json().todo.id } })
-      .catch(() => ({ isError: true }));
-    expect(unlisted.isError).toBe(true);
-    const answer = await connected.callTool({ name: 'todos_read', arguments: {} });
-    expect(answer.isError, JSON.stringify(answer.content)).toBeFalsy();
-    expect(JSON.stringify(answer.content)).toContain(title);
-    await connected.close();
-    await f.restart();
-    const view = await f.get(path + '?key=' + encodeURIComponent(key));
-    expect(view.json().clients).toContainEqual({
-      id,
-      url,
-      client: 'Codex',
-      active: true,
-      tools: ['todos_read']
-    });
-    expect(view.body).not.toContain(token);
-    connected = await connect();
-    expect(
-      JSON.stringify((await connected.callTool({ name: 'todos_read', arguments: {} })).content)
-    ).toContain(title);
-    if (codex) await verifyCodexClient(codex, f.home, url, token, title);
-    const pluginPath = '/api/v1/standard-plugins/installations/' + plugin.installation.id;
-    const snapshot = (await f.get(pluginPath)).json().installation;
-    const disabled = await f.post(pluginPath + '/disable', {
-      expectedControlVersion: snapshot.controlVersion
-    });
-    expect(disabled.statusCode, disabled.body).toBe(200);
-    expect((await fetch(url, { headers: { authorization: 'Bearer ' + token } })).status).toBe(403);
-    expect((await f.post('/api/v1/plugin-mcp/clients/' + id + '/revoke', {})).statusCode).toBe(200);
-    expect((await fetch(url, { headers: { authorization: 'Bearer ' + token } })).status).toBe(401);
-  } finally {
-    await client?.close();
-    await f.close();
-  }
-}, 120000);
-
-it('restricts a notification write grant to the read receipt and immediately revokes it', async () => {
-  const f = await fixture();
-  const client = new Client({ name: 'notification-test', version: '1' });
-  try {
-    const key = '@keeco/plugins/notifications';
-    const note = await f.seedNotification('Private title');
-    const inbox = await f.get('/api/v1/notifications');
-    expect(inbox.statusCode, inbox.body).toBe(200);
-    const rows = (await f.get('/api/v1/standard-plugins/installations')).json();
-    const plugin = rows.find(
-      (row: { revision: { packageKey: string } }) => row.revision.packageKey === key
-    );
-    const create = await f.post('/api/v1/plugin-mcp/installations/' + plugin.installation.id, {
-      key,
-      client: 'Local agent',
-      tools: ['notifications_mark_read']
-    });
-    expect(create.statusCode, create.body).toBe(200);
-    const { url, id, token } = create.json();
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(url), {
-        requestInit: { headers: { authorization: 'Bearer ' + token } }
-      })
-    );
-    expect((await client.listTools()).tools.map((t) => t.name)).toEqual([
-      'notifications_mark_read'
-    ]);
-    const answer = await client.callTool({
-      name: 'notifications_mark_read',
-      arguments: { id: note.id }
-    });
-    expect(answer.isError, JSON.stringify(answer.content)).toBeFalsy();
-    expect(JSON.stringify(answer.content)).toContain(note.id);
-    expect(JSON.stringify(answer.content)).not.toContain(note.title);
-    expect(
-      (await f.get('/api/v1/notifications'))
-        .json()
-        .data.find((r: { id: string }) => r.id === note.id).readAt
-    ).toBeTruthy();
-    expect((await f.post('/api/v1/plugin-mcp/clients/' + id + '/revoke', {})).statusCode).toBe(200);
-    expect((await fetch(url, { headers: { authorization: 'Bearer ' + token } })).status).toBe(401);
-  } finally {
-    await client.close();
-    await f.close();
-  }
-}, 60000);
-
 async function verifyCodexClient(
   executable: string,
   home: string,

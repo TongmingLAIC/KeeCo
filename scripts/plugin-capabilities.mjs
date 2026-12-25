@@ -39,6 +39,7 @@ export function collectCapabilities(files) {
     'tool.results',
     'tool.readback',
     'tool.risk',
+    'result.owner',
     'resource.policy',
     'tool.permissions',
     'tool.approval',

@@ -981,6 +981,25 @@ export const mobileDraftDestinations = ['photo', 'photos', 'file'] as const;
 export type MobileDraftDestination = (typeof mobileDraftDestinations)[number];
 const launcherRequest = z.strictObject({ destination: z.enum(mobileDraftDestinations).optional() });
 const searchPreference = z.strictObject({ enabled: z.boolean() });
+export const contactQuery = z
+  .strictObject({
+    name: z.string().trim().min(1).max(200).optional(),
+    phoneNumber: phone.optional(),
+    ...page
+  })
+  .refine((value) => !(value.name && value.phoneNumber));
+export const contactCard = z.strictObject({
+  name: z.string().trim().min(1).max(200),
+  organization: z.string().max(200).optional(),
+  phoneNumbers: z.array(phone).max(5).optional(),
+  emailAddresses: z.array(z.string().email().max(320)).max(5).optional()
+});
+export const contactChanges = {
+  organization: z.string().trim().max(200).optional(),
+  addPhoneNumber: phone.optional(),
+  addEmailAddress: z.string().email().max(320).optional()
+};
+
 export const mobileDeviceActions = {
   'nfcTag.status': z.strictObject({}),
   'nfcTag.write': z.strictObject({}),
@@ -1128,13 +1147,7 @@ export const mobileDeviceActions = {
     .refine(distinctAttachments),
   'file.share': batchAttachments,
   'contact.pick': z.strictObject({}),
-  'contacts.read': z
-    .strictObject({
-      name: z.string().trim().min(1).max(200).optional(),
-      phoneNumber: phone.optional(),
-      ...page
-    })
-    .refine((value) => !(value.name && value.phoneNumber)),
+  'contacts.read': contactQuery,
   'calendar.list': z.strictObject(interval).refine(validInterval),
   'calendar.read': z.strictObject({ ...interval, ...page }).refine(validInterval),
   'calendars.read': z.strictObject(page),
@@ -1182,18 +1195,11 @@ export const mobileDeviceActions = {
         : !!startAt && !!endAt && validInterval({ startAt, endAt })
     ),
   'event.delete': z.strictObject({ ref: mobileDeviceReference }),
-  'contact.create': z.strictObject({
-    name: z.string().trim().min(1).max(200),
-    organization: z.string().max(200).optional(),
-    phoneNumbers: z.array(phone).max(5).optional(),
-    emailAddresses: z.array(z.string().email().max(320)).max(5).optional()
-  }),
+  'contact.create': contactCard,
   'contact.update': z
     .strictObject({
       ref: mobileDeviceReference,
-      organization: z.string().trim().max(200).optional(),
-      addPhoneNumber: phone.optional(),
-      addEmailAddress: z.string().email().max(320).optional()
+      ...contactChanges
     })
     .refine(
       ({ organization, addPhoneNumber, addEmailAddress }) =>

@@ -124,23 +124,27 @@ for (const provider of ['github', 'gitee'] as const) {
 }
 it('rejects URLs, traversal, unknown operations and malformed provider data before returning fabricated rows', async () => {
   const f = fixture();
-  const credential = await f.adapter.connect({ accessToken: token });
+  const credential = await f.adapter.personalGrant.connect({ accessToken: token });
   const calls = f.get.mock.calls.length;
   for (const input of [
     { owner: '../secret', repo: 'a' },
     { owner: 'org', repo: 'a', url: 'https://evil.invalid' }
   ])
-    await expect(f.adapter.invoke('repository', credential, input, {})).rejects.toMatchObject({
+    await expect(
+      f.adapter.personalGrant.invoke('repository', credential, input, {})
+    ).rejects.toMatchObject({
       code: 'repository_invalid_input'
     });
-  await expect(f.adapter.invoke('unsupported-operation', credential, {}, {})).rejects.toMatchObject(
-    {
-      code: 'repository_invalid_input'
-    }
-  );
+  await expect(
+    f.adapter.personalGrant.invoke('unsupported-operation', credential, {}, {})
+  ).rejects.toMatchObject({
+    code: 'repository_invalid_input'
+  });
   expect(f.get).toHaveBeenCalledTimes(calls);
   f.get.mockResolvedValue({ status: 200, json: [{ id: 12, name: 'bad' }] });
-  await expect(f.adapter.invoke('repositories', credential, {}, {})).rejects.toMatchObject({
+  await expect(
+    f.adapter.personalGrant.invoke('repositories', credential, {}, {})
+  ).rejects.toMatchObject({
     code: 'repository_invalid_response'
   });
 });

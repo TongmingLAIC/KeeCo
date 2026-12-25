@@ -1,5 +1,5 @@
 import { catalogFollowupNames, type ModelToolSpec, type RunRecord } from '@keeco/agent-runtime';
-import { selectToolNames } from '@keeco/plugins/composition/tool-discovery';
+import { selectToolNames } from '@keeco/plugin-platform/composition/portable';
 import type { Agent } from '@keeco/harness/runtime/agent';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import {

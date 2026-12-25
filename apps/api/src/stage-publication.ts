@@ -85,7 +85,7 @@ export async function stageFirstPartyApiPublication(options: {
       tenantId: options.config.runtime.tenantId,
       name: `first-party-${code.name.replaceAll('/', '-')}`,
       mediaType: 'application/octet-stream',
-      content: await code.openCode(),
+      content: await code.readCode(),
       createdBy: options.createdBy,
       idempotencyKey: `first-party-api-code:${code.digest}`,
       expectedDigest: code.digest

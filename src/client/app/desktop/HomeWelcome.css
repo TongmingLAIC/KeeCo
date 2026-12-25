@@ -43,6 +43,7 @@
   line-height: var(--keeco-leading-display);
   font-weight: var(--keeco-weight-strong);
   text-align: center;
+  text-wrap: balance;
 }
 .home-welcome .home-welcome-composer {
   padding: 0;

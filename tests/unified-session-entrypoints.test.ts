@@ -21,10 +21,11 @@
  */
 import { createHash } from 'node:crypto';
 import Fastify from 'fastify';
+import { newEntityId } from '@keeco/ids';
 import { registerSessionRoutes } from '../apps/api/src/sessions.js';
 import { mobileSessionContext } from '../apps/mobile/host/trusted-session-entries.js';
 import { allowedSessionApplication } from './helpers/session-application.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import {
   InMemorySessionAdmission,
@@ -230,6 +231,92 @@ async function driveAll(h: Harness): Promise<void> {
 }
 
 describe('Session access across interaction surfaces', () => {
+  it('binds pending operation reviews to the signed-in owner and never dispatches a run', async () => {
+    const h = harness();
+    const sessionId = newEntityId();
+    const operationId = newEntityId();
+    const actor = { tenantId: TENANT, userId: 'member', ownerId: 'local-owner' };
+    await h.store.createSession({
+      ...SCOPE,
+      sessionId,
+      ownerType: 'human',
+      ownerId: actor.userId,
+      title: 'Review',
+      now: new Date()
+    });
+    const app = Fastify();
+    let member = actor.userId;
+    let authenticated = true;
+    let maySend = true;
+    app.addHook('preHandler', async (request) => {
+      request.localActor = authenticated ? { ...actor, userId: member } : null;
+    });
+    const listOperationReviews = vi.fn(async () => ({ operations: [], reviewed: [] }));
+    const resolvePendingOperation = vi.fn(async () => true);
+    registerSessionRoutes(app, {
+      application: {
+        withPermissions: async (_actor, permissions, action) => {
+          if (!maySend && permissions.includes('sessions.send'))
+            throw Object.assign(new Error('denied'), { applicationPublicMessage: 'denied' });
+          return action();
+        }
+      },
+      service: h.service,
+      store: h.store,
+      admission: h.admission,
+      workspaceId: WORKSPACE,
+      resolveActor: () => ({ tenantId: TENANT, userId: member }),
+      pendingOperations: { listOperationReviews, resolvePendingOperation }
+    });
+    const url = '/api/v1/sessions/' + sessionId + '/pending-operations';
+    const resolve = (changes: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: url + '/resolve',
+        payload: { operationId, decision: 'applied', evidence: ' receipt 123 ', ...changes }
+      });
+    try {
+      expect((await app.inject({ url: url + '?accountId=other' })).json()).toEqual({
+        operations: [],
+        reviewed: []
+      });
+      expect(listOperationReviews).toHaveBeenCalledWith(sessionId, actor.ownerId);
+      for (const change of [
+        { accountId: 'other' },
+        { operationId: 'unknown' },
+        { evidence: '  ' },
+        { evidence: 'x'.repeat(501) },
+        { decision: 'not-applied' },
+        { decision: 'release', acknowledgeRisk: false }
+      ])
+        expect((await resolve(change)).statusCode).toBe(400);
+      authenticated = false;
+      expect((await resolve({})).statusCode).toBe(403);
+      authenticated = true;
+      member = 'outsider';
+      expect((await app.inject({ url })).statusCode).toBe(403);
+      expect((await resolve({})).statusCode).toBe(403);
+      member = actor.userId;
+      maySend = false;
+      expect((await app.inject({ url })).statusCode).toBe(200);
+      expect((await resolve({})).statusCode).toBe(403);
+      expect(resolvePendingOperation).not.toHaveBeenCalled();
+      maySend = true;
+      expect((await resolve({ decision: 'release', acknowledgeRisk: true })).statusCode).toBe(200);
+      expect(resolvePendingOperation).toHaveBeenCalledWith(sessionId, actor.ownerId, {
+        operationId,
+        decision: 'release',
+        acknowledgeRisk: true,
+        evidence: 'receipt 123'
+      });
+      resolvePendingOperation.mockResolvedValueOnce(false);
+      expect((await resolve({})).statusCode).toBe(409);
+      expect(h.port.submitted).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('returns only the linked membership reading this session, independently of the account home', async () => {
     const h = harness();
     await driveChannel(h);

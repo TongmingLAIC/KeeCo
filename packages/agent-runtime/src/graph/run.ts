@@ -178,6 +178,10 @@ export class GraphRunDriver {
         input: Readonly<Record<string, unknown>>,
         run: RunRecord
       ) => CreateCallInput['sideEffect'];
+      businessOperation?: (
+        run: RunRecord,
+        call: GraphPreparedCall
+      ) => CreateCallInput['businessOperation'];
       /** The permission policy's answer for a tool call, taken before the call is recorded. */
       decideApproval?: (
         run: RunRecord,
@@ -708,6 +712,10 @@ export class GraphRunDriver {
       const sideEffect =
         this.options.classifyEffect?.(prepared.capabilityId, prepared.input, run) ??
         prepared.sideEffect;
+      const operation =
+        prepared.kind === 'tool'
+          ? this.options.businessOperation?.(run, { ...prepared, sideEffect })
+          : undefined;
       // The ledger records a verdict and never derives one, here as in every other loop.
       // A call nobody answered for is refused there unless it is a read.
       const answer =
@@ -721,6 +729,7 @@ export class GraphRunDriver {
           : undefined;
       intents.push({
         ...prepared,
+        ...(operation ? { businessOperation: operation } : {}),
         sideEffect,
         ...(answer ? { approvalVerdict: answer } : {}),
         deadlineAt,

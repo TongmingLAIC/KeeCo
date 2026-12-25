@@ -1,3 +1,4 @@
+import { currentHostPlatform } from '@keeco/connections';
 import { constants } from 'node:fs';
 import {
   copyFile,

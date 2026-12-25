@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { describe, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import type { SessionGoalCompletionEvidence } from '@keeco/contracts';
@@ -421,6 +422,7 @@ describe('a natural goal', () => {
         message: 'capture only'
       });
       const execution = createAgentRunSessionExecutionPort({
+        recordedResults: recordedResultFacts,
         runs,
         runStore,
         workspaceId: scope.workspaceId,
@@ -624,6 +626,28 @@ describe('a round of a natural goal', () => {
       revision: goal.revision,
       updatedAt: goal.updatedAt
     });
+  });
+
+  it('requires explicit resume after an operation with an unknown outcome', async () => {
+    const f = await fixture();
+    const { sessionId, goalId } = await f.launch(OBJECTIVE);
+    await f.round(sessionId, goalId, {
+      facts: {
+        status: 'failed',
+        failure: { code: 'unknown_side_effect', message: '操作结果未确认' }
+      }
+    });
+    expect(await f.goalOf(sessionId, goalId)).toMatchObject({
+      status: 'paused',
+      nextWake: null,
+      authorization: { round: { wake: 1, outcome: 'interrupted' } }
+    });
+    await f.turn('上一步发生了什么？', { sessionId });
+    f.advance(300_000);
+    expect(await f.engine.wakeDue()).toEqual([]);
+    await f.resume(sessionId, goalId);
+    await f.round(sessionId, goalId);
+    expect(f.prompt()).toContain(`[goal continuation 2] ${OBJECTIVE}`);
   });
 
   it('retries a failed round with backoff, and pauses after three failures until the person continues it', async () => {

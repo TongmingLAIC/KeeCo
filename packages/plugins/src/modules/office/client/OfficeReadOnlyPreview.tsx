@@ -14,6 +14,11 @@ import {
   type ReactNode
 } from 'react';
 import { Button, Select } from '@keeco/components/basic';
+import {
+  FilePager,
+  FileModeSwitch,
+  type FileViewMode
+} from '@keeco/components/advanced/FileControls';
 import { MobileSlides } from './MobileSlides';
 import { MobileWorkbook } from './MobileWorkbook';
 import { fileReadFailure, type FileAccessFailure } from '@keeco/shared/domain/fileAccess';
@@ -74,6 +79,30 @@ interface Props {
  * create its preview document, but never changes the original file content. */
 export function OfficeReadOnlyPreview(props: Props) {
   return <Reader key={props.documentId ?? props.attachmentId} {...props} />;
+}
+
+export function SlidePager({
+  index,
+  count,
+  onChange,
+  busy
+}: {
+  index: number;
+  count: number;
+  onChange: (index: number) => void;
+  busy?: boolean;
+}) {
+  return (
+    <FilePager
+      previousLabel={interfaceCopy('上一张幻灯片')}
+      nextLabel={interfaceCopy('下一张幻灯片')}
+      onPrevious={index > 0 ? () => onChange(index - 1) : undefined}
+      onNext={index + 1 < count ? () => onChange(index + 1) : undefined}
+      disabled={busy}
+    >
+      {index + 1} / {count}
+    </FilePager>
+  );
 }
 
 function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery = false }: Props) {
@@ -214,6 +243,8 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
   );
   const inspect = document?.result?.inspect;
   const source = isSourceDocumentFormat(document?.format);
+  const [mode, setMode] = useState<FileViewMode>('preview');
+  const markdown = document?.format === 'markdown';
   const sheets = officeSheetTabs(inspect?.sheets ?? []).visible;
   const slides = inspect?.slides;
   const targets = mobile
@@ -323,6 +354,22 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
     setAttempt((value) => value + 1);
   };
   if (!viewActive) return null;
+  const download =
+    allowDelivery && document && !previewError ? (
+      <FileDownloadButton
+        share
+        entry={{
+          id: document.documentId,
+          name,
+          kind: 'document',
+          mediaType: '',
+          sizeBytes: 0,
+          version: document.version,
+          updatedAt: ''
+        }}
+      />
+    ) : null;
+  const slideIndex = slides?.findIndex((slide) => slide.slideId === activeTarget) ?? -1;
   return (
     <section
       ref={container}
@@ -334,23 +381,11 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
       data-mobile-document={mobile || undefined}
       aria-label={interfaceCopy('文档预览：{{v0}}', { v0: name })}
     >
-      {!mobile && (
+      {!mobile && !slides && (
         <div className="office-readonly-actions">
           <span>{interfaceCopy('只读')}</span>
-          {allowDelivery && document && !previewError ? (
-            <FileDownloadButton
-              share
-              entry={{
-                id: document.documentId,
-                name,
-                kind: 'document',
-                mediaType: '',
-                sizeBytes: 0,
-                version: document.version,
-                updatedAt: ''
-              }}
-            />
-          ) : null}
+          {download}
+          {markdown && <FileModeSwitch mode={mode} onChange={setMode} />}
           {targets.length > 1 && (
             <Select
               aria-label={interfaceCopy('选择页面或工作表')}
@@ -379,19 +414,20 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
               onChange={setTarget}
             />
           )}
-          <Button type="text" onClick={refresh}>
-            {interfaceCopy('刷新')}
-          </Button>
         </div>
       )}
       {error || previewError ? (
-        <StatusNotice as="p" tone="error" role="alert">
-          {error || previewError}
-          {mobile && (
+        <StatusNotice
+          as="p"
+          tone="error"
+          role="alert"
+          actions={
             <Button type="text" onClick={refresh}>
-              {interfaceCopy('重试')}
+              {interfaceCopy('重新读取文件')}
             </Button>
-          )}
+          }
+        >
+          {error || previewError}
         </StatusNotice>
       ) : null}
       {foreground && !document && !error ? (
@@ -401,7 +437,8 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
         <>
           <FileTextPreview
             name={name}
-            kind={document.format === 'markdown' ? 'markdown' : 'text'}
+            kind={markdown ? 'markdown' : 'text'}
+            mode={markdown && !mobile ? mode : 'preview'}
             text={inspect.text}
           />
           {!mobile && (offset > 0 || inspect.partial) && (
@@ -459,7 +496,25 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
           />
         )
       ) : document && !source && foreground ? (
-        <RenderedPreview loadBlob={loadBlob} onFailure={failed} />
+        <RenderedPreview
+          loadBlob={loadBlob}
+          onFailure={failed}
+          actions={
+            !mobile &&
+            slides && (
+              <>
+                {slideIndex >= 0 && slides.length > 1 && (
+                  <SlidePager
+                    index={slideIndex}
+                    count={slides.length}
+                    onChange={(next) => setTarget(slides[next]!.slideId)}
+                  />
+                )}
+                {download}
+              </>
+            )
+          }
+        />
       ) : null}
       {inspect?.partial && !source && !(mobile && document?.format === 'xlsx') ? (
         <StatusNotice as="p" tone="info" role="status">
@@ -1108,8 +1163,10 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
 /** Rendered media chooses its renderer by the verified blob's media type. */
 function RenderedPreview({
   loadBlob,
+  actions,
   onFailure
 }: {
+  actions?: ReactNode;
   loadBlob: (signal?: AbortSignal) => Promise<Blob>;
   onFailure: (message: string, access?: FileAccessFailure) => void;
 }) {
@@ -1135,7 +1192,9 @@ function RenderedPreview({
   const read = useCallback(async () => blob!, [blob]);
   return blob ? (
     <FileVisualPreview
-      name={blob.type === 'application/pdf' ? 'preview.pdf' : 'preview.svg'}
+      name={blob.type === 'application/pdf' ? 'preview.pdf' : 'preview'}
+      controls={false}
+      actions={actions}
       mediaType={blob.type}
       sizeBytes={blob.size}
       loadBlob={read}

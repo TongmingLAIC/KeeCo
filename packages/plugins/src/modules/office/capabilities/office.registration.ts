@@ -1,6 +1,6 @@
 import type { PluginRegistration } from '../../../composition/mount.js';
 import { createOfficePlugin } from '@keeco/plugins/documents';
-import type { RuntimePluginControls } from '../../../composition/control.js';
+import type { RuntimePluginControls } from '@keeco/plugin-platform/composition/portable';
 import {
   createDocumentOfficePlugin,
   officeManagement,

@@ -1,5 +1,6 @@
 import { giteeRepositoryProtocol } from './protocol.js';
 import type { Plugin } from '@keeco/cordis';
+import { mountAccountProvider } from '@keeco/connections';
 import { createRepositoryReadConnector } from '@keeco/repository-hosting';
 
 export function createGiteeRepositoryPlugin(): Plugin.Object {
@@ -7,7 +8,7 @@ export function createGiteeRepositoryPlugin(): Plugin.Object {
     name: '@keeco/plugins/gitee/repository',
     inject: ['connections'],
     apply(ctx) {
-      ctx.connections.connector(createRepositoryReadConnector(giteeRepositoryProtocol));
+      mountAccountProvider(ctx, 'gitee', [createRepositoryReadConnector(giteeRepositoryProtocol)]);
     }
   };
 }

@@ -8,7 +8,9 @@ import {
   readBackSchema,
   resultCoverageSchema,
   type NativeToolDispatchReference,
+  type PersonalTodo,
   type PersonalTodoChange,
+  type PersonalTodoPage,
   type PlanReadDispatchReference,
   type TodoDetails
 } from '@keeco/contracts';
@@ -116,7 +118,7 @@ function differingDetails(a: TodoDetails, b: TodoDetails) {
   );
 }
 
-const localTodos = '本机个人待办';
+export const localTodos = '本机个人待办';
 
 export const personalTodoToolDefinitions = [
   {
@@ -208,21 +210,13 @@ export const personalTodoToolDefinitions = [
   }
 ];
 
-export function personalTodoTools(
-  resolve: () => PersonalTodos | undefined,
-  authorize: (
-    run: RunRecord,
-    capability: string,
-    input: Record<string, unknown>,
-    dispatch: NativeToolDispatchReference | PlanReadDispatchReference
-  ) => Promise<{ ownerId: string; invocation: Extract<ApplicationInvocation, { kind: 'agent' }> }>,
-  destination = localTodos
-): BuiltinToolContribution[] {
-  return personalTodoToolDefinitions.map(({ settles, ...definition }) => ({
+/** The tools with their schemas and presentation, for the store the to-dos are kept in. */
+export const personalTodoToolsFor = (destination: string) =>
+  personalTodoToolDefinitions.map(({ settles, title, ...definition }) => ({
     ...definition,
     ...(settles && destination === localTodos ? { settles } : {}),
     display: {
-      operation: definition.title,
+      operation: title,
       provider: '待办',
       summary:
         definition.id === 'todos.read'
@@ -232,7 +226,88 @@ export function personalTodoTools(
             : definition.id === 'todos.delete'
               ? `删除${destination}。`
               : `修改${destination}的内容、时间或状态。`
-    },
+    }
+  }));
+
+/** The caller's to-dos, already bound to the caller. */
+export interface PersonalTodoToolPort {
+  list(cursor?: string): Promise<PersonalTodoPage>;
+  create(input: z.infer<typeof personalTodoCreateSchema>): Promise<PersonalTodo>;
+  updateMany(
+    changes: PersonalTodoChange[],
+    commandKey: string
+  ): Promise<{ before: PersonalTodo; after: PersonalTodo; expected: TodoDetails }[]>;
+  remove(id: string, revision: number): Promise<{ deleted: true; id: string }>;
+}
+
+/** Serves one tool call. A retry of the call carries the same `commandKey`. */
+export async function runPersonalTodoTool(
+  id: string,
+  input: unknown,
+  commandKey: string,
+  todos: PersonalTodoToolPort,
+  destination = localTodos
+): Promise<Record<string, unknown>> {
+  if (id === 'todos.read') {
+    const { total, ...page } = await todos.list((input as { cursor?: string }).cursor);
+    return { ...page, coverage: { total: total ?? null, returned: page.todos.length } };
+  }
+  if (id === 'todos.create') {
+    const body = input as z.infer<(typeof personalTodoToolSchemas)['todos.create']>;
+    const todo = await todos.create({ ...body, commandKey });
+    const unexpected = differingDetails(body.details ?? emptyTodoDetails(), todo.details!);
+    return {
+      todo,
+      destination,
+      readBack: { unexpected: unexpected.map((field) => `todo.${field}`) }
+    };
+  }
+  if (id === 'todos.delete') {
+    const body = input as z.infer<(typeof personalTodoToolSchemas)['todos.delete']>;
+    return {
+      // Removal checks the stored row before it returns.
+      ...(await todos.remove(body.id, body.expectedRevision)),
+      destination,
+      readBack: { unexpected: [] }
+    };
+  }
+  const written = await todos.updateMany(
+    (input as { updates: PersonalTodoChange[] }).updates,
+    commandKey
+  );
+  return {
+    todos: written.map(({ before, after }) => ({
+      ...todoResult.parse(after),
+      // A single occurrence can have no recurrence of its own and still create a successor.
+      ...(before.series || after.series ? { inSeries: true } : {}),
+      changed: [
+        ...(before.title === after.title ? [] : ['title']),
+        ...(before.completed === after.completed ? [] : ['completed']),
+        ...differingDetails(before.details!, after.details!)
+      ]
+    })),
+    destination,
+    readBack: {
+      unexpected: written.flatMap(({ expected, after }, index) =>
+        differingDetails(expected, after.details!).map((field) => `todos.${index}.${field}`)
+      )
+    }
+  };
+}
+
+/** The same tools on a host that does not yet offer the kernel's storage. */
+export function personalTodoTools(
+  resolve: () => PersonalTodos | undefined,
+  authorize: (
+    run: RunRecord,
+    capability: string,
+    input: Record<string, unknown>,
+    dispatch: NativeToolDispatchReference | PlanReadDispatchReference
+  ) => Promise<{ ownerId: string; invocation: Extract<ApplicationInvocation, { kind: 'agent' }> }>,
+  destination: string
+): BuiltinToolContribution[] {
+  return personalTodoToolsFor(destination).map((definition) => ({
+    ...definition,
     async run(raw, run, signal, dispatch) {
       const input = definition.schema.parse(raw);
       const reference =
@@ -243,62 +318,27 @@ export function personalTodoTools(
         reference.callId !== `tool:${dispatch?.callId}`
       )
         throw new Error('application_native_dispatch_required');
-      const commandKey = `${run.id}:${dispatch!.callId}`;
       signal?.throwIfAborted();
-      const access = await authorize(run, definition.id, input, reference);
-      const service = resolve()?.forInvocation(access.invocation);
+      const { ownerId, invocation } = await authorize(run, definition.id, input, reference);
+      const service = resolve()?.forInvocation(invocation);
       if (!service) throw new Error('待办应用暂不可用。');
+      const result = await runPersonalTodoTool(
+        definition.id,
+        input,
+        `${run.id}:${dispatch!.callId}`,
+        {
+          list: (cursor) => service.list(ownerId, cursor),
+          create: (body) => service.create(ownerId, body),
+          updateMany: (changes, key) => service.updateMany(ownerId, changes, key),
+          remove: (id, revision) => service.remove(ownerId, id, revision)
+        },
+        destination
+      );
       if (definition.id === 'todos.read') {
-        const { total, ...page } = await service.list(
-          access.ownerId,
-          (input as { cursor?: string }).cursor
-        );
         signal?.throwIfAborted();
         await authorize(run, definition.id, input, reference);
-        return { ...page, coverage: { total: total ?? null, returned: page.todos.length } };
       }
-      if (definition.id === 'todos.create') {
-        const body = input as z.infer<typeof personalTodoCreateSchema>;
-        const todo = await service.create(access.ownerId, { ...body, commandKey });
-        const unexpected = differingDetails(body.details ?? emptyTodoDetails(), todo.details!);
-        return {
-          todo,
-          destination,
-          readBack: { unexpected: unexpected.map((field) => `todo.${field}`) }
-        };
-      }
-      if (definition.id === 'todos.delete') {
-        const body = input as z.infer<typeof personalTodoRemoveSchema> & { id: string };
-        return {
-          // Removal checks the stored row before it returns.
-          ...(await service.remove(access.ownerId, body.id, body.expectedRevision)),
-          destination,
-          readBack: { unexpected: [] }
-        };
-      }
-      const written = await service.updateMany(
-        access.ownerId,
-        (input as { updates: PersonalTodoChange[] }).updates,
-        commandKey
-      );
-      return {
-        todos: written.map(({ before, after }) => ({
-          ...todoResult.parse(after),
-          // A single occurrence can have no recurrence of its own and still create a successor.
-          ...(before.series || after.series ? { inSeries: true } : {}),
-          changed: [
-            ...(before.title === after.title ? [] : ['title']),
-            ...(before.completed === after.completed ? [] : ['completed']),
-            ...differingDetails(before.details!, after.details!)
-          ]
-        })),
-        destination,
-        readBack: {
-          unexpected: written.flatMap(({ expected, after }, index) =>
-            differingDetails(expected, after.details!).map((field) => `todos.${index}.${field}`)
-          )
-        }
-      };
+      return result;
     }
   }));
 }

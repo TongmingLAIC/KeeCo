@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { SqliteDatabase } from '@keeco/storage';
 import {
@@ -9,16 +9,13 @@ import {
   AuthorizationPortService,
   openSqliteAuthorizationAuditStore
 } from '@keeco/identity';
-import type { AgendaInvocation } from '@keeco/plugins/agenda';
-import { createAgendaService, startAgendaReminderPump } from '@keeco/plugins/agenda';
-import { PersonalTodos, deliverTodoReminders } from '@keeco/plugins/todos';
-import { localTodosAuthority } from '../apps/api/src/local-todos-authority.js';
-import { localAgendaAuthority } from '../apps/api/src/local-agenda-authority.js';
+import { todosRelease } from '@keeco/plugins/todos';
+import { localKernelAdmission } from '../apps/api/src/local-kernel-admission.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
-import { openSqliteAgendaStore } from './helpers/local-stores.js';
+import { openLocalTodos } from './helpers/local-todos.js';
 
 /**
- * Issue #615: the reminder pumps scan every 15s. Even with empty agenda/todos,
+ * Issue #615: background work repeats without end. Even with empty agenda/todos,
  * each scan used to authorize and persist an `application.invoke` allow, so the
  * durable audit table grew with uptime. This drives the real local authorities
  * over an isolated SQLite host and asserts idle ticks stop adding rows while
@@ -27,6 +24,7 @@ import { openSqliteAgendaStore } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown> | unknown)[] = [];
 afterEach(async () => {
+  vi.useRealTimers();
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
@@ -65,110 +63,41 @@ async function world() {
   return { db, owner, principal, port, counts };
 }
 
-it('stops growing the audit table across idle todo scans, and resumes on re-enable', async () => {
+it('audits the background work of a kernel plugin once, and none of it while disabled', async () => {
+  vi.useFakeTimers({ now: new Date('2026-11-02T02:00:00Z'), toFake: ['Date'] });
   const w = await world();
-  const pluginActive = { value: true };
-  const authority = localTodosAuthority({
+  const plugin = todosRelease.packageKey;
+  const active = { value: true };
+  const binding = { installationId: 'todos' } as never;
+  const admission = localKernelAdmission({
     plugin: () => ({
-      resolve: async () => (pluginActive.value ? ({ installationId: 'todos' } as never) : null),
+      context: async () => (active.value ? binding : null),
+      resolve: async () => (active.value ? binding : null),
       assert: async () => {},
       withCommit: async (_actor, _binding, action) => action()
     }),
     authorization: w.port,
     owner: async () => w.owner,
-    policy: async (_ownerId, _capability, action) => action()
+    proof: async () => w.principal,
+    policy: async (_ownerId, _permission, action) => action()
   });
-  w.port.evaluator('todos', authority.evaluator);
-  const todos = await PersonalTodos.sqlite(w.db, authority.admission);
-  cleanup.push(() => todos.dispose());
-  const invocation = { kind: 'background' as const, principal: w.principal };
-  const scan = async () => {
-    const current = todos.forInvocation(invocation);
-    await deliverTodoReminders({
-      list: (cursor?: string) => current.list(w.owner.ownerId, cursor),
-      listPending: (cursor?: string) => current.listReminderCandidates(w.owner.ownerId, cursor),
-      deliver: async () => {}
-    });
+  w.port.evaluator('todos', admission.evaluator(plugin));
+  const { kernel, state, close } = await openLocalTodos(w.db, w.owner, { admission });
+  cleanup.push(close);
+  const day = async (date: number) => {
+    vi.setSystemTime(new Date(Date.UTC(2026, 10, date, 3)));
+    await kernel.jobs.runDue();
   };
-  await scan();
+  await day(2);
   expect(await w.counts()).toBe(1);
-  for (let tick = 0; tick < 4; tick++) await scan();
-  expect(await w.counts()).toBe(1);
-  // A disabled installation refuses before authorization, so an idle tick adds
-  // no audit row; re-enabling resumes the scan without a duplicate allow row.
-  pluginActive.value = false;
-  await expect(scan()).rejects.toThrow();
-  pluginActive.value = true;
-  await scan();
-  await scan();
-  expect(await w.counts()).toBe(1);
+  for (const date of [3, 4, 5]) await day(date);
+  active.value = false;
+  await day(6);
+  active.value = true;
+  await day(7);
+  expect(state.failures).toEqual([]);
   const effects = (
-    await w.db.query(
-      "SELECT effect FROM authorization_decisions WHERE resource_type='todos' ORDER BY rowid"
-    )
-  ).rows.map((row) => String(row.effect));
-  expect(effects).toEqual(['allow']);
-});
-
-it('stops growing the audit table across idle agenda reminder scans, and resumes on re-enable', async () => {
-  const w = await world();
-  const pluginActive = { value: true };
-  const store = await openSqliteAgendaStore(w.db);
-  const service = createAgendaService({
-    store,
-    now: () => new Date('2026-11-02T02:00:00.000Z'),
-    validateAccount: async (id) => {
-      if (id !== w.owner.ownerId) throw Error('wrong_owner');
-    }
-  });
-  cleanup.push(() => service.dispose());
-  const authority = await localAgendaAuthority({
-    database: w.db,
-    store,
-    plugin: () => ({
-      resolve: async () => (pluginActive.value ? ({ installationId: 'agenda' } as never) : null),
-      assert: async () => {},
-      withCommit: async (_actor, _binding, action) => action()
-    }),
-    authorization: w.port,
-    owner: async () => w.owner,
-    policy: async (_ownerId, _capability, action) => action()
-  });
-  w.port.evaluator('agenda', authority.evaluator);
-  const invocation: AgendaInvocation = { kind: 'background', principal: w.principal };
-  const port = {
-    account: async () => w.owner.ownerId,
-    sync: async () => ({ supported: true, shown: [], failed: [] })
-  };
-  const pump = startAgendaReminderPump(
-    createAgendaService({
-      ...authority,
-      store,
-      now: () => new Date('2026-11-02T02:00:00.000Z'),
-      validateAccount: async (id) => {
-        if (id !== w.owner.ownerId) throw Error('wrong_owner');
-      }
-    }),
-    port,
-    async () => invocation
-  );
-  cleanup.push(() => pump.dispose());
-  await pump.tick();
-  expect(await w.counts()).toBe(1);
-  for (let tick = 0; tick < 4; tick++) await pump.tick();
-  expect(await w.counts()).toBe(1);
-  // A disabled installation stops the reminder scan; re-enabling resumes it
-  // without a duplicate allow row.
-  pluginActive.value = false;
-  await pump.tick();
-  pluginActive.value = true;
-  await pump.tick();
-  await pump.tick();
-  expect(await w.counts()).toBe(1);
-  const effects = (
-    await w.db.query(
-      "SELECT effect FROM authorization_decisions WHERE resource_type='agenda' ORDER BY rowid"
-    )
+    await w.db.query("SELECT effect FROM authorization_decisions WHERE resource_type='todos'")
   ).rows.map((row) => String(row.effect));
   expect(effects).toEqual(['allow']);
 });

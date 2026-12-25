@@ -11,7 +11,7 @@ import type {
   StandardRevision
 } from '@keeco/plugin-platform/portable';
 import { shippedDeclaration } from '../composition/host-bundle.js';
-import { isHostBundleInstallation } from '../composition/host-bundle-key.js';
+import { isHostBundleInstallation } from '@keeco/plugin-platform/composition/portable';
 
 const previousDesktopSearch = new Map([
   ['@keeco/plugins/macos-search', '@keeco/plugins/macos-files'],

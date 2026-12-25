@@ -7,9 +7,9 @@ import {
 import { InMemoryDocumentStore } from '@keeco/document';
 import {
   officeWorkingResourceContributor,
-  sessionOfficeWorkingResourceSource,
   type OfficeWorkingResources
-} from '@keeco/execution-plane';
+} from '@keeco/plugins/composition/libraries/documents/host/working-context';
+import { sessionOfficeWorkingResourceSource } from '@keeco/plugins/composition/libraries/documents/host/working-history';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 
 const presentationWrites = ['startgeneration', 'generatepage', 'updateoutline'] as const;

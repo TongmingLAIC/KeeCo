@@ -117,21 +117,7 @@ export async function captureReview(
     };
   }
   if (kind === 'skill') {
-    const skill = await assets.skills.getSkill(actor.tenantId, { id });
-    if (skill.createdBy !== actor.userId)
-      throw new CreatorReviewError(404, '找不到自己的技能作品。');
-    if (skill.status !== 'active' || !skill.latestRevisionId)
-      throw new CreatorReviewError(409, '请先保存一份可用的技能版本。');
-    const revision = await assets.skills.getRevision(actor.tenantId, skill.latestRevisionId);
-    if (
-      revision.status !== 'ready' ||
-      revision.revoked ||
-      !revision.manifest ||
-      revision.externalSource
-    )
-      throw new CreatorReviewError(409, '当前技能版本无法提交，请保存一份可用的自创版本。');
-    const { manifest, digest } = canonicalSkillManifest(revision.manifest as SkillManifest);
-    if (revision.manifestDigest !== digest) throw new CreatorReviewError(409, '技能版本校验失败。');
+    const { skill, revision, manifest } = await captureAuthoredSkill(assets.skills, actor, id);
     const entry = manifest.entry
       ? await readSkillAssetContent(
           assets.skills,
@@ -155,9 +141,66 @@ export async function captureReview(
     };
   }
 
-  if (!assets.plugins || !owner)
-    throw new CreatorReviewError(409, '当前环境无法读取个人插件目录。');
-  const revisions = await assets.plugins.listRevisions(standardActor(actor));
+  return captureAuthoredPlugin(assets.plugins, actor, id, owner);
+}
+
+export async function captureAuthoredSkill(
+  skills: ReviewAssets['skills'],
+  actor: Actor,
+  id: string,
+  local?: { ownerId: string; revisionId?: string | undefined }
+) {
+  const skill = await skills.getSkill(actor.tenantId, { id });
+  if (skill.createdBy !== actor.userId || skill.tenantId !== actor.tenantId || skill.id !== id)
+    throw new CreatorReviewError(404, '找不到自己的技能作品。');
+  if (
+    skill.status !== 'active' ||
+    !skill.latestRevisionId ||
+    (local?.revisionId && local.revisionId !== skill.latestRevisionId)
+  )
+    throw new CreatorReviewError(409, '请先保存一份可用的技能版本。');
+  if (local) {
+    const proof = skill.creation;
+    if (
+      proof
+        ? proof.creator.kind !== 'local-owner' ||
+          proof.creator.id !== local.ownerId ||
+          proof.scope.userId !== actor.userId ||
+          proof.scope.tenantId !== actor.tenantId
+        : (await skills.listRevisions(actor.tenantId, id)).some(
+            (rev) => rev.importedSource || rev.externalSource
+          )
+    )
+      throw new CreatorReviewError(404, '找不到自己的技能作品。');
+  }
+  const revision = await skills.getRevision(actor.tenantId, skill.latestRevisionId);
+  if (
+    revision.tenantId !== actor.tenantId ||
+    revision.skillId !== id ||
+    revision.id !== skill.latestRevisionId ||
+    (local && (revision.importedSource || revision.createdBy !== actor.userId))
+  )
+    throw new CreatorReviewError(404, '找不到自己的技能作品。');
+  if (
+    revision.status !== 'ready' ||
+    revision.revoked ||
+    !revision.manifest ||
+    revision.externalSource
+  )
+    throw new CreatorReviewError(409, '当前技能版本无法提交，请保存一份可用的自创版本。');
+  const { manifest, digest } = canonicalSkillManifest(revision.manifest as SkillManifest);
+  if (revision.manifestDigest !== digest) throw new CreatorReviewError(409, '技能版本校验失败。');
+  return { skill, revision, manifest };
+}
+
+export async function captureAuthoredPlugin(
+  plugins: Pick<StandardPluginService, 'listRevisions'> | null,
+  actor: Actor,
+  id: string,
+  owner: import('@keeco/contracts').PluginOwner | undefined
+) {
+  if (!plugins || !owner) throw new CreatorReviewError(409, '当前环境无法读取个人插件目录。');
+  const revisions = await plugins.listRevisions(standardActor(actor));
   const revision = revisions.find((item) => item.packageId === id);
   const madeHere = (item: StandardRevision) =>
     item.owner.kind === owner.kind &&
@@ -175,7 +218,7 @@ export async function captureReview(
   )
     throw new CreatorReviewError(404, '在个人插件目录中找不到自行编写的此版本。');
   return {
-    snapshot: { kind, revision },
+    snapshot: { kind: 'plugin' as const, revision },
     workId: revision.packageKey,
     version: String(revision.sequence),
     title: revision.packageKey
@@ -252,6 +295,28 @@ export function reviewSkillDigests(manifest: SkillManifest) {
       digest !== sha256Digest('{}') ||
       manifest.assets?.some((asset) => asset.contentDigest === digest)
   );
+}
+
+export async function reviewSkillFiles(
+  { skills, artifacts }: Pick<ReviewAssets, 'skills' | 'artifacts'>,
+  tenantId: string,
+  manifest: SkillManifest
+) {
+  const files = new Map<string, Buffer>();
+  for (const hash of reviewSkillDigests(manifest)) {
+    const meta = await skills.getAssetMeta(tenantId, hash);
+    const file = await artifacts?.findLiveByDigest(tenantId, hash);
+    if (
+      !meta ||
+      !file ||
+      !artifacts ||
+      meta.sizeBytes > MAX_SKILL_ASSET_BYTES ||
+      meta.sizeBytes !== file.sizeBytes
+    )
+      throw new CreatorReviewError(409, '本机缺少此技能版本引用的文件，请保存后重试。');
+    files.set(hash, await readReviewArtifact(artifacts, tenantId, file.id, meta.sizeBytes, hash));
+  }
+  return files;
 }
 
 export async function publishSkill(

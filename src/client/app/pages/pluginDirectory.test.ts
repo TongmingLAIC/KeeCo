@@ -125,9 +125,9 @@ describe('plugin directory shelves', () => {
           hostKey: 'meeting',
           section: 'builtin'
         }),
-        plugin('日程', {
-          packageKey: '@keeco/plugins/agenda',
-          hostKey: 'agenda',
+        plugin('系统日历', {
+          packageKey: '@keeco/plugins/calendar',
+          hostKey: 'calendar',
           section: 'builtin'
         }),
         plugin('灵玑社区', {
@@ -176,7 +176,7 @@ describe('plugin directory shelves', () => {
       'KeeCo Office',
       'KeeCo 内容订阅',
       '会议',
-      '日程',
+      '系统日历',
       '计划',
       '压缩'
     ]);

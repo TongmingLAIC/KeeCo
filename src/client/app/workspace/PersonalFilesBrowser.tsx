@@ -629,18 +629,6 @@ export function PersonalFilesBrowser({
         catalogRoot
           ? items.map((row) => ({
               ...row,
-              icon:
-                layout === 'list' ? (
-                  <FileTypeIcon
-                    name={row.name}
-                    mediaType={row.entry?.mediaType ?? row.delivery?.description?.mediaType}
-                    folder={row.folder}
-                    line
-                    size={24}
-                  />
-                ) : (
-                  row.icon
-                ),
               secondaryText: row.source,
               cells: {
                 info: [row.type, row.size === '—' ? null : row.size].filter(Boolean).join(' · ')

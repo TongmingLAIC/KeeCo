@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 472" width="1120" height="472" role="img" aria-labelledby="title detail" font-family="-apple-system, BlinkMacSystemFont, &quot;PingFang SC&quot;, &quot;Microsoft YaHei&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif">
+  <title id="title">三种应用组织方式</title>
+  <desc id="detail">传统应用以应用为中心，AI 增强型应用在预定步骤调用模型，AI 原生应用由人和共享运行时共同组织跨应用任务。</desc>
+  <defs>
+    <marker id="green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#007568"/></marker>
+    <marker id="slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#456173"/></marker>
+  </defs>
+  <rect x="0" y="0" width="1120" height="472" rx="0" fill="#FFFFFF"/>
+  <rect x="2" y="2" width="360" height="466" rx="14" fill="#F7FAFB" stroke="#C7D8DF" stroke-width="1.6"/>
+  <text x="24" y="46" font-size="23" font-weight="650" fill="#456173" text-anchor="start">01</text>
+  <text x="76" y="47" font-size="27" font-weight="650" fill="#153449" text-anchor="start">传统应用</text>
+  <rect x="24" y="75" width="316" height="54" rx="8" fill="#153449"/>
+  <text x="182" y="111" font-size="23" font-weight="550" fill="#FFFFFF" text-anchor="middle">人选择应用与步骤</text>
+  <path d="M182 130 v30" fill="none" stroke="#456173" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#slate)"/>
+  <rect x="24" y="167" width="316" height="215" rx="8" fill="#FFFFFF" stroke="#C7D8DF" stroke-width="1.6"/>
+  <text x="182" y="205" font-size="25" font-weight="650" fill="#153449" text-anchor="middle">独立应用</text>
+  <rect x="42" y="221" width="280" height="42" rx="6" fill="#EDF3F6"/>
+  <text x="182" y="250" font-size="22" font-weight="500" fill="#153449" text-anchor="middle">专业界面</text>
+  <rect x="42" y="273" width="280" height="42" rx="6" fill="#EDF3F6"/>
+  <text x="182" y="302" font-size="22" font-weight="500" fill="#153449" text-anchor="middle">预设流程</text>
+  <rect x="42" y="325" width="280" height="42" rx="6" fill="#EDF3F6"/>
+  <text x="182" y="354" font-size="22" font-weight="500" fill="#153449" text-anchor="middle">局部状态</text>
+  <text x="182" y="433" font-size="22" font-weight="560" fill="#153449" text-anchor="middle">跨应用协调由人承担</text>
+  <rect x="380" y="2" width="360" height="466" rx="14" fill="#F7FAFB" stroke="#C7D8DF" stroke-width="1.6"/>
+  <text x="402" y="46" font-size="23" font-weight="650" fill="#456173" text-anchor="start">02</text>
+  <text x="454" y="47" font-size="27" font-weight="650" fill="#153449" text-anchor="start">AI 增强型应用</text>
+  <rect x="402" y="75" width="316" height="54" rx="8" fill="#153449"/>
+  <text x="560" y="111" font-size="23" font-weight="550" fill="#FFFFFF" text-anchor="middle">人选择应用与步骤</text>
+  <path d="M560 130 v30" fill="none" stroke="#456173" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#slate)"/>
+  <rect x="402" y="167" width="316" height="215" rx="8" fill="#FFFFFF" stroke="#C7D8DF" stroke-width="1.6"/>
+  <text x="560" y="205" font-size="25" font-weight="650" fill="#153449" text-anchor="middle">独立应用</text>
+  <rect x="420" y="221" width="280" height="48" rx="6" fill="#EDF3F6"/>
+  <text x="560" y="253" font-size="22" font-weight="500" fill="#153449" text-anchor="middle">应用主流程</text>
+  <path d="M548 270 v40" fill="none" stroke="#456173" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#slate)"/>
+  <path d="M572 314 v-40" fill="none" stroke="#456173" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#slate)"/>
+  <rect x="420" y="317" width="280" height="48" rx="6" fill="#E4F4EF"/>
+  <text x="560" y="349" font-size="22" font-weight="600" fill="#007568" text-anchor="middle">内嵌智能能力</text>
+  <text x="560" y="433" font-size="22" font-weight="560" fill="#153449" text-anchor="middle">应用决定模型调用时机</text>
+  <rect x="758" y="2" width="360" height="466" rx="14" fill="#E4F4EF" stroke="#9DCFC5" stroke-width="1.6"/>
+  <text x="780" y="46" font-size="23" font-weight="650" fill="#007568" text-anchor="start">03</text>
+  <text x="832" y="47" font-size="27" font-weight="650" fill="#007568" text-anchor="start">AI 原生应用</text>
+  <rect x="780" y="75" width="316" height="54" rx="8" fill="#007568"/>
+  <text x="938" y="111" font-size="23" font-weight="550" fill="#FFFFFF" text-anchor="middle">人指定目标与约束</text>
+  <path d="M938 130 v30" fill="none" stroke="#007568" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#green)"/>
+  <rect x="780" y="167" width="316" height="102" rx="10" fill="#FFFFFF" stroke="#A7D1C6" stroke-width="1.6"/>
+  <text x="938" y="205" font-size="25" font-weight="650" fill="#007568" text-anchor="middle">共享智能体运行时</text>
+  <text x="938" y="246" font-size="22" font-weight="500" fill="#153449" text-anchor="middle">规划、约束与执行反馈</text>
+  <path d="M926 270 v40" fill="none" stroke="#007568" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#green)"/>
+  <path d="M950 314 v-40" fill="none" stroke="#007568" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#green)"/>
+  <rect x="780" y="318" width="316" height="54" rx="8" fill="#FFFFFF" stroke="#C7D8DF" stroke-width="1.6"/>
+  <text x="938" y="354" font-size="23" font-weight="550" fill="#153449" text-anchor="middle">可组合的应用能力</text>
+  <text x="938" y="433" font-size="22" font-weight="560" fill="#007568" text-anchor="middle">按任务状态协调后续行动</text>
+</svg>

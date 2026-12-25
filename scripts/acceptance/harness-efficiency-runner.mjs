@@ -112,13 +112,24 @@ export async function runEfficiency({
   plansEnabled = true,
   reuseModelTransport = process.argv.includes('--reuse-model-transport'),
   sessionGuidanceVersion = process.argv.includes('--compact-session-guidance') ? 2 : 1,
+  reasoningEffort,
   sessionContinuityVersion = process.argv.includes('--session-continuity') ? 1 : undefined,
   prepareFixture,
   verify
 }) {
   const { DesktopExternalAgentLibrary } = await pluginTool('agents.desktop');
   assert(!prepareFixture || (verify && !isolatedInference));
-  assert(sessionGuidanceVersion === 1 || sessionGuidanceVersion === 2);
+  assert([1, 2, 5].includes(sessionGuidanceVersion));
+  assert(reasoningEffort === undefined || ['low', 'high'].includes(reasoningEffort));
+  if (reasoningEffort)
+    assert(
+      upstream.parameterProfile?.controls.some(
+        (control) =>
+          control.id === 'reasoning.effort' &&
+          control.options?.some((option) => option.value === reasoningEffort)
+      ),
+      'This model profile does not offer the requested reasoning effort.'
+    );
   assert(sessionContinuityVersion === undefined || sessionContinuityVersion === 1);
   const root = await mkdtemp(join(tmpdir(), 'keeco-harness-efficiency-'));
   const port = await allocateLoopbackPort();
@@ -137,6 +148,10 @@ export async function runEfficiency({
     plansEnabled,
     reuseModelTransport,
     sessionGuidanceVersion,
+    reasoningEffort,
+    parameterProfileDigest: upstream.parameterProfile
+      ? createHash('sha256').update(JSON.stringify(upstream.parameterProfile)).digest('hex')
+      : undefined,
     protocol: upstream.protocol,
     sessionContinuityVersion,
     contextLength: upstream.contextLength ?? null,
@@ -247,7 +262,14 @@ export async function runEfficiency({
         modelId: upstream.modelId,
         upstreamModelId: upstream.modelId,
         name: upstream.modelId,
-        protocol: upstream.protocol
+        protocol: upstream.protocol,
+        ...(upstream.parameterProfile
+          ? {
+              protocolCapabilities: {
+                [upstream.protocol]: { parameterProfile: upstream.parameterProfile }
+              }
+            }
+          : {})
       })
     ).data;
     await api('/api/v1/models/update?scope=own&id=' + model.id, {
@@ -281,7 +303,7 @@ export async function runEfficiency({
       report.results.push(result);
       const { sessionId } = await api('/api/v1/sessions', {
         commandKey: 'efficiency-' + task.id + '-' + result.sample,
-        ...(verify ? { title: task.id } : {})
+        title: task.id
       });
       const previewItems = new Map();
       const previewAt = new Map();
@@ -354,7 +376,10 @@ export async function runEfficiency({
             ...(attachmentId ? { attachmentVersionIds: [attachmentId] } : {}),
             executionOptions: {
               approvalMode: 'full_access',
-              taskMode: ['direct', 'history', 'history-compact'].includes(task.id)
+              ...(reasoningEffort
+                ? { modelParameters: { 'reasoning.effort': reasoningEffort } }
+                : {}),
+              taskMode: ['brief', 'direct', 'history', 'history-compact'].includes(task.id)
                 ? 'ask'
                 : 'execute'
             }
@@ -407,6 +432,7 @@ export async function runEfficiency({
                 runId: p.runId,
                 status: p.status,
                 final: final?.payload.text ?? '',
+                finalCharacters: final?.payload.text?.trim().length ?? 0,
                 resultItemId: p.resultItemId,
                 intermediatePreviews: [...previewItems].filter(
                   ([itemId, runId]) => runId === p.runId && itemId !== p.resultItemId

@@ -109,7 +109,6 @@ export async function composeExecution(d: ConnectionsAndProjectsScope) {
     standardPlugins,
     startupCleanup,
     webBundleHost,
-    webTodos,
     workflowRuntimeRef,
     workflowSubtasksRef
   } = d;
@@ -126,7 +125,6 @@ export async function composeExecution(d: ConnectionsAndProjectsScope) {
   // authenticated submission — the echo stand-in never degrades into one.
   if (identity) {
     const bindingDeps = {
-      ...(webTodos ? { components: webTodos.components } : {}),
       ...(d.nativeTextOptions
         ? {
             sessionComposition: (

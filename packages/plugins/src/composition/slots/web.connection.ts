@@ -8,7 +8,7 @@ import type {
 import type { HostFacts, Principal, OwnerScopeRef } from '@keeco/contracts';
 import type { Context } from '@keeco/cordis';
 import type { StorageEngine } from '@keeco/storage';
-import type { RuntimePluginControls } from '../control.js';
+import type { RuntimePluginControls } from '@keeco/plugin-platform/composition/portable';
 import type { PluginRegistration } from '../mount.js';
 
 export interface WebConnectionHost {

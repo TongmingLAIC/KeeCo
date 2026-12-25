@@ -21,24 +21,24 @@ vi.mock('@keeco/shared/api/client', async (original) => ({
 vi.mock('../../plugins/runtime', () => ({ ApplicationSurface: () => null }));
 
 const pkg = {
-  packageKey: '@keeco/plugins/todos',
-  hostKey: 'todos',
-  name: '待办',
+  packageKey: '@keeco/plugins/projects',
+  hostKey: 'projects',
+  name: '项目',
   publisher: 'KeeCo',
   digest: 'sha256:' + 'a'.repeat(64),
   originalVersion: '1.2.0',
   packageId: '01900000-0000-7000-8000-000000000007',
   declaredPermissions: [
     {
-      id: 'todos.read',
-      title: '读取待办',
-      description: '查看当前账号的待办',
+      id: 'projects.read',
+      title: '读取项目',
+      description: '查看当前账号的项目',
       hosts: ['web'],
       effect: 'none',
-      group: '待办'
+      group: '项目'
     }
   ],
-  components: [{ kind: 'bundle-host', id: 'host', name: 'todos' }]
+  components: [{ kind: 'bundle-host', id: 'host', name: 'projects' }]
 };
 const installationId = '01900000-0000-7000-8000-000000000001';
 const path = '/market/plugins?plugin=' + encodeURIComponent(pkg.packageKey);
@@ -133,7 +133,7 @@ it('does not register a shipped offer until the user confirms its digest', async
   expect(apiCommand).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '确认启用' }));
   await waitFor(() =>
-    expect(apiCommand).toHaveBeenCalledExactlyOnceWith(prefix + 'builtins/todos/install', {
+    expect(apiCommand).toHaveBeenCalledExactlyOnceWith(prefix + 'builtins/projects/install', {
       digest: pkg.digest
     })
   );
@@ -171,8 +171,8 @@ it('reviews and approves one package digest before a separately versioned native
   mount();
   fireEvent.click(await screen.findByRole('button', { name: '查看权限' }));
   const permissions = await screen.findByRole('dialog', { name: '所需权限' });
-  expect(within(permissions).getByText('读取待办')).toBeTruthy();
-  expect(within(permissions).getByText('查看当前账号的待办')).toBeTruthy();
+  expect(within(permissions).getByText('读取项目')).toBeTruthy();
+  expect(within(permissions).getByText('查看当前账号的项目')).toBeTruthy();
   expect(within(permissions).getByText(/适用端.*网页端/)).toBeTruthy();
   expect(within(permissions).queryByRole('switch')).toBeNull();
   fireEvent.click(within(permissions).getByRole('button', { name: '完成' }));
@@ -188,7 +188,7 @@ it('reviews and approves one package digest before a separately versioned native
   );
   await waitFor(() => expect(toggle.hasAttribute('disabled')).toBe(false));
   fireEvent.click(toggle);
-  expect(await screen.findByRole('link', { name: /查看.*待办/ })).toBeTruthy();
+  expect(await screen.findByRole('link', { name: /查看.*项目/ })).toBeTruthy();
   expect(apiCommand).toHaveBeenLastCalledWith(
     prefix + 'installations/' + installationId + '/enable',
     { expectedControlVersion: 3 }
@@ -242,7 +242,7 @@ it.each(['/market', '/market/plugins', '/settings/capabilities/skills'])(
     const marketReturnTo = {
       pathname,
       search: '?q=todo',
-      state: { focusCapability: 'todos' }
+      state: { focusCapability: 'projects' }
     };
     mount(path, { marketReturnTo });
     fireEvent.click(await screen.findByRole('link', { name: '管理' }));

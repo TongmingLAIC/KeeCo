@@ -6,6 +6,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import {
+  ConnectionRequestDismissed,
+  InMemoryRunStore,
   SqliteRunStore,
   buildExecutionBinding,
   modelFacingToolSchema,
@@ -126,7 +128,7 @@ async function seeded() {
   const ledger = localRunLedger(db);
   return { db, store, ledger, binding, capability, runId, principal, root };
 }
-async function fixture() {
+async function fixture(sideEffect: 'none' | 'external-unknown' = 'none') {
   const { db, store, ledger, binding, capability, runId, principal, root } = await seeded();
   const runtimeSessionId = newEntityId();
   const claim = await ledger.claimQueuedRun({
@@ -154,7 +156,7 @@ async function fixture() {
   const intent = {
     executionPin: { capability },
     arguments: { query: 'original' },
-    sideEffect: 'none' as const,
+    sideEffect,
     schemaDigest:
       'sha256:' +
       createHash('sha256')
@@ -488,6 +490,91 @@ it('pins native connections in the existing run ledger and preserves the first w
   await f.ledger.releaseWriter(f.ownership);
   expect(await f.store.bindRunConnection(input)).toBeNull();
   expect(await f.store.getRunConnection(f.reference.runId, 'fixture')).toEqual(selection);
+});
+
+it('shares an unknown native write with workflows only on the selected connection', async () => {
+  const f = await fixture('external-unknown');
+  const selection = { kind: 'local' as const, connectionId: newEntityId() };
+  const declaration = { scope: 'fixture.record', objectFields: ['query'], checkTool: '' };
+  const input = {
+    ...f.reference,
+    native: f.reference,
+    connectorId: 'fixture',
+    selection,
+    businessOperation: declaration
+  };
+  expect(await f.store.bindRunConnection(input)).toEqual(selection);
+  await expect(f.store.bindRunConnection(input)).rejects.toMatchObject({ state: 'blocked' });
+  await f.ledger.recordReceipt(
+    {
+      ...f.reference,
+      providerOrTool: f.capability,
+      kind: 'tool',
+      intent: f.intent
+    },
+    { outcome: 'external-unknown', reason: 'lost response' }
+  );
+  const bindWorkflow = async (connectionId: string) => {
+    const runId = newEntityId();
+    const now = new Date();
+    await f.store.submitRun({
+      runId,
+      taskId: newEntityId(),
+      tenantId: f.principal.tenantId,
+      workspaceId: f.principal.workspaceId,
+      authority: 'isolated',
+      idempotencyKey: runId,
+      idempotencyDigest: runId,
+      prompt: '',
+      tools: [f.capability],
+      budget: f.binding.budget,
+      binding: f.binding,
+      principal: f.principal,
+      history: null,
+      now
+    });
+    await f.store.advanceDriver(runId, 0, { status: 'running' }, now);
+    await f.store.createCall({
+      runId,
+      callId: newEntityId(),
+      kind: 'tool',
+      capabilityId: f.capability,
+      capabilityVersion: '1.0.0',
+      input: { query: 'original', note: 'different', graphRequest: { nodeId: 'other' } },
+      idempotencyKey: newEntityId(),
+      sideEffect: 'external-unknown',
+      approvalVerdict: { kind: 'allow' },
+      deadlineAt: null,
+      now
+    });
+    const claim = await f.store.claimDispatch({ workerId: 'fixture', leaseTtlMs: 30_000, now });
+    if (!claim) throw new Error('missing workflow dispatch');
+    const winner = await f.store.bindRunConnection({
+      runId,
+      callId: claim.call.id,
+      attemptId: claim.attempt.id,
+      generation: claim.attempt.generation,
+      bindingDigest: f.binding.closureDigest,
+      connectorId: 'fixture',
+      selection: { kind: 'local', connectionId },
+      businessOperation: declaration
+    });
+    await f.store.applyReceipt({
+      attemptId: claim.attempt.id,
+      receipt: {
+        attemptId: claim.attempt.id,
+        leaseGeneration: claim.attempt.generation,
+        outcome: 'succeeded'
+      },
+      now: new Date()
+    });
+    return winner;
+  };
+  await expect(bindWorkflow(selection.connectionId)).rejects.toMatchObject({ state: 'blocked' });
+  const other = newEntityId();
+  expect(await bindWorkflow(other)).toEqual({ kind: 'local', connectionId: other });
+  // A later Run may independently authorize sending the same attachment again.
+  expect(await bindWorkflow(other)).toEqual({ kind: 'local', connectionId: other });
 });
 it('refuses mismatched native connection pins and historical runs without the binding protocol', async () => {
   const f = await fixture();
@@ -981,6 +1068,7 @@ it.each(['arguments', 'writer', 'settled'] as const)(
 it.each([
   ['ready', false],
   ['cancel', false],
+  ['dismiss', false],
   ['denied', false],
   ['ready', true],
   ['cancel', true]
@@ -1041,6 +1129,7 @@ it.each([
           input.signal.addEventListener('abort', () => resolve(), { once: true });
         });
         await Promise.race([waiting, abort]);
+        if (mode === 'dismiss') return { kind: 'cancel', reason: '用户已取消这次账号授权' };
         return input.signal.aborted ? { kind: 'cancel' } : { kind: 'allow' };
       }
     };
@@ -1097,7 +1186,13 @@ it.each([
     });
     if (cancel) controller.abort();
     else resume();
-    expect((await pending).isError).toBe(mode !== 'ready');
+    const result = await pending;
+    expect(result.isError).toBe(mode !== 'ready');
+    if (mode === 'dismiss')
+      expect(result).toMatchObject({
+        error: { info: { code: 'ABORTED_BEFORE_DISPATCH' } },
+        content: [{ text: expect.stringContaining('用户已取消这次账号授权') }]
+      });
     expect(executions).toBe(mode === 'ready' ? 1 : 0);
     if (mode === 'ready') {
       expect(
@@ -1191,6 +1286,50 @@ it('keeps a pending connection request across a writer replacement without lendi
   expect(resumed?.id).toBe(request?.id);
   expect(resumed?.status).toBe('pending');
   expect(await f.store.recordConnectionRequest(input)).toBeNull();
+});
+it('persists a dismissal by operation and account, cancels matching parallel waits and leaves other accounts alone', async () => {
+  const f = await fixture();
+  const input = connectionRequest(f);
+  const id = newEntityId();
+  const request = (callId: string, connectionId = id) => ({
+    ...input,
+    reference: { ...input.reference, callId },
+    argumentsDigest: executionValueDigest({ query: callId }),
+    requirement: {
+      ...input.requirement,
+      reason: 'reauth' as const,
+      candidates: [{ kind: 'local' as const, connectionId, label: callId }]
+    }
+  });
+  const preparation = request('tool:first');
+  const first = (await f.store.recordConnectionRequest(preparation))!;
+  const parallel = (await f.store.recordConnectionRequest(request('tool:parallel')))!;
+  const other = (await f.store.recordConnectionRequest(request('tool:other', newEntityId())))!;
+  await f.store.respondConnectionRequest({
+    preparation,
+    requestId: first.id,
+    expectedRevision: 1,
+    actor: first.owner,
+    response: { kind: 'dismissed' }
+  });
+  await f.db.close();
+  const db = await SqliteDatabase.open(join(f.root, 'ledger.sqlite'));
+  cleanup.push(() => db.close());
+  const store = await SqliteRunStore.open(db);
+  await expect(store.recordConnectionRequest(request('tool:retry'))).rejects.toBeInstanceOf(
+    ConnectionRequestDismissed
+  );
+  const rows = await store.listConnectionRequests(f.reference.runId);
+  expect(rows).toHaveLength(3);
+  expect(rows.find((row) => row.id === parallel.id)).toMatchObject({
+    status: 'cancelled',
+    revision: 2,
+    response: null
+  });
+  expect(rows.find((row) => row.id === other.id)).toEqual(other);
+  expect(
+    await store.recordConnectionRequest(request('tool:another-account', newEntityId()))
+  ).toMatchObject({ status: 'pending' });
 });
 it('never creates a connection wait for an admitted call or expired preparation', async () => {
   const f = await fixture();
@@ -1462,12 +1601,24 @@ it.each(['selected', 'pending', 'dismissed', 'pin-conflict', 'pin-race'] as cons
         intent: f.intent
       })
     ).toMatchObject({ state: 'new' });
+    if (mode === 'selected') {
+      expect(
+        await f.store.bindRunConnection({
+          ...reference,
+          native: reference,
+          connectorId: 'fixture',
+          selection: { kind: 'local', connectionId: f.connection.connectionId }
+        })
+      ).toBeNull();
+    }
     if (mode === 'pin-race') {
       const bind = f.store.bindRunConnection.bind(f.store);
       vi.spyOn(f.store, 'bindRunConnection').mockImplementationOnce(async (input) => {
         expect(
           await bind({
-            ...input,
+            ...f.reference,
+            native: f.reference,
+            connectorId: input.connectorId,
             selection: { kind: 'local', connectionId: f.connection.connectionId }
           })
         ).not.toBeNull();
@@ -1592,15 +1743,16 @@ it.each(['select', 'cancel', 'dismiss', 'writer'] as const)(
     });
     const input = connectionRequest(f);
     const controller = new AbortController();
-    const prepared = service.prepare({
+    const args = {
       reference: input.reference,
       capabilityId: f.capability,
       toolName: f.capability,
       arguments: f.intent.arguments,
       schema: modelFacingToolSchema({ additionalProperties: false }, f.binding.tools[0]!),
-      sideEffect: 'none',
+      sideEffect: 'none' as const,
       signal: controller.signal
-    });
+    };
+    const prepared = service.prepare(args);
     let request: import('@keeco/agent-runtime').RunConnectionRequestRecord | undefined;
     await vi.waitFor(async () => {
       const observed = await f.store.readPreparedConnectionRequest(input.reference);
@@ -1635,7 +1787,27 @@ it.each(['select', 'cancel', 'dismiss', 'writer'] as const)(
                 }
         })
       ).not.toBeNull();
-    expect(await prepared).toMatchObject({ kind: mode === 'select' ? 'allow' : 'cancel' });
+    if (mode === 'dismiss') {
+      expect(await prepared).toMatchObject({
+        kind: 'cancel',
+        reason: expect.stringContaining('用户已取消')
+      });
+      const retry = {
+        ...args,
+        reference: { ...args.reference, callId: 'tool:retry' },
+        arguments: { query: 'retry' }
+      };
+      expect(await service.prepare(retry)).toMatchObject({
+        kind: 'cancel',
+        reason: expect.stringContaining('请勿再次请求授权')
+      });
+      const memory = new ConnectorToolPreparation({
+        store: new InMemoryRunStore(),
+        invocation: () => f.lane,
+        principalOf: (id) => f.authority.principalOf(id)
+      });
+      expect(await memory.prepare(retry)).toEqual({ kind: 'cancel' });
+    } else expect(await prepared).toMatchObject({ kind: mode === 'select' ? 'allow' : 'cancel' });
     expect(f.executions()).toBe(0);
     expect((await f.db.query('SELECT id FROM agent_run_connection_requests')).rows).toHaveLength(1);
   }
@@ -1810,7 +1982,7 @@ it.each(['abort', 'deadline', 'run-deadline'] as const)(
     }
   }
 );
-it('allows an already ready connection without creating an interaction', async () => {
+it('fixes the sole ready account before native dispatch and rejects a changed subject without an interaction', async () => {
   const f = await nativeTargetFixture();
   const service = new ConnectorToolPreparation({
     store: f.store,
@@ -1829,6 +2001,16 @@ it('allows an already ready connection without creating an interaction', async (
     })
   ).toEqual({ kind: 'allow' });
   expect((await f.db.query('SELECT id FROM agent_run_connection_requests')).rows).toHaveLength(0);
+  vi.spyOn(f.core, 'connectionOf').mockResolvedValue({
+    ...f.connection,
+    externalAccountId: newEntityId()
+  });
+  await expect(
+    f.target.invokeTool(f.capability, f.intent.arguments, f.run, undefined, {
+      callId: f.reference.callId.slice(5),
+      native: f.reference
+    })
+  ).rejects.toMatchObject({ code: 'connection_reauth' });
   expect(f.executions()).toBe(0);
 });
 it('projects current authentication scopes onto old requests without changing readiness or their stored decision', async () => {
@@ -1887,6 +2069,150 @@ it('projects current authentication scopes onto old requests without changing re
   expect(stored.requirement).toEqual(request.requirement);
   expect(stored.requestDigest).toBe(request.requestDigest);
   expect(f.executions()).toBe(0);
+});
+it.each([
+  { requested: ['read'], accepted: true },
+  { requested: ['all'], accepted: true },
+  { requested: ['read', 'other'], accepted: false },
+  { requested: [], accepted: false },
+  { requested: ['other'], accepted: false }
+])(
+  'checks the exact declared scope group when answering and resuming a connection request ($requested)',
+  async ({ requested, accepted }) => {
+    const f = await nativeTargetFixture();
+    Object.assign(f.lane.operationOf('fixture', 'read')!, {
+      requiredScopeAlternatives: [['read'], ['all']]
+    });
+    await f.core.updateConnection(f.connection.connectionId, { grantedScopes: ['all'] });
+    const input = connectionRequest(f);
+    input.requirement.requestedScopes = requested;
+    const request = (await f.store.recordConnectionRequest(input))!;
+    const options = {
+      store: f.store,
+      invocation: () => f.lane,
+      principalOf: (runId: string) => f.authority.principalOf(runId)
+    };
+    const interactions = new ConnectorConnectionInteractions({
+      ...options,
+      ledger: f.ledger,
+      actorActive: async () => true
+    });
+    const answer = await interactions.respond({
+      runId: f.run.id,
+      requestId: request.id,
+      principal: f.run.input.principal!,
+      requestDigest: request.requestDigest,
+      expectedRevision: request.revision,
+      response: {
+        kind: 'selected',
+        selection: { kind: 'local', connectionId: f.connection.connectionId }
+      }
+    });
+    expect(answer.ok).toBe(accepted);
+    const result = await new ConnectorToolPreparation(options).prepare({
+      reference: input.reference,
+      capabilityId: f.capability,
+      toolName: f.capability,
+      arguments: f.intent.arguments,
+      schema: modelFacingToolSchema({ additionalProperties: false }, f.binding.tools[0]!),
+      sideEffect: 'none',
+      signal: AbortSignal.timeout(3000)
+    });
+    expect(result.kind).toBe(accepted ? 'allow' : 'deny');
+  }
+);
+async function pendingAccountChoice(
+  f: Awaited<ReturnType<typeof nativeTargetFixture>>,
+  scopes: string[]
+) {
+  const input = connectionRequest(f);
+  input.requirement.requestedScopes = scopes;
+  const request = (await f.store.recordConnectionRequest(input))!;
+  const service = new ConnectorConnectionInteractions({
+    store: f.store,
+    ledger: f.ledger,
+    invocation: () => f.lane,
+    principalOf: (runId) => f.authority.principalOf(runId),
+    actorActive: async () => true
+  });
+  const actor = { runId: f.run.id, principal: f.run.input.principal! };
+  return {
+    list: async () => (await service.list(actor))![0]!,
+    choose: (connectionId: string) =>
+      service.respond({
+        ...actor,
+        requestId: request.id,
+        requestDigest: request.requestDigest,
+        expectedRevision: request.revision,
+        response: { kind: 'selected', selection: { kind: 'local', connectionId } }
+      })
+  };
+}
+it('projects only the relevant scope alternative for a choice and still verifies it before accepting', async () => {
+  const f = await nativeTargetFixture();
+  Object.assign(f.lane.operationOf('fixture', 'read')!, {
+    requiredScopeAlternatives: [
+      ['read', 'metadata'],
+      ['all', 'profile']
+    ]
+  });
+  const id = f.connection.connectionId;
+  await f.core.updateConnection(id, { grantedScopes: ['profile', 'private-scope'] });
+  const ready = await f.core.insertConnection({
+    ...f.connection,
+    connectionId: newEntityId(),
+    grantedScopes: ['read', 'metadata']
+  });
+  const disabled = await f.core.insertConnection({
+    ...f.connection,
+    connectionId: newEntityId(),
+    enabledOperations: ['other']
+  });
+  const choice = await pendingAccountChoice(f, ['read', 'metadata']);
+  const { requirement } = await choice.list();
+  expect(requirement.reason).toBe('choose');
+  expect(requirement.candidates.find((c) => c.connectionId === id)).toMatchObject({
+    authorization: { reason: 'scope', requestedScopes: ['all', 'profile'] }
+  });
+  for (const row of [ready, disabled])
+    expect(
+      requirement.candidates.find((c) => c.connectionId === row.connectionId)
+    ).not.toHaveProperty('authorization');
+  expect(JSON.stringify(requirement)).not.toContain('private-scope');
+  expect((await choice.choose(id)).ok).toBe(false);
+  await f.core.updateConnection(id, { grantedScopes: ['all', 'profile'] });
+  expect((await choice.choose(id)).ok).toBe(true);
+  expect(f.executions()).toBe(0);
+});
+it('constrains a later pending call to the original account, including after reauthorization', async () => {
+  const f = await nativeTargetFixture();
+  await f.target.invokeTool(f.capability, f.intent.arguments, f.run, undefined, {
+    callId: f.reference.callId.slice(5),
+    native: f.reference
+  });
+  const id = f.connection.connectionId;
+  await f.core.updateConnection(id, { status: 'reauth_required' });
+  const other = await f.core.insertConnection({ ...f.connection, connectionId: newEntityId() });
+  const choice = await pendingAccountChoice(f, []);
+  expect(await choice.list()).toMatchObject({
+    status: 'pending',
+    selection: null,
+    pinnedConnectionId: id,
+    requirement: { reason: 'reauth', candidates: [{ connectionId: id }] }
+  });
+  expect((await choice.choose(other.connectionId)).ok).toBe(false);
+  await f.core.updateConnection(id, { status: 'active' });
+  expect(await choice.list()).toMatchObject({ status: 'pending', pinnedConnectionId: id });
+  vi.spyOn(f.core, 'connectionOf').mockResolvedValueOnce({
+    ...f.connection,
+    externalAccountId: newEntityId()
+  });
+  expect(await choice.choose(id)).toMatchObject({
+    ok: false,
+    reason: '外部账号已变更，请重新连接原账号'
+  });
+  expect((await choice.choose(id)).ok).toBe(true);
+  expect(f.executions()).toBe(1);
 });
 it('lists only the original owner connection interaction and accepts a verified usable choice', async () => {
   const f = await nativeTargetFixture();
@@ -2315,6 +2641,92 @@ async function sessionConnectionFixture() {
     childOwnership
   };
 }
+
+it('allows a fresh Run in the same Session to retry a dismissed connection request', async () => {
+  const f = await sessionConnectionFixture();
+  const { rootRequest: request } = f;
+  expect(
+    await f.service.respond({
+      runId: request.runId,
+      principal: f.principal,
+      requestId: request.id,
+      requestDigest: request.requestDigest,
+      expectedRevision: 1,
+      response: { kind: 'dismissed' }
+    })
+  ).toMatchObject({ ok: true });
+  const retry = {
+    ...f.childInput,
+    reference: { ...f.childInput.reference, callId: 'tool:another-task' }
+  };
+  expect(await f.store.recordConnectionRequest(retry)).toMatchObject({
+    runId: f.childId,
+    status: 'pending'
+  });
+});
+it('serializes conflicting account choices across Runs of one Session and isolates another authenticated account', async () => {
+  const f = await sessionConnectionFixture();
+  const other = await f.core.insertConnection({ ...f.connection, connectionId: newEntityId() });
+  const requests = [f.rootRequest, f.childRequest];
+  const rows = [f.connection, other];
+  const replies = await Promise.all(
+    requests.map((request, i) =>
+      f.service.respond({
+        runId: request.runId,
+        principal: f.principal,
+        requestId: request.id,
+        requestDigest: request.requestDigest,
+        expectedRevision: 1,
+        response: {
+          kind: 'selected',
+          selection: { kind: 'local', connectionId: rows[i]!.connectionId }
+        }
+      })
+    )
+  );
+  expect(replies.filter((reply) => reply.ok)).toHaveLength(1);
+  const winner = rows[replies.findIndex((reply) => reply.ok)]!;
+  const scope = f.lane.connectionScopeOf('fixture')!;
+  for (const request of requests) {
+    expect(await f.store.getRunConnectionPin(request.runId, 'fixture', scope)).toMatchObject({
+      selection: { kind: 'local', connectionId: winner.connectionId },
+      subject: expect.any(String)
+    });
+  }
+  const principal = {
+    ...f.principal,
+    accountAuthentication: {
+      kind: 'account-session' as const,
+      accountId: newEntityId(),
+      sessionId: newEntityId()
+    }
+  };
+  const binding = buildExecutionBinding({ ...f.binding, principal });
+  const runId = newEntityId();
+  await f.store.submitRun({
+    runId,
+    taskId: newEntityId(),
+    tenantId: principal.tenantId,
+    workspaceId: principal.workspaceId,
+    authority: 'isolated',
+    idempotencyKey: runId,
+    idempotencyDigest: runId,
+    prompt: '',
+    tools: [f.capability],
+    budget: f.run.budget,
+    binding,
+    principal,
+    history: null,
+    executionKind: 'harness',
+    now: new Date()
+  });
+  await f.db.query(
+    "UPDATE agent_runs SET session_id=?,session_stop_epoch=0,run_role='child',input=json_set(input,'$.sessionContext',json(?)) WHERE id=?",
+    [f.sessionId, JSON.stringify({ sessionId: f.sessionId, sourceInputSeq: 0 }), runId]
+  );
+  expect(await f.store.getRunConnectionPin(runId, 'fixture', scope)).toBeNull();
+  expect(f.executions()).toBe(0);
+});
 
 it('lists root and delegated child connection requests in their Session and answers the original child', async () => {
   const f = await sessionConnectionFixture();

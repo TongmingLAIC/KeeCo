@@ -22,6 +22,7 @@ export interface ProjectFileHost {
   ) => void;
   openProjectChange?: (projectId: string, path: string) => void;
   openGit: (projectId: string) => void;
+  openCapability?: (projectId: string) => void;
   openEnvironment?: (projectId: string) => void;
   openRepositoryComparison?: (reference: RepositoryComparisonReference) => void;
   openRepositoryReview?: (reference: RepositoryReviewReference) => void;

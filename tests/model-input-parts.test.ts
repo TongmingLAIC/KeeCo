@@ -7,7 +7,7 @@ import { modelInputPartsTable } from '../packages/local-schema/src/run-ledger.js
 import {
   loadModelInputs,
   storeModelInput
-} from '../packages/plugin-platform/src/model-input-parts.js';
+} from '../packages/agent-runtime/src/store/model-input-parts.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

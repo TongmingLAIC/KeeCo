@@ -207,6 +207,11 @@ export function createFeishuCalendarWriter(
         requiredScopes: ['calendar:calendar.event:update'],
         dataClasses,
         resourceType: 'feishu.calendar-event',
+        businessOperation: {
+          scope: 'feishu.calendar-event',
+          objectFields: ['calendarId', 'eventId'],
+          checkTool: ''
+        },
         inputSchema: z.toJSONSchema(updateInput),
         timeoutMs: 30_000
       },
@@ -218,6 +223,11 @@ export function createFeishuCalendarWriter(
         requiredScopes: ['calendar:calendar.event:delete'],
         dataClasses,
         resourceType: 'feishu.calendar-event',
+        businessOperation: {
+          scope: 'feishu.calendar-event',
+          objectFields: ['calendarId', 'eventId'],
+          checkTool: ''
+        },
         inputSchema: z.toJSONSchema(deleteInput),
         timeoutMs: 30_000
       }

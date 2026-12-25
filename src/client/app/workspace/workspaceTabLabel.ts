@@ -4,7 +4,6 @@ import type { SessionTab } from './useWorkspaceTabs';
 /** Display disambiguation never changes authoritative resource identity or stored names. */
 export function workspaceTabLabel(tab: SessionTab, tabs: SessionTab[]) {
   const fixed: Partial<Record<SessionTab['kind'], string>> = {
-    start: '新标签页',
     changes: '产物与变更',
     goals: '目标与续行',
     participants: '参与与权限',

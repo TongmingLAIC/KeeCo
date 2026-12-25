@@ -7,10 +7,9 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import {
-  createVaultTencentCliDriver,
-  type TencentCliDriver
-} from '../packages/plugins/src/modules/tencent-meeting/index.js';
+import { TENCENT_CLI_VERSION, type TencentCliDriver } from '@keeco/plugins/tencent-meeting';
+import { createTencentCliDriver } from '../packages/plugins/src/modules/tencent-meeting/host/tencent-cli-driver.js';
+import { createVaultTencentCliDriver } from '../packages/plugins/src/modules/tencent-meeting/host/vault-driver.js';
 import { openSqliteCredentialStore } from './helpers/local-stores.js';
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -87,6 +86,25 @@ async function world() {
     }
   };
 }
+it('does not advertise or install an absent or unverified CLI on startup or read', async () => {
+  const w = await world();
+  const report = vi.fn();
+  const device = createTencentCliDriver(w.root, report);
+  const network = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('network disabled'));
+  try {
+    await expect(device.probe()).resolves.toBe(false);
+    await mkdir(join(w.root, 'tools'));
+    await writeFile(join(w.root, 'tools', `tmeet-${TENCENT_CLI_VERSION}`), 'invalid', {
+      mode: 0o700
+    });
+    await expect(device.probe()).resolves.toBe(false);
+    await expect(device.identity(w.actor.ownerId, w.profile)).rejects.toThrow();
+    expect(report.mock.calls.every(([fact]) => fact === null)).toBe(true);
+    expect(network).not.toHaveBeenCalled();
+  } finally {
+    network.mockRestore();
+  }
+});
 it('seals CLI material in unified credentials, restores across driver restart and removes transient profiles', async () => {
   const w = await world();
   await w.login();
@@ -113,6 +131,9 @@ it('saves refreshed ciphertext on a failed query and erases it when disconnected
   );
   await w.driver.identity(w.actor.ownerId, w.profile);
   await w.driver.remove(w.actor.ownerId, w.profile);
+  vi.mocked(w.processDriver.remove).mockClear();
+  await w.driver.remove(w.actor.ownerId, w.profile);
+  expect(w.processDriver.remove).not.toHaveBeenCalled();
   expect(await w.store.readRecord(w.actor.tenantId, w.key)).toEqual({
     version: 3,
     ownerId: w.actor.ownerId,

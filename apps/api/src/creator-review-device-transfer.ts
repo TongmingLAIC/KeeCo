@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { assetLocalization, assetLocalizationSchema, localizedAsset } from '@keeco/contracts';
-import { decodePluginFiles, pluginFilesSchema } from '@keeco/plugins/composition/plugin-upload';
+import { decodePluginFiles, pluginFilesSchema } from '@keeco/plugin-platform/composition';
 import { isAgentSpecIdentity, parseAgentSpec, validateAgentSpec } from '@keeco/agent-platform';
 import {
   canonicalSkillManifest,
@@ -17,7 +17,7 @@ import {
   creatorReviewWorkId,
   maxReviewPluginBytes,
   parseReviewPlugin,
-  readReviewArtifact,
+  reviewSkillFiles,
   reviewPluginFiles,
   reviewSkillDigests,
   type Actor,
@@ -99,21 +99,9 @@ export async function captureDesktopReview(
   }
   if (!assets.artifacts) throw new CreatorReviewError(409, '本机作品文件存储暂不可用。');
   if (snapshot.kind === 'skill') {
-    const files = [];
-    for (const digest of reviewSkillDigests(snapshot.manifest)) {
-      const meta = await assets.skills.getAssetMeta(owner.tenantId, digest);
-      const file = await assets.artifacts.findLiveByDigest(owner.tenantId, digest);
-      if (!meta || !file || meta.sizeBytes > MAX_SKILL_ASSET_BYTES)
-        throw new CreatorReviewError(409, '本机缺少此技能版本引用的文件，请保存后重试。');
-      const bytes = await readReviewArtifact(
-        assets.artifacts,
-        owner.tenantId,
-        file.id,
-        meta.sizeBytes,
-        digest
-      );
-      files.push({ path: digest, contentBase64: bytes.toString('base64') });
-    }
+    const files = [...(await reviewSkillFiles(assets, owner.tenantId, snapshot.manifest))].map(
+      ([path, content]) => ({ path, contentBase64: content.toString('base64') })
+    );
     return transfer.parse({
       kind,
       workId,

@@ -27,6 +27,11 @@ import {
   type McpTool
 } from './types.js';
 import type { McpConnectionInfo } from './types.js';
+import {
+  MCP_OPERATION_KEY,
+  matchesMcpInterface,
+  type McpOperationRef
+} from './business-operation.js';
 import type {
   InstalledMcpApproval,
   InstalledMcpApprovalView,
@@ -1478,9 +1483,18 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     componentId: string,
     toolName: string,
     args: Record<string, unknown>,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    operation?: McpOperationRef
   ): Promise<McpCallOutcome> {
-    return this.callInstalled(undefined, invocation, componentId, toolName, args, signal);
+    return this.callInstalled(
+      undefined,
+      invocation,
+      componentId,
+      toolName,
+      args,
+      signal,
+      operation
+    );
   }
   createCallScope() {
     let runtime: McpClientRuntime | undefined;
@@ -1517,27 +1531,50 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     componentId: string,
     toolName: string,
     args: Record<string, unknown>,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    operation?: McpOperationRef
   ): Promise<McpCallOutcome> {
     const { live } = await this.forInvocation(invocation, componentId);
+    let dispatched = false;
     const input = {
       invocation,
       connectionId: live.id,
       toolName,
-      ...(live.session
+      ...(live.session || operation
         ? {
             hostMetadata: {
-              'ac.cn.tlaic.keeco/conversation': digest([
-                ...scopeKey(invocation.principal),
-                invocation.sessionId ? 'session' : 'run',
-                invocation.sessionId ?? invocation.runId
-              ])
+              ...(live.session
+                ? {
+                    'ac.cn.tlaic.keeco/conversation': digest([
+                      ...scopeKey(invocation.principal),
+                      invocation.sessionId ? 'session' : 'run',
+                      invocation.sessionId ?? invocation.runId
+                    ])
+                  }
+                : {}),
+              ...(operation
+                ? {
+                    [MCP_OPERATION_KEY]: {
+                      operationId: operation.operationId,
+                      inputDigest: operation.inputDigest
+                    }
+                  }
+                : {})
             }
           }
         : {}),
       arguments: args,
       signal: AbortSignal.any([live.stop.signal, ...(signal ? [signal] : [])]),
-      onCatalog: (tools: readonly McpTool[]) => this.observeCatalog(live, tools)
+      onDispatch: () => {
+        dispatched = true;
+      },
+      onCatalog: async (tools: readonly McpTool[]) => {
+        await this.observeCatalog(live, tools);
+        const pin = invocation.tool?.plugin;
+        const schema = pin?.provider?.interfaceSchemaDigest;
+        if (!matchesMcpInterface(tools, schema === pin?.packageDigest ? undefined : schema))
+          throw new McpBoundaryError('operation_contract_changed');
+      }
     };
     const tracked = live.session
       ? (live.callTail ?? Promise.resolve())
@@ -1561,6 +1598,10 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     flights.add(tracked as Promise<unknown>);
     try {
       return await tracked;
+    } catch (error) {
+      // A journal or transport cleanup failure can escape after a write reached the peer.
+      if (dispatched && operation) throw new McpBoundaryError('operation_unconfirmed');
+      throw error;
     } finally {
       flights.delete(tracked as Promise<unknown>);
       if (flights.size === 0) this.inFlightByConnection.delete(live.id);

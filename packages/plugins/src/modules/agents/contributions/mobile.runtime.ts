@@ -1,5 +1,5 @@
 import type { MobileRuntime } from '../../../composition/slots/mobile.runtime.js';
-import { trustedRouteEntry } from '../../../composition/mobile-route.js';
+import { trustedRouteEntry } from '@keeco/plugin-platform/composition/portable';
 import { RouteError } from '@keeco/contracts/host-route';
 import {
   nativeRuntimeModeReadiness,

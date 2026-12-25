@@ -87,7 +87,8 @@ export type SessionEvent = z.infer<typeof sessionEventSchema>;
 export const sessionModelRetrySchema = z
   .strictObject({
     attempt: z.number().int().positive(),
-    maxRetries: z.number().int().positive(),
+    /** Absent while the host waits for the network, which has no limit. */
+    maxRetries: z.number().int().positive().optional(),
     reason: z.enum([
       'provider_timeout',
       'provider_unreachable',
@@ -98,7 +99,7 @@ export const sessionModelRetrySchema = z
       'connected_model_unavailable'
     ])
   })
-  .refine(({ attempt, maxRetries }) => attempt <= maxRetries);
+  .refine(({ attempt, maxRetries }) => maxRetries === undefined || attempt <= maxRetries);
 export type SessionModelRetry = z.infer<typeof sessionModelRetrySchema>;
 
 export const SESSION_PREVIEW_FRAME_BYTES = 16 * 1024;

@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { ConnectionInteractionView } from '@keeco/contracts';
 import { ApiError, apiCommand, apiGet, apiRequest } from '@keeco/shared/api';
 import { UISurfaceProvider } from '@keeco/shared/pluginUI/index';
+import { connectionRemainingMs } from '@keeco/shared/pluginUI/connectionDeadline';
 import { createApplicationUI } from './runtime';
 import { createSessionApi } from '../session/sessionApi';
 import { useConnectionRunId, useSessionConnectionRequests } from './sessionConnections';
@@ -288,13 +289,28 @@ it('drops expired connection requests at deadline even during transient poll err
     // Skewed browser clock 10 minutes ahead of serverNow still preserves remaining server lifetime.
     vi.setSystemTime(baseTime + 10 * 60_000);
     f.get.mockResolvedValue({
-      interactions: [{ ...request, expiresAt: new Date(baseTime + 300_000).toISOString() }],
+      interactions: [
+        { ...request, expiresAt: new Date(baseTime + 2500).toISOString() },
+        { ...request, id: 'malformed', expiresAt: 'invalid' },
+        { ...request, id: 'missing', expiresAt: '' }
+      ],
       serverNow: new Date(baseTime).toISOString()
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2010);
     });
     expect(result.current?.requests).toHaveLength(1);
+    const current = result.current!.requests[0]!;
+    const answer = result.current!.respond;
+    expect(current.expiresAt).toBe(new Date(baseTime + 2500).toISOString());
+    expect(connectionRemainingMs(current)).toBeGreaterThan(0);
+    vi.setSystemTime(baseTime - 10 * 60_000);
+    f.get.mockRejectedValue(new ApiError(503, '读取失败'));
+    await act(() => vi.advanceTimersByTimeAsync(2600));
+    expect(connectionRemainingMs(current)).toBe(0);
+    await expect(answer(current, { kind: 'dismissed' })).rejects.toThrow();
+    expect(f.command).not.toHaveBeenCalled();
+    expect(result.current?.requests).toEqual([]);
   } finally {
     vi.useRealTimers();
   }

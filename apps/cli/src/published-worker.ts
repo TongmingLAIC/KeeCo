@@ -102,6 +102,7 @@ export async function composePublishedExecutionWorker(options: {
     leaseTtlMs: options.ownerLeaseTtlMs,
     modules: options.modules,
     verifyArtifact: options.verifyArtifact,
+    ...(options.workerOptions.kernel ? { ports: options.workerOptions.kernel.ports } : {}),
     ...(options.onLeaseLost ? { onLeaseLost: options.onLeaseLost } : {})
   });
   // B01 consume-refactor: project the owner-mounted services into the

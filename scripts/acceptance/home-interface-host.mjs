@@ -72,7 +72,7 @@ try {
     const pathname = new URL(req.url, origin).pathname;
     if (
       req.method === 'GET' &&
-      ['/api/v1/session-attention', '/api/v1/meeting-agenda'].includes(pathname) &&
+      pathname === '/api/v1/session-attention' &&
       faults.includes(pathname)
     ) {
       res.writeHead(503, { 'content-type': 'application/json' });

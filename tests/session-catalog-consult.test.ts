@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -101,6 +102,7 @@ it('pins an installed consultation target and limits the child to the parent mod
   });
   let installed = skill;
   const port = createAgentRunSessionExecutionPort({
+    recordedResults: recordedResultFacts,
     runs: { prepareSessionExecution: prepare } as unknown as AgentRunService,
     runStore: {
       getRun: async (id) => (id === parent.id ? parent : null),

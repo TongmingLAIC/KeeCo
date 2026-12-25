@@ -83,11 +83,20 @@
   font-size: var(--keeco-font-caption);
   font-variant-numeric: tabular-nums;
 }
-/* The row menu overlays the trailing edge; keep the run time clear of it. */
+@media (hover: none) {
+  .sess-history-updated {
+    display: none;
+  }
+}
+/* The row menu overlays the trailing edge: it replaces the update time and a run time stays clear of it. */
 @media (hover: hover) and (pointer: fine) {
   .sess-history-row:is(:hover, :focus-within, :has([aria-expanded='true']))
-    .sess-history-title:has(> time) {
+    .sess-history-title:has(> time:not(.sess-history-updated)) {
     padding-right: 24px;
+  }
+  .sess-history-row:is(:hover, :focus-within, :has([aria-expanded='true'])) .sess-history-updated,
+  .sess-history-row .sess-history-entry[aria-current='page'] .sess-history-updated {
+    display: none;
   }
 }
 .sess-history-line > small {

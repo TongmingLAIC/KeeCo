@@ -5,7 +5,7 @@ import { runEfficiency } from './harness-efficiency-runner.mjs';
 const filler = Array.from({ length: 680 }, (_, n) => `Archived row ${n} ${'-'.repeat(88)}`).join(
   '\n'
 );
-const tasks = [
+export const tasks = [
   {
     id: 'graph',
     prompts: [
@@ -15,6 +15,10 @@ const tasks = [
   {
     id: 'attachment',
     prompts: ['请从附件中提取批号与件数，用中文逗号隔开。件数只写数字，不加单位。只返回这两个值。']
+  },
+  {
+    id: 'brief',
+    prompts: ['周一应发 120 箱，实际发了 96 箱。周二又发了剩余数量的一半。这批货还有多少没发？']
   },
   {
     id: 'direct',
@@ -102,9 +106,8 @@ tasks.push({
   id: 'history-compact',
   compactBeforeFinal: true
 });
-const output = process.argv[2];
-const selected = process.argv[3];
 const groups = new Map([
+  ['efficiency', ['brief', 'direct', 'history']],
   ['core', ['direct', 'attachment', 'planned', 'graph', 'core-readback', 'history']],
   [
     'transfer',
@@ -119,22 +122,34 @@ const groups = new Map([
     ]
   ]
 ]);
-assert(
-  output && (groups.has(selected) || tasks.some((task) => task.id === selected)),
-  'Pass a report path and task ID, core or transfer.'
-);
-const repeats = Number(process.argv.find((arg) => arg.startsWith('--repeat='))?.split('=')[1] ?? 1);
-assert(Number.isInteger(repeats) && repeats >= 1 && repeats <= 10, 'repeat must be 1..10');
-const selectedTasks = (groups.get(selected) ?? [selected]).map((id) =>
-  tasks.find((task) => task.id === id)
-);
-const plansEnabled = !process.argv.includes('--without-session-plans');
-const upstream = await openIsolatedInference(process.stdin);
-await runEfficiency({
-  upstream,
-  output,
-  selectedTasks,
-  repeats,
-  plansEnabled,
-  isolatedInference: true
-});
+if (import.meta.main) {
+  const output = process.argv[2];
+  const selected = process.argv[3];
+  assert(
+    output && (groups.has(selected) || tasks.some((task) => task.id === selected)),
+    'Pass a report path and task ID, efficiency, core or transfer.'
+  );
+  const option = (key) =>
+    process.argv.find((arg) => arg.startsWith('--' + key + '='))?.split('=')[1];
+  const repeats = Number(option('repeat') ?? 1);
+  assert(Number.isInteger(repeats) && repeats >= 1 && repeats <= 10, 'repeat must be 1..10');
+  const selectedTasks = (groups.get(selected) ?? [selected]).map((id) =>
+    tasks.find((task) => task.id === id)
+  );
+  const plansEnabled = !process.argv.includes('--without-session-plans');
+  const sessionGuidanceVersion = Number(
+    option('guidance') ?? (process.argv.includes('--compact-session-guidance') ? 2 : 5)
+  );
+  const reasoningEffort = option('effort');
+  const upstream = await openIsolatedInference(process.stdin);
+  await runEfficiency({
+    upstream,
+    output,
+    selectedTasks,
+    repeats,
+    plansEnabled,
+    sessionGuidanceVersion,
+    reasoningEffort,
+    isolatedInference: true
+  });
+}

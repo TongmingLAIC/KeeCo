@@ -1,11 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, ContentState, Select } from '@keeco/components/basic';
 import type { XlsxSheet } from '@keeco/shared/api/types/office';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { MobileSlides } from './MobileSlides';
 import { MobileWorkbook } from './MobileWorkbook';
-import { WordReader, SheetReader } from './OfficeReadOnlyPreview';
+import { FileControls } from '@keeco/components/advanced/FileControls';
+import { WordReader, SheetReader, SlidePager } from './OfficeReadOnlyPreview';
 import type { BytesFormat, BytesPage, PageRequest } from './officeBytesReader';
 import './OfficeReadOnlyPreview.css';
 
@@ -68,10 +69,12 @@ function pageReader(send: (request: PageRequest) => void) {
 export function OfficeBytesPreview({
   bytes,
   format,
+  actions,
   onFailure
 }: {
   bytes: Uint8Array;
   format: BytesFormat;
+  actions?: ReactNode;
   onFailure: (message: string) => void;
 }) {
   const mobile = useMobileForm();
@@ -150,15 +153,6 @@ export function OfficeBytesPreview({
       aria-label={interfaceCopy('文件预览')}
       aria-busy={busy}
     >
-      {!mobile && page && page.targets.length > 1 && (
-        <Select
-          aria-label={interfaceCopy('选择页面或工作表')}
-          disabled={busy}
-          value={position.page}
-          options={page.targets.map((label, value) => ({ label, value }))}
-          onChange={(value) => navigate({ ...first, page: value })}
-        />
-      )}
       {busy && (
         <ContentState
           layout="fill"
@@ -190,37 +184,78 @@ export function OfficeBytesPreview({
           src={svgUrl}
         />
       )}
+      {!mobile && page && !sheet && ((format === 'pptx' && page.targets.length > 1) || actions) && (
+        <FileControls
+          aria-label={interfaceCopy('文件操作')}
+          align={format === 'pptx' ? 'center' : 'end'}
+        >
+          {format === 'pptx' && page.targets.length > 1 && (
+            <SlidePager
+              index={position.page}
+              count={page.targets.length}
+              onChange={(next) => navigate({ ...first, page: next })}
+              busy={busy}
+            />
+          )}
+          {actions}
+        </FileControls>
+      )}
       {!mobile && sheet && (
         <>
           {!busy && <SheetReader sheet={sheet} />}
           <div className="office-readonly-actions">
-            <Button
-              disabled={busy || position.row === 1}
-              onClick={() => navigate({ ...position, row: Math.max(1, position.row - 40) })}
-            >
-              {interfaceCopy('上一页')}
-            </Button>
-            <span>
-              {position.row}–{Math.max(position.row, Math.min(position.row + 39, sheet.rowCount))}
-            </span>
-            <Button
-              disabled={busy || position.row + 40 > sheet.rowCount}
-              onClick={() => navigate({ ...position, row: position.row + 40 })}
-            >
-              {interfaceCopy('下一页')}
-            </Button>
-            <Button
-              disabled={busy || position.column === 1}
-              onClick={() => navigate({ ...position, column: Math.max(1, position.column - 10) })}
-            >
-              {interfaceCopy('向左')}
-            </Button>
-            <Button
-              disabled={busy || position.column + 10 > (sheet.columnCount ?? 1)}
-              onClick={() => navigate({ ...position, column: position.column + 10 })}
-            >
-              {interfaceCopy('向右')}
-            </Button>
+            {page && page.targets.length > 1 && (
+              <Select
+                aria-label={interfaceCopy('选择页面或工作表')}
+                disabled={busy}
+                value={position.page}
+                options={page.targets.map((label, value) => ({ label, value }))}
+                onChange={(value) => navigate({ ...first, page: value })}
+              />
+            )}
+            {actions}
+            {(position.row > 1 || sheet.rowCount > 40) && (
+              <>
+                <Button
+                  type="text"
+                  disabled={busy || position.row === 1}
+                  onClick={() => navigate({ ...position, row: Math.max(1, position.row - 40) })}
+                >
+                  {interfaceCopy('上一页')}
+                </Button>
+                <span>
+                  {position.row}–
+                  {Math.max(position.row, Math.min(position.row + 39, sheet.rowCount))}
+                </span>
+                <Button
+                  type="text"
+                  disabled={busy || position.row + 40 > sheet.rowCount}
+                  onClick={() => navigate({ ...position, row: position.row + 40 })}
+                >
+                  {interfaceCopy('下一页')}
+                </Button>
+              </>
+            )}
+            {(position.column > 1 || (sheet.columnCount ?? 1) > 10) && (
+              <>
+                <Button
+                  type="text"
+                  disabled={busy || position.column === 1}
+                  onClick={() =>
+                    navigate({ ...position, column: Math.max(1, position.column - 10) })
+                  }
+                >
+                  {interfaceCopy('向左')}
+                </Button>
+                <Button
+                  type="text"
+                  disabled={busy || position.column + 10 > (sheet.columnCount ?? 1)}
+                  onClick={() => navigate({ ...position, column: position.column + 10 })}
+                >
+                  {interfaceCopy('向右')}
+                </Button>
+              </>
+            )}
           </div>
         </>
       )}

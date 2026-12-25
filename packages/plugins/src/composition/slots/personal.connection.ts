@@ -2,7 +2,7 @@ import type { AppConfig } from '@keeco/config';
 import type { HostNetworkResolver, SystemCalendarEvent } from '@keeco/contracts';
 import type { Context } from '@keeco/cordis';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { LocalActor } from '../local-authority-contracts.js';
+import type { LocalActor } from '@keeco/plugin-platform/composition/portable';
 import type { PluginRegistration } from '../mount.js';
 import type { PeerAdvertisementPort } from '@keeco/connections';
 import type { PeerTrustStore } from '@keeco/identity';
@@ -41,7 +41,7 @@ export interface PersonalConnection {
   }): Promise<PluginRegistration>;
   registration?(host: {
     platform: 'desktop' | 'mobile';
-    controls?: import('../control.js').RuntimePluginControls | null;
+    controls?: import('@keeco/plugin-platform/composition/portable').RuntimePluginControls | null;
     directory: string;
     localOrigin: string;
     actor(): Promise<LocalActor | null>;
@@ -58,8 +58,5 @@ export interface PersonalConnection {
   ): void;
   id: string;
   aliases?: readonly string[];
-  presentation?(source: (revision: string) => Promise<string | undefined>): Promise<{
-    localAccounts?: boolean;
-    calendarSource?: string;
-  }>;
+  presentation?(): Promise<{ localAccounts?: boolean }>;
 }

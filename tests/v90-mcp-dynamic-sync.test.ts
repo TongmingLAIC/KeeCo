@@ -16,9 +16,15 @@ import { approveFixtureTools } from './helpers/fixture-tool-approval.js';
  * The identity-digest determinism unit complement lives in
  * tests/v35-v60-tools-models-context-agent.test.ts (V90 case).
  */
-import type { RunRecord } from '@keeco/agent-runtime';
+import { createPluginTarget, executionValueDigest, type RunRecord } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
-import { standardMcpPluginKey } from '@keeco/protocol-mcp';
+import {
+  standardMcpPluginKey,
+  createMcpPluginExecutorResolver,
+  MCP_OPERATION_KEY
+} from '@keeco/protocol-mcp';
+import { StandardMcpSession } from '../apps/api/src/standard-mcp-session.js';
+import { declaration, operationCatalog } from './fixtures/mcp-installed/operations.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ToolDefinition, ToolRuntime } from '@keeco/harness/runtime/tools';
 import { HarnessHost, ModuleResolver } from '@keeco/harness';
@@ -156,6 +162,138 @@ describe('V90 — MCP 工具 schema 动态变化（真实 owner + 真实 sync）
       expect(mcpToolIdentity(readyTool())).toBe(firstIdentity);
     } finally {
       sync.stop();
+    }
+  });
+
+  it('binds both writes to the same operation, sends host-only metadata and accepts only structured proof from its check', async () => {
+    peer.catalog = operationCatalog();
+    const { row } = await activate(h, peer);
+    const target = createPluginTarget([], undefined, [createMcpPluginExecutorResolver(h.owner)]);
+    const session = new StandardMcpSession(
+      h.service,
+      h.owner,
+      h.installedStore,
+      target,
+      principal.workspaceId
+    );
+    const subject = {
+      tenantId: principal.tenantId,
+      workspaceId: principal.workspaceId,
+      subject: { kind: 'user' as const, id: principal.subjectId },
+      source: principal.source,
+      delegatedBy: null
+    };
+    const bound = await session.compose(subject, {
+      installationId: row.id,
+      controlVersion: row.controlVersion,
+      operations: operationCatalog().map(({ name }) => COMPONENT_ID + '#' + name)
+    });
+    const run = {
+      id: newEntityId(),
+      tenantId: principal.tenantId,
+      workspaceId: principal.workspaceId,
+      leaseGeneration: 1,
+      binding: { principal: subject, tools: bound }
+    } as unknown as RunRecord;
+    const host = new HarnessHost();
+    const generation = await host.prepare({
+      publicationId: 'orders',
+      entries: [],
+      moduleResolver: stubResolver
+    });
+    const ctx = generation.internalContext();
+    const name = (tool: string) => `mcp.${PACKAGE_KEY}.${COMPONENT_ID}.${tool}`;
+    approveFixtureTools(ctx, ...operationCatalog().map((tool) => name(tool.name)));
+    const args = { orderId: 'order-1' };
+    const ref = { operationId: newEntityId(), inputDigest: executionValueDigest(args) };
+    let injected = false;
+    ctx.on('tools/execute', (exec, next) => {
+      if (injected) Object.defineProperty(exec, 'businessOperation', { value: ref });
+      return next();
+    });
+    const sync = startMcpDshToolSync({
+      owner: h.owner,
+      register: ([tool]) => ctx.tools.register(tool!),
+      runFor: async () => run,
+      pollMs: 0
+    });
+    const execute = (tool: string, input: Record<string, unknown> = args) =>
+      ctx.tools.execute({
+        name: name(tool),
+        arguments: input,
+        signal: new AbortController().signal,
+        callId: newEntityId() as never
+      });
+    const seen: unknown[] = [];
+    const applied = { ...ref, status: 'applied', postconditionsVerified: true };
+    let proof: unknown = applied;
+    peer.handleTool = (tool, meta) => {
+      seen.push(meta[MCP_OPERATION_KEY]);
+      return {
+        content: [{ type: 'text', text: JSON.stringify(applied) }],
+        ...(tool === 'confirm' ? { isError: true } : {}),
+        ...(proof ? { structuredContent: { [MCP_OPERATION_KEY]: proof } } : {})
+      };
+    };
+    try {
+      for (const tool of ['submit', 'confirm']) {
+        expect(ctx.tools.get(name(tool))).toMatchObject({
+          businessOperation: declaration,
+          sideEffect: 'external-unknown'
+        });
+        expect(ctx.tools.get(name(tool))?.operationEvidence).toBeUndefined();
+      }
+      const check = ctx.tools.get(name('lookup'))!;
+      expect(check).toMatchObject({
+        businessOperation: { ...declaration, check: true },
+        sideEffect: 'none'
+      });
+      expect((await execute('submit')).isError).toBe(true);
+      expect(
+        (await execute('lookup', { ...args, _meta: { [MCP_OPERATION_KEY]: ref } })).isError
+      ).toBe(true);
+      expect((await execute('lookup')).isError).toBe(false);
+      injected = true;
+      expect((await execute('submit')).isError).toBe(false);
+      const read = async () => {
+        const result = await execute('lookup');
+        if (result.isError) throw new Error(result.error.message);
+        return check.operationEvidence!(result.value);
+      };
+      expect(await read()).toEqual(applied);
+      expect(seen).toEqual([undefined, ref, ref]);
+      expect(
+        peer.calls.every((call) => JSON.stringify(call.arguments) === JSON.stringify(args))
+      ).toBe(true);
+      proof = { ...ref, status: 'not_applied', noLateEffect: true };
+      expect(await read()).toEqual(proof);
+      for (proof of [
+        null,
+        { ...applied, operationId: newEntityId() },
+        { ...applied, inputDigest: 'wrong' },
+        { ...ref, status: 'no_record' },
+        { ...ref, status: 'not_applied' },
+        { ...applied, postconditionsVerified: false },
+        { ...applied, noLateEffect: true }
+      ])
+        expect(await execute('lookup')).toMatchObject({
+          isError: true,
+          error: { info: { code: 'OPERATION_PROOF_UNVERIFIED' } }
+        });
+      expect(await execute('confirm')).toMatchObject({
+        isError: true,
+        error: { info: { code: 'EXTERNAL_UNKNOWN' } }
+      });
+      const before = peer.calls.length;
+      peer.catalog = operationCatalog('other.scope');
+      expect(await execute('submit')).toMatchObject({
+        isError: true,
+        error: { info: { code: 'MCP_REFUSED' } }
+      });
+      expect(peer.calls).toHaveLength(before);
+    } finally {
+      sync.stop();
+      await host.close();
     }
   });
 

@@ -24,5 +24,5 @@ module.exports = async function afterSign(context) {
   };
   verify(root, false);
   verify(join(root, 'Contents/Resources/node/bin/node'), true);
-  verify(join(root, 'Contents/Resources/native/system-calendar'), true);
+  verify(join(root, 'Contents/Resources/native/system-records'), true);
 };

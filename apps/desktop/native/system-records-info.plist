@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>com.keeco.desktop.records-helper</string>
+  <key>CFBundleName</key><string>KeeCo</string>
+  <key>NSCalendarsUsageDescription</key><string>KeeCo 按你的要求查看、新建和修改日程。</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>KeeCo 按你的要求查看、新建和修改日程。</string>
+  <key>NSRemindersUsageDescription</key><string>KeeCo 按你的要求查看、新建和完成提醒事项。</string>
+  <key>NSRemindersFullAccessUsageDescription</key><string>KeeCo 按你的要求查看、新建和完成提醒事项。</string>
+  <key>NSContactsUsageDescription</key><string>KeeCo 按你的要求查找、新建和修改联系人。</string>
+</dict></plist>

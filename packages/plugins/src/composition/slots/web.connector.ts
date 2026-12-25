@@ -1,7 +1,7 @@
 import type { Context, Plugin } from '@keeco/cordis';
 import type { DeviceTrustStore, OrgSnapshot, OrgSyncSourceProof } from '@keeco/identity';
 import type { PluginRegistration } from '../mount.js';
-import type { RuntimePluginControls } from '../control.js';
+import type { RuntimePluginControls } from '@keeco/plugin-platform/composition/portable';
 
 type DirectoryReader = (tenantId: string, hostname?: string) => Promise<OrgSnapshot>;
 export interface DirectorySource {

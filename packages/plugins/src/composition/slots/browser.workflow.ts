@@ -1,7 +1,7 @@
 import type { SqliteDatabase } from '@keeco/storage';
 import type { RunRecord } from '@keeco/agent-runtime';
 import type { Page } from 'playwright';
-import type { PluginEngineCall } from '../engine-contracts.js';
+import type { PluginEngineCall } from '@keeco/plugin-platform/composition/portable';
 
 export interface MountedWorkflow {
   run(

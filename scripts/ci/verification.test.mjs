@@ -308,7 +308,7 @@ test('scope CLI emits the complete job and matrix contract without installing de
     const summaryText = readFileSync(summary, 'utf8');
     assert.ok(summaryText.includes(`CI impact scope: **${expected}**.`));
     if (expected === 'plugins') {
-      assert.match(summaryText, /Required jobs: prepare, source-checks, plugin-tests\./);
+      assert.match(summaryText, /Required jobs: prepare, source-checks, plugin-boundary, plugin-tests\./);
       assert.doesNotMatch(summaryText, /client-tests|backend-tests|deployment-image/);
     }
   }
@@ -369,7 +369,7 @@ test('plugin-client changes still run the guards that scan plugin client source'
   assert.equal(policy['source-checks'], true, 'the client guards live in source-checks');
 });
 
-test('plugin-only verification runs prepare, source-checks and plugin-tests but skips unrelated heavy jobs', () => {
+test('plugin-only verification runs source checks, boundary checks and plugin tests but skips unrelated heavy jobs', () => {
   const jobs = Object.fromEntries(
     [...requiredJobs, 'external-content-scanner-macos', 'desktop-windows'].map((name) => [
       name,
@@ -380,6 +380,7 @@ test('plugin-only verification runs prepare, source-checks and plugin-tests but 
   jobs.prepare = { result: 'success' };
   jobs['source-checks'] = { result: 'success' };
   jobs['plugin-tests'] = { result: 'success' };
+  jobs['plugin-boundary'] = { result: 'success' };
   assert.equal(verifyJobs(jobs, true, true), 'plugins');
   for (const scope of [
     undefined,

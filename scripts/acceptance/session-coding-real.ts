@@ -276,10 +276,19 @@ try {
     return selectedFolder.id;
   }
   if (task !== 'find-folder') {
-    await page.getByRole('button', { name: /打开扩展菜单|Open extensions menu/ }).click();
-    await page.getByRole('option', { name: /访问本地文件夹|Access local folders/ }).click();
-    await page.waitForURL(/\/session\/[a-f0-9-]{36}/);
-    sessionId = new URL(page.url()).pathname.split('/').at(-1)!;
+    ({ sessionId } = await api<{ sessionId: string }>(
+      '/api/v1/sessions',
+      { commandKey: 'coding-folder-session', title: 'Coding folder' },
+      201
+    ));
+    const { selection } = await api<{ selection: { token: string } }>(
+      '/api/v1/session-folders/choose',
+      {}
+    );
+    await api('/api/v1/sessions/' + sessionId + '/coding-folder', {
+      selectionToken: selection.token
+    });
+    await page.goto(origin + '/session/' + sessionId);
     report.sessionId = sessionId;
     selectedFolder = (
       await api<{ folder: { id: string; path: string } }>(

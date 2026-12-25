@@ -64,7 +64,7 @@ export const shippedResourcePermissions = {
   ],
   computer: ['computer.query'],
   dingtalk: ['decodeDingtalkEvent', 'sendDingtalkMessage'],
-  directory: ['directory.create', 'directory.delete', 'directory.read', 'directory.update'],
+  directory: ['directory.read'],
   'claude-code': [
     'external.claude-code.reconcile',
     'external.claude-code.run',
@@ -92,9 +92,6 @@ export const shippedResourcePermissions = {
   zcode: ['external.zcode.reconcile', 'external.zcode.run', 'external.zcode.status'],
   feishu: [
     'add-comments',
-    'agenda.events.delete',
-    'agenda.events.read',
-    'agenda.events.update',
     'append-paragraphs',
     'artifacts',
     'bitable-v1-app-table-record-create',
@@ -266,10 +263,8 @@ export const shippedResourcePermissions = {
     'submitCapability'
   ],
   mail: ['create-draft', 'list-inbox', 'read-message'],
-  agenda: ['agenda.events.create', 'agenda.events.read', 'agenda.events.update'],
   meeting: ['meeting.capture', 'meeting.organize', 'meeting.read', 'meeting.research'],
   'model-routing': ['model.embed', 'model.media'],
-  notifications: ['notifications.markRead', 'notifications.read'],
   documents: [
     'documents.create',
     'documents.defaults',
@@ -279,7 +274,6 @@ export const shippedResourcePermissions = {
     'documents.review',
     'documents.templates'
   ],
-  todos: ['todos.create', 'todos.delete', 'todos.read', 'todos.update'],
   projects: [
     'projects.create',
     'projects.execute',
@@ -441,7 +435,6 @@ export const shippedResourcePermissions = {
   'android-wifi-info': ['wifi.read'],
   'android-wifi': ['wifiSetup.save', 'wifiSetup.settings', 'wifiSetup.status'],
   'app-usage': ['usage.read'],
-  calendar: ['list', 'read'],
   calls: ['calls.read'],
   home: ['home.read', 'home.set'],
   'ios-alarms': ['appAlarm.cancel', 'appAlarms.read'],
@@ -513,6 +506,7 @@ export const shippedResourcePermissions = {
   'ios-wifi-info': ['wifi.read'],
   'ios-wifi': ['wifiNetwork.join', 'wifiNetwork.status'],
   'linux-files': ['files.list', 'files.read', 'projects.files.read', 'sessions.files.read'],
+  'linux-notifications': ['system.notifications.deliver'],
   'linux-share': ['files.read', 'projects.files.read', 'sessions.files.read'],
   'macos-computer': ['computer.act', 'computer.close', 'computer.observe', 'computer.open'],
   'macos-files': ['files.list', 'files.read', 'projects.files.read', 'sessions.files.read'],
@@ -523,6 +517,28 @@ export const shippedResourcePermissions = {
   'macos-terminal': ['terminal.control', 'terminal.read'],
   motion: ['steps.read'],
   'notification-access': ['apps.read', 'systemNotifications.read'],
+  calendar: [
+    'os.calendars.list',
+    'os.events.create',
+    'os.events.delete',
+    'os.events.list',
+    'os.events.open',
+    'os.events.update'
+  ],
+  'desktop-contacts': [
+    'os.contacts.create',
+    'os.contacts.delete',
+    'os.contacts.list',
+    'os.contacts.open',
+    'os.contacts.update'
+  ],
+  'desktop-reminders': [
+    'os.reminderLists.list',
+    'os.reminders.create',
+    'os.reminders.delete',
+    'os.reminders.list',
+    'os.reminders.update'
+  ],
   reminders: ['reminder.complete', 'reminder.create', 'reminder.location', 'reminders.read'],
   weather: ['weather.read'],
   'windows-computer': ['computer.act', 'computer.close', 'computer.observe', 'computer.open'],
@@ -552,13 +568,13 @@ export const shippedApplicationDomains = {
   directory: shippedResourcePermissions['directory'],
   klein: shippedResourcePermissions['klein'],
   'knowledge-subscription': shippedResourcePermissions['knowledge-subscription'],
-  agenda: [...shippedResourcePermissions['agenda'], 'agenda.events.delete'],
   meeting: shippedResourcePermissions['meeting'],
-  notifications: shippedResourcePermissions['notifications'],
   documents: shippedResourcePermissions['documents'],
-  todos: shippedResourcePermissions['todos'],
   projects: shippedResourcePermissions['projects'],
   sessions: shippedResourcePermissions['sessions'],
+  calendar: shippedResourcePermissions['calendar'],
+  'desktop-contacts': shippedResourcePermissions['desktop-contacts'],
+  'desktop-reminders': shippedResourcePermissions['desktop-reminders'],
   whiteboard: shippedResourcePermissions['whiteboard']
 } as const;
 export const shippedSessionToolPermissions = {
@@ -589,6 +605,8 @@ export const shippedApplicationToolPermissions = {
   'project.git.diff': 'projects.files.read',
   'project.git.log': 'projects.files.read',
   'project.git.review': 'projects.files.read',
+  'project.capability.verify': 'projects.execute',
+  'project.capability.run': 'projects.execute',
   'project.process.run': 'projects.execute',
   'project.environment.prepare': 'projects.execute',
   'project.git.commit': 'projects.git',

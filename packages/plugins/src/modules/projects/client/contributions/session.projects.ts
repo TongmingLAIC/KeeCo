@@ -6,7 +6,9 @@ import { ProjectFolderLocation } from '../session/ProjectAuxiliaryFolders';
 import { CreateProjectDialog, ProjectPicker, projectMessage } from '../session/ProjectControls';
 import { ProjectRevisionBody } from '../session/ProjectRevisionBody';
 
+import { CapabilityProjectDialog } from '../workspace/CapabilityProjectDialog';
 const value = {
+  CapabilityProjectDialog,
   mobileDirectory: mobileProjectDirectory,
   CreateDialog: CreateProjectDialog,
   useTurnFiles: useTurnProjectFiles,

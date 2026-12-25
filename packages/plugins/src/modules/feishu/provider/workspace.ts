@@ -111,13 +111,16 @@ function workspaceOperation<S extends z.ZodObject>(
   scopeAlternatives: string[][],
   effect: 'none' | 'external-unknown',
   run: (input: z.infer<S>, exec: ConnectorExec) => Promise<unknown>,
-  version = '1.0.0'
+  options: Pick<ConnectorDefinition['operations'][number], 'businessOperation'> & {
+    version?: string;
+  } = {}
 ) {
   const manifest: ConnectorDefinition['operations'][number] = {
     id,
     title,
-    version,
+    version: options.version ?? '1.0.0',
     effect,
+    ...(options.businessOperation ? { businessOperation: options.businessOperation } : {}),
     requiredScopes: [],
     requiredScopeAlternatives: scopeAlternatives,
     credentialIdentities: ['user'],
@@ -205,7 +208,7 @@ const operations = [
         z.object({ space_id: token, name: z.string(), description: z.string().optional() }),
         pageToken
       ),
-    '1.1.0'
+    { version: '1.1.0' }
   ),
   workspaceOperation(
     'get-wiki-node',
@@ -430,6 +433,14 @@ const operations = [
         { documentId, blockId: input.blockId, text: input.text },
         { ...exec, authority: { ...exec.authority, idempotencyKey: key } }
       );
+    },
+    // A document link and its token can identify the same block.
+    {
+      businessOperation: {
+        scope: 'feishu.document-block',
+        objectFields: ['blockId'],
+        checkTool: ''
+      }
     }
   )
 ];
