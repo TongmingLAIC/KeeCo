@@ -68,6 +68,18 @@ function CapabilityPageContent({ embedded = false }: { embedded?: boolean }) {
   if (status === 'loading' || !owner)
     return <ContentState layout="fill" title={copy('正在确认身份')} busy />;
 
+  // The /market surface retired into the session window's market main tab:
+  // a unified-workspace host hands the address over (the panel tab honors it
+  // through its private router); hosts without the main-tab host keep the
+  // standalone page. The management views keep their settings surface.
+  if (panel && !embedded && !management)
+    return (
+      <Navigate
+        replace
+        state={location.state}
+        to={marketPanelHref(location.pathname, location.search)}
+      />
+    );
   // Previously issued assistant messages linked to the registry with an exact
   // source/version. Continue their review in the original session.
   if (

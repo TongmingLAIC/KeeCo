@@ -390,9 +390,10 @@ describe('unified application shell', () => {
     expect(screen.queryByRole('menu', { name: '能力分类' })).toBeNull();
     for (const name of ['记忆', '智能体中心', '系统设置', '授权'])
       expect(within(rail).queryByRole('link', { name })).toBeNull();
-    // The application menu lives in the session top bar now; the rail footer
-    // keeps only the device switcher.
-    expect(screen.getByRole('button', { name: '应用菜单' })).toBeTruthy();
+    // Search and the application menu live in the session top bar now; the
+    // rail footer keeps only the device switcher.
+    expect(rail.querySelector('.session-device-trigger')).toBeTruthy();
+    expect(within(rail).queryByRole('button', { name: '搜索全部内容' })).toBeNull();
   });
 
   it('opens settings from the account menu and closes the menu after navigation', async () => {
