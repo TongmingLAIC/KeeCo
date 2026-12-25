@@ -77,6 +77,7 @@ import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { SessionProjectMenu } from './SessionProjectMenu';
 import { PinnedSessions } from './PinnedSessions';
 import { SidebarLoading, SidebarLoadingScope } from './SidebarLoading';
+import { useKeeHomeSession } from './residentHomeSession';
 import {
   SessionActivityProvider,
   SessionActivityIndicator,
@@ -539,13 +540,18 @@ function SessionLayoutHost({
   }
   // Recent = standalone, non-project conversations only, newest first (the
   // server already orders by updated_at descending). Scheduled runs keep their
-  // own section below.
+  // own section below. The KeeBot resident conversation is not a list entry:
+  // it is reached through the rail's own window, never re-created.
+  const keeHomeSessionId = useKeeHomeSession().homeSessionId;
   const visible = useMemo(
     () =>
       loadedIdentity === identity
-        ? sessions.filter((entry) => !entry.projectId && !entry.scheduledTask)
+        ? sessions.filter(
+            (entry) =>
+              !entry.projectId && !entry.scheduledTask && entry.id !== keeHomeSessionId
+          )
         : [],
-    [sessions, identity, loadedIdentity]
+    [sessions, identity, loadedIdentity, keeHomeSessionId]
   );
   const scheduled = useMemo(
     () =>

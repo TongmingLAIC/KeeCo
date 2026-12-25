@@ -27,6 +27,7 @@ import { SidebarLoading, SidebarLoadingScope } from '../session/SidebarLoading';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { SessionActivityIndicator } from '../session/SessionActivityIndicator';
 import { useSharedSessionLayout } from '../session/SessionLayoutContext';
+import { useKeeHomeSession } from '../session/residentHomeSession';
 import type { SessionSummary } from '../session/types';
 
 const HISTORY_PREFERENCES_PREFIX = 'keeco.session.navigation.';
@@ -222,13 +223,20 @@ export function WorkspaceSidebarHistory({
   }
   // Recent = standalone, non-project conversations only, newest first (the
   // server already orders by updated_at descending). Scheduled runs keep their
-  // own section below.
+  // own section below. The KeeBot resident conversation is not a list entry:
+  // it is reached through the rail's own window, never re-created.
+  const keeHomeSessionId = useKeeHomeSession().homeSessionId;
   const visible = useMemo(
     () =>
       loadedIdentity === identity
-        ? sessions.filter((entry) => !entry.projectId && !entry.scheduledTask)
+        ? sessions.filter(
+            (entry) =>
+              !entry.projectId &&
+              !entry.scheduledTask &&
+              entry.id !== keeHomeSessionId
+          )
         : [],
-    [sessions, identity, loadedIdentity]
+    [sessions, identity, loadedIdentity, keeHomeSessionId]
   );
   const scheduled = useMemo(
     () =>
