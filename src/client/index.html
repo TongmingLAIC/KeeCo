@@ -13,8 +13,13 @@
   </head>
   <body>
     <div id="root">
-      <div class="keeco-startup" data-boot role="status" aria-label="正在打开工作区">
-        <span class="keeco-startup-mark" aria-hidden="true"></span>
+      <div class="keeco-workspace-pending" data-boot role="status" aria-label="正在打开工作区">
+        <div class="keeco-pending-navigation" aria-hidden="true"></div>
+        <div class="keeco-pending-content" aria-hidden="true">
+          <span class="keeco-pending-mark"></span>
+          <span class="keeco-pending-status">正在打开工作区</span>
+        </div>
+        <div class="keeco-pending-composer" aria-hidden="true"></div>
       </div>
     </div>
     <script type="module" src="/app/main.tsx"></script>

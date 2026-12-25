@@ -11,7 +11,7 @@ import { useLinkeeMemWorkspaceStatus } from '@keeco/plugins/memory/client/market
 import { pluginMemoryScopeHref } from '@keeco/plugins/memory/client/sections';
 import { Button, Dropdown, GlobalTagList } from '@keeco/components/basic';
 import { ApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
-import { CapabilityListItem } from '@keeco/components/advanced/market/CapabilityList';
+import { CapabilityListSkeleton, CapabilityListItem } from '@keeco/components/advanced/market/CapabilityList';
 import { LoadingLogo } from '@keeco/components/basic/LoadingLogo';
 import { applicationCatalog } from '@keeco/shared/applications/catalog';
 import {
@@ -335,6 +335,12 @@ export function HomeWelcome({
       })
     : shortcuts;
   const loadingCards = loadingRecent || (active && recommended && directory.isLoading);
+  // While the catalog queries settle the card region still occupies its slot,
+  // so the home page renders its structure before any record is available.
+  const sectionLabel =
+    recommended || (loadingRecent && recent.length === 0)
+      ? interfaceCopy('推荐应用')
+      : interfaceCopy('最近常用');
   return (
     <div className="home-welcome" data-inline-composer={composer ? true : undefined}>
       <div className="home-welcome-content">
@@ -362,7 +368,19 @@ export function HomeWelcome({
             onRetry={executionCatalog.refetch}
           />
         )}
-        {cards.length > 0 && (
+        {loadingCards && active ? (
+          <section className="home-apps" aria-labelledby={heading}>
+            <h2 id={heading}>{sectionLabel}</h2>
+            <nav aria-label={interfaceCopy('首页快捷入口')}>
+              <CapabilityListSkeleton
+                label={interfaceCopy('正在读取应用卡')}
+                layout={mode === 'list' ? 'list' : 'grid'}
+                count={4}
+                decorative
+              />
+            </nav>
+          </section>
+        ) : cards.length > 0 && (
           <section className="home-apps" aria-labelledby={heading}>
             <h2 id={heading}>{interfaceCopy(recommended ? '推荐应用' : '最近常用')}</h2>
             <nav aria-label={interfaceCopy('首页快捷入口')}>
