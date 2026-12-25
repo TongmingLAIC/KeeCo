@@ -1199,6 +1199,45 @@ describe('connection and repository error code translations', () => {
   });
 });
 
+describe('project error code translations', () => {
+  it.each([
+    ['project_denied', '没有权限访问此项目'],
+    ['project_conflict', '项目内容已变化'],
+    ['project_busy', '项目正在处理其他操作'],
+    ['project_unavailable', '项目暂不可用'],
+    ['project_environment_invalid', '项目依赖环境无效'],
+    ['project_archived', '项目已归档'],
+    ['project_file_invalid_path', '文件路径无效'],
+    ['project_file_not_found', '文件或文件夹不存在'],
+    ['project_file_exists', '目标位置已存在同名文件或文件夹'],
+    ['project_file_version_conflict', '文件已变化，请刷新后重试'],
+    ['project_file_edit_no_match', '未找到要替换的内容'],
+    ['project_file_edit_ambiguous', '要替换的内容出现多次'],
+    ['project_file_too_large', '文件超过大小上限'],
+    ['project_file_quota', '项目文件数量或大小超过上限'],
+    ['project_workspace_unavailable', '项目执行环境尚未配置'],
+    ['project_files_unavailable', '项目文件暂时不可读取'],
+    ['project_git_invalid_paths', '需要显式路径'],
+    ['project_invalid', '请检查请求内容'],
+    ['project_sandbox_unavailable', '项目沙箱不可用']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(409, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it('translates a message-less missing project file instead of the HTTP label', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(404, 'Not Found', { error: { code: 'project_file_not_found' } });
+    expect(error.message).toContain('文件或文件夹不存在');
+    expect(error.message).not.toContain('Not Found');
+  });
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
