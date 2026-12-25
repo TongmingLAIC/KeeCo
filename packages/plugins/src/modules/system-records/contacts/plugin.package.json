@@ -1,0 +1,34 @@
+{
+  "name": "@keeco/plugins",
+  "version": "1.0.0",
+  "private": true,
+  "description": "系统通讯录",
+  "type": "module",
+  "main": "./dist/plugin.mjs",
+  "exports": {
+    "./desktop-contacts": {
+      "keeco-source": "./entry.ts",
+      "import": "./dist/plugin.mjs"
+    },
+    "./desktop-contacts/package.json": "./package.json"
+  },
+  "files": ["keeco.yaml", "icon.svg", "dist/plugin.mjs"],
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": ["desktop"],
+        "patch": ["keeco.v1alpha1.generated.patch.json"],
+        "entry": "./desktop-contacts"
+      }
+    }
+  },
+  "peerDependencies": {
+    "@keeco/contracts": "0.1.0",
+    "@keeco/kernel-api": "0.1.0",
+    "@keeco/plugin-platform": "0.1.0"
+  },
+  "dependencies": {
+    "zod": "4.6.6"
+  }
+}

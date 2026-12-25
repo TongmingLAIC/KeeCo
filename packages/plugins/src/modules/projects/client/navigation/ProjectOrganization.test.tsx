@@ -115,7 +115,7 @@ it('unifies host-confirmed folder groups and lists every member session by activ
     [...document.querySelectorAll('.sess-project-tree-name')].map((node) => node.textContent)
   ).toEqual(['项目a']);
   expect(
-    [...document.querySelectorAll('.sess-history-entry')].map((node) => node.textContent)
+    [...document.querySelectorAll('.sess-history-title > span')].map((node) => node.textContent)
   ).toEqual(['会话b', '会话a']);
   expect(api.pages).toHaveBeenCalledWith({ projectIds: ['a', 'b'] });
   expect(api.assign).not.toHaveBeenCalled();

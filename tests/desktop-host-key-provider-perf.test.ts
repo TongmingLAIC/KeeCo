@@ -4,7 +4,6 @@ import { createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AgendaReminderBatch } from '@keeco/contracts';
 import type { ControlVaultPort } from '../apps/desktop/src/control-core.js';
 import { HostControlServer } from '../apps/desktop/src/host-control.js';
 import {
@@ -45,10 +44,6 @@ function createMemoryVault(): ControlVaultPort {
       keys.delete(keyId);
     }
   };
-}
-
-function agendaBatch(reminders: AgendaReminderBatch['reminders'] = []): AgendaReminderBatch {
-  return { accountId: 'acc-1', reminders };
 }
 
 interface MockControlServer {
@@ -179,7 +174,7 @@ it('accepts only the native computer helper name for this host', async () => {
   expect(await provider.nativeComputer()).toBeNull();
 });
 
-describe('HostKeyProvider agenda reminder dedup and proxy caching', () => {
+describe('HostKeyProvider proxy caching', () => {
   const dirs: string[] = [];
 
   afterEach(async () => {
@@ -187,186 +182,6 @@ describe('HostKeyProvider agenda reminder dedup and proxy caching', () => {
     while (dirs.length > 0) {
       const dir = dirs.pop()!;
       await rm(dir, { recursive: true, force: true });
-    }
-  });
-
-  it('invalidates cached agenda reminder capability and dedup state on transport failure', async () => {
-    let call = 0;
-    const ops: string[] = [];
-    const transport: HostControlTransport = {
-      request: async (op) => {
-        ops.push(op);
-        if (op === 'host.info') return { agendaReminders: true };
-        call += 1;
-        if (call === 2) throw new HostKeyError('host_control_closed', 'reset');
-        return { supported: true, shown: [], failed: [] };
-      },
-      close: async () => undefined
-    };
-    const provider = new HostKeyProvider({ transport });
-
-    await provider.syncAgendaReminders(agendaBatch([]));
-    await provider.syncAgendaReminders(agendaBatch([]));
-    expect(ops).toEqual(['host.info', 'agenda.reminders']);
-
-    await expect(
-      provider.syncAgendaReminders(
-        agendaBatch([
-          {
-            eventId: 'ev-err',
-            revision: 'r1',
-            title: 'Sync',
-            startsAt: '2026-11-24T04:00:00Z',
-            announce: false
-          }
-        ])
-      )
-    ).rejects.toThrow('reset');
-
-    await provider.syncAgendaReminders(agendaBatch([]));
-    expect(ops).toEqual([
-      'host.info',
-      'agenda.reminders',
-      'agenda.reminders',
-      'host.info',
-      'agenda.reminders'
-    ]);
-  });
-
-  it('deduplicates agenda reminders with 25s lease keepalive, even after clock jump', async () => {
-    let monotonicClock = 10_000;
-    const ops: string[] = [];
-    const transport: HostControlTransport = {
-      request: async (op) => {
-        ops.push(op);
-        if (op === 'host.info') return { agendaReminders: true };
-        return { supported: true, shown: [], failed: [] };
-      },
-      close: async () => undefined
-    };
-    const provider = new HostKeyProvider({ transport, now: () => monotonicClock });
-    const reminder = {
-      eventId: 'ev-1',
-      revision: 'rev-1',
-      title: 'Standup',
-      startsAt: '2026-11-24T04:00:00Z',
-      announce: false
-    };
-
-    await provider.syncAgendaReminders(agendaBatch([]));
-    monotonicClock += 90_000;
-    await provider.syncAgendaReminders(agendaBatch([]));
-    expect(ops).toEqual(['host.info', 'agenda.reminders']);
-
-    // Simulated 15s reminder-pump ticks: skip at 15s, refresh at 30s (>= 25s threshold).
-    await provider.syncAgendaReminders(agendaBatch([reminder]));
-    monotonicClock += 15_000;
-    await provider.syncAgendaReminders(agendaBatch([reminder]));
-    expect(ops.filter((op) => op === 'agenda.reminders')).toHaveLength(2);
-
-    monotonicClock += 15_000;
-    await provider.syncAgendaReminders(agendaBatch([reminder]));
-    expect(ops.filter((op) => op === 'agenda.reminders')).toHaveLength(3);
-
-    // Unacknowledged announce: true items must not skip subsequent IPC sends.
-    const unackedReminder = { ...reminder, eventId: 'ev-2', announce: true };
-    await provider.syncAgendaReminders(agendaBatch([unackedReminder]));
-    await provider.syncAgendaReminders(agendaBatch([unackedReminder]));
-    expect(ops.filter((op) => op === 'agenda.reminders')).toHaveLength(5);
-
-    // Default provider uses monotonic performance.now() even if Date.now() moves backwards.
-    let wallClock = 1_000_000;
-    let perfClock = 1_000;
-    vi.spyOn(Date, 'now').mockImplementation(() => wallClock);
-    vi.spyOn(performance, 'now').mockImplementation(() => perfClock);
-    const defaultOps: string[] = [];
-    const defaultProvider = new HostKeyProvider({
-      transport: {
-        request: async (op) => {
-          defaultOps.push(op);
-          return op === 'host.info'
-            ? { agendaReminders: true }
-            : { supported: true, shown: [], failed: [] };
-        },
-        close: async () => undefined
-      }
-    });
-    await defaultProvider.syncAgendaReminders(agendaBatch([reminder]));
-    wallClock -= 600_000;
-    perfClock += 26_000;
-    await defaultProvider.syncAgendaReminders(agendaBatch([reminder]));
-    expect(defaultOps.filter((op) => op === 'agenda.reminders')).toHaveLength(2);
-  });
-
-  it('invalidates empty agenda reminder cache after an idle socket disconnect', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'keeco-agenda-disconnect-'));
-    dirs.push(dir);
-    const server = await startCustomControlServer(dir, (req, ctx) => {
-      if (req.op === 'hello') ctx.reply({ protocol: 1 });
-      else if (req.op === 'host.info') ctx.reply({ agendaReminders: true });
-      else if (req.op === 'agenda.reminders') ctx.reply({ supported: true, shown: [], failed: [] });
-    });
-    const transport = new SocketHostControlTransport({
-      socketPath: server.socketPath,
-      handshakePath: server.noncePath
-    });
-    const provider = new HostKeyProvider({ transport });
-
-    try {
-      await provider.syncAgendaReminders(agendaBatch([]));
-      await provider.syncAgendaReminders(agendaBatch([]));
-      expect(server.ops().filter((op) => op === 'agenda.reminders')).toHaveLength(1);
-
-      await server.destroySockets();
-      await vi.waitFor(() => expect(transport.connectionGeneration()).toBe(1), {
-        interval: 5,
-        timeout: 1_000
-      });
-      await provider.syncAgendaReminders(agendaBatch([]));
-      expect(server.ops().filter((op) => op === 'agenda.reminders')).toHaveLength(2);
-      expect(server.connections()).toBe(2);
-    } finally {
-      await provider.close();
-      await server.close();
-    }
-  });
-
-  it('reprobes a cached negative agenda capability after reconnecting', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'keeco-agenda-capability-'));
-    dirs.push(dir);
-    const server = await startCustomControlServer(dir, (req, ctx) => {
-      if (req.op === 'hello') ctx.reply({ protocol: 1 });
-      else if (req.op === 'host.info') ctx.reply({ agendaReminders: ctx.connectionIndex > 1 });
-      else if (req.op === 'agenda.reminders') ctx.reply({ supported: true, shown: [], failed: [] });
-    });
-    const transport = new SocketHostControlTransport({
-      socketPath: server.socketPath,
-      handshakePath: server.noncePath
-    });
-    const provider = new HostKeyProvider({ transport });
-    try {
-      await expect(provider.syncAgendaReminders(agendaBatch())).resolves.toMatchObject({
-        supported: false
-      });
-      await expect(provider.syncAgendaReminders(agendaBatch())).resolves.toMatchObject({
-        supported: false
-      });
-      expect(server.ops()).toEqual(['hello', 'host.info']);
-      await server.destroySockets();
-      await vi.waitFor(() => expect(transport.connectionGeneration()).toBe(1));
-      await expect(provider.syncAgendaReminders(agendaBatch())).resolves.toMatchObject({
-        supported: true
-      });
-      expect(server.ops()).toEqual([
-        'hello',
-        'host.info',
-        'hello',
-        'host.info',
-        'agenda.reminders'
-      ]);
-    } finally {
-      await provider.close();
-      await server.close();
     }
   });
 

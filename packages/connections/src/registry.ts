@@ -5,15 +5,13 @@ import type {
   AuthStepInput,
   ClientType,
   ConnectorFailure,
-  DataClass,
   HostFacts,
   HostRequirements,
   OperationManifest,
-  Principal,
   ProviderAppView,
   ProviderManifest
 } from '@keeco/contracts';
-import type { ConnectorAdapter, ConnectorInvokeContext } from './connectors.js';
+import type { PersonalGrant } from './connectors.js';
 
 /**
  * 连接器注册表（2026-10-30 身份、设备与连接器的插件设计 §4.3–§4.4）。
@@ -121,6 +119,7 @@ export interface ProviderDefinitionHooks {
     readonly authMethod: string;
     readonly connectionId: string;
     readonly providerAppId: string | null;
+    readonly subjectOf?: () => Promise<string | undefined>;
     readonly credential: unknown;
     readonly app: { readonly clientId: string; readonly clientSecret: string | null } | null;
     readonly grantedScopes: readonly string[];
@@ -216,19 +215,20 @@ export interface ConnectorDefinition {
     readonly accepts: (url: URL) => boolean;
     readonly transport: EgressTransport;
   };
-  /** 只允许受信内置包（如 CLI 托管）读取秘密。 */
+  /** Limited to trusted release implementations whose provider explicitly permits it. */
   readonly needsSecret?: boolean;
   /** The connector calls markEffectStarted itself before its first external write. Without
    * this, reading the secret already counts as a possible write. */
   readonly marksOwnWrites?: boolean;
-  /** Only this exact host adapter may use its own web-authorized accounts in a Run. */
-  readonly sessionAccountAdapter?: ConnectorAdapter;
+  /** Optional host-owned credentials from personal authorizations made before native indexing. */
+  readonly personalGrant?: PersonalGrant;
   /** Domain implementation owned by an installed application. Never offered as
    * a standalone connector tool or invoked through generic connector authority. */
   readonly applicationOnly?: boolean;
-  /** Explicit opt-in for bounded, user-configured synchronization in the trusted host.
-   * Neither HTTP connector calls nor tool dispatch can select this path. */
-  readonly applicationSyncOperations?: readonly string[];
+  /** A permission used solely by routes or jobs is never advertised as a tool. */
+  readonly boundTool?: (operation: string) => boolean;
+  /** Only the manifest can opt an account operation into background jobs. */
+  readonly jobOperations?: readonly string[];
   readonly bundlePermissionOnly?: boolean;
   resultFailure?(operation: string, output: unknown): ConnectorFailure | null;
   invoke(operation: string, input: unknown, exec: ConnectorExec): Promise<unknown>;
@@ -247,6 +247,22 @@ export interface ConnectorAttachments {
 
 /** 调用执行环境；凭据只经出站网关注入，连接器拿不到令牌本体。 */
 export interface ConnectorExec {
+  /** Present only for a kernel tool entered through a sealed account dispatch. */
+  readonly accountDispatch?: {
+    readonly principal: import('@keeco/contracts').Principal;
+    readonly account: {
+      connectionId: string;
+      subject: string;
+      identity: 'user' | 'app';
+      label: string;
+      usable: boolean;
+    };
+    readonly scopes: readonly string[];
+    readonly enabledOperations: readonly string[];
+    readonly fetch: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+    markEffectStarted(): void;
+    restrict(verify: () => Promise<void>): void;
+  };
   readonly attachments?: ConnectorAttachments;
   readonly downloadAttachment?: (url: string) => Promise<Response>;
   readonly grant?: {
@@ -669,76 +685,4 @@ function productAppView(provider: ProviderDefinition): ProviderAppView {
     redirectUris: [...(provider.productApp?.redirectUris ?? [])],
     status: 'active'
   };
-}
-
-/**
- * 过渡桥（§13）：把现有 `ConnectorAdapter` 包成 `ConnectorDefinition`，
- * 旧适配器照常工作到第 5 步删除。旧调用路径不经出站网关；桥只补齐
- * 清单面（范围、数据类别留空，资源类型为 legacy.<id>）。
- */
-export function adaptLegacyConnector(
-  adapter: ConnectorAdapter,
-  options: {
-    provider?: string;
-    sessionAccounts?: boolean;
-    /** 注册表 id 缺省沿用 adapter.id；同提供方多连接器时需要区分。 */
-    id?: string;
-    hostRequirements?: HostRequirements;
-    authorityOf?: (sealed: SealedCallAuthority) => NonNullable<ConnectorInvokeContext['authority']>;
-    timeoutMs?: number;
-  } = {}
-): ConnectorDefinition {
-  const providerId = options.provider ?? adapter.id;
-  return {
-    id: options.id ?? adapter.id,
-    provider: providerId,
-    version: '1.0.0',
-    ...(options.hostRequirements ? { hostRequirements: options.hostRequirements } : {}),
-    // 过渡桥按 §13 保留秘密读取：旧适配器直接拿凭据，只有受信内置包如此。
-    needsSecret: true,
-    ...(options.sessionAccounts && { sessionAccountAdapter: adapter }),
-    operations: adapter.operations.map((operation) => ({
-      id: operation.id,
-      title: operation.title,
-      ...(operation.description ? { description: operation.description } : {}),
-      version: operation.version ?? '1.0.0',
-      effect: operation.effect,
-      // 旧适配器无范围目录；空集表示“不经提供方范围检查”，授权仍逐次核验。
-      requiredScopes: [],
-      dataClasses: [] as readonly DataClass[],
-      resourceType: `legacy.${adapter.id}`,
-      inputSchema: (operation.inputSchema as Record<string, unknown>) ?? {},
-      timeoutMs: operation.timeoutMs ?? options.timeoutMs ?? 30_000
-    })),
-    async invoke(operation, input, exec) {
-      if (exec.authority.runId === null) throw new Error('legacy_application_read_unsupported');
-      const authority = options.authorityOf ? options.authorityOf(exec.authority) : undefined;
-      const credential = exec.secret ? await exec.secret() : undefined;
-      return adapter.invoke(operation, credential, input as Record<string, unknown>, {
-        signal: exec.signal,
-        markEffectStarted: exec.markEffectStarted,
-        ...(authority ? { authority } : {})
-      });
-    },
-    ...(adapter.resultFailure
-      ? {
-          resultFailure(operation: string, output: unknown) {
-            return adapter.resultFailure!(operation, output as Record<string, unknown>);
-          }
-        }
-      : {})
-  };
-}
-
-/** 主体事实到旧调用签名的折算（过渡桥用）。 */
-export function legacyCallerOf(principal: Principal): { tenantId: string; userId: string } | null {
-  switch (principal.kind) {
-    case 'account':
-    case 'local-owner':
-    case 'agent-run':
-    case 'service':
-      return { tenantId: principal.scope.tenantId, userId: principal.scope.userId };
-    case 'device':
-      return null;
-  }
 }

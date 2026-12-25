@@ -15,7 +15,9 @@ import {
   ConnectionsService,
   migrateSqliteProviderAppOwners,
   openSqliteConnectionCoreStore,
-  type ConnectorAdapter
+  personalOperations,
+  requirePersonalGrant,
+  type PersonalConnectorDefinition
 } from '@keeco/connections';
 import { newEntityId } from '@keeco/ids';
 import { migrateLocalConnectorCredentials } from '../apps/api/src/local-connector-migration.js';
@@ -23,18 +25,23 @@ import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 let root: string;
 let db: SqliteDatabase;
-const adapter: ConnectorAdapter = {
+const adapter: PersonalConnectorDefinition = {
   id: 'protocol-test',
-  title: 'Protocol test',
-  operations: [{ id: 'read', title: 'Read', effect: 'none' }],
-  connect: async (input) => ({ token: input.token, accountId: 'provider-owned-id' }),
-  refresh: async () => ({ kind: 'expired' }),
-  invoke: async (_op, _credential, _input, context) => {
-    await context.authority!.revalidate();
-    return {
-      ownerId: context.authority!.ownerId ?? null,
-      accountId: context.authority!.accountId ?? null
-    };
+  provider: 'protocol-test',
+  version: '1.0.0',
+  operations: personalOperations('protocol-test', [{ id: 'read', title: 'Read', effect: 'none' }]),
+  invoke: requirePersonalGrant,
+  personalGrant: {
+    title: 'Protocol test',
+    connect: async (input) => ({ token: input.token, accountId: 'provider-owned-id' }),
+    refresh: async () => ({ kind: 'expired' }),
+    invoke: async (_op, _credential, _input, context) => {
+      await context.authority!.revalidate();
+      return {
+        ownerId: context.authority!.ownerId ?? null,
+        accountId: context.authority!.accountId ?? null
+      };
+    }
   }
 };
 beforeEach(async () => {

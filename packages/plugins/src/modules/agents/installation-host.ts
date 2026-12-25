@@ -28,7 +28,7 @@ import type { SkillDependencySource, SkillConsumer } from './skill-dependency.js
 import {
   ResourcePreparationPoller,
   ResourcePreparationWork
-} from '../../composition/resource-preparation-poller.js';
+} from '@keeco/plugin-platform/composition';
 
 export const agentSourceIdentity = 'keeco.native-agent-builder';
 const agentAbi = 'keeco-native-agent-v1';

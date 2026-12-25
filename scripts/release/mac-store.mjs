@@ -171,7 +171,7 @@ export function configureMacStore(config, { channel, buildNumber, signing, repo 
     entitlements: resolve(repo, 'apps/desktop/build/entitlements.mas.plist'),
     entitlementsInherit: resolve(repo, 'apps/desktop/build/entitlements.mas.inherit.plist'),
     extendInfo: { ElectronTeamID: signing.teamId },
-    binaries: ['Contents/Resources/node/bin/node', 'Contents/Resources/native/system-calendar']
+    binaries: ['Contents/Resources/node/bin/node', 'Contents/Resources/native/system-records']
   };
   config.afterSign = resolve(repo, 'scripts/release/desktop-store-after-sign.cjs');
   return config;

@@ -19,6 +19,7 @@ import { defineNativeTargetToolDefinitions, type NativeRunResolver } from './nat
 import { SessionPluginBindingError } from './session-plugin-error.js';
 import type { AgentBindingUseGuard } from '../agent-binding-use.js';
 import type { PluginLifecycleObserver } from './session-plugin-lifecycle.js';
+import { sessionKernelPorts, type SessionRunSource } from './session-kernel.js';
 
 /** The closure holds the host runtime and binding. Only register is published in the child. */
 function sessionCapabilities(
@@ -76,8 +77,10 @@ export async function sessionPluginComposition(
   runFor: NativeRunResolver,
   resolve: (entry: BoundSessionPlugin) => Promise<PluginRegistration>,
   withBindingCommitGuard?: AgentBindingUseGuard,
-  lifecycle?: PluginLifecycleObserver
+  lifecycle?: PluginLifecycleObserver,
+  run: Omit<SessionRunSource, 'runFor'> = {}
 ): Promise<readonly Plugin[]> {
+  const ports = sessionKernelPorts({ ...run, runFor });
   const composition = binding.pluginComposition ?? [];
   const deferred = sessionPluginGroups(composition.filter((entry) => entry.onDemand));
   const eager = composition.filter((entry) => !entry.onDemand);
@@ -141,7 +144,8 @@ export async function sessionPluginComposition(
     }
     const preset = createCompositionPlugin(
       createCompositionRevision(binding.bindingId, entries),
-      [...modules.values()].map(({ name, plugin }) => ({ name, plugin }))
+      [...modules.values()].map(({ name, plugin }) => ({ name, plugin })),
+      ports
     );
     const modelTools = ctx.get('tools');
     const parentPrompt = ctx.get('systemPrompt');
@@ -271,7 +275,7 @@ export class GraphSessionCompositions implements GraphSessionCompositionPort {
   constructor(
     private readonly options: {
       owner: Context;
-      plugins: (binding: ExecutionBinding) => Promise<readonly Plugin[]>;
+      plugins: (binding: ExecutionBinding, runId: string) => Promise<readonly Plugin[]>;
       active: (runId: string) => Promise<boolean>;
     }
   ) {
@@ -306,7 +310,8 @@ export class GraphSessionCompositions implements GraphSessionCompositionPort {
           apply: async (node) => {
             await node.plugin(SystemPrompt, { includeHarnessIdentity: false });
             await node.plugin(ToolRuntime);
-            for (const plugin of await this.options.plugins(binding)) await node.plugin(plugin);
+            for (const plugin of await this.options.plugins(binding, runId))
+              await node.plugin(plugin);
           }
         })
         .await();

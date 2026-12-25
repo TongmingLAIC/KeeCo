@@ -14,6 +14,9 @@
       "path": "../ids"
     },
     {
+      "path": "../kernel-api"
+    },
+    {
       "path": "../agent-protocol"
     },
     {

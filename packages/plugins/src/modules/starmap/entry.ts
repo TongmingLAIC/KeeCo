@@ -1,5 +1,5 @@
 import type { Plugin } from '@keeco/cordis';
-import type { RuntimePluginProjection } from '../../composition/projection.js';
+import type { RuntimePluginProjection } from '@keeco/plugin-platform/composition/portable';
 import { starmapProjection as projection } from './identity.js';
 
 export { starmapPackage, starmapPath } from './identity.js';

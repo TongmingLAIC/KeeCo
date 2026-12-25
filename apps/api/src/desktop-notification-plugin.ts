@@ -1,37 +1,26 @@
-import type { AgendaReminderBatch, AgendaReminderReceipt } from '@keeco/contracts';
+import { systemNotification, type SystemNotification } from '@keeco/contracts';
+import type { NotificationDelivery } from '@keeco/plugins/composition/bindings/notification.delivery';
 import type { DesktopPluginGate } from './desktop-system-plugins.js';
-import { PluginUnavailableError } from './plugin-errors.js';
 
-type Sync = (batch: AgendaReminderBatch) => Promise<AgendaReminderReceipt>;
+/** An older record is history: a retried producer or a restart must not raise it again. */
+const FRESH_MS = 60_000;
 
-/** Only the OS handoff belongs to this installation. Agenda owns scheduling and receipts. */
-export function desktopNotificationSync(gate: DesktopPluginGate, send: Sync): Sync {
-  let pending = Promise.resolve();
-  function dispatch(batch: AgendaReminderBatch, signal?: AbortSignal) {
-    const sent = pending.then(() => {
-      if (signal?.aborted) throw new PluginUnavailableError();
-      return send(batch);
-    });
-    // A revoke must clear the OS queue after a send already handed to the host,
-    // without waiting on a plugin assertion that itself can need the lifecycle lock.
-    pending = sent.then(
-      () => {},
-      () => {}
-    );
-    return sent;
-  }
-  gate.onStop(async () => {
-    // The desktop also expires reminders when its backend heartbeat stops.
-    // A lost connection must not prevent disabling this installation.
-    await dispatch({ accountId: null, reminders: [] }).catch(() => {});
-  });
-  return async (batch) => {
-    if (batch.accountId === null && !batch.reminders.length) return dispatch(batch);
-    if (!gate.enabled()) return { supported: false, shown: [], failed: [] };
+/** Shows a newly stored notification through the operating system while its plugin is on. */
+export function desktopNotifications(
+  gate: Pick<DesktopPluginGate, 'enabled' | 'acquire'>,
+  show: (notification: SystemNotification) => Promise<void>
+) {
+  return async (row: Awaited<ReturnType<NotificationDelivery['create']>>) => {
+    if (row.readAt || Date.now() - row.createdAt.getTime() > FRESH_MS || !gate.enabled()) return;
     const use = await gate.acquire('system.notifications.deliver');
-    if (batch.accountId !== use.owner.ownerId) throw new PluginUnavailableError();
-    const receipt = await dispatch(batch, use.signal);
+    const shown = systemNotification.safeParse({
+      id: row.id,
+      title: row.title.slice(0, 200),
+      body: row.body.slice(0, 1000),
+      route: row.actionRoute || undefined
+    });
+    if (!shown.success) return;
     await use.assert();
-    return receipt;
+    await show(shown.data);
   };
 }

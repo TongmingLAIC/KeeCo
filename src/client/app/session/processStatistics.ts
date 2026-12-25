@@ -53,6 +53,7 @@ export interface GroupStatistics {
   /** Commands and code runs: one per call. */
   run: number;
   failed: number;
+  unsent: number;
   stopped: number;
   pending: number;
   unknown: number;
@@ -100,6 +101,7 @@ export function summarizeGroup(group: ConversationProcessGroup): GroupStatistics
   let explore = 0;
   let run = 0;
   let failed = 0;
+  let unsent = 0;
   let stopped = 0;
   let pending = 0;
   let unknown = 0;
@@ -110,7 +112,12 @@ export function summarizeGroup(group: ConversationProcessGroup): GroupStatistics
     if (entry.kind !== 'item' || entry.item.kind !== 'call') continue;
     const call = presentCall(entry.item.payload);
     if (call.status !== 'succeeded' || call.resultTone === 'error') {
-      if (call.status === 'failed' || call.status === 'completed' || call.resultTone === 'error')
+      if (call.duplicateWithheld) unsent++;
+      else if (
+        call.status === 'failed' ||
+        call.status === 'completed' ||
+        call.resultTone === 'error'
+      )
         failed++;
       else if (call.status === 'cancelled' || call.status === 'superseded') stopped++;
       else if (call.status === 'unknown') unknown++;
@@ -152,6 +159,7 @@ export function summarizeGroup(group: ConversationProcessGroup): GroupStatistics
     explore,
     run,
     failed,
+    unsent,
     stopped,
     pending,
     unknown,
@@ -168,6 +176,7 @@ export function changeOnly(statistics: GroupStatistics): boolean {
     statistics.explore === 0 &&
     statistics.run === 0 &&
     statistics.failed === 0 &&
+    statistics.unsent === 0 &&
     statistics.stopped === 0 &&
     statistics.pending === 0 &&
     statistics.unknown === 0 &&
@@ -184,6 +193,7 @@ export function statisticsActivity(statistics: GroupStatistics): string {
   if (
     other === 'discovery' ||
     statistics.failed ||
+    statistics.unsent ||
     statistics.stopped ||
     statistics.pending ||
     statistics.unknown
@@ -209,6 +219,7 @@ export function closedGroupTitle(statistics: GroupStatistics): string {
       ? interfaceCopy('修改 {{v0}} 次（路径未知）', { v0: statistics.unresolved })
       : undefined,
     statistics.failed > 0 ? interfaceCopy('{{v0}} 项失败', { v0: statistics.failed }) : undefined,
+    statistics.unsent > 0 ? interfaceCopy('{{v0}} 项未发送', { v0: statistics.unsent }) : undefined,
     statistics.stopped > 0
       ? interfaceCopy('{{v0}} 项已停止', { v0: statistics.stopped })
       : undefined,

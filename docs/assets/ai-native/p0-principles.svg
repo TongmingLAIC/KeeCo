@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 272" width="1120" height="272" role="img" aria-labelledby="title detail" font-family="-apple-system, BlinkMacSystemFont, &quot;PingFang SC&quot;, &quot;Microsoft YaHei&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif">
+  <title id="title">三项能力之间的因果关系</title>
+  <desc id="detail">人的要求需要表达，实现的替换需要条件，结果需要独立验收。评价由人决定是否改变下一次工作。</desc>
+  <defs>
+    <marker id="green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#007568"/></marker>
+    <marker id="slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#456173"/></marker>
+  </defs>
+  <rect x="0" y="0" width="1120" height="272" rx="0" fill="#FFFFFF"/>
+  <rect x="3" y="3" width="1114" height="66" rx="10" fill="#153449"/>
+  <text x="560" y="46" font-size="26" font-weight="600" fill="#FFFFFF" text-anchor="middle">人和组织定义工作要求，决定哪些变化可以接受</text>
+  <path d="M168 70V104" fill="none" stroke="#456173" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#slate)"/>
+  <path d="M560 70V104" fill="none" stroke="#456173" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#slate)"/>
+  <path d="M952 70V104" fill="none" stroke="#456173" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#slate)"/>
+  <rect x="3" y="111" width="330" height="102" rx="10" fill="#EDF3F6"/>
+  <text x="168" y="151" font-size="27" font-weight="600" fill="#153449" text-anchor="middle">表达要求</text>
+  <text x="168" y="188" font-size="22" font-weight="500" fill="#153449" text-anchor="middle">统一应用模型</text>
+  <rect x="395" y="111" width="330" height="102" rx="10" fill="#E4F4EF"/>
+  <text x="560" y="151" font-size="27" font-weight="600" fill="#007568" text-anchor="middle">选择实现</text>
+  <text x="560" y="188" font-size="22" font-weight="500" fill="#153449" text-anchor="middle">跨应用组合契约</text>
+  <rect x="787" y="111" width="330" height="102" rx="10" fill="#EDF3F6"/>
+  <text x="952" y="151" font-size="27" font-weight="600" fill="#153449" text-anchor="middle">独立验收</text>
+  <text x="952" y="188" font-size="22" font-weight="500" fill="#153449" text-anchor="middle">业务状态与结果一致性</text>
+  <path d="M339 162H385" fill="none" stroke="#007568" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#green)"/>
+  <path d="M731 162H777" fill="none" stroke="#007568" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#green)"/>
+  <text x="560" y="257" font-size="23" font-weight="600" fill="#007568" text-anchor="middle">验收结果为方法修订提供依据，修订范围由有权的人确认</text>
+</svg>

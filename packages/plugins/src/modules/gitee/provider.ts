@@ -1,8 +1,8 @@
 import { giteeRepositoryProtocol } from './protocol.js';
 import type { Plugin } from '@keeco/cordis';
 import {
-  adaptLegacyConnector,
   createPublicHttpsTransport,
+  mountAccountProvider,
   type ProviderDefinition
 } from '@keeco/connections';
 import {
@@ -68,16 +68,12 @@ export function giteeProviderDefinition(
 }
 
 export function createGiteeProviderPlugin(options: RepositoryHostingOptions = {}): Plugin.Object {
-  const adapter = createRepositoryHostingConnector(giteeRepositoryProtocol, options);
+  const connector = createRepositoryHostingConnector(giteeRepositoryProtocol, options);
   return {
     name: '@keeco/plugins/gitee',
     inject: ['connections'],
     async apply(ctx) {
-      ctx.connections.register(adapter);
-      ctx.connections.provider(giteeProviderDefinition(options));
-      ctx.connections.connector(
-        adaptLegacyConnector(adapter, { provider: 'gitee', sessionAccounts: !!options.oauth })
-      );
+      mountAccountProvider(ctx, giteeProviderDefinition(options), [connector]);
       // The adapter carries the saved account scope through its Git and HTTP paths.
       if (!repositoryOAuthMode('gitee', options.oauth))
         await ctx.plugin(createGiteeRepositoryPlugin());

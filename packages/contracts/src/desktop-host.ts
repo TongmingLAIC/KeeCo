@@ -35,3 +35,19 @@ export {
   type SystemCalendarRequest,
   type SystemCalendarEvent
 } from './system-calendar.js';
+export {
+  isSystemRecordWrite,
+  parseSystemRecordsReply,
+  parseSystemRecordsRequest,
+  systemRecordActions,
+  systemRecordDomain,
+  systemRecordDomains,
+  systemRecordsOffer,
+  type SystemRecordAction,
+  type SystemRecordDomain,
+  type SystemRecordInput,
+  type SystemRecordsPort,
+  type SystemRecordsReply,
+  type SystemRecordsRequest
+} from './system-records.js';
+export { systemNotification, type SystemNotification } from './system-notification.js';

@@ -1,4 +1,4 @@
-import { nativeToolResultJson } from './native-tool-result.mjs';
+import { callableTools, nativeToolResultJson } from './native-tool-result.mjs';
 
 export { nativeToolResultJson as meetingToolResultJson };
 
@@ -8,8 +8,9 @@ export function meetingModelReply(body, labels = {}) {
   const active = JSON.stringify(messages).includes('meeting.organize');
   const chat = labels.chat ?? '聊天与会议并行正常，已收到当前会议上下文。';
   if (!active || !body.tools?.length) return { content: chat };
+  const tools = callableTools(body);
   const tool = (name) =>
-    body.tools.find(
+    tools.find(
       (entry) => entry.function.name === name.replaceAll('.', '_') || entry.function.name === name
     )?.function.name;
   const parsed = messages

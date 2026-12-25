@@ -9,8 +9,8 @@ const BytesPreview = lazy(() =>
   import('./OfficeBytesPreview').then(({ OfficeBytesPreview }) => ({ default: OfficeBytesPreview }))
 );
 function bytesViewer(format: BytesFormat) {
-  return ({ bytes, onFailure }: FileBytesPreviewProps) =>
-    createElement(BytesPreview, { bytes, onFailure, format });
+  return ({ bytes, actions, onFailure }: FileBytesPreviewProps) =>
+    createElement(BytesPreview, { bytes, actions, onFailure, format });
 }
 const byteViewers = new Map([
   ['word', bytesViewer('docx')],

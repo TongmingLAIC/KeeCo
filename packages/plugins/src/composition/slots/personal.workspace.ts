@@ -25,6 +25,38 @@ type Actor = { tenantId: string; userId: string };
 export interface PersonalWorkspaceServices {}
 type Registration = PluginRegistration & { id: string };
 type ProjectStorage = { db: SqliteDatabase; projects: SqlProjects };
+type WorkspaceTarget = { rootId: string; revision: number };
+export interface ProjectTrialPort {
+  active(sessionId: string, answeringInputSeq: number | undefined): boolean;
+  verification(
+    actor: Actor,
+    sessionId: string
+  ): Promise<
+    | ((
+        request: {
+          mode: 'check' | 'test';
+          caseName?: string | undefined;
+          offset?: number | undefined;
+        },
+        authorize: (workspace: WorkspaceTarget) => Promise<void>,
+        signal?: AbortSignal
+      ) => Promise<Record<string, unknown>>)
+    | null
+  >;
+  resolve(
+    actor: { tenantId: string; userId: string },
+    sessionId: string
+  ): Promise<{
+    projectId: string;
+    invoke(
+      operation: string,
+      input: Record<string, unknown>,
+      signal?: AbortSignal,
+      authorize?: (workspace: WorkspaceTarget) => Promise<void>
+    ): Promise<unknown>;
+  } | null>;
+}
+
 export interface PersonalWorkspace {
   module: string;
   folders?(
@@ -64,6 +96,7 @@ export interface PersonalWorkspace {
         service<K extends keyof PersonalWorkspaceServices>(
           name: K
         ): PersonalWorkspaceServices[K] | undefined;
+        trial?: ProjectTrialPort;
         codingRoot(actor: Actor, sessionId: string): Promise<string | null>;
         workspaceTarget(
           actor: Actor,
@@ -74,7 +107,7 @@ export interface PersonalWorkspace {
           runId: string,
           capability: string,
           args: Record<string, unknown>,
-          call?: { sessionId: string; callId: string }
+          call?: { sessionId: string; callId: string; workspace?: WorkspaceTarget }
         ): Promise<boolean>;
       }
   ): {

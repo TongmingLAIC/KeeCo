@@ -8,8 +8,9 @@
  *
  * WRITTEN, NOT RUN — the unified verification phase executes these.
  */
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { describe, expect, it } from 'vitest';
-import { sessionToolEvidence } from '@keeco/agent-protocol';
+import { sessionHistoryProjection, sessionToolEvidence } from '@keeco/agent-protocol';
 import {
   InMemorySessionAdmission,
   InMemorySessionStore,
@@ -76,6 +77,7 @@ function ctx(): Ctx {
   const projection = new SessionItemProjection({ store });
   const runOutputs = new Map<string, string>();
   const context = new SessionContextService({
+    recordedResults: recordedResultFacts,
     store,
     admission,
     runs: {
@@ -614,6 +616,7 @@ describe('US06 context snapshots (authorized facts, budgets, compaction)', () =>
       result: { isError: false, value, content: [{ type: 'text', text: JSON.stringify(value) }] }
     }));
     const context = new SessionContextService({
+      recordedResults: recordedResultFacts,
       store: c.store,
       admission: c.admission,
       runs: {
@@ -669,7 +672,7 @@ describe('US06 context snapshots (authorized facts, budgets, compaction)', () =>
     expect((await context.buildSnapshot(scope, first.sessionId)).digest).toBe(full.digest);
   });
 
-  it('carries a failed readback as status when the user continues, and keeps the successful retry as evidence', async () => {
+  it('carries failures and unknown effects as status and only successful readbacks as evidence', async () => {
     const c = ctx();
     const first = await submit(c, '创建项目');
     if (!first.ok) throw new Error('submit failed');
@@ -678,7 +681,8 @@ describe('US06 context snapshots (authorized facts, budgets, compaction)', () =>
       { callId: 'bad-index', tool: 'agent.result', outcome: 'failed' },
       { callId: 'cancelled-read', tool: 'session.evidence.read', outcome: 'cancelled' },
       { callId: 'failed-memory', tool: 'memory.read', outcome: 'failed' },
-      { callId: 'index', tool: 'agent.result', outcome: 'succeeded' }
+      { callId: 'index', tool: 'agent.result', outcome: 'succeeded' },
+      { callId: 'tool:send', tool: 'mcp.send', outcome: 'external-unknown' }
     ];
     const indexPage = {
       part: 'index',
@@ -693,6 +697,7 @@ describe('US06 context snapshots (authorized facts, budgets, compaction)', () =>
       content: [{ type: 'text', text: JSON.stringify(indexPage) }]
     };
     const context = new SessionContextService({
+      recordedResults: recordedResultFacts,
       store: c.store,
       admission: c.admission,
       runs: {
@@ -727,21 +732,77 @@ describe('US06 context snapshots (authorized facts, budgets, compaction)', () =>
         occurredAt: new Date()
       }))
     );
-    await settleRun(c, first.sessionId, runId, '请选择文件夹');
+    c.core.runs.observe(runId, 'failed');
+    await c.runProjection.projectRunSettlement(
+      scope,
+      first.sessionId,
+      {
+        runId,
+        runRole: 'root',
+        status: 'failed',
+        modelMessageProjection: true,
+        failure: { code: 'unknown_side_effect', message: 'private diagnostic' }
+      },
+      new Date()
+    );
     await submit(c, '继续', first.sessionId);
     await c.projection.advance(scope, first.sessionId);
     const { sections } = await context.buildSnapshot(scope, first.sessionId);
-    for (const call of calls.slice(0, 3)) {
+    for (const call of calls.filter((call) => call.outcome !== 'succeeded')) {
       const section = sections.find((entry) => entry.sourceItemId === call.callId);
       expect(JSON.parse(section!.text)).toEqual(call);
     }
     expect(sections.some((section) => section.text === '继续')).toBe(true);
-    expect(sessionToolEvidence(sections)).toMatchObject([
+    const { transcript, historicalEvidence } = sessionHistoryProjection(sections);
+    const history = JSON.stringify(transcript);
+    expect(history).toContain('external-unknown');
+    expect(history).not.toContain('private');
+    expect(historicalEvidence).toMatchObject([
       {
         callId: 'index',
         content: JSON.stringify({ outcome: 'succeeded', result: indexReceipt })
       }
     ]);
+  });
+
+  it('keeps what a script returned and leaves out the calls it made', async () => {
+    const c = ctx();
+    const first = await submit(c, 'count the rows');
+    if (!first.ok) throw new Error('submit failed');
+    const runId = 'run-1';
+    const calls = [
+      { callId: 'tool:a', tool: 'tools.script' },
+      { callId: 'tool:a.1', tool: 'workspace.files.read' },
+      // A provider may put a dot in its own ids.
+      { callId: 'tool:b.1', tool: 'workspace.files.read' }
+    ];
+    const context = new SessionContextService({
+      store: c.store,
+      admission: c.admission,
+      recordedResults: recordedResultFacts,
+      runs: {
+        getRun: async () => null,
+        getCall: async (_tenant, _session, _run, callId) => ({ callId, outcome: 'succeeded' })
+      }
+    });
+    await c.store.appendEvents(
+      scope,
+      first.sessionId,
+      calls.map((call) => ({
+        eventId: call.callId,
+        itemId: call.callId,
+        type: 'call.updated',
+        source: { kind: 'run', id: runId, eventId: call.callId },
+        actor: { type: 'service', id: 'run-projection' },
+        payload: { ...call, runId, kind: 'tool', status: 'succeeded', sourceInputSeq: 1 },
+        occurredAt: new Date()
+      }))
+    );
+    await c.projection.advance(scope, first.sessionId);
+    const { sections } = await context.buildSnapshot(scope, first.sessionId);
+    expect(
+      sections.filter(({ role }) => role === 'notice').map(({ sourceItemId }) => sourceItemId)
+    ).toEqual(['tool:a', 'tool:b.1']);
   });
 
   it('retains the latest successful historical plan within visibility and fork boundaries', async () => {
@@ -751,6 +812,7 @@ describe('US06 context snapshots (authorized facts, budgets, compaction)', () =>
     const receipts = new Map<string, unknown>();
     const reads: string[] = [];
     const context = new SessionContextService({
+      recordedResults: recordedResultFacts,
       store: c.store,
       admission: c.admission,
       runs: {

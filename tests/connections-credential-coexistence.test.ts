@@ -684,8 +684,8 @@ it('does not publish a late legacy refresh result over an adopted credential', a
   const f = await fixture();
   const key = credentialKey('connection', f.legacy.connectionId);
   const before = await f.credentials.readRecord(f.scope.tenantId, key);
-  const refresh = f.adapter.adapter.refresh.bind(f.adapter.adapter);
-  f.adapter.adapter.refresh = async (credential) => {
+  const refresh = f.adapter.adapter.personalGrant.refresh.bind(f.adapter.adapter.personalGrant);
+  f.adapter.adapter.personalGrant.refresh = async (credential) => {
     const result = await refresh(credential);
     await adoptLegacy(f);
     return result;

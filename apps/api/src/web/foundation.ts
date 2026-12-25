@@ -1,3 +1,5 @@
+import { recordedResourceUses } from '@keeco/plugins/composition/recorded-results';
+import { serveKernelRoutes } from '@keeco/plugin-platform/composition';
 import { createIntentRouterPlugin } from '@keeco/intent-router';
 import { createGenuiPlugin } from '@keeco/genui';
 import { BundleSession } from '../bundle-session.js';
@@ -94,6 +96,7 @@ export async function composeFoundation(d: Entry) {
     webCompositionPatches(config)
   );
   startupCleanup.ownRuntime(() => runtime.close());
+  serveKernelRoutes(app, runtime.kernel.routes);
   const composition = runtime.composition;
   await composition.mount({ name: '@keeco/genui', plugin: createGenuiPlugin() });
   const monitor = runtime.monitor;
@@ -142,17 +145,15 @@ export async function composeFoundation(d: Entry) {
   // Without a database the run ledger is process-local: fine for a single
   // local node, never a multi-replica source of truth (memory store contract).
   const runStore = pool
-    ? options.publishedCompositionId
-      ? new PgRunStore(pool, {
+    ? new PgRunStore(
+        pool,
+        {
           scope: executionCompositionScope(config.runtime.tenantId, config.runtime.workspaceId),
-          localPublicationId: options.publishedCompositionId,
+          localPublicationId: options.publishedCompositionId || null,
           scopeFor: executionCompositionScope
-        })
-      : new PgRunStore(pool, {
-          scope: executionCompositionScope(config.runtime.tenantId, config.runtime.workspaceId),
-          localPublicationId: null,
-          scopeFor: executionCompositionScope
-        })
+        },
+        recordedResourceUses
+      )
     : new InMemoryRunStore();
   let publishedAdmission: MountedPublishedApiAdmission | null = null;
   let publishedMarketRelease: { profile: LockedProfile; createdAt: string } | null = null;

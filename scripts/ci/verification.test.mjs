@@ -74,13 +74,17 @@ function evidence() {
 test('every required job rejects missing, failed, cancelled and skipped results', () => {
   const jobs = Object.fromEntries(requiredJobs.map((name) => [name, { result: 'success' }]));
   jobs.scope = { result: 'success', outputs: { scope: 'system' } };
+  jobs['plugin-boundary'] = { result: 'skipped' };
   jobs['external-content-scanner-macos'] = { result: 'skipped' };
   jobs['desktop-windows'] = { result: 'skipped' };
   verifyJobs(jobs, false);
   for (const name of requiredJobs) {
-    for (const result of [undefined, 'failure', 'cancelled', 'skipped']) {
+    const invalidResults =
+      name === 'plugin-boundary'
+        ? [undefined, 'failure', 'cancelled', 'success']
+        : [undefined, 'failure', 'cancelled', 'skipped'];
+    for (const result of invalidResults)
       assert.throws(() => verifyJobs({ ...jobs, [name]: { result } }, false), /Required job/);
-    }
   }
   assert.throws(() => verifyJobs(jobs, true), /macOS/);
   jobs['external-content-scanner-macos'].result = 'success';
@@ -308,7 +312,10 @@ test('scope CLI emits the complete job and matrix contract without installing de
     const summaryText = readFileSync(summary, 'utf8');
     assert.ok(summaryText.includes(`CI impact scope: **${expected}**.`));
     if (expected === 'plugins') {
-      assert.match(summaryText, /Required jobs: prepare, source-checks, plugin-tests\./);
+      assert.match(
+        summaryText,
+        /Required jobs: prepare, source-checks, plugin-tests, plugin-boundary\./
+      );
       assert.doesNotMatch(summaryText, /client-tests|backend-tests|deployment-image/);
     }
   }
@@ -369,7 +376,7 @@ test('plugin-client changes still run the guards that scan plugin client source'
   assert.equal(policy['source-checks'], true, 'the client guards live in source-checks');
 });
 
-test('plugin-only verification runs prepare, source-checks and plugin-tests but skips unrelated heavy jobs', () => {
+test('plugin-only verification runs source checks, boundary checks and plugin tests but skips unrelated heavy jobs', () => {
   const jobs = Object.fromEntries(
     [...requiredJobs, 'external-content-scanner-macos', 'desktop-windows'].map((name) => [
       name,
@@ -380,6 +387,7 @@ test('plugin-only verification runs prepare, source-checks and plugin-tests but 
   jobs.prepare = { result: 'success' };
   jobs['source-checks'] = { result: 'success' };
   jobs['plugin-tests'] = { result: 'success' };
+  jobs['plugin-boundary'] = { result: 'success' };
   assert.equal(verifyJobs(jobs, true, true), 'plugins');
   for (const scope of [
     undefined,
@@ -867,10 +875,14 @@ test('workflow matrices and final needs cover the registered suites', () => {
   assert.equal(jobs.verify.if, '${{ always() }}');
   const routed = ['prepare', 'source-checks', 'client-tests', 'client-builds'];
   for (const name of ['scope', 'verify', ...requiredJobs]) {
-    const expected = routed.includes(name)
-      ? "${{ needs.scope.outputs.build-runner || 'ubuntu-latest' }}"
-      : 'ubuntu-latest';
-    assert.equal(jobs[name]['runs-on'], expected, name);
+    const expected =
+      name === 'plugin-boundary'
+        ? ['self-hosted', 'linux', 'x64', 'keeco-prod', 'isolated-docker']
+        : routed.includes(name)
+          ? "${{ needs.scope.outputs.build-runner || 'ubuntu-latest' }}"
+          : 'ubuntu-latest';
+    if (Array.isArray(expected)) assert.deepEqual(jobs[name]['runs-on'], expected, name);
+    else assert.equal(jobs[name]['runs-on'], expected, name);
   }
   const cancellation = parse(
     readFileSync(join(root, '.github/workflows/cancel-merged-pr-checks.yml'), 'utf8')

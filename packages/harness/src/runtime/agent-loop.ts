@@ -50,7 +50,7 @@ import { utf8ByteLength } from '@keeco/contracts/utf8';
 import type { Fiber } from '@keeco/cordis';
 import type { Volatile } from '@keeco/cosmokit';
 import z from '@keeco/schemastery';
-import { agentEvents, assembleContextFor } from './agent.js';
+import { agentEvents, assembleContextFor, hasFixedToolList } from './agent.js';
 import { nativeModelBoundary } from '../model-input.js';
 import { enforceToolFailureLimit } from './tool-failure-limit.js';
 import type {
@@ -694,12 +694,6 @@ class StreamedToolReads {
   }
 
   observe(chunk: StreamChunk): void {
-    if (chunk.type === 'stream-reset') {
-      if (this.declarations.length) throw new Error('Model reset after a confirmed read');
-      this.nextTool = undefined;
-      this.blocked = false;
-      return;
-    }
     if (chunk.type === 'finish') {
       this.sawFinish = true;
       this.open = false;
@@ -1936,9 +1930,11 @@ export class ReactLoopAgent implements Agent {
           this.dispatch.emit('agent/assistant-stream', { frame });
         }
       );
-      const streamed = new StreamedToolReads(this.loopCtx, this, request, signal, (block) =>
-        appendToolCall(this.session, turn, step, block)
-      );
+      const streamReads = () =>
+        new StreamedToolReads(this.loopCtx, this, request, signal, (block) =>
+          appendToolCall(this.session, turn, step, block)
+        );
+      let streamed = streamReads();
       let started = false;
       let toolStarted = false;
       try {
@@ -1950,7 +1946,13 @@ export class ReactLoopAgent implements Agent {
         started = true;
         for await (const chunk of stream) {
           signal.throwIfAborted();
-          if (chunk.type === 'stream-reset') toolStarted = false;
+          if (chunk.type === 'stream-reset') {
+            toolStarted = false;
+            // Reads of the discarded response settle before a replacement can start its own.
+            await streamed.discard();
+            signal.throwIfAborted();
+            streamed = streamReads();
+          }
           if (
             chunk.type === 'tool-call-delta' ||
             (chunk.type === 'block-start' && chunk.blockType === 'tool-call') ||
@@ -2237,7 +2239,11 @@ export class ReactLoopAgent implements Agent {
     let config: LlmCallConfig;
     let preparedCall: PreparedLlmCall | undefined;
     try {
-      preparedCall = await this.loopCtx.llm.prepareCall(proposedConfig, signal);
+      preparedCall = await this.loopCtx.llm.prepareCall(
+        proposedConfig,
+        signal,
+        hasFixedToolList(this) ? { toolUpdate: 'in-history' } : {}
+      );
       config = preparedCall.config;
     } catch (error: unknown) {
       // Middleware may serve an unregistered route; terminal dispatch still requires an adapter.

@@ -5,6 +5,11 @@ import { mkdtemp, mkdir, rm, readFile, writeFile, realpath } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import {
+  callableToolNames,
+  callableTools,
+  nativeToolResultJson
+} from '../scripts/acceptance/native-tool-result.mjs';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
@@ -61,12 +66,9 @@ const lastProtocolRequest = () =>
       request.stream &&
       protocolTurnOf(request.messages as ProtocolMessage[]) === String(protocolTurn)
   );
-function parseProtocolResult({ content, tool_call_id }: ProtocolMessage) {
+function parseProtocolResult({ content }: ProtocolMessage) {
   if (typeof content !== 'string') throw new Error('Expected a textual tool result');
-  const locator = `Receipt callId: ${JSON.stringify(tool_call_id)}`;
-  return JSON.parse(
-    tool_call_id && content.endsWith(locator) ? content.slice(0, -locator.length) : content
-  );
+  return JSON.parse(nativeToolResultJson(content));
 }
 const protocolResults = (messages: ProtocolMessage[]) =>
   messages
@@ -312,7 +314,7 @@ beforeAll(async () => {
       const next = sequence[step];
       const discovered =
         !next ||
-        body.tools?.some(
+        callableTools(body).some(
           (entry: { function: { name: string } }) =>
             entry.function.name === next.name.replaceAll('.', '_')
         );
@@ -649,12 +651,10 @@ it('loads DataMind only after discovering a data tool in an ordinary chat', asyn
         request.stream &&
         protocolTurnOf(request.messages as ProtocolMessage[]) === String(protocolTurn)
     );
-    const toolsOf = (request: Record<string, unknown>) =>
-      (request.tools as { function: { name: string } }[]).map((item) => item.function.name);
-    expect(toolsOf(requests[0]!)).not.toContain('data_status');
+    expect(callableToolNames(requests[0]!)).not.toContain('data_status');
     expect(JSON.stringify(requests[0]!.messages)).not.toContain('仅分析用户提供或明确指定的资料');
-    expect(toolsOf(requests[1]!)).toContain('data_status');
-    expect(toolsOf(requests[1]!)).not.toContain('data_ingest');
+    expect(callableToolNames(requests[1]!)).toContain('data_status');
+    expect(callableToolNames(requests[1]!)).not.toContain('data_ingest');
     expect(JSON.stringify(requests[1]!.messages)).toContain('仅分析用户提供或明确指定的资料');
     expect(await originalToolResult(run.id, 'tools.load')).toMatchObject({
       loadedTools: ['data.status'],
@@ -895,11 +895,7 @@ it('uploads files through the real API and ingests with empty arguments, automat
   const run = await turn(false, undefined, 120000);
   uploadedSessionId = run.input.sessionContext!.sessionId;
   expect(run.status, JSON.stringify(run.failure)).toBe('succeeded');
-  const exposed = wire
-    .filter((r) => r.stream)
-    .flatMap((r) =>
-      ((r.tools as { function: { name: string } }[]) ?? []).map((t) => t.function.name)
-    );
+  const exposed = wire.filter((r) => r.stream).flatMap(callableToolNames);
   expect(exposed).toContain('data_query');
   const toolText = JSON.stringify(
     (lastProtocolRequest()?.messages as { role: string }[]).filter((m) => m.role === 'tool')

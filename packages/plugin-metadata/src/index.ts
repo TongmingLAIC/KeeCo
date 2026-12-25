@@ -17,6 +17,8 @@ declare module '@keeco/cordis' {
 
 /** KeeCo catalog declarations; the Cordis kernel neither interprets nor owns them. */
 export interface PluginMetadata {
+  /** Uses kernel capabilities only. The host mounts it in a scope that holds nothing else. */
+  readonly kernel?: true;
   session?: {
     readonly plugin: Plugin;
     /** Governed capability declarations, never an authorization grant. */

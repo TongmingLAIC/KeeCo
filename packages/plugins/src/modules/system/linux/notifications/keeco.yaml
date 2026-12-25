@@ -1,0 +1,54 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: linux-notifications
+  version: 1.0.0
+  icon: icon.svg
+  title: Linux 系统通知
+  description: KeeCo 有新通知时，通过桌面环境的通知服务显示提醒。关闭插件后不再弹出，通知仍可在 KeeCo 内查看。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      title: Linux system notifications
+      description: Show new KeeCo notifications through the desktop notification service. Turning this off stops the pop-ups and leaves the notifications available in KeeCo.
+  tags:
+    zh-CN:
+      - Linux
+      - 通知
+      - 提醒
+    en:
+      - Linux
+      - Notifications
+      - Reminders
+spec:
+  patches:
+    insert:
+      - id: keeco-system-linux-notifications
+        name: '@keeco/plugins/linux-notifications'
+  platforms:
+    - linux
+  operations:
+    system.notifications.deliver:
+      kind: application
+      entry: keeco-system-linux-notifications
+      version: 1.0.0
+      title: 显示系统通知
+      description: 通过操作系统显示当前账户的新通知。
+      operation: system.notifications.deliver
+      availability: host
+      effect: external-unknown
+      permissions:
+        notifications:
+          resourceType: notifications
+          action: system.notifications.deliver
+  publicActions:
+    system.notifications.deliver:
+      order: 1
+      requirements: 需要在系统设置中允许 KeeCo 发送通知。
+      metadata:
+        i18n:
+          en:
+            title: Show system notifications
+            description: Show new notifications for the current account through the operating system.
+            requirements: Allow notifications from KeeCo in system settings.

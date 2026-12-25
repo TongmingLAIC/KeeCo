@@ -93,21 +93,6 @@ const hash = (bytes: Uint8Array | string): string =>
 const fail = (code: StandardPluginError['code'], message: string): never => {
   throw new StandardPluginError(code, message);
 };
-function assertCurrentPackageName(name: string) {
-  const reason = withdrawalReason(name);
-  if (reason) fail('invalid_package', reason);
-  const current = storedBuiltinPackageName(name);
-  if (name !== current)
-    fail('invalid_package', 'This builtin package was retired. Import ' + current);
-}
-function assertCurrentBundleFormat(rev: StandardRevision): void {
-  if (rev.localFilesDeleted) fail('not_found', 'Local package files were deleted');
-  assertCurrentPackageName(rev.packageKey);
-  if (hasUnsupportedBundleDeclaration(rev)) {
-    const error = new UnsupportedManifestPluginDeclaration();
-    throw new StandardPluginError('invalid_package', error.message, error.reason);
-  }
-}
 function assertModelServiceScope(
   rev: StandardRevision,
   scope: PluginInstallationRecord['scopeKind']
@@ -246,6 +231,24 @@ export class StandardPluginService {
   ) {
     this.durability = store.standardDurability;
     this.now = options.now ?? (() => new Date());
+  }
+  private isWithdrawn(name: string) {
+    return isWithdrawnBuiltinPackage(name, this.options.owners?.['bundle-host']?.hostFamily);
+  }
+  private assertCurrentPackageName(name: string) {
+    const reason = withdrawalReason(name, this.options.owners?.['bundle-host']?.hostFamily);
+    if (reason) fail('invalid_package', reason);
+    const current = storedBuiltinPackageName(name);
+    if (name !== current)
+      fail('invalid_package', 'This builtin package was retired. Import ' + current);
+  }
+  private assertCurrentBundleFormat(rev: StandardRevision): void {
+    if (rev.localFilesDeleted) fail('not_found', 'Local package files were deleted');
+    this.assertCurrentPackageName(rev.packageKey);
+    if (hasUnsupportedBundleDeclaration(rev)) {
+      const error = new UnsupportedManifestPluginDeclaration();
+      throw new StandardPluginError('invalid_package', error.message, error.reason);
+    }
   }
   // Builtins acquired together share the same upload quota. Never hold a database
   // connection while waiting for a different bundle's uploads.
@@ -424,7 +427,7 @@ export class StandardPluginService {
   ): Promise<StandardRevision> {
     // Copy before the first await: a caller cannot mutate uploaded bytes/descriptors mid-import.
     const supply = structuredClone(supplied);
-    assertCurrentPackageName(supply.packageKey);
+    this.assertCurrentPackageName(supply.packageKey);
     const manifestIndex = this.validateSupply(supply);
     if (!idempotencyKey || idempotencyKey.length > 200)
       fail('invalid_package', 'Invalid idempotency key');
@@ -747,7 +750,7 @@ export class StandardPluginService {
           throw new Error('Expected matching KeeCo Bundle or Profile metadata');
         const files = new Map(supply.files.map((file) => [file.path, file.content]));
         const readContract = (pkg: PluginPackageMetadata, prefix: string) => {
-          if (pkg.packageKey) assertCurrentPackageName(pkg.packageKey);
+          if (pkg.packageKey) this.assertCurrentPackageName(pkg.packageKey);
           const contract = readBundleDeclaration(pkg, (path) => files.get(prefix + path));
           if (pkg.runtime?.bundle && contract?.specVersion !== '1.1')
             throw new StandardPluginError(
@@ -913,12 +916,12 @@ export class StandardPluginService {
     };
     await this.authorize(actor, 'install', authorizationTarget);
     assertModelServiceScope(target, scopeKind);
-    assertCurrentBundleFormat(target);
+    this.assertCurrentBundleFormat(target);
     await this.checkAssets(actor, target.assets);
     await this.authorize(actor, 'install', authorizationTarget);
     const visible = await this.visibleManifestProviders(actor, target);
     const record = await this.store.transactStandard(actor.tenantId, (state) => {
-      assertCurrentBundleFormat(revision(state, target.packageId));
+      this.assertCurrentBundleFormat(revision(state, target.packageId));
       const old = state.installations.find((row) => row.idempotencyKey === input.idempotencyKey);
       if (old) {
         if (
@@ -1351,7 +1354,7 @@ export class StandardPluginService {
           (rev) =>
             (packageKey === undefined || rev.packageKey === packageKey) &&
             !rev.localFilesDeleted &&
-            !isWithdrawnBuiltinPackage(rev.packageKey)
+            !this.isWithdrawn(rev.packageKey)
         )
         .sort((a, b) =>
           a.packageKey === b.packageKey
@@ -1366,7 +1369,7 @@ export class StandardPluginService {
     const candidates = await this.readResources(actor.tenantId, 'installations', (state) => {
       const heads = new Map<string, StandardRevision>();
       for (const revision of state.revisions) {
-        if (revision.localFilesDeleted || isWithdrawnBuiltinPackage(revision.packageKey)) continue;
+        if (revision.localFilesDeleted || this.isWithdrawn(revision.packageKey)) continue;
         if (revision.sequence > (heads.get(revision.packageKey)?.sequence ?? 0))
           heads.set(revision.packageKey, revision);
       }
@@ -1410,7 +1413,7 @@ export class StandardPluginService {
       return state.installations.flatMap((row) => {
         const installed = revision(state, row.packageId);
         if (
-          isWithdrawnBuiltinPackage(installed.packageKey) ||
+          this.isWithdrawn(installed.packageKey) ||
           !standardInstallationInScope(row, actor, this.options.workspaceId)
         )
           return [];
@@ -1449,7 +1452,7 @@ export class StandardPluginService {
         const name = storedBuiltinPackageName(installed.packageKey);
         if (
           !packageKeys.includes(name) ||
-          !isWithdrawnBuiltinPackage(name) ||
+          !this.isWithdrawn(name) ||
           !installed.components.some((part) => part.kind === 'bundle-host') ||
           !row.idempotencyKey.startsWith('host:')
         )
@@ -1483,7 +1486,7 @@ export class StandardPluginService {
           upgrades.set(audit.installationId, audit);
       return state.installations.flatMap((row) => {
         const installed = revision(state, row.packageId);
-        if (isWithdrawnBuiltinPackage(installed.packageKey)) return [];
+        if (this.isWithdrawn(installed.packageKey)) return [];
         if (
           builtinPackageKey !== undefined &&
           storedBuiltinPackageName(installed.packageKey) !== builtinPackageKey
@@ -1543,6 +1546,7 @@ export class StandardPluginService {
         )
           return [];
         const installed = revision(state, row.packageId);
+        if (this.isWithdrawn(installed.packageKey)) return [];
         if (
           hasRequiredCapabilities(installed) &&
           (graph ??= this.dependencyGraph(state)).blocked.has(row.id)
@@ -1593,7 +1597,7 @@ export class StandardPluginService {
               const { row, control } = installation(state, target.installationId);
               if (control.phase !== 'idle' || row.desiredState !== 'enabled') return null;
               const installed = revision(state, row.packageId);
-              if (isWithdrawnBuiltinPackage(installed.packageKey)) return null;
+              if (this.isWithdrawn(installed.packageKey)) return null;
               if (
                 builtinPackageKey !== undefined &&
                 storedBuiltinPackageName(installed.packageKey) !== builtinPackageKey
@@ -1652,7 +1656,7 @@ export class StandardPluginService {
                   installationId: target.installationId,
                   componentId: ctx.component.id
                 });
-                assertCurrentBundleFormat(snapshot.revision);
+                this.assertCurrentBundleFormat(snapshot.revision);
                 assertModelServiceScope(snapshot.revision, snapshot.row.scopeKind);
                 if (ctx.component.kind === 'model-service' && !(await this.codeApproved(ctx)))
                   fail('conflict', 'Model service approval is no longer current');
@@ -1861,7 +1865,7 @@ export class StandardPluginService {
       return { installation: row, control, revision: revision(state, row.packageId) };
     });
     cas(snapshot.installation, expectedControlVersion);
-    assertCurrentBundleFormat(snapshot.revision);
+    this.assertCurrentBundleFormat(snapshot.revision);
     if (approvedDigest !== undefined) {
       if (snapshot.revision.digest !== approvedDigest)
         fail('conflict', 'Package changed since enable was requested');
@@ -1930,7 +1934,7 @@ export class StandardPluginService {
     visible: ReadonlyMap<string, string> | undefined
   ) {
     const rev = revision(state, row.packageId);
-    assertCurrentBundleFormat(rev);
+    this.assertCurrentBundleFormat(rev);
     assertModelServiceScope(rev, row.scopeKind);
     if (hasRequiredCapabilities(rev)) {
       if (visible?.get(row.id) !== row.packageId)
@@ -2246,7 +2250,7 @@ export class StandardPluginService {
       const rev = await this.readStandard(actor.tenantId, (state) =>
         revision(state, targetPackageId)
       );
-      assertCurrentBundleFormat(rev);
+      this.assertCurrentBundleFormat(rev);
       visible = await this.visibleManifestProviders(actor, rev);
       if (approvedDigest !== undefined) {
         if (
@@ -2283,7 +2287,7 @@ export class StandardPluginService {
       if (targetPackageId) {
         const previous = revision(state, row.packageId).packageKey;
         const target = revision(state, targetPackageId);
-        assertCurrentBundleFormat(target);
+        this.assertCurrentBundleFormat(target);
         assertModelServiceScope(target, row.scopeKind);
         const next = target.packageKey;
         const renamed =
@@ -2860,7 +2864,7 @@ export class StandardPluginService {
           rev.digest !== digest
         )
           fail('conflict', 'Component is not executable at this revision');
-        assertCurrentBundleFormat(rev);
+        this.assertCurrentBundleFormat(rev);
         if (visible) {
           if (visible.get(id) !== row.packageId)
             fail('unauthorized', 'Consumer outside visible scope');

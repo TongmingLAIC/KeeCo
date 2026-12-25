@@ -6,10 +6,7 @@ import {
   defaultCommunity,
   type CommunityOptions
 } from '../../../libraries/community/client.js';
-import type {
-  LocalActor,
-  LocalPluginAdmission
-} from '../../../composition/local-authority-contracts.js';
+import type { LocalActor, LocalPluginAdmission } from '@keeco/plugin-platform/composition/portable';
 import type { PersonalProducerSessionRoutes } from '../../../composition/slots/personal.producer.js';
 
 type Host = PersonalProducerSessionRoutes & {

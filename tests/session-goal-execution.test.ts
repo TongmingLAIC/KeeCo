@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import type { SessionGoalExecution, LocalOwnerExecutionProof } from '@keeco/contracts';
@@ -259,6 +260,7 @@ it('rechecks resources and execution authority using the owner with automation p
   }));
   const retrieve = vi.fn(async () => []);
   const port = createAgentRunSessionExecutionPort({
+    recordedResults: recordedResultFacts,
     runs,
     runStore,
     workspaceId: f.scope.workspaceId,
@@ -308,6 +310,7 @@ it('resolves the retained native agent again and respects a revoked publication'
     throw Object.assign(new Error('revoked'), { code: 'agent_publication_revoked' });
   });
   const port = createAgentRunSessionExecutionPort({
+    recordedResults: recordedResultFacts,
     runs,
     runStore,
     workspaceId: f.scope.workspaceId,

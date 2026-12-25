@@ -18,6 +18,7 @@ import {
 } from '@keeco/plugin-platform';
 import {
   InstalledMcpOwner,
+  type InstalledMcpStore,
   openSqliteInstalledMcpStore,
   openSqliteMcpInputDecisionStore,
   openSqliteMcpIntentStore,
@@ -41,6 +42,50 @@ import { MemoryStartError } from '@keeco/plugins/composition/libraries/memory-st
 import { ownedMemoryLibraryComponent } from './memory-library-tools.js';
 import { localPluginOwner } from './local-plugin-owner.js';
 import type { ProductDomains } from './shared-domains.js';
+
+const ownerLeaseTtlMs = 16_000;
+
+/** A local Run seals its default tools once. A previous owner may still be inside
+ * its lease even after the initial recovery scan returned an empty catalog. */
+export async function localMcpRecovery(
+  owner: InstalledMcpOwner,
+  store: InstalledMcpStore,
+  actor: LocalActor | null
+) {
+  const horizon = Date.now() + ownerLeaseTtlMs;
+  const until = actor
+    ? await store.transact(actor.tenantId, ({ bindings }) =>
+        bindings.reduce((last, binding) => {
+          if (
+            binding.ownerId === owner.ownerId ||
+            binding.context.actor.subjectId !== actor.userId ||
+            !['preparing', 'ready'].includes(binding.state) ||
+            !binding.ownerLeaseUntil ||
+            binding.failure !== null
+          )
+            return last;
+          const expiry = Date.parse(binding.ownerLeaseUntil);
+          return expiry <= horizon ? Math.max(last, expiry) : last;
+        }, 0)
+      )
+    : 0;
+  let complete!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    complete = resolve;
+  });
+  return {
+    ready,
+    close: complete,
+    async scan() {
+      const started = Date.now();
+      try {
+        return await owner.resumeRecoverable();
+      } finally {
+        if (started >= until) complete();
+      }
+    }
+  };
+}
 
 /** SQLite supplies durability and trusted identity; the lifecycle, MCP owner,
  * API routes, execution target and tool bridge are the shared implementations. */
@@ -104,7 +149,12 @@ export async function openLocalStandardPlugins(options: {
       )
     }
   });
+  // Leave time to reverify the connection before a crashed run's 30s writer lease expires.
+  const renewalMs = 3_000;
   const owner = new InstalledMcpOwner({
+    ownerLeaseTtlMs,
+    ownerLeaseRenewMs: renewalMs,
+    limits: { closeTimeoutMs: 5_000 },
     holdSession: pluginStdio.holdSession,
     store,
     intents,
@@ -156,7 +206,18 @@ export async function openLocalStandardPlugins(options: {
     installed: store,
     isOwnedReady: (id) => owner.isOwnedReady(id)
   });
+  let recoveryTimer: ReturnType<typeof setInterval> | undefined;
+  let recovering: Promise<void> | undefined;
+  let recovery: Awaited<ReturnType<typeof localMcpRecovery>> | undefined;
+  const recover = async () => {
+    const { failed } = await recovery!.scan();
+    for (const { id, code } of failed)
+      app.log.warn({ bindingId: id, code }, 'MCP connection recovery failed');
+  };
   app.addHook('onClose', async () => {
+    clearInterval(recoveryTimer);
+    recovery?.close();
+    await recovering;
     sync?.stop();
     try {
       await owner.close();
@@ -363,7 +424,8 @@ export async function openLocalStandardPlugins(options: {
         store,
         target,
         config.runtime.workspaceId,
-        memoryConsole
+        memoryConsole,
+        () => recovery?.ready
       );
     },
     async mount(cordisCatalog: CordisCatalogReader) {
@@ -419,8 +481,18 @@ export async function openLocalStandardPlugins(options: {
         register: options.register,
         onError: (error) => app.log.warn({ err: error }, 'MCP tool projection refresh failed')
       });
-      await owner.resumeRecoverable();
+      recovery = await localMcpRecovery(owner, store, await options.consoleOwner());
+      await recover();
       await standard.reconcileTransitions();
+      // Startup may precede the previous owner's lease expiry. Never take over a live lease.
+      recoveryTimer = setInterval(() => {
+        recovering ??= recover()
+          .catch((err: unknown) => app.log.warn({ err }, 'MCP recovery scan failed'))
+          .finally(() => {
+            recovering = undefined;
+          });
+      }, renewalMs);
+      recoveryTimer.unref();
     }
   };
 }

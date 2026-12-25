@@ -38,7 +38,9 @@ it.each([
   const icon = container.querySelector('.file-type-icon');
   expect(icon?.getAttribute('data-file-format')).toBe(format);
   expect(icon?.getAttribute('aria-hidden')).toBe('true');
-  expect(icon?.querySelector('image')?.getAttribute('href')).toBeTruthy();
+  expect(icon?.getAttribute('fill')).toBe('none');
+  expect(icon?.getAttribute('stroke')).toBe('currentColor');
+  expect(icon?.querySelector('image')).toBeNull();
 });
 
 it('keeps folder identity independent of its name and switches artwork on expansion', () => {

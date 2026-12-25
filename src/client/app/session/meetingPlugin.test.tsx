@@ -126,9 +126,7 @@ it('creates a meeting session only with an active recording plugin and explicit 
   const create = vi.spyOn(api, 'apiCommand').mockResolvedValue({ sessionId: 'session' });
   const root = new Context();
   const slots = new UISurfaceRegistry(root);
-  const surface = (
-    <MobileMeetingRecords canOpenAgenda filters={null} filtered={false} invalidDates={false} />
-  );
+  const surface = <MobileMeetingRecords filters={null} filtered={false} invalidDates={false} />;
   const shell = (mounted: boolean) => (
     <MemoryRouter>
       <Routes>

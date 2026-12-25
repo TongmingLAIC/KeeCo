@@ -1,0 +1,66 @@
+.project-capability {
+  width: 100%;
+  max-width: var(--keeco-width-form);
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  margin-inline: auto;
+  overflow: auto;
+  padding: var(--keeco-space-4);
+  font-size: var(--keeco-font-body);
+  color: var(--keeco-color-text-body);
+  overflow-wrap: anywhere;
+}
+.project-capability > * + * {
+  margin-block-start: var(--keeco-space-4);
+}
+.project-capability > section {
+  border-block-start: 1px solid var(--keeco-color-split);
+  padding-block-start: var(--keeco-space-4);
+}
+.project-capability :is(h2, h3) {
+  margin: 0;
+  font-weight: var(--keeco-weight-strong);
+  font-size: var(--keeco-font-section);
+}
+.capability-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+}
+.capability-line > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.capability-line > input {
+  flex: 1;
+}
+.capability-fields,
+.capability-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--keeco-space-2);
+}
+.capability-field {
+  gap: var(--keeco-space-1);
+}
+.capability-fields small,
+.project-capability small {
+  display: block;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+.project-capability pre {
+  white-space: pre-wrap;
+  max-height: 20rem;
+  overflow: auto;
+  padding: var(--keeco-space-3);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-fill);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  margin-block: var(--keeco-space-1);
+}

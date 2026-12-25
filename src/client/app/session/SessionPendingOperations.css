@@ -1,0 +1,34 @@
+.sess-operation {
+  width: min(100%, 36rem);
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+.sess-operation-body,
+.sess-operation .sess-operation-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--keeco-space-2);
+}
+.sess-operation dl {
+  display: grid;
+  grid-template-columns: fit-content(35%) minmax(0, 1fr);
+  gap: var(--keeco-space-1) var(--keeco-space-3);
+  margin: 0;
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+}
+.sess-operation dd {
+  margin: 0;
+}
+.sess-operation dt,
+.sess-operation-submit > span {
+  color: var(--keeco-color-text-secondary);
+}
+.sess-operation-submit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+  font-size: var(--keeco-font-caption);
+}

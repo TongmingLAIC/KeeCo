@@ -29,7 +29,7 @@ afterEach(async () => {
 });
 for (const kind of ['memory', 'sqlite'] as const)
   describe(`run connection binding (${kind})`, () => {
-    async function fixture() {
+    async function fixture(additional?: Parameters<typeof dispatched>[2]) {
       let reopen: () => Promise<RunStore>;
       let store: RunStore;
       let foreign: (() => RunStore) | undefined;
@@ -52,7 +52,7 @@ for (const kind of ['memory', 'sqlite'] as const)
           return SqliteRunStore.open(database);
         };
       }
-      const claim = await dispatched(store);
+      const claim = await dispatched(store, undefined, additional);
       const input = {
         runId: claim.run.id,
         callId: claim.call.id,
@@ -64,6 +64,79 @@ for (const kind of ['memory', 'sqlite'] as const)
       };
       return { store, reopen, claim, input, foreign };
     }
+    it('honors a sealed legacy choice before the first sibling dispatch and isolates other providers', async () => {
+      const selected = {
+        connectorId: 'selected',
+        connectionId: newEntityId(),
+        ownerAccountId: principal.accountAuthentication!.accountId,
+        visibility: 'personal' as const,
+        accountLabel: 'Selected',
+        grantedOperations: ['read']
+      };
+      const { store, reopen, input } = await fixture([
+        selected,
+        { ...selected, connectorId: 'other', connectionId: newEntityId() }
+      ]);
+      const scope = { providerId: 'fixture-provider', connectorIds: ['fixture', 'selected'] };
+      const account = { scope, subject: 'verified' };
+      const selection = { kind: 'local' as const, connectionId: selected.connectionId };
+      expect(await store.getRunConnectionPin(input.runId, 'fixture', scope)).toEqual({ selection });
+      expect(await store.bindRunConnection({ ...input, account })).toBeNull();
+      expect(await store.bindRunConnection({ ...input, account, selection })).toEqual(selection);
+      expect(await (await reopen()).getRunConnectionPin(input.runId, 'fixture', scope)).toEqual({
+        selection,
+        subject: account.subject
+      });
+    });
+    it('reads legacy selections across the same provider but never across installations', async () => {
+      const common = {
+        visibility: 'personal' as const,
+        accountLabel: null,
+        grantedOperations: ['read']
+      };
+      const { store, reopen, input } = await fixture([
+        {
+          ...common,
+          connectorId: 'sibling',
+          connectionId: null,
+          unbound: true,
+          ownerAccountId: null
+        },
+        {
+          ...common,
+          connectorId: 'installed',
+          connectionId: newEntityId(),
+          accountLabel: 'Installed',
+          ownerAccountId: principal.accountAuthentication!.accountId,
+          storeBinding: {
+            installationId: newEntityId(),
+            itemId: newEntityId(),
+            revisionId: newEntityId(),
+            versionId: newEntityId(),
+            artifactDigest: 'sha256:' + 'a'.repeat(64)
+          }
+        }
+      ]);
+      const scope = {
+        providerId: 'fixture-provider',
+        connectorIds: ['fixture', 'sibling', 'installed']
+      };
+      expect(await store.bindRunConnection(input)).toEqual(input.selection);
+      const ledger = await reopen();
+      expect(await ledger.getRunConnectionPin(input.runId, 'sibling', scope)).toEqual({
+        selection: input.selection
+      });
+      expect(await ledger.getRunConnectionPin(input.runId, 'installed', scope)).toBeNull();
+      const account = { scope, subject: 'verified' };
+      expect(await ledger.bindRunConnection({ ...input, account })).toEqual(input.selection);
+      expect(await ledger.getRunConnectionPin(input.runId, 'sibling', scope)).toEqual({
+        selection: input.selection,
+        subject: account.subject
+      });
+      expect(
+        await ledger.bindRunConnection({ ...input, account: { scope, subject: 'replacement' } })
+      ).toBeNull();
+    });
     it('keeps the first connection across concurrent selections and reopening without rewriting the sealed binding', async () => {
       const { store, reopen, claim, input } = await fixture();
       const other = {
@@ -127,12 +200,22 @@ for (const kind of ['memory', 'sqlite'] as const)
       expect(await store.bindRunConnection(input)).toBeNull();
       expect(await store.getRunConnection(input.runId, input.connectorId)).toEqual(input.selection);
     });
-    it('retains the selected connection for subsequent calls after preference changes and refuses a disconnected pin', async () => {
-      const f = await fixture();
+    it('shares the selected account across a provider when another appears and refuses replacement or revocation', async () => {
+      const f = await fixture([
+        {
+          connectorId: 'sibling',
+          connectionId: null,
+          ownerAccountId: null,
+          unbound: true,
+          visibility: 'personal',
+          accountLabel: null,
+          grantedOperations: ['read']
+        }
+      ]);
       let store = f.store;
       const idA = newEntityId(),
         idB = newEntityId();
-      let preferred = idA;
+      let visible = 1;
       const rows: ConnectionIndexRecord[] = [idA, idB].map((connectionId) => ({
         connectionId,
         tenantId: principal.tenantId,
@@ -172,16 +255,17 @@ for (const kind of ['memory', 'sqlite'] as const)
         endpoints: { origins: ['https://fixture.invalid'] },
         hooks: {}
       });
-      registry.connector({
-        id: 'fixture',
-        provider: 'fixture-provider',
-        version: '1.0.0',
-        operations: [operation],
-        invoke: async () => {
-          executions++;
-          return {};
-        }
-      });
+      for (const id of ['fixture', 'sibling'])
+        registry.connector({
+          id,
+          provider: 'fixture-provider',
+          version: '1.0.0',
+          operations: [operation],
+          invoke: async () => {
+            executions++;
+            return {};
+          }
+        });
       const authorization = new AuthorizationPortService(new Context(), {
         hostAuthority: 'account'
       });
@@ -214,9 +298,8 @@ for (const kind of ['memory', 'sqlite'] as const)
           keystore: 'keychain'
         },
         store: {
-          listConnections: async () => rows,
-          connectionOf: async (id: string) => rows.find((r) => r.connectionId === id) ?? null,
-          preferenceOf: async () => ({ connectionId: preferred })
+          listConnections: async () => rows.slice(0, visible),
+          connectionOf: async (id: string) => rows.find((r) => r.connectionId === id) ?? null
         } as unknown as ConnectionCoreStore
       });
       async function execute(claim: Awaited<ReturnType<typeof dispatched>>) {
@@ -245,13 +328,13 @@ for (const kind of ['memory', 'sqlite'] as const)
           await target.close();
         }
       }
-      async function nextCall() {
+      async function nextCall(capabilityId = capability) {
         const now = new Date();
         await store.createCall({
           runId: f.claim.run.id,
           callId: newEntityId(),
           kind: 'tool',
-          capabilityId: capability,
+          capabilityId,
           capabilityVersion: '1.0.0',
           input: {},
           idempotencyKey: newEntityId(),
@@ -264,15 +347,26 @@ for (const kind of ['memory', 'sqlite'] as const)
         return claim;
       }
       expect(await execute(f.claim)).toMatchObject({ outcome: 'succeeded' });
-      preferred = idB;
+      visible = 2;
       store = await f.reopen();
-      expect(await execute(await nextCall())).toMatchObject({ outcome: 'succeeded' });
+      expect(await execute(await nextCall('connector.sibling.read'))).toMatchObject({
+        outcome: 'succeeded'
+      });
       expect(new Set(authorized)).toEqual(new Set([idA]));
       expect(await store.getRunConnection(f.claim.run.id, 'fixture')).toEqual({
         kind: 'local',
         connectionId: idA
       });
-      rows[0] = { ...rows[0]!, status: 'revoked' };
+      expect(await store.getRunConnection(f.claim.run.id, 'sibling')).toEqual({
+        kind: 'local',
+        connectionId: idA
+      });
+      rows[0] = { ...rows[0]!, externalAccountId: newEntityId() };
+      expect(await execute(await nextCall())).toMatchObject({
+        outcome: 'failed',
+        error: { code: 'connection_reauth' }
+      });
+      rows[0] = { ...rows[0]!, externalAccountId: null, status: 'revoked' };
       expect(await execute(await nextCall())).toMatchObject({
         outcome: 'failed',
         error: { code: 'connection_reauth' }

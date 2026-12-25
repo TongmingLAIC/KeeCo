@@ -1,1 +1,1 @@
-export { mountHostRoutes, type HostRouteMount } from '@keeco/plugins/composition/host-routes';
+export { mountHostRoutes, type HostRouteMount } from '@keeco/plugin-platform/composition';

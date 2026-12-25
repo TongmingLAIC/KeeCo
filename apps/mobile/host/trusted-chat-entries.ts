@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { serviceToolScope } from '@keeco/plugins/composition/session-policy';
 import { MOBILE_ATTACHMENT_MAX_BYTES } from '@keeco/contracts/mobile-attachments';
 import { withFileReadPolicy } from '@keeco/files';
@@ -83,6 +84,7 @@ import {
   SessionModelMessages,
   SqlSessionMessageEvidenceSource,
   PortableSessionTools,
+  createRunPrincipalReader,
   SESSION_INTERNAL_TOOLS,
   modelAuthorityOf,
   LocalConnectedSpeechModels,
@@ -90,6 +92,7 @@ import {
 } from '@keeco/execution-plane/portable';
 import { buildTrustedControlEntries } from './trusted-control-entries.js';
 import { openMobileHarness } from './harness-runtime.js';
+import type { KernelTools } from '@keeco/plugin-platform/kernel';
 import { createSessionSteerDelivery } from '@keeco/execution-plane/harness-portable';
 
 import { PersonalLocalModelAccessPolicy } from '@keeco/model-gateway/portable';
@@ -350,6 +353,7 @@ export async function openTrustedChatServices(
     components?: import('@keeco/agent-runtime/portable').ExecutionBindingAuthorityDeps['components'];
     onUnhandledRejection?: () => void;
     services?: readonly MobileRuntimeService[];
+    kernelTools?: KernelTools;
   } = {}
 ): Promise<TrustedChatServices> {
   const admission = stores.admission;
@@ -526,6 +530,28 @@ export async function openTrustedChatServices(
     if (localOwner !== null) beginLane();
     return localOwner;
   };
+  if (runtimeOptions.kernelTools) {
+    runtimeOptions.kernelTools.connect({
+      registerOwnedContributions: (added) => toolTarget.registerOwnedContributions(added),
+      principalOf: createRunPrincipalReader({
+        store: stores.runs,
+        hostAuthority: 'device',
+        now: () => new Date(now()),
+        proofActive: async (principal) => {
+          const live = await resolveOwnerLive();
+          const proof = principal.localOwnerAuthentication;
+          return (
+            !principal.peerAccess &&
+            live !== null &&
+            proof?.ownerId === live.ownerId &&
+            proof.deviceId === live.deviceId &&
+            principal.tenantId === live.scope.tenantId &&
+            principal.subject.id === live.scope.userId
+          );
+        }
+      })
+    });
+  }
 
   // The enterprise federation registrar (phase 5d): the SAME shared
   // `LocalConnectedModels` the desktop local host composes, over the SAME
@@ -655,7 +681,6 @@ export async function openTrustedChatServices(
             stores,
             ledger,
             engine: sqliteEngine(driver),
-            tools,
             readTools,
             target: toolTarget,
             instructions: resolver,
@@ -751,12 +776,16 @@ export async function openTrustedChatServices(
     // The lifecycle gate can close while lazy construction is pending.
     if (service === null || closing || suspended || service !== agent) return null;
     realPort = createAgentRunSessionExecutionPort({
+      recordedResults: recordedResultFacts,
       runs: service,
       runStore: stores.runs,
       workspaceId: 'personal',
       messages,
       // The Session port can pin only tools contributed to the mobile runtime.
-      nativeTools: tools.map((tool) => tool.id),
+      get nativeTools() {
+        return toolTarget.capabilities;
+      },
+      continueTool: (name) => !name.startsWith('device.'),
       readHistory: {
         tools: new Set(tools.filter((tool) => tool.sideEffect === 'none').map((tool) => tool.id)),
         maxBytes: DEFAULT_INLINE_RESULT_BYTES

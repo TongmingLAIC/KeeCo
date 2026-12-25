@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -166,6 +167,7 @@ async function admitWorkerSession(
     store,
     admission,
     execution: createAgentRunSessionExecutionPort({
+      recordedResults: recordedResultFacts,
       runs,
       runStore,
       session: { store, admission },

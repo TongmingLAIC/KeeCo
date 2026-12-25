@@ -1,16 +1,18 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
+  ConnectionRequestDismissed,
   runDeadlineAt,
   executionValueDigest,
   type RunStore,
   type RunConnectionRequestRecord
 } from '@keeco/agent-runtime';
-import type { Principal } from '@keeco/contracts';
+import type { OperationManifest, Principal } from '@keeco/contracts';
 import { ConnectionInvokeError, type ConnectionInvocationService } from '@keeco/connections';
 import type { BridgeToolPreparation } from './harness/runs.js';
 import { nativeToolParameters } from './harness/tool-parameters.js';
 import { parseConnectorCapability } from './connector-target.js';
+import { connectorAccount, matchesAccountScopes } from './connector-account.js';
 
 export interface ConnectorToolPreparationOptions {
   readonly store: RunStore;
@@ -92,6 +94,11 @@ export class ConnectorToolPreparation implements BridgeToolPreparation {
         const request = observed.kind === 'request' ? observed.request : null;
         if (tool.connector.storeBinding && (!installedConnectionId || request))
           return denied('封存安装连接不能通过新的连接选择替换');
+        if (request?.status === 'dismissed' && request.response?.kind === 'dismissed')
+          return {
+            kind: 'cancel',
+            reason: '用户已取消这次账号授权，操作未执行。请勿在本次任务中重试此操作。'
+          };
         if (
           observed.kind === 'request' &&
           (observed.expired || ['dismissed', 'cancelled', 'expired'].includes(request!.status))
@@ -104,17 +111,17 @@ export class ConnectorToolPreparation implements BridgeToolPreparation {
             AbortSignal.timeout(Math.max(1, deadline - Date.now()))
           ]);
         }
-        if (
-          request &&
-          !this.matches(input, request, argumentsDigest, schemaDigest, operation.requiredScopes)
-        )
+        if (request && !this.matches(input, request, argumentsDigest, schemaDigest, operation))
           return denied('连接请求与当前操作不一致');
         const principal = await read(() => this.options.principalOf(run.id));
         if (!principal || principal.kind !== 'agent-run' || principal.runId !== run.id)
           return denied('运行身份或授权已失效');
-        const pinned = await read(() =>
-          this.options.store.getRunConnection(run.id, parsed.connectorId)
+        const account = await read(() =>
+          connectorAccount(this.options.store, invocation, run.id, parsed.connectorId)
         );
+        const { pinned } = account;
+        if (request && request.requirement.providerId !== account.scope.providerId)
+          return denied('连接器提供方已变化，请重新发起');
         const selected =
           request?.status === 'selected' && request.response?.kind === 'selected'
             ? request.response.selection
@@ -170,6 +177,19 @@ export class ConnectorToolPreparation implements BridgeToolPreparation {
               !isDeepStrictEqual(latest.request.response, request.response))
           )
             return denied('连接请求已变化');
+          const { selection, subject } = prepared;
+          if (
+            selection.kind !== 'local' ||
+            !(await read(() =>
+              this.options.store.pinPreparedConnection(
+                input.reference,
+                parsed.connectorId,
+                selection.connectionId,
+                account.verify(subject)
+              )
+            ))
+          )
+            return denied('本次运行的连接选择已变化，请重新发起');
           return { kind: 'allow' };
         }
         if (!request && prepared.kind === 'required') {
@@ -190,6 +210,8 @@ export class ConnectorToolPreparation implements BridgeToolPreparation {
       }
     } catch (error) {
       if (signal.aborted) return { kind: 'cancel' };
+      if (error instanceof ConnectionRequestDismissed)
+        return { kind: 'cancel', reason: '用户已在本次任务中取消此账号操作，请勿再次请求授权。' };
       return denied(
         error instanceof ConnectionInvokeError ? error.message : '连接准备失败，请重试'
       );
@@ -201,15 +223,14 @@ export class ConnectorToolPreparation implements BridgeToolPreparation {
     request: RunConnectionRequestRecord,
     argumentsDigest: string,
     schemaDigest: string,
-    scopes: readonly string[]
+    operation: OperationManifest
   ): boolean {
     return (
       request.capabilityId === input.capabilityId &&
       request.argumentsDigest === argumentsDigest &&
       request.schemaDigest === schemaDigest &&
       request.sideEffect === input.sideEffect &&
-      executionValueDigest([...new Set(request.requirement.requestedScopes)].sort()) ===
-        executionValueDigest([...new Set(scopes)].sort())
+      matchesAccountScopes(operation, request.requirement.requestedScopes)
     );
   }
 }

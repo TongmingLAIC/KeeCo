@@ -620,3 +620,25 @@ it('omits products outside the binding and MCP operations withdrawn from the run
     'notes'
   ]);
 });
+
+it('brings the rest when a session with a fixed list repeats a load', () => {
+  const large = (name: string) => ({ ...definition(name), description: 'x'.repeat(30_000) });
+  const tools = new Map(['a.edit', 'b.edit'].map((name) => [name, large(name)]));
+  const visibility = new NativeToolVisibility(
+    [],
+    (name) => tools.get(name),
+    undefined,
+    [],
+    ['files.read']
+  );
+  const names = ['a.edit', 'files.read', 'b.edit'];
+  const first = visibility.admit(names);
+  expect(first.loaded).toEqual(['a.edit', 'files.read']);
+  expect(first.refused).toMatchObject([{ name: 'b.edit' }]);
+  visibility.observeDiscovery(
+    'tools.load',
+    { executionPin: { capability: 'tools.load' } },
+    { toolDiscovery: 'catalog-v2', loadedTools: first.loaded }
+  );
+  expect(visibility.admit(names).loaded).toContain('b.edit');
+});

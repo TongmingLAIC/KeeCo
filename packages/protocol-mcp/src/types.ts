@@ -90,6 +90,7 @@ export interface McpInputDecisionPort {
   }>;
 }
 export interface McpTool {
+  readonly businessOperation?: import('@keeco/contracts').BusinessOperationDeclaration;
   readonly name: string;
   readonly capabilityId: string;
   readonly description: string;

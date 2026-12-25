@@ -1,3 +1,9 @@
+import {
+  recordedResourceUses,
+  recordedResultFacts,
+  recordedResultProducts
+} from '@keeco/plugins/composition/recorded-results';
+import { KernelHost } from '@keeco/plugin-platform/kernel';
 import documentRuntimeEntries, {
   type DocumentRuntime
 } from '@keeco/plugins/composition/bindings/document.runtime';
@@ -50,7 +56,7 @@ import {
   SessionModelMessages,
   SessionArtifacts,
   SqlSessionMessageEvidenceSource,
-  SqlOfficeCallEvidenceSource,
+  SqlSavingCallSource,
   recordSessionDecisions,
   createSessionModelReceiptProjector,
   describeSessionSkills,
@@ -290,7 +296,8 @@ export async function workerCommand(
       new SqlCompositionPublicationStore(postgresEngine(pool, { detached: true })),
       executionCompositionScope(config.runtime.tenantId, config.runtime.workspaceId)
     );
-  const composition = openComposition(context, profile.entries);
+  const kernel = new KernelHost(['tools', 'notifications', 'connections']);
+  const composition = openComposition(context, profile.entries, undefined, kernel.ports);
   const capabilityCompositions = new Map<Context, Composition>();
   const mountCapability: NonNullable<ExecutionWorkerOptions['mountCapability']> = (
     scope,
@@ -298,7 +305,7 @@ export async function workerCommand(
   ) => {
     let mounted = capabilityCompositions.get(scope);
     if (!mounted) {
-      mounted = openComposition(scope, profile.entries);
+      mounted = openComposition(scope, profile.entries, undefined, kernel.ports);
       capabilityCompositions.set(scope, mounted);
     }
     return mounted.mount(registration);
@@ -374,6 +381,8 @@ export async function workerCommand(
         config.runtime.authority
       )
     : null;
+  const notifications = bootstrapPool && openNotificationDelivery(postgresEngine(bootstrapPool));
+  if (notifications) kernel.notifications.connect(notifications);
   const refreshSystemOne = bootstrapPool
     ? await followSystemOneControl(harness, bootstrapPool, config.runtime.workspaceId)
     : undefined;
@@ -456,7 +465,11 @@ export async function workerCommand(
   // like the lifecycle surface; absent = every run stays on the legacy
   // ledger loop (explicit either/or, I-12).
   const workerRunLedger = bootstrapPool
-    ? new PgRunLedgerPort(bootstrapPool, { canCommitResource, leaseMs: 30_000 })
+    ? new PgRunLedgerPort(bootstrapPool, {
+        canCommitResource,
+        resourceUses: recordedResourceUses,
+        leaseMs: 30_000
+      })
     : null;
   // P11/V94 (审批继续): durable bridged tool approvals — same pool gate as
   // the ledger. The bridge mounts the approval service on the generation, so
@@ -580,6 +593,7 @@ export async function workerCommand(
         ...(workerRunOrchestrator ? { bridge: workerRunOrchestrator } : {})
       });
       const sessionExecutionPort = createAgentRunSessionExecutionPort({
+        recordedResults: recordedResultFacts,
         ...timings,
         sessionNotices: async (principal, sessionId) => {
           if (principal.subject.kind !== 'user') return [];
@@ -649,7 +663,9 @@ export async function workerCommand(
         runs: lane.service,
         runStore,
         workspaceId: config.runtime.workspaceId,
-        nativeTools: lane.nativeTools,
+        get nativeTools() {
+          return lane.nativeTools;
+        },
         documentReferenceTools: lane.documentReferenceTools,
         serviceToolScope
       });
@@ -910,7 +926,8 @@ export async function workerCommand(
                 ),
                 artifacts: sessionArtifacts
               }),
-              new SqlOfficeCallEvidenceSource(postgresEngine(bootstrapPool!, { detached: true }))
+              new SqlSavingCallSource(postgresEngine(bootstrapPool!, { detached: true })),
+              recordedResultProducts
             ),
             delegations: delegationStore,
             ...(steerPort ? { steer: steerPort } : {}),
@@ -1176,6 +1193,7 @@ export async function workerCommand(
           context,
           config,
           ...timings,
+          kernel,
           mountCapability,
           ...(mountAutomation ? { mountAutomation } : {}),
           mountOffice,
@@ -1254,6 +1272,7 @@ export async function workerCommand(
           scopeFor: executionCompositionScope
         },
         beforePass,
+        kernel,
         mountCapability,
         ...(mountAutomation ? { mountAutomation } : {}),
         mountOffice,
@@ -1293,6 +1312,7 @@ export async function workerCommand(
           scopeFor: executionCompositionScope
         },
         beforePass,
+        kernel,
         mountCapability,
         ...(mountAutomation ? { mountAutomation } : {}),
         mountOffice,

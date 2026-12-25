@@ -63,6 +63,8 @@ export interface ModelGenerateRequest {
   auditRequestId?: string;
   /** Host diagnostics only. Never an authorization or billing input. */
   diagnosticPurpose?: 'model' | 'session-title' | 'compaction' | 'session-summary' | 'tool-review';
+  /** Host-owned: answer with the least reasoning the sealed parameter profile offers. */
+  lowestEffort?: true;
   diagnosticSessionId?: string;
   /** Host-only adoption evidence and current-source guard; never provider wire fields. */
   contextPack?: import('./context-pack.js').ContextPackManifest;
@@ -97,7 +99,11 @@ export interface ModelGenerateRequest {
     claim(): boolean;
     readonly providerReadyAt: Map<string, number>;
   };
+  /** Tool identities a discarded attempt already used; a replacement response gets new ones. */
+  reservedToolCallIds?: readonly string[];
   transcript: DriverTranscriptEntry[];
+  /** Leading transcript entries that the next request of this session repeats unchanged. */
+  stableEntries?: number;
   tools: ModelToolSpec[];
   /**
    * Verified skill instruction documents: server-assembled from

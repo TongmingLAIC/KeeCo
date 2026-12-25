@@ -1,4 +1,5 @@
 /** Prepared for US14: dispatch receipts, projection recovery and real context consumption. */
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -404,6 +405,7 @@ describe('one reply per actual model dispatch', () => {
     await h.projection.advance(scope, sessionId);
     const reads: string[] = [];
     const context = new SessionContextService({
+      recordedResults: recordedResultFacts,
       ...h,
       runs: {
         getRun: async () => {
@@ -459,6 +461,7 @@ describe('one reply per actual model dispatch', () => {
     await h.projection.advance(scope, sessionId);
     const reads: string[] = [];
     const context = new SessionContextService({
+      recordedResults: recordedResultFacts,
       ...h,
       runs: {
         getRun: async () => null,

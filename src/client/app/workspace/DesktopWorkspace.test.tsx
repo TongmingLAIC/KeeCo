@@ -807,7 +807,7 @@ describe('unified application shell', () => {
     const files = rail.getByRole('link', { name: '文件' });
     const knowledge = rail.getByRole('link', { name: '知识' });
     const browser = within(screen.getByRole('region', { name: '文件' }));
-    const templates = within(categories).getByRole('link', { name: '模板' });
+    const templates = within(categories).getByRole('link', { name: '全部模板' });
     expect(templates.getAttribute('href')).toBe('/files?section=templates');
     expect(templates.querySelector('[data-icon="templates"]')?.hasAttribute('data-active')).toBe(
       false
@@ -816,7 +816,7 @@ describe('unified application shell', () => {
       within(categories)
         .getAllByRole('link')
         .map((item) => item.textContent)
-    ).toEqual(['产物', '模板']);
+    ).toEqual(['产物', '全部模板', '工作汇报', '项目协作', '经营分析', '行政办公', '我的模板']);
     fireEvent.change(browser.getByLabelText('文件草稿'), { target: { value: '文件草稿内容' } });
     fireEvent.click(knowledge);
     const knowledgeCategories = within(await screen.findByRole('navigation', { name: '知识分类' }));
@@ -840,9 +840,8 @@ describe('unified application shell', () => {
     expect(within(categories).queryByRole('link', { name: '全部' })).toBeNull();
     fireEvent.click(templates);
     await waitFor(() => expect(router.state.location.search).toBe('?section=templates'));
-    const allTemplates = within(categories).getByRole('link', { name: '全部模板' });
-    expect(allTemplates.getAttribute('aria-current')).toBe('page');
-    expect(allTemplates.querySelector('[data-icon="templates"]')?.hasAttribute('data-active')).toBe(
+    expect(templates.getAttribute('aria-current')).toBe('page');
+    expect(templates.querySelector('[data-icon="templates"]')?.hasAttribute('data-active')).toBe(
       true
     );
     expect(browser.getByLabelText('文件地址').textContent).toBe('/files?section=templates');

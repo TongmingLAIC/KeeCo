@@ -1,5 +1,10 @@
 import type { ResidentAgentDefinition } from '../../../composition/slots/resident.agent.js';
-import { keeAttentionDefaults, keePackageKey, loadKeePackage } from '../index.js';
+import {
+  keeAttentionDefaults,
+  keePackageKey,
+  keeRetiredAttention,
+  loadKeePackage
+} from '../index.js';
 
 import type { AgentSpec } from '@keeco/agent-platform';
 const resident: ResidentAgentDefinition<AgentSpec> = {
@@ -32,6 +37,7 @@ const resident: ResidentAgentDefinition<AgentSpec> = {
       name: root.display.name,
       spec: root.asset.definition,
       defaultTasks: (resident) => keeAttentionDefaults(resident, skills, host),
+      retiredTasks: (resident) => keeRetiredAttention(resident.id),
       skills
     };
   }

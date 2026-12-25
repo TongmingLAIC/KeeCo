@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import type { LucideIcon } from 'lucide-react';
+import type { WorkspaceTool } from '@keeco/shared/pluginUI/workspaceTabs';
+import type { AgentInputComposerExtensionAction } from '@keeco/components/advanced/AgentInputComposer';
 import type { SessionExtensionOwner } from '@keeco/shared/pluginUI/sessionExtensions';
 import type { SessionPanelBinding } from '@keeco/shared/pluginUI/sessionPanels';
 import type { SessionTargetAnnotationMark } from '@keeco/shared/pluginUI/sessionTarget';
@@ -7,6 +8,7 @@ import type { SessionTab } from '../workspace/useWorkspaceTabs';
 import { optionalContribution } from '@keeco/shared/pluginUI/discovery';
 import { useLayoutEffect, useRef, useMemo } from 'react';
 import type { SessionCallOwner } from '@keeco/client-ui';
+import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { useWorkspaceTabs } from '../workspace/useWorkspaceTabs';
 import { usePluginWebsite } from './usePluginWebsite';
@@ -34,10 +36,7 @@ type Resources = {
       addPendingAnnotation: (mark: SessionTargetAnnotationMark) => void
     ): ReactNode;
   };
-  sessionResourceGuide(open: (kind: 'browser' | 'computer') => void): {
-    resourceAction: { label: string; icon: LucideIcon; onClick: () => void };
-    resourceMenu: Array<{ key: string; label: string; onClick: () => void }>;
-  };
+  sessionResourceActions(open: (kind: WorkspaceTool) => void): AgentInputComposerExtensionAction[];
 };
 const resources = optionalContribution<Resources>(
   'session.resources',
@@ -50,7 +49,11 @@ const resources = optionalContribution<Resources>(
 export type SessionCallActions = Pick<SessionCallOwner, 'openBrowserResource'>;
 type Tabs = ReturnType<typeof useWorkspaceTabs>;
 const useResourceWorkspace = resources?.useResourceWorkspace ?? (() => undefined);
-export const sessionResourceGuide = resources?.sessionResourceGuide;
+/** The home composer offers the same tools; opening one needs a conversation page. */
+export function useHomeResourceActions(open: (kind: WorkspaceTool) => void) {
+  const available = useHostFeature('interactionResources');
+  return available && resources ? resources.sessionResourceActions(open) : [];
+}
 export function useSessionResources(input: Input) {
   const features = useResourceWorkspace(input);
   const openWebsite = usePluginWebsite(input.tabs, input.sessionId);
@@ -79,7 +82,7 @@ export function useSessionResources(input: Input) {
     ...features,
     callActions,
     openWebsite: features?.available ? openWebsite : undefined,
-    guide: (open: Parameters<Resources['sessionResourceGuide']>[0]) =>
-      features?.available && sessionResourceGuide ? sessionResourceGuide(open) : {}
+    composerActions: (open: Parameters<Resources['sessionResourceActions']>[0]) =>
+      features?.available && resources ? resources.sessionResourceActions(open) : []
   };
 }

@@ -23,11 +23,10 @@
   font-size: var(--keeco-font-caption);
   cursor: pointer;
   background: var(--app-surface, #ffffff);
-  border: 1px dashed var(--app-line, #cbd5e1);
+  border: 0;
   border-radius: 999px;
   transition:
     color 0.15s ease,
-    border-color 0.15s ease,
     background 0.15s ease;
 }
 
@@ -44,7 +43,6 @@
 .agent-input-composer-suggestion:hover {
   color: var(--app-accent, #1677ff);
   background: color-mix(in srgb, var(--app-accent, #1677ff) 6%, var(--app-surface, #ffffff));
-  border-color: color-mix(in srgb, var(--app-accent, #1677ff) 45%, transparent);
 }
 
 .agent-home-composer-host {
@@ -327,7 +325,6 @@
   min-height: 45px;
   padding-inline: var(--keeco-space-3);
   color: var(--keeco-color-popup-text);
-  border: 0;
   border-radius: var(--keeco-radius-md);
 }
 
@@ -520,7 +517,7 @@
   text-align: left;
   cursor: pointer;
   background: transparent;
-  border: 1px solid transparent;
+  border: 0;
   border-radius: 10px;
 }
 
@@ -630,7 +627,7 @@
   text-align: left;
   cursor: pointer;
   background: transparent;
-  border: 1px solid transparent;
+  border: 0;
   border-radius: 10px;
 }
 
@@ -638,7 +635,6 @@
 .agent-home-palette-options > button:focus-visible,
 .agent-home-palette-options > button[aria-selected='true'] {
   background: var(--app-surface-soft, #f8fafc);
-  border-color: var(--app-border-soft, #e2e8f0);
 }
 
 .agent-home-palette-options > button:focus-visible {
@@ -779,7 +775,6 @@
 
 .agent-home-palette-options > button.is-checkable[aria-selected='true'] {
   background: color-mix(in srgb, var(--app-primary, #3264d6) 6%, transparent);
-  border-color: color-mix(in srgb, var(--app-primary, #3264d6) 16%, transparent);
 }
 
 .agent-home-palette-check {
@@ -833,7 +828,7 @@
   white-space: nowrap;
   cursor: pointer;
   background: var(--app-primary-soft, #f3e8ff);
-  border: 1px solid color-mix(in srgb, var(--app-primary, #3264d6) 18%, transparent);
+  border: 0;
   border-radius: 8px;
 }
 
@@ -1587,6 +1582,10 @@
   padding: var(--keeco-space-2) var(--keeco-space-3);
 }
 
+.agent-home-model-provider-list:has(+ .agent-home-model-manage) {
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+
 .agent-home-model-provider-group,
 .agent-home-model-choice-list > [role='group'] {
   display: grid;
@@ -1709,7 +1708,6 @@
 
 .agent-home-model-menu .agent-home-model-manage {
   flex-shrink: 0;
-  border-top: 1px solid var(--keeco-color-split);
   border-radius: 0 0 var(--keeco-radius-lg) var(--keeco-radius-lg);
   font-size: var(--keeco-font-label);
 }
@@ -2135,12 +2133,12 @@
   font: inherit;
   cursor: pointer;
   background: var(--app-surface, #ffffff);
-  border: 1px solid var(--agent-home-soft-line);
+  border: 0;
   border-radius: 8px;
 }
 
 .agent-home-message-references button:hover {
-  border-color: color-mix(in srgb, var(--agent-home-blue) 34%, var(--agent-home-soft-line));
+  background: var(--keeco-color-primary-soft);
 }
 
 .agent-home-message-references button span,
@@ -2862,8 +2860,8 @@
 .agent-input-composer[data-layout='single'] .agent-home-circle-action:focus-visible,
 .agent-input-composer[data-layout='single'] .agent-home-permission:focus-visible,
 .agent-input-composer[data-layout='single'] .agent-home-model-config:focus-visible {
-  border-color: var(--keeco-color-primary);
-  outline: none;
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: -2px;
 }
 
 .agent-input-composer[data-layout='single'] .agent-home-permission,
@@ -2914,7 +2912,6 @@
   opacity: 0.4;
 }
 
-/* Must stay after the single-layout outline: none rule (same (0,4,0) specificity; source order wins). */
 @media (forced-colors: active) {
   .agent-home-composer:has([data-agent-composer-input]:focus-visible),
   .agent-input-composer[data-layout='single']

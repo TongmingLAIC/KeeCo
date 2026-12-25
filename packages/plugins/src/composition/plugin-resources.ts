@@ -6,7 +6,7 @@ import factories, {
   type ResourceFactory,
   type ResourceProvider
 } from './bindings/resource.provider.js';
-import type { InstallationProvider } from './installation-providers.js';
+import type { InstallationProvider } from '@keeco/plugin-platform/composition/portable';
 import type { Pool } from 'pg';
 import { postgresCommitFence, postgresEngine } from '@keeco/storage';
 import {

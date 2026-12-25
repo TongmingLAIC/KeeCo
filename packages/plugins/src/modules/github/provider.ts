@@ -2,8 +2,8 @@ import { githubRefreshExpiryMs } from './token-expiry.js';
 import { githubRepositoryProtocol } from './protocol.js';
 import type { Plugin } from '@keeco/cordis';
 import {
-  adaptLegacyConnector,
   createPublicHttpsTransport,
+  mountAccountProvider,
   type ProviderDefinition
 } from '@keeco/connections';
 import {
@@ -134,7 +134,6 @@ export function githubProviderDefinition(
         return { subject: String(data.id), label: data.login };
       },
       buildCredential(credential, info) {
-        // 过渡桥：旧仓库连接器期望 {provider, token, login, externalAccountId}。
         const token =
           (typeof credential['access_token'] === 'string' && credential['access_token']) ||
           (typeof credential['token'] === 'string' && credential['token']) ||
@@ -162,18 +161,12 @@ export function githubProviderDefinition(
 export function createGithubProviderPlugin(
   options: RepositoryHostingOptions & { productClientId?: string } = {}
 ): Plugin.Object {
-  const adapter = createRepositoryHostingConnector(githubRepositoryProtocol, options);
+  const connector = createRepositoryHostingConnector(githubRepositoryProtocol, options);
   return {
     name: '@keeco/plugins/github',
     inject: ['connections'],
     async apply(ctx) {
-      // 旧路径（封存派发经 ConnectionsService）保持不变。
-      ctx.connections.register(adapter);
-      // 新模型清单面：provider 声明 + 过渡桥连接器。
-      ctx.connections.provider(githubProviderDefinition(options));
-      ctx.connections.connector(
-        adaptLegacyConnector(adapter, { provider: 'github', sessionAccounts: !!options.oauth })
-      );
+      mountAccountProvider(ctx, githubProviderDefinition(options), [connector]);
       // Managed authorization stays on the adapter that checks the installation
       // on each repository request, including legacy agent operation bindings.
       if (!repositoryOAuthMode('github', options.oauth))

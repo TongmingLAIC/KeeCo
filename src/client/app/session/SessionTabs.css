@@ -78,68 +78,35 @@
   display: flex;
   flex-direction: column;
 }
-.sess-tab-start {
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  min-height: 100%;
-  padding: 24px;
-  color: var(--sess-text);
-}
-.sess-tab-start::after {
-  content: '';
-  flex: 0 1 10%;
-}
-.sess-tab-start-content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 14px;
-  width: 380px;
-  max-width: 100%;
-}
-.sess-tab-start-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  width: 100%;
-}
-.sess-tab-start:not([data-compact]) {
-  &::after {
-    flex-basis: 18%;
-  }
-  .sess-tab-start-content {
-    width: 100%;
-    flex-flow: row wrap;
-    justify-content: center;
-    align-items: start;
-    gap: var(--keeco-space-3);
-  }
-  .sess-tab-start-grid {
-    display: contents;
-  }
-  .sess-tab-start-content > :not(.sess-tab-start-grid),
-  .sess-tab-start-grid > * {
-    flex: 1 1 9rem;
-    max-width: 10rem;
-    min-width: 0;
-  }
-}
 .unified-workspace[data-desktop-conversation] .sess-tabs > .keeco-editor-tab-header {
   flex-basis: 51px;
   padding-block: var(--keeco-space-1);
   background: var(--sess-surface);
   .keeco-editor-tab {
     border-radius: var(--keeco-radius-md);
-    min-width: clamp(7rem, 30cqw, 16rem);
+  }
+  .keeco-editor-tab-select.keeco-button {
+    justify-content: flex-start;
   }
   .keeco-editor-tab[data-active='true'] {
     border-color: transparent;
     background: var(--sess-subtle);
   }
+  /* A single tab reads as the panel's title. */
+  .keeco-editor-tab:only-child {
+    max-width: 100%;
+    background: transparent;
+  }
+  .keeco-editor-tab:only-child:not(:hover, :focus-within, [data-dirty='true'])
+    .keeco-editor-tab-close {
+    opacity: 0;
+  }
+}
+/* A file fills its tab whichever source it came from. */
+.sess-tab-panel .sess-artifact-stage {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
 }
 .sess-tabs .sess-tab-panel[hidden] {
   display: none;
@@ -175,10 +142,6 @@
 .workspace-mobile-open-items {
   padding: var(--keeco-space-4);
 }
-.workspace-mobile-open-items h2 {
-  margin: 0;
-  font-size: var(--keeco-font-section);
-}
 .workspace-mobile-open-items > div > :first-child {
   justify-content: start;
   flex: 1;
@@ -186,13 +149,6 @@
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: start;
-}
-.sess-tab-start[data-compact] {
-  min-height: auto;
-  padding: var(--keeco-space-4);
-}
-.sess-tab-start[data-compact]::after {
-  display: none;
 }
 
 .sess-tab-workspace {

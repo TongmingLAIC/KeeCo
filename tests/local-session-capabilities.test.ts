@@ -5,6 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
+import { callableTools } from '../scripts/acceptance/native-tool-result.mjs';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
@@ -220,25 +221,25 @@ it('executes model-generated questions and GenUI through the real SQLite Harness
           `"${operation === 'session.question' ? 'questionId' : 'surfaceId'}"\\s*:\\s*"[0-9a-f-]{36}"`
         ).test(typeof m.content === 'string' ? m.content : JSON.stringify(m.content))
     );
-    const tool = (body.tools ?? []).find(
+    const tool = callableTools(body).find(
       (t: { function: { name: string; description?: string } }) =>
         t.function.name === operation.replaceAll('.', '_')
     );
-    const discover = (body.tools ?? []).find(
+    const discover = callableTools(body).find(
       (t: { function: { name: string } }) => t.function.name === 'tools_load'
     );
     const continued = (body.messages ?? []).some(
       (m: { role: string; tool_call_id?: string }) =>
         m.role === 'tool' && m.tool_call_id === 'fixture-after-answer'
     );
-    const listFiles = (body.tools ?? []).find(
+    const listFiles = callableTools(body).find(
       (t: { function: { name: string } }) => t.function.name === 'files_list'
     );
     const functionCall =
       answered && operation === 'session.question' && !continued
         ? listFiles
           ? { name: listFiles.function.name, arguments: '{}' }
-          : { name: discover.function.name, arguments: JSON.stringify({ names: ['files.list'] }) }
+          : { name: discover!.function.name, arguments: JSON.stringify({ names: ['files.list'] }) }
         : tool && !hasResult && !answered
           ? {
               name: tool.function.name,

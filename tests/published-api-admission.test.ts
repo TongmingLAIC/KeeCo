@@ -37,7 +37,7 @@ it('withdraws API admission when its real Fiber disappears and keeps failed clea
         name: '@test/api',
         version: '1.0.0',
         digest,
-        openCode: async function* () {
+        readCode: async function* () {
           yield code;
         }
       }
@@ -86,7 +86,7 @@ it('expires a persistently unrenewable API owner and reports lease loss once', a
         name: '@fixture/api',
         version: '1.0.0',
         digest,
-        openCode: async function* () {
+        readCode: async function* () {
           yield code;
         }
       }

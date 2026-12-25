@@ -14,7 +14,7 @@ const definitions = [
     activity: 'command',
     effects: { network: 'httpsHosts' },
     description:
-      '在当前会话的工作范围内执行命令或脚本，改动直接保存。Execute a POSIX shell script (terminal, bash, git clone, build, test) in the scope of this session. The host chooses the scope: the local folder of the session project, the local folder selected for the session, or otherwise the working directory KeeCo keeps for this session. The receipt names the scope that was used, and for the session working directory its path. Paths are relative to its root. Besides it, only folders the user granted to the session are reachable, by their absolute paths, and only as granted; installed toolchains (Xcode tools, Homebrew, rustup, Go, Python, Java and others found on the host) run read-only. HOME is a fresh temporary directory, so caches and user configuration start empty. For a requested public HTTPS clone or package download, pass the exact hostnames in httpsHosts. Use POSIX shell commands and pipelines. In a project or selected folder the root .git is protected; use the Git tools for its metadata. Output, memory and the number of processes are bounded; a run that exceeds its memory ends with status limit_exceeded. If running, use shell.wait with executionId until a terminal status and inspect exitCode. Do not launch a second copy.',
+      '在当前会话的工作范围内执行命令或脚本，改动直接保存。Execute a POSIX shell script (terminal, bash, git clone, build, test) in the scope of this session. The host chooses the scope: the local folder of the session project, the local folder selected for the session, or otherwise the working directory KeeCo keeps for this session. The receipt names the scope that was used, and for the session working directory its path. Paths are relative to its root. Besides it, only folders the user granted to the session are reachable, by their absolute paths, and only as granted; installed toolchains (Xcode tools, Homebrew, rustup, Go, Python, Java and others found on the host) run read-only. HOME is a fresh temporary directory, so caches and user configuration start empty. For a requested public HTTPS clone or package download, pass the exact hostnames in httpsHosts. Use POSIX shell commands and pipelines. In a project or selected folder the root .git is protected; use the Git tools for its metadata. Output, memory and the number of processes are bounded; a run that exceeds its memory ends with status limit_exceeded. The call returns when the command ends or waitMs has passed (1 second by default, 120000 at most); set a long waitMs for an install, build or test. If running, use shell.wait with executionId until a terminal status and inspect exitCode. Do not launch a second copy.',
     schema: shellRunSchema
   },
   {
@@ -23,7 +23,7 @@ const definitions = [
     sideEffect: 'none',
     parallelRead: false,
     description:
-      'Read bounded stdout/stderr and current exit status of a shell execution in this session. waitMs controls only this poll. Pass the previous nextCursor as after to receive only new output. Omit after to read retained output.',
+      'Read bounded stdout/stderr and current exit status of a shell execution in this session. It returns when the command ends or waitMs has passed (1 second by default, 120000 at most), so one long wait replaces many short ones. Pass the previous nextCursor as after to receive only new output. Omit after to read retained output.',
     schema: shellWaitSchema
   },
   {

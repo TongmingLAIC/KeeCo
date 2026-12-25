@@ -59,7 +59,7 @@ it.skipIf(!existsSync(configPath))(
       tenantId: config.runtime.tenantId,
       name: 'market-monitor',
       mediaType: 'application/octet-stream',
-      content: await module.openCode(),
+      content: await module.readCode(),
       createdBy: 'test',
       expectedDigest: module.digest
     });

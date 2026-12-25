@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { projectFilePathSchema, type NativeToolDispatchReference } from '@keeco/contracts';
 import type { ExecutionGrant, SessionScope } from '../../modules/execution.js';
 
-const waitMs = z.number().int().min(0).max(10_000).optional();
+const waitMs = z.number().int().min(0).max(120_000).optional();
 const host = z
   .string()
   .max(253)

@@ -30,7 +30,7 @@ import {
   type MemoryRouteContext
 } from './capabilities/memory.portable.js';
 import { RouteError } from '@keeco/contracts/host-route';
-import { trustedRouteEntry } from '../../composition/mobile-route.js';
+import { trustedRouteEntry } from '@keeco/plugin-platform/composition/portable';
 import { mobileMemoryPayloads } from '@keeco/contracts/mobile-memory';
 import {
   localCoreMemory,

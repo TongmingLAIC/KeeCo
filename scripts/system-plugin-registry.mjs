@@ -30,7 +30,7 @@ async function desktopProvider(root, item, capabilities) {
     (binding.mount !== 'file' && resources.size !== 1)
   )
     throw new Error('Desktop host binding does not match permissions: ' + item.name);
-  if (binding.mount === 'native' && !['macos', 'windows'].includes(item.platforms[0]))
+  if (binding.mount === 'native' && !['macos', 'windows', 'linux'].includes(item.platforms[0]))
     throw new Error('Unsupported native host platform: ' + item.name);
   return binding;
 }
@@ -175,8 +175,8 @@ export async function writeSystemRegistry(root, shipped, records, checkOnly, hos
   const bindings = contributors.map(({ name }, i) => `${JSON.stringify(name)}: plugin${i}`);
   await generate(
     composition + 'system-device.generated.ts',
-    `import type { DevicePlugin } from './device-protocol.js';
-     export { untrusted, requestFactKeys, type DeviceActionRule, type DevicePlugin, type DeviceFeatures } from './device-protocol.js';
+    `import type { DevicePlugin } from '@keeco/plugin-platform/composition/portable';
+     export { untrusted, requestFactKeys, type DeviceActionRule, type DevicePlugin, type DeviceFeatures } from '@keeco/plugin-platform/composition/portable';
      ${imports.join('\n')}
      export const systemDevicePlugins: Readonly<Record<string, DevicePlugin>> = {${bindings.join(',')}};`
   );

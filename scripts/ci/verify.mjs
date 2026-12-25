@@ -13,6 +13,7 @@ export const requiredJobs = [
   'local-sqlite',
   'source-checks',
   'plugin-tests',
+  'plugin-boundary',
   'client-tests',
   'client-builds',
   'backend-tests',

@@ -1,4 +1,4 @@
-export { sessionToolEvidence } from './context.js';
+export { sectionsWithoutWithheld, sessionToolEvidence, type WithheldHistory } from './context.js';
 
 /** A locator is not a grant. Only derive these from the server-sealed snapshot. */
 export interface SessionToolEvidence {

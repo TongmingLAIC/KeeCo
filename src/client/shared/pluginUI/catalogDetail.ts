@@ -57,7 +57,6 @@ export interface CatalogDetailContext {
     builtin?: string;
     digest: string;
     hostRequirement?: string;
-    calendarSource?: string;
     capabilityGroups?: Declaration['capabilityGroups'];
     declaredCapabilities?: PluginDeclaration['capabilities'];
     declaredConnections?: PluginConnectionDeclaration[];

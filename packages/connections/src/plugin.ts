@@ -3,9 +3,11 @@ import type { CredentialStore } from '@keeco/credentials';
 import { newEntityId } from '@keeco/ids';
 import {
   canonicalPluginContract,
+  pluginAccountOperation,
   providerManifestOf,
   pluginContractOf,
   pluginEntryOf,
+  isReleaseModule,
   principalScope,
   type AuthorizationRequest,
   type ConnectionIndexView,
@@ -24,7 +26,8 @@ import {
 } from './management-authorization.js';
 import {
   ConnectionsService,
-  type ConnectorAdapter,
+  hasPersonalGrant,
+  type PersonalConnectorDefinition,
   type ManagedConnectorProvider,
   type ConnectionsOptions
 } from './connectors.js';
@@ -50,6 +53,8 @@ import {
   type RemoteInvokeChannel,
   type RemoteConnectionIndex
 } from './resolve-invoke.js';
+
+export { mountAccountProvider } from './account-provider.js';
 
 function connectionIndexViewOf(record: ConnectionIndexRecord): ConnectionIndexView {
   return {
@@ -156,6 +161,8 @@ export interface ConnectionsNewModelOptions {
 export class ConnectionsHost extends Service {
   private live = true;
   private readonly connectorOwners = new WeakMap<ConnectorDefinition, object>();
+  private readonly secretProviders = new WeakMap<ProviderDefinition, object>();
+  private readonly secretAdapters = new WeakMap<ConnectorDefinition, ProviderDefinition>();
   ownsOperation(entry: object, connector: string, operation: string): boolean {
     const actual = this.registry.connectorOf(connector);
     return (
@@ -293,6 +300,7 @@ export class ConnectionsHost extends Service {
       options.authorization
         ? new ConnectionInvocationService({
             registry: this.registry,
+            permitsSecret: (adapter, provider) => this.secretAdapters.get(adapter) === provider,
             services: this.service,
             store: options.coreStore,
             credentials,
@@ -342,8 +350,8 @@ export class ConnectionsHost extends Service {
     }, 'connections-auth-recovery');
   }
 
-  register(adapter: ConnectorAdapter | ManagedConnectorProvider): () => void {
-    return this.ctx.effect(() => this.service.registerAdapter(adapter));
+  registerDevice(provider: ManagedConnectorProvider): () => void {
+    return this.ctx.effect(() => this.service.registerAdapter(provider));
   }
 
   // ---- 新模型注册面（§4.3）：返回撤销函数，Fiber 释放即撤回 ----
@@ -366,38 +374,65 @@ export class ConnectionsHost extends Service {
         ...(def.transport ? { transport: def.transport } : {}),
         ...(def.redirectPolicy ? { redirectPolicy: def.redirectPolicy } : {})
       };
-      return this.ctx.effect(() =>
-        this.registry.provider({ ...implementation, ...providerManifestOf(declared) })
-      );
+      const provider = { ...implementation, ...providerManifestOf(declared) };
+      const entry = pluginEntryOf(this.ctx.fiber);
+      return this.ctx.effect(() => {
+        const dispose = this.registry.provider(provider);
+        if (entry && declared.secret && isReleaseModule(this.ctx.fiber))
+          this.secretProviders.set(provider, entry);
+        return () => {
+          this.secretProviders.delete(provider);
+          dispose();
+        };
+      });
     }
     return this.ctx.effect(() => this.registry.provider(def));
   }
 
   connector(def: ConnectorDefinition): () => void {
     const declaration = pluginContractOf(this.ctx.fiber);
+    const secretProvider = def.needsSecret && this.registry.providerOf(def.provider);
+    if (def.needsSecret) {
+      const provider =
+        declaration?.specVersion === '1.1' &&
+        declaration.connections?.find((row) => row.id === def.provider);
+      if (
+        !isReleaseModule(this.ctx.fiber) ||
+        !provider ||
+        !('secret' in provider) ||
+        provider.secret !== true ||
+        provider.authMethods.length !== 1 ||
+        provider.authMethods[0] !== 'secret-input' ||
+        !secretProvider ||
+        this.secretProviders.get(secretProvider) !== pluginEntryOf(this.ctx.fiber)
+      )
+        throw Error('Connector secret access requires a trusted release declaration');
+    }
+    if (def.personalGrant && pluginEntryOf(this.ctx.fiber) && !isReleaseModule(this.ctx.fiber))
+      throw Error('Personal credentials require a trusted module');
     if (declaration?.specVersion === '1.1') {
       const entry = pluginEntryOf(this.ctx.fiber);
-      const declared = declaration.capabilities.filter(
-        (c) => c.kind === 'connector' && c.connector === def.id && c.entry === entry?.options.id
-      );
+      const declared = declaration.capabilities.flatMap((cap) => {
+        const account = pluginAccountOperation(cap);
+        return account?.connectorId === def.id && account.capability.entry === entry?.options.id
+          ? [account]
+          : [];
+      });
       if (
         declared.some(
-          (c) =>
-            c.kind === 'connector' &&
-            c.availability !== 'host' &&
-            !def.operations.some((o) => o.id === c.operation)
+          ({ capability, operationId }) =>
+            capability.availability !== 'host' && !def.operations.some((o) => o.id === operationId)
         )
       )
         throw Error('Connector operation inventory mismatch: ' + def.id);
       const operations = def.operations.map((operation) => {
-        const cap = declared.find((c) => c.kind === 'connector' && c.operation === operation.id);
-        const perm = cap?.permissions[0];
+        const account = declared.find((c) => c.operationId === operation.id);
+        const cap = account?.capability;
+        const perm = account?.permission;
         if (
           !cap ||
-          cap.kind !== 'connector' ||
-          cap.permissions.length !== 1 ||
           !perm ||
-          perm.connection !== def.provider ||
+          account.provider !== def.provider ||
           !cap.effect ||
           !cap.input ||
           cap.version !== operation.version ||
@@ -412,6 +447,9 @@ export class ConnectionsHost extends Service {
             ...new Set([...operation.requiredScopes, ...g])
           ]) ?? (operation.requiredScopes.length ? [operation.requiredScopes] : undefined);
         if (
+          (cap.dataClasses &&
+            canonicalPluginContract(cap.dataClasses) !==
+              canonicalPluginContract(operation.dataClasses)) ||
           canonicalPluginContract(groups) !== canonicalPluginContract(perm.scopeAlternatives) ||
           canonicalPluginContract(operation.credentialIdentities) !==
             canonicalPluginContract(perm.identities)
@@ -422,11 +460,15 @@ export class ConnectionsHost extends Service {
           title: cap.title,
           description: cap.description ?? operation.description ?? cap.title,
           activity: cap.activity ?? 'tool',
+          dataClasses: cap.dataClasses ?? operation.dataClasses,
           inputSchema: cap.input,
           ...(cap.output ? { outputSchema: cap.output } : {})
         };
       });
-      def = { ...def, operations };
+      const jobOperations = declared
+        .filter((account) => account.job && account.provider === def.provider)
+        .map((account) => account.operationId);
+      def = { ...def, operations, jobOperations };
       if (entry) this.connectorOwners.set(def, entry);
     }
     // 连接器注册即把它各操作资源类型的评估器接到统一授权端口
@@ -435,28 +477,30 @@ export class ConnectionsHost extends Service {
     // Installed domain implementations use the original application evaluator.
     // Registering an owner-scope evaluator here would create a second authority
     // and conflict when two source classifications implement the same operation.
-    if (!port || def.applicationOnly) return this.ctx.effect(() => this.registry.connector(def));
-    const resourceTypes = [...new Set(def.operations.map((operation) => operation.resourceType))];
     return this.ctx.effect(() => {
-      const disposers: (() => void)[] = [this.registry.connector(def)];
-      for (const resourceType of resourceTypes) {
-        let dispose: () => void;
-        try {
-          dispose = port.evaluator(
-            resourceType,
-            ownerScopeEvaluator(port.authority, this.deviceScopeOf)
-          );
-        } catch (error) {
-          // 端口同类型重复注册抛错：先撤回本次已注册项再上抛（§2.3
-          // 后注册的条目加载失败，在插件状态中显示冲突）。
-          for (const registered of disposers) registered();
-          throw error;
-        }
-        disposers.push(dispose);
-      }
-      return () => {
-        for (const dispose of disposers) dispose();
+      const disposers = [this.registry.connector(def)];
+      const release = () => {
+        for (const dispose of disposers.reverse()) dispose();
       };
+      try {
+        if (secretProvider) {
+          Object.freeze(def);
+          this.secretAdapters.set(def, secretProvider);
+          disposers.push(() => this.secretAdapters.delete(def));
+        }
+        if (hasPersonalGrant(def)) disposers.push(this.service.registerAdapter(def));
+        if (port && !def.applicationOnly) {
+          for (const resourceType of new Set(def.operations.map((op) => op.resourceType))) {
+            disposers.push(
+              port.evaluator(resourceType, ownerScopeEvaluator(port.authority, this.deviceScopeOf))
+            );
+          }
+        }
+        return release;
+      } catch (error) {
+        release();
+        throw error;
+      }
     });
   }
 
@@ -619,13 +663,14 @@ export function createConnectionsPlugin(
 
 /** Use from service plugins. Unloading this fiber immediately retracts its provider. */
 export function createConnectorPlugin(
-  adapter: ConnectorAdapter | ManagedConnectorProvider
+  adapter: PersonalConnectorDefinition | ManagedConnectorProvider
 ): Plugin.Object {
   return {
     name: `keeco-connector-${adapter.id}`,
     inject: ['connections'],
     apply(ctx) {
-      ctx.connections.register(adapter);
+      if ('personalGrant' in adapter) ctx.connections.connector(adapter);
+      else ctx.connections.registerDevice(adapter);
     }
   };
 }

@@ -25,6 +25,7 @@ import { GraphRunDriver, hasGraphDriverState, type GraphExecutionPort } from './
 import type { ExecutionReceipt, RunBudget, RunSubmit, SideEffect } from '@keeco/contracts';
 import {
   localizedAssetField,
+  parseConnectorCapability,
   runBudgetSchema,
   splitSessionPreviewText,
   toolApprovalModeSchema
@@ -53,7 +54,14 @@ import {
 import { runDeadlineExceeded } from './domain/state.js';
 import type { CallRecord, RunFailureCode, RunRecord } from './domain/state.js';
 import { RunCompositionAdmissionError } from './store/port.js';
-import type { DispatchClaim, RunScope, RunStore, SubmitOutcome } from './store/port.js';
+import type {
+  DispatchClaim,
+  RunScope,
+  RunStore,
+  SubmitOutcome,
+  WorkflowOperation,
+  WorkflowEffectEvidence
+} from './store/port.js';
 import type {
   ExecutionBinding,
   ExecutionPrincipal,
@@ -93,6 +101,7 @@ import {
   PLUGIN_CAPABILITY_PREFIX,
   admissibleCapabilityTarget,
   capabilitySideEffect,
+  priorOperationReceipt,
   targetSatisfiesRequirements,
   type ExecutionRuntimeContext,
   type ExecutionTarget,
@@ -524,7 +533,14 @@ export class AgentRunService {
           store: this.store,
           execution: options.graph,
           classifyEffect: (capabilityId, input, run) =>
-            this.sideEffectOf(capabilityId, input, run.binding?.targetRequirements ?? null),
+            this.sideEffectOf(
+              capabilityId,
+              input,
+              run.binding?.targetRequirements ?? null,
+              run.binding
+            ),
+          businessOperation: (run, call) =>
+            this.workflowOperation(run, call.capabilityId, call.input, call.sideEffect),
           decideApproval: (run, capabilityId, input, sideEffect) =>
             this.callVerdictOf(run, capabilityId, input, sideEffect),
           now: this.now,
@@ -1469,10 +1485,14 @@ export class AgentRunService {
               const sideEffect = this.sideEffectOf(
                 capabilityId,
                 prepared.input,
-                run.binding?.targetRequirements ?? null
+                run.binding?.targetRequirements ?? null,
+                run.binding
               );
+              const operation =
+                declared && this.workflowOperation(run, capabilityId, prepared.input, sideEffect);
               return {
                 sideEffect,
+                ...(operation ? { businessOperation: operation } : {}),
                 verdict: declared
                   ? await this.callVerdictOf(run, capabilityId, prepared.input, sideEffect)
                   : null
@@ -1499,6 +1519,9 @@ export class AgentRunService {
               input: prepared.input,
               idempotencyKey,
               sideEffect: decided[index]!.sideEffect,
+              ...(decided[index]!.businessOperation
+                ? { businessOperation: decided[index]!.businessOperation }
+                : {}),
               approvalVerdict: decided[index]!.verdict,
               ...(!declared
                 ? {
@@ -1576,11 +1599,64 @@ export class AgentRunService {
   private sideEffectOf(
     capabilityId: string,
     input: Readonly<Record<string, unknown>>,
-    requirements: ExecutionBinding['targetRequirements'] | null
+    requirements: ExecutionBinding['targetRequirements'] | null,
+    binding?: ExecutionBinding | null
   ): SideEffect {
     if (capabilityId === MODEL_CAPABILITY_ID) return 'none';
     const capability = this.admissibleTarget(capabilityId, requirements)?.capability;
-    return capability ? capabilitySideEffect(capability, input) : 'external-unknown';
+    return capability ? this.boundEffect(capability, input, binding) : 'external-unknown';
+  }
+
+  private operationDeclaration(
+    capability: ToolCapability,
+    input: Readonly<Record<string, unknown>>,
+    binding?: ExecutionBinding | null
+  ) {
+    const tool = binding?.tools.find((entry) => entry.capability === capability.id);
+    const operation = input.operation;
+    if (tool && typeof operation === 'string' && tool.operations.includes(operation))
+      return capability.businessOperationForTool?.(tool, operation) ?? capability.businessOperation;
+    return capability.businessOperation;
+  }
+
+  private boundEffect(
+    capability: ToolCapability,
+    input: Readonly<Record<string, unknown>>,
+    binding?: ExecutionBinding | null
+  ): SideEffect {
+    return this.operationDeclaration(capability, input, binding)?.check
+      ? 'none'
+      : capabilitySideEffect(capability, input);
+  }
+
+  private workflowOperation(
+    run: RunRecord,
+    id: string,
+    input: Record<string, unknown>,
+    effect: SideEffect,
+    capability = this.admissibleTarget(id, run.binding?.targetRequirements ?? null)?.capability
+  ): WorkflowOperation | undefined {
+    const tool = run.binding?.tools.find((entry) => entry.capability === id);
+    if (!tool || !capability || input.admission || tool.connector?.unbound) return;
+    const declaration = this.operationDeclaration(capability, input, run.binding);
+    if (!declaration?.check && effect !== 'external-unknown') return;
+    const args = toolUserArguments(input);
+    const operation = tool.connector
+      ? parseConnectorCapability(id)?.operationId
+      : typeof args.operation === 'string' && tool.operations.includes(args.operation)
+        ? args.operation
+        : undefined;
+    const canonical =
+      capability.inputSchema && !tool.connector
+        ? coerceToolArguments(capability.inputSchema, args)
+        : args;
+    const body = capability.wrappedArguments ? canonical.arguments : canonical;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return;
+    return {
+      ...(operation ? { operation } : {}),
+      ...(declaration ? { declaration } : {}),
+      arguments: body as Record<string, unknown>
+    };
   }
 
   /** A policy failure keeps the call pending: approval is only ever waived, never lost. */
@@ -2587,6 +2663,47 @@ export class AgentRunService {
       await this.continueFromSettledCall(claim.run.id, claim.call);
       return;
     }
+    const operation =
+      claim.call.kind === 'tool'
+        ? this.workflowOperation(
+            claim.run,
+            claim.call.capabilityId,
+            claim.command.input,
+            claim.call.sideEffect,
+            declared
+          )
+        : undefined;
+    const reservation =
+      operation && this.store.claimWorkflowOperation
+        ? await this.store.claimWorkflowOperation(claim, operation)
+        : undefined;
+    if (reservation?.state === 'stale') return;
+    if (reservation?.state === 'invalid') {
+      await this.submitReceipt(claim.attempt.id, {
+        attemptId: claim.attempt.id,
+        leaseGeneration: claim.attempt.generation,
+        outcome: 'failed',
+        error: {
+          code: 'business_operation_invalid',
+          message: '操作目标缺失或与批准时不一致，未发送请求。'
+        }
+      });
+      return;
+    }
+    if (reservation && reservation.state !== 'new') {
+      await this.submitReceipt(
+        claim.attempt.id,
+        priorOperationReceipt(claim.command, reservation.state)
+      );
+      return;
+    }
+    const evidence: WorkflowEffectEvidence = operation?.declaration?.check
+      ? { checking: true }
+      : {};
+    const businessOperation =
+      reservation?.operationId && reservation.inputDigest
+        ? { operationId: reservation.operationId, inputDigest: reservation.inputDigest }
+        : undefined;
     if (claim.call.kind === 'tool') await this.adoptToolBoundaryInputs(claim.run.id, claim.call);
     const declaredTimeout = declared?.executionTimeoutMs;
     const boundedTool =
@@ -2718,6 +2835,21 @@ export class AgentRunService {
           },
           {
             ...this.modelStreamRuntime(claim, controller.signal),
+            ...(businessOperation ? { businessOperation } : {}),
+            notDispatched: () => {
+              evidence.notDispatched = true;
+            },
+            ...(operation?.declaration?.check && businessOperation
+              ? {
+                  operationEvidence: (proof: NonNullable<WorkflowEffectEvidence['proof']>) => {
+                    if (
+                      proof.operationId === businessOperation.operationId &&
+                      proof.inputDigest === businessOperation.inputDigest
+                    )
+                      evidence.proof = proof;
+                  }
+                }
+              : {}),
             ...(decideIntent ? { decideIntent } : {}),
             ...(claim.command.capabilityId === 'tools.load' && claim.run.binding
               ? {
@@ -2763,7 +2895,7 @@ export class AgentRunService {
       if (runControllers.size === 0) this.inflight.delete(claim.run.id);
     }
     if (this.shutdownAbort || controller.signal.reason === PROCESS_SHUTDOWN_ABORT) return;
-    await this.submitReceipt(claim.attempt.id, receipt);
+    await this.settleReceipt(claim.attempt.id, receipt, evidence);
   }
 
   /** Only this pre-executor boundary may replace a sealed input. HTTP recovery
@@ -3338,7 +3470,7 @@ export class AgentRunService {
     if (!decision.admitted) return failed(decision.code, decision.message);
     if (
       capability &&
-      capabilitySideEffect(capability, input) !== claim.call.sideEffect &&
+      this.boundEffect(capability, input, claim.run.binding) !== claim.call.sideEffect &&
       // Calls persisted before per-operation classification retain the old
       // conservative bound. They may finish with their existing approval;
       // a new read classified as 'none' can never turn into a write here.
@@ -3425,7 +3557,20 @@ export class AgentRunService {
 
   /** Applies an executor receipt (from any worker, any generation) and continues. */
   async submitReceipt(attemptId: string, receipt: ExecutionReceipt): Promise<void> {
-    const applied = await this.store.applyReceipt({ attemptId, receipt, now: this.now() });
+    await this.settleReceipt(attemptId, receipt);
+  }
+
+  private async settleReceipt(
+    attemptId: string,
+    receipt: ExecutionReceipt,
+    evidence?: WorkflowEffectEvidence
+  ): Promise<void> {
+    const applied = await this.store.applyReceipt({
+      attemptId,
+      receipt,
+      ...(evidence ? { evidence } : {}),
+      now: this.now()
+    });
     if (applied.result === 'archived') {
       this.observe({
         layer: 'L3',

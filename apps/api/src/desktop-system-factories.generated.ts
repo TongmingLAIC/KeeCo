@@ -7,6 +7,7 @@ import { createDesktopPlugin as create4 } from '@keeco/plugins/windows-computer'
 import { createDesktopPlugin as create5 } from '@keeco/plugins/windows-notifications';
 import { createDesktopPlugin as create6 } from '@keeco/plugins/windows-system-audio';
 import { createDesktopPlugin as create7 } from '@keeco/plugins/windows-terminal';
+import { createDesktopPlugin as create8 } from '@keeco/plugins/linux-notifications';
 export const systemFactories = {
   'macos-computer': create0,
   'macos-notifications': create1,
@@ -15,10 +16,10 @@ export const systemFactories = {
   'windows-computer': create4,
   'windows-notifications': create5,
   'windows-system-audio': create6,
-  'windows-terminal': create7
+  'windows-terminal': create7,
+  'linux-notifications': create8
 };
 export const desktopSystemBundles = {
-  calendar: 'every',
   'macos-computer': 'desktop',
   'macos-files': 'desktop',
   'macos-notifications': 'desktop',
@@ -34,6 +35,7 @@ export const desktopSystemBundles = {
   'windows-system-audio': 'desktop',
   'windows-terminal': 'desktop',
   'linux-files': 'desktop',
+  'linux-notifications': 'desktop',
   'linux-share': 'desktop'
 } as const;
 export const desktopProviders = {
@@ -44,5 +46,6 @@ export const desktopProviders = {
   'windows-computer': 'computer',
   'windows-notifications': 'notifications',
   'windows-system-audio': 'audio',
-  'windows-terminal': 'terminal'
+  'windows-terminal': 'terminal',
+  'linux-notifications': 'notifications'
 } as const;

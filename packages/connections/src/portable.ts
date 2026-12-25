@@ -28,3 +28,5 @@ export * from './peer-sessions.js';
 export * from './connected-peer-sessions.js';
 
 export { ConnectorInvokeError, connectionOwnerId, type ConnectionOwnership } from './connectors.js';
+
+export { mountAccountProvider, ConnectionInvokeError } from './account-provider.js';

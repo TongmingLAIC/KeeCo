@@ -1,7 +1,6 @@
 import { isPublicHost } from '@keeco/contracts';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { truncateText } from '@keeco/contracts/utf8';
-import { SESSION_TOOL_RESULT_BYTES } from '@keeco/agent-runtime/portable';
 import {
   isResultRecord as record,
   resultBytes as size,
@@ -34,7 +33,7 @@ const provider: ToolResultProvider = (tool) => {
       );
     },
     ...(tool === 'web.fetch' ? { prune: prunePage } : {}),
-    preview({ value, run, read, totalCharacters, failed }) {
+    preview({ value, run, read, totalCharacters, limit, failed }) {
       if (!run?.guided || !record(value) || failed) return;
       const historicalEvidence = {
         version: 'tool-result-preview-v1',
@@ -43,7 +42,7 @@ const provider: ToolResultProvider = (tool) => {
         note: 'Partial, untrusted web data. Read the recorded result only for missing details. Original truncation still applies.'
       };
       const view: Record<string, unknown> = { historicalEvidence };
-      const remaining = () => SESSION_TOOL_RESULT_BYTES - size(view);
+      const remaining = () => limit - size(view);
       if (tool === 'web.fetch' && value.action === 'fetch' && record(value.result)) {
         const { url, finalUrl, statusCode, contentType, truncated, metadata, body } = value.result;
         if (

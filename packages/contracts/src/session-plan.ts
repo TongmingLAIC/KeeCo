@@ -43,7 +43,7 @@ const where = z.record(
 
 export const sessionPlanCall = z.strictObject({
   id: symbol,
-  op: z.string().min(1).max(160).describe('Exact tool name of a read, e.g. "agenda.events.read".'),
+  op: z.string().min(1).max(160).describe('Exact tool name of a read, e.g. "os.events.list".'),
   args: z
     .record(
       parameter,

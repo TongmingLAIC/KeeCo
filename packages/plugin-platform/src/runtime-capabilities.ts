@@ -78,7 +78,7 @@ export function runtimeGraph(entries: readonly Entry[], owner?: StandardResource
     if (
       row.desiredState === 'uninstalled' ||
       row.observedState === 'tombstoned' ||
-      isWithdrawnBuiltinPackage(revision.packageKey) ||
+      isWithdrawnBuiltinPackage(revision.packageKey, owner?.hostFamily) ||
       hasUnsupportedBundleDeclaration(revision)
     )
       continue;

@@ -5,6 +5,7 @@ import { SessionActivityIndicator } from './SessionActivityIndicator';
 import { SessionHistoryLabel } from './SessionHistoryLabel';
 import { SidebarLoading } from './SidebarLoading';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { sessionTooltip } from '@keeco/shared/sessionTitle';
 import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Fragment, useEffect, useRef, useState } from 'react';
@@ -148,6 +149,7 @@ export function PinnedSessions({
                   className="sess-history-entry"
                   to={`/session/${encodeURIComponent(id)}`}
                   onClick={onOpen}
+                  title={sessionTooltip(session)}
                   aria-current={id === activeId ? 'page' : undefined}
                 >
                   <Pin size={14} />

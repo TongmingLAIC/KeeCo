@@ -332,21 +332,3 @@ async function authorizeEvidenceCopy(
   signal?.throwIfAborted();
   return supported ? true : 'unsupported';
 }
-
-/** Memory retains its original domain routing; copies share the same ledger checks. */
-export function authorizeMemoryCopy(
-  run: RunHistorySource,
-  copy: SessionToolEvidence,
-  ports: MemoryEvidenceLineagePorts,
-  signal?: AbortSignal,
-  ancestry: readonly string[] = []
-): Promise<boolean | 'unsupported'> {
-  return authorizeSessionEvidenceCopy(
-    run,
-    copy,
-    ports,
-    (tool) => tool === 'memory.read',
-    signal,
-    ancestry
-  );
-}

@@ -7,7 +7,7 @@ import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { hostPluginAuthority, hostPluginBinding } from './helpers/host-plugin.js';
 
-it('controls six native Bundles independently, rejects stale contributions and preserves shared Session storage', async () => {
+it('controls native Bundles independently, rejects stale contributions and preserves shared Session storage', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-native-bundles-'));
   const key = randomBytes(32);
   const start = () =>
@@ -65,10 +65,8 @@ it('controls six native Bundles independently, rejects stale contributions and p
     await host.pluginPlatform!.service.disable(actor, data.installationId, data.controlVersion);
     const beforeRestart = new Map<string, Awaited<ReturnType<typeof hostPluginBinding>>>();
     for (const [name, url] of [
-      ['directory', '/api/v1/personal-contacts'],
       ['whiteboard', '/api/v1/whiteboards'],
       ['meeting', '/api/v1/meetings'],
-      ['agenda', '/api/v1/meeting-agenda'],
       ['sessions', '/api/v1/sessions'],
       ['projects', '/api/v1/projects']
     ]) {

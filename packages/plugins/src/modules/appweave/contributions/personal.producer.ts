@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { PersonalProducer } from '../../../composition/slots/personal.producer.js';
-import { pluginFilesSchema } from '../../../composition/plugin-upload.js';
+import { pluginFilesSchema } from '@keeco/plugin-platform/composition';
 import { createAppWeavePlugin } from '../index.js';
 import { AppWeaveHost, type AppWeaveToolchain } from '../host/generated-plugins.js';
 import { appweaveTools } from '../host/tools.js';

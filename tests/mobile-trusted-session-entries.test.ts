@@ -29,8 +29,6 @@ import {
   type TrustedHostTimer
 } from '../apps/mobile/host/trusted-engine-host.js';
 import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
-import { openTrustedTodoReminders } from '../packages/plugins/src/modules/personal-todos/mobile-reminders.js';
-import notifications from '../packages/plugins/src/modules/notifications/contributions/mobile.host.js';
 import { readHostBundle } from '../packages/plugins/src/composition/host-bundle.js';
 
 /**
@@ -2180,7 +2178,7 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
   });
 });
 
-describe('trusted todo entries', () => {
+describe('trusted application entries', () => {
   it('controls sessions, projects and meetings through the same durable Bundle owner', async () => {
     await withFile(async (path) => {
       let engine = await freshHost(path, Date.now());
@@ -2238,367 +2236,55 @@ describe('trusted todo entries', () => {
       }
     });
   });
-  it('restores the original Bundle receipts and fences an explicit stop after restart', async () => {
-    await withFile(async (path) => {
-      let engine = await freshHost(path, Date.now());
-      let db: DatabaseSync | undefined;
-      try {
-        await ok(engine.host, 'owner.bootstrap', null);
-        expect(await ok(engine.host, 'todo.list', {})).toMatchObject({ todos: [] });
-        expect(await ok(engine.host, 'contact.list', {})).toMatchObject({ contacts: [] });
-        expect(await ok(engine.host, 'agenda.snapshot', {})).toHaveProperty('events');
-        expect(await ok(engine.host, 'notification.list', {})).toMatchObject({ data: [] });
-        await engine.close();
-        db = new DatabaseSync(path);
-        expect(
-          db.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'store_%'").all()
-        ).toHaveLength(0);
-        const original = db
-          .prepare(
-            "SELECT i.id FROM plugin_installations i JOIN plugin_packages p ON p.id = i.package_id WHERE p.package_key = '@keeco/plugins/todos'"
-          )
-          .get() as { id: string };
-        engine = await freshHost(path, Date.now());
-        await ok(engine.host, 'owner.bootstrap', null);
-        expect(await ok(engine.host, 'todo.list', {})).toMatchObject({ todos: [] });
-        expect(await ok(engine.host, 'contact.list', {})).toMatchObject({ contacts: [] });
-        expect(await ok(engine.host, 'agenda.snapshot', {})).toHaveProperty('events');
-        expect(await ok(engine.host, 'notification.list', {})).toMatchObject({ data: [] });
-        const { emptyTodoDetails } = await import('@keeco/contracts');
-        const command = {
-          title: '独立安装',
-          commandKey: 'installed-write',
-          details: emptyTodoDetails()
-        };
-        expect(await ok(engine.host, 'todo.create', command)).toHaveProperty('todo.id');
-        const installation = (
-          await ok(engine.host, 'plugin.installations.inspect', { id: original.id })
-        ).installation as { id: string; controlVersion: number };
-        expect(installation.id).toBe(original.id);
-        await ok(engine.host, 'plugin.installations.control', {
-          id: installation.id,
-          action: 'disable',
-          expectedControlVersion: installation.controlVersion
-        });
-        expect(
-          await ok(engine.host, 'todo.create', { ...command, commandKey: 'revoked-write' })
-        ).toMatchObject({ ok: false });
-        expect(db.prepare('SELECT count(*) n FROM personal_todos').get()?.n).toBe(1);
-      } finally {
-        db?.close();
-        await engine.close();
-      }
-    });
-  });
-
-  it('uses real portable persistence, owner IDs, retries, recurrence and restart', async () => {
-    await withFile(async (path) => {
-      let engine = await freshHost(path, Date.now());
-      try {
-        await ok(engine.host, 'owner.bootstrap', null);
-        const { emptyTodoDetails } = await import('@keeco/contracts');
-        const command = {
-          title: '手机待办',
-          commandKey: 'mobile-todo-one',
-          details: {
-            ...emptyTodoDetails(),
-            description: '原生宿主保存',
-            subtasks: [{ title: '验证重启', completed: false }]
-          }
-        };
-        const first = await ok(engine.host, 'todo.create', command);
-        expect(first, JSON.stringify(first)).not.toHaveProperty('ok', false);
-        const todo = first.todo as {
-          id: string;
-          revision: number;
-          details: { description: string; subtasks: { id: string }[] };
-        };
-        expect(isEntityId(todo.id)).toBe(true);
-        expect(isEntityId(todo.details.subtasks[0]!.id)).toBe(true);
-        expect((await ok(engine.host, 'todo.create', command)).todo).toMatchObject({ id: todo.id });
-        expect(await ok(engine.host, 'todo.create', { ...command, title: '变更' })).toMatchObject({
-          ok: false,
-          status: 409
-        });
-        await engine.close();
-        engine = await freshHost(path, Date.now());
-        await ok(engine.host, 'owner.bootstrap', null);
-        expect((await ok(engine.host, 'todo.get', { id: todo.id })).todo).toMatchObject({
-          id: todo.id,
-          details: { description: '原生宿主保存' }
-        });
-        const updated = await ok(engine.host, 'todo.update', {
-          id: todo.id,
-          title: command.title,
-          completed: true,
-          expectedRevision: 1
-        });
-        expect(updated.todo).toMatchObject({ completed: true, revision: 2 });
-        expect(
-          await ok(engine.host, 'todo.delete', { id: todo.id, expectedRevision: 2 })
-        ).toMatchObject({ deleted: true });
-        expect(await ok(engine.host, 'todo.list', {})).toMatchObject({ todos: [] });
-      } finally {
-        await engine.close();
-      }
-    });
-  });
 });
 
-describe('mobile personal applications', () => {
-  it('persists contacts and linked personal calendar events across host restarts', async () => {
-    await withFile(async (path) => {
-      let engine = await freshHost(path, Date.now());
-      try {
-        await ok(engine.host, 'owner.bootstrap', null);
-        const contact = (
-          await ok(engine.host, 'contact.create', {
-            name: '验收联系人',
-            email: 'person@example.test',
-            phone: '',
-            notes: '本机私人记录',
-            commandKey: 'contact-one'
-          })
-        ).contact as { id: string; revision: number };
-        expect(isEntityId(contact.id)).toBe(true);
-        const command = {
-          commandKey: 'event-one',
-          event: { title: '跟进', startsAt: '2026-12-01T08:00:00Z', endsAt: '2026-12-01T09:00:00Z' }
-        };
-        const event = (await ok(engine.host, 'agenda.create', command)).event as {
-          id: string;
-          sourceId: string;
-          revisionAt: string;
-        };
-        expect(isEntityId(event.id)).toBe(true);
-        expect((await ok(engine.host, 'agenda.create', command)).event).toMatchObject({
-          id: event.id
-        });
-        expect(
-          await ok(engine.host, 'agenda.create', {
-            ...command,
-            event: { ...command.event, title: '不同内容' }
-          })
-        ).toMatchObject({ ok: false, status: 409 });
-        const { emptyTodoDetails } = await import('@keeco/contracts');
-        const todo = (
-          await ok(engine.host, 'todo.create', {
-            title: '跟进待办',
-            commandKey: 'contact-event-todo',
-            details: {
-              ...emptyTodoDetails(),
-              people: [{ contactId: contact.id, name: '验收联系人' }],
-              links: [{ kind: 'calendar', target: event.id, label: '跟进' }]
-            }
-          })
-        ).todo as { id: string };
-        await engine.close();
-        engine = await freshHost(path, Date.now());
-        await ok(engine.host, 'owner.bootstrap', null);
-        expect(await ok(engine.host, 'contact.list', {})).toMatchObject({
-          contacts: [{ id: contact.id, name: '验收联系人' }]
-        });
-        expect(await ok(engine.host, 'agenda.snapshot', {})).toMatchObject({
-          events: [{ id: event.id }]
-        });
-        expect((await ok(engine.host, 'todo.get', { id: todo.id })).todo).toMatchObject({
-          details: { links: [{ target: event.id }] }
-        });
-        const mutation = {
-          kind: 'update',
-          commandKey: 'event-update',
-          expectedRevisionAt: event.revisionAt,
-          changes: { title: '已改期' }
-        };
-        expect(
-          await ok(engine.host, 'agenda.mutate', {
-            sourceId: event.sourceId,
-            eventId: event.id,
-            mutation
-          })
-        ).toMatchObject({ event: { title: '已改期' }, synchronization: 'complete' });
-        expect(
-          await ok(engine.host, 'agenda.mutate', {
-            sourceId: event.sourceId,
-            eventId: event.id,
-            mutation
-          })
-        ).toMatchObject({ event: { title: '已改期' } });
-        expect(
-          await ok(engine.host, 'agenda.mutate', {
-            sourceId: event.sourceId,
-            eventId: event.id,
-            mutation: { ...mutation, commandKey: 'stale', changes: { title: '旧版本覆盖' } }
-          })
-        ).toMatchObject({ ok: false, status: 409 });
-        expect(
-          await ok(engine.host, 'todo.links', { kind: 'calendar', target: event.id })
-        ).toMatchObject({ todos: [{ id: todo.id }] });
-        expect(await ok(engine.host, 'todo.capabilities', {})).toMatchObject({
-          reminders: 'in-app',
-          assignment: false
-        });
-        await ok(engine.host, 'todo.create', {
-          title: '手机到期提醒',
-          commandKey: 'mobile-due',
-          details: {
-            ...emptyTodoDetails(),
-            due: { kind: 'instant', value: new Date(Date.now() - 60000).toISOString() },
-            reminders: [0]
-          }
-        });
-        const notices = await ok(engine.host, 'notification.list', {});
-        expect(notices).toMatchObject({ data: [{ body: '手机到期提醒' }], unreadCount: 1 });
-        await ok(engine.host, 'todo.list', {});
-        expect(await ok(engine.host, 'notification.list', {})).toMatchObject({ unreadCount: 1 });
-        const [notice] = notices.data as Array<{ id: string }>;
-        const receipt = await ok(engine.host, 'notification.read', { id: notice!.id });
-        expect(Object.keys(receipt).sort()).toEqual(['id', 'readAt', 'updatedAt']);
-        expect(await ok(engine.host, 'notification.list', {})).toMatchObject({ unreadCount: 0 });
-      } finally {
-        await engine.close();
-      }
-    });
+it('keeps the notification records of the phone owner', async () => {
+  await withFile(async (path) => {
+    let engine = await freshHost(path, Date.now());
+    let db: DatabaseSync | undefined;
+    try {
+      const { scope } = await ok(engine.host, 'owner.bootstrap', null);
+      const { tenantId, userId } = scope as { tenantId: string; userId: string };
+      expect(await ok(engine.host, 'notification.list', {})).toMatchObject({ data: [] });
+      await engine.close();
+      db = new DatabaseSync(path);
+      const row = (owner: unknown, title: string) => {
+        const id = newEntityId();
+        db!
+          .prepare(
+            `INSERT INTO app_notifications(id,tenant_id,user_id,title,body,level,action_label,action_route,created_at,updated_at)
+             VALUES(?,?,?,?,'','info','','',?,?)`
+          )
+          .run(id, String(tenantId), String(owner), title, at, at);
+        return id;
+      };
+      const at = new Date().toISOString();
+      row(newEntityId(), '其他人的任务');
+      const id = row(userId, '任务已完成');
+      db.close();
+      engine = await freshHost(path, Date.now());
+      await ok(engine.host, 'owner.bootstrap', null);
+      expect(await ok(engine.host, 'notification.list', {})).toMatchObject({
+        data: [{ id, title: '任务已完成' }],
+        unreadCount: 1
+      });
+      const receipt = await ok(engine.host, 'notification.read', { id });
+      expect(Object.keys(receipt).sort()).toEqual(['id', 'readAt', 'updatedAt']);
+      expect(await ok(engine.host, 'notification.list', {})).toMatchObject({ unreadCount: 0 });
+    } finally {
+      await engine.close();
+    }
   });
 });
 
 it('keeps deferred mobile bundle bytes identical, stable, and private to each host', async () => {
-  const original = await readHostBundle('todos');
-  const mobile = await readHostBundle('todos', { deferFileDecoding: true });
+  const original = await readHostBundle('meeting');
+  const mobile = await readHostBundle('meeting', { deferFileDecoding: true });
   expect(structuredClone(mobile)).toEqual(original);
   const file = mobile.supply.files.find((item) => item.path === 'keeco.yaml')!;
   const bytes = file.content;
   expect(file.content).toBe(bytes);
   bytes.fill(0);
-  const fresh = await readHostBundle('todos', { deferFileDecoding: true });
+  const fresh = await readHostBundle('meeting', { deferFileDecoding: true });
   expect(structuredClone(fresh)).toEqual(original);
-});
-
-it('skips idle reminder scans, rechecks live admission and reconciles on resume', async () => {
-  vi.useFakeTimers();
-  const due = new Date(Date.now() + 80_000).toISOString();
-  const list = vi.fn().mockResolvedValue({ todos: [] });
-  const transaction = vi
-    .fn()
-    .mockResolvedValue([{}, { rows: [{ created_at: due, updated_at: due }] }]);
-  const access = vi.fn().mockResolvedValue({
-    owner: 'owner',
-    repo: { list },
-    live: { scope: { tenantId: newEntityId(), userId: newEntityId() } },
-    driver: { transaction }
-  });
-  const call = vi.fn().mockReturnValue('{"status":"scheduled"}');
-  const reminders = openTrustedTodoReminders(
-    { entries: new Map(), access },
-    { call },
-    notifications.value.notify
-  );
-  try {
-    await reminders.start();
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(list).toHaveBeenCalledOnce();
-    list.mockResolvedValue({
-      todos: [
-        {
-          id: newEntityId(),
-          title: 'test',
-          details: { due: { kind: 'instant', value: due }, reminders: [0] }
-        }
-      ]
-    });
-    await reminders.tick();
-    access.mockClear();
-    await vi.advanceTimersByTimeAsync(15_000);
-    expect(access).toHaveBeenCalledOnce();
-    expect(list).toHaveBeenCalledTimes(2);
-    expect(call).toHaveBeenCalledTimes(2);
-    const key = JSON.parse(call.mock.calls[1]![1]).reminders[0].key;
-    call.mockImplementation((operation) =>
-      JSON.stringify(operation === 'pending' ? { keys: [key] } : { status: 'scheduled' })
-    );
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(transaction).toHaveBeenCalledOnce();
-    expect(call).toHaveBeenLastCalledWith(
-      'replace',
-      JSON.stringify({ ownerId: 'owner', reminders: [], retain: [key] })
-    );
-    access.mockRejectedValueOnce(new Error('revoked'));
-    await vi.advanceTimersByTimeAsync(15_000);
-    expect(call).toHaveBeenLastCalledWith(
-      'replace',
-      JSON.stringify({ ownerId: 'owner', reminders: [] })
-    );
-    access.mockClear();
-    reminders.suspend();
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(access).not.toHaveBeenCalled();
-    list.mockResolvedValue({ todos: [] });
-    await reminders.start();
-    expect(list).toHaveBeenCalledTimes(4);
-    expect(call).toHaveBeenLastCalledWith(
-      'replace',
-      JSON.stringify({ ownerId: 'owner', reminders: [] })
-    );
-  } finally {
-    await reminders.close();
-    vi.useRealTimers();
-  }
-});
-
-it('projects native reminder replacement/cancellation and verifies notification navigation against the local owner', async () => {
-  await withFile(async (path) => {
-    let projection: {
-      ownerId: string;
-      reminders: { key: string; route: string; title: string; at: number }[];
-    } = { ownerId: '', reminders: [] };
-    let opened: string | null = null;
-    const facility: NonNullable<TrustedFacilities['reminders']> = {
-      call(operation, raw) {
-        const input = JSON.parse(raw);
-        if (operation === 'replace') {
-          projection = input;
-          return JSON.stringify({ status: 'scheduled' });
-        }
-        if (operation === 'take') {
-          const route = input.ownerId === projection.ownerId ? opened : null;
-          opened = null;
-          return JSON.stringify({ route });
-        }
-        return JSON.stringify({ status: 'granted' });
-      }
-    };
-    const engine = await freshHost(path, Date.now(), facility);
-    try {
-      await ok(engine.host, 'owner.bootstrap', null);
-      const { emptyTodoDetails } = await import('@keeco/contracts');
-      const result = await ok(engine.host, 'todo.create', {
-        title: '稍后提醒',
-        commandKey: 'native-projection',
-        details: {
-          ...emptyTodoDetails(),
-          due: { kind: 'instant', value: new Date(Date.now() + 3600000).toISOString() },
-          reminders: [0, 15]
-        }
-      });
-      const todo = result.todo as { id: string; revision: number; title: string };
-      expect(projection.reminders).toHaveLength(2);
-      expect(projection.reminders[0]?.key).toMatch(/^[a-f0-9]{64}$/);
-      opened = projection.reminders[0]!.route;
-      expect(await ok(engine.host, 'todo.reminders.open', {})).toEqual({
-        route: '/?homeView=todos&todoId=' + todo.id
-      });
-      expect(await ok(engine.host, 'todo.reminders.open', {})).toEqual({ route: null });
-      opened = '/?homeView=todos&todoId=00000000-0000-7000-8000-000000000001';
-      expect(await ok(engine.host, 'todo.reminders.open', {})).toEqual({ route: null });
-      await ok(engine.host, 'todo.update', {
-        id: todo.id,
-        title: todo.title,
-        completed: true,
-        expectedRevision: todo.revision
-      });
-      expect(projection.reminders).toEqual([]);
-    } finally {
-      await engine.close();
-    }
-  });
 });

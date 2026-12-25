@@ -28,6 +28,8 @@ import {
 import { cloneLoaderConfig, Loader, type EntryOptions } from '@keeco/cordis-plugin-loader/portable';
 import type { PluginDeclaration } from '@keeco/contracts';
 import type { CompiledProfile } from './profile-core.js';
+import { generationPorts } from './kernel-generation.js';
+import { installedPlugin, requestedCapabilities, type KernelPorts } from './kernel.js';
 import { bundleToolContract, verifyPluginCapabilities } from './runtime/plugin-capabilities.js';
 import { LlmRuntime } from './runtime/models.js';
 import { SystemPrompt } from './runtime/context.js';
@@ -83,7 +85,8 @@ export type GenerationState =
 /** Loader whose module table was preloaded from the package closure. */
 function makeControlledLoader(
   modules: ReadonlyMap<string, Plugin>,
-  contracts: ReadonlyMap<string, PluginDeclaration>
+  contracts: ReadonlyMap<string, PluginDeclaration>,
+  ports: KernelPorts
 ): typeof Loader {
   return class ControlledLoader extends Loader {
     [bundleToolContract](entry: EntryOptions) {
@@ -93,7 +96,7 @@ function makeControlledLoader(
       const plugin = modules.get(name);
       if (!plugin)
         throw new Error(`module ${name} is not part of this generation's package closure`);
-      return plugin;
+      return installedPlugin(plugin, ports, name);
     }
   };
 }
@@ -434,11 +437,13 @@ export class HarnessGeneration {
       // 2. Preload the module table from the locked closure. Entry names that
       //    are not in the closure fail HERE, before anything mounts.
       const modules = this.preparedModules;
+      const ports = generationPorts(this.rootCtx);
       for (const entry of this.spec.entries) {
         if (entry.disabled) continue;
         if (modules.has(entry.name)) continue;
-        const loaded = await this.spec.moduleResolver.import(entry.name);
-        modules.set(entry.name, unwrapPlugin(loaded));
+        const plugin = unwrapPlugin(await this.spec.moduleResolver.import(entry.name));
+        requestedCapabilities(plugin, ports, entry.name);
+        modules.set(entry.name, plugin);
       }
       // 3. Controlled Loader.
       const bundles =
@@ -457,7 +462,7 @@ export class HarnessGeneration {
           if (contracts.has(id)) throw Error(`Ambiguous Bundle ownership of entry ${id}`);
           contracts.set(id, bundle.declaration);
         }
-      const ControlledLoader = makeControlledLoader(modules, contracts);
+      const ControlledLoader = makeControlledLoader(modules, contracts, ports);
       this.loaderFiber = this.loaderScopeCtx.plugin(ControlledLoader);
       await this.loaderFiber;
       const loader = this.loaderFiber.ctx.loader as Loader;

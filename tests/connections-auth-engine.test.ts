@@ -85,7 +85,6 @@ function memoryCore(now: () => Date = () => new Date()) {
     string,
     { id: string; providerId: string; providerAppId: string; subject: string; label: string }
   >();
-  const preferences = new Map<string, unknown>();
   const store = {
     apps,
     connections,
@@ -330,13 +329,6 @@ function memoryCore(now: () => Date = () => new Date()) {
         }
       }
       return count;
-    },
-    async setPreference(record: unknown) {
-      preferences.set(JSON.stringify(record), record);
-      return undefined;
-    },
-    async preferenceOf() {
-      return null;
     }
   };
   return store;

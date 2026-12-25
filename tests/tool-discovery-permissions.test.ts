@@ -561,7 +561,7 @@ it('explains deferred project reads only when otherwise available and loads them
     expect(await f.discover({ query: 'remote files read' })).toMatchObject({
       loadedTools: ['files.read'],
       nextTool: 'files.read',
-      nextAction: 'Use this loaded operation directly.'
+      nextAction: 'Use this loaded operation.'
     });
     expect(await f.discover({ names: ['workspace.files.read', 'files.read'] })).toMatchObject({
       loadedTools: ['files.read'],

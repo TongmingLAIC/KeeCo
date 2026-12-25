@@ -93,14 +93,6 @@ export function useSessionWorkspace({
     overlay: Children.toArray(providers.map((provider) => provider.overlay)),
     renderTab(tab: SessionTab, actionsContainer: HTMLElement | null) {
       return providerFor(tab)?.renderTab?.(tab, actionsContainer);
-    },
-    guide(open: (tab: SessionTab) => void) {
-      const guides = providers.map((provider) => provider.guide?.(open));
-      return {
-        primaryAction: guides.find((guide) => guide?.primaryAction)?.primaryAction,
-        openChanges: guides.find((guide) => guide?.openChanges)?.openChanges,
-        extraActions: guides.flatMap((guide) => guide?.extraActions ?? [])
-      };
     }
   };
 }

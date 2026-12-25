@@ -1,6 +1,6 @@
 import type { StandardPluginService } from '@keeco/plugin-platform';
 import { inc, maxSatisfying } from 'semver';
-import type { GeneratedBundleInput } from '@keeco/plugins/composition/generated-installation-contracts';
+import type { GeneratedBundleInput } from '@keeco/plugin-platform/composition/portable';
 import type { PluginBrowserHost } from './plugin-browser-host.js';
 
 export async function installGeneratedBundle(

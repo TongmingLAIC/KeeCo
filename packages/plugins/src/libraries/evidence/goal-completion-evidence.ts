@@ -94,6 +94,7 @@ export async function goalCompletionEvidence(
     'agent.plan',
     'agent.finish',
     'tools.load',
+    'tools.script',
     ...catalogDiscoveryTools,
     'agent.result',
     'session.evidence.read'

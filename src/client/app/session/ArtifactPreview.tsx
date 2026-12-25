@@ -88,8 +88,10 @@ export function ArtifactIcon({ kind, size = 24 }: { kind: ArtifactKind; size?: n
 }
 
 /** Whether a source view exists beside the rendered view. */
-export function artifactHasSource(kind: ArtifactKind): boolean {
-  return kind === 'html' || kind === 'svg' || kind === 'markdown';
+export function artifactHasSource(kind: ArtifactKind, name: string): boolean {
+  return (
+    kind === 'html' || kind === 'svg' || kind === 'markdown' || filePreviewKind(name) === 'table'
+  );
 }
 
 export function ReadOnlyArtifactPreview({

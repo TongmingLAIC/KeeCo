@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { executionReceiptSchema, type ExecutionCommand } from '@keeco/contracts';
-import { createPluginTarget, type PluginExecutionTarget } from '@keeco/agent-runtime';
+import {
+  createPluginTarget,
+  executionValueDigest,
+  type PluginExecutionTarget
+} from '@keeco/agent-runtime';
 import {
   createMcpPluginExecutor,
   createMcpPluginExecutorResolver,
@@ -12,7 +16,13 @@ import {
   trustedPluginExecutors,
   unregisterTrustedPluginExecutorInstance
 } from '../apps/api/src/plugin-execution.js';
-import type { McpCallOutcome } from '@keeco/protocol-mcp';
+import {
+  MCP_OPERATION_KEY,
+  mcpInterfaceSchemaDigest,
+  type McpCallOutcome
+} from '@keeco/protocol-mcp';
+import { declaration, operationCatalog } from './fixtures/mcp-installed/operations.js';
+import { newEntityId } from '@keeco/ids';
 import {
   OPERATOR_SECRET,
   PACKAGE_KEY,
@@ -110,6 +120,138 @@ describe('MCP plugin executor: PluginExecutionTarget → InstalledMcpOwner → l
     expect(runtime.executor.operations.every((op) => op.sideEffect === 'external-unknown')).toBe(
       true
     );
+  });
+
+  it('rejects incomplete, contradictory or model-addressable reconciliation declarations before caching them', async () => {
+    const { row, revision } = await activate(h, peer);
+    const original = h.owner.readyComponents()[0]!;
+    const [submit, confirm, lookup] = operationCatalog();
+    for (const catalog of [
+      [submit, confirm],
+      [submit, { ...lookup, annotations: { readOnlyHint: false } }],
+      [submit, { ...lookup, _meta: { [MCP_OPERATION_KEY]: { ...declaration, check: true } } }],
+      [submit, { ...lookup, inputSchema: { ...lookup!.inputSchema, required: [] } }],
+      [
+        submit,
+        {
+          ...lookup,
+          inputSchema: {
+            ...lookup!.inputSchema,
+            properties: { orderId: { type: 'string' }, inputDigest: { type: 'string' } }
+          }
+        }
+      ],
+      [
+        submit,
+        { ...confirm, _meta: { [MCP_OPERATION_KEY]: { ...declaration, checkTool: 'different' } } },
+        lookup
+      ]
+    ]) {
+      peer.catalog = catalog;
+      await expect(
+        h.owner.listTools(invocationFor(row, revision), original.componentId)
+      ).rejects.toThrow(/operation/);
+      expect(h.owner.readyComponents()[0]!.tools).toEqual(original.tools);
+    }
+  });
+
+  it('resolves an operation only for its sealed MCP installation and forwards workflow facts without model input', async () => {
+    peer.catalog = operationCatalog();
+    const { row, revision } = await activate(h, peer);
+    const component = h.owner.readyComponents()[0]!;
+    const capability = 'plugin.' + standardMcpPluginKey(PACKAGE_KEY, component.componentId);
+    const dynamic = createPluginTarget([], undefined, [createMcpPluginExecutorResolver(h.owner)]);
+    const base = invocationFor(row, revision, {
+      operations: component.tools.map((tool) => tool.name)
+    });
+    const tool = {
+      ...base.tool!,
+      capability,
+      plugin: {
+        ...base.tool!.plugin!,
+        provider: {
+          definitionRevisionDigest: revision.digest,
+          providerRevisionId: component.componentId,
+          providerRevisionDigest: revision.digest,
+          kind: 'package' as const,
+          protocol: 'mcp' as const,
+          sourceId: row.id,
+          sourceRevisionId: component.componentId,
+          sourceRevisionDigest: revision.digest,
+          interfaceSchemaDigest: mcpInterfaceSchemaDigest(component.tools),
+          policyDigest: revision.digest
+        }
+      }
+    };
+    const projected = dynamic.describeCapability(capability)!;
+    expect(projected.wrappedArguments).toBe(true);
+    expect(projected.businessOperationForTool!(tool, 'submit')).toEqual(declaration);
+    expect(projected.businessOperationForTool!(tool, 'lookup')).toEqual({
+      ...declaration,
+      check: true
+    });
+    expect(
+      projected.businessOperationForTool!(
+        { ...tool, plugin: { ...tool.plugin, installationId: newEntityId() } },
+        'lookup'
+      )
+    ).toBeUndefined();
+    const args = { orderId: 'order-2' };
+    const businessOperation = {
+      operationId: newEntityId(),
+      inputDigest: executionValueDigest(args)
+    };
+    const command = (operation: string) =>
+      commandFor({ ...base, tool, callId: newEntityId() }, operation, args, {}, capability);
+    const proof = { ...businessOperation, status: 'not_applied', noLateEffect: true };
+    peer.handleTool = (name, meta) => ({
+      content: [],
+      ...(name === 'confirm' ? { isError: true } : {}),
+      structuredContent: {
+        [MCP_OPERATION_KEY]: {
+          ...(meta[MCP_OPERATION_KEY] as object),
+          status: 'not_applied',
+          noLateEffect: true
+        }
+      }
+    });
+    let refused = false;
+    expect(
+      (
+        await dynamic.execute(command('submit'), {
+          notDispatched: () => {
+            refused = true;
+          }
+        })
+      ).outcome
+    ).toBe('failed');
+    expect(refused).toBe(true);
+    expect(peer.calls).toHaveLength(0);
+    const write = command('submit');
+    expect((await dynamic.execute(write, { businessOperation })).outcome).toBe('succeeded');
+    expect(
+      (
+        await dynamic.execute(write, {
+          businessOperation: { ...businessOperation, operationId: newEntityId() }
+        })
+      ).outcome
+    ).toBe('failed');
+    expect((await dynamic.execute(command('confirm'), { businessOperation })).outcome).toBe(
+      'external-unknown'
+    );
+    let recorded: unknown;
+    expect(
+      (
+        await dynamic.execute(command('lookup'), {
+          businessOperation,
+          operationEvidence: (value) => {
+            recorded = value;
+          }
+        })
+      ).outcome
+    ).toBe('succeeded');
+    expect(recorded).toEqual(proof);
+    expect(peer.calls.map((call) => call.name)).toEqual(['submit', 'confirm', 'lookup']);
   });
 
   it('executes a sealed operation through the real target and returns the observed MCP result', async () => {

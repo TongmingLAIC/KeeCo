@@ -9,7 +9,7 @@ import {
   type ModelDispatchInput,
   type RunLedgerPort
 } from '@keeco/harness';
-import { isDriverState } from '@keeco/agent-runtime';
+import { isDriverState, runDeadlineAt } from '@keeco/agent-runtime';
 import {
   GRAPH_DRIVER_VERSION,
   graphModelInputCurrent,
@@ -142,6 +142,14 @@ export function createLocalFileModelInputValidator(options: {
         invocation.callId,
         sealedInput?.request
       );
+      if (!proof) {
+        const live = await store.getRun(invocation.runId);
+        const deadline = live && runDeadlineAt(live);
+        if (deadline && Date.now() >= deadline)
+          throw new Error(
+            `已达到这项任务的运行时限（${Math.max(1, Math.round((deadline - live.createdAt.getTime()) / 60_000))} 分钟），模型还没有完成回答。`
+          );
+      }
       if (
         !proof ||
         proof.generation !== invocation.generation ||

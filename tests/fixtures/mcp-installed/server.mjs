@@ -39,6 +39,7 @@ export function installedFixtureServer(peer, name = 'installed-mcp-fixture') {
   });
   server.setRequestHandler('tools/call', async (request, ctx) => {
     peer.calls.push({ name: request.params.name, arguments: request.params.arguments ?? {} });
+    if (peer.handleTool) return peer.handleTool(request.params.name, request.params._meta ?? {});
     switch (request.params.name) {
       case 'whoami':
         return { content: [{ type: 'text', text: peer.authorization() ?? '' }] };

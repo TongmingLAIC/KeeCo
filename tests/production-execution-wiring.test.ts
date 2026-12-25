@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
 import {
   boundedTestDatabase,
@@ -692,6 +693,7 @@ describePg('production API and worker execution composition', () => {
             const sessionStore = new PgSessionDelegationStore(pool);
             const admission = new PgSessionAdmission(pool);
             const execution = createAgentRunSessionExecutionPort({
+              recordedResults: recordedResultFacts,
               runs: lane.service,
               graphRuns: () => lane.graphRuns ?? null,
               runStore: new PgRunStore(pool),

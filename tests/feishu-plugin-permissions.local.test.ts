@@ -9,6 +9,7 @@ import {
   feishuMcpTools
 } from '../packages/plugins/src/modules/feishu/provider/mcp-tools.js';
 import { configSchema } from '@keeco/config';
+import { pluginAccountOperation } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { feishuMcpCatalog } from '@keeco/plugins/feishu';
 import { shippedDeclaration } from '@keeco/plugins/composition';
@@ -72,22 +73,23 @@ it(
         );
       expect(
         installed.map((entry: { source: { slug: string } }) => entry.source.slug).sort()
-      ).toEqual([
-        'feishu-inbox-review',
-        'feishu-knowledge-review',
-        'feishu-minutes-follow-up',
-        'feishu-todo-sync'
-      ]);
+      ).toEqual(['feishu-inbox-review', 'feishu-knowledge-review', 'feishu-minutes-follow-up']);
       for (const entry of installed) expect(entry.versions).toHaveLength(1);
       const registry = host.runtime.context.connections.registry;
       const declared: string[] = [];
       for (const cap of shippedDeclaration('feishu').capabilities) {
-        if (cap.kind !== 'connector') continue;
+        const account = pluginAccountOperation(cap);
+        if (!account) continue;
         declared.push(cap.id);
-        const operation = registry
-          .connectorOf(cap.connector!)
-          ?.operations.find((op) => op.id === cap.operation);
+        const connector = registry.connectorOf(account.connectorId);
+        const operation = connector?.operations.find((op) => op.id === account.operationId);
         if (!operation) throw new Error('Missing Feishu operation ' + cap.id);
+        expect(operation.dataClasses, cap.id).toEqual(account.dataClasses);
+        if (account.connectorId === 'feishu-mcp')
+          expect(operation.requiredScopeAlternatives, cap.id).toEqual(
+            account.permission.scopeAlternatives
+          );
+        expect(connector?.jobOperations?.includes(operation.id) ?? false).toBe(account.job);
         const alternatives =
           operation.requiredScopeAlternatives ?? (operation.requiredScopes.length ? [[]] : []);
         expect(
@@ -264,7 +266,7 @@ it(
           }
         };
         await expect(
-          access.invokeInstalledApplication({
+          access.invoke({
             scope,
             connectorId,
             operationId,
@@ -366,8 +368,10 @@ it(
             }),
             expect.objectContaining({
               id: 'feishu-application-calendar-write/delete-event',
-              title: '删除日程',
-              userAuthorization: true
+              title: '删除飞书日程',
+              userAuthorization: true,
+              appAuthorization: false,
+              requiredScopeAlternatives: [['calendar:calendar.event:delete'], ['calendar:calendar']]
             })
           ])
         });
@@ -380,8 +384,8 @@ it(
           [
             '查看日历列表',
             '查看日程',
-            '修改日程',
-            '删除日程',
+            '更新飞书日程',
+            '删除飞书日程',
             '阅读文档',
             '查看文档段落',
             '新建文档',

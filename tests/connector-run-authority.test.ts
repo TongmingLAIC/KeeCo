@@ -595,7 +595,37 @@ it('authorizes a resource request against the original native tool call, sealed 
       }
     }
   };
+  expect((await authority.evaluator.evaluate(req)).effect).toBe('deny');
+  const input = {
+    runId: claim.run.id,
+    callId: claim.call.id,
+    attemptId: claim.attempt.id,
+    generation: claim.run.leaseGeneration,
+    bindingDigest: claim.run.binding!.closureDigest,
+    connectorId: id,
+    selection: { kind: 'local' as const, connectionId },
+    account: {
+      scope: { providerId: 'archive', connectorIds: [id], installationId: binding.installationId },
+      subject: 'verified'
+    },
+    bundlePermission: req.context.bundlePermission
+  };
+  expect(
+    await store.bindRunConnection({
+      ...input,
+      bundlePermission: { ...input.bundlePermission, index: 1 }
+    })
+  ).toBeNull();
+  expect(await store.bindRunConnection(input)).toEqual(input.selection);
   expect((await authority.evaluator.evaluate(req)).effect).toBe('allow');
+  expect(
+    (
+      await authority.evaluator.evaluate({
+        ...req,
+        resource: { ...req.resource, id: newEntityId() }
+      })
+    ).effect
+  ).toBe('deny');
   expect(
     (
       await authority.evaluator.evaluate({

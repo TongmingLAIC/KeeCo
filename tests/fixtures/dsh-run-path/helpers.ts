@@ -869,6 +869,20 @@ export class MemoryRunLedger implements RunLedgerPort {
     this.events.push(`receipt:${record.callId}`);
   }
 
+  async settleInterruptedCalls(
+    ownership: SessionOwnershipRecord,
+    receipts: ReadonlyMap<string, DispatchReceipt>
+  ): Promise<void> {
+    for (const [callId, receipt] of receipts) {
+      const row = this.correlations.get(callId);
+      if (!row || row.receipt || row.writerFence === ownership.writerFence) continue;
+      row.dispatchState = receipt.outcome === 'external-unknown' ? 'external-unknown' : 'completed';
+      row.receipt = receipt;
+      row.receiptRecordedAt = new Date().toISOString();
+      if (callId.startsWith('tool:')) row.runtimeCallId ??= callId.slice(5);
+    }
+  }
+
   async loadCorrelations(
     runId: string,
     callIds?: readonly string[]

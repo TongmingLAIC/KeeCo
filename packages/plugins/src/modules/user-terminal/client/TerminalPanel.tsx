@@ -403,7 +403,7 @@ export default function TerminalPanel({
         <StatusNotice as="p" tone="error" role="alert">
           {error}{' '}
           {unavailable ? (
-            interfaceCopy('请在工作区新建终端。')
+            interfaceCopy('可以关闭此标签页。')
           ) : (
             <Button type="text" onClick={() => setRetry((n) => n + 1)}>
               {interfaceCopy('重新连接')}

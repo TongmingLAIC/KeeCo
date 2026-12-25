@@ -159,7 +159,7 @@ it.skipIf(!existsSync(configPath))(
                 });
               }
             },
-            openCode: async function* () {
+            readCode: async function* () {
               yield code;
             },
             targets: [target]

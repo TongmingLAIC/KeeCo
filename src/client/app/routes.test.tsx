@@ -26,7 +26,6 @@ describe('application routes', () => {
     '/permission-control?tab=grants',
     '/files/meetings',
     '/files/sources',
-    '/contacts',
     '/starmap'
   ])('offers guest sign-in at %s before loading account data', async (entry) => {
     const requestLogin = vi.fn();
@@ -128,7 +127,6 @@ describe('application routes', () => {
   });
 
   it('mounts plugin pages under their requested session, workspace or standalone layout', () => {
-    expect(matchRoutes(router.routes, '/session/agenda')?.at(-1)?.route.path).toBe('agenda');
     expect(matchRoutes(router.routes, '/session/123')?.at(-1)?.route.path).toBe(':sessionId');
     expect(matchedSurfaces('/files/meetings')).toContain('app');
     for (const path of ['/device/authorize', '/connections/result', '/agent-cards/example']) {

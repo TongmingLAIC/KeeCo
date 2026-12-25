@@ -525,8 +525,19 @@ it('resumes a session with the selected GitHub App account and rechecks its gran
     requirement: { reason: 'choose', candidates: [{ connectionId, serviceAuthorization: true }] }
   });
   expect(captureProviderUse).toHaveBeenCalledWith('github', scope);
-  expect(await service.prepare(selected)).toEqual({ kind: 'ready', selection });
-  expect(await service.prepare(request)).toEqual({ kind: 'ready', selection });
+  const ready = { kind: 'ready', selection, subject: JSON.stringify(['github', null, '1']) };
+  expect(await service.accounts(principal, 'github')).toMatchObject([
+    { connectionId, subject: ready.subject, usable: true }
+  ]);
+  expect(
+    await service.accounts(
+      { ...principal, initiator: { ...initiator, ownerId: newEntityId() } },
+      'github'
+    )
+  ).toEqual([]);
+  expect(await service.accounts(initiator, 'github')).toEqual([]);
+  expect(await service.prepare(selected)).toEqual(ready);
+  expect(await service.prepare(request)).toEqual(ready);
   await expect(
     service.prepare({
       ...selected,
@@ -565,9 +576,69 @@ it('resumes a session with the selected GitHub App account and rechecks its gran
       resource: { id: connectionId, type: 'legacy.github', scope }
     })
   );
+  f.get.mockResolvedValueOnce({ status: 401 }).mockResolvedValueOnce({ status: 401 });
+  await expect(invoke()).rejects.toMatchObject({
+    code: 'connection_reauth',
+    message: expect.stringMatching(/GitHub.*原账号.*重新授权/)
+  });
+  const next = await f.command('github', { action: 'start' });
+  f.exchange.mockResolvedValueOnce('other-account-token');
+  await f.callback('github', next.json().authorizeUrl);
+  const other = (await f.command('github', { action: 'complete' })).json().connection;
+  expect(other.connectionId).not.toBe(connectionId);
+  expect(other.status).toBe('active');
+  f.get.mockClear();
+  expect(await service.prepare(selected)).toMatchObject({
+    kind: 'required',
+    requirement: { reason: 'reauth', candidates: [{ connectionId, serviceAuthorization: true }] }
+  });
+  await expect(invoke()).rejects.toMatchObject({ code: 'connection_reauth' });
+  expect(await f.connections.refresh(f.tenantId, 'owner', connectionId)).toMatchObject({
+    status: 'expired'
+  });
+  expect(f.get).not.toHaveBeenCalled();
   await f.connections.disconnect(f.tenantId, 'owner', connectionId);
   f.get.mockClear();
   await expect(invoke()).rejects.toMatchObject({ code: 'connection_forbidden' });
+  expect(f.get).not.toHaveBeenCalled();
+});
+
+it('projects a terminal GitHub grant expiry before selection without contacting the provider', async () => {
+  const f = await fixture({ githubApp: true });
+  f.install();
+  f.exchange.mockResolvedValueOnce({
+    accessToken: 'isolated-provider-token',
+    expiresAt: Date.now() - 1000,
+    refreshToken: 'isolated-refresh-token',
+    refreshExpiresAt: Date.now() - 500
+  });
+  const { authorizeUrl } = (await f.command('github', { action: 'start' })).json();
+  await f.callback('github', authorizeUrl);
+  const { connectionId } = (await f.command('github', { action: 'complete' })).json().connection;
+  const scope = { tenantId: f.tenantId, userId: 'owner' };
+  const owner = await f.connections.authorizationOwner(f.tenantId, 'owner');
+  f.get.mockClear();
+  const refresh = vi.fn(async () => Response.json({ error: 'bad_refresh_token' }));
+  vi.stubGlobal('fetch', refresh);
+  expect(await f.connections.listServices(f.tenantId, 'owner')).toMatchObject([
+    { connectionId, status: 'expired' }
+  ]);
+  expect(
+    await f.connections.sessionAccounts(scope, owner, f.connections.personalConnectorOf('github')!)
+  ).toMatchObject([{ connectionId, status: 'reauth_required' }]);
+  await expect(
+    f.connections.invoke(
+      f.tenantId,
+      'owner',
+      { connectorId: 'github', connectionId, operations: ['repositories'] },
+      'repositories',
+      {}
+    )
+  ).rejects.toMatchObject({
+    code: 'connector_expired',
+    message: expect.stringMatching(/GitHub.*原账号.*重新授权/)
+  });
+  expect(refresh).not.toHaveBeenCalled();
   expect(f.get).not.toHaveBeenCalled();
 });
 

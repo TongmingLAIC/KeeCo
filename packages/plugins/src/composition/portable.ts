@@ -6,7 +6,7 @@ export {
   createUIPluginStateReader,
   uiPluginStateRoute,
   type UIPluginStateRouteContext
-} from './ui-state.js';
+} from '@keeco/plugin-platform/composition/portable';
 
 export {
   HostBundleOwner,
@@ -26,4 +26,8 @@ export { hostRosters } from './host-rosters.generated.js';
 
 export { createCordisInventory } from './cordis-inventory.js';
 
-export { trustedRouteEntry, refused, type TrustedRouteMount } from './mobile-route.js';
+export {
+  trustedRouteEntry,
+  refused,
+  type TrustedRouteMount
+} from '@keeco/plugin-platform/composition/portable';

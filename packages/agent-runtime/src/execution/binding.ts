@@ -495,10 +495,19 @@ const legacySessionPresetIds = [
   'web-development'
 ] as const;
 
+const sessionGuidanceVersions = [1, 2, 3, 4, 5] as const;
+export type SessionGuidanceVersion = (typeof sessionGuidanceVersions)[number];
+
+/** Whether the Run writes tools and history in the form that providers can cache across turns. */
+export const keepsToolList = (
+  binding: Pick<ExecutionBinding, 'sessionGuidanceVersion'> | null | undefined
+): boolean => binding?.sessionGuidanceVersion === 5;
+
 export interface ExecutionBinding {
   /** Omission preserves the original instructions and pre-dispatch feedback.
-   * Version 1 keeps those instructions with the current tool checks. */
-  readonly sessionGuidanceVersion?: 1 | 2 | 3 | 4;
+   * Version 1 keeps those instructions with the current tool checks. Version 5 also
+   * keeps one tool list for the session and repeats earlier turns as they were sent. */
+  readonly sessionGuidanceVersion?: SessionGuidanceVersion;
   readonly sessionContinuityVersion?: 1;
   /** Historical runs retain these sealed facts for continuation and replay. */
   readonly sessionPreset?: {
@@ -748,7 +757,8 @@ function assertDigest(value: string, field: string): void {
   if (!DIGEST.test(value)) throw new Error(`execution binding: ${field} must be sha256:<64 hex>`);
 }
 
-function stableStringify(value: unknown): string {
+/** Object keys in a fixed order, so the text survives a store that sorts them. */
+export function stableStringify(value: unknown): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
   if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
   const entries = Object.entries(value as Record<string, unknown>)
@@ -845,10 +855,7 @@ export function buildExecutionBinding(
   const inheritsSession = inheritsSessionCapabilities(source);
   if (
     source.sessionGuidanceVersion !== undefined &&
-    source.sessionGuidanceVersion !== 1 &&
-    source.sessionGuidanceVersion !== 2 &&
-    source.sessionGuidanceVersion !== 3 &&
-    source.sessionGuidanceVersion !== 4
+    !sessionGuidanceVersions.includes(source.sessionGuidanceVersion)
   )
     throw new Error('invalid_session_guidance_version');
   if (
@@ -1396,10 +1403,7 @@ export function isBindingIntact(binding: ExecutionBinding): boolean {
     return false;
   if (
     binding.sessionGuidanceVersion !== undefined &&
-    binding.sessionGuidanceVersion !== 1 &&
-    binding.sessionGuidanceVersion !== 2 &&
-    binding.sessionGuidanceVersion !== 3 &&
-    binding.sessionGuidanceVersion !== 4
+    !sessionGuidanceVersions.includes(binding.sessionGuidanceVersion)
   )
     return false;
   if (binding.schemaVersion === BINDING_SCHEMA_VERSION) {
@@ -1462,6 +1466,7 @@ export function invocationOf(
     modelIdentifier: model?.identifier ?? null,
     modelCatalogId: model?.modelCatalogId ?? null,
     modelSemanticDigest: model ? modelDispatchDigest(model) : null,
+    ...(keepsToolList(binding) ? { keepsToolList: true as const } : {}),
     ...(model?.modelCatalogId
       ? {
           modelRouting: {

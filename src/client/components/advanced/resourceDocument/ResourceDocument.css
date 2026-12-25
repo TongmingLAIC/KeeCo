@@ -77,6 +77,10 @@
 .theme-dark .resource-document {
   --ifm-background-color: transparent;
 }
+/* The app reset removes markers; task lists carry a class and keep their checkboxes instead. */
+.resource-document .markdown :is(ul, ol):not([class]) {
+  list-style: revert;
+}
 .resource-document .markdown > :first-child {
   margin-top: 0;
 }

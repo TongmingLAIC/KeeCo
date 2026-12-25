@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="384" role="img" viewBox="0 0 1120 384" aria-labelledby="title detail">
+  <title id="title">同一批配对采用三种提供策略的平均分</title>
+  <desc id="detail">满分一百。无技能三十三点九二，始终给匹配技能五十点五二，按其他模型历史筛选四十九点四六。筛选损失一点零六分。</desc>
+  <rect width="1120" height="384" rx="14" fill="#f2f7f8"/>
+  <g font-family="PingFang SC, Microsoft YaHei, sans-serif" fill="#153449" font-size="24">
+    <text x="34" y="43" font-weight="600">同一批 1,566 组配对的平均分</text>
+    <text x="1080" y="43" font-size="21" fill="#496675" text-anchor="end">横轴从 0 到 100 分</text>
+
+    <text x="34" y="99">不提供技能</text>
+    <rect x="284" y="76" width="664" height="26" rx="4" fill="#dce7eb"/>
+    <rect x="284" y="76" width="225.23" height="26" rx="4" fill="#73909c"/>
+    <text x="1080" y="99" font-weight="650" font-size="29" text-anchor="end" fill="#3c5767">33.92</text>
+    <text x="34" y="156">始终给匹配技能</text>
+    <rect x="284" y="133" width="664" height="26" rx="4" fill="#dce7eb"/>
+    <rect x="284" y="133" width="335.45" height="26" rx="4" fill="#006e61"/>
+    <text x="1080" y="156" font-weight="650" font-size="29" text-anchor="end" fill="#006e61">50.52</text>
+    <text x="34" y="213">按其他模型历史筛选</text>
+    <rect x="284" y="190" width="664" height="26" rx="4" fill="#dce7eb"/>
+    <rect x="284" y="190" width="328.41" height="26" rx="4" fill="#254a62"/>
+    <text x="1080" y="213" font-weight="650" font-size="29" text-anchor="end" fill="#254a62">49.46</text>
+    <path d="M34 243H1080" stroke="#bfd0d7" stroke-width="2"/>
+    <text x="34" y="285" font-weight="600">筛选规则对 453 组不提供技能</text>
+    <text x="1080" y="285" text-anchor="end" font-weight="600" fill="#8b4725">总体少得 1.06 分</text>
+    <text x="34" y="345" font-size="27" font-weight="600" fill="#006e61">45 组避开降分</text>
+    <text x="558" y="345" text-anchor="middle" font-size="27" font-weight="600" fill="#486170">327 组得分相同</text>
+    <text x="1080" y="345" text-anchor="end" font-size="27" font-weight="600" fill="#8b4725">81 组错过升分</text>
+  </g>
+</svg>

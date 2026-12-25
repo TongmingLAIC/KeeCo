@@ -16,6 +16,7 @@ import { loadConfig, configSchema } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { buildApp } from '../../apps/api/dist/app.js';
 import { dropTestSchema } from './drop-test-schema.mjs';
+import { openComputerTool, resumeWithTab } from './workspace-tabs.mjs';
 const schema = 'ix_tabs_' + randomBytes(5).toString('hex');
 const root = mkdtempSync(resolve(tmpdir(), 'keeco-ix-tabs-'));
 const output = resolve('.local/acceptance/interaction-tabs');
@@ -177,9 +178,7 @@ try {
   await page.screenshot({ path: resolve(output, 'session-initial.png'), fullPage: true });
   console.log('UI ' + base + ' ' + (await page.title()));
   await check('new tab opens a real browser canvas', async () => {
-    await page.getByRole('button', { name: '打开工作区', exact: true }).click();
-    await page.getByRole('button', { name: '打开标签页菜单', exact: true }).first().click();
-    await page.getByRole('menuitem', { name: '浏览器', exact: true }).click();
+    await resumeWithTab(page, 'session:new', { key: 'browser', kind: 'browser', title: '浏览器' });
     await page.getByRole('textbox', { name: '网址', exact: true }).fill(siteUrl + '/ui');
     const launched = waitResponse(
       (r) => r.request().method() === 'POST' && r.url().endsWith('/api/v1/interactions/resources')
@@ -334,9 +333,7 @@ try {
     ensure(launched.status === 201, 'native fixture launch ' + JSON.stringify(launched));
     const id = launched.body.resourceId;
     resources.add(id);
-    await page.getByRole('button', { name: '新建标签页', exact: true }).first().click();
-    await page.getByRole('button', { name: '打开标签页菜单', exact: true }).first().click();
-    await page.getByRole('menuitem', { name: 'Computer Use', exact: true }).click();
+    await openComputerTool(page);
     await page.locator('[data-resource-id="' + id + '"]').click();
     const frame = page.locator('.sess-interaction-workspace:visible .sess-ix-frame-img');
     await frame.waitFor();
@@ -411,9 +408,7 @@ try {
     };
   });
   await check('new tab opens a real native application', async () => {
-    await page.getByRole('button', { name: '新建标签页', exact: true }).first().click();
-    await page.getByRole('button', { name: '打开标签页菜单', exact: true }).first().click();
-    await page.getByRole('menuitem', { name: 'Computer Use', exact: true }).click();
+    await openComputerTool(page);
     const launched = waitResponse(
       (r) => r.request().method() === 'POST' && r.url().endsWith('/api/v1/interactions/resources')
     );

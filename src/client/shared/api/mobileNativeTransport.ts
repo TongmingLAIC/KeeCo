@@ -2,7 +2,6 @@ import { sessionItemsHttpQuerySchema } from '@keeco/contracts/session-events';
 import { isSetupLanguageProtocol } from '@keeco/contracts/language-protocol';
 import { builtinModelServiceRegistrations } from '@keeco/contracts/omniroute/model-service-setup.generated';
 import { mobileNativePersonalResponse } from './mobileNativePersonal';
-import { mobileNativeTodoResponse } from './mobileNativeTodos';
 import {
   accountLinkViewSchema,
   accountResourceActionSchema,
@@ -1075,19 +1074,9 @@ async function dispatchMobileNativeRequest(
     method,
     barePath,
     query,
-    body,
     signal
   );
   if (personalResponse) return personalResponse;
-  const todoResponse = await mobileNativeTodoResponse(
-    bridge,
-    method,
-    barePath,
-    query,
-    body,
-    signal
-  );
-  if (todoResponse) return todoResponse;
   const controlResponse = await mobileNativeControlResponse(
     bridge,
     method,

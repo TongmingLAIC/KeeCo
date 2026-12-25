@@ -1,3 +1,4 @@
+import type { CapabilityProjectSeed } from '@keeco/shared/pluginUI/sessionWorkspace';
 import { optionalContribution } from '@keeco/shared/pluginUI/discovery';
 import type { ProjectAppearance, ProjectView, ProjectCatalogView } from '@keeco/contracts';
 import type { ComponentType, MouseEvent } from 'react';
@@ -7,11 +8,6 @@ import type { DirectoryProject } from '../session/SessionDirectory';
 import type { SessionSummary } from '../session/types';
 
 export type ProjectFileAction = (path: string) => (() => void) | undefined;
-export interface LocalFolderSelection {
-  token: string;
-  path: string;
-  name: string;
-}
 interface SessionProjects {
   mobileDirectory(opts: {
     catalog: { projects: ProjectView[]; loading: boolean; error: string };
@@ -27,6 +23,11 @@ interface SessionProjects {
     names: Map<string, string>;
     waitingForProject: boolean;
   };
+  CapabilityProjectDialog: ComponentType<{
+    onClose(): void;
+    canAuthor: boolean;
+    seed?: CapabilityProjectSeed;
+  }>;
   CreateDialog: ComponentType<{
     open: boolean;
     onClose: () => void;

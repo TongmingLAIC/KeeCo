@@ -12,7 +12,12 @@ export default {
       {
         provider: { id: '@keeco/project-workspace', name: '项目文件与执行环境' },
         domain: '命令',
-        capabilities: ['project.process.run', { id: 'project.process.review', planEvidence: true }]
+        capabilities: [
+          'project.capability.verify',
+          'project.capability.run',
+          'project.process.run',
+          { id: 'project.process.review', planEvidence: true }
+        ]
       },
       {
         provider: { id: '@keeco/project-workspace', name: '项目文件与执行环境' },

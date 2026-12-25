@@ -799,7 +799,7 @@ describe('local owner execution evidence', () => {
       verifiedAt: new Date().toISOString()
     }
   });
-  it('seals only the chosen goal operation, its version and exact arguments', () => {
+  it('refuses a saved goal targeting the retired agenda plugin even if its arguments match', () => {
     const principal = { ...PRINCIPAL, source: 'automation', localOwnerAuthentication: local() };
     const capability = 'agenda.events.update';
     const tool = { capability, capabilityVersion: '1.0.0', plugin: null, operations: [] };
@@ -822,20 +822,10 @@ describe('local owner execution evidence', () => {
       decisionRevision: 1,
       argumentsDigest: executionValueDigest(args)
     };
-    const goalOperation = { ...pin, arguments: args };
-    const bind = (changes: Record<string, unknown>) =>
-      buildExecutionBinding(bindingInput({ principal, tools: [tool], goalOperation, ...changes }));
-    expect(isBindingIntact(bind({}))).toBe(true);
-    expect(isBindingIntact(bind({ goalOperation: pin }))).toBe(true);
-    const other = { ...tool, capability: 'agenda.events.delete' };
-    for (const change of [
-      { tools: [other], goalOperation: { ...goalOperation, capability: other.capability } },
-      { tools: [{ ...tool, capabilityVersion: '2.0.0' }] },
-      { tools: [tool, other] },
-      { goalOperation: { ...goalOperation, decisionRevision: 0 } },
-      { goalOperation: { ...goalOperation, arguments: { ...args, eventId: newEntityId() } } }
-    ])
-      expect(() => bind(change)).toThrow('invalid_goal_operation_binding');
+    for (const goalOperation of [pin, { ...pin, arguments: args }])
+      expect(() =>
+        buildExecutionBinding(bindingInput({ principal, tools: [tool], goalOperation }))
+      ).toThrow('invalid_goal_operation_binding');
   });
   it('seals a private copy of the owner and device proof', () => {
     const proof = local();

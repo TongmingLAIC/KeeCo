@@ -1,0 +1,7 @@
+{
+  "desktop-reminders": {
+    "shelf": "keeco",
+    "order": 155,
+    "examples": ["列出我没完成的提醒事项，按到期时间排序。", "明天上午九点提醒我提交周报。"]
+  }
+}

@@ -20,6 +20,7 @@ import {
 } from '@keeco/contracts/project-routes';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { mountHostRoutes } from './host-routes.js';
+import { CapabilityProjects } from './capability-projects.js';
 import { groupLocalProjectNavigation, projectNavigationPage } from './project-navigation.js';
 import type {
   ProjectApplicationGuard,
@@ -115,6 +116,12 @@ export function registerProjectRoutes(
     projectApplication?: ProjectApplicationGuard;
     localFolders?: LocalProjectFolders;
     workspaceFilesAvailable?: () => boolean;
+    capabilityAssets?: import('./capability-source.js').CapabilityAssets;
+    checkCapabilitySession?: (
+      actor: ProjectActor,
+      ownerId: string,
+      sessionId: string
+    ) => Promise<{ nextInputSeq: number } | null>;
     workspaceExecution?: Pick<LocalCodeExecution, 'review'>;
     workspaceEnvironments?: LocalProjectEnvironments;
     workspaceChanges?: Pick<LocalProjectChanges, 'observe'>;
@@ -405,6 +412,83 @@ export function registerProjectRoutes(
         throw new ProjectError('project_denied', '请从本机应用选择项目文件夹。');
     };
     if (storage.workspaceFilesAvailable) {
+      const accessFor = (action: Parameters<CapabilityProjects['handle']>[2]) =>
+        action === 'init' || action === 'save'
+          ? 'projects.files.write'
+          : action === 'check'
+            ? 'projects.files.read'
+            : 'projects.execute';
+      const capabilities = new CapabilityProjects(
+        projects,
+        localFolders,
+        {
+          async open(actor, projectId, action) {
+            const validate = async () => {
+              if (!projectApplication || !storage.workspaceFilesAvailable?.())
+                throw new ProjectError('project_unavailable', '工作区文件服务已停用。');
+              await projectApplication.withPermissions(
+                actor,
+                ['projects.read', 'projects.files.read'],
+                async () => undefined
+              );
+            };
+            await validate();
+            const folder = await localFolders.access(actor, projectId, accessFor(action));
+            return {
+              ...folder,
+              async validate() {
+                await validate();
+                await folder.validate();
+              }
+            };
+          },
+          async checkSession(actor, ownerId, sessionId) {
+            if (!storage.sessionApplication || !storage.checkCapabilitySession) return null;
+            const check = storage.checkCapabilitySession;
+            return storage.sessionApplication.withPermissions(
+              actor,
+              ['sessions.read', 'sessions.manage'],
+              () => check(actor, ownerId, sessionId)
+            );
+          }
+        },
+        storage.capabilityAssets
+      );
+      app.addHook('onClose', async () => capabilities.close());
+      const capability = (action: Parameters<CapabilityProjects['handle']>[2]) => {
+        const required: ProjectApplicationPermission[] = ['projects.read', 'projects.files.read'];
+        const permission = accessFor(action);
+        if (permission !== 'projects.files.read') required.push(permission);
+        return use(required, async (actor, request, reply) => {
+          requireLocalOrigin(request);
+          const local = request.localActor;
+          if (
+            !local ||
+            actor.tenantId !== local.tenantId ||
+            actor.userId !== local.userId ||
+            (await localFolders.ownerId(actor, idOf(request))) !== local.ownerId
+          )
+            throw new ProjectError('project_denied', '请从本机应用打开自己的项目。');
+          const controller = new AbortController();
+          const abort = () => controller.abort();
+          reply.raw.once('close', abort);
+          try {
+            return await sessionAccess(request, actor)(
+              action === 'trial' ? 'sessions.manage' : 'sessions.read',
+              () =>
+                capabilities.handle(actor, idOf(request), action, request.body, controller.signal)
+            );
+          } finally {
+            reply.raw.off('close', abort);
+          }
+        });
+      };
+      app.post('/api/v1/projects/:projectId/capability/init', capability('init'));
+      app.post('/api/v1/projects/:projectId/capability/check', capability('check'));
+      app.post('/api/v1/projects/:projectId/capability/run', capability('run'));
+      app.post('/api/v1/projects/:projectId/capability/test', capability('test'));
+      app.post('/api/v1/projects/:projectId/capability/save', capability('save'));
+      app.post('/api/v1/projects/:projectId/capability/trial', capability('trial'));
       app.post(
         '/api/v1/session-folders/choose',
         use([], async (actor, request) => {

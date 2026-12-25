@@ -1,3 +1,4 @@
+import { recordedResultFacts } from '@keeco/plugins/composition/recorded-results';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -1411,6 +1412,7 @@ it('carries the selected store instance through actual Session admission and Run
     authority: 'isolated-binding'
   });
   const execution = createAgentRunSessionExecutionPort({
+    recordedResults: recordedResultFacts,
     runs: runService,
     runStore: runs,
     workspaceId: w.execution.workspaceId,
@@ -1541,6 +1543,7 @@ it('commissions one signed statement through the native named Agent, and stops q
     authority: 'isolated-commission'
   });
   const execution = createAgentRunSessionExecutionPort({
+    recordedResults: recordedResultFacts,
     runs,
     runStore: ledger,
     workspaceId: scope.workspaceId,
@@ -1806,6 +1809,7 @@ it.each([
       defaultExecutionKind: () => 'harness'
     });
     const execution = createAgentRunSessionExecutionPort({
+      recordedResults: recordedResultFacts,
       runs: runService,
       runStore: runs,
       workspaceId: w.execution.workspaceId,

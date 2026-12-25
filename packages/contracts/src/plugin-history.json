@@ -52,6 +52,23 @@
       "message": "The generic HTTP plugin was withdrawn. Use web tools for public information or the plugin for the requested service."
     },
     {
+      "packages": ["@keeco/plugins/agenda"],
+      "message": "The agenda is now provided by the calendar of the operating system. Use the system calendar plugin."
+    },
+    {
+      "packages": ["@keeco/plugins/todos"],
+      "message": "To-dos are now provided by the operating system. Use the system reminders plugin."
+    },
+    {
+      "packages": ["@keeco/plugins/directory"],
+      "hosts": ["desktop", "mobile"],
+      "message": "Contacts are now provided by the operating system. Use the system contacts plugin."
+    },
+    {
+      "packages": ["@keeco/plugins/notifications"],
+      "message": "Notifications are now part of KeeCo itself and need no plugin."
+    },
+    {
       "packages": [
         "@keeco/lingji-community",
         "@keeco/bundle-lingji-community",

@@ -10,21 +10,6 @@ const file = (key: string): SessionTab => ({
   projectId: 'project',
   path: key
 });
-it('keeps a guide when opening elsewhere, switching tabs and restoring a closed tab', () => {
-  const { result } = renderHook(() => useWorkspaceTabs('guide-navigation'));
-  act(() => result.current.open(file('a')));
-  act(() => result.current.newTab());
-  const guide = result.current.active!;
-  act(() => result.current.open(file('a')));
-  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a', guide]);
-  act(() => result.current.open(file('b')));
-  act(() => result.current.close('b'));
-  act(() => result.current.restoreClosed(result.current.lastClosed!));
-  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a', guide, 'b']);
-  act(() => result.current.select(guide));
-  act(() => result.current.open(file('a'), { replaceTab: result.current.captureTarget(guide) }));
-  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a', 'b']);
-});
 it('retains the display mode while hidden and leaves it only when the last content tab closes', () => {
   const { result } = renderHook(() => useWorkspaceTabs('retained-mode'));
   act(() => result.current.open(file('a'), { full: true }));
@@ -38,15 +23,14 @@ it('retains the display mode while hidden and leaves it only when the last conte
   expect(result.current.full).toBe(false);
 });
 
-it('routes a delayed browser open to its originating chooser, not the currently selected guide', () => {
+it('routes a delayed browser open to its originating chooser, not the currently selected tab', () => {
   const { result } = renderHook(() => useWorkspaceTabs('delayed-navigation'));
   act(() => result.current.openTool('browser'));
   const browser = result.current.active!;
   const replaceTab = result.current.captureTarget(browser);
-  act(() => result.current.newTab());
-  const guide = result.current.active!;
+  act(() => result.current.open(file('later')));
   act(() => result.current.open(file('resource'), { replaceTab }));
-  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['resource', guide]);
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['resource', 'later']);
   expect(result.current.active).toBe('resource');
 });
 
@@ -63,29 +47,11 @@ it('rejects a completion from a closed occurrence even when the same chooser has
   expect(result.current.active).toBe(browser);
 });
 
-it('keeps the sole guide, collapses after closing the last content page, then opens a fresh guide', () => {
-  const { result } = renderHook(() => useWorkspaceTabs('last-tab'));
-  act(() => result.current.newTab());
-  const guide = result.current.active!;
-  act(() => result.current.closeMany([guide]));
-  expect(result.current.active).toBe(guide);
-  act(() =>
-    result.current.openTool('browser', { replaceTab: result.current.captureTarget(guide) })
-  );
-  act(() => result.current.close(result.current.active!));
-  expect(result.current.active).toBeNull();
-  expect(result.current.tabs).toEqual([]);
-  act(() => result.current.newTab());
-  expect(result.current.tabs.map((tab) => tab.kind)).toEqual(['start']);
-  expect(result.current.active).not.toBe(guide);
-});
-it('opens independent blank browsers and replaces only their own guide', () => {
+it('opens independent blank browsers', () => {
   const { result } = renderHook(() => useWorkspaceTabs('multiple-browsers'));
   act(() => result.current.openTool('browser'));
   const first = result.current.active!;
-  act(() => result.current.newTab());
-  const guide = result.current.captureTarget(result.current.active!);
-  act(() => result.current.openTool('browser', { replaceTab: guide }));
+  act(() => result.current.openTool('browser'));
   expect(result.current.tabs.map((tab) => tab.kind)).toEqual(['browser', 'browser']);
   expect(result.current.active).not.toBe(first);
   expect(result.current.tabs[0]!.key).toBe(first);
@@ -302,31 +268,19 @@ it('keeps live layout through first-send admission when browser storage is unava
   storage.mockRestore();
 });
 
-it('reuses an empty chooser, replaces it in place, and keeps full view through new and open', () => {
+it('replaces a blank browser in place and keeps full view', () => {
   const { result } = renderHook(() => useWorkspaceTabs('chooser'));
   act(() => result.current.open(file('a'), { full: true }));
-  act(() => {
-    result.current.newTab();
-    result.current.newTab();
-  });
-  expect(result.current.tabs.map((tab) => tab.kind)).toEqual(['project-file', 'start']);
+  act(() => result.current.openTool('browser'));
   expect(result.current.full).toBe(true);
-  const start = result.current.active!;
-  act(() => result.current.reorder(start, 'a'));
-  act(() => result.current.open(file('b'), { replaceTab: result.current.captureTarget(start) }));
+  const blank = result.current.active!;
+  act(() => result.current.reorder(blank, 'a'));
+  act(() => result.current.open(file('b'), { replaceTab: result.current.captureTarget(blank) }));
   expect(result.current.tabs.map((tab) => tab.key)).toEqual(['b', 'a']);
   expect(result.current.full).toBe(true);
   expect(result.current.lastClosed).toBeUndefined();
-  act(() => result.current.newTab());
-  act(() =>
-    result.current.open(file('a'), {
-      replaceTab: result.current.captureTarget(result.current.active!)
-    })
-  );
-  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['b', 'a']);
-  expect(result.current.active).toBe('a');
 });
-it('does not add empty tabs to document reopen history and resumes the selected document after hiding', () => {
+it('resumes the selected document after hiding', () => {
   const { result } = renderHook(() => useWorkspaceTabs('resume'));
   act(() => {
     result.current.open(file('a'));
@@ -337,10 +291,6 @@ it('does not add empty tabs to document reopen history and resumes the selected 
   expect(result.current.resumeKey).toBe('a');
   act(() => result.current.select(result.current.resumeKey!));
   expect(result.current.active).toBe('a');
-  act(() => result.current.newTab());
-  act(() => result.current.close(result.current.active!));
-  expect(result.current.lastClosed).toBeUndefined();
-  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a', 'b']);
   act(() => result.current.closeMany(['a', 'b']));
   expect(result.current.active).toBeNull();
   expect(result.current.resumeKey).toBeUndefined();
@@ -386,7 +336,6 @@ it('ignores delayed tab operations after switching sessions, even after returnin
   });
   const invokeStale = () => {
     stale.open(file('late'));
-    stale.newTab();
     stale.openTool('changes');
     stale.select('shared');
     stale.rename('shared', 'outdated');

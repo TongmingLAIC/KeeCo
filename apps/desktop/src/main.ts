@@ -4,7 +4,7 @@ import {
   readDesktopConnectionLink
 } from '@keeco/contracts/desktop-host';
 import { desktopLanguage, desktopText, type DesktopLanguage } from './localization.js';
-import { createSystemCalendar } from './system-calendar.js';
+import { createSystemRecords } from './system-records.js';
 import { createMeetingLauncher } from './meeting-launch.js';
 import { ListeningWindow } from './listening-window.js';
 import { createSystemProxyResolver } from './system-proxy.js';
@@ -90,7 +90,7 @@ import {
   type WindowActivityInput,
   type WindowActivitySnapshot
 } from './desktop-lifecycle-policy.js';
-import { AgendaNotifications } from './agenda-notifications.js';
+import { createSystemNotifications } from './system-notifications.js';
 import { NativeBrowserHost } from './native-browser.js';
 import { HostControlServer } from './host-control.js';
 import {
@@ -226,8 +226,6 @@ class DesktopHost {
   private caches: DesktopCacheMaintenance | undefined;
   private updates: DesktopUpdateController | null = null;
   private readonly args: DesktopArgs;
-  private agendaNotifications: AgendaNotifications | null = null;
-  private reminderExpiryTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly powerPause = new PowerPauseController();
   private readonly windowActivityTracker = new WindowActivityTracker();
   private cacheTimer: ReturnType<typeof setTimeout> | null = null;
@@ -321,7 +319,7 @@ class DesktopHost {
   private cancelRendererExitConfirmation: (() => void) | null = null;
   private recoveryDialogOpen = false;
   private navigationReady = false;
-  private pendingAgendaEvent: string | null = null;
+  private pendingRoute: string | null = null;
   private pendingConnectionLink: string | null = null;
 
   constructor(args: DesktopArgs) {
@@ -387,7 +385,6 @@ class DesktopHost {
     app.once('will-quit', () => {
       this.clearCacheMaintenanceTimer();
       this.clearHiddenSyncTimer();
-      this.clearReminderExpiryTimer();
       if (process.platform === 'darwin') {
         app.removeListener('did-resign-active', onDidResignActive);
         app.removeListener('did-become-active', onDidBecomeActive);
@@ -520,7 +517,6 @@ class DesktopHost {
           const report = await this.supervisor?.drain();
           if (!report?.clean) throw new Error('update_backend_drain_failed');
           this.quitting = true;
-          this.clearReminderExpiryTimer();
           this.clearCacheMaintenanceTimer();
         },
         recoverInstall: async () => {
@@ -610,7 +606,7 @@ class DesktopHost {
       !this.startupDark &&
       !nativeTheme.shouldUseDarkColors &&
       !this.pendingConnectionLink &&
-      !this.pendingAgendaEvent &&
+      !this.pendingRoute &&
       lastRestart !== null &&
       Date.now() - lastRestart >= RENDERER_RESTART_COOLDOWN_MS
     ) {
@@ -693,24 +689,26 @@ class DesktopHost {
     await this.prepareWorkspaceConfig();
     if (this.quitting) return;
 
-    const agendaNotifications = new AgendaNotifications({
-      supported: () => Notification.isSupported(),
-      create: (options) => new Notification(options),
-      open: (eventId) => {
+    const systemNotifications = createSystemNotifications({
+      create: (content) => new Notification(content),
+      watching: () => this.window?.isFocused() === true,
+      open: (route) => {
         const window = this.window;
         if (!window || window.isDestroyed() || this.quitting || !this.origin) return;
-        this.pendingAgendaEvent = eventId;
+        this.pendingRoute = route ?? null;
         this.dismissStartupPoster?.();
         this.show();
-        this.flushAgendaNavigation();
+        this.flushNavigation();
       }
     });
-    const systemCalendar = createSystemCalendar(
-      app.isPackaged
-        ? join(process.resourcesPath, 'native', 'system-calendar')
-        : join(app.getAppPath(), 'dist', 'native', 'system-calendar'),
-      platform === 'darwin'
-    );
+    const systemRecords = createSystemRecords({
+      platform,
+      executable: app.isPackaged
+        ? join(process.resourcesPath, 'native', 'system-records')
+        : join(app.getAppPath(), 'dist', 'native', 'system-records'),
+      temporary: app.getPath('temp'),
+      open: (path) => shell.openPath(path)
+    });
     const computerBinary = join(
       app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'dist'),
       'native',
@@ -770,12 +768,8 @@ class DesktopHost {
         applicationForProtocol: (url) => app.getApplicationNameForProtocol(url),
         openExternal: (url) => shell.openExternal(url)
       }),
-      systemCalendar,
-      syncAgendaReminders: async (batch) => {
-        const receipt = agendaNotifications.sync(batch);
-        this.scheduleReminderExpiry();
-        return receipt;
-      },
+      systemRecords,
+      ...(Notification.isSupported() ? { showNotification: systemNotifications.show } : {}),
       managedFiles: managedFileDelivery({
         ...fileHost,
         root: this.layout.root,
@@ -847,23 +841,20 @@ class DesktopHost {
       platform,
       log: (event, detail) => this.log(event, detail)
     }).catch((error: unknown) => {
-      systemCalendar.dispose();
-      agendaNotifications.dispose();
+      systemRecords.dispose();
+      systemNotifications.dispose();
       throw error;
     });
     if (this.quitting) {
       await control.close();
-      systemCalendar.dispose();
-      agendaNotifications.dispose();
+      systemRecords.dispose();
+      systemNotifications.dispose();
       return;
     }
     this.control = control;
-    this.agendaNotifications = agendaNotifications;
-    this.scheduleReminderExpiry();
     app.once('will-quit', () => {
-      this.clearReminderExpiryTimer();
-      agendaNotifications.dispose();
-      systemCalendar.dispose();
+      systemNotifications.dispose();
+      systemRecords.dispose();
     });
     this.log('host_prepared', this.config?.created ? 'config_created' : 'config_existing');
   }
@@ -1460,27 +1451,17 @@ class DesktopHost {
     }
   }
 
-  private flushAgendaNavigation(): void {
+  private flushNavigation(): void {
     const window = this.window;
-    if (
-      !this.navigationReady ||
-      !this.pendingAgendaEvent ||
-      !window ||
-      window.isDestroyed() ||
-      this.quitting
-    )
-      return;
-    const eventId = this.pendingAgendaEvent;
-    this.pendingAgendaEvent = null;
-    window.webContents.send(
-      HOST_IPC.navigate,
-      `/session/agenda?event=${encodeURIComponent(eventId)}`
-    );
+    const route = this.pendingRoute;
+    if (!this.navigationReady || !route || !window || window.isDestroyed() || this.quitting) return;
+    this.pendingRoute = null;
+    window.webContents.send(HOST_IPC.navigate, route);
   }
 
   private setMenuReady(ready: boolean): void {
     this.navigationReady = ready;
-    this.flushAgendaNavigation();
+    this.flushNavigation();
     this.flushConnectionLink();
     for (const item of Menu.getApplicationMenu()?.items ?? []) {
       for (const child of item.submenu?.items ?? []) {
@@ -1702,37 +1683,14 @@ class DesktopHost {
     });
   }
 
-  private clearReminderExpiryTimer(): void {
-    if (this.reminderExpiryTimer !== null) {
-      clearTimeout(this.reminderExpiryTimer);
-      this.reminderExpiryTimer = null;
-    }
-  }
-
-  private scheduleReminderExpiry(): void {
-    this.clearReminderExpiryTimer();
-    if (this.quitting) return;
-    const delayMs = this.agendaNotifications?.nextExpiryDelayMs();
-    if (delayMs === null || delayMs === undefined) return;
-    this.reminderExpiryTimer = setTimeout(() => {
-      this.reminderExpiryTimer = null;
-      this.agendaNotifications?.expire();
-      this.scheduleReminderExpiry();
-    }, delayMs + 50);
-    this.reminderExpiryTimer.unref();
-  }
-
   private handlePowerPauseChanged(paused: boolean): void {
     if (paused) {
-      this.scheduleReminderExpiry();
       this.clearCacheMaintenanceTimer();
       this.publishWindowActivity(undefined, true);
       return;
     }
     if (this.quitting) return;
     this.nativeBrowser.expireGrants();
-    this.agendaNotifications?.expire();
-    this.scheduleReminderExpiry();
     this.runCacheMaintenanceOnResumeOrRecovery();
     this.publishWindowActivity();
   }
@@ -2263,7 +2221,6 @@ class DesktopHost {
     this.quitting = true;
     this.clearCacheMaintenanceTimer();
     this.clearHiddenSyncTimer();
-    this.clearReminderExpiryTimer();
     this.cancelRendererExitConfirmation?.();
     this.cancelRendererExitConfirmation = null;
     if (this.rendererRecoveryTimer) clearTimeout(this.rendererRecoveryTimer);

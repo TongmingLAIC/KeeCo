@@ -1,8 +1,14 @@
-import { feishuModuleOfOperation, type HostNetworkResolver } from '@keeco/contracts';
+import {
+  feishuModuleOfOperation,
+  pluginContractOf,
+  type HostNetworkResolver
+} from '@keeco/contracts';
 import type { Plugin } from '@keeco/cordis';
 import {
   createPublicHttpsTransport,
+  mountAccountProvider,
   type AuthorizedFetch,
+  type ConnectorDefinition,
   type ProviderDefinition,
   type ProviderDefinitionHooks
 } from '@keeco/connections';
@@ -25,7 +31,7 @@ import { feishuMcpModules, feishuMcpTools } from './mcp-tools.js';
 import { createFeishuMcpConnector } from './mcp.js';
 import { createFeishuBotConnector } from './bot-attachment.js';
 import { createFeishuWhiteboardConnector } from './whiteboard.js';
-import { createFeishuCalendarPlugin } from './calendar.js';
+import { createFeishuNativeCalendarConnector } from './calendar.js';
 import { FEISHU_TOKEN_URL, parseFeishuOAuthToken, refreshFeishuCredential } from './oauth.js';
 import { readFeishuTenant } from './app-facts.js';
 import { refreshFeishuAppCredential } from './app-refresh.js';
@@ -645,32 +651,35 @@ export function createFeishuProviderPlugin(
 }
 
 export function createFeishuProviderManifestPlugin(
-  resolveSystemProxy?: HostNetworkResolver
+  resolveSystemProxy?: HostNetworkResolver,
+  calendar: 'native' | 'mounted' = 'native'
 ): Plugin.Object {
-  return feishuHostProvider(undefined, resolveSystemProxy);
+  return feishuHostProvider(
+    calendar === 'native' ? createFeishuNativeCalendarConnector() : undefined,
+    resolveSystemProxy
+  );
 }
 
 function feishuHostProvider(
-  calendar?: ReturnType<typeof createFeishuCalendarConnector>,
+  calendar?: ConnectorDefinition,
   resolveSystemProxy?: HostNetworkResolver
 ): Plugin.Object {
   return {
     name: 'keeco-feishu-provider',
     inject: ['connections'],
     async apply(ctx) {
-      // Desktop already owns the calendar adapter through its connection service.
-      if (calendar) ctx.connections.register(calendar);
-      ctx.connections.provider(feishuProviderDefinition(resolveSystemProxy));
-      await ctx.plugin(createFeishuCalendarPlugin());
-      ctx.connections.connector(createFeishuWorkspaceConnector());
-      ctx.connections.connector(createFeishuDriveConnector());
-      ctx.connections.connector(createFeishuSheetsConnector());
-      ctx.connections.connector(createFeishuBaseConnector());
-      ctx.connections.connector(createFeishuTaskConnector());
-      ctx.connections.connector(createFeishuMinutesConnector());
-      ctx.connections.connector(createFeishuWhiteboardConnector());
-      ctx.connections.connector(createFeishuMcpConnector(resolveSystemProxy));
-      ctx.connections.connector(createFeishuBotConnector());
+      mountAccountProvider(ctx, feishuProviderDefinition(resolveSystemProxy), [
+        ...(calendar ? [calendar] : []),
+        createFeishuWorkspaceConnector(),
+        createFeishuDriveConnector(),
+        createFeishuSheetsConnector(),
+        createFeishuBaseConnector(),
+        createFeishuTaskConnector(),
+        createFeishuMinutesConnector(),
+        createFeishuWhiteboardConnector(),
+        createFeishuMcpConnector(resolveSystemProxy, pluginContractOf(ctx.fiber)),
+        createFeishuBotConnector()
+      ]);
       await ctx.plugin(createFeishuApplicationReadersPlugin());
     }
   };

@@ -3,6 +3,9 @@ import type { ToolApprovalMode } from '@keeco/contracts';
 import type { ReactNode } from 'react';
 
 export const approvalFieldLabels: Record<string, string> = {
+  reference: '业务编号',
+  orderId: '订单号',
+  note: '备注',
   path: '文件',
   title: '标题',
   method: '方法',

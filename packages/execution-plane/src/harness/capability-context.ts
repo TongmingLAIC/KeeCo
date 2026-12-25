@@ -9,7 +9,7 @@ import {
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import type { AssembledContext } from '@keeco/harness/runtime/context';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
-import { sessionCatalogOwnsTool } from '@keeco/plugins/composition/tool-discovery';
+import { sessionCatalogOwnsTool } from '@keeco/plugin-platform/composition/portable';
 
 const sections = {
   skill: 'available_skills',
@@ -65,8 +65,15 @@ export function capabilityContexts(
   entries: readonly CapabilityEntry[],
   query?: string,
   preferred?: CapabilityEntry,
-  tools?: ReadonlySet<string>
+  tools?: ReadonlySet<string>,
+  /** Keep the listing the same for every request, and name what this one may need apart from it. */
+  fixed = false
 ): AssembledContext[] {
+  if (fixed) {
+    const listing = capabilityContexts(entries, undefined, undefined, tools);
+    const relevant = matchingCapabilities(entries, listing, query, preferred);
+    return relevant ? [...listing, relevant] : listing;
+  }
   const groups = (Object.keys(sections) as CapabilityEntry['kind'][]).map((kind) => {
     const tag = sections[kind];
     const items = [
@@ -141,4 +148,27 @@ export function capabilityContexts(
         ...catalogs
       ]
     : [];
+}
+
+/** Unlisted entries that match the request, and the one a strategy prefers. */
+function matchingCapabilities(
+  entries: readonly CapabilityEntry[],
+  listing: readonly AssembledContext[],
+  query: string | undefined,
+  preferred: CapabilityEntry | undefined
+): AssembledContext | undefined {
+  const listed = listing.map((context) => context.text).join('\n');
+  const unlisted = entries.filter((entry) => !listed.includes(JSON.stringify(entry.name.trim())));
+  const matches = query ? rankSessionCatalog(unlisted, query.slice(0, 500)).rows.slice(0, 5) : [];
+  const names = new Set([
+    ...(preferred ? [preferred.name] : []),
+    ...matches.map((entry) => entry.name)
+  ]);
+  return names.size
+    ? {
+        name: 'matching_capabilities',
+        interpolate: false,
+        text: `Capabilities that match this request: ${JSON.stringify([...names])}`
+      }
+    : undefined;
 }

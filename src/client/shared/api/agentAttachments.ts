@@ -171,17 +171,17 @@ export async function downloadAgentAttachment(
   signal?.throwIfAborted();
   const filename = name ?? (await getAgentAttachment(attachmentId, signal)).name;
   const blob = await readAgentAttachmentBlob(attachmentId, signal);
-  saveAttachment(blob, filename, signal);
+  saveBlob(blob, filename, signal);
 }
 
 export async function downloadCatalogAttachment(
   entry: Pick<FileEntry, 'id' | 'localFile' | 'name'>,
   signal?: AbortSignal
 ) {
-  saveAttachment(await readCatalogAttachmentBlob(entry, signal), entry.name, signal);
+  saveBlob(await readCatalogAttachmentBlob(entry, signal), entry.name, signal);
 }
 
-function saveAttachment(blob: Blob, filename: string, signal?: AbortSignal) {
+export function saveBlob(blob: Blob, filename: string, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');

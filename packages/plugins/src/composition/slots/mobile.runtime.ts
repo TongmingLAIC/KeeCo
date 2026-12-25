@@ -7,7 +7,7 @@ import type { BuiltinToolContribution } from '../../modules/types.js';
 import type { ToolDecisionPolicy } from '@keeco/harness/runtime/tools';
 import type { AccountConnections, OutboundCredentialPort } from '@keeco/identity/portable';
 import type { MobileEntries, MobileOwner } from './mobile.host.js';
-import type { TrustedRouteMount } from '../mobile-route.js';
+import type { TrustedRouteMount } from '@keeco/plugin-platform/composition/portable';
 
 export interface MobileDeviceDiscovery {
   instructions: string;

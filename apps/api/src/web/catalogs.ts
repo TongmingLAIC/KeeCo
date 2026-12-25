@@ -154,6 +154,7 @@ export async function composeCatalogs(d: PluginPlatformScope) {
   const documentStore = documentPluginHost?.store ?? null;
   // Notifications (P15 batch 1): database-backed only, owner-scoped self reads.
   const notifications = pool ? openNotificationDelivery(postgresEngine(pool)) : null;
+  if (notifications) runtime.kernel.notifications.connect(notifications);
   // KeeCoMem (P16): the memory Cordis plugins mount after collaboration
   // access exists. Without a database the routes stay unmounted (honest 404).
   // The fibers are disposed on shutdown before the pool ends.

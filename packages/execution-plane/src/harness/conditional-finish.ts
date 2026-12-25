@@ -5,7 +5,7 @@ import {
   type ToolExecutionFailure,
   type ToolExecutionResult
 } from '@keeco/harness/runtime/tools';
-import { finishConditionSchema } from '@keeco/plugins/composition/finish-policy';
+import { finishConditionSchema } from '@keeco/plugin-platform/composition/portable';
 import { nativeFinalizationRefusal, nativePlanState } from './plan-progress.js';
 
 /** Calls that belong to the conversation itself, or that only read behind a write-like declaration. */

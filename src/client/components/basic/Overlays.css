@@ -40,6 +40,9 @@
 .keeco-overlay-modal .ant-modal-footer > .ant-btn + .ant-btn {
   margin-inline-start: 0;
 }
+.keeco-overlay-borderless-buttons .keeco-button.ant-btn:disabled {
+  border-color: transparent;
+}
 .keeco-overlay-drawer .ant-drawer-content-wrapper {
   max-width: 100%;
 }

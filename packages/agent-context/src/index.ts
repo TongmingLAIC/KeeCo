@@ -73,6 +73,8 @@ type ReadDraftSource = <T>(
   operation: (signal: AbortSignal) => Promise<T>
 ) => Promise<T | undefined>;
 
+class InputCheckTimeout extends Error {}
+
 export interface AgentInputGuard extends AgentInputValidatorIdentity {
   validate(request: AgentInputRequest): Promise<void>;
 }
@@ -694,9 +696,23 @@ export class AgentContextService
     };
   }
 
+  /** A long conversation has many sources to check. Slow is not refused: check once more, longer. */
   async validateInput(
     request: AgentInputRequest,
     required: readonly AgentInputValidatorIdentity[] = []
+  ): Promise<readonly AgentInputValidatorIdentity[]> {
+    try {
+      return await this.checkInput(request, required, this.config.contributorTimeoutMs);
+    } catch (error) {
+      if (!(error instanceof InputCheckTimeout)) throw error;
+      return this.checkInput(request, required, this.config.contributorTimeoutMs * 3);
+    }
+  }
+
+  private async checkInput(
+    request: AgentInputRequest,
+    required: readonly AgentInputValidatorIdentity[],
+    timeoutMs: number
   ): Promise<readonly AgentInputValidatorIdentity[]> {
     if (!this.active) throw new Error('Context composer released');
     request.signal?.throwIfAborted();
@@ -717,8 +733,8 @@ export class AgentContextService
       ...(request.signal ? [request.signal] : [])
     ]);
     const timer = setTimeout(
-      () => controller.abort(new Error('Context input validation timed out')),
-      this.config.contributorTimeoutMs
+      () => controller.abort(new InputCheckTimeout('Context input validation timed out')),
+      timeoutMs
     );
     timer.unref();
     try {
@@ -727,6 +743,7 @@ export class AgentContextService
           guard.validate({
             ...referenceRequestFacts(request),
             ...(request.sessionContinuityVersion === 1 ? { sessionContinuityVersion: 1 } : {}),
+            ...(request.withheldHistory ? { withheldHistory: { ...request.withheldHistory } } : {}),
             transcript: structuredClone(request.transcript),
             signal
           })

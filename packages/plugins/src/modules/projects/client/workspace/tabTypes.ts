@@ -7,6 +7,7 @@ export const projectTabKinds = [
   'git',
   'project-files',
   'project-environment',
+  'project-capability',
   'project-reference'
 ] as const satisfies readonly ProjectTab['kind'][];
 export function isProjectTab(tab: TabIdentity): tab is ProjectTab {

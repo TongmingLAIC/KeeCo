@@ -1,9 +1,12 @@
 package ac.cn.tlaic.keeco
 
+import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.app.NotificationManager
 import android.app.UiAutomation
+import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.lifecycle.Lifecycle
@@ -28,6 +31,70 @@ class DeviceFacilitiesInstrumentedTest {
             SystemClock.sleep(100)
         }
         assertTrue("Native UI did not converge", check())
+    }
+
+    @Test
+    fun systemRecordPermissionsWithoutPrompting() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        assumeTrue(context.packageName.endsWith(".acceptance"))
+        val records = mapOf(
+            "calendar" to (Manifest.permission.READ_CALENDAR to Manifest.permission.WRITE_CALENDAR),
+            "contacts" to (Manifest.permission.READ_CONTACTS to Manifest.permission.WRITE_CONTACTS)
+        )
+        val permissions = records.values.flatMap { it.toList() } +
+            if (Build.VERSION.SDK_INT >= 33) listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList()
+        fun snapshot() = Triple(
+            permissions.associateWith { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED },
+            context.getSystemService(NotificationManager::class.java).areNotificationsEnabled(),
+            context.getSharedPreferences("keeco-device-access", Context.MODE_PRIVATE)
+                .getStringSet("asked", emptySet()).orEmpty().toSet()
+        )
+        val before = snapshot()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val native = KeecoDeviceFacilities()
+            try {
+                awaitCondition { scenario.state == Lifecycle.State.RESUMED }
+                val actions = JSONObject(native.call("describe", "{}")).getJSONObject("value").getJSONArray("actions")
+                val offered = (0 until actions.length()).map { actions.getString(it) }
+                for (action in listOf("calendar.read", "event.create", "contacts.read", "contact.create",
+                        "notification.schedule", "access.read")) assertTrue(action, action in offered)
+                val id = start(native, "access.read", JSONObject())
+                var result = poll(native, id)
+                awaitCondition {
+                    if (result.getString("status") == "pending") result = poll(native, id)
+                    result.getString("status") != "pending"
+                }
+                assertEquals("completed", result.getString("status"))
+                val rows = result.getJSONObject("data").getJSONArray("access")
+                val access = (0 until rows.length()).map { rows.getJSONObject(it) }
+                val (grants, notificationsEnabled, asked) = before
+                fun checkRow(name: String, state: String, limitedTo: String? = null) {
+                    val row = access.single { it.getString("permission") == name }
+                    assertEquals(name, state, row.getString("state"))
+                    if (limitedTo == null) assertTrue(name, !row.has("limitedTo"))
+                    else assertEquals(name, limitedTo, row.getString("limitedTo"))
+                }
+                for ((name, pair) in records) {
+                    val read = grants.getValue(pair.first)
+                    val write = grants.getValue(pair.second)
+                    when {
+                        read && write -> checkRow(name, "granted")
+                        read -> checkRow(name, "limited", "read")
+                        write -> checkRow(name, "limited", "write")
+                        pair.first in asked || pair.second in asked -> checkRow(name, "denied")
+                        else -> checkRow(name, "not-determined")
+                    }
+                }
+                val post = grants[Manifest.permission.POST_NOTIFICATIONS]
+                checkRow("notifications", when {
+                    notificationsEnabled && post != false -> "granted"
+                    post == false && Manifest.permission.POST_NOTIFICATIONS !in asked -> "not-determined"
+                    else -> "denied"
+                })
+                assertEquals(before, snapshot())
+            } finally { native.call("close", "{}") }
+        }
     }
 
     @Test

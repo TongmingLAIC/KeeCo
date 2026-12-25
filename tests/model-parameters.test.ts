@@ -7,6 +7,8 @@ import {
   resolveModelParameters,
   type ModelParameterProfile
 } from '@keeco/agent-runtime';
+import { sessionParameterDefaults } from '@keeco/contracts/omniroute/model-parameters';
+import { lowestEffort } from '@keeco/model-adapters';
 import { reasoningProfile } from './fixtures/model-parameters.js';
 
 const compile = (profile: ModelParameterProfile = reasoningProfile, extra = {}) =>
@@ -205,4 +207,28 @@ describe('model parameter compiler', () => {
       AgentRunService.digest(input)
     );
   });
+});
+
+it('chooses an effort only where the service offers one and states no default', () => {
+  const profile = (values: string[], preset?: string) =>
+    ({
+      controls: [
+        {
+          id: 'reasoning.effort',
+          widget: 'select',
+          options: values.map((value) => ({ value, label: value })),
+          ...(preset ? { default: preset } : {}),
+          bindings: []
+        }
+      ]
+    }) as unknown as ModelParameterProfile;
+  const glm = profile(['low', 'high', 'max']);
+  expect(sessionParameterDefaults(glm)).toEqual({ 'reasoning.effort': 'high' });
+  expect(sessionParameterDefaults(profile(['low', 'medium', 'high']))).toEqual({
+    'reasoning.effort': 'medium'
+  });
+  expect(sessionParameterDefaults(profile(['low', 'high'], 'low'))).toEqual({});
+  expect(sessionParameterDefaults(null)).toEqual({});
+  expect(lowestEffort(glm, { 'reasoning.effort': 'high' })).toEqual({ 'reasoning.effort': 'low' });
+  expect(lowestEffort(null, {})).toEqual({});
 });

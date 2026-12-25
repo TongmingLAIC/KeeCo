@@ -207,6 +207,9 @@ function observeView(record, body, protocol, requestBytes, readbacks) {
     } else messages.push(item);
   }
   const tools = body.tools ?? [];
+  const effort = body.output_config?.effort ?? body.reasoning_effort;
+  if (['minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(effort))
+    record.reasoningEffort = effort;
   record.schemaBytes = bytes(tools);
   record.anatomy = {
     requestBytes,
@@ -261,6 +264,7 @@ function observeView(record, body, protocol, requestBytes, readbacks) {
 function observeReply(record, protocol) {
   let usage;
   return (text) => {
+    if (protocol === 'openai.chat' && text === '[DONE]') return true;
     let item;
     try {
       item = JSON.parse(text);
@@ -288,6 +292,7 @@ function observeReply(record, protocol) {
       // Anthropic message_start input figures can be revised by message_delta.
       if (item.type !== 'message_start') record.usage = usageFromWire(usage, protocol);
     }
+    return protocol === 'anthropic.messages' && item.type === 'message_stop';
   };
 }
 
@@ -311,6 +316,7 @@ export async function observeLocalInference(upstream, options = {}) {
       if (!res.writableEnded) abort.abort();
     });
     const record = { usage: null, status: 'pending', reasoningCharacters: 0, answerCharacters: 0 };
+    let terminal = false;
     try {
       const identity = await options.identify?.(req);
       for (const field of [
@@ -397,13 +403,16 @@ export async function observeLocalInference(upstream, options = {}) {
           128 * 1024 * 1024,
           120_000,
           abort.signal
-        ))
-          accept(frame.data);
+        )) {
+          if (accept(frame.data)) terminal = true;
+        }
       } else if (stream) {
         accept(await new Response(stream).text());
       }
       res.end();
     } catch {
+      // The native reader may close as soon as it consumes the terminal frame, before HTTP EOF.
+      if (terminal && abort.signal.aborted) return;
       record.status = abort.signal.aborted ? 'canceled' : 'transport_error';
       if (!res.headersSent) res.writeHead(502).end();
       else res.destroy();

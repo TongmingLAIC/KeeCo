@@ -31,6 +31,7 @@ export function harnessAliases(repoRoot) {
     '@keeco/agent-context': resolve(repoRoot, 'packages/agent-context/src/index.ts'),
     '@keeco/config/context-schema': resolve(repoRoot, 'packages/config/src/context-schema.ts'),
     '@keeco/harness/portable': resolve(repoRoot, 'packages/harness/src/portable.ts'),
+    '@keeco/harness/kernel': resolve(repoRoot, 'packages/harness/src/kernel.ts'),
     '@keeco/cordis-plugin-loader/config-data': resolve(
       repoRoot,
       'packages/cordis-plugin-loader/src/config-data.ts'

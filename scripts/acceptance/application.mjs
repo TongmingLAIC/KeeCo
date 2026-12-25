@@ -183,7 +183,6 @@ try {
     : [
         '/',
         '/session',
-        '/session/agenda',
         '/profile',
         '/profile/devices',
         '/profile/connections',

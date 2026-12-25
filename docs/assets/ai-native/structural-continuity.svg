@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="414" role="img" viewBox="0 0 1120 414" aria-labelledby="title detail">
+  <title id="title">业务依据随结果交付，接收方保留采信权</title>
+  <desc id="detail">发布者提供效果与适用范围，接收方核实要求、依据与责任。变更后保留有效结论，重验受影响部分，未知事项交由指定人员核对。新的行动必须重新核实当前授权。</desc>
+  <rect width="1120" height="414" rx="14" fill="#f2f7f8"/>
+  <g font-family="PingFang SC, Microsoft YaHei, sans-serif" text-anchor="middle" fill="#153449">
+    <rect x="26" y="25" width="478" height="102" fill="#153449" rx="10"/>
+    <rect x="616" y="25" width="478" height="102" fill="#153449" rx="10"/>
+    <g font-size="26" fill="#fff" font-weight="600">
+      <text x="265" y="67">发布方说明已经发生的效果</text>
+      <text x="855" y="67">接收方决定可以沿用的范围</text>
+    </g>
+    <g font-size="22" fill="#ddf3f4">
+      <text x="265" y="104">业务事实、条件、版本与来源</text>
+      <text x="855" y="104">验收要求、例外与复核责任</text>
+    </g>
+    <path d="M517 75H599m-13-12 13 12-13 12" fill="none" stroke="#006e61" stroke-width="4"/>
+    <path d="M855 127V160H200V206M560 160V206M855 160H920V206" fill="none" stroke="#658994" stroke-width="2.5"/>
+    <rect x="465" y="141" width="190" height="39" rx="7" fill="#f2f7f8"/>
+    <text x="560" y="169" font-size="23" font-weight="600">变更后核对</text>
+    <path d="M191 198L200 208 209 198 M551 198L560 208 569 198 M911 198L920 208 929 198" fill="none" stroke="#658994" stroke-width="3"/>
+    <rect x="31" y="215" width="338" height="103" rx="9" fill="#d8efe8"/>
+    <text x="200" y="255" font-size="28" font-weight="650" fill="#00594f">保留</text>
+    <text x="200" y="294" font-size="23" fill="#00594f">依据和条件仍然成立</text>
+    <rect x="391" y="215" width="338" height="103" rx="9" fill="#e0ebf0"/>
+    <text x="560" y="255" font-size="28" font-weight="650" fill="#153449">重验</text>
+    <text x="560" y="294" font-size="23" fill="#153449">只重查受影响的要求</text>
+    <rect x="751" y="215" width="338" height="103" rx="9" fill="#f7e9db"/>
+    <text x="920" y="255" font-size="28" font-weight="650" fill="#77401e">待核</text>
+    <text x="920" y="294" font-size="23" fill="#77401e">信息不足，明确由谁核实</text>
+    <path d="M35 342H1085" stroke="#b9cdd1" stroke-width="2"/>
+    <text x="560" y="384" font-size="25" font-weight="600">历史判断可有条件沿用，每项新行动仍须核实当前授权</text>
+  </g>
+</svg>

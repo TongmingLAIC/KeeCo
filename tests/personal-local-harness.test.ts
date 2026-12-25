@@ -19,7 +19,7 @@ import type { SubmitRunInput } from '@keeco/agent-runtime';
 // ../packages/*/src imports made this whole file fail at module load whenever
 // a source path moved (the T1259 H04/H11/H18/H19 signature).
 import { SqlRunToolApprovalPort, type LocalRunLedger, runLedgerKey } from '@keeco/plugin-platform';
-import { SqliteRunStore } from '@keeco/agent-runtime';
+import { buildExecutionBinding, SqliteRunStore } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
 import { agentRuntimeTools } from '@keeco/plugins/sessions';
 import { SessionItemProjection, openSqliteSessionStore } from '@keeco/session';
@@ -729,6 +729,46 @@ describe('personal-local harness ledger (SQLite owner)', () => {
     }
   );
 
+  it.each(['succeeded', 'failed', 'cancelled'])(
+    'preserves the user answer when a trailing internal review is %s',
+    async (outcome) => {
+      const run = await seed();
+      const { ownership } = await claimRun(run.id);
+      const settle = () =>
+        ledger.settleBridgedRun(run.id, { output: null, writerFence: ownership.writerFence });
+      await database.query(
+        `INSERT INTO agent_call_correlations
+           (run_id, call_id, attempt_id, provider_or_tool, kind, dispatch_state, writer_fence,
+            intent, intent_recorded_at, receipt, receipt_recorded_at)
+         VALUES (?, 'answer', 'a1', 'model', 'model', 'completed', ?, NULL, ?, ?, ?),
+                (?, 'review', 'a2', 'model', 'model', 'in-flight', ?, ?, ?, NULL, NULL)`,
+        [
+          run.id,
+          ownership.writerFence,
+          iso(T0),
+          JSON.stringify({ outcome: 'succeeded', result: { text: 'File saved' } }),
+          iso(T0),
+          run.id,
+          ownership.writerFence,
+          JSON.stringify({ request: { purpose: 'tool-review' } }),
+          iso(T0)
+        ]
+      );
+      expect(await settle()).toMatchObject({ settled: false, blocked: 'in-flight' });
+      await database.query(
+        `UPDATE agent_call_correlations SET dispatch_state='completed', receipt=?, receipt_recorded_at=?
+         WHERE run_id=? AND call_id='review'`,
+        [
+          JSON.stringify({ outcome, result: { text: 'internal review' } }),
+          iso(new Date(+T0 + 1)),
+          run.id
+        ]
+      );
+      expect(await settle()).toEqual({ settled: true, outcome: 'succeeded' });
+      expect((await store.getRun(run.id))?.output).toBe('File saved');
+    }
+  );
+
   it('writer release cannot overtake a settlement that already verified its fence', async () => {
     const run = await seed();
     const { ownership } = await claimRun(run.id);
@@ -953,6 +993,336 @@ describe('personal-local harness ledger (SQLite owner)', () => {
     expect(JSON.parse(String(saved.failure)).message).toBe(failure.failureMessage);
   });
 
+  it('blocks a new call id for an unconfirmed external write but permits a separate lookup', async () => {
+    const run = await seed();
+    const { ownership } = await claimRun(run.id);
+    const write = {
+      runId: run.id,
+      callId: 'tool:post',
+      attemptId: 'post-attempt',
+      kind: 'tool' as const,
+      providerOrTool: 'counter.post',
+      writerFence: ownership.writerFence,
+      intent: {
+        sideEffect: 'external-unknown' as const,
+        schemaDigest: 'fixture-schema',
+        executionPin: { capability: 'plugin.counter', operation: 'post' },
+        arguments: { reference: 'A', amount: 1 }
+      }
+    };
+    expect((await ledger.beginDispatch({ ...write, ownership })).state).toBe('new');
+    await ledger.recordReceipt(write, { outcome: 'external-unknown', reason: 'host_interrupted' });
+    const retry = {
+      ...write,
+      ownership,
+      callId: 'tool:retry',
+      attemptId: 'retry-attempt',
+      intent: { ...write.intent, arguments: { amount: 1, reference: 'A' } }
+    };
+    expect(await ledger.beginDispatch(retry)).toEqual({
+      state: 'refused',
+      reason: 'prior-effect-unconfirmed'
+    });
+    expect(
+      await ledger.beginDispatch({
+        ...retry,
+        providerOrTool: 'counter.post_alias',
+        intent: { ...retry.intent, arguments: { ...retry.intent.arguments, note: 'retry' } }
+      })
+    ).toEqual({ state: 'refused', reason: 'prior-effect-unconfirmed' });
+    expect(
+      (
+        await ledger.beginDispatch({
+          ...retry,
+          intent: { ...retry.intent, notDispatched: true }
+        })
+      ).state
+    ).toBe('new');
+    await ledger.recordReceipt(retry, { outcome: 'failed', reason: 'prior-effect-unconfirmed' });
+    const lookup = {
+      ...write,
+      callId: 'tool:check',
+      attemptId: 'check-attempt',
+      providerOrTool: 'counter.lookup',
+      intent: {
+        ...write.intent,
+        executionPin: { capability: 'plugin.counter', operation: 'lookup' }
+      }
+    };
+    expect((await ledger.beginDispatch({ ...lookup, ownership })).state).toBe('new');
+    await ledger.recordReceipt(lookup, { outcome: 'succeeded', result: { count: 1 } });
+    expect(
+      await ledger.settleBridgedRun(run.id, { output: null, writerFence: ownership.writerFence })
+    ).toEqual({ settled: true, outcome: 'failed' });
+  });
+
+  function operationFixture() {
+    const owner = newEntityId();
+    const installation = newEntityId();
+    const capability = 'plugin.counter';
+    const next = async (accountId = owner, installationId = installation) => {
+      const runId = newEntityId();
+      const principal = {
+        tenantId: 'tenant-a',
+        workspaceId: 'ws-1',
+        subject: { kind: 'user' as const, id: newEntityId() },
+        source: 'http-session' as const,
+        delegatedBy: null,
+        accountAuthentication: {
+          kind: 'account-session' as const,
+          accountId,
+          sessionId: newEntityId()
+        }
+      };
+      const binding = buildExecutionBinding({
+        principal,
+        agent: null,
+        model: null,
+        skills: [],
+        budget: BUDGET,
+        tools: [
+          {
+            capability,
+            capabilityVersion: '1.0.0',
+            operations: ['post', 'submit', 'lookup'],
+            plugin: {
+              installationId,
+              installationControlVersion: 1,
+              packageKey: 'counter',
+              packageVersion: '1.0.0',
+              packageDigest: 'sha256:' + '1'.repeat(64)
+            }
+          }
+        ],
+        targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
+        compilerVersion: 'execution-binding-compiler/v1'
+      });
+      await seed({
+        runId,
+        taskId: newEntityId(),
+        idempotencyKey: runId,
+        idempotencyDigest: runId,
+        principal,
+        binding,
+        tools: [capability],
+        executionKind: 'harness'
+      });
+      const { ownership } = await claimRun(runId, newEntityId());
+      return {
+        runId,
+        ownership,
+        writerFence: ownership.writerFence,
+        callId: newEntityId(),
+        attemptId: newEntityId(),
+        providerOrTool: 'counter.post',
+        kind: 'tool' as const,
+        intent: {
+          arguments: { reference: 'A', amount: 1 },
+          executionPin: { capability, operation: 'post' },
+          schemaDigest: 'fixture-schema',
+          sideEffect: 'external-unknown' as const
+        }
+      };
+    };
+    return { owner, next, capability };
+  }
+
+  it('fences the same outstanding operation across tasks without sharing results or blocking other business', async () => {
+    const { owner, next, capability } = operationFixture();
+    const a = await next();
+    const b = await next();
+    const refused = { state: 'refused', reason: 'prior-effect-unconfirmed' };
+    const attempts = await Promise.all([ledger.beginDispatch(a), ledger.beginDispatch(b)]);
+    expect(attempts.map((result) => result.state).sort()).toEqual(['new', 'refused']);
+    expect(attempts).toContainEqual(refused);
+    const [first, again] = attempts[0].state === 'new' ? [a, b] : [b, a];
+    await ledger.recordReceipt(first, { outcome: 'external-unknown', reason: 'host_interrupted' });
+    await ledger.settleBridgedRun(first.runId, { output: null, writerFence: first.writerFence });
+    const retry = {
+      ...again,
+      providerOrTool: 'post_alias',
+      intent: { ...again.intent, arguments: { amount: 1, reference: 'A' } }
+    };
+    expect(await ledger.beginDispatch(retry)).toEqual(refused);
+    const unsent = {
+      ...retry,
+      intent: {
+        ...retry.intent,
+        notDispatched: true as const,
+        priorEffectUnconfirmed: true as const
+      }
+    };
+    expect((await ledger.beginDispatch(unsent)).state).toBe('new');
+    await ledger.recordReceipt(unsent, { outcome: 'failed' });
+    const lookup = {
+      ...again,
+      callId: newEntityId(),
+      attemptId: newEntityId(),
+      intent: { ...again.intent, executionPin: { capability, operation: 'lookup' } }
+    };
+    expect((await ledger.beginDispatch(lookup)).state).toBe('new');
+    await ledger.recordReceipt(lookup, { outcome: 'succeeded', result: { count: 1 } });
+    await ledger.settleBridgedRun(again.runId, { output: null, writerFence: again.writerFence });
+    expect((await store.getRun(again.runId))?.failure?.code).toBe('unknown_side_effect');
+    expect((await ledger.beginDispatch(await next(newEntityId()))).state).toBe('new');
+    expect((await ledger.beginDispatch(await next(owner, newEntityId()))).state).toBe('new');
+    const other = await next();
+    other.intent.arguments.reference = 'B';
+    expect((await ledger.beginDispatch(other)).state).toBe('new');
+    await ledger.recordReceipt(other, { outcome: 'succeeded' });
+    const known = await next();
+    known.intent.arguments.reference = 'B';
+    expect((await ledger.beginDispatch(known)).state).toBe('new');
+  });
+
+  it('binds approval to the operation and reconciles a different tool only on exact provider evidence', async () => {
+    const { next, capability } = operationFixture();
+    const operation = {
+      scope: 'counter.register',
+      objectFields: ['reference'],
+      checkTool: 'lookup'
+    };
+    const call = async (action: string, reference = 'A', amount = 1) => {
+      const base = await next();
+      return {
+        ...base,
+        providerOrTool: action,
+        intent: {
+          ...base.intent,
+          arguments: { reference, amount },
+          executionPin: { capability, operation: action },
+          sideEffect: action === 'lookup' ? ('none' as const) : ('external-unknown' as const),
+          businessOperation:
+            action === 'lookup' ? { ...operation, check: true as const } : operation
+        }
+      };
+    };
+    const live = await call('post', 'live');
+    const dispatched = await ledger.beginDispatch(live);
+    if (dispatched.state !== 'new' || !dispatched.businessOperation)
+      throw new Error('missing operation');
+    const binding = dispatched.businessOperation;
+    for (const proof of [
+      { ...binding, status: 'not_applied' as const, noLateEffect: true as const },
+      { ...binding, status: 'applied' as const, postconditionsVerified: true as const }
+    ]) {
+      const read = await call('lookup', 'live');
+      expect(await ledger.beginDispatch(read)).toMatchObject({
+        state: 'new',
+        businessOperation: binding
+      });
+      await ledger.recordReceipt(read, { outcome: 'succeeded', operationEvidence: proof });
+      if (proof.status === 'not_applied')
+        expect(await ledger.beginDispatch(await call('submit', 'live'))).toEqual({
+          state: 'refused',
+          reason: 'prior-effect-unconfirmed'
+        });
+    }
+    await ledger.recordReceipt(live, { outcome: 'external-unknown' });
+    expect((await ledger.loadCorrelations(live.runId))[0]?.reviewedEffect).toBe('applied');
+    const original = await call('post');
+    const registration = {
+      ownership: original.ownership,
+      callId: original.callId,
+      tool: 'post',
+      capability,
+      operation: 'post',
+      arguments: original.intent.arguments,
+      declaration: operation
+    };
+    const ref = (await ledger.prepareOperation(registration))!;
+    expect(ref.operationId).toBeTruthy();
+    expect(await ledger.prepareOperation(registration)).toEqual(ref);
+    await expect(
+      ledger.prepareOperation({ ...registration, arguments: { reference: 'B' } })
+    ).rejects.toThrow('identity_changed');
+    expect(await ledger.beginDispatch(original)).toMatchObject({
+      state: 'new',
+      businessOperation: ref
+    });
+    await ledger.recordReceipt(original, { outcome: 'external-unknown' });
+    const blocked = { state: 'refused', reason: 'prior-effect-unconfirmed' };
+    expect(await ledger.beginDispatch(await call('submit', 'A', 2))).toEqual(blocked);
+    const other = await call('submit', 'B');
+    expect((await ledger.beginDispatch(other)).state).toBe('new');
+    await ledger.recordReceipt(other, { outcome: 'succeeded' });
+    for (const digest of ['wrong', ref.inputDigest]) {
+      const check = await call('lookup');
+      expect(await ledger.beginDispatch(check)).toMatchObject({
+        state: 'new',
+        businessOperation: ref
+      });
+      await ledger.recordReceipt(check, {
+        outcome: 'succeeded',
+        operationEvidence: {
+          ...ref,
+          inputDigest: digest,
+          status: 'applied',
+          postconditionsVerified: true
+        }
+      });
+      if (digest === 'wrong')
+        expect(await ledger.beginDispatch(await call('submit'))).toEqual(blocked);
+    }
+    expect(await ledger.beginDispatch(await call('submit'))).toMatchObject({
+      state: 'refused',
+      reason: 'prior-operation-confirmation-required'
+    });
+    expect(await ledger.beginDispatch(await call('post'))).toMatchObject({
+      state: 'completed',
+      receipt: { outcome: 'succeeded', previouslyApplied: true }
+    });
+    expect((await ledger.loadCorrelations(original.runId))[0]?.reviewedEffect).toBe('applied');
+    const reply = {
+      runId: original.runId,
+      ownership: original.ownership,
+      writerFence: original.writerFence,
+      kind: 'model' as const,
+      callId: newEntityId(),
+      attemptId: newEntityId(),
+      providerOrTool: 'model'
+    };
+    expect((await ledger.beginDispatch(reply)).state).toBe('new');
+    await ledger.recordReceipt(reply, { outcome: 'succeeded', result: { text: '核对完成' } });
+    expect(
+      await ledger.settleBridgedRun(original.runId, {
+        writerFence: original.writerFence,
+        output: '核对完成'
+      })
+    ).toMatchObject({ settled: true, outcome: 'succeeded' });
+  });
+
+  it('requires the initiating account and an explicit risk acknowledgement to release a pending operation', async () => {
+    const { owner, next } = operationFixture();
+    const original = await next();
+    await ledger.beginDispatch(original);
+    await ledger.recordReceipt(original, { outcome: 'external-unknown' });
+    const sessionId = newEntityId();
+    await database.query('UPDATE agent_runs SET session_id=? WHERE id=?', [
+      sessionId,
+      original.runId
+    ]);
+    const [pending] = await ledger.listPendingOperations(sessionId, owner);
+    expect(pending?.state).toBe('unknown');
+    expect(await ledger.listPendingOperations(sessionId, newEntityId())).toEqual([]);
+    const request = {
+      operationId: pending!.operationId,
+      decision: 'release' as const,
+      evidence: 'checked the original request'
+    };
+    expect(await ledger.resolvePendingOperation(sessionId, owner, request)).toBe(false);
+    const confirmed = { ...request, acknowledgeRisk: true };
+    expect(await ledger.resolvePendingOperation(sessionId, newEntityId(), confirmed)).toBe(false);
+    expect(await ledger.resolvePendingOperation(newEntityId(), owner, confirmed)).toBe(false);
+    expect(await ledger.resolvePendingOperation(sessionId, owner, confirmed)).toBe(true);
+    expect(await ledger.resolvePendingOperation(sessionId, owner, confirmed)).toBe(true);
+    expect(
+      await ledger.resolvePendingOperation(sessionId, owner, { ...confirmed, decision: 'applied' })
+    ).toBe(false);
+    expect(await ledger.listPendingOperations(sessionId, owner)).toEqual([]);
+    expect((await ledger.beginDispatch(await next())).state).toBe('new');
+  });
+
   it.each(['failed', 'external-unknown'] as const)(
     'settles corrected work with an earlier %s shell receipt according to its effect certainty',
     async (outcome) => {
@@ -1007,7 +1377,7 @@ describe('personal-local harness ledger (SQLite owner)', () => {
               ...record,
               ownership,
               intent: {
-                arguments: {},
+                arguments: tool === 'shell.run' ? { command: id } : {},
                 schemaDigest: 'fixture-schema',
                 sideEffect: tool === 'agent.finish' ? 'none' : 'external-unknown',
                 executionPin: { capability: tool }

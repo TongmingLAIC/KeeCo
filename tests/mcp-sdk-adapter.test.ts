@@ -8,6 +8,7 @@ import {
 } from '@modelcontextprotocol/server';
 import { SkillHubClient } from '@keeco/skills';
 import {
+  MCP_OPERATION_KEY,
   connectMcpInMemory,
   createMcpHttpClient,
   createMcpHttpHandler,
@@ -70,9 +71,24 @@ describe('KeeCo official MCP SDK adapter interoperability', () => {
   });
 
   it('serves a KeeCo tool to an independent SDK HTTP client and preserves tool errors', async () => {
+    const declaration = { scope: 'order.submit', objectFields: ['id'], checkTool: 'lookup' };
+    const ref = { operationId: 'host-operation', inputDigest: 'host-digest' };
     const handler = createMcpHttpHandler(
       () => {
         const server = createMcpToolServer(identity);
+        for (const name of ['submit', 'lookup'])
+          server.registerTool(
+            name,
+            {
+              inputSchema: z.strictObject({ id: z.string() }),
+              annotations: { readOnlyHint: name === 'lookup' },
+              businessOperation: declaration
+            },
+            (_args, context) => ({
+              content: [],
+              structuredContent: { [MCP_OPERATION_KEY]: context.businessOperation ?? null }
+            })
+          );
         server.registerTool(
           'read',
           {
@@ -99,6 +115,18 @@ describe('KeeCo official MCP SDK adapter interoperability', () => {
     });
     try {
       await client.connect(transport);
+      expect(
+        (await client.listTools()).tools.find((tool) => tool.name === 'lookup')?._meta?.[
+          MCP_OPERATION_KEY
+        ]
+      ).toEqual(declaration);
+      const query = { name: 'lookup', arguments: { id: 'order' } };
+      expect(
+        (await client.callTool({ ...query, _meta: { [MCP_OPERATION_KEY]: ref } })).structuredContent
+      ).toEqual({ [MCP_OPERATION_KEY]: ref });
+      expect((await client.callTool(query)).structuredContent).toEqual({
+        [MCP_OPERATION_KEY]: null
+      });
       expect((await client.listTools()).tools.find((tool) => tool.name === 'read')).toMatchObject({
         title: 'Read item',
         annotations: { readOnlyHint: true }

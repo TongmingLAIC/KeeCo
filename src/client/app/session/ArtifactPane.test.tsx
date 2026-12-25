@@ -126,8 +126,8 @@ describe('ArtifactPane', () => {
     expect(
       modes.closest('header')?.contains(screen.getByRole('heading', { name: 'canvas.html' }))
     ).toBe(true);
-    fireEvent.click(within(modes).getByRole('button', { name: '代码' }));
-    expect(within(modes).getByRole('button', { name: '代码' }).getAttribute('aria-pressed')).toBe(
+    fireEvent.click(within(modes).getByRole('button', { name: '源码' }));
+    expect(within(modes).getByRole('button', { name: '源码' }).getAttribute('aria-pressed')).toBe(
       'true'
     );
     expect(screen.getByLabelText('canvas.html 源码').textContent).toBe('<h1>Saved source</h1>');

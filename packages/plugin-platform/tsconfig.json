@@ -33,6 +33,21 @@
     },
     {
       "path": "../imports"
+    },
+    {
+      "path": "../agent-protocol"
+    },
+    {
+      "path": "../connections"
+    },
+    {
+      "path": "../cordis-plugin-loader"
+    },
+    {
+      "path": "../kernel-api"
+    },
+    {
+      "path": "../plugin-metadata"
     }
   ]
 }

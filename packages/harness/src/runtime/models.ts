@@ -2425,13 +2425,12 @@ async function* validateLlmStream(
 ): AsyncIterable<StreamChunk> {
   const open = new Map<number, string>();
   let usageSeen = false;
-  let confirmedTool = false;
   let finished = false;
   for await (const chunk of source) {
     if (finished) fail(`LLM stream emitted ${chunk.type} after terminal finish`);
     switch (chunk.type) {
       case 'stream-reset':
-        if (usageSeen || confirmedTool) fail('LLM stream reset after usage or tool confirmation');
+        if (usageSeen) fail('LLM stream reset after usage');
         open.clear();
         break;
       case 'block-start':
@@ -2457,7 +2456,6 @@ async function* validateLlmStream(
           fail(
             `LLM stream block-end index ${chunk.index} closes ${chunk.block.type}, expected ${blockType}`
           );
-        if (chunk.block.type === 'tool-call' && chunk.providerConfirmed) confirmedTool = true;
         open.delete(chunk.index);
         break;
       }
@@ -3153,16 +3151,24 @@ export class LlmRuntime extends Service {
    * dispatch.
    * @param config - provider/model route and optional request controls.
    * @param signal - optional cancellation for adapter-owned capability lookup.
+   * @param view - how the caller wants later tool declarations carried on any route.
    * @returns a prepared config and its registration-bound stream entry point.
    */
-  async prepareCall(config: LlmCallConfig, signal?: AbortSignal): Promise<PreparedLlmCall> {
+  async prepareCall(
+    config: LlmCallConfig,
+    signal?: AbortSignal,
+    view: Pick<LlmResolvedModelInfo, 'toolUpdate'> = {}
+  ): Promise<PreparedLlmCall> {
     const registration = this.registration(config.provider);
     const adapterCall = await registration.adapter.prepareCall(
       config.provider,
       config.model,
       signal
     );
-    const modelInfo = this.normalizeModelInfo(registration, config.model, adapterCall.model);
+    const modelInfo = {
+      ...this.normalizeModelInfo(registration, config.model, adapterCall.model),
+      ...view
+    };
     const resolved = this.resolveCallWithInfo(config, modelInfo);
     const resolvedConfig = freezeCallConfig(resolved.config);
     const context =

@@ -70,6 +70,147 @@ describe('apiOrgValidationIssues', () => {
   });
 });
 
+describe('enterprise and identity error code translations', () => {
+  it.each([
+    ['code_not_found', '企业邀请码不存在。'],
+    ['code_revoked', '企业邀请码已撤销。'],
+    ['code_expired', '企业邀请码已过期。'],
+    ['not_organization', '当前空间不是企业，无法使用企业邀请码。'],
+    ['already_member', '你已经是该企业成员。'],
+    ['account_authentication_required', '请先登录账号，再继续操作。'],
+    ['identity_unavailable', '身份服务暂不可用，请稍后重试。']
+  ])('translates %s instead of leaking the English server message', async (code, expected) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'Enterprise code server message';
+    const error = new ApiError(404, message, { error: { code, message } });
+    expect(error.message).toBe(expected);
+    expect(error.message).not.toContain(message);
+  });
+});
+
+describe('availability and gateway key error code translations', () => {
+  it.each([
+    ['email_otp_unavailable', '当前部署未启用邮箱验证码登录'],
+    ['password_reset_unavailable', '当前部署未启用密码重置'],
+    ['org_sync_unavailable', '组织同步未能完成'],
+    ['update_failed', '保存失败'],
+    ['invalid_provider', '服务提供商无效'],
+    ['seal_failed', '密钥加密失败'],
+    ['api_manage_required', '没有管理 API 的权限'],
+    ['gateway_api_key_not_found', 'API Key 不存在'],
+    ['gateway_api_key_forbidden', '当前服务账号无权执行此操作'],
+    ['gateway_unavailable', '密钥服务暂不可用'],
+    ['invalid_gateway_api_key_request', 'API Key 请求无效'],
+    ['gateway_key_expired', 'API Key 已过期'],
+    ['gateway_key_revoked', 'API Key 已撤销'],
+    ['gateway_key_rotation_due', 'API Key 需要轮换']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(503, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+});
+
+describe('organization sync error code translations', () => {
+  it.each([
+    ['invalid_snapshot', '组织数据快照无效或已过期'],
+    ['org_provider_unavailable', '飞书通讯录来源配置或凭据不可用'],
+    ['org_snapshot_too_large', '组织数据快照过大'],
+    ['org_source_reader_closed', '目录来源验证已结束'],
+    ['organization_required', '组织同步只能用于企业空间'],
+    ['replace_confirmation_required', '替换同步需要先确认'],
+    ['idempotency_conflict', '相同请求的内容不一致'],
+    ['invalid_sync_request', '组织同步请求无效'],
+    ['snapshot_conflict', '预览已过期或内容已变化'],
+    ['source_organization_conflict', '同步来源已切换到其他企业'],
+    ['target_team_missing', '同步目标团队不存在'],
+    ['target_team_conflict', '同步目标团队不可用'],
+    ['org_membership_conflict', '来源成员关系已不属于当前企业'],
+    ['org_email_conflict', '成员邮箱与已有账号或企业成员关系冲突']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(409, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+});
+
+describe('skill error code translations', () => {
+  it.each([
+    ['invalid_skill', '技能信息无效'],
+    ['skill_source_unavailable', '技能来源暂不可用'],
+    ['skill_forbidden', '没有管理技能的权限'],
+    ['skill_unauthorized', '请先登录后再操作技能'],
+    ['skill_not_found', '技能不存在或当前不可访问'],
+    ['skill_conflict', '技能内容已变化'],
+    ['skill_key_conflict', '技能标识已被占用'],
+    ['skill_unavailable', '技能服务暂不可用'],
+    ['skill_archived', '技能已归档'],
+    ['skill_revoked', '技能修订已停用'],
+    ['skill_bytes_missing', '技能文件缺失'],
+    ['revision_not_found', '技能版本不存在'],
+    ['invalid_revision', '技能版本无效'],
+    ['invalid_manifest', '技能清单无效'],
+    ['invalid_draft', '技能草稿无效'],
+    ['invalid_asset', '技能附件无效'],
+    ['hub_unavailable', '技能社区服务暂不可用'],
+    ['business_operation_not_implemented', '当前部署未提供此功能']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(400, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+});
+
+describe('knowledge error code translations', () => {
+  it.each([
+    ['tenant_context_required', '工作区'],
+    ['knowledge_unavailable', '知识库服务暂不可用'],
+    ['knowledge_forbidden', '没有访问或修改该知识库的权限'],
+    ['knowledge_name_required', '知识库名称'],
+    ['knowledge_owner_required', '个人知识库需要登录'],
+    ['knowledge_visibility_invalid', '知识库可见范围无效'],
+    ['knowledge_engine_config_immutable', '索引设置绑定后不可修改'],
+    ['knowledge_engine_config_invalid', '引擎配置无效'],
+    ['knowledge_engine_unavailable', '检索引擎暂不可用'],
+    ['knowledge_disabled', '知识库已停用'],
+    ['knowledge_index_unavailable', '索引尚未就绪'],
+    ['knowledge_query_required', '要检索的内容'],
+    ['knowledge_retrieval_failed', '检索失败'],
+    ['knowledge_source_identity_missing', '缺少来源文档'],
+    ['knowledge_result_invalid', '检索结果格式无效'],
+    ['knowledge_document_name_required', '文档名称'],
+    ['knowledge_document_not_found', '文档不存在'],
+    ['chunk_content_required', '内容片段'],
+    ['chunk_content_too_large', '超过长度上限'],
+    ['chunk_id_required', '缺少内容片段标识'],
+    ['resource_not_found', '资源不存在'],
+    ['resource_conflict', '资源已存在'],
+    ['invalid_limit', '数量限制参数无效'],
+    ['upload_file_required', '要上传的文件'],
+    ['upload_name_required', '文档名称'],
+    ['upload_type_unsupported', '不支持该文件类型'],
+    ['upload_read_failed', '读取上传文件失败'],
+    ['upload_too_large', '超过大小上限']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(400, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');

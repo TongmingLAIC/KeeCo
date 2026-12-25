@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { newEntityId } from '@keeco/ids';
 import type { SqliteDatabase } from '@keeco/storage';
 import { readHostBundle, type HostBundle } from '@keeco/plugins/composition';
-import type { PluginEngineCall } from '../../../composition/engine-contracts.js';
+import type { PluginEngineCall } from '@keeco/plugin-platform/composition/portable';
 import type { Page } from 'playwright';
 import { z } from 'zod';
 

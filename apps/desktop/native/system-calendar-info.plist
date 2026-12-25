@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>CFBundleIdentifier</key><string>com.keeco.desktop.calendar-helper</string>
-  <key>CFBundleName</key><string>KeeCo 日历</string>
-  <key>NSCalendarsUsageDescription</key><string>KeeCo 读取你选择的日历，用于整理日程和提醒会议。</string>
-  <key>NSCalendarsFullAccessUsageDescription</key><string>KeeCo 读取你选择的日历，用于整理日程和提醒会议。</string>
-</dict></plist>

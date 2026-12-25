@@ -2,6 +2,7 @@ import { nativeToolParameters } from './harness/tool-parameters.js';
 import { createHash } from 'node:crypto';
 import type { NativeToolInvoker } from './harness/native-tool-bridge.js';
 import { isDeepStrictEqual } from 'node:util';
+import { connectorAccount } from './connector-account.js';
 import { parseConnectorCapability } from '@keeco/contracts';
 import type {
   ExecutionCommand,
@@ -22,7 +23,13 @@ import type {
   RunRecord,
   ToolCapability
 } from '@keeco/agent-runtime';
-import { invocationOf, toolUserArguments, executionValueDigest } from '@keeco/agent-runtime';
+import {
+  invocationOf,
+  toolUserArguments,
+  executionValueDigest,
+  RunConnectionOperationConflict,
+  priorOperationReceipt
+} from '@keeco/agent-runtime';
 import {
   CONNECTOR_OPERATION_DEFAULT_VERSION,
   ConnectionError,
@@ -32,7 +39,7 @@ import {
   connectorToolCapabilities,
   type ConnectionInvocationService,
   type ConnectionInvocationAuthorityContext,
-  type ConnectorAdapter,
+  type ConnectorDefinition,
   type ConnectorAttachments,
   type ConnectorRegistry,
   type ConnectionOperations,
@@ -152,7 +159,7 @@ export class ConnectorToolTarget implements ExecutionTarget {
     const native = this.options
       .connectionInvocation?.()
       ?.operationOf(parsed.connectorId, parsed.operationId);
-    const adapter = this.options.connections()?.adapterOf(parsed.connectorId);
+    const adapter = this.options.connections()?.personalConnectorOf(parsed.connectorId);
     const operation = adapter?.operations.find((entry) => entry.id === parsed.operationId);
     // A shared capability id must have one approval/schema meaning in both lanes.
     if (
@@ -160,6 +167,7 @@ export class ConnectorToolTarget implements ExecutionTarget {
       operation &&
       (native.version !== (operation.version ?? CONNECTOR_OPERATION_DEFAULT_VERSION) ||
         native.effect !== operation.effect ||
+        !isDeepStrictEqual(native.businessOperation, operation.businessOperation) ||
         !isDeepStrictEqual(native.inputSchema, operation.inputSchema ?? {}))
     )
       return null;
@@ -168,6 +176,7 @@ export class ConnectorToolTarget implements ExecutionTarget {
         id: capabilityId,
         version: native.version,
         sideEffect: native.effect,
+        ...(native.businessOperation ? { businessOperation: native.businessOperation } : {}),
         title: native.title,
         description: native.description ?? native.title,
         ...(native.activity ? { activity: native.activity } : {}),
@@ -182,7 +191,7 @@ export class ConnectorToolTarget implements ExecutionTarget {
           throw new Error('Connector operations require sealed dispatch');
         }
       };
-    return adapter && operation ? describeAdapterCapability(adapter, operation) : null;
+    return adapter && operation ? describePersonalCapability(adapter, operation) : null;
   }
 
   async close(): Promise<void> {
@@ -271,9 +280,11 @@ export class ConnectorToolTarget implements ExecutionTarget {
     native?: NativeToolDispatchReference
   ): Promise<ExecutionReceipt> {
     const base = { attemptId: command.attemptId, leaseGeneration: command.leaseGeneration };
+    let writeReturned = false;
     // Pre-abort settles canceled with NO effect claim — the adapter was never
     // entered (§151: late responses for abandoned calls must not guess).
-    if (runtime?.signal?.aborted)
+    if (runtime?.signal?.aborted) {
+      runtime.notDispatched?.();
       return {
         ...base,
         outcome: 'canceled',
@@ -283,6 +294,7 @@ export class ConnectorToolTarget implements ExecutionTarget {
         },
         effectReport: { sideEffect: 'none', completed: false }
       };
+    }
     try {
       if (this.closed)
         throw new ConnectorToolError('connector_unavailable', 'Connector target is closed');
@@ -436,7 +448,7 @@ export class ConnectorToolTarget implements ExecutionTarget {
           );
           const result = await connectionLane.invoke({
             ...(attachments ? { attachments } : {}),
-            resolveBinding: async (resolve) => {
+            resolveBinding: async (resolve, subjectOf) => {
               const choice = native
                 ? await this.options.store.readNativeConnectionChoice(native)
                 : { kind: 'absent' as const };
@@ -445,7 +457,13 @@ export class ConnectorToolTarget implements ExecutionTarget {
                   'authorization_refused',
                   '连接请求已失效或尚未完成'
                 );
-              const pinned = await this.options.store.getRunConnection(run.id, parsed.connectorId);
+              const account = await connectorAccount(
+                this.options.store,
+                connectionLane,
+                run.id,
+                parsed.connectorId
+              );
+              const { pinned } = account;
               if (
                 pinned &&
                 choice.kind === 'selected' &&
@@ -490,6 +508,10 @@ export class ConnectorToolTarget implements ExecutionTarget {
                 bindingDigest: run.binding!.closureDigest,
                 connectorId: parsed.connectorId,
                 selection: selected,
+                account: account.verify(await subjectOf(selected.connectionId)),
+                ...(current.businessOperation
+                  ? { businessOperation: current.businessOperation }
+                  : {}),
                 ...(native ? { native } : {})
               });
               if (
@@ -557,6 +579,9 @@ export class ConnectorToolTarget implements ExecutionTarget {
               error: connectorFailure(error),
               effectReport: { sideEffect: effect, completed: false }
             };
+          runtime?.notDispatched?.();
+          if (error instanceof RunConnectionOperationConflict)
+            return priorOperationReceipt(command, error.state);
           if (
             runtime?.signal?.aborted ||
             (error instanceof ConnectionInvokeError && error.code === 'connector_canceled')
@@ -586,7 +611,7 @@ export class ConnectorToolTarget implements ExecutionTarget {
           'connector_unavailable',
           'Connector authorization service unavailable'
         );
-      const adapter = connections.adapterOf(parsed.connectorId);
+      const adapter = connections.personalConnectorOf(parsed.connectorId);
       if (!adapter)
         throw new ConnectorToolError(
           'connector_unknown',
@@ -622,6 +647,7 @@ export class ConnectorToolTarget implements ExecutionTarget {
         },
         this.options.invokeTimeoutMs
       );
+      writeReturned = sideEffect === 'external-unknown';
       const operation = adapter.operations.find((entry) => entry.id === parsed.operationId)!;
       const resultFailure = adapter.resultFailure?.(parsed.operationId, output);
       if (resultFailure)
@@ -642,13 +668,14 @@ export class ConnectorToolTarget implements ExecutionTarget {
       };
     } catch (error) {
       const failure = connectorFailure(error);
-      if (error instanceof ConnectorEffectUnknownError)
+      if (error instanceof ConnectorEffectUnknownError || writeReturned)
         return { ...base, outcome: 'external-unknown', error: failure };
+      runtime?.notDispatched?.();
       // A cancel that reached the adapter settles canceled, effect honestly
       // unknown when the operation could have performed one.
       const operation = parseConnectorCapability(command.capabilityId);
       const adapter = operation
-        ? (this.options.connections()?.adapterOf(operation.connectorId) ?? null)
+        ? (this.options.connections()?.personalConnectorOf(operation.connectorId) ?? null)
         : null;
       const effect =
         adapter && operation
@@ -672,15 +699,15 @@ export class ConnectorToolTarget implements ExecutionTarget {
   }
 }
 
-/** Shared by the target and the app-side submission resolver (one shape). */
-export function describeAdapterCapability(
-  adapter: ConnectorAdapter,
+function describePersonalCapability(
+  adapter: ConnectorDefinition,
   operation: ConnectorOperation
 ): ToolCapability {
   return {
     id: `connector.${adapter.id}.${operation.id}`,
     version: operation.version ?? CONNECTOR_OPERATION_DEFAULT_VERSION,
     sideEffect: operation.effect,
+    ...(operation.businessOperation ? { businessOperation: operation.businessOperation } : {}),
     ...(operation.description ? { description: operation.description } : {}),
     ...(operation.activity ? { activity: operation.activity } : {}),
     ...(operation.inputSchema ? { inputSchema: operation.inputSchema } : {}),
@@ -721,14 +748,19 @@ export async function resolveSessionConnectors(
       'connector authorization service unavailable'
     );
   const tools: BoundTool[] = [];
+  const selectedAccounts = new Map<string, string>();
   for (const selection of selections) {
     const facts = await service.authorizeUse(principal.tenantId, principal.subject.id, selection);
-    const adapter = service.adapterOf(facts.connectorId);
+    const adapter = service.personalConnectorOf(facts.connectorId);
     if (!adapter)
       throw new ConnectionError(
         'connector_unknown',
         `connector ${facts.connectorId} is not composed on this runtime`
       );
+    const selected = selectedAccounts.get(adapter.provider);
+    if (selected && selected !== facts.connectionId)
+      throw new ConnectionError('connector_unauthorized', '同一提供方只能选择一个账号。');
+    selectedAccounts.set(adapter.provider, facts.connectionId);
     for (const operation of selection.operations) {
       const entry = adapter.operations.find((candidate) => candidate.id === operation);
       if (!entry)

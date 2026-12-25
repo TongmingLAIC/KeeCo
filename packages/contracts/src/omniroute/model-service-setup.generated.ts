@@ -5286,7 +5286,7 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
           {
             models: ['gpt-5.6', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna'],
             profile: {
-              revision: 'gpt-5.6-chat-1',
+              revision: 'gpt-5.6-chat-2',
               controls: [
                 {
                   id: 'reasoning.effort',
@@ -5301,6 +5301,17 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
                     { value: 'max', label: '最高' }
                   ],
                   bindings: [{ target: 'body', path: 'reasoning_effort' }]
+                },
+                {
+                  id: 'response.verbosity',
+                  label: '回答详略',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '简洁' },
+                    { value: 'medium', label: '适中' },
+                    { value: 'high', label: '详细' }
+                  ],
+                  bindings: [{ target: 'body', path: 'verbosity' }]
                 }
               ]
             }
@@ -5308,7 +5319,7 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
           {
             models: ['gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-5.4-nano'],
             profile: {
-              revision: 'gpt-5.4-chat-1',
+              revision: 'gpt-5.4-chat-2',
               controls: [
                 {
                   id: 'reasoning.effort',
@@ -5322,6 +5333,17 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
                     { value: 'xhigh', label: '极高' }
                   ],
                   bindings: [{ target: 'body', path: 'reasoning_effort' }]
+                },
+                {
+                  id: 'response.verbosity',
+                  label: '回答详略',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '简洁' },
+                    { value: 'medium', label: '适中' },
+                    { value: 'high', label: '详细' }
+                  ],
+                  bindings: [{ target: 'body', path: 'verbosity' }]
                 }
               ]
             }
@@ -5440,7 +5462,7 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
           {
             models: ['gpt-6.1-sol', 'gpt-6-astra'],
             profile: {
-              revision: 'gpt-6-responses-1',
+              revision: 'gpt-6-responses-2',
               controls: [
                 {
                   id: 'reasoning.effort',
@@ -5454,6 +5476,17 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
                     { value: 'max', label: '最高' }
                   ],
                   bindings: [{ target: 'body', path: 'reasoning.effort' }]
+                },
+                {
+                  id: 'response.verbosity',
+                  label: '回答详略',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '简洁' },
+                    { value: 'medium', label: '适中' },
+                    { value: 'high', label: '详细' }
+                  ],
+                  bindings: [{ target: 'body', path: 'text.verbosity' }]
                 }
               ]
             }
@@ -5468,7 +5501,7 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
               'gpt-5.6-luna'
             ],
             profile: {
-              revision: 'gpt-5.6-responses-1',
+              revision: 'gpt-5.6-responses-2',
               controls: [
                 {
                   id: 'reasoning.effort',
@@ -5483,6 +5516,17 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
                     { value: 'max', label: '最高' }
                   ],
                   bindings: [{ target: 'body', path: 'reasoning.effort' }]
+                },
+                {
+                  id: 'response.verbosity',
+                  label: '回答详略',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '简洁' },
+                    { value: 'medium', label: '适中' },
+                    { value: 'high', label: '详细' }
+                  ],
+                  bindings: [{ target: 'body', path: 'text.verbosity' }]
                 }
               ]
             }
@@ -5490,7 +5534,7 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
           {
             models: ['gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-5.4-nano'],
             profile: {
-              revision: 'gpt-5.4-responses-1',
+              revision: 'gpt-5.4-responses-2',
               controls: [
                 {
                   id: 'reasoning.effort',
@@ -5504,6 +5548,17 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
                     { value: 'xhigh', label: '极高' }
                   ],
                   bindings: [{ target: 'body', path: 'reasoning.effort' }]
+                },
+                {
+                  id: 'response.verbosity',
+                  label: '回答详略',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '简洁' },
+                    { value: 'medium', label: '适中' },
+                    { value: 'high', label: '详细' }
+                  ],
+                  bindings: [{ target: 'body', path: 'text.verbosity' }]
                 }
               ]
             }
@@ -9497,6 +9552,27 @@ export const builtinModelServiceRegistrations: readonly ModelServiceRegistration
         protocol: 'anthropic.messages',
         operations: { 'model.language.generate': '1.0.0' },
         wire: { retryParameterRefusalModels: ['glm-5.3'] },
+        parameterProfiles: [
+          {
+            models: ['glm-5.4', 'glm-5.3', 'glm-5.3-flash'],
+            profile: {
+              revision: 'glm-coding-effort-1',
+              controls: [
+                {
+                  id: 'reasoning.effort',
+                  label: '推理强度',
+                  widget: 'select',
+                  options: [
+                    { value: 'low', label: '低' },
+                    { value: 'high', label: '高' },
+                    { value: 'max', label: '最高' }
+                  ],
+                  bindings: [{ target: 'body', path: 'output_config.effort' }]
+                }
+              ]
+            }
+          }
+        ],
         modelService: {
           id: 'Model/keeco/zhipu',
           name: 'zhipu',

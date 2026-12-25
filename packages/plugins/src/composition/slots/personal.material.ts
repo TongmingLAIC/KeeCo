@@ -6,7 +6,7 @@ import type { DocumentAttachment } from '@keeco/document';
 import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { BuiltinToolContribution } from '../../modules/types.js';
-import type { LocalActor, LocalPluginAdmission } from '../local-authority-contracts.js';
+import type { LocalActor, LocalPluginAdmission } from '@keeco/plugin-platform/composition/portable';
 import type { PluginRegistration } from '../mount.js';
 
 export interface MaterialGuard {

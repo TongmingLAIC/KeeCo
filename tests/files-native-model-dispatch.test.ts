@@ -140,6 +140,16 @@ it('validates a repeated DOCX reference using one prepared source under the real
     await expect(f.validate(f.owner, f.invocation)).rejects.toThrow();
     await f.restoreFiles();
     await expect(f.validate(f.owner, f.invocation)).resolves.toBeUndefined();
+    const deadline = (ms: number | null) =>
+      f.db.query(
+        "UPDATE agent_runs SET budget = json_set(budget, '$.runDeadlineMs', ?), created_at = ? WHERE id = ?",
+        [ms, new Date(Date.now() - 130_000).toISOString(), f.invocation.runId]
+      );
+    await deadline(120_000);
+    await expect(f.validate(f.owner, f.invocation)).rejects.toThrow(
+      '已达到这项任务的运行时限（2 分钟）'
+    );
+    await deadline(null);
     await f.stop();
     await expect(f.validate(f.owner, f.invocation)).rejects.toThrow('file_model_dispatch_invalid');
   } finally {

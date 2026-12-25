@@ -24,7 +24,7 @@ export function HomeWelcome({
     <div className="home-welcome" data-inline-composer={composer ? true : undefined}>
       <div className="home-welcome-content">
         <div className="home-welcome-compose">
-          <h1>{interfaceCopy('一念为经，众智为纬')}</h1>
+          <h1>{interfaceCopy('一念起尘埃，众念筑经纬')}</h1>
           {composer}
         </div>
         {favorites.length > 0 && (

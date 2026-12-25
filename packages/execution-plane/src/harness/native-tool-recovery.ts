@@ -28,6 +28,13 @@ import type { SessionEvent } from '@keeco/harness/runtime/session';
 import type { ToolExecutionResult, ToolRuntime } from '@keeco/harness/runtime/tools';
 import { createToolResultMessage, type UserMessage } from '@keeco/harness/runtime/types';
 
+export function hasAtomicResourceCommit(call: CallCorrelationRecord): boolean {
+  return (
+    call.intent?.resourceCommit === 'pg-atomic-v1' &&
+    canCommitResource(call.intent.executionPin?.capability)
+  );
+}
+
 type UnstartedTool = {
   readonly kind: 'unstarted';
   readonly data: ToolCallEvent['data'];
@@ -165,10 +172,7 @@ export function nativeToolRecoveryPlan(
   const retryable = new Set(
     calls.filter((call) => {
       const capability = call.intent?.executionPin?.capability;
-      const pg =
-        resources?.pgAtomic &&
-        call.intent?.resourceCommit === 'pg-atomic-v1' &&
-        canCommitResource(capability);
+      const pg = resources?.pgAtomic && hasAtomicResourceCommit(call);
       const disk =
         resources?.diskCalls?.has(call.callId) &&
         !call.intent?.resourceCommit &&
@@ -465,6 +469,7 @@ export function nativeToolRecoveryPlan(
       }
       concluded ||= committed.data.continuation.concludesTurn;
     } else {
+      if (receipt.outcome === 'external-unknown') return;
       // Never append into an already closed step/turn, or rewrite synthetic errors.
       if (
         events.some(

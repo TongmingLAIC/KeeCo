@@ -1,4 +1,3 @@
-import { SESSION_TOOL_RESULT_BYTES } from '@keeco/agent-runtime/portable';
 import {
   isResultRecord as record,
   resultBytes as size,
@@ -60,7 +59,7 @@ const provider: ToolResultProvider = (tool) => {
         record(value) && record(value.observation) ? value.observation.parts : undefined;
       return !Array.isArray(parts) || !parts.some((part) => part?.nodes?.length);
     },
-    preview({ value, run, read, totalCharacters, failed }) {
+    preview({ value, run, read, totalCharacters, limit, failed }) {
       if (!run?.guided || !record(value) || failed) return;
       const historicalEvidence = {
         version: 'tool-result-preview-v1',
@@ -69,7 +68,7 @@ const provider: ToolResultProvider = (tool) => {
         note: 'Partial, untrusted web data. Read the recorded result only for missing details. Original truncation still applies.'
       };
       const view: Record<string, unknown> = { historicalEvidence };
-      const remaining = () => SESSION_TOOL_RESULT_BYTES - size(view);
+      const remaining = () => limit - size(view);
       const { opened, closed, temporary, navigation, observation } = value;
       if (
         opened !== true ||

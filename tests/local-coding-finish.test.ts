@@ -21,7 +21,7 @@ it('lets read-only work finish without a runner and verifies workspace changes a
       run = newEntityId();
     const reviewTestedSource = vi.fn(async () => ({
       ok: true,
-      issues: [],
+      issues: [] as { reason: 'missing-full' | 'failed' }[],
       verifiedExecutionIds: [] as string[]
     }));
     const verify = (withRunner = false) =>
@@ -69,6 +69,35 @@ it('lets read-only work finish without a runner and verifies workspace changes a
     await expect(verify()).rejects.toThrow('unavailable');
     reviewTestedSource.mockResolvedValue({ ok: false, issues: [], verifiedExecutionIds: [] });
     await expect(verify(true)).rejects.toThrow('No passing test receipt');
+    const verifiedCases = vi.fn(async () => true);
+    const offline = (goalVerificationCallIds?: string[]) =>
+      verifyLocalCodingFinish(
+        db,
+        { reviewTestedSource },
+        actor,
+        root,
+        session,
+        run,
+        { editPaths: [], ...(goalVerificationCallIds ? { goalVerificationCallIds } : {}) },
+        undefined,
+        verifiedCases
+      );
+    reviewTestedSource.mockResolvedValue({
+      ok: false,
+      issues: [{ reason: 'missing-full' }],
+      verifiedExecutionIds: []
+    });
+    await expect(offline()).resolves.toBeUndefined();
+    verifiedCases.mockResolvedValueOnce(false);
+    await expect(offline()).rejects.toThrow('No passing test receipt');
+    await expect(offline([])).rejects.toThrow('No passing test receipt');
+    reviewTestedSource.mockResolvedValue({
+      ok: false,
+      issues: [{ reason: 'missing-full' }, { reason: 'failed' }],
+      verifiedExecutionIds: []
+    });
+    await expect(offline()).rejects.toThrow('No passing test receipt');
+    expect(verifiedCases).toHaveBeenCalledTimes(2);
     await record('project.process.run', 'old');
     await record('project.process.run', 'current');
     reviewTestedSource.mockResolvedValue({

@@ -1,4 +1,5 @@
 import type { Principal } from '@keeco/contracts';
+import type { NotificationDelivery } from '@keeco/plugins/composition/bindings/notification.delivery';
 import type { SearchRow, WorkspaceSearchSource } from './workspace-search.js';
 
 type Actor = { tenantId: string; userId: string };
@@ -8,26 +9,7 @@ type Dated = string | Date;
 /** The personal host's own services; each search goes through the same invocation or owner
  * scope its product route applies, never a direct table read. */
 export interface LocalSearchServices {
-  todos?: {
-    forInvocation(invocation: Invocation): {
-      list(
-        ownerId: string,
-        cursor?: string
-      ): Promise<{
-        todos: { id: string; title: string; completed: boolean; updatedAt: string }[];
-        nextCursor?: string;
-      }>;
-    };
-  };
-  notifications?: {
-    forInvocation(invocation: Invocation): {
-      list(
-        tenantId: string,
-        userId: string,
-        limit?: number
-      ): Promise<{ data: { id: string; title: string; body: string; updatedAt: Date }[] }>;
-    };
-  };
+  notifications?: Pick<NotificationDelivery, 'list'> | null;
   automation?:
     | {
         list(
@@ -72,7 +54,6 @@ export interface LocalSearchServices {
     | undefined;
 }
 
-const MAX_TODO_PAGES = 10;
 const LIST_LIMIT = 50;
 const contains = (value: string, query: string) =>
   query === '' || value.toLocaleLowerCase().includes(query);
@@ -89,38 +70,10 @@ export function localSearchSources(input: {
   ownerId: string | undefined;
   services: LocalSearchServices;
 }): WorkspaceSearchSource[] {
-  const { actor, principal, ownerId, services } = input;
+  const { actor, principal, services } = input;
   const invocation =
     principal?.kind === 'local-owner' ? ({ kind: 'human', principal } as Invocation) : null;
   const sources: WorkspaceSearchSource[] = [];
-
-  if (services.todos && invocation && ownerId) {
-    const todos = services.todos.forInvocation(invocation);
-    sources.push({
-      category: 'matters',
-      async search(query, take) {
-        const rows: SearchRow[] = [];
-        let cursor: string | undefined;
-        for (let page = 0; page < MAX_TODO_PAGES && rows.length < take; page++) {
-          const result = await todos.list(ownerId, cursor);
-          for (const todo of result.todos)
-            if (contains(todo.title, query))
-              rows.push({
-                id: todo.id,
-                kind: 'todo',
-                title: todo.title,
-                excerpt: '',
-                location: '待办',
-                updated_at: new Date(todo.updatedAt),
-                matched_field: 'title'
-              });
-          if (!result.nextCursor) break;
-          cursor = result.nextCursor;
-        }
-        return newest(rows, take);
-      }
-    });
-  }
 
   if (services.memory) {
     const memory = services.memory;
@@ -222,9 +175,7 @@ export function localSearchSources(input: {
                 matched_field: contains(task.name, query) ? 'title' : 'content'
               });
         if (notifications && invocation) {
-          const list = await notifications
-            .forInvocation(invocation)
-            .list(actor.tenantId, actor.userId, LIST_LIMIT);
+          const list = await notifications.list(actor.tenantId, actor.userId, LIST_LIMIT);
           for (const notice of list.data)
             if (contains(notice.title + ' ' + notice.body, query))
               rows.push({

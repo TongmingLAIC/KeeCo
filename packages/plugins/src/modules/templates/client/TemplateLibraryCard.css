@@ -59,6 +59,7 @@
   overflow: hidden;
   transform-origin: top left;
   background: var(--keeco-color-on-media);
+  color: var(--keeco-color-media-backdrop);
   border-radius: 1.6cqw;
   filter: drop-shadow(
     0 4px 6px color-mix(in srgb, var(--keeco-color-media-backdrop) 17%, transparent)
@@ -91,8 +92,9 @@
 
 .template-library-caption > svg {
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: var(--keeco-space-5);
+  height: var(--keeco-space-5);
+  color: var(--keeco-color-text-secondary);
 }
 
 .template-library-caption > small {

@@ -224,22 +224,6 @@ it('checks actor visibility and process readiness again before admitting a depen
   await access();
 });
 
-it('rechecks shipped optional calendar capabilities without blocking local agenda operations', async () => {
-  const { service, install, start } = setup();
-  const agenda = await start(await install((await readHostBundle('agenda')).supply));
-  const calendar = await start(await install((await readHostBundle('tencent-meeting')).supply));
-  const lookup = async () =>
-    (await service.runtimeCapabilities(actor)).dependencies.find(
-      (edge) =>
-        edge.installationId === agenda.id &&
-        edge.requires.id === 'tencent-meeting-calendar.read-events'
-    );
-  expect((await lookup())?.provider?.installationId).toBe(calendar.id);
-  await service.disable(actor, calendar.id, calendar.controlVersion);
-  expect(await lookup()).toMatchObject({ provider: null, issue: 'inactive' });
-  await service.componentBinding(actor, agenda.id, 'host');
-});
-
 it('closes admission when a required provider stops during acquisition and allows recovery', async () => {
   let interrupt: (() => Promise<void>) | undefined;
   const { service, install, start } = setup(async () => {

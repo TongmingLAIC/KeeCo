@@ -2,10 +2,16 @@ import { meetingRange, withinCalendarMonth } from './meeting-range.js';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import { credentialKey } from '@keeco/credentials';
-import { ConnectorInvokeError, type ConnectorAdapter } from '@keeco/connections';
+import {
+  personalOperations,
+  requirePersonalGrant,
+  ConnectorInvokeError,
+  type PersonalConnectorDefinition
+} from '@keeco/connections';
 import { systemCalendarEvent } from '@keeco/contracts';
 import type { CalendarAuthOptions } from '../../libraries/calendar/authorization.js';
 import type { CalendarCliDriver } from './calendar-cli-driver.js';
+import { TENCENT_CLI_COMMAND, TENCENT_CLI_VERSION } from './tencent-cli.js';
 
 export type CalendarCliAuthOptions = Omit<CalendarAuthOptions, 'localOrigin'> & {
   driver: CalendarCliDriver;
@@ -37,20 +43,22 @@ export function createCalendarCliAuth(
     string,
     { controller: AbortController; url?: string; work: Promise<void> }
   >();
-  const connecting = new Set<string>();
+  const connecting = new Map<string, AbortSignal>();
   const keyFor = (ownerId: string) => credentialKey(provider.key, ownerId);
   async function actorFor(ownerId: string) {
     const actor = await options.actor();
     if (closed || !actor || actor.ownerId !== ownerId) throw fail(`本机暂时无法连接${label}。`);
     return actor;
   }
-  async function connections(ownerId: string) {
+  async function connections(ownerId: string, includeRevoked = false) {
     const actor = await actorFor(ownerId);
     const values = await options.connections.listServices(actor.tenantId, actor.userId);
     await actorFor(ownerId);
     return values.filter(
       (item) =>
-        item.connectorId === connectorId && item.ownerId === ownerId && item.status !== 'revoked'
+        item.connectorId === connectorId &&
+        item.ownerId === ownerId &&
+        (includeRevoked || item.status !== 'revoked')
     );
   }
   async function assertConnection(ownerId: string, id: string) {
@@ -64,10 +72,12 @@ export function createCalendarCliAuth(
     )
       throw fail(`${label}连接已断开，请重新授权。`);
   }
-  const adapter: ConnectorAdapter = {
+  const adapter: PersonalConnectorDefinition = {
     id: connectorId,
-    title: `${label}`,
-    operations: [
+    provider: 'tencent-meeting',
+    version: '1.0.0',
+    hostRequirements: { cli: { name: TENCENT_CLI_COMMAND, versionRange: TENCENT_CLI_VERSION } },
+    operations: personalOperations(connectorId, [
       {
         id: 'read-events',
         version: '1.1.0',
@@ -76,42 +86,58 @@ export function createCalendarCliAuth(
         effect: 'none',
         timeoutMs: 180000
       }
-    ],
-    async connect(input) {
-      const value = credential.parse(input);
-      await actorFor(value.ownerId);
-      if (!connecting.has(value.profileId)) throw fail(`需要完成本次${label}授权。`);
-      const identity = await options.driver.identity(value.ownerId, value.profileId);
-      if (identity.openId !== value.openId) throw fail(`${label}账号不一致，请重新授权。`);
-      return value;
-    },
-    accountLabel: (input) => credential.parse(input).label,
-    async refresh() {
-      return { kind: 'expired' };
-    },
-    async invoke(operation, input, request, context) {
-      if (operation !== 'read-events') throw fail(`不支持该${label}操作。`);
-      const value = credential.parse(input);
-      const range = meetingRange.refine(withinCalendarMonth).parse(request);
-      if (!context.authority || context.authority.ownerId !== value.ownerId)
-        throw fail(`${label}连接不属于本机。`);
-      await actorFor(value.ownerId);
-      await context.authority.revalidate();
-      const signal = context.signal
-        ? AbortSignal.any([context.signal, context.authority.lifetime])
-        : context.authority.lifetime;
-      const identity = await options.driver.identity(value.ownerId, value.profileId, signal);
-      if (identity.openId !== value.openId) throw fail(`${label}账号已变化，请重新授权。`);
-      const result = await options.driver.read(
-        value.ownerId,
-        value.profileId,
-        range.from,
-        range.to,
-        signal
-      );
-      await actorFor(value.ownerId);
-      await context.authority.revalidate();
-      return result;
+    ]),
+    invoke: requirePersonalGrant,
+    personalGrant: {
+      title: `${label}`,
+      sessionAuthorization: 'provider-authorization',
+      accountSubject: (value) => credential.parse(value).openId,
+      async connect(input) {
+        const value = credential.parse(input);
+        await actorFor(value.ownerId);
+        const signal = connecting.get(value.profileId);
+        if (!signal || signal.aborted) throw fail(`需要完成本次${label}授权。`);
+        const identity = await options.driver.identity(value.ownerId, value.profileId, signal);
+        await actorFor(value.ownerId);
+        signal.throwIfAborted();
+        if (identity.openId !== value.openId) throw fail(`${label}账号不一致，请重新授权。`);
+        return value;
+      },
+      accountLabel: (input) => credential.parse(input).label,
+      async refresh() {
+        return { kind: 'expired' };
+      },
+      async disconnected({ ownerId, connectionId }) {
+        if (!ownerId) throw fail(`${label}连接不属于本机。`);
+        await options.driver.remove(ownerId, connectionId);
+      },
+      async invoke(operation, input, request, context) {
+        if (operation !== 'read-events') throw fail(`不支持该${label}操作。`);
+        const value = credential.parse(input);
+        const range = meetingRange.refine(withinCalendarMonth).parse(request);
+        if (!context.authority || context.authority.ownerId !== value.ownerId)
+          throw fail(`${label}连接不属于本机。`);
+        await actorFor(value.ownerId);
+        await context.authority.revalidate();
+        const signal = context.signal
+          ? AbortSignal.any([context.signal, context.authority.lifetime])
+          : context.authority.lifetime;
+        const identity = await options.driver.identity(value.ownerId, value.profileId, signal);
+        if (identity.openId !== value.openId) throw fail(`${label}账号已变化，请重新授权。`);
+        await actorFor(value.ownerId);
+        await context.authority.revalidate();
+        signal.throwIfAborted();
+        const result = await options.driver.read(
+          value.ownerId,
+          value.profileId,
+          range.from,
+          range.to,
+          signal
+        );
+        await actorFor(value.ownerId);
+        await context.authority.revalidate();
+        return result;
+      }
     }
   };
   async function status(ownerId: string) {
@@ -150,7 +176,9 @@ export function createCalendarCliAuth(
       const actor = await actorFor(ownerId);
       if (!options.driver.available) throw fail('当前设备尚未支持直接授权。');
       if (flights.has(ownerId)) return status(ownerId);
-      if ((await connections(ownerId)).length) throw fail(`请先断开原${label}连接。`);
+      const previous = await connections(ownerId, true);
+      if (previous.some((item) => item.status !== 'revoked'))
+        throw fail(`请先断开原${label}连接。`);
       if (flights.has(ownerId)) return status(ownerId);
       const profileId = newEntityId();
       const controller = new AbortController();
@@ -164,13 +192,33 @@ export function createCalendarCliAuth(
       flight.work = (async () => {
         await options.store.modifyRecord(actor.tenantId, keyFor(ownerId), async (raw) => {
           const old = recordSchema.safeParse(raw);
-          if (old.success && old.data.phase !== 'connected')
-            await options.driver.remove(ownerId, old.data.profileId);
+          if (old.success) {
+            const saved = old.data;
+            // Revocation may have happened while the device adapter was unloaded.
+            const revoked =
+              saved.connectionId === saved.profileId &&
+              previous.some(
+                (item) =>
+                  item.connectionId === saved.profileId &&
+                  item.visibility === 'personal' &&
+                  item.authorizationMethod === 'provider-authorization' &&
+                  item.status === 'revoked'
+              );
+            if (saved.phase !== 'connected' || revoked) {
+              await actorFor(ownerId);
+              controller.signal.throwIfAborted();
+              await options.driver.remove(ownerId, saved.profileId);
+            }
+          }
           return { profileId, phase: 'pending' };
         });
+        await actorFor(ownerId);
+        controller.signal.throwIfAborted();
         await options.driver.login(ownerId, profileId, controller.signal, (url) => {
           flight.url = url;
         });
+        await actorFor(ownerId);
+        controller.signal.throwIfAborted();
         const identity = await options.driver.identity(ownerId, profileId, controller.signal);
         await actorFor(ownerId);
         await options.store.modifyRecord(actor.tenantId, keyFor(ownerId), async (raw) => {
@@ -181,7 +229,7 @@ export function createCalendarCliAuth(
             current.phase !== 'pending'
           )
             throw fail('授权已取消。');
-          connecting.add(profileId);
+          connecting.set(profileId, controller.signal);
           try {
             await options.connections.connect({
               ...actor,
@@ -265,11 +313,9 @@ export function createCalendarCliAuth(
     },
     async disconnect(ownerId: string, connectionId: string) {
       const actor = await actorFor(ownerId);
-      if (!(await connections(ownerId)).some((item) => item.connectionId === connectionId))
+      if (!(await connections(ownerId, true)).some((item) => item.connectionId === connectionId))
         throw fail(`${label}连接不属于本机。`);
       await options.connections.disconnect(actor.tenantId, actor.userId, connectionId);
-      // Profile IDs are backend-reserved connection IDs, never renderer paths.
-      await options.driver.remove(ownerId, connectionId);
     },
     async dispose() {
       closed = true;

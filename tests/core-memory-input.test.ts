@@ -1,3 +1,4 @@
+import { recordedResultKind } from './helpers/recorded-results.js';
 import { describe, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { AgentContextService, agentContextConfigSchema } from '@keeco/agent-context';
@@ -19,7 +20,8 @@ import {
   authorizeSessionEvidenceCopy,
   NativeAgentTools,
   SessionEvidenceReader,
-  withCoreMemoryEvidence
+  coreMemoryHistoryAuthority,
+  recordedHistoryAuthorizer
 } from '@keeco/execution-plane';
 import { memoryMaterialDigest, type ResourceMemoryMaterials } from '@keeco/memory';
 import { evidenceFixture } from './fixtures/session-evidence.js';
@@ -459,10 +461,16 @@ describe('memory input source guard', () => {
       f.guard.validate({ ...f.request, transcript: sessionContextTranscript([section]) })
     ).rejects.toThrow('history_unverifiable');
   });
-  it('routes memory evidence without invoking the Office or other-domain fallback', async () => {
+  it('routes memory evidence to its owner alone', async () => {
     const f = await fixture();
-    const fallback = vi.fn(async () => []);
-    const route = withCoreMemoryEvidence(fallback, () => f.memory);
+    const other = vi.fn(async () => []);
+    const route = recordedHistoryAuthorizer(
+      [
+        { owner: recordedResultKind('office'), history: other },
+        { owner: recordedResultKind('memory'), history: coreMemoryHistoryAuthority(() => f.memory) }
+      ],
+      { runs: f.runs, reader: () => undefined }
+    );
     expect(
       await route(f.run, [
         {
@@ -479,7 +487,7 @@ describe('memory input source guard', () => {
         }
       ])
     ).toEqual([true]);
-    expect(fallback).not.toHaveBeenCalled();
+    expect(other).not.toHaveBeenCalled();
   });
   it('stops a real queued full-history model call after memory is revoked, retaining the successful tool receipt', async () => {
     const f = await fixture();
@@ -904,10 +912,7 @@ describe('memory input source guard', () => {
     const reader = new SessionEvidenceReader({
       store: f.store,
       messages: f.messages,
-      authorizeSources: withCoreMemoryEvidence(
-        async (_run, entries) => entries.map(() => 'unsupported'),
-        () => f.memory
-      )
+      authorizeSources: coreMemoryHistoryAuthority(() => f.memory)
     });
     const guard = coreMemoryInputGuard(
       f.runs,
@@ -933,6 +938,12 @@ describe('memory input source guard', () => {
         ]
       })
     ).rejects.toThrow();
+    const withheldHistory = { fromSeq: 4, throughSeq: 4 };
+    f.run.input.sessionContext!.sections = [{ ...section, seq: 4 }];
+    await guard.validate({ ...request, transcript: [], withheldHistory });
+    await expect(guard.validate({ ...request, withheldHistory })).rejects.toThrow(
+      'core_memory_input_evidence_unavailable'
+    );
   });
   it('does no source I/O for input without memory or readback tool results', async () => {
     const f = await fixture();

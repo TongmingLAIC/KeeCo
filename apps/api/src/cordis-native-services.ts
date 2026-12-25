@@ -15,6 +15,7 @@ import type {
   ToolExecutionToken,
   ToolRuntime
 } from '@keeco/harness/runtime/tools';
+import { generationTools, offerGenerationPorts } from '@keeco/harness';
 import type { LlmRuntime } from '@keeco/harness/runtime/models';
 import { HarnessError } from '@keeco/harness/runtime/types';
 
@@ -151,7 +152,10 @@ export function nativeHostServices(
             }
           });
         }
-        if (declared) await declared.activate(ctx);
+        if (declared) {
+          await declared.activate(ctx);
+          offerGenerationPorts(ctx, { tools: generationTools(declared.principalOf) });
+        }
         if (registerCapability) ctx.effect(registerCapability);
         const approval: ApprovalService = {
           check: async (execution) => {

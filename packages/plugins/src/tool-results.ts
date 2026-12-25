@@ -7,6 +7,8 @@ export interface ResultPreview {
   read: Record<string, string>;
   totalCharacters: number;
   bytes: number;
+  /** Largest view, in bytes. */
+  limit: number;
   failed: boolean;
   run?: { guided: boolean; legacy: boolean | 'text-only' } | undefined;
 }

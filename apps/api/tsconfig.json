@@ -48,6 +48,9 @@
       "path": "../../packages/contracts"
     },
     {
+      "path": "../../packages/developer"
+    },
+    {
       "path": "../../packages/document"
     },
     {

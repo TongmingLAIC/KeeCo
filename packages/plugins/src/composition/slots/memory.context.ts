@@ -1,7 +1,7 @@
 import type { Context, Fiber } from '@keeco/cordis';
 import type { AgentContextService } from '@keeco/agent-context';
 import type { Composition } from '../mount.js';
-import type { RuntimePluginControls } from '../control.js';
+import type { RuntimePluginControls } from '@keeco/plugin-platform/composition/portable';
 
 export interface MemoryContext<Source, Query> {
   instructions: {

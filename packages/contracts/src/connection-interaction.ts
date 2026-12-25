@@ -6,6 +6,12 @@ export const connectionRequirementCandidateSchema = z.discriminatedUnion('kind',
     kind: z.literal('local'),
     connectionId: z.string().min(1),
     serviceAuthorization: z.literal(true).optional(),
+    authorization: z
+      .strictObject({
+        reason: z.enum(['scope', 'reauth']),
+        requestedScopes: z.array(z.string().min(1))
+      })
+      .optional(),
     label: z.string().min(1)
   }),
   z.strictObject({
@@ -62,6 +68,8 @@ export interface ConnectionInteractionView {
   revision: number;
   status: 'pending' | 'selected' | 'dismissed' | 'expired' | 'cancelled';
   requirement: ConnectionRequirement;
+  /** An earlier call in this run can constrain a still-unanswered request. */
+  pinnedConnectionId?: string;
   selection: Extract<ConnectionInteractionResponse, { kind: 'selected' }>['selection'] | null;
   expiresAt: string;
   ready: boolean;

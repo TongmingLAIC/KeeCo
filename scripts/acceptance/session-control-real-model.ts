@@ -442,6 +442,10 @@ try {
       }
       throw new Error('conversation_event_projection_timeout');
     };
+    const sessionLink = page
+      .locator(`a[href="/session/${encodeURIComponent(sessionId)}"]:visible`)
+      .first();
+    const approvalCard = page.getByRole('article', { name: /^需要确认：/ }).first();
     const approved = new Set<string>();
     const answeredQuestions = new Set<string>();
     let questionRunId: string | undefined;
@@ -520,32 +524,31 @@ try {
             if (mobileHomeScenario) {
               // Shared GET recovery waits up to 30 seconds before surfacing a persistent failure.
               await page
-                .getByText('会话待办读取失败', { exact: false })
+                .getByText('历史记录读取失败', { exact: false })
                 .waitFor({ timeout: 45_000 });
               const draft = page.getByRole('textbox', { name: '消息输入' });
               await draft.fill('保留这份未发送的草稿');
-              assert.equal(await page.getByText('暂时没有需要你处理的事项').count(), 0);
+              assert.equal(await page.getByText('还没有会话').count(), 0);
               await page.unroute(pendingRead);
               await page
-                .locator('.home-attention')
+                .locator('.mobile-home-sessions')
                 .getByRole('button', { name: '重试', exact: true })
                 .focus();
               await page.keyboard.press('Enter');
-              await page.locator('.home-pending-question').waitFor();
+              await sessionLink.waitFor();
               assert.equal(await draft.inputValue(), '保留这份未发送的草稿');
               report.mobileHomeReadFailureRecovered = true;
-              await page.getByRole('button', { name: '搜索会话', exact: true }).focus();
+              await page.locator('.mobile-home-search').focus();
               await page.keyboard.press('Enter');
               await page.getByRole('button', { name: '关闭搜索', exact: true }).click();
               assert.equal(await draft.inputValue(), '保留这份未发送的草稿');
               for (const width of [390, 320, 1440, 390]) {
                 await page.setViewportSize({ width, height: 900 });
                 await page.waitForFunction(
-                  (compact) =>
-                    Boolean(document.querySelector('.workspace-home-compact')) === compact,
+                  (compact) => Boolean(document.querySelector('.mobile-home-composer')) === compact,
                   width < 768
                 );
-                await page.locator('.home-pending-question').waitFor();
+                await sessionLink.waitFor();
                 assert(
                   await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)
                 );
@@ -554,13 +557,11 @@ try {
                   '保留这份未发送的草稿'
                 );
                 if (width < 768) {
-                  const attention = await page.locator('.home-attention').boundingBox();
-                  const agenda = await page.locator('.home-planner').boundingBox();
+                  const sessionBox = await sessionLink.boundingBox();
                   assert(
-                    attention && agenda && attention.y < agenda.y,
-                    'Attention precedes the agenda on mobile'
+                    sessionBox && sessionBox.y < 650,
+                    'Waiting session is visible on the first mobile screen'
                   );
-                  assert(attention.y < 450, 'Attention is visible on the first mobile screen');
                 }
                 await page.screenshot({
                   path: join(evidence, `home-question-${width}.png`),
@@ -569,11 +570,8 @@ try {
               }
               report.mobileHomeDraftPreserved = true;
             }
-            await page
-              .locator('.home-pending-question')
-              .getByRole('button', { name: '去回答', exact: true })
-              .focus();
-            await page.keyboard.press('Enter');
+            await sessionLink.press('Enter');
+            await card.waitFor();
           }
           let answer = '使用中文。';
           if (generationScenario || wordTaskScopeScenario || allDocumentScopeScenario) {
@@ -670,43 +668,47 @@ try {
                 await route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
               });
             }
-            await page.goto(origin + '/?homeView=todos');
-            const homeCard = page.locator('.home-attention-approval').first();
-            await homeCard.waitFor();
+            await page.goto(origin + '/');
+            await sessionLink.press('Enter');
+            await approvalCard.waitFor();
             if (testOptions) {
               try {
-                await homeCard.getByText('正在读取授权选项…', { exact: true }).waitFor();
+                await approvalCard.getByText('正在读取授权选项…', { exact: true }).waitFor();
                 assert.equal(
-                  await homeCard.getByRole('button', { name: '允许本任务', exact: true }).count(),
+                  await approvalCard
+                    .getByRole('button', { name: '允许本任务', exact: true })
+                    .count(),
                   0
                 );
                 assert(
-                  await homeCard
+                  await approvalCard
                     .getByRole('button', { name: '仅本次允许', exact: true })
                     .isEnabled()
                 );
                 assert(
-                  await homeCard.getByRole('button', { name: '拒绝', exact: true }).isEnabled()
+                  await approvalCard.getByRole('button', { name: '拒绝', exact: true }).isEnabled()
                 );
               } finally {
                 releaseRead?.();
               }
-              await homeCard
+              await approvalCard
                 .getByText('授权选项暂时无法读取。', { exact: false })
                 .waitFor({ timeout: 45_000 });
               assert.equal(
-                await homeCard.getByRole('button', { name: '允许本任务', exact: true }).count(),
+                await approvalCard.getByRole('button', { name: '允许本任务', exact: true }).count(),
                 0
               );
               assert(
-                await homeCard.getByRole('button', { name: '仅本次允许', exact: true }).isEnabled()
+                await approvalCard
+                  .getByRole('button', { name: '仅本次允许', exact: true })
+                  .isEnabled()
               );
               await page.screenshot({
                 path: join(evidence, 'approval-options-failed.png'),
                 fullPage: true
               });
               await page.unroute(optionsRoute);
-              await homeCard.getByRole('button', { name: '重试', exact: true }).focus();
+              await approvalCard.getByRole('button', { name: '重试', exact: true }).focus();
               await page.keyboard.press('Enter');
               report.approvalOptionsRecovery = true;
             }
@@ -744,8 +746,7 @@ try {
           const button = officeScopeApproval
             ? page.getByRole('button', { name: '允许本任务', exact: true })
             : homeApprovalsScenario
-              ? page
-                  .locator('.home-attention-approval')
+              ? approvalCard
                   .getByRole('button', {
                     name: taskGrant ? '允许本任务' : '仅本次允许',
                     exact: true
@@ -793,7 +794,7 @@ try {
             scoped: true
           });
           if (homeApprovalsScenario) {
-            const card = await page.locator('.home-attention-approval').first().elementHandle();
+            const card = await approvalCard.elementHandle();
             const decisionPath = taskGrant
               ? taskAuthorization
               : `/api/v1/genui/runs/${runId}/permissions/${callId}`;

@@ -47,16 +47,19 @@ export function FilePreviewDialog({
   const bytesViewer = useFileBytesPreview(entry.name, entry.mediaType, kind);
   const unsupported = !editor && !bytesViewer && kind === 'other';
   const failed = failure?.message || (unsupported ? interfaceCopy('此文件格式目前无法渲染。') : '');
+  const download = !compact && !editor && purpose === 'file' && (
+    <FileDownloadButton share entry={entry} download={source?.download} />
+  );
   const content = (
     <>
-      {!compact && !editor && purpose === 'file' && (ready || unsupported) ? (
-        <FileDownloadButton share entry={entry} download={source?.download} />
-      ) : null}
       {failed ? (
         <FilePreviewFailure denied={failure?.access === 'denied'} message={failed}>
-          {!unsupported && !failure?.access && (
-            <Button onClick={retry}>{interfaceCopy('重试文件预览')}</Button>
-          )}
+          {!failure?.access &&
+            (unsupported || failure?.retry === false ? (
+              download
+            ) : (
+              <Button onClick={retry}>{interfaceCopy('重试文件预览')}</Button>
+            ))}
         </FilePreviewFailure>
       ) : (
         <div className="file-preview-stage">
@@ -74,6 +77,7 @@ export function FilePreviewDialog({
               registerCloseGuard={registerCloseGuard}
               onFailure={onFailure}
               onRead={onRead}
+              actions={ready ? download : undefined}
             />
           </ContentLoadingBoundary>
         </div>

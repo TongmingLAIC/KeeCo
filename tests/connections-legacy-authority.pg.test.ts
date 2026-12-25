@@ -71,7 +71,7 @@ test('legacy native-authority checks complete for concurrent holders under a two
     expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
     expect(await service.listServices(tenantId, userId)).toHaveLength(2);
     // Repository publication supplies a transaction-scoped identity/credential reader.
-    adapter.adapter.invoke = async (_operation, _credential, _input, context) => {
+    adapter.adapter.personalGrant.invoke = async (_operation, _credential, _input, context) => {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');

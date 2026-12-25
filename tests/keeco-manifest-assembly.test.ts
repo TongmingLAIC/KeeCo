@@ -14,7 +14,9 @@ import {
   localizedAssetField,
   localizedAssetTags,
   parsePluginPackageMetadata,
+  pluginAccountPermission,
   pluginDeclarationDisplay,
+  pluginDeclarationSchema,
   releasePluginDeclaration
 } from '@keeco/contracts';
 import { SystemPrompt } from '@keeco/harness/runtime/context';
@@ -33,8 +35,10 @@ import { generatedManifestPatch } from '@keeco/imports/manifest-assembly';
 import {
   openComposition,
   readHostBundle,
+  shippedDeclaration,
   shippedPermissionDefinitions
 } from '@keeco/plugins/composition';
+import { shippedSessionToolPermissions } from '@keeco/plugins/composition/resource-permissions';
 import { linkeeMemOffer } from '@keeco/plugins/memory/host/offer';
 import { standardPluginCatalogEntry } from '../apps/api/src/standard-plugin-catalog-entry.js';
 
@@ -59,6 +63,76 @@ function feishuFiles() {
 }
 
 describe('versioned resource package assembly', () => {
+  it('retains historical account tool IDs without giving them another permission or provider', () => {
+    const jobs: string[] = [];
+    for (const name of ['feishu', 'github', 'gitee', 'mail', 'tencent-meeting'] as const) {
+      const declaration = shippedDeclaration(name);
+      for (const cap of declaration.capabilities) {
+        const provider = cap.permissions[0]?.connection;
+        if (!provider) continue;
+        expect(cap.kind).toBe('session');
+        const current = pluginAccountPermission(declaration, provider, cap.id);
+        const alias = 'connector.' + cap.id;
+        expect(current?.capability).toBe(cap);
+        expect(pluginAccountPermission(declaration, provider, alias)?.capability).toBe(cap);
+        expect(pluginAccountPermission(declaration, 'another-provider', alias)).toBeUndefined();
+        expect(Object.hasOwn(shippedSessionToolPermissions, cap.id)).toBe(false);
+        if (current?.job) {
+          expect(provider).toBe('feishu');
+          expect(cap.effect, cap.id).toBe('none');
+          jobs.push(cap.id);
+        }
+      }
+    }
+    expect(jobs.sort()).toEqual([
+      'feishu-mcp.catalog-read',
+      'feishu-mcp.im-v1-chat-search',
+      'feishu-mcp.im-v1-message-get',
+      'feishu-mcp.im-v1-message-list',
+      'feishu-mcp.mail-v1-user-mailbox-message-get',
+      'feishu-mcp.mail-v1-user-mailbox-message-list'
+    ]);
+    expect(
+      pluginAccountPermission(
+        shippedDeclaration('feishu'),
+        'feishu',
+        'feishu-mcp.task-v2-task-patch'
+      )
+    ).toMatchObject({ job: false, capability: { effect: 'external-unknown' } });
+  });
+
+  it('accepts older connector declarations but refuses to shadow an account operation', () => {
+    const declaration = shippedDeclaration('mail');
+    const account = pluginAccountPermission(declaration, 'mail', 'mail.list-inbox')!;
+    const { dataClasses: _, ...operation } = account.capability;
+    const old = {
+      ...operation,
+      id: 'old.inbox',
+      kind: 'connector',
+      connector: 'mail',
+      operation: 'list-inbox'
+    };
+    const legacy = pluginDeclarationSchema.parse({
+      ...declaration,
+      capabilities: [old],
+      capabilityGroups: undefined,
+      publicActions: undefined
+    });
+    expect(pluginAccountPermission(legacy, 'mail', account.alias)?.id).toBe(old.id);
+    expect(() =>
+      pluginDeclarationSchema.parse({
+        ...declaration,
+        capabilities: [...declaration.capabilities, old]
+      })
+    ).toThrow(/Duplicate account operation alias/);
+    expect(() =>
+      pluginDeclarationSchema.parse({
+        ...declaration,
+        capabilities: [...declaration.capabilities, { ...operation, id: 'extra', job: true }]
+      })
+    ).toThrow(/Invalid account operation/);
+  });
+
   it('seals operation and client requirements into executable releases and verifies them on reimport', () => {
     const manifest = parse(read(dataDir, 'keeco.yaml').content.toString());
     const operation = {

@@ -49,13 +49,12 @@ spec:
           - https://api.meeting.tencent.cn
   operations:
     tencent-meeting-cli.read-events:
-      kind: connector
+      kind: session
       entry: keeco-connector-tencent-meeting
       version: 1.1.0
       title: 读取会议日程
       description: 读取会议日程
-      connector: tencent-meeting-cli
-      operation: read-events
+      dataClasses: []
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/tencent-meeting-cli.read-events
@@ -65,13 +64,12 @@ spec:
           action: read-events
           connection: tencent-meeting
     tencent-meeting-calendar.list-calendars:
-      kind: connector
+      kind: session
       entry: keeco-connector-tencent-meeting
       version: 1.0.0
       title: 读取日历列表
       description: 读取日历列表
-      connector: tencent-meeting-calendar
-      operation: list-calendars
+      dataClasses: []
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/tencent-meeting-calendar.list-calendars
@@ -81,13 +79,12 @@ spec:
           action: list-calendars
           connection: tencent-meeting
     tencent-meeting-calendar.read-events:
-      kind: connector
+      kind: session
       entry: keeco-connector-tencent-meeting
       version: 1.1.0
       title: 读取日程
       description: 读取日程
-      connector: tencent-meeting-calendar
-      operation: read-events
+      dataClasses: []
       effect: none
       input:
         $ref: schemas/operations.json#/$defs/tencent-meeting-calendar.read-events

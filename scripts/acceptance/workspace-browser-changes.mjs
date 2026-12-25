@@ -12,6 +12,7 @@ import { chromium } from 'playwright';
 import { createServer as createViteServer } from 'vite';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
+import { openComputerTool, resumeWithTab } from './workspace-tabs.mjs';
 
 const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-workspace-e2e-')));
 const evidence = resolve(
@@ -90,14 +91,12 @@ async function step(name, fn) {
   console.log(`PASS ${name}`);
 }
 async function startPage(projectId) {
-  await page.goto(`${origin}/session?project=${projectId}`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${origin}/session?project=${projectId}&compose=1`, {
+    waitUntil: 'domcontentloaded'
+  });
   const welcome = page.getByRole('dialog', { name: '欢迎使用 KeeCo', exact: true });
   await welcome.waitFor({ state: 'visible', timeout: 3000 }).catch(() => {});
   if (await welcome.isVisible()) await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: '打开工作区', exact: true }).click();
-}
-async function newTab() {
-  await page.getByRole('button', { name: '新建标签页', exact: true }).click();
 }
 async function screenshot(name) {
   await page.screenshot({ path: join(evidence, name + '.png') });
@@ -239,7 +238,11 @@ try {
     await step(
       'browser: homepage launches real Chromium with live frame and page title',
       async () => {
-        await page.getByRole('button', { name: '浏览器', exact: true }).click();
+        await resumeWithTab(page, `session:project:${record.id}`, {
+          key: 'browser',
+          kind: 'browser',
+          title: '浏览器'
+        });
         const url = page.getByRole('textbox', { name: '浏览器地址', exact: true });
         await url.fill('http://127.0.0.1:1/not-allowed');
         const denied = page.waitForResponse(
@@ -326,7 +329,7 @@ try {
         await page.getByRole('menuitem', { name: '结束接管', exact: true }).click();
         await surface.getByRole('button', { name: '接管', exact: true }).click();
         await readyFrame();
-        await newTab();
+        await openComputerTool(page);
         await page.getByRole('tab', { name: '验收 第二页', exact: true }).click();
         await readyFrame();
         await page.getByRole('button', { name: '关闭标签页：验收 第二页', exact: true }).click();
@@ -334,7 +337,7 @@ try {
           (await request(`/api/v1/interactions/${resource.resourceId}/state`)).controlMode,
           'human'
         );
-        await page.getByRole('button', { name: '打开标签页菜单', exact: true }).click();
+        await page.getByRole('tab', { name: '电脑操作', exact: true }).click({ button: 'right' });
         await page.getByRole('menuitem', { name: '重新打开已关闭的标签页', exact: true }).click();
         await readyFrame();
         await page.reload({ waitUntil: 'domcontentloaded' });
@@ -367,8 +370,12 @@ try {
     await screenshot('browser-failure');
   }
   try {
-    await newTab();
-    await page.getByRole('button', { name: '变更', exact: true }).click();
+    await resumeWithTab(page, `session:project:${record.id}`, {
+      key: `git:${record.id}`,
+      kind: 'git',
+      projectId: record.id,
+      title: '项目变更'
+    });
     const changes = page.locator('.workspace-git:visible');
     const tree = page.getByRole('tree', { name: 'Git 变更文件' });
     const choose = async (group, path) => {
@@ -431,7 +438,7 @@ try {
     await step(
       'changes: returning refreshes external edits, preserves selection and opens working file',
       async () => {
-        await newTab();
+        await openComputerTool(page);
         await writeFile(join(project, 'beta.txt'), 'external beta\n');
         await page.getByRole('tab', { name: '项目变更', exact: true }).click();
         await until(async () => (await patchText()).includes('staged alpha'), 'selection retained');

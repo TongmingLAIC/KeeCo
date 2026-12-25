@@ -4,6 +4,9 @@
   "private": true,
   "description": "A collection of common utilities",
   "license": "MIT",
+  "keeco": {
+    "tier": "contract"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

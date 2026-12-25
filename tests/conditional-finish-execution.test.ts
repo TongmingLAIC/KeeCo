@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
-import type { PersonalTodoChange } from '@keeco/contracts';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { setLocalPluginAvailability } from './helpers/local-application-permissions.js';
 
@@ -15,7 +14,7 @@ type Wire = {
   tools?: { function: { name: string; description: string; parameters: { properties: object } } }[];
 };
 
-it('ends a verified calendar or todo change with the request that made it, and hands everything else back', async () => {
+it('ends a verified calendar or reminder change with the request that made it, and hands everything else back', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-conditional-finish-'));
   let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
   let reply: (request: Wire, round: number) => string | Call[] = () => '好的';
@@ -60,6 +59,29 @@ it('ends a verified calendar or todo change with the request that made it, and h
   try {
     const key = randomBytes(32),
       origin = 'http://127.0.0.1';
+    const day = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+    const at = (hour: number) =>
+      new Date(`${day}T${String(hour).padStart(2, '0')}:00:00+08:00`).toISOString();
+    const review = {
+      ref: 'review',
+      title: '方案评审',
+      calendar: '工作',
+      notes: '',
+      location: '',
+      allDay: false,
+      recurring: false,
+      startsAt: at(10),
+      endsAt: at(11)
+    };
+    const reminder = {
+      ref: 'report',
+      title: '交周报',
+      list: '工作',
+      notes: '',
+      priority: 'none',
+      completed: false,
+      recurring: false
+    };
     host = await startPersonalLocal(
       configSchema.parse({
         personal: { dataRoot: root },
@@ -74,7 +96,29 @@ it('ends a verified calendar or todo change with the request that made it, and h
           state: async () => 'available',
           current: async () => ({ keyId: 'test', key }),
           historical: async () => null,
-          close: async () => {}
+          close: async () => {},
+          systemRecordActions: async () => [
+            'events.list',
+            'events.update',
+            'reminders.list',
+            'reminders.update'
+          ],
+          systemRecords: async (request) => {
+            if (request.kind !== 'run') return { status: 'access', access: 'granted' };
+            const { action, input } = request;
+            if (action === 'events.list') return { status: 'records', records: [review] };
+            if (action === 'events.update') {
+              if (input['startAt'] === at(14)) return { status: 'refused', reason: 'changed' };
+              review.startsAt = String(input['startAt']);
+              review.endsAt = String(input['endAt']);
+              return { status: 'written', record: review };
+            }
+            if (action === 'reminders.list') return { status: 'records', records: [reminder] };
+            if (action !== 'reminders.update') throw new Error('unexpected write');
+            if (input['priority']) reminder.priority = String(input['priority']);
+            if (input['completed'] === true) reminder.completed = true;
+            return { status: 'written', record: reminder };
+          }
         }
       }
     );
@@ -93,8 +137,11 @@ it('ends a verified calendar or todo change with the request that made it, and h
     await setLocalPluginAvailability(host, headers, boot.owner.ownerId, 'sessions', [
       'sessions.send'
     ]);
-    await setLocalPluginAvailability(host, headers, boot.owner.ownerId, 'agenda', [
-      'agenda.events.update'
+    await setLocalPluginAvailability(host, headers, boot.owner.ownerId, 'calendar', [
+      'os.events.update'
+    ]);
+    await setLocalPluginAvailability(host, headers, boot.owner.ownerId, 'desktop-reminders', [
+      'os.reminders.update'
     ]);
     const provider = await api('/api/v1/model-providers?scope=own', {
       providerKey: 'finish-test',
@@ -110,19 +157,6 @@ it('ends a verified calendar or todo change with the request that made it, and h
       protocol: 'openai.chat'
     });
     await api('/api/self/v1/models/default', { defaultModelId: model.data.id });
-
-    const day = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
-    const at = (hour: number) => `${day}T${String(hour).padStart(2, '0')}:00:00+08:00`;
-    const addEvent = async (title: string, start: number) =>
-      (
-        await api('/api/v1/meeting-agenda', {
-          action: 'create-personal-event',
-          commandKey: title,
-          event: { title, startsAt: at(start), endsAt: at(start + 1) }
-        })
-      ).event;
-    const review = await addEvent('方案评审', 10);
-    await addEvent('客户电话', 14);
 
     const db = host.runtime.context.sqliteDatabase;
     let sessionId: string | undefined;
@@ -172,74 +206,59 @@ it('ends a verified calendar or todo change with the request that made it, and h
       (request?.messages ?? [])
         .filter(({ role }) => role === 'tool')
         .map(({ content }) => JSON.stringify(content));
-    const event = async (id: string) =>
-      (await api('/api/v1/meeting-agenda')).events.find((entry: { id: string }) => entry.id === id);
-
-    const { todo } = await api('/api/v1/personal-todos', { commandKey: 'report', title: '交周报' });
     const finish = (summary: string, expected: object[] = []): Call => [
       'agent_finish',
       { status: 'completed', summary, ifVerified: { expect: expected } }
     ];
-    const move = async (startMinutes: number): Promise<Call> => {
-      const { sourceId, id, revisionAt } = await event(review.id);
-      return [
-        'agenda_events_update',
-        {
-          sourceId,
-          eventId: id,
-          expectedRevisionAt: revisionAt,
-          changes: { time: { kind: 'shift', startMinutes } }
-        }
-      ];
-    };
-
-    const calendar = ['agenda.events.read', 'agenda.events.update'];
-    const later = await move(60);
+    const move = (hour: number): Call => [
+      'os_events_update',
+      { event: { ref: review.ref, title: review.title }, startAt: at(hour), endAt: at(hour + 1) }
+    ];
+    const calendar = ['os.events.list', 'os.events.update'];
+    const later = move(11);
     const moved = await turn('方案评审推迟一小时', calendar, () => [
       later,
       finish('已把方案评审推迟一小时。', [{ field: 'event.endsAt', is: 'atMost', value: at(12) }])
     ]);
     expect(moved.requests, results(moved.requests.at(-1)).slice(-2).join()).toHaveLength(1);
     expect(moved.run).toMatchObject({ status: 'succeeded', output: '已把方案评审推迟一小时。' });
-    expect(Date.parse((await event(review.id)).startsAt)).toBe(Date.parse(at(11)));
+    expect(Date.parse(review.startsAt)).toBe(Date.parse(at(11)));
     const offered = moved.requests[0]!.tools!.map((tool) => tool.function);
     expect(
       offered.find(({ name }) => name === 'agent_finish')!.parameters.properties
     ).toHaveProperty('ifVerified');
 
-    const conflicting = await move(180);
+    const conflicting = move(14);
     const refused = await turn('再推迟三小时', calendar, (_request, round) =>
-      round === 1 ? [conflicting, finish('提前写好的答复')] : '和客户电话冲突，没有修改。'
+      round === 1 ? [conflicting, finish('提前写好的答复')] : '日程已变更，没有修改。'
     );
     expect(refused.requests).toHaveLength(2);
     expect(results(refused.requests[1]).at(-1)).toContain('This finish was voided');
     expect(refused.run).toMatchObject({
       status: 'succeeded',
-      output: '和客户电话冲突，没有修改。'
+      output: '日程已变更，没有修改。'
     });
     expect(refused.items).not.toContain('提前写好的答复');
-    expect(Date.parse((await event(review.id)).startsAt)).toBe(Date.parse(at(11)));
+    expect(Date.parse(review.startsAt)).toBe(Date.parse(at(11)));
 
     const change = (fields: object): Call => [
-      'todos_update',
-      {
-        updates: [{ id: todo.id, expectedRevision: todo.revision, title: '交周报', ...fields }]
-      }
+      'os_reminders_update',
+      { reminder: { ref: reminder.ref, title: reminder.title }, ...fields }
     ];
-    const unmet = await turn('把周报的优先级调高', ['todos.update'], (request, round) => {
+    const unmet = await turn('把周报的优先级调高', ['os.reminders.update'], (request, round) => {
       if (round === 1)
         return [
-          change({ details: { priority: 'high' } }),
-          finish('提前写好的答复', [{ field: 'todos.0.completed', is: 'equal', value: true }])
+          change({ priority: 'high' }),
+          finish('提前写好的答复', [{ field: 'reminder.completed', is: 'equal', value: true }])
         ];
-      expect(results(request).at(-1)).toContain('todos.0.completed is false');
-      todo.revision++;
+      expect(results(request).at(-1)).toContain('reminder.completed is false');
+
       return '优先级已调高，还没有完成。';
     });
     expect(unmet.requests).toHaveLength(2);
     expect(unmet.run).toMatchObject({ output: '优先级已调高，还没有完成。' });
 
-    const done = await turn('周报交了', ['todos.update'], () => [
+    const done = await turn('周报交了', ['os.reminders.update'], () => [
       change({ completed: true }),
       finish('已把交周报标为完成。')
     ]);
@@ -247,19 +266,7 @@ it('ends a verified calendar or todo change with the request that made it, and h
     expect(done.run).toMatchObject({ status: 'succeeded', output: '已把交周报标为完成。' });
     expect(done.items).not.toContain('提前写好的答复');
 
-    const updates: PersonalTodoChange[] = [];
-    for (const title of ['整理发票', '提交报销']) {
-      const { todo } = await api('/api/v1/personal-todos', { commandKey: title, title });
-      updates.push({ id: todo.id, expectedRevision: todo.revision, title, completed: true });
-    }
-    const batch = await turn('整理发票和提交报销都做完了', ['todos.update'], (_request, round) =>
-      round === 1 ? [['todos_update', { updates }], finish('已把两条待办标为完成。')] : '需要核对。'
-    );
-    expect(batch.requests, results(batch.requests.at(-1)).slice(-2).join()).toHaveLength(1);
-    expect(batch.run).toMatchObject({ status: 'succeeded', output: '已把两条待办标为完成。' });
-    const { todos } = await api('/api/v1/personal-todos');
-    for (const { id } of updates)
-      expect(todos).toContainEqual(expect.objectContaining({ id, completed: true }));
+    expect(reminder).toMatchObject({ priority: 'high', completed: true });
   } finally {
     await host?.close();
     await new Promise((resolve) => wire.close(resolve));
