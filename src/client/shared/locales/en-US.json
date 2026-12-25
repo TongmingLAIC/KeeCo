@@ -1244,7 +1244,14 @@
     "hub_source_conflict": "This version has conflicting content. Preview again or use a new version.",
     "hub_entry_invalid": "SKILL.md does not follow the skill format. Correct it and retry.",
     "hub_asset_bounds_exceeded": "Skill attachments exceed the import limits.",
-    "hub_import_failed": "Skill installation failed. Preview again and retry."
+    "hub_import_failed": "Skill installation failed. Preview again and retry.",
+    "code_not_found": "The enterprise invitation code does not exist.",
+    "code_revoked": "The enterprise invitation code has been revoked.",
+    "code_expired": "The enterprise invitation code has expired.",
+    "not_organization": "This space is not an organization, so it cannot use an enterprise invitation code.",
+    "already_member": "You are already a member of this organization.",
+    "account_authentication_required": "Please sign in to your account before continuing.",
+    "identity_unavailable": "The identity service is temporarily unavailable. Please retry later."
   },
   "skillHub": {
     "findings": {

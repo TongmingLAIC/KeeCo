@@ -70,6 +70,25 @@ describe('apiOrgValidationIssues', () => {
   });
 });
 
+describe('enterprise and identity error code translations', () => {
+  it.each([
+    ['code_not_found', '企业邀请码不存在。'],
+    ['code_revoked', '企业邀请码已撤销。'],
+    ['code_expired', '企业邀请码已过期。'],
+    ['not_organization', '当前空间不是企业，无法使用企业邀请码。'],
+    ['already_member', '你已经是该企业成员。'],
+    ['account_authentication_required', '请先登录账号，再继续操作。'],
+    ['identity_unavailable', '身份服务暂不可用，请稍后重试。']
+  ])('translates %s instead of leaking the English server message', async (code, expected) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'Enterprise code server message';
+    const error = new ApiError(404, message, { error: { code, message } });
+    expect(error.message).toBe(expected);
+    expect(error.message).not.toContain(message);
+  });
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
