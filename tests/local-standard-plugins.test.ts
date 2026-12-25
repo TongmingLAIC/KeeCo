@@ -694,7 +694,7 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
     { plugins: [{ ...selected, versionPolicy: 'pinned' }] },
     422
   );
-}, 120_000);
+}, 300_000);
 
 it('uses the SQLite host allowlist and sealed environment for a real stdio MCP child and disposes the catalog probe before revocation', async () => {
   const { readFile } = await import('node:fs/promises');

@@ -248,7 +248,7 @@ it('withdraws the enterprise membership from a bound Run across restart while th
   } finally {
     await w.close();
   }
-}, 150000);
+}, 300000);
 
 it('keeps removed team Runs revoked after the same member rejoins, including Runs admitted before membership stamps', async () => {
   const w = await cloudCredentialWorld({ executionAuthority: 'isolated-team-rejoin' });
@@ -366,4 +366,4 @@ it('keeps removed team Runs revoked after the same member rejoins, including Run
   } finally {
     await w.close();
   }
-}, 90000);
+}, 180000);

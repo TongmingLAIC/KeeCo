@@ -9,6 +9,11 @@ const dedicatedExclusions: string[] = JSON.parse(
 );
 const setupFiles = ['tests/helpers/office-node-platform.ts'];
 if (process.env.KEECO_CI_DEFER_BASELINE === '1') setupFiles.push('scripts/ci/skip-baseline.mjs');
+const ciHookTimeout = Number(process.env.KEECO_CI_HOOK_TIMEOUT);
+// Vitest 5 does not propagate top-level/CLI hookTimeout overrides into projects
+// that declare their own hookTimeout, so CI passes the override explicitly.
+const resolvedHookTimeout = (fallback: number) =>
+  Number.isFinite(ciHookTimeout) && ciHookTimeout > 0 ? ciHookTimeout : fallback;
 
 const resolve = {
   // Cross-layer contract tests reuse pure browser helpers without starting a browser.
@@ -206,7 +211,7 @@ export default defineConfig({
           exclude: ['tests/e2e/**', ...SERIAL_FILES, ...systemExclusions, ...dedicatedExclusions],
           setupFiles: ['tests/helpers/office-node-platform.ts'],
           // Private PostgreSQL schema setup can outlast an assertion while migrations share disk.
-          hookTimeout: 30_000,
+          hookTimeout: resolvedHookTimeout(30_000),
           testTimeout: 15000
         }
       },
@@ -223,7 +228,7 @@ export default defineConfig({
           // A full host can spend over 15s migrating and mounting plugins before its first request.
           testTimeout: 60_000,
           // Teardown waits for every real host and its storage handles before removing its root.
-          hookTimeout: 60_000,
+          hookTimeout: resolvedHookTimeout(60_000),
           fileParallelism: false
         }
       }

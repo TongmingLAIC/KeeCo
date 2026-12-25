@@ -86,6 +86,14 @@ test('the current hosted gate measures queue time before checkout and defaults t
   assert.equal(step.if, "github.repository == 'TongmingLAIC/KeeCo'");
   assert.equal(step['continue-on-error'], true);
   assert.equal(step.env.ENABLE_OVERFLOW, '${{ vars.HYGON_OVERFLOW }}');
+  assert.equal(
+    scope.outputs['build-runner'],
+    "${{ steps.overflow.outcome == 'success' && steps.overflow.outputs.result == 'true' && 'keeco-hygon' || 'ubuntu-latest' }}"
+  );
+  assert.equal(
+    scope.outputs['backend-runner'],
+    "${{ steps.overflow.outcome == 'success' && steps.overflow.outputs.result == 'true' && vars.HYGON_BACKEND_OVERFLOW == 'true' && 'keeco-hygon-backend' || 'ubuntu-latest' }}"
+  );
   for (const enabled of ['', 'false', '1']) {
     assert.equal(await route({ enabled, wait: 90, online: false }), false);
   }

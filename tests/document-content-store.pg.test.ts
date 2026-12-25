@@ -140,4 +140,4 @@ it('stores PG document files outside SQL, migrates legacy bytea recoverably and 
     await pool.end();
     await rm(root, { recursive: true, force: true });
   }
-}, 60000);
+}, 180000);

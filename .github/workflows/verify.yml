@@ -21,6 +21,10 @@ jobs:
       pull-requests: read
     outputs:
       build-runner: ${{ steps.overflow.outcome == 'success' && steps.overflow.outputs.result == 'true' && 'keeco-hygon' || 'ubuntu-latest' }}
+      # Opt-in overflow for backend-tests onto the repo-scoped 16 GiB keeco-hygon-backend
+      # runner scale set. Requires HYGON_OVERFLOW=true; unsetting HYGON_BACKEND_OVERFLOW
+      # rolls backend-tests back to ubuntu-latest without affecting build-runner.
+      backend-runner: ${{ steps.overflow.outcome == 'success' && steps.overflow.outputs.result == 'true' && vars.HYGON_BACKEND_OVERFLOW == 'true' && 'keeco-hygon-backend' || 'ubuntu-latest' }}
       scope: ${{ steps.classify.outputs.scope }}
       prepare: ${{ steps.classify.outputs.prepare }}
       source-checks: ${{ steps.classify.outputs.source-checks }}
@@ -309,8 +313,8 @@ jobs:
     needs: [scope, prepare, source-checks]
     if: needs.scope.outputs.backend-tests == 'true'
     name: Backend ${{ matrix.project }} (${{ matrix.shard }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
+    runs-on: ${{ needs.scope.outputs.backend-runner || 'ubuntu-latest' }}
+    timeout-minutes: ${{ needs.scope.outputs.backend-runner == 'keeco-hygon-backend' && 180 || 90 }}
     env:
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.local/ci/pw-browsers
       KEECO_TEST_CHROMIUM_NO_SANDBOX: '0'
@@ -414,7 +418,11 @@ jobs:
           echo "CHROME_DEVEL_SANDBOX=$helper" >> "$GITHUB_ENV"
       - run: npm run setup -- --config-only
       - name: Build sandbox image for project workspace tests
-        run: docker build -t keeco-project-runtime:local - < deploy/project-runtime.Dockerfile
+        env:
+          CI_DEBIAN_MIRROR: ${{ needs.scope.outputs.backend-runner == 'keeco-hygon-backend' && vars.CI_DEBIAN_MIRROR || '' }}
+        run: |
+          mirror="${CI_DEBIAN_MIRROR:-http://deb.debian.org}"
+          docker build --build-arg "DEBIAN_MIRROR=${mirror%/}" -t keeco-project-runtime:local - < deploy/project-runtime.Dockerfile
       - name: Restore prior worker receipts on a partial rerun
         if: github.run_attempt != needs.prepare.outputs.plan-attempt
         uses: actions/download-artifact@v4
