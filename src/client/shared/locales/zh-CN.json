@@ -1256,7 +1256,14 @@
     "hub_source_conflict": "相同版本的内容发生冲突，请重新预览或使用新版本号。",
     "hub_entry_invalid": "SKILL.md 不符合技能格式，请修正后重试。",
     "hub_asset_bounds_exceeded": "技能附件超过导入限制。",
-    "hub_import_failed": "技能安装失败，请重新预览后重试。"
+    "hub_import_failed": "技能安装失败，请重新预览后重试。",
+    "code_not_found": "企业邀请码不存在。",
+    "code_revoked": "企业邀请码已撤销。",
+    "code_expired": "企业邀请码已过期。",
+    "not_organization": "当前空间不是企业，无法使用企业邀请码。",
+    "already_member": "你已经是该企业成员。",
+    "account_authentication_required": "请先登录账号，再继续操作。",
+    "identity_unavailable": "身份服务暂不可用，请稍后重试。"
   },
   "skillHub": {
     "findings": {

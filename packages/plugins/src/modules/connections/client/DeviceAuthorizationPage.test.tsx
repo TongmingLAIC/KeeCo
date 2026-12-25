@@ -157,6 +157,23 @@ it.each([
   });
 });
 
+it('localizes an enterprise invitation failure instead of showing the server English message', async () => {
+  window.history.replaceState(null, '', '/device/authorize#enterprise=ABCD-EFGH-JKMN');
+  mocks.request.mockImplementation(async (path: string) => {
+    if (path.endsWith('/resolve')) return { organizationName: '示例企业' };
+    if (path.endsWith('/redeem'))
+      throw new ApiError(410, 'Enterprise code has expired', {
+        error: { code: 'code_expired', message: 'Enterprise code has expired' }
+      });
+    return {};
+  });
+  mount();
+  await screen.findByText('示例企业');
+  fireEvent.click(screen.getByRole('button', { name: '申请加入' }));
+  expect(await screen.findByText('企业邀请码已过期。')).toBeTruthy();
+  expect(document.body.textContent).not.toContain('Enterprise code has expired');
+});
+
 it('keeps a failed preview recoverable without sending an approval', async () => {
   openAuthorizationLink();
   mocks.request
