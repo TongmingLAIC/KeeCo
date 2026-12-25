@@ -708,6 +708,70 @@ describe('runtime, plugin platform, gateway and operations error code translatio
   });
 });
 
+describe('transport, interaction precondition, discovery and workflow error code translations', () => {
+  it.each([
+    ['sync_version_unsupported', '同步协议版本不受支持'],
+    ['sync_not_found', '未找到此同步记录或传输任务'],
+    ['sync_scope_mismatch', '同步请求与当前范围不匹配'],
+    ['claim_source_unbound', '当前身份尚未绑定账号'],
+    ['claim_material_invalid', '认领材料无效'],
+    ['claim_material_unknown', '未找到此认领材料'],
+    ['claim_source_not_caller', '认领来源账号不是当前登录身份'],
+    ['claim_verified_material_required', '需要已验证的认领材料'],
+    ['claim_control_unsupported', '当前设备不支持认领控制'],
+    ['claim_remote_proof_unresolvable', '无法验证远程认领凭据'],
+    ['claim_authorization_refused', '认领授权未通过'],
+    ['exit_facts_unreadable', '无法读取退出信息'],
+    ['delegation_principal_denied', '委派凭据被拒绝'],
+    ['delegation_version_unsupported', '委派协议版本不受支持'],
+    ['connection_version_unsupported', '设备连接协议版本不受支持'],
+    ['precondition_node_offline', '设备节点离线'],
+    ['precondition_run_dead', '所属任务已结束'],
+    ['precondition_login_expired', '当前登录已失效'],
+    ['precondition_authorization_revoked', '运行授权已失效'],
+    ['precondition_deadline_passed', '任务已超过截止时间'],
+    ['precondition_budget_exhausted', '任务调用次数已用尽'],
+    ['plugin_resolution_forbidden', '无权解析插件'],
+    ['plugin_operation_not_available', '插件未提供所需操作'],
+    ['local_origin_required', '需要从本机应用访问'],
+    ['computer_account_required', '需要当前账号且从 KeeCo 页面操作'],
+    ['invalid_computer_setting', '电脑使用设置无效'],
+    ['computer_setting_unavailable', '电脑使用设置已变化'],
+    ['discovery_invalid_request', '设备发现请求无效'],
+    ['discovery_unavailable', '设备发现服务暂不可用'],
+    ['sso_provider_unavailable', '当前环境未接入单点登录提供方'],
+    ['host_capability_unavailable', '当前宿主暂不支持此能力'],
+    ['mcp_endpoint_unresolved', '无法解析服务域名'],
+    ['workflow_installation_unavailable', '工作流运行服务暂不可用'],
+    ['workflow_interaction_invalid', '工作流交互请求无效'],
+    ['workflow_interaction_not_found', '未找到此工作流交互记录'],
+    ['workflow_interaction_conflict', '工作流交互内容已变化'],
+    ['workflow_interaction_forbidden', '无权执行此工作流交互'],
+    ['starmap_access_denied', '无权访问星图'],
+    ['starmap_group_invalid', '智能体群参数无效'],
+    ['invalid_team_input', '团队空间请求无效'],
+    ['owner_item_invalid', '事项请求无效'],
+    ['report_not_found', '未找到此报告'],
+    ['skill_upgrade_not_found', '未找到此技能升级请求'],
+    ['recommendations_unavailable', '当前环境暂不可用推荐']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(400, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it('translates a message-less local origin refusal instead of the HTTP label', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(403, 'Forbidden', { error: { code: 'local_origin_required' } });
+    expect(error.message).toContain('需要从本机应用访问');
+    expect(error.message).not.toContain('Forbidden');
+  });
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
