@@ -89,6 +89,32 @@ describe('enterprise and identity error code translations', () => {
   });
 });
 
+describe('availability and gateway key error code translations', () => {
+  it.each([
+    ['email_otp_unavailable', '当前部署未启用邮箱验证码登录'],
+    ['password_reset_unavailable', '当前部署未启用密码重置'],
+    ['org_sync_unavailable', '组织同步未能完成'],
+    ['update_failed', '保存失败'],
+    ['invalid_provider', '服务提供商无效'],
+    ['seal_failed', '密钥加密失败'],
+    ['api_manage_required', '没有管理 API 的权限'],
+    ['gateway_api_key_not_found', 'API Key 不存在'],
+    ['gateway_api_key_forbidden', '当前服务账号无权执行此操作'],
+    ['gateway_unavailable', '密钥服务暂不可用'],
+    ['invalid_gateway_api_key_request', 'API Key 请求无效'],
+    ['gateway_key_expired', 'API Key 已过期'],
+    ['gateway_key_revoked', 'API Key 已撤销'],
+    ['gateway_key_rotation_due', 'API Key 需要轮换']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(503, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');

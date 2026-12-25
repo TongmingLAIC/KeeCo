@@ -1251,7 +1251,21 @@
     "not_organization": "This space is not an organization, so it cannot use an enterprise invitation code.",
     "already_member": "You are already a member of this organization.",
     "account_authentication_required": "Please sign in to your account before continuing.",
-    "identity_unavailable": "The identity service is temporarily unavailable. Please retry later."
+    "identity_unavailable": "The identity service is temporarily unavailable. Please retry later.",
+    "email_otp_unavailable": "Email code sign-in is not enabled on this deployment.",
+    "password_reset_unavailable": "Password reset is not enabled on this deployment.",
+    "org_sync_unavailable": "Organization sync could not complete. Please retry later.",
+    "update_failed": "Could not save the settings. Please retry later.",
+    "invalid_provider": "The service provider is invalid.",
+    "seal_failed": "Could not encrypt the secret. Please retry later.",
+    "api_manage_required": "You do not have permission to manage APIs.",
+    "gateway_api_key_not_found": "The API key does not exist.",
+    "gateway_api_key_forbidden": "The service account cannot perform this operation.",
+    "gateway_unavailable": "The key service is temporarily unavailable. Please retry later.",
+    "invalid_gateway_api_key_request": "The API key request is invalid. Check the fields and retry.",
+    "gateway_key_expired": "The API key has expired.",
+    "gateway_key_revoked": "The API key has been revoked.",
+    "gateway_key_rotation_due": "The API key needs to be rotated."
   },
   "skillHub": {
     "findings": {
