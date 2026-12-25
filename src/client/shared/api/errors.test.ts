@@ -1238,6 +1238,42 @@ describe('project error code translations', () => {
   });
 });
 
+describe('skill optimization error code translations', () => {
+  it.each([
+    ['ako_actor_invalid', '缺少有效的账号身份'],
+    ['ako_base_invalid', '基础技能版本无效或已变化'],
+    ['ako_candidate_invalid', '候选修改内容无效'],
+    ['ako_candidate_not_found', '未找到候选修改'],
+    ['ako_forbidden', '没有管理此技能的权限'],
+    ['ako_integrity_error', '技能优化数据校验失败'],
+    ['ako_model_invalid', '模型标识无效或不可用'],
+    ['ako_model_unavailable', '授权模型目录暂不可用'],
+    ['ako_output_invalid', '模型返回内容无效或过大'],
+    ['ako_proposal_invalid', '优化器未返回有效的修改建议'],
+    ['ako_proposer_unavailable', '尚未配置优化器'],
+    ['ako_report_ineligible', '评测未通过升级条件'],
+    ['ako_report_not_found', '未找到评测报告'],
+    ['ako_rounds_invalid', '优化轮次或评测次数超出限制'],
+    ['ako_skill_not_pinned', '技能版本不在本次会话运行中'],
+    ['ako_suite_invalid', '评测套件无效'],
+    ['ako_suite_not_found', '未找到评测套件'],
+    ['ako_trial_canceled', '模型调用已中断'],
+    ['ako_upgrade_conflict', '升级状态已变化'],
+    ['ako_upgrade_forbidden', '没有权限处理此技能升级'],
+    ['ako_upgrade_invalid', '技能升级请求无效'],
+    ['ako_upgrade_not_found', '未找到此技能升级请求'],
+    ['ako_asset_writer_unavailable', '技能资产写入暂不可用'],
+    ['skill_upgrade_conflict', '技能升级未完成']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(409, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
