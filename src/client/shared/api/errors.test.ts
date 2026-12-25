@@ -1094,6 +1094,111 @@ describe('automation, notification and memory error code translations', () => {
   });
 });
 
+describe('connection and repository error code translations', () => {
+  it.each([
+    ['connector_not_found', '连接不存在或不属于当前账号'],
+    ['connector_unauthorized', '连接账号授权不可用'],
+    ['connector_revoked', '连接已断开，请重新连接账号'],
+    ['connector_expired', '连接凭据已过期'],
+    ['connector_scope_insufficient', '此连接未授权所需操作'],
+    ['connector_invalid_input', '连接请求参数无效'],
+    ['connector_unavailable', '连接服务暂不可用'],
+    ['connector_connection_required', '请先连接此服务的账号'],
+    ['connector_account_selection_required', '请选择要使用的已连接账号'],
+    ['connector_operation_updated', '操作已更新，请重新发起'],
+    ['connector_unknown', '连接器或操作暂不可用'],
+    ['connector_effect_unknown', '操作可能已经执行，但结果尚未确认'],
+    ['connector_timeout', '连接操作超时'],
+    ['connector_canceled', '连接操作已停止'],
+    ['connector_invocation_failed', '外部服务请求失败'],
+    ['connector_connection_failed', '连接服务暂时不可用'],
+    ['connection_required', '该操作需要先连接账号'],
+    ['connection_forbidden', '当前连接不可用或不属于当前账号'],
+    ['connection_reauth', '连接需要重新授权'],
+    ['connection_scope', '该连接未授权此操作'],
+    ['connection_expired', '连接授权已过期'],
+    ['operation_unknown', '连接器没有此操作'],
+    ['host_unsupported', '当前宿主不支持此连接器'],
+    ['provider_missing', '账号提供方暂不可用'],
+    ['authorization_refused', '此操作未获授权'],
+    ['authorization_offline', '授权服务暂不可用'],
+    ['connection_not_found', '连接不存在'],
+    ['connection_conflict', '连接状态已变化'],
+    ['attempt_not_found', '授权尝试不存在或已结束'],
+    ['attempt_not_pending', '授权尝试已结束或已变更'],
+    ['attempt_busy', '授权正在处理'],
+    ['attempt_forbidden', '无权访问该授权尝试'],
+    ['app_not_found', '应用不存在'],
+    ['app_choice_required', '请选择要使用的应用'],
+    ['app_product_trusted_only', '此应用为系统受信配置'],
+    ['app_personal_owner_unsupported', '当前主体无法登记个人应用'],
+    ['app_type_unsupported', '此提供方不支持该应用类型'],
+    ['app_confidential_unsupported', '当前宿主不支持机密客户端应用'],
+    ['app_secret_required', '请填写客户端秘密'],
+    ['app_secret_write_failed', '客户端秘密保存失败'],
+    ['provider_unknown', '提供方不存在或不可用'],
+    ['principal_unsupported', '当前主体不能执行此操作'],
+    ['principal_mismatch', '主体与归属范围不一致'],
+    ['auth_method_unavailable', '当前没有可用的认证方式'],
+    ['method_gone', '认证方式已停用或授权服务已停止'],
+    ['begin_failed', '无法开始授权'],
+    ['account_info_failed', '读取外部账号信息失败'],
+    ['auth_internal', '授权服务内部错误'],
+    ['management_unavailable', '连接管理暂不可用'],
+    ['authorization_step_up', '此操作需要先完成再次认证'],
+    ['auth_engine_unavailable', '授权服务暂不可用'],
+    ['connections_unavailable', '连接服务暂不可用'],
+    ['migration_unavailable', '连接迁移暂不可用'],
+    ['remote_face_unavailable', '当前宿主未启用远端连接'],
+    ['state_missing', '授权回调缺少状态参数'],
+    ['egress_request_failed', '无法连接授权服务'],
+    ['egress_audit_failed', '授权审计暂不可用'],
+    ['authorization_egress_refused', '出站策略拒绝了授权请求'],
+    ['repository_token_invalid', '访问令牌已失效'],
+    ['repository_rate_limited', '仓库服务的请求额度已用完'],
+    ['repository_access_denied', '访问令牌没有此操作的权限'],
+    ['repository_not_found', '仓库不存在，或此连接无权访问'],
+    ['repository_redirect_refused', '仓库地址已重定向'],
+    ['repository_unavailable', '仓库服务暂时不可用'],
+    ['repository_invalid_response', '仓库服务返回了无法识别的数据'],
+    ['repository_integration_paused', '合入尚未完成'],
+    ['repository_integration_unconfirmed', '合入结果尚未确认'],
+    ['repository_submission_rejected', '提交未创建'],
+    ['repository_submission_unconfirmed', '提交结果尚未确认'],
+    ['repository_identity_invalid', '连接归属与当前宿主不一致'],
+    ['repository_command_changed', '这次提交的内容已变化'],
+    ['repository_recovery_changed', '恢复请求已变化'],
+    ['repository_recovery_busy', '恢复任务正在处理'],
+    ['repository_clone_unavailable', '暂时无法确认克隆状态'],
+    ['repository_clone_failed', '仓库克隆失败'],
+    ['repository_clone_invalid', '请检查仓库、名称和保存位置'],
+    ['repository_installation_required', '请先在 GitHub 为此应用选择仓库'],
+    ['repository_invalid_input', '仓库请求参数不合法'],
+    ['repository_invalid_token', '请输入有效的访问令牌'],
+    ['repository_account_mismatch', '授权账号与原连接不一致'],
+    ['repository_review_changed', '仓库或提交已变化'],
+    ['repository_invalid_credential', '此连接不能用于当前仓库服务'],
+    ['repository_dns_failed', '仓库服务的域名未解析到可用的公网地址'],
+    ['repository_push_failed', '仓库推送服务不可用'],
+    ['repository_canceled', '仓库请求已取消']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(409, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it('translates a message-less missing repository instead of the HTTP label', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(404, 'Not Found', { error: { code: 'repository_not_found' } });
+    expect(error.message).toContain('仓库不存在');
+    expect(error.message).not.toContain('Not Found');
+  });
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
