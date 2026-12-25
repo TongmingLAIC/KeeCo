@@ -172,7 +172,7 @@ function ScopedExperienceSkillDraft({
     poll: async ({ signal }) => {
       const currentJob = jobRef.current;
       if (!currentJob?.id) return 'stop';
-      const next = await conversionApi.getJob(currentJob.id);
+      const next = await conversionApi.getJob(currentJob.id, signal);
       if (signal.aborted || !alive.current || jobRef.current?.id !== currentJob.id) return 'stop';
       const stabilized = keepUnchangedJson(currentJob, next);
       if (stabilized !== currentJob) {
