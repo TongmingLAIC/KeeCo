@@ -149,10 +149,21 @@
     min-width: 0;
   }
 }
+/* The session window's top rows share one height so the conversation header
+ * and the dock's tab strip keep their bottom edges on the same line. */
+.unified-workspace {
+  --sess-topbar-h: 26px;
+}
 .unified-workspace[data-desktop-conversation] .sess-tabs > .keeco-editor-tab-header {
-  flex-basis: 51px;
-  padding-block: var(--keeco-space-1);
+  flex-basis: var(--sess-topbar-h, 26px);
+  padding-block: 0;
   background: var(--sess-surface);
+  .keeco-editor-tab-list-shell,
+  .keeco-editor-tab-list,
+  .keeco-editor-tab {
+    min-height: 0;
+    height: 100%;
+  }
   .keeco-editor-tab {
     border-radius: var(--keeco-radius-md);
     min-width: clamp(7rem, 30cqw, 16rem);
@@ -160,6 +171,14 @@
   .keeco-editor-tab[data-active='true'] {
     border-color: transparent;
     background: var(--sess-subtle);
+  }
+  /* The strip halves its height; buttons keep a 24px usable target inside it. */
+  :is(.keeco-editor-tab-action, .keeco-editor-tab-close, .keeco-editor-tab-scroll) {
+    height: 24px;
+    min-height: 24px;
+  }
+  .keeco-editor-tab .keeco-editor-tab-select.ant-btn {
+    min-height: 24px;
   }
 }
 .sess-tabs .sess-tab-panel[hidden] {

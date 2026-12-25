@@ -1,4 +1,4 @@
-import { formatDateTime } from '@keeco/shared/dateTime';
+import { formatDateTime, relativeTimeLabel } from '@keeco/shared/dateTime';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { sessionTitle } from './sessionTitle';
 
@@ -47,7 +47,7 @@ export function SessionHistoryLabel({
       {projectName && <small>{projectName}</small>}
       {updatedAt && (
         <small aria-hidden title={interfaceCopy('更新时间')}>
-          {updatedAt}
+          {relativeTimeLabel(updatedAt)}
         </small>
       )}
     </span>

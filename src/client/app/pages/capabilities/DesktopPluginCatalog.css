@@ -24,48 +24,62 @@
     font-weight: var(--keeco-weight-bold);
   }
   .catalog-page-header .plugin-search {
-    position: relative;
     max-width: 218px;
     min-width: min(140px, 100%);
     color: var(--capability-muted);
     --keeco-search-background: var(--capability-wash);
     --keeco-search-focus: var(--capability-accent);
     --keeco-search-placeholder: var(--capability-muted);
-    img,
-    kbd {
-      position: absolute;
-      top: 50%;
-      transform: translateY(-50%);
-      pointer-events: none;
-      z-index: 3;
-    }
-    img {
-      left: 13px;
-      width: 16px;
-      height: 16px;
-    }
-    kbd {
-      right: 13px;
-      font-family: inherit;
-      font-size: var(--keeco-font-caption);
-    }
-    &:focus-within kbd {
-      display: none;
-    }
   }
+}
+/* Every catalog search (header or resident bar, any category page) floats its
+ * lead icon and the Ctrl K badge dead-center on the field's line box. */
+.plugin-search {
+  position: relative;
+}
+.plugin-search img,
+.plugin-search kbd {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  z-index: 3;
+}
+.plugin-search img {
+  left: 13px;
+  width: 16px;
+  height: 16px;
+}
+.plugin-search kbd {
+  right: 13px;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--keeco-color-text-tertiary);
+}
+.plugin-search:focus-within kbd {
+  display: none;
+}
+/* The resident row's field: one compact line high, same as the bar. */
+.plugin-catalog-sticky-search .plugin-search {
+  flex: 1;
+  min-width: 0;
+}
+.plugin-catalog-sticky-search .tm-search-input {
+  height: 32px;
+  min-height: 32px;
+  padding-inline: 36px 46px;
 }
 .plugin-directory[data-catalog] {
   .plugin-guide-directory {
     color: var(--keeco-color-primary);
   }
   .plugin-catalog-tag-bar {
-    position: sticky;
-    top: 0;
-    z-index: 3;
-    min-height: 65px;
-    padding-block: var(--keeco-space-2);
+    position: static;
+    min-height: 0;
+    padding-block: 0;
     margin: 0;
-    background: var(--keeco-color-bg-container);
+    background: none;
     gap: var(--keeco-space-1);
     .keeco-list-filters {
       flex: 1 1 auto;
@@ -124,19 +138,21 @@
     margin-block: 18px;
     line-height: 30px;
   }
+  /* Catalog cards stay dense on laptop widths: smaller title step, tighter
+   * padding and a two-line summary keep two columns inside ~1366px windows. */
   .capability-list-section > .capability-list[data-layout='grid'] {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 312px), 1fr));
-    gap: var(--keeco-space-4);
+    gap: var(--keeco-space-3);
     margin: 0;
-    --card-title: max(25px, var(--keeco-leading-body));
-    --card-tags: var(--keeco-leading-body);
+    --card-title: max(22px, var(--keeco-leading-body));
+    --card-tags: var(--keeco-leading-control);
     --card-body: calc(2 * var(--keeco-leading-body));
     > .capability-list-item {
-      --item-icon-size: 36px;
+      --item-icon-size: 30px;
       position: relative;
-      min-height: 132px;
+      min-height: 96px;
       height: auto;
-      padding: 14px 18px 12px;
+      padding: 10px 12px 9px;
       grid-template-rows: var(--card-title) auto auto;
       column-gap: var(--keeco-space-3);
       row-gap: var(--keeco-space-1);
@@ -179,7 +195,7 @@
     }
     .capability-item-title strong {
       color: var(--capability-ink);
-      font-size: calc(var(--keeco-font-content) + 2px);
+      font-size: calc(var(--keeco-font-content) - 1px);
       font-weight: var(--keeco-weight-bold);
       line-height: var(--card-title);
     }
@@ -225,9 +241,13 @@
       grid-column: 1 / -1;
     }
     .capability-item-summary {
+      display: -webkit-box;
+      overflow: hidden;
       color: var(--capability-text);
-      font-size: var(--keeco-font-body);
-      line-height: var(--keeco-leading-body);
+      font-size: calc(var(--keeco-font-body) - 1px);
+      line-height: var(--keeco-leading-control);
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
     }
     .capability-item-actions {
       grid-row: 1 / 3;

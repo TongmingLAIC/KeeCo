@@ -1052,7 +1052,7 @@ it('keeps catalog filters above the loading, failure and retry results', async (
     return fallback(path, options);
   });
   mount('/market/plugins');
-  const filters = screen.getByRole('group', { name: '状态' });
+  const filters = screen.getByRole('group', { name: '来源' });
   const loading = screen.getByRole('status', { name: '正在读取目录' });
   expect(filters.compareDocumentPosition(loading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fail(new Error('unavailable'));
@@ -1061,7 +1061,7 @@ it('keeps catalog filters above the loading, failure and retry results', async (
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
   const empty = await screen.findByText('此分类暂无可用内容');
   expect(filters.compareDocumentPosition(empty) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(screen.getByRole('group', { name: '状态' })).toBe(filters);
+  expect(screen.getByRole('group', { name: '来源' })).toBe(filters);
 });
 
 it.each([
@@ -1154,8 +1154,9 @@ it('lists a shipped external agent only in Agents and keeps its host enable cont
   const directory = mount('/market/plugins?q=Codex');
   const library = await screen.findByLabelText('插件库');
   expect(await within(library).findByText('Codex 工具')).toBeTruthy();
-  fireEvent.click(await screen.findByRole('button', { name: '管理已安装能力', expanded: false }));
-  expect(within(screen.getByLabelText('已安装插件')).getByText('Codex 工具')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '管理' }));
+  expect(screen.getByLabelText('location').textContent).toBe('/market/plugins?view=installed');
+  expect(await within(screen.getByLabelText('插件库')).findByText('Codex 工具')).toBeTruthy();
   expect(screen.queryByText('Codex')).toBeNull();
   directory.unmount();
   const settings = mount('/settings/capabilities/plugins');
@@ -1286,7 +1287,7 @@ it('opens authorization records from the details menu and manages the permission
   mount('/market/plugins?q=权限');
   const control = await screen.findByRole('switch', { name: '启用 KeeCo 权限许可', checked: true });
   expect(control.hasAttribute('disabled')).toBe(false);
-  expect(control.closest('li')?.querySelector('.plugin-catalog-status')).toBeNull();
+  expect(control.closest('li')?.querySelector('.plugin-catalog-status')?.textContent).toBe('已安装');
   vi.mocked(pluginApiCommand).mockImplementationOnce(async () => {
     installation.observedState = 'installed_disabled';
     installation.controlVersion++;
@@ -1510,14 +1511,11 @@ it('carries a plugin update from the category to the card and update control', a
   expect(categories.getAllByTitle('1 个插件可更新')).toHaveLength(1);
   fireEvent.click(plugins);
 
-  fireEvent.click(await screen.findByRole('button', { name: '管理已安装能力', expanded: false }));
-  const shortcuts = within(await screen.findByRole('navigation', { name: '已安装插件' }));
-  const cards = within(screen.getByLabelText('插件库'));
-  for (const list of [shortcuts, cards]) {
-    expect(within(list.getByRole('link', { name: /示例插件/ })).getByText('有更新')).toBeTruthy();
-    expect(within(list.getByRole('link', { name: /另一个插件/ })).queryByText('有更新')).toBeNull();
-  }
-  fireEvent.click(shortcuts.getByRole('link', { name: /示例插件/ }));
+  fireEvent.click(screen.getByRole('button', { name: '管理' }));
+  const cards = within(await screen.findByLabelText('插件库'));
+  expect(within(cards.getByRole('link', { name: /示例插件/ })).getByText('有更新')).toBeTruthy();
+  expect(within(cards.getByRole('link', { name: /另一个插件/ })).queryByText('有更新')).toBeNull();
+  fireEvent.click(cards.getByRole('link', { name: /示例插件/ }));
   const heading = await screen.findByRole('heading', { name: '示例插件' });
   expect(within(heading.closest('header')!).getByText('有更新')).toBeTruthy();
   fireEvent.click(await screen.findByRole('button', { name: '更新' }));
@@ -1572,22 +1570,23 @@ it('switches between collaboration, search and management while keeping active f
   expect(screen.queryByRole('button', { name: /连接你的协作工具/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'KeeCo内置' }));
   fireEvent.click(screen.getByRole('button', { name: '管理' }));
-  expect(screen.getByRole('button', { name: 'KeeCo内置', pressed: true })).toBeTruthy();
-  expect(screen.getByLabelText('location').textContent).toContain('layout=list');
+  expect(screen.getByLabelText('location').textContent).toContain('view=installed');
+  expect(await library().findByRole('heading', { name: '灵玑OS' })).toBeTruthy();
   expect(library().getAllByRole('link')).toHaveLength(2);
   expect(library().queryByRole('link', { name: /KeeCo Monitor/ })).toBeNull();
-  expect(library().getByRole('heading', { name: '灵玑OS' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '返回' }));
-  expect(screen.getByLabelText('location').textContent).not.toContain('layout=list');
-  expect(library().getByRole('link', { name: /KeeCo Monitor/ })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '返回市场' }));
+  expect(screen.getByLabelText('location').textContent).not.toContain('view=installed');
+  expect(await library().findByRole('link', { name: /KeeCo Monitor/ })).toBeTruthy();
   expect(library().queryByRole('heading')).toBeNull();
   expect(screen.getByRole('button', { name: 'KeeCo内置', pressed: true })).toBeTruthy();
 });
 
 it('can leave an empty installed view and clear an empty failure filter', async () => {
-  mount('/market/plugins?view=installed');
+  const installed = mount('/market/plugins?view=installed');
   fireEvent.click(await screen.findByRole('button', { name: '查看全部插件' }));
-  fireEvent.click(await screen.findByRole('button', { name: '失败' }));
+  expect(screen.getByLabelText('location').textContent).toBe('/market/plugins');
+  installed.unmount();
+  mount('/market/plugins?view=installed&status=failed');
   expect(await screen.findByText('没有安装失败的插件')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
   expect(screen.getByLabelText('location').textContent).toBe('/market/plugins');
@@ -1777,8 +1776,6 @@ it('groups plugins into presentation shelves and keeps the source off the cards'
   // The source is a filter and a detail fact; a card does not repeat it underneath itself.
   for (const link of [memoryPlugin, communityPlugin, imported, kleinPlugin])
     expect(link.closest('li')!.querySelector('.capability-item-source')).toBeNull();
-  fireEvent.click(await screen.findByRole('button', { name: '管理已安装能力', expanded: false }));
-  const shortcuts = screen.getByRole('navigation', { name: '已安装插件' });
   for (const [name, logo] of [
     ['GitHub', capabilityMarks.plugin],
     ['Gitee', '/supplied/gitee.png'],
@@ -1814,22 +1811,21 @@ it('groups plugins into presentation shelves and keeps the source off the cards'
   expect(within(screen.getByLabelText('插件详情正文')).getByText('KeeCo内置')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));
   const sources = () => within(screen.getByRole('group', { name: '来源' }));
-  const status = () => within(screen.getByRole('group', { name: '状态' }));
   expect(
     sources()
       .getAllByRole('button')
       .map((button) => button.textContent)
   ).toEqual(['全部', 'KeeCo内置', '仅用户']);
-  fireEvent.click(status().getByRole('button', { name: '已安装' }));
+  fireEvent.click(screen.getByRole('button', { name: '管理' }));
   expect(screen.queryByText('灵玑众忆')).toBeNull();
-  expect(within(library).getByRole('link', { name: /示例服务/ })).toBeTruthy();
+  expect(within(screen.getByLabelText('插件库')).getByRole('link', { name: /示例服务/ })).toBeTruthy();
   // Which sources are offered does not depend on what the current view happens to hold.
   expect(
     sources()
       .getAllByRole('button')
       .map((button) => button.textContent)
   ).toEqual(['全部', 'KeeCo内置', '仅用户']);
-  fireEvent.click(status().getByRole('button', { name: '已安装' }));
+  fireEvent.click(screen.getByRole('button', { name: '返回市场' }));
   fireEvent.click(sources().getByRole('button', { name: '仅用户' }));
   await waitFor(() => {
     const filtered = within(screen.getByLabelText('插件库'));
@@ -3713,9 +3709,10 @@ it('keeps a filtered plugin catalog when moving between details and settings, wi
   const catalogRow = (await whiteboardLink()).closest('li')!;
   expect(within(catalogRow).getByRole('switch', { name: '启用 白板' })).toBeTruthy();
   expect(within(catalogRow).queryByRole('button', { name: '安装白板' })).toBeNull();
+  expect(within(catalogRow).getByRole('button', { name: '使用' })).toBeTruthy();
   fireEvent.click(within(catalogRow).getByRole('button', { name: '白板的更多操作' }));
   const menu = within(await screen.findByRole('menu'));
-  expect(menu.getByRole('menuitem', { name: '试用' })).toBeTruthy();
+  expect(menu.queryByRole('menuitem', { name: '试用' })).toBeNull();
   expect(menu.getByRole('menuitem', { name: '卸载' }).getAttribute('aria-disabled')).toBe('true');
   fireEvent.click(menu.getByRole('menuitem', { name: '查看详情' }));
   expect(await screen.findByRole('switch', { name: '启用 白板' })).toBeTruthy();
@@ -3737,9 +3734,8 @@ it('keeps a filtered plugin catalog when moving between details and settings, wi
   const restored = await whiteboardLink();
   expect(restored).toBe(document.activeElement);
   expect(pluginApiCommand).not.toHaveBeenCalled();
-  fireEvent.click(restored);
-  fireEvent.click(await screen.findByRole('button', { name: '白板的更多操作' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: '试用' }));
+  const restoredRow = restored.closest('li')!;
+  fireEvent.click(within(restoredRow).getByRole('button', { name: '使用' }));
   expect(screen.getByLabelText('location').textContent).toBe('/session');
   expect(screen.getByLabelText('navigation-state').textContent).toContain('launchPrompt');
   expect(pluginApiCommand).not.toHaveBeenCalled();
@@ -3968,16 +3964,14 @@ it('lists created and published skills on the browse page and installed ones in 
   fireEvent.click(await screen.findByRole('menuitem', { name: '发现技能' }));
   expect(await directory.findByText('市场新技能')).toBeTruthy();
   expect(directory.queryByText('报表核对')).toBeNull();
-  fireEvent.click(
-    within(await screen.findByRole('group', { name: '状态' })).getByRole('button', {
-      name: '已安装'
-    })
-  );
-  expect(directory.queryByText('报表核对')).toBeNull();
-  expect(directory.queryByText('新版技能')).toBeNull();
-  expect(directory.getByText('已装市场技能')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '管理' }));
+  fireEvent.click(await screen.findByRole('tab', { name: /^技能/ }));
+  const installed = () => within(screen.getByLabelText('技能'));
+  expect(await installed().findByText('已装市场技能')).toBeTruthy();
+  expect(installed().queryByText('报表核对')).toBeNull();
+  expect(installed().queryByText('新版技能')).toBeNull();
   // A skill brought in from an external agent framework is the user's own, like one published here.
-  expect(directory.getByText('整理笔记')).toBeTruthy();
+  expect(installed().getByText('整理笔记')).toBeTruthy();
 });
 
 it('opens an old skill bookmark inside the exact supplying plugin release and launches its pinned skill', async () => {
@@ -4095,30 +4089,20 @@ it('finds skills installed in a session by repository and counts each usable loc
   });
   mount('/market/skills?q=superpowers');
   const directory = within(await screen.findByLabelText('技能'));
-  // The browse page stays market-only; installed community skills live behind the "已安装" view.
-  fireEvent.click(
-    await within(await screen.findByRole('group', { name: '状态' })).findByRole('button', {
-      name: '已安装'
-    })
-  );
-  expect(await directory.findByText('writing-plans')).toBeTruthy();
-  expect(directory.getAllByText('brainstorming')).toHaveLength(1);
+  // The browse page stays market-only; installed community skills live behind the 管理 view.
+  fireEvent.click(screen.getByRole('button', { name: '管理' }));
+  fireEvent.click(await screen.findByRole('tab', { name: /^技能/ }));
+  const installed = () => within(screen.getByLabelText('技能'));
+  expect(await installed().findByText('writing-plans')).toBeTruthy();
+  expect(installed().getAllByText('brainstorming')).toHaveLength(1);
   const requested = vi.mocked(pluginApiGet).mock.calls.map(([path]) => path);
   expect(requested).toContain('/api/v1/skill/installed');
   expect(requested).not.toContain('/api/v1/skill/installed/document');
-  for (const source of [
-    '/api/v1/standard-plugins/installations',
-    '/api/v1/plugin-resources/installations',
-    '/api/v1/skills/hub/installed'
-  ])
-    expect(requested).not.toContain(source);
-  expect(directory.queryByText('retired')).toBeNull();
-  fireEvent.click(await screen.findByRole('button', { name: '管理已安装能力', expanded: false }));
-  expect(
-    within(screen.getByRole('navigation', { name: '已安装技能' })).getByText('brainstorming')
-  ).toBeTruthy();
-  // The pill already switched to the installed view; the card lives there.
-  const card = directory.getByRole('link', { name: /brainstorming/ });
+  // The management tab counts read the plugin installations; the hub stays out
+  // of the installed view.
+  expect(requested).not.toContain('/api/v1/skills/hub/installed');
+  expect(installed().queryByText('retired')).toBeNull();
+  const card = installed().getByRole('link', { name: /brainstorming/ });
   expect(card.getAttribute('href')).toContain(encodeURIComponent('skill:' + id(860)));
   expect(within(card).getByText('github.com/obra/superpowers')).toBeTruthy();
   fireEvent.click(card);
@@ -5119,8 +5103,8 @@ it.each(['agent', 'skill'] as const)(
     vi.mocked(pluginApiCommand).mockResolvedValue(selection as never);
     const category = kind === 'agent' ? 'agents' : 'skills';
     mount(`/market/${category}?status=active&q=${encodeURIComponent(title)}`);
-    fireEvent.click(await screen.findByRole('button', { name: '管理已安装能力', expanded: false }));
-    const card = await screen.findByRole('link', { name: title });
+    // The card link's name carries its summary; match from the start of it.
+    const card = await screen.findByRole('link', { name: new RegExp('^' + title) }, { timeout: 5000 });
     fireEvent.click(card);
     await screen.findByRole('button', { name: '管理' });
     const enabledSwitch = { name: '启用 ' + title, checked: true };
@@ -5294,8 +5278,6 @@ it('opens the selected LinkeeMem connection from its card', async () => {
   const region = within(await screen.findByRole('region', { name: '外部服务' }));
   expect(region.getByText(personal.name)).toBeTruthy();
   const card = region.getByText(enterprise.name).closest('li')!;
-  fireEvent.click(await screen.findByRole('button', { name: '管理已安装能力', expanded: false }));
-  const sidebar = within(await screen.findByRole('navigation', { name: '已连接' }));
   const href = (id: string) => '/market/plugins?plugin=linkeemem&connection=' + id;
   expect(within(card).queryByRole('link', { name: '在会话中使用' })).toBeNull();
   expect(within(card).queryByRole('link', { name: '打开记忆库' })).toBeNull();

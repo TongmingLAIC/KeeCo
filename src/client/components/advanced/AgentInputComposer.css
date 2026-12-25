@@ -2713,7 +2713,7 @@
   align-items: center;
   gap: var(--keeco-space-2);
   min-width: 0;
-  padding: var(--keeco-space-2);
+  padding: var(--keeco-space-1);
   color: var(--keeco-color-text-body);
   background: var(--keeco-color-bg-container);
   border: 1px solid var(--keeco-color-border);
@@ -2729,15 +2729,18 @@
   flex: 1 1 auto;
   min-width: 0;
   margin: 0;
+  overflow: hidden;
   font-size: var(--keeco-font-body);
   font-weight: var(--keeco-weight-regular);
   line-height: var(--keeco-leading-body);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .keeco-composer-alert > button {
   flex: 0 0 auto;
-  min-height: 36px;
-  padding: var(--keeco-space-2);
+  min-height: 24px;
+  padding: var(--keeco-space-1) var(--keeco-space-2);
   color: var(--keeco-color-primary);
   font-size: var(--keeco-font-label);
   font-weight: var(--keeco-weight-regular);

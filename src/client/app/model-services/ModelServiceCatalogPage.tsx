@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Button, ContentState, LoadFailure, UnifiedSearchInput } from '@keeco/components/basic';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
+import { MarketDetailBack } from '@keeco/components/advanced/market/MarketDetailBack';
 import {
   ProviderAdministration,
   ProviderMark
@@ -29,6 +30,11 @@ import {
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { modelServiceText } from '@keeco/shared/modelServicePresentation';
 import { CapabilityCatalogHeader } from '../workspace/CapabilitiesWorkspace';
+import {
+  CatalogAnchorBar,
+  InstalledCapabilityTabs,
+  useInstalledCapabilityCounts
+} from '../pages/capabilities/InstalledCapabilityManagement';
 import { hasModelAction } from './modelAction';
 import { ModelServiceConnectionDialog } from './ModelServiceConnectionDialog';
 import { SelfModelDialog } from '../pages/SelfModelDialog';
@@ -36,12 +42,14 @@ import { SelfModelDialog } from '../pages/SelfModelDialog';
 export default function ModelServiceCatalogPage() {
   const [params, setParams] = useSearchParams();
   const location = useLocation();
+  const go = useNavigate();
   const registry = useModelServiceCatalog();
   const services = useMemo(() => servicesForHost(registry), [registry]);
   const selected = services.find(({ definition }) => definition.id === params.get('service'));
   const search = params.get('q') ?? '';
+  const managementView = params.get('view') === 'installed';
   const providerList = useSelfMaasProviders();
-  const models = useSelfMaasModels({ enabled: Boolean(selected) });
+  const models = useSelfMaasModels({ enabled: Boolean(selected) || managementView });
   const [dialog, setDialog] = useState<{ offering?: Offering; provider?: SelfMaasProviderView }>();
   const [addingTo, setAddingTo] = useState<SelfMaasProviderView>();
   const list = useRef<HTMLDivElement>(null);
@@ -81,6 +89,20 @@ export default function ModelServiceCatalogPage() {
     if (providers) providers.push(provider);
     else providersByService.set(service.id, [provider]);
   }
+  const installedCounts = useInstalledCapabilityCounts(managementView);
+  const savedProviders = (providerList.data ?? []).filter((provider) => savedService(provider));
+  const searchMatchLower = search.trim().toLowerCase();
+  const managedProviders = savedProviders.filter((provider) => {
+    const service = services.find(
+      ({ definition }) => definition.id === savedService(provider)?.id
+    );
+    return [
+      provider.alias,
+      provider.name,
+      provider.baseUrl,
+      service && modelServiceText(service.definition.title, service.definition.titles)
+    ].some((candidate) => (candidate ?? '').toLowerCase().includes(searchMatchLower));
+  });
 
   function back() {
     setParams(
@@ -93,34 +115,173 @@ export default function ModelServiceCatalogPage() {
     );
   }
 
+  const managementDialogs = (
+    <>
+      {dialog && (
+        <ModelServiceConnectionDialog
+          choice={dialog.offering?.key ?? 'custom'}
+          route={dialog.provider ? undefined : dialog.offering?.route}
+          hidden={Boolean(addingTo)}
+          onAddModel={setAddingTo}
+          provider={dialog.provider}
+          models={
+            dialog.provider
+              ? models.data?.filter(({ providerId }) => providerId === dialog.provider?.id)
+              : undefined
+          }
+          onClose={() => setDialog(undefined)}
+          onConnected={async (_defaultSaved, savedProvider) => {
+            if (dialog.provider || dialog.offering?.route || !savedProvider) {
+              setDialog(undefined);
+              return;
+            }
+            if (selected && savedService(savedProvider)?.id !== selected.definition.id) {
+              setDialog(undefined);
+              return;
+            }
+            const result = await models.refetch({ cancelRefetch: false });
+            if (result.isSuccess)
+              setDialog((current) =>
+                current === dialog ? { ...dialog, provider: savedProvider } : current
+              );
+          }}
+        />
+      )}
+      {addingTo && (
+        <SelfModelDialog
+          provider={addingTo}
+          models={(models.data ?? []).filter(({ providerId }) => providerId === addingTo.id)}
+          onClose={() => setAddingTo(undefined)}
+        />
+      )}
+    </>
+  );
+
+  const searchField = (
+    <div className="application-search">
+      <UnifiedSearchInput
+        type="search"
+        aria-label={copy('搜索供应商或模型能力')}
+        placeholder={copy('搜索供应商或模型能力')}
+        value={search}
+        allowClear
+        onChange={(value) =>
+          setParams(
+            (current) => {
+              const next = new URLSearchParams(current);
+              if (value) next.set('q', value);
+              else next.delete('q');
+              return next;
+            },
+            { replace: true, state: location.state }
+          )
+        }
+      />
+    </div>
+  );
+
+  // The models tab of the installed-capability management page: saved
+  // connections only, sharing the tab row and search with the other tabs.
+  if (!selected && managementView)
+    return (
+      <ProPageContainer scrollable title={false} className="application-store">
+        <div className="plugin-management-return">
+          <MarketDetailBack
+            placement="heading"
+            label={copy('返回市场')}
+            onBack={() =>
+              setParams(
+                (current) => {
+                  const next = new URLSearchParams(current);
+                  next.delete('view');
+                  return next;
+                },
+                { replace: true, state: location.state }
+              )
+            }
+          />
+        </div>
+        <CatalogAnchorBar
+          bar={
+            <>
+              <InstalledCapabilityTabs
+                category="models"
+                counts={installedCounts.counts}
+                onChange={(tab) => go(`/market/${tab}?view=installed`)}
+              />
+              <div className="plugin-catalog-sticky-search">{searchField}</div>
+            </>
+          }
+        />
+        <div ref={list} className="model-service-directory">
+          {providerList.isPending ? (
+            <ContentState busy title={copy('读取中')} />
+          ) : providerList.isError ? (
+            <LoadFailure title={copy('模型服务读取失败')} onRetry={providerList.refetch} />
+          ) : managedProviders.length ? (
+            <CapabilityList title={copy('已连接的模型服务')} layout="list">
+              {managedProviders.map((provider) => {
+                const recorded = savedService(provider)!;
+                const offerings =
+                  services.find(({ definition }) => definition.id === recorded.id)?.offerings ??
+                  [];
+                const offering = offerings.find((item) => item.endpoint === recorded.endpoint);
+                const addDirect =
+                  offering?.route &&
+                  !offering.routes.some(({ protocol }) => hasModelAction([protocol]));
+                const count = models.data?.filter(
+                  (model) => model.providerId === provider.id && model.status === 'enabled'
+                ).length;
+                return (
+                  <CapabilityListItem
+                    key={provider.id}
+                    name={provider.alias || provider.name}
+                    icon={<ProviderMark name={provider.name} address={provider.baseUrl} />}
+                    description={provider.baseUrl}
+                    meta={[
+                      serviceStatus(provider),
+                      ...(count === undefined ? [] : [copy('已启用 {{count}} 个模型', { count })])
+                    ].join(' · ')}
+                    actions={
+                      <>
+                        <ProviderAdministration provider={provider} />
+                        <Button
+                          disabled={models.data === undefined}
+                          onClick={() =>
+                            addDirect
+                              ? setAddingTo(provider)
+                              : setDialog({ offering, provider })
+                          }
+                        >
+                          {copy(addDirect ? '添加模型' : '管理模型')}
+                        </Button>
+                      </>
+                    }
+                  />
+                );
+              })}
+            </CapabilityList>
+          ) : (
+            <ContentState
+              title={copy(search ? '没有匹配的模型服务' : '暂无已连接的模型服务')}
+              actions={
+                search ? undefined : (
+                  <Button onClick={() => setParams({}, { state: location.state })}>
+                    {copy('浏览模型服务')}
+                  </Button>
+                )
+              }
+            />
+          )}
+        </div>
+        {managementDialogs}
+      </ProPageContainer>
+    );
+
   if (!selected)
     return (
       <ProPageContainer scrollable title={false} className="application-store">
-        <CapabilityCatalogHeader
-          title={copy('模型服务')}
-          actions={
-            <div className="application-search">
-              <UnifiedSearchInput
-                type="search"
-                aria-label={copy('搜索供应商或模型能力')}
-                placeholder={copy('搜索供应商或模型能力')}
-                value={search}
-                allowClear
-                onChange={(value) =>
-                  setParams(
-                    (current) => {
-                      const next = new URLSearchParams(current);
-                      if (value) next.set('q', value);
-                      else next.delete('q');
-                      return next;
-                    },
-                    { replace: true, state: location.state }
-                  )
-                }
-              />
-            </div>
-          }
-        />
+        <CapabilityCatalogHeader title={copy('模型服务')} actions={searchField} />
         <div ref={list} className="model-service-directory">
           {filtered.length ? (
             <CapabilityCardGrid>
@@ -228,43 +389,7 @@ export default function ModelServiceCatalogPage() {
           </>
         }
       />
-      {dialog && (
-        <ModelServiceConnectionDialog
-          choice={dialog.offering?.key ?? 'custom'}
-          route={dialog.provider ? undefined : dialog.offering?.route}
-          hidden={Boolean(addingTo)}
-          onAddModel={setAddingTo}
-          provider={dialog.provider}
-          models={
-            dialog.provider
-              ? models.data?.filter(({ providerId }) => providerId === dialog.provider?.id)
-              : undefined
-          }
-          onClose={() => setDialog(undefined)}
-          onConnected={async (_defaultSaved, savedProvider) => {
-            if (dialog.provider || dialog.offering?.route || !savedProvider) {
-              setDialog(undefined);
-              return;
-            }
-            if (savedService(savedProvider)?.id !== definition.id) {
-              setDialog(undefined);
-              return;
-            }
-            const result = await models.refetch({ cancelRefetch: false });
-            if (result.isSuccess)
-              setDialog((current) =>
-                current === dialog ? { ...dialog, provider: savedProvider } : current
-              );
-          }}
-        />
-      )}
-      {addingTo && (
-        <SelfModelDialog
-          provider={addingTo}
-          models={(models.data ?? []).filter(({ providerId }) => providerId === addingTo.id)}
-          onClose={() => setAddingTo(undefined)}
-        />
-      )}
+      {managementDialogs}
     </ProPageContainer>
   );
 }

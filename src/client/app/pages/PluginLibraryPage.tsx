@@ -29,6 +29,7 @@ import {
   Switch,
   Select
 } from '@keeco/components/basic';
+import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import type {
   CapabilityOrigin,
@@ -59,7 +60,6 @@ import { useProtocolAgents } from '@keeco/shared/api/protocolAgents';
 import { RuntimePluginManagement } from '../plugins/RuntimePluginManagement';
 import { runtimePluginControlsKey, runtimePluginsApi } from '@keeco/shared/api/runtimePlugins';
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
-import { externalAgentIcon } from '@keeco/shared/assets/logos/coding-agents';
 import { ScopedCatalogContext } from '@keeco/shared/pluginUI/scopedCatalog';
 import { useScopedPluginCatalog } from '../plugins/catalog/scopedPlugins';
 import { useAuth } from '@keeco/shared/auth';
@@ -80,14 +80,20 @@ import {
   catalogPackageSelection
 } from '../plugins/catalog/managementContributions';
 import { standardPluginActionFailure } from '../plugins/catalog/standardFailure';
+import { CapabilityCatalogHeader } from '../workspace/CapabilitiesWorkspace';
 import {
-  CapabilityCatalogHeader,
-  CapabilitySidebarContent
-} from '../workspace/CapabilitiesWorkspace';
-import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
-import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
-import { catalogCopy, type CatalogCategory } from '../workspace/capabilitySections';
+  catalogCopy,
+  capabilitySections,
+  type CatalogCategory
+} from '../workspace/capabilitySections';
 import { CapabilityAddMenu } from './capabilities/CapabilityAddMenu';
+import {
+  CatalogAnchorBar,
+  InstalledCapabilityTabs,
+  installedManagementHref,
+  useInstalledCapabilityCounts,
+  type InstalledManagementTab
+} from './capabilities/InstalledCapabilityManagement';
 import './capabilities/CapabilityCatalog.css';
 import './capabilities/CapabilityDetail.css';
 import {
@@ -154,8 +160,7 @@ import {
   CollaborationBanner,
   PluginImportFooter,
   PluginSearch,
-  PluginTags,
-  PluginViewToggle
+  PluginTags
 } from './capabilities/DesktopPluginCatalog';
 import chevron from './capabilities/artwork/chevron.svg';
 import { PluginFilterEmpty } from './capabilities/PluginFilterEmpty';
@@ -163,7 +168,9 @@ import { loadAuthoredAgents } from './authoredAgents';
 import { capabilityOriginLabel, packageOrigin, presentOriginOptions } from './capabilityOrigin';
 import {
   localText,
+  activePackageInstall,
   packageDisplay,
+  packageExamples,
   packageKeywords,
   pluginCatalog,
   pluginDirectoryEntry,
@@ -194,15 +201,6 @@ import {
 } from './SkillRegistry';
 import { StandardPluginImportModal } from './StandardPluginImportModal';
 import { usePluginUpdates } from './usePluginUpdates';
-
-/** Agent statuses worth a catalog tag. Connection steps stay on the card. */
-const agentStatusTags = [
-  'not-installed',
-  'local:available',
-  'local:unsupported',
-  'disabled',
-  'registered'
-] as const;
 
 /** ACP and A2A tags match the protocol family, including qualified names such as "A2A · stdio". */
 function agentMatchesProtocol(
@@ -715,6 +713,14 @@ export function PluginLibraryPage({
   );
   const isPluginDirectory = category === 'plugins';
   const desktopPlugins = isPluginDirectory && !mobile && !management;
+  // The installed view doubles as the one management page for the tabbed
+  // categories; the hook sits before the redirect returns so its position
+  // stays stable across renders.
+  const managementTab: InstalledManagementTab | null =
+    category === 'plugins' || category === 'skills' || category === 'mcp' ? category : null;
+  const installedManage =
+    !mobile && !management && view === 'installed' && !frameworkOrigin && !!managementTab;
+  const installedCounts = useInstalledCapabilityCounts(installedManage);
   const displayGuides = desktopPlugins && language.startsWith('zh');
   const guides = useGuides(displayGuides);
   const shortDescriptions = new Map(
@@ -888,10 +894,6 @@ export function PluginLibraryPage({
               .includes(search.trim().toLocaleLowerCase())
         )
       : [];
-  const installedCount =
-    category === 'skills'
-      ? installedSkills.length
-      : installed.length + installedLocal.length + standaloneInventory.length + registered.length;
   // The installed list is the "已安装" view's content, never a block inside the browse page.
   const showInstalledSkills = category === 'skills' && !!user && installedOnly;
   const installedSkillRows = showInstalledSkills
@@ -1430,21 +1432,6 @@ export function PluginLibraryPage({
           : catalogStatusLabel(value)
   }));
   const statusSelectOptions = [{ value: '', label: copy('全部状态') }, ...statusChoices];
-  const pluginStatusOptions = ['active', 'installed_disabled', 'not-installed', 'failed'].map(
-    (value) => ({ value, label: catalogStatusLabel(value) })
-  );
-  const skillStatusOptions = ['active', 'installed_disabled', 'not-installed', 'failed'].map(
-    (value) => ({ value, label: catalogStatusLabel(value) })
-  );
-  const agentStatusOptions = agentStatusTags.map((value) => ({
-    value,
-    label:
-      value === 'registered'
-        ? copy('已接入')
-        : value.startsWith('local:')
-          ? localAgentStatusLabel(value)
-          : catalogStatusLabel(value)
-  }));
   const statusFilter = (
     <Select
       aria-label={copy(isPluginDirectory ? '插件状态' : '安装状态')}
@@ -1576,33 +1563,6 @@ export function PluginLibraryPage({
       ...(installedView ? {} : { view: null }),
       ...(value || desktopPlugins ? {} : { status: null })
     });
-  // "Installed" spans the enabled and disabled states, so it opens the installed view of the same row.
-  const statusPills = [
-    { value: 'installed', label: copy('已安装') },
-    ...(category === 'agents'
-      ? agentStatusOptions
-      : category === 'skills'
-        ? skillStatusOptions
-        : pluginStatusOptions)
-  ];
-  const openStatus = (value: string) => {
-    if (value === 'installed') {
-      go(
-        viewHref(
-          installedView && !pluginRows ? null : 'installed',
-          pluginRows ? { layout: null } : {}
-        )
-      );
-      return;
-    }
-    change({
-      ...(pluginRows ? { layout: null } : {}),
-      ...(community || collaboration || (desktopPlugins && installedView)
-        ? { view: null, section: null }
-        : {}),
-      status: value && value !== status ? value : null
-    });
-  };
   const mcpPageTitle =
     mcpView === 'discover' ? copy('发现 MCP') : mcpView === 'calls' ? copy('最近调用来源') : null;
   const discoverFilters = { group: 'frameworks', origin: null, q: null, search: null };
@@ -1708,6 +1668,48 @@ export function PluginLibraryPage({
           />
         )}
     </>
+  );
+  const addMenu = (
+    <CapabilityAddMenu
+      category={category}
+      externalDialogOpen={importing || !!connectorOpen}
+      busy={busy}
+      canImport={query.data?.capabilities.import === true}
+      directory={registrations}
+      onAgentAdded={() =>
+        change({
+          group: null,
+          status: null,
+          q: null,
+          search: null,
+          source: null,
+          view: null,
+          section: null
+        })
+      }
+      onImport={() => setImporting(true)}
+      onMarket={() => setSource(true)}
+      onMcpConnect={() => setConnectorOpen(true)}
+      onDiscoverSkills={skillDirectory ? () => go(viewHref('discover')) : undefined}
+      communityAction={category !== 'mcp' ? communityAction : undefined}
+      onDiscover={
+        mcpDirectory && registryQuery.data?.local
+          ? () => openMcpView('discover')
+          : skillDirectory && hasFrameworks
+            ? () =>
+                go(
+                  viewHref('discover', {
+                    ...discoverFilters,
+                    panel: null,
+                    panelQuery: null
+                  }),
+                  {
+                    state: location.state
+                  }
+                )
+            : undefined
+      }
+    />
   );
   const page = showGuide ? (
     <ProPageContainer
@@ -1937,27 +1939,10 @@ export function PluginLibraryPage({
             event.preventDefault();
           }}
         >
-          <CatalogHeader
-            title={
-              management
-                ? copy('已安装{{v0}}', { v0: copy(label) })
-                : (mcpPageTitle ??
-                  copy(
-                    skillDirectory
-                      ? '技能注册中心'
-                      : category === 'mcp'
-                        ? 'MCP 注册中心'
-                        : labels.title
-                  ))
-            }
-            leading={
-              mcpPageTitle && (
-                <MarketDetailBack placement="heading" onBack={() => returnTo(viewHref(null))} />
-              )
-            }
-            back={mcpPageTitle ? mcpBack : undefined}
-            actions={
-              management ? (
+          {management ? (
+            <CatalogHeader
+              title={copy('已安装{{v0}}', { v0: copy(label) })}
+              actions={
                 <Button
                   variant="outlined"
                   onClick={() => {
@@ -1967,58 +1952,103 @@ export function PluginLibraryPage({
                 >
                   {copy('浏览目录')}
                 </Button>
-              ) : searchInToolbar ? undefined : (
-                <>
-                  {searchField}
-                  {recentCalls}
-                </>
-              )
-            }
-            primaryAction={
-              !management && (
-                <CapabilityAddMenu
-                  category={category}
-                  externalDialogOpen={importing || !!connectorOpen}
-                  busy={busy}
-                  canImport={query.data?.capabilities.import === true}
-                  directory={registrations}
-                  onAgentAdded={() =>
-                    change({
-                      group: null,
-                      status: null,
-                      q: null,
-                      search: null,
-                      source: null,
-                      view: null,
-                      section: null
-                    })
-                  }
-                  onImport={() => setImporting(true)}
-                  onMarket={() => setSource(true)}
-                  onMcpConnect={() => setConnectorOpen(true)}
-                  onDiscoverSkills={skillDirectory ? () => go(viewHref('discover')) : undefined}
-                  communityAction={category !== 'mcp' ? communityAction : undefined}
-                  onDiscover={
-                    mcpDirectory && registryQuery.data?.local
-                      ? () => openMcpView('discover')
-                      : skillDirectory && hasFrameworks
-                        ? () =>
-                            go(
-                              viewHref('discover', {
-                                ...discoverFilters,
-                                panel: null,
-                                panelQuery: null
-                              }),
-                              {
-                                state: location.state
-                              }
-                            )
-                        : undefined
-                  }
-                />
-              )
-            }
-          />
+              }
+            />
+          ) : (
+            <PageHeader
+              className="catalog-page-header plugin-catalog-heading"
+              title={
+                mcpPageTitle ??
+                copy(
+                  skillDirectory
+                    ? '技能注册中心'
+                    : category === 'mcp'
+                      ? 'MCP 注册中心'
+                      : labels.title
+                )
+              }
+              description={!mobile ? copy(labels.about) : undefined}
+              leading={
+                mcpPageTitle && (
+                  <MarketDetailBack placement="heading" onBack={() => returnTo(viewHref(null))} />
+                )
+              }
+              back={mcpPageTitle ? mcpBack : undefined}
+              actions={
+                mcpPageTitle ? (
+                  mobile ? undefined : (
+                    <>
+                      {addMenu}
+                      <Button
+                        variant="outlined"
+                        onClick={() => go(installedManagementHref('plugins'))}
+                      >
+                        {copy('管理')}
+                      </Button>
+                    </>
+                  )
+                ) : mobile ? undefined : (
+                  <>
+                    {addMenu}
+                    <Button
+                      variant="outlined"
+                      onClick={() => go(installedManagementHref('plugins'))}
+                    >
+                      {copy('管理')}
+                    </Button>
+                  </>
+                )
+              }
+              primaryAction={mobile && !mcpPageTitle && addMenu}
+            />
+          )}
+          {installedManage && (
+            <div className="plugin-management-return">
+              <MarketDetailBack
+                placement="heading"
+                label={copy('返回市场')}
+                onBack={() => go(viewHref(null))}
+              />
+            </div>
+          )}
+          {!mobile && !management && (
+            <CatalogAnchorBar
+              bar={
+                installedManage ? (
+                  <>
+                    <InstalledCapabilityTabs
+                      category={managementTab!}
+                      counts={installedCounts.counts}
+                      onChange={(tab) => go(installedManagementHref(tab))}
+                    />
+                    <div className="plugin-catalog-sticky-search">
+                      {searchField}
+                      {mcpDirectory && recentCalls}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <ViewTabs
+                      id="plugin-catalog-sections"
+                      label={copy('能力分类')}
+                      value={category}
+                      onChange={(key) => {
+                        if (key !== category) go(`/market/${key}`);
+                      }}
+                      items={capabilitySections.map(({ key, label: sectionLabel }) => ({
+                        key,
+                        label: copy(sectionLabel)
+                      }))}
+                    />
+                    <div className="plugin-catalog-sticky-search">
+                      {searchField}
+                      {mcpDirectory && recentCalls}
+                    </div>
+                  </>
+                )
+              }
+            />
+          )}
           {showBanner && (
             <CollaborationBanner
               active={collaboration}
@@ -2028,46 +2058,37 @@ export function PluginLibraryPage({
           {mcpDirectory ? (
             mcpToolbar
           ) : !management ? (
-            <ListToolbar
-              divided={!desktopPlugins}
-              className="plugin-catalog-tag-bar"
-              actions={
-                <>
-                  <MarketplaceTagFilter
-                    presentation={desktopPlugins ? 'catalog' : undefined}
-                    ariaLabel={copy('状态')}
-                    value={community || pluginRows ? '' : installedView ? 'installed' : status}
-                    options={statusPills}
-                    onChange={openStatus}
-                  />
-                  {desktopPlugins && !community && (
-                    <PluginViewToggle
-                      rows={pluginRows}
-                      onToggle={() =>
-                        change({
-                          layout: pluginRows ? null : 'list',
-                          ...(collaboration ? { view: null } : {})
-                        })
-                      }
-                    />
-                  )}
-                </>
-              }
-            >
-              {searchInToolbar && searchField}
-              <MarketplaceTagFilter
-                presentation={desktopPlugins ? 'catalog' : undefined}
-                ariaLabel={copy('来源')}
-                value={
-                  community
-                    ? ''
-                    : sourceFilter ||
-                      (collaboration || pluginRows || (desktopPlugins && search) ? 'none' : '')
-                }
-                options={sourceOptions}
-                onChange={openSource}
-              />
-            </ListToolbar>
+            installedManage ? (
+              <ListToolbar divided className="plugin-catalog-tag-bar plugin-management-filters">
+                {searchInToolbar && searchField}
+                <MarketplaceTagFilter
+                  ariaLabel={copy('来源')}
+                  value={sourceFilter || (search ? 'none' : '')}
+                  options={sourceOptions}
+                  onChange={openSource}
+                />
+                {statusFilter}
+              </ListToolbar>
+            ) : (
+              <ListToolbar
+                divided={!desktopPlugins}
+                className="plugin-catalog-tag-bar"
+              >
+                {searchInToolbar && searchField}
+                <MarketplaceTagFilter
+                  presentation={desktopPlugins ? 'catalog' : undefined}
+                  ariaLabel={copy('来源')}
+                  value={
+                    community
+                      ? ''
+                      : sourceFilter ||
+                        (collaboration || pluginRows || (desktopPlugins && search) ? 'none' : '')
+                  }
+                  options={sourceOptions}
+                  onChange={openSource}
+                />
+              </ListToolbar>
+            )
           ) : (
             <ListToolbar>
               {searchField}
@@ -2305,8 +2326,27 @@ export function PluginLibraryPage({
                             <PluginCatalogStatus state="enterprise-grant-required" />
                           )}
                           {updateAvailable && <PluginCatalogStatus state="update-available" />}
+                          {desktopPlugins &&
+                            !pluginRows &&
+                            !pkg.platformState &&
+                            hasInstall &&
+                            !grantRequired &&
+                            !updateAvailable && (
+                              // A visual marker only: the card link's name stays the name.
+                              <span aria-hidden="true">
+                                <PluginCatalogStatus state="installed" />
+                              </span>
+                            )}
                         </>
                       );
+                      // The card's session reference: the same launch prompt the detail menu's trial uses.
+                      const catalogExample =
+                        !grantRequired &&
+                        !pkg.platformState &&
+                        hasInstall &&
+                        activePackageInstall(pkg, installations)
+                          ? packageExamples(pkg)[0]
+                          : undefined;
                       const panelPlugin = {
                         packageKey: pkg.packageKey,
                         hostKey: pkg.hostKey ?? pkg.builtin,
@@ -2376,11 +2416,24 @@ export function PluginLibraryPage({
                                   {needsAccount && <> · {copy('待配置')}</>}
                                 </span>
                               )}
+                              {desktopPlugins && !pluginRows && catalogExample && (
+                                <Button
+                                  type="text"
+                                  className="plugin-card-use"
+                                  disabled={busy || query.isError}
+                                  onClick={() =>
+                                    go('/session', { state: { launchPrompt: catalogExample } })
+                                  }
+                                >
+                                  {copy('使用')}
+                                </Button>
+                              )}
                               {!pkg.platformState && hasInstall && (
                                 <PluginMarketActions
                                   needsSessionGrant={grantRequired}
                                   name={name}
                                   pkg={pkg}
+                                  hideTrial={desktopPlugins && !pluginRows && !!catalogExample}
                                   installations={
                                     isPluginDirectory && !management && !pkg.resource
                                       ? installations
@@ -2684,88 +2737,5 @@ export function PluginLibraryPage({
       </Drawer>
     </ProPageContainer>
   );
-  if (management) return page;
-  return (
-    <>
-      <CapabilitySidebarContent>
-        {(category === 'mcp' ? connected.length : installedCount) > 0 && (
-          <div className="plugin-shortcuts">
-            <h3>{copy(category === 'mcp' ? '已连接' : '已安装')}</h3>
-            <nav
-              aria-label={
-                category === 'mcp' ? copy('已连接') : copy('已安装{{v0}}', { v0: copy(label) })
-              }
-            >
-              {installedLocal.map((agent) => (
-                <SidebarLink
-                  key={agent.provider}
-                  to={capabilityHref(
-                    params,
-                    { plugin: null, external: agent.provider, tab: null },
-                    base
-                  )}
-                  aria-current={
-                    externalSelected && params.get('external') === agent.provider
-                      ? 'page'
-                      : undefined
-                  }
-                >
-                  <img className="capability-mark" src={externalAgentIcon(agent)} alt="" />
-                  <span>{agent.name}</span>
-                </SidebarLink>
-              ))}
-              {(category === 'mcp'
-                ? connected
-                : category === 'skills'
-                  ? []
-                  : standaloneInventory
-              ).map((row) => (
-                <SidebarLink
-                  key={row.key}
-                  to={inventoryHref(row)}
-                  title={copy('来源 {{source}}', { source: row.source })}
-                  aria-current={pinned?.key === row.key ? 'page' : undefined}
-                >
-                  <CapabilityCatalogMark
-                    category={inventoryCategory!}
-                    src={row.member?.icon ?? row.pkg.icon}
-                  />
-                  <span>{row.name}</span>
-                </SidebarLink>
-              ))}
-              {installedSkills.map((row) => (
-                <SidebarLink
-                  key={row.key}
-                  to={installedSkillHref(row)}
-                  title={copy('来源 {{source}}', { source: row.source })}
-                  aria-current={
-                    location.pathname + location.search === installedSkillHref(row)
-                      ? 'page'
-                      : undefined
-                  }
-                >
-                  <CapabilityCatalogMark category="skills" src={row.icon} />
-                  <span>{row.name}</span>
-                </SidebarLink>
-              ))}
-              {(category === 'skills' ? [] : installed).map((pkg) => (
-                <SidebarLink
-                  key={pkg.packageKey}
-                  to={href(pkg.packageKey, false)}
-                  aria-current={selected === pkg.packageKey ? 'page' : undefined}
-                >
-                  <PluginMark pkg={pkg} />
-                  <span>{pluginName(pkg, language)}</span>
-                  {updateKeys.has(pkg.packageKey) && (
-                    <PluginCatalogStatus state="update-available" />
-                  )}
-                </SidebarLink>
-              ))}
-            </nav>
-          </div>
-        )}
-      </CapabilitySidebarContent>
-      {page}
-    </>
-  );
+  return page;
 }

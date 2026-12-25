@@ -29,9 +29,16 @@
   align-items: center;
   gap: 8px;
   flex: none;
-  min-height: 56px;
+  min-height: var(--sess-topbar-h, 26px);
   padding-inline: 16px;
   border-bottom: 1px solid var(--sess-border);
+}
+/* Desktop keeps the header at half height; the round action buttons stay
+ * usable at 24px. The mobile block below restores its own larger targets. */
+.sess-conversation-header > .sess-icon-button {
+  height: 24px;
+  min-height: 24px;
+  min-width: 24px;
 }
 .sess-conversation-actions {
   display: flex;
@@ -209,7 +216,7 @@
   );
 
   .sess-conversation-header {
-    min-height: 51px;
+    min-height: var(--sess-topbar-h, 26px);
     padding-inline: calc(var(--keeco-conversation-gutter) + var(--sess-timeline-inset, 0px));
     border-color: color-mix(in srgb, var(--sess-accent) 8%, var(--sess-surface));
   }

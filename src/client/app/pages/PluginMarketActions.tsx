@@ -36,6 +36,7 @@ export function PluginMarketActions({
   manageLabel,
   shortcut,
   needsSessionGrant = false,
+  hideTrial = false,
   menuLinks = []
 }: {
   name: string;
@@ -49,6 +50,8 @@ export function PluginMarketActions({
   manageLabel?: string;
   shortcut?: ReturnType<typeof useWorkspacePluginShortcut>;
   needsSessionGrant?: boolean;
+  /** The card carries its own `使用` button, so the menu drops its trial entry. */
+  hideTrial?: boolean;
   menuLinks?: readonly PluginDetailMenuLink[] | undefined;
 }) {
   const go = useNavigate();
@@ -85,7 +88,7 @@ export function PluginMarketActions({
   };
   const menu = (requestConfirmation?: () => void) => {
     const items: MenuProps['items'] = [
-      trial
+      trial && !hideTrial
         ? {
             key: 'try',
             label: copy('试用'),
