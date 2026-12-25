@@ -1265,7 +1265,21 @@
     "invalid_gateway_api_key_request": "The API key request is invalid. Check the fields and retry.",
     "gateway_key_expired": "The API key has expired.",
     "gateway_key_revoked": "The API key has been revoked.",
-    "gateway_key_rotation_due": "The API key needs to be rotated."
+    "gateway_key_rotation_due": "The API key needs to be rotated.",
+    "invalid_snapshot": "The organization snapshot is invalid or out of date. Sync again.",
+    "org_provider_unavailable": "The Feishu directory source configuration or credentials are unavailable.",
+    "org_snapshot_too_large": "The organization snapshot is too large to sync.",
+    "org_source_reader_closed": "Directory source verification has ended. Preview again.",
+    "organization_required": "Organization sync is only available for organization spaces.",
+    "replace_confirmation_required": "Replacing requires explicit confirmation first.",
+    "idempotency_conflict": "The same request was sent with different content. Start again.",
+    "invalid_sync_request": "The organization sync request is invalid. Preview again.",
+    "snapshot_conflict": "The preview expired or its content changed. Preview again.",
+    "source_organization_conflict": "The sync source switched to another organization and must be reconfigured.",
+    "target_team_missing": "The target team does not exist. Select another team.",
+    "target_team_conflict": "The target team is unavailable. Select another team.",
+    "org_membership_conflict": "The source membership no longer belongs to this organization. Preview again.",
+    "org_email_conflict": "A member email conflicts with an existing account or membership. Verify and retry."
   },
   "skillHub": {
     "findings": {

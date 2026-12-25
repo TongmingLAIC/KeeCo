@@ -1277,7 +1277,21 @@
     "invalid_gateway_api_key_request": "API Key 请求无效，请检查参数后重试。",
     "gateway_key_expired": "API Key 已过期。",
     "gateway_key_revoked": "API Key 已撤销。",
-    "gateway_key_rotation_due": "API Key 需要轮换。"
+    "gateway_key_rotation_due": "API Key 需要轮换。",
+    "invalid_snapshot": "组织数据快照无效或已过期，请重新同步。",
+    "org_provider_unavailable": "飞书通讯录来源配置或凭据不可用。",
+    "org_snapshot_too_large": "组织数据快照过大，无法同步。",
+    "org_source_reader_closed": "目录来源验证已结束，请重新预览。",
+    "organization_required": "组织同步只能用于企业空间。",
+    "replace_confirmation_required": "替换同步需要先确认。",
+    "idempotency_conflict": "相同请求的内容不一致，请重新发起。",
+    "invalid_sync_request": "组织同步请求无效，请重新预览。",
+    "snapshot_conflict": "预览已过期或内容已变化，请重新预览。",
+    "source_organization_conflict": "同步来源已切换到其他企业，需要重新配置。",
+    "target_team_missing": "同步目标团队不存在，请重新选择。",
+    "target_team_conflict": "同步目标团队不可用，请重新选择。",
+    "org_membership_conflict": "来源成员关系已不属于当前企业，请重新预览。",
+    "org_email_conflict": "成员邮箱与已有账号或企业成员关系冲突，请核验后重试。"
   },
   "skillHub": {
     "findings": {
