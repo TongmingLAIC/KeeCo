@@ -184,9 +184,6 @@
 .plugin-catalog-heading {
   margin-block-start: var(--keeco-space-4);
 }
-.plugin-management-return {
-  margin-block-start: var(--keeco-space-4);
-}
 .catalog-anchor-sentinel {
   height: 1px;
 }
@@ -238,11 +235,6 @@
 }
 .plugin-catalog-sticky-search .application-search {
   width: 100%;
-}
-.plugin-management-return {
-  display: flex;
-  align-items: center;
-  padding-block: var(--keeco-space-2);
 }
 .installed-tab-count {
   min-width: 18px;

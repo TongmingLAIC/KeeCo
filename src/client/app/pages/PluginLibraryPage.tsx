@@ -1969,8 +1969,19 @@ export function PluginLibraryPage({
               }
               description={!mobile ? copy(labels.about) : undefined}
               leading={
-                mcpPageTitle && (
-                  <MarketDetailBack placement="heading" onBack={() => returnTo(viewHref(null))} />
+                installedManage ? (
+                  <MarketDetailBack
+                    placement="heading"
+                    label={copy('返回市场')}
+                    onBack={() => go(viewHref(null))}
+                  />
+                ) : (
+                  mcpPageTitle && (
+                    <MarketDetailBack
+                      placement="heading"
+                      onBack={() => returnTo(viewHref(null))}
+                    />
+                  )
                 )
               }
               back={mcpPageTitle ? mcpBack : undefined}
@@ -2001,15 +2012,6 @@ export function PluginLibraryPage({
               }
               primaryAction={mobile && !mcpPageTitle && addMenu}
             />
-          )}
-          {installedManage && (
-            <div className="plugin-management-return">
-              <MarketDetailBack
-                placement="heading"
-                label={copy('返回市场')}
-                onBack={() => go(viewHref(null))}
-              />
-            </div>
           )}
           {!mobile && !management && (
             <CatalogAnchorBar
