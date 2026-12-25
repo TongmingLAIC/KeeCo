@@ -803,9 +803,6 @@ function ProjectTreeRow({
                 {collapsedActivity && (
                   <ActivityIndicator id={activityId} activity={collapsedActivity} />
                 )}
-                {!mobile && !collapsedActivity && (
-                  <ChevronDown className="sess-project-disclosure" size={14} aria-hidden />
-                )}
               </SidebarItemButton>
               <BrowserActivityIndicator projectIds={project.members.map((member) => member.id)} />
               <div className="sess-project-hover-actions">
