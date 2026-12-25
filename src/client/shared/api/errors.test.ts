@@ -946,6 +946,77 @@ describe('plugin tool, Office and document error code translations', () => {
   });
 });
 
+describe('session creator error code translations', () => {
+  it.each([
+    ['creator_already_committed', '创建内容已提交'],
+    ['creator_artifact_kind_conflict', '创建产物类型不一致'],
+    ['creator_artifact_limit', '创建产物数量已达上限'],
+    ['creator_automatic_revision_unavailable', '当前不支持自动修改创建内容'],
+    ['creator_benchmark_not_passed', '基准评测尚未通过'],
+    ['creator_benchmark_unavailable', '基准评测暂不可用'],
+    ['creator_cancelled', '创建已取消'],
+    ['creator_candidate_changed', '候选内容已变化'],
+    ['creator_capability_not_bound', '创建能力尚未绑定'],
+    ['creator_capability_unavailable', '创建能力暂不可用'],
+    ['creator_command_ambiguous', '存在多个待处理创建任务'],
+    ['creator_command_input_changed', '创建指令内容已变化'],
+    ['creator_command_mismatch', '创建指令与任务不匹配'],
+    ['creator_command_unavailable', '创建指令暂不可用'],
+    ['creator_confirmation_changed', '发布确认内容已变化'],
+    ['creator_confirmation_expired', '发布确认已过期'],
+    ['creator_creation_evidence_immutable', '创建凭据不可修改'],
+    ['creator_creation_evidence_invalid', '创建凭据无效'],
+    ['creator_creation_identity_invalid', '创建身份无效'],
+    ['creator_decision_ambiguous', '当前有多个待确认操作'],
+    ['creator_dependency_changed', '依赖内容已变化'],
+    ['creator_dependency_not_published', '依赖尚未发布'],
+    ['creator_dependency_order', '依赖顺序无效'],
+    ['creator_domain_binding_missing', '创建类型尚未绑定'],
+    ['creator_domain_kind_mismatch', '创建类型不一致'],
+    ['creator_draft_changed', '草稿内容已变化'],
+    ['creator_empty_result', '未生成创建结果'],
+    ['creator_explicit_decision_required', '请明确确认当前操作'],
+    ['creator_human_review_pending', '已保留当前结果'],
+    ['creator_human_source_required', '缺少人工操作来源'],
+    ['creator_id_conflict', '创建任务标识冲突'],
+    ['creator_model_budget_changed', '模型调用预算已变化'],
+    ['creator_model_changed', '模型已变化'],
+    ['creator_model_origin_required', '缺少模型调用来源'],
+    ['creator_not_found', '未找到此创建任务'],
+    ['creator_not_publishable', '当前创建结果不可发布'],
+    ['creator_not_resumable', '当前创建任务无法继续'],
+    ['creator_not_testable', '当前创建内容不可测试'],
+    ['creator_operation_failed', '创建操作未完成'],
+    ['creator_optimization_no_change', '未生成新的修改方案'],
+    ['creator_pending_draft_receipt', '草稿结果尚未确认'],
+    ['creator_publication_receipt_invalid', '发布回执无效'],
+    ['creator_publication_selection_invalid', '发布选择无效'],
+    ['creator_published_artifact_changed', '已发布内容已保留'],
+    ['creator_recursion_limit', '创建调用层级超出限制'],
+    ['creator_request_conflict', '已有创建草稿'],
+    ['creator_request_key_invalid', '创建请求标识无效'],
+    ['creator_test_evidence_invalid', '测试凭据无效'],
+    ['creator_tests_required', '请先完成测试'],
+    ['creator_unauthorized', '当前账号或工作身份不可用'],
+    ['creator_version_conflict', '创建内容版本已变化']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(409, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it('translates a message-less missing creation instead of the HTTP label', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(404, 'Not Found', { error: { code: 'creator_not_found' } });
+    expect(error.message).toContain('未找到此创建任务');
+    expect(error.message).not.toContain('Not Found');
+  });
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
