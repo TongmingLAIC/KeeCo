@@ -612,16 +612,3 @@
   .capability-list[data-width='parent'] {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
 }
-
-/* The community hub header keeps the account chip beside its title. */
-.community-account-chip-group {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--keeco-space-1);
-}
-.community-account-chip.keeco-button.ant-btn {
-  min-height: 26px;
-  padding: 0 var(--keeco-space-2);
-  font-size: var(--keeco-font-caption);
-  border-radius: var(--keeco-radius-pill);
-}
