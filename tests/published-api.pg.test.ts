@@ -230,7 +230,13 @@ it.skipIf(!existsSync(resolve('.local/test-database.yaml')))(
         await until(async () => {
           if (exited) throw new Error(`Published API exited before readiness: ${output}`);
           try {
-            return (await fetch(`http://127.0.0.1:${address.port}/health/ready`)).status === 200;
+            return (
+              (
+                await fetch(`http://127.0.0.1:${address.port}/health/ready`, {
+                  signal: AbortSignal.timeout(2_000)
+                })
+              ).status === 200
+            );
           } catch {
             return false;
           }
