@@ -1274,6 +1274,69 @@ describe('skill optimization error code translations', () => {
   });
 });
 
+describe('session, genui, peer and community error code translations', () => {
+  it.each([
+    ['agent_authoring_forbidden', '智能体管理权限'],
+    ['agent_draft_advice_only', '仅生成草稿建议'],
+    ['agent_draft_changed', '草稿已更新'],
+    ['agent_draft_shape_unavailable', '在编辑器中逐步修改'],
+    ['agent_draft_target_mismatch', '写回目标'],
+    ['session_busy', '仍有任务或待处理输入'],
+    ['session_command_unavailable', '压缩指令已停用或不可用'],
+    ['session_compaction_history_too_large', '超过一次压缩可处理的上限'],
+    ['session_maintenance_source_denied', '验证全部历史工具结果的读取权限'],
+    ['compaction_failed', '模型未能完成压缩'],
+    ['operation_unavailable', '当前无法处理这项操作'],
+    ['session_application_principal_required', '会话权限主体缺失'],
+    ['session_creation_conflict', '会话创建请求已变化'],
+    ['action_rejected', '该动作未被准入'],
+    ['surface_not_found', '界面不存在'],
+    ['data_revision_conflict', '界面数据已更新'],
+    ['snapshot_unavailable', '暂时无法读取所选文件版本'],
+    ['search_invalid', '搜索条件无效'],
+    ['search_unavailable', '搜索服务暂不可用'],
+    ['resource_denied', '没有此资源的权限'],
+    ['resource_not_authorized', '已不可用或未获授权'],
+    ['resource_digest_mismatch', '资源版本已变化'],
+    ['login_host_unavailable', '默认登录主机'],
+    ['login_counter_unavailable', '清除成员的登录错误计数'],
+    ['peer_request_invalid', '设备会话请求无效'],
+    ['peer_request_too_large', '请求过大'],
+    ['peer_range_invalid', '分块超出文件范围'],
+    ['peer_resource_too_large', '超过移动预览的大小限制'],
+    ['peer_vault_unavailable', '本机密钥库不可用'],
+    ['peer_operation_unavailable', '当前设备不支持此操作'],
+    ['peer_resource_denied', '此操作未获授权'],
+    ['peer_read_changed', '远端内容已变化'],
+    ['peer_response_too_large', '超过设备的读取上限'],
+    ['community_identity_untrusted', '尚未信任当前 KeeCo 身份'],
+    ['community_model_hub_unavailable', '社区模型目录暂时不可用'],
+    ['community_unavailable', '灵玑社区暂不可用']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(409, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it.each([
+    ['peer_range_invalid', 416, 'Range Not Satisfiable', '分块超出文件范围'],
+    ['peer_resource_too_large', 413, 'Payload Too Large', '超过移动预览的大小限制'],
+    ['resource_digest_mismatch', 409, 'Conflict', '资源版本已变化']
+  ])(
+    'falls back to the translation for %s without a server message',
+    async (code, status, statusText, phrase) => {
+      const i18n = setupI18n('zh-CN');
+      await i18n.changeLanguage('zh-CN');
+      const error = new ApiError(status, statusText, { code });
+      expect(error.message).toContain(phrase);
+      expect(error.message).not.toContain(statusText);
+    }
+  );
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
