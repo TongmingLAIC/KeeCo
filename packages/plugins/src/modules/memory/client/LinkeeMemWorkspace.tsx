@@ -17,6 +17,7 @@ import { useAuth } from '@keeco/shared/auth';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { homeRecentScope, recordHomeUsage } from '@keeco/shared/systemAppearance/homeRecentUsage';
 import { linkeeMemConnection } from '../public';
+import { MaterialsSubtabs } from './marketRoute';
 import MemoryPage from './MemoryPage';
 import { MemoryLibraryBrowser } from './MemoryLibraryBrowser';
 import { MemoryLibraries } from './MemoryLibraries';
@@ -124,15 +125,11 @@ function MemoryWorkspaceHome({ librariesOnly }: { librariesOnly: boolean }) {
   );
   const openLibrary = (id: string) => pluginMemoryLibraryHref(id, selected, materials);
   const scopeKind = scopedMemorySections.find(({ value }) => value === params.get('section'));
-  const scopeTabs = librariesOnly
-    ? []
-    : scopedMemorySections.filter(
-        (item) => item === scopeKind || scopes.data?.some(({ kind }) => kind === item.value)
-      );
-  const selection = selected === 'memories' ? (scopeKind?.value ?? selected) : selected;
+  // The tablist carries content types only (记忆 / 关系图谱 / 文档 / 经验);
+  // scopes (全部/个人/项目…) stay a selector inside the memory list state —
+  // MemoryPage's scope picker — instead of sitting beside them as sibling tabs.
   const items = [
-    { key: 'memories', label: copy(librariesOnly ? '记忆' : '全部记忆') },
-    ...scopeTabs.map(({ value, label }) => ({ key: value, label })),
+    { key: 'memories', label: copy('记忆') },
     ...(supportsLibraries
       ? librarySections
           .filter(({ value }) => value !== 'memories')
@@ -144,8 +141,7 @@ function MemoryWorkspaceHome({ librariesOnly }: { librariesOnly: boolean }) {
     next.delete('scope');
     next.delete('section');
     next.delete('view');
-    if (scopeTabs.some((item) => item.value === value)) next.set('section', value);
-    else if (value !== 'memories') next.set('view', value);
+    if (value !== 'memories') next.set('view', value);
     setParams(next, { state: location.state });
   };
   return (
@@ -195,16 +191,27 @@ function MemoryWorkspaceHome({ librariesOnly }: { librariesOnly: boolean }) {
             </Link>
           )}
       </header>
-      <ViewTabs
-        appearance="pills"
-        id={tabs}
-        panelId={tabs + '-panel'}
-        label={copy('记忆库内容')}
-        value={selection}
-        onChange={chooseView}
-        items={items}
-      />
-      <div id={tabs + '-panel'} role="tabpanel" aria-labelledby={tabs + '-' + selection + '-tab'}>
+      {/* In the materials tab these content tabs live in the persistent row
+          above the scroller (MaterialsSubtabSlot); the heading below scrolls.
+          A single content type renders no tablist at all. */}
+      {items.length > 1 && (
+        <MaterialsSubtabs>
+          <ViewTabs
+            appearance="pills"
+            id={tabs}
+            panelId={tabs + '-panel'}
+            label={copy('记忆库内容')}
+            value={selected}
+            onChange={chooseView}
+            items={items}
+          />
+        </MaterialsSubtabs>
+      )}
+      <div
+        id={tabs + '-panel'}
+        role="tabpanel"
+        aria-labelledby={items.length > 1 ? tabs + '-' + selected + '-tab' : undefined}
+      >
         {hosted?.canBrowse &&
           hosted.access.sections.includes(selected) &&
           (selected !== 'memories' || !scopeKind) && (

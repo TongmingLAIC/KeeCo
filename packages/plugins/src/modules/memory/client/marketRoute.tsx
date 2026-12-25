@@ -1,4 +1,5 @@
-import { useContext, useSyncExternalStore } from 'react';
+import { createContext, useContext, useSyncExternalStore, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Navigate, useLocation } from 'react-router-dom';
 import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
@@ -11,6 +12,22 @@ import { linkeeMemConnection, linkeeMemWorkspaceSurface } from '../public';
 
 const noSubscribe = () => () => {};
 const unavailable = () => false;
+
+/**
+ * The materials tab's one persistent row: section chips plus, for the section
+ * that owns them, a slot its secondary tabs portal into (market's anchor-bar
+ * hierarchy — chips stay, the page heading scrolls away). Null everywhere
+ * except inside the session window's materials main tab.
+ */
+export const MaterialsSubtabSlot = createContext<HTMLDivElement | null>(null);
+
+/** Renders chrome into the materials persistent row when that row hosts it. */
+export function MaterialsSubtabs({ children }: { children: ReactNode }) {
+  const slot = useContext(MaterialsSubtabSlot);
+  // No slot (market route, or the slot's first paint): render in place, so the
+  // tabs never disappear between the section row's ref and the portal mount.
+  return slot ? createPortal(children, slot) : children;
+}
 
 export function useLinkeeMemWorkspaceStatus() {
   const registry = useContext(RegistryContext);

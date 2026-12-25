@@ -152,6 +152,28 @@ export default function MemoryPage<Draft extends { remove?: boolean }>({
         )
       ) : (
         <div className="memory-catalog">
+          {/* Scope selector (全部/个人/项目…) for the list state only; detail
+              views carry their scope in the context row instead. */}
+          {kinds.length > 0 && (
+            <div
+              className="tm-option-pills keeco-toolbar-options"
+              role="group"
+              aria-label={interfaceCopy('记忆范围')}
+            >
+              {[
+                { value: '', label: interfaceCopy('全部记忆') },
+                ...kinds.map((item) => ({ value: item.value, label: item.label }))
+              ].map(({ value, label }) => (
+                <Button
+                  key={value || 'all'}
+                  aria-pressed={(section?.value ?? '') === value}
+                  onClick={() => navigate(scopeHref(value || undefined), { state: location.state })}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+          )}
           {cards.length === 0 ? (
             section?.value === 'team' ? (
               <MaterialsState

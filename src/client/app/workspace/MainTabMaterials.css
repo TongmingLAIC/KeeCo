@@ -9,19 +9,58 @@
   min-height: 0;
 }
 
+/* The one persistent row: section chips, and — for the section that owns them
+   (memory today) — its secondary tabs in the trailing slot. The row is a single
+   horizontal strip that scrolls instead of wrapping (edge fades mark the
+   hidden chips), so the heading inside the scroller below can scroll away
+   (market anchor-bar hierarchy). */
+.materials-main-tab-strip {
+  position: relative;
+  flex: 0 0 auto;
+}
+.materials-main-tab-strip::before,
+.materials-main-tab-strip::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 1px;
+  width: 20px;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.materials-main-tab-strip::before {
+  left: 0;
+  background: linear-gradient(to right, var(--keeco-color-bg-container) 30%, transparent);
+}
+.materials-main-tab-strip::after {
+  right: 0;
+  background: linear-gradient(to left, var(--keeco-color-bg-container) 30%, transparent);
+}
+.materials-main-tab-strip[data-fade-start]::before,
+.materials-main-tab-strip[data-fade-end]::after {
+  opacity: 1;
+}
 .materials-main-tab-sections {
   display: flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 2px 4px;
   align-items: center;
   padding: 6px 12px;
   border-bottom: 1px solid var(--keeco-color-border);
   background: var(--keeco-color-bg-container);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.materials-main-tab-sections::-webkit-scrollbar {
+  display: none;
 }
 
 .materials-main-tab-sections a {
   display: inline-flex;
+  flex: none;
   gap: 6px;
   align-items: center;
   padding: 5px 10px;
@@ -31,6 +70,44 @@
   color: var(--keeco-color-text-body);
   text-decoration: none;
   white-space: nowrap;
+}
+
+/* The section's own secondary tabs: right-pinned segment of the strip, same
+   compact pills the section body painted before the tabs moved up here. */
+.materials-main-tab-subtabs {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  flex: none;
+  min-width: 0;
+  align-items: center;
+  padding-inline-start: var(--keeco-space-2);
+  border-inline-start: 1px solid var(--keeco-color-split);
+  background: var(--keeco-color-bg-container);
+}
+
+.materials-main-tab-subtabs .tm-option-pills {
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.materials-main-tab-subtabs .tm-option-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.materials-main-tab-subtabs .tm-option-pills > .keeco-button {
+  padding-inline: var(--keeco-space-3);
+  border-color: transparent;
+  border-radius: var(--keeco-radius-md);
+  font-weight: var(--keeco-weight-medium);
+  white-space: nowrap;
+}
+
+.materials-main-tab-subtabs .tm-option-pills > .keeco-button:is([aria-pressed='false'], [aria-selected='false']):not(:hover) {
+  background: transparent;
 }
 
 .materials-main-tab-sections a:hover {

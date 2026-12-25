@@ -1,4 +1,12 @@
-import { lazy, Suspense, useEffect, useRef, type ComponentProps } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps
+} from 'react';
 import {
   MemoryRouter,
   UNSAFE_LocationContext,
@@ -9,6 +17,7 @@ import { ContentState } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { MaterialCategories, MaterialHistory } from './MaterialsNavigation';
 import { materialSection } from './materialSections';
+import { MaterialsSubtabSlot } from '@keeco/plugins/memory/client/marketRoute';
 import { FilesSectionContent } from '../pages/FilesPage';
 import './MainTabMaterials.css';
 
@@ -108,17 +117,64 @@ function MaterialsTabSurface({
     lastProp.current = section;
     if (section !== current) navigate(sectionHref(section), { replace: true });
   }, [section, current, navigate]);
+  // The persistent row: section chips always, plus a slot the active section's
+  // own secondary tabs portal into (the market anchor-bar hierarchy). The row
+  // scrolls horizontally when narrow (edge fades mark the hidden chips) instead
+  // of wrapping or truncating, so it never gains a second line and the heading
+  // inside the scroller below can scroll away.
+  const strip = useRef<HTMLElement>(null);
+  const [subtabs, setSubtabs] = useState<HTMLDivElement | null>(null);
+  const [fades, setFades] = useState({ start: false, end: false });
+  const syncFades = useCallback(() => {
+    const nav = strip.current;
+    if (!nav) return;
+    const max = nav.scrollWidth - nav.clientWidth;
+    setFades({ start: nav.scrollLeft > 1, end: nav.scrollLeft < max - 1 });
+  }, []);
+  useEffect(() => {
+    const nav = strip.current;
+    const chip = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (nav && chip) {
+      const left = chip.getBoundingClientRect().left - nav.getBoundingClientRect().left;
+      if (left < 0) nav.scrollTo({ left: nav.scrollLeft + left, behavior: 'smooth' });
+      else if (left + chip.offsetWidth > nav.clientWidth)
+        nav.scrollTo({
+          left: nav.scrollLeft + left + chip.offsetWidth - nav.clientWidth,
+          behavior: 'smooth'
+        });
+    }
+    syncFades();
+    if (!nav) return;
+    nav.addEventListener('scroll', syncFades, { passive: true });
+    const observer = new ResizeObserver(syncFades);
+    observer.observe(nav);
+    return () => {
+      nav.removeEventListener('scroll', syncFades);
+      observer.disconnect();
+    };
+  }, [syncFades, current]);
   return (
     <div className="materials-main-tab" data-section={current}>
-      <nav className="materials-main-tab-sections" aria-label={interfaceCopy('资料分类')}>
-        <MaterialCategories current={current} />
-      </nav>
+      <div
+        className="materials-main-tab-strip"
+        data-fade-start={fades.start || undefined}
+        data-fade-end={fades.end || undefined}
+      >
+        <nav className="materials-main-tab-sections" aria-label={interfaceCopy('资料分类')} ref={strip}>
+          <MaterialCategories current={current} />
+          {current === 'memory' && (
+            <div className="materials-main-tab-subtabs" ref={setSubtabs} />
+          )}
+        </nav>
+      </div>
       <div className="materials-main-tab-content">
-        <Suspense
-          fallback={<ContentState layout="fill" busy title={interfaceCopy('正在读取资料…')} />}
-        >
-          <MaterialsSectionBody section={current} />
-        </Suspense>
+        <MaterialsSubtabSlot.Provider value={current === 'memory' ? subtabs : null}>
+          <Suspense
+            fallback={<ContentState layout="fill" busy title={interfaceCopy('正在读取资料…')} />}
+          >
+            <MaterialsSectionBody section={current} />
+          </Suspense>
+        </MaterialsSubtabSlot.Provider>
       </div>
     </div>
   );

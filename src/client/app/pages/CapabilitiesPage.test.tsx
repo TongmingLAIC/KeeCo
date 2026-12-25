@@ -2966,7 +2966,8 @@ it('starts the full local engine and opens its graph from the workspace link', a
   );
   expect(screen.getByLabelText('location').textContent).toBe(workspace);
   expect(screen.getAllByRole('tablist')).toHaveLength(1);
-  fireEvent.click(screen.getByRole('tab', { name: '个人记忆' }));
+  // Scopes are the list state's selector; content types (记忆/关系图谱…) are the tabs.
+  fireEvent.click(screen.getByRole('button', { name: '个人记忆' }));
   expect(screen.getByLabelText('location').textContent).toBe(workspace + '&section=personal');
   fireEvent.click(screen.getByRole('tab', { name: '关系图谱' }));
   expect(screen.getByLabelText('location').textContent).toBe(workspace + '&view=graph');

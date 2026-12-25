@@ -168,13 +168,44 @@
 }
 
 .memory-catalog[data-materials] {
-  --materials-heading-height: 152px;
+  /* Chrome above the content in the materials tab: the persistent strip plus
+     the heading row (the secondary tabs live in the strip, not the scroller). */
+  --materials-heading-height: 80px;
   align-content: start;
 }
 .memory-catalog[data-materials] > .memory-heading {
   justify-content: space-between;
-  min-height: 60px;
-  padding-block: var(--keeco-space-1) var(--keeco-space-5);
+  min-height: 48px;
+  padding-block: var(--keeco-space-1) var(--keeco-space-3);
+}
+/* Detail state: the context row (back + title + meta + action) is the header —
+   the list heading row above it does not render at all. */
+.memory-catalog[data-materials]:has(.memory-document.is-standalone) > .memory-heading {
+  display: none;
+}
+.memory-catalog[data-materials] .memory-document.is-standalone > .memory-heading {
+  padding-block: var(--keeco-space-2);
+}
+.memory-catalog[data-materials] .memory-document.is-standalone .memory-heading-copy {
+  display: flex;
+  align-items: baseline;
+  gap: var(--keeco-space-2);
+}
+.memory-catalog[data-materials] .memory-document.is-standalone .memory-heading-copy :is(h1, h2) {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--keeco-font-section);
+  line-height: var(--keeco-leading-section);
+}
+.memory-catalog[data-materials] .memory-document.is-standalone .memory-heading-copy p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
 }
 .memory-catalog[data-materials] > .memory-heading h1 {
   margin: 0;
@@ -198,6 +229,15 @@
 }
 .memory-catalog[data-materials] > [role='tablist'] > [role='tab'] {
   min-block-size: 34px;
+}
+/* A block label like 记忆正文 reads as a caption above its content, not a row
+   of its own: tight padding, label-size type in the materials tab. */
+.memory-catalog[data-materials] .memory-content-head {
+  padding-top: var(--keeco-space-2);
+}
+.memory-catalog[data-materials] .memory-content-head h2 {
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
 }
 .memory-scope-list {
   display: grid;
