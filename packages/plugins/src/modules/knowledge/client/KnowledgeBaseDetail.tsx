@@ -46,21 +46,17 @@ import { KnowledgeChunksDrawer } from './KnowledgeChunksDrawer';
 import { KnowledgeBaseFormModal, type KnowledgeBaseFormValues } from './KnowledgeBaseFormModal';
 import {
   allowedDocumentMimeTypes,
-  baseStatusLabels,
+  baseStatusLabel,
   baseStatusTagColors,
-  documentStatusLabels,
+  documentStatusLabel,
   documentTypeLabel,
+  engineTypeLabel,
   formatBytes,
   knowledgeKindLabel,
   maximumUploadBytes,
-  visibilityLabels,
-  workflowUsageSourceLabels
+  visibilityLabel,
+  workflowUsageSourceLabel
 } from './knowledgePresentation';
-
-function engineTypeLabel(engineType: string): string {
-  if (!engineType) return '未配置';
-  return engineType === 'ragflow' ? 'RAGFlow' : engineType;
-}
 
 function retrievalSourceTitle(result: KnowledgeRetrievalResult): string {
   const title = result.metadata?.title;
@@ -180,7 +176,7 @@ function DocumentsTab({
     });
   }
   const items = (documents ?? []).map((document) => {
-    const status = documentStatusLabels[document.status];
+    const status = documentStatusLabel(document.status);
     const detail =
       document.status === 'parsing'
         ? `${document.parseProgress}%`
@@ -534,7 +530,7 @@ function SettingsTab({
             )}
           </SettingsField>
           <SettingsField label={interfaceCopy('可见范围')}>
-            {visibilityLabels[base.visibility] ?? base.visibility}
+            {visibilityLabel(base.visibility)}
           </SettingsField>
           <SettingsField label={interfaceCopy('状态')}>
             <Tag variant="filled" color={base.enabled ? 'green' : 'default'}>
@@ -558,7 +554,7 @@ function SettingsTab({
               <h2>{interfaceCopy('检索引擎')}</h2>
             </div>
             <Tag variant="filled" color={baseStatusTagColors[base.status] ?? 'default'}>
-              {baseStatusLabels[base.status] ?? base.status}
+              {baseStatusLabel(base.status)}
             </Tag>
           </header>
           <dl className="knowledge-settings-fields">
@@ -633,9 +629,7 @@ function WorkflowUsageTab({ scope, base }: { scope: KnowledgeScope; base: Knowle
             <div key={usage.workflowId} className="knowledge-workflow-item">
               <div className="knowledge-workflow-item-header">
                 <strong>{usage.name}</strong>
-                <Tag variant="filled">
-                  {workflowUsageSourceLabels[usage.source] ?? usage.source}
-                </Tag>
+                <Tag variant="filled">{workflowUsageSourceLabel(usage.source)}</Tag>
               </div>
               <div className="knowledge-workflow-meta">
                 <span>v{usage.version}</span>
@@ -741,7 +735,7 @@ export function KnowledgeBaseDetail({
                 // header must not present it as healthy by leaving the status
                 // only in the settings tab.
                 <Tag variant="filled" color={baseStatusTagColors[base.status] ?? 'default'}>
-                  {baseStatusLabels[base.status] ?? base.status}
+                  {baseStatusLabel(base.status)}
                 </Tag>
               )}
             </>
@@ -756,7 +750,7 @@ export function KnowledgeBaseDetail({
           {!base.enabled && <Tag variant="filled">{interfaceCopy('已停用')}</Tag>}
           {nonReadyStatus && (
             <Tag variant="filled" color={baseStatusTagColors[base.status] ?? 'default'}>
-              {baseStatusLabels[base.status] ?? base.status}
+              {baseStatusLabel(base.status)}
             </Tag>
           )}
           {base.description && (

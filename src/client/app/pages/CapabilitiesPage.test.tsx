@@ -5990,6 +5990,57 @@ it.each([1, 2])(
   }
 );
 
+it('names an unknown declared permission in Chinese instead of leaking its raw scope', async () => {
+  const { DeclaredPluginAccessPanel } = await import('./DeclaredPluginAccess');
+  const capability = {
+    kind: 'tool' as const,
+    id: 'page.future',
+    version: '1.0.0',
+    title: '未来操作',
+    description: '未来操作',
+    input: {},
+    output: {},
+    effect: 'none' as const,
+    permissions: [{ resourceType: 'future_resource', action: 'future_action' }]
+  };
+  const pkg = {
+    packageKey: '@example/future',
+    packageId: id(53),
+    originalVersion: '1.0.0',
+    digest: 'sha256:' + 'a'.repeat(64),
+    name: '未来插件',
+    components: [],
+    declaredCapabilities: [capability]
+  };
+  const base = '/api/v1/standard-plugins/installations/' + id(54) + '/access';
+  vi.mocked(pluginApiGet).mockImplementation(async () => ({
+    allowed: false,
+    choices: [],
+    expiresAt: null
+  }));
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <DeclaredPluginAccessPanel
+        pkg={pkg}
+        installationId={id(54)}
+        capabilities={[capability]}
+        readOnlyOperations={[]}
+        title="操作授权"
+      />
+    </QueryClientProvider>
+  );
+  fireEvent.click(screen.getByRole('button', { name: /操作授权.*管理权限/ }));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(await dialog.findByText('其他权限')).toBeTruthy();
+  expect(dialog.queryByText(/future_resource/)).toBeNull();
+  expect(dialog.queryByText(/future_action/)).toBeNull();
+  expect(pluginApiGet).toHaveBeenCalledWith(base, {
+    query: { operation: capability.id, digest: pkg.digest }
+  });
+});
+
 it.each(['agent', 'workflow'] as const)(
   'opens only the selected installation of a plugin %s for use and management',
   async (kind) => {

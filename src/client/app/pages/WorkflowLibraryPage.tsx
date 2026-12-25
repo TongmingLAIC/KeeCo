@@ -242,9 +242,7 @@ function WorkflowLibrary({
             </div>
             <div>
               <dt>{copy('发布渠道')}</dt>
-              <dd>
-                {releaseChannelLabels[target.latestRelease.channel] ?? target.latestRelease.channel}
-              </dd>
+              <dd>{releaseChannelLabels[target.latestRelease.channel] ?? '其他渠道'}</dd>
             </div>
             <div>
               <dt>{copy('发布日期')}</dt>
@@ -360,7 +358,7 @@ function WorkflowLibrary({
             {release?.channel && (
               <div>
                 <dt>{copy('发布渠道')}</dt>
-                <dd>{releaseChannelLabels[release.channel] ?? release.channel}</dd>
+                <dd>{releaseChannelLabels[release.channel] ?? '其他渠道'}</dd>
               </div>
             )}
             {release?.createdAt && (

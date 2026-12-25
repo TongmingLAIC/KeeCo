@@ -409,8 +409,8 @@ function TenantBudgets({ tenantId }: { tenantId: string }) {
               <>
                 <EnterpriseDetailHeader
                   icon={ChartColumn}
-                  title={risk.subjectLabel || subjectTypes[risk.subjectType]}
-                  description={subjectTypes[risk.subjectType] + '额度预警'}
+                  title={risk.subjectLabel || (subjectTypes[risk.subjectType] ?? '其他对象')}
+                  description={(subjectTypes[risk.subjectType] ?? '其他对象') + '额度预警'}
                 />
                 <FieldGrid
                   columns={1}
@@ -459,7 +459,7 @@ function TenantBudgets({ tenantId }: { tenantId: string }) {
               <FieldGrid
                 columns={1}
                 items={[
-                  { label: '预警对象', value: subjectTypes[risk.subjectType] },
+                  { label: '预警对象', value: subjectTypes[risk.subjectType] ?? '其他对象' },
                   { label: '统计项目', value: cost ? '费用' : 'Token' },
                   ...(risk.triggeredLevel > 0
                     ? [{ label: '触发阈值', value: risk.triggeredLevel + '%' }]
@@ -468,15 +468,13 @@ function TenantBudgets({ tenantId }: { tenantId: string }) {
                     ? [
                         {
                           label: '推荐处理',
-                          value:
-                            recommendedActionLabels[risk.recommendedAction] ??
-                            risk.recommendedAction
+                          value: recommendedActionLabels[risk.recommendedAction] ?? '按额度策略处理'
                         }
                       ]
                     : []),
                   {
                     label: '超额处理',
-                    value: overagePolicyLabels[risk.overagePolicy] ?? risk.overagePolicy
+                    value: overagePolicyLabels[risk.overagePolicy] ?? '按默认策略处理'
                   },
                   ...(cost ? [{ label: '计价币种', value: '人民币' }] : [])
                 ]}
@@ -542,7 +540,7 @@ function TenantBudgets({ tenantId }: { tenantId: string }) {
         : risk.subjectType === 'tenant'
           ? undefined
           : href('users', { users_q: risk.subjectLabel });
-    const name = risk.subjectLabel || subjectTypes[risk.subjectType];
+    const name = risk.subjectLabel || (subjectTypes[risk.subjectType] ?? '其他对象');
     const cost = risk.primarySource === 'cost';
     const percent = Math.max(risk.tokenPercent, risk.costPercent);
     rows.push({
@@ -562,7 +560,7 @@ function TenantBudgets({ tenantId }: { tenantId: string }) {
       scope: (
         <>
           {target ? <Link to={target}>{name}</Link> : name}
-          {risk.subjectLabel && <small>{subjectTypes[risk.subjectType]}</small>}
+          {risk.subjectLabel && <small>{subjectTypes[risk.subjectType] ?? '其他对象'}</small>}
         </>
       ),
       limit: cost ? costLimit(risk.costLimitCents) : tokenLimit(risk.tokenLimit),

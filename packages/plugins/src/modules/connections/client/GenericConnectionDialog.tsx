@@ -30,6 +30,83 @@ import { ApiError, apiProblemCode } from '@keeco/shared/api';
 import { ProviderAppRecovery } from './ProviderAppRecovery';
 import { isIndexedConnection } from './connectionRows';
 
+/** AuthAttempt.failureCode is a closed server vocabulary; never show the raw code. */
+const connectionFailureLabels: Record<string, string> = {
+  provider_unknown: '提供方不可用',
+  app_missing: '缺少可用的授权应用',
+  app_product_trusted_only: '该应用由平台统一配置',
+  app_personal_owner_unsupported: '无法确认个人应用归属',
+  app_choice_required: '需要选择授权应用',
+  app_type_unsupported: '应用类型不支持此授权方式',
+  app_confidential_unsupported: '当前环境无法保管应用密钥',
+  app_secret_required: '缺少应用密钥',
+  app_secret_write_failed: '应用密钥保存失败',
+  principal_unsupported: '当前身份不支持授权',
+  principal_mismatch: '当前身份与授权范围不匹配',
+  auth_method_unavailable: '授权方式不可用',
+  attempt_not_found: '授权尝试已失效',
+  attempt_not_pending: '授权尝试已结束',
+  attempt_busy: '授权尝试正在处理中',
+  attempt_forbidden: '没有权限完成此授权',
+  method_gone: '授权方式已移除',
+  begin_failed: '无法发起授权',
+  continue_failed: '无法继续授权',
+  account_info_failed: '无法读取外部账号信息',
+  connection_conflict: '连接或授权状态已改变',
+  auth_internal: '授权服务内部错误',
+  provider_denied: '提供方拒绝了授权',
+  account_info_invalid: '外部账号信息无效',
+  oauth_access_denied: '提供方拒绝了授权',
+  oauth_invalid_request: '授权请求无效',
+  oauth_invalid_scope: '请求的授权范围无效',
+  oauth_unauthorized_client: '应用无权使用此授权方式',
+  oauth_unsupported_response_type: '提供方不支持此授权方式',
+  oauth_server_error: '提供方服务暂时不可用',
+  oauth_temporarily_unavailable: '提供方服务暂时不可用',
+  device_access_denied: '提供方拒绝了设备授权',
+  device_expired_token: '设备授权码已过期',
+  device_authorization_invalid: '设备授权请求无效',
+  device_challenge_missing: '缺少设备授权挑战',
+  device_code_missing: '缺少设备授权码',
+  token_exchange_invalid: '令牌响应无效',
+  token_exchange_unavailable: '令牌服务暂时不可用',
+  token_exchange_http_400: '令牌服务拒绝了请求',
+  token_exchange_http_401: '令牌服务拒绝了应用凭据',
+  token_exchange_http_403: '令牌服务拒绝了应用凭据',
+  token_exchange_http_404: '令牌服务地址不存在',
+  token_exchange_http_429: '令牌服务请求过于频繁',
+  code_missing: '回调缺少授权码',
+  state_mismatch: '授权回调状态不匹配',
+  verifier_missing: '缺少授权校验材料',
+  redirect_uri_changed: '授权回调地址已变化',
+  endpoints_missing: '提供方缺少授权端点',
+  client_secret_missing: '缺少应用密钥',
+  secret_missing: '缺少必要的密钥信息',
+  step_input_mismatch: '输入与当前授权步骤不匹配',
+  cli_unavailable: '提供方未登记登录工具',
+  cli_changed: '登录工具已变更',
+  cli_not_completed: '登录工具尚未完成授权',
+  feishu_app_scope_rejected: '应用尚未开通所需权限',
+  feishu_app_inactive: '应用尚未发布或未启用',
+  feishu_app_not_installed: '目标企业尚未安装该应用',
+  feishu_app_token_expired: '应用身份令牌已过期',
+  feishu_app_token_input_invalid: '应用身份授权参数无效'
+};
+
+function connectionFailureLabel(code: string): string {
+  const dynamic = code.startsWith('token_exchange_http_')
+    ? '令牌服务返回了错误'
+    : code.startsWith('token_exchange_')
+      ? '令牌交换失败'
+      : code.startsWith('oauth_')
+        ? '提供方拒绝了授权'
+        : code.startsWith('device_')
+          ? '提供方拒绝了设备授权'
+          : undefined;
+  const label = connectionFailureLabels[code] ?? dynamic;
+  return interfaceCopy(label ?? '授权未完成，请重试');
+}
+
 const confirmationKey = (view: AuthAttemptView) =>
   JSON.stringify([
     view.attemptId,
@@ -585,7 +662,7 @@ export function GenericConnectionDialog({
           <Alert type="error" title={failureCopy[attempt.status] ?? interfaceCopy('连接未完成')} />
           {attempt.failureCode ? (
             <StatusNotice as="p" tone="info" className="generic-connection-meta">
-              {attempt.failureCode}
+              {connectionFailureLabel(attempt.failureCode)}
             </StatusNotice>
           ) : null}
           <div className="keeco-decision-actions">

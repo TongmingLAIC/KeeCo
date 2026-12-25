@@ -92,6 +92,34 @@ it('removes cached grants after a failed refresh', async () => {
   expect(screen.getByText('授权资源暂时无法读取')).toBeTruthy();
 });
 
+it('names every granted resource kind and an unknown kind in Chinese', async () => {
+  request.mockResolvedValue({
+    models: [],
+    speechModels: [{ id: 'voice', name: '授权语音模型', source: { id: 'enterprise' } }],
+    agents: [],
+    mcp: [{ id: 'mcp', name: '授权 MCP', source: { id: 'enterprise' } }],
+    directories: [{ id: 'dir', name: '企业通讯录条目', source: { id: 'enterprise' } }],
+    agentGroups: [
+      {
+        id: '0192f6a1-aaaa-7d4e-8a2c-4d5e6f7a8390',
+        name: '授权智能体群',
+        version: 1,
+        members: [],
+        source: { id: 'enterprise', name: '测试企业', kind: 'organization' }
+      }
+    ],
+    futureKind: [{ id: 'future', name: '未来资源', source: { id: 'enterprise' } }]
+  });
+  mount();
+  expect(await screen.findByRole('button', { name: '语音模型1' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'MCP 服务1' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '企业通讯录1' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '智能体群1' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '其他资源1' })).toBeTruthy();
+  expect(screen.queryByText('speechModels')).toBeNull();
+  expect(screen.queryByText('futureKind')).toBeNull();
+});
+
 it('resets the resource filter and search when switching enterprises', async () => {
   request.mockResolvedValue({
     models: [{ id: 'm', name: '第二企业模型', source: { id: 'second' } }],

@@ -133,14 +133,16 @@ export function CollaborationEventWaitTrace({ run }: { run: CollaborationRunView
                 <dd>{wait.objectRef}</dd>
                 <dt>{interfaceCopy('等待条件')}</dt>
                 <dd>
-                  {(
-                    {
-                      passed: '通过',
-                      failed: '未通过',
-                      inconclusive: '未得出结论',
-                      completed: '测试结束'
-                    } as Record<string, string>
-                  )[wait.expectedCondition] ?? wait.expectedCondition}
+                  {wait.objectType === 'test_result'
+                    ? ((
+                        {
+                          passed: '通过',
+                          failed: '未通过',
+                          inconclusive: '未得出结论',
+                          completed: '测试结束'
+                        } as Record<string, string>
+                      )[wait.expectedCondition] ?? interfaceCopy('条件未明确'))
+                    : wait.expectedCondition}
                 </dd>
                 {wait.deadline ? (
                   <>

@@ -227,7 +227,12 @@ it('draws each layout of a theme that has no content pages', async () => {
               layout: 'cover',
               svg: `<svg xmlns="http://www.w3.org/2000/svg">${body.variant ?? 'default'}</svg>`
             },
-            { order: 2, layout: 'end', svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>' }
+            { order: 2, layout: 'end', svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>' },
+            {
+              order: 3,
+              layout: 'future-layout',
+              svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>'
+            }
           ]
         }
       };
@@ -243,6 +248,8 @@ it('draws each layout of a theme that has no content pages', async () => {
   expect(await screen.findByRole('img', { name: '第 1 页' })).toBeTruthy();
   expect(screen.getByText('封面')).toBeTruthy();
   expect(screen.getByText('结束')).toBeTruthy();
+  expect(screen.getByText('其他版式')).toBeTruthy();
+  expect(screen.queryByText('future-layout')).toBeNull();
   fireEvent.click(screen.getByRole('radio', { name: '简约商务' }));
   await waitFor(() => {
     expect(invokeTemplate).toHaveBeenCalledWith(

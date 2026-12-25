@@ -94,6 +94,10 @@
   grid-template-columns: minmax(0, 1fr) minmax(314px, 30.7%);
   gap: var(--keeco-space-5);
 }
+/* The brief history follows the two framed columns on the plan page. */
+.knowledge-columns + .knowledge-history {
+  margin-block-start: var(--keeco-space-5);
+}
 .knowledge-columns > :is(article, aside) {
   display: flex;
   flex-direction: column;

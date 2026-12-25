@@ -49,11 +49,11 @@ it('无 controllerToken 时不可执行；域答案回显', () => {
       dom={dom}
       controllerToken=""
       onSubmit={() => {}}
-      lastOutcome="已执行：completed"
+      lastOutcome="执行结果：已完成"
     />
   );
   expect(screen.getByRole('button', { name: '执行动作' })).toHaveProperty('disabled', true);
-  expect(screen.getByText('已执行：completed')).toBeTruthy();
+  expect(screen.getByText('执行结果：已完成')).toBeTruthy();
 });
 
 it('标注手势：选中目标并填写说明后上抛；无需 controllerToken', () => {
@@ -94,6 +94,26 @@ it('标注说明可留空；未选中目标时标注按钮禁用', () => {
     targetName: '搜索',
     note: ''
   });
+});
+
+it('names observed target roles instead of leaking ARIA or AX codes', () => {
+  render(
+    <InteractionTargetPicker
+      dom={{
+        observationId: 'obs-ax',
+        revision: 3,
+        nodes: [
+          { ref: 'n-btn', role: 'AXButton', name: '' },
+          { ref: 'n-text', role: 'textbox', name: '搜索' }
+        ]
+      }}
+      controllerToken="tok"
+      onSubmit={() => {}}
+    />
+  );
+  expect(screen.getAllByText('按钮').length).toBeGreaterThan(0);
+  expect(screen.getByText('文本框')).toBeTruthy();
+  expect(screen.queryByText(/AXButton|textbox/)).toBeNull();
 });
 
 it('未提供 onAnnotate 时不渲染标注入口（旧宿主行为不变）', () => {

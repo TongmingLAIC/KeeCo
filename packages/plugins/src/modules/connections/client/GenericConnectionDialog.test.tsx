@@ -592,7 +592,8 @@ it('retries a failed attempt by cancelling it before starting over', async () =>
   );
   await flush();
   expect(screen.getByText('连接未完成')).toBeTruthy();
-  expect(screen.getByText('provider_denied')).toBeTruthy();
+  expect(screen.getByText('提供方拒绝了授权')).toBeTruthy();
+  expect(screen.queryByText('provider_denied')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
   await flush();
   expect(screen.getByText('正在等待提供方响应…')).toBeTruthy();

@@ -238,6 +238,12 @@ describe('tagThemeLabel（纯函数）', () => {
   it('具名主题返回中文标签', () => {
     expect(tagThemeLabel({ colorHex: '', colorTheme: 'red' })).toBe('红色');
   });
+
+  it('未知主题回退中文标签而不泄露原始 code', () => {
+    const label = tagThemeLabel({ colorHex: '', colorTheme: 'neon' });
+    expect(label).toBe('其他主题色');
+    expect(label).not.toContain('neon');
+  });
 });
 
 /* ══════════════════════════════════════════════════

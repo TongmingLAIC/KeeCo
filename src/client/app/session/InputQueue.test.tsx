@@ -268,6 +268,17 @@ it('restores a rejected input including attachments for explicit retry', () => {
   expect(retry).toHaveBeenCalledWith(failed);
 });
 
+it('names a rejected input reason instead of leaking the server code', () => {
+  const failed = {
+    ...input,
+    status: 'rejected' as const,
+    blockedReason: 'steer_not_supported'
+  };
+  render(<InputQueue queued={[]} rejected={[failed]} onWithdraw={vi.fn()} />);
+  expect(screen.getByText('当前任务不接受追加消息，请改为排队发送。')).toBeTruthy();
+  expect(screen.queryByText(/steer_not_supported/)).toBeNull();
+});
+
 it('shows durable delivery backoff on the waiting row', () => {
   const props = { onWithdraw: vi.fn() };
   const view = render(

@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from knowledge_subscription.adapter import (
     Artifact, Brief, CapabilityUnavailable, FetchResult, HostWeb,
-    discovery_query, generate_brief, generate_video, relevant_articles,
+    discovery_query, generate_brief, generate_video, group_similar_articles, relevant_articles,
     retain_downloaded_images, upstream_renderer,
 )
 from knowledge_subscription.source_worker import Column
@@ -20,6 +20,19 @@ SOURCE = Source("示例", "https://example.org/", r"/articles/\d+")
 PAGE = ('<meta property="article:published_time" content="2026-11-11T07:00:00+08:00">'
         '<h1>智能体工具</h1><article><p>' + '有来源的正文。' * 40 + '</p></article>').encode()
 WORK_ID = "019a7000-0000-7000-8000-000000000001"
+LAUNCH = (
+    "星海团队发布新一代推理芯片支持图模型训练。"
+    "工程师在发布会上介绍多卡互连方案，数据中心可以按业务负载调整带宽。"
+    "公开基准测试使用统一功耗约束，并给出不同批量下的详细吞吐量。"
+    "首批开发套件将于下月发货，合作伙伴需要升级驱动和编译工具。"
+    "发布资料还列出了开发板的接口规格、内存配置及不同工作模式的温度上限。"
+)
+FOLLOW_UP = (
+    "星海推理芯片开始接受第三方安全审计。"
+    "独立实验室发现固件更新会导致旧版本缓存策略失效，项目方正在准备补丁。"
+    "相关研究人员分析云环境中的租户隔离机制，并公布了修复后的复现步骤。"
+    "监管机构建议部署单位更新维护流程和告警策略。"
+)
 
 class ContractHost:
     """Deterministic test authority with in-memory artifacts, not a host implementation."""
@@ -71,6 +84,60 @@ class ContractHost:
 
 
 class AdapterTests(unittest.TestCase):
+    def test_minhash_merges_reprints_but_preserves_follow_up_with_similar_title(self):
+        first = {"title": "星海发布新一代推理芯片", "text": LAUNCH, "source": "甲"}
+        reprint = {
+            "title": "星海推出新一代推理芯片",
+            "text": "据会议报道，" + LAUNCH.replace("首批开发套件", "第一批开发套件"),
+            "source": "乙",
+        }
+        follow_up = {"title": first["title"], "text": FOLLOW_UP, "source": "丙"}
+        self.assertEqual(group_similar_articles([first, reprint, follow_up]),
+                         [[first, reprint], [follow_up]])
+        self.assertEqual(group_similar_articles([first, dict(first)]), [[first], [first]])
+
+    def test_reprints_share_one_summary_and_keep_both_real_citations(self):
+        alternate = Source("转载站", "https://other.example.net/", r"/articles/\d+")
+        alternate_url = "https://other.example.net/articles/1"
+        missing_image = "https://example.org/story.png"
+        available_image = "https://other.example.net/story.png"
+
+        def fetch(url, **policy):
+            if url == missing_image:
+                raise OSError("image unavailable")
+            if url == available_image:
+                return FetchResult(url, "image/png", None, b"protocol-image")
+            published = '<meta property="article:published_time" content="2026-11-11T07:00:00+08:00">'
+            if url in {URL, alternate_url}:
+                image = missing_image if url == URL else available_image
+                body = (published + "<h1>星海推理芯片</h1><article><p>" + LAUNCH
+                        + f'</p><img src="{image}"></article>')
+            else:
+                body = '<a href="/articles/1">星海推理芯片</a>'
+            return FetchResult(url, "text/html", "utf-8", body.encode())
+
+        for answer in ('{"title":"简报","items":[{"title":"芯片","text":"正文","sources":["S1"]}]}',
+                       "unusable model output"):
+            with self.subTest(answer=answer):
+                host = ContractHost()
+                host.fetch_public = fetch
+                seen = []
+
+                def chat(messages, *args):
+                    seen.extend(json.loads(messages[-1]["content"])["articles"])
+                    return {"content": answer}
+
+                host.chat = chat
+                result = generate_brief(host, [SOURCE, alternate], "生成简报", now=NOW)
+                self.assertEqual([item["id"] for item in seen], ["S1"])
+                self.assertTrue(seen[0]["image_available"])
+                pictures = [image for article in result.articles for image in article["images"]]
+                self.assertEqual([image["credit"] for image in pictures], ["转载站"])
+                self.assertEqual(len(result.report["items"]), 1)
+                self.assertEqual(result.report["items"][0]["sources"], ["S1", "S2"])
+                self.assertIn(URL, result.content)
+                self.assertIn(alternate_url, result.content)
+
     def test_discovery_query_ranks_with_short_chinese_topic_terms(self):
         query = discovery_query("整理最近三天医疗大模型的重要进展，生成图文简报")
         self.assertIn("医疗", query.split())

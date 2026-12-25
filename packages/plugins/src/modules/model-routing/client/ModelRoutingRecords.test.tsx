@@ -129,6 +129,38 @@ it('does not fabricate historical defaults, names, currency, configuration or un
   expect(screen.queryByText('按路由策略')).toBeNull();
 });
 
+it('names unknown routing modes, strategies and roles in Chinese instead of leaking raw codes', async () => {
+  vi.mocked(apiQuery).mockResolvedValue({
+    records: [
+      {
+        ...record,
+        mode: 'off',
+        selected: {
+          ...record.selected,
+          receipt: { id: 'custom-policy', version: '2' }
+        },
+        snapshot: { ...record.snapshot!, role: 'future_role' }
+      },
+      {
+        ...record,
+        mode: 'future_mode',
+        createdAt: '2026-11-28T06:00:00.000Z'
+      }
+    ]
+  });
+  mount();
+  fireEvent.click(await screen.findByText('2026-11-28 13:00:00'));
+  const first = document.body.textContent ?? '';
+  expect(first).toContain('关闭');
+  expect(first).toContain('其他策略');
+  expect(first).toContain('其他角色');
+  expect(first).not.toContain('future_role');
+  fireEvent.click(screen.getByText('2026-11-28 14:00:00'));
+  const second = document.body.textContent ?? '';
+  expect(second).toContain('其他模式');
+  expect(second).not.toContain('future_mode');
+});
+
 it('keeps a known zero cost and renders an empty history without demonstration records', async () => {
   vi.mocked(apiQuery)
     .mockResolvedValueOnce({

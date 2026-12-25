@@ -44,6 +44,29 @@ function importProjectActionLabel(action: SkillImportPreviewView['projectAction'
   return IMPORT_PROJECT_ACTION_LABELS[action] ?? action;
 }
 
+const IMPORT_FINDING_SEVERITY_LABELS: Record<string, string> = {
+  block: '无法安装',
+  blocking: '无法安装',
+  error: '无法安装',
+  warn: '注意',
+  warning: '注意',
+  info: '提示'
+};
+
+const IMPORT_FINDING_MESSAGE_LABELS: Record<string, string> = {
+  instruction_only: '仅导入 SKILL.md，不执行也不导入脚本和其他仓库文件。'
+};
+
+function importFindingSeverityLabel(severity: string) {
+  return interfaceCopy(IMPORT_FINDING_SEVERITY_LABELS[severity] ?? '提示');
+}
+
+function importFindingMessage(
+  finding: SkillImportPreviewView['draft']['review']['findings'][number]
+) {
+  return interfaceCopy(IMPORT_FINDING_MESSAGE_LABELS[finding.code] ?? finding.message);
+}
+
 export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const tenantId = useActiveTenantScope();
   return open ? <ImportForm key={tenantId} onClose={onClose} /> : null;
@@ -361,7 +384,8 @@ function ImportForm({ onClose }: { onClose: () => void }) {
                       ? '来源内容与现有版本一致，导入时不会重复创建。'
                       : null,
                   ...preview.draft.review.findings.map(
-                    (finding) => `[${finding.severity}] ${finding.message}`
+                    (finding) =>
+                      `[${importFindingSeverityLabel(finding.severity)}] ${importFindingMessage(finding)}`
                   )
                 ]
                   .filter(Boolean)

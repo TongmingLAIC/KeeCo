@@ -432,6 +432,25 @@ describe('describeApproval', () => {
       'futureField：{"detail":"完整值"}'
     ]);
   });
+  it('names an unknown schedule kind in Chinese instead of leaking the raw code', () => {
+    const update = item('update', {
+      tool: 'automation.update',
+      status: 'intended',
+      runId: 'run',
+      callId: 'update',
+      approval: { status: 'pending', requestDigest: digest },
+      receipt: {
+        parameters: {
+          taskId: 'task-1',
+          expectedDefinitionDigest: digest,
+          changes: { schedule: { kind: 'future_kind' } }
+        }
+      }
+    });
+    const request = describeApproval(update, [update]);
+    expect(request?.changes).toEqual(['任务名称无法确认', '频率：其他频率']);
+    expect(request?.changes.join('\n')).not.toContain('future_kind');
+  });
   it.each([
     ['automation.pause', '暂停定时任务', '请求取消正在执行的运行'],
     ['automation.resume', '恢复定时任务', '已保存的内容和时间'],

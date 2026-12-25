@@ -201,3 +201,24 @@ it('shows the open benchmark limitation and no-Skill development control', () =>
   );
   expect(screen.getByText(/不使用技能时的测试得分/).textContent).toContain('0%');
 });
+
+it('names unknown optimization states and result reasons in Chinese instead of leaking raw codes', () => {
+  const evidence = { id: 'evidence', score: 0.5, criticalFailures: 0, trials: [] };
+  render(
+    <SessionOptimizationCards
+      {...host({
+        ...job,
+        state: 'future_state' as never,
+        final: {
+          baseline: evidence,
+          candidate: evidence,
+          eligible: false,
+          reasons: ['future_reason']
+        }
+      })}
+    />
+  );
+  expect(screen.getByText('状态待确认')).toBeTruthy();
+  expect(screen.getByText('优化结果说明待补充，请查看候选与验证记录。')).toBeTruthy();
+  expect(screen.queryByText(/future_/)).toBeNull();
+});

@@ -21,6 +21,8 @@ import { defineTable } from '@keeco/storage/driver';
 import { z } from 'zod';
 import type { LocalActor, LocalPluginAdmission } from '@keeco/plugin-platform/composition/portable';
 import { cdnSettingsLock, cdnTable } from './cdn-settings.js';
+import { latestPlanBrief, type BriefLatestSessions } from './brief-latest.js';
+import { briefHistoryQuery, listBriefHistory, type BriefHistorySessions } from './brief-history.js';
 
 type Settings = { configuration: Record<string, string> };
 export class KnowledgeSubscriptionError extends Error {
@@ -696,6 +698,46 @@ export class KnowledgeSubscriptionPlans {
       const plan = readPlan(row);
       await this.checkSources(actor.ownerId, plan.sources);
       return { plan };
+    });
+  }
+
+  /**
+   * The newest brief this plan has delivered in any of the owner's sessions,
+   * whether a scheduled run or a conversation made it. The plan must be the
+   * owner's own before any session is read.
+   */
+  async planBrief(
+    actor: LocalActor,
+    sessions: BriefLatestSessions,
+    workspaceId: string,
+    planId: string,
+    signal: AbortSignal
+  ) {
+    return this.admitted(actor, async (check) => {
+      const owned = await this.db.query(
+        'SELECT 1 FROM knowledge_subscription_plans WHERE owner_id=? AND id=?',
+        [actor.ownerId, planId]
+      );
+      if (!owned.rows.length) throw new KnowledgeSubscriptionError('订阅方案已不可用。', 404);
+      const brief = await latestPlanBrief(sessions, workspaceId, actor, planId, signal);
+      await check();
+      return brief;
+    });
+  }
+
+  async briefHistory(
+    actor: LocalActor,
+    sessions: BriefHistorySessions,
+    workspaceId: string,
+    query: unknown,
+    signal: AbortSignal
+  ) {
+    const parsed = briefHistoryQuery.safeParse(query);
+    if (!parsed.success) throw new KnowledgeSubscriptionError('简报日期或翻页参数无效。', 400);
+    return this.admitted(actor, async (check) => {
+      const history = await listBriefHistory(sessions, workspaceId, actor, parsed.data, signal);
+      await check();
+      return history;
     });
   }
 
