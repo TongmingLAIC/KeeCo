@@ -580,8 +580,8 @@
   display: grid;
   align-content: start;
   height: 100%;
-  min-width: 248px;
-  max-width: min(320px, 70vw);
+  min-width: 280px;
+  max-width: min(360px, 70vw);
   max-height: min(360px, calc(100vh - 240px));
   padding: 8px;
   overflow-y: auto;
@@ -706,6 +706,7 @@
 
 .agent-home-palette-option-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   min-width: 0;
   gap: 6px;
