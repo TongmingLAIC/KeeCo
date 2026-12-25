@@ -293,11 +293,12 @@ export function presentCall(value: unknown, language = i18n.language) {
   const pluginReceipt = plugin?.decode(payload);
   const parameters = pluginReceipt?.parameters ?? decode(receipt?.parameters);
   const envelope = record(parameters);
+  const tool = typeof payload.tool === 'string' ? payload.tool : undefined;
   const operation =
-    typeof envelope?.operation === 'string' && (plugin || Object.hasOwn(envelope, 'arguments'))
+    typeof envelope?.operation === 'string' &&
+    (plugin || Object.hasOwn(envelope, 'arguments') || tool?.startsWith('plugin.native-'))
       ? envelope.operation
       : undefined;
-  const tool = typeof payload.tool === 'string' ? payload.tool : undefined;
   const mcpLabel = mcpCallLabel(tool, receipt, operation, language);
   const mcp = mcpLabel ? mcpOutcome(producerValue) : undefined;
   const opaqueTool = tool && (mcpLabel || isOpaqueToolName(tool)) ? tool : undefined;

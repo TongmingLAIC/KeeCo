@@ -312,7 +312,10 @@ test('scope CLI emits the complete job and matrix contract without installing de
     const summaryText = readFileSync(summary, 'utf8');
     assert.ok(summaryText.includes(`CI impact scope: **${expected}**.`));
     if (expected === 'plugins') {
-      assert.match(summaryText, /Required jobs: prepare, source-checks, plugin-tests, plugin-boundary\./);
+      assert.match(
+        summaryText,
+        /Required jobs: prepare, source-checks, plugin-tests, plugin-boundary\./
+      );
       assert.doesNotMatch(summaryText, /client-tests|backend-tests|deployment-image/);
     }
   }
