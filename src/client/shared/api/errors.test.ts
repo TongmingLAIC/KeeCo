@@ -772,6 +772,74 @@ describe('transport, interaction precondition, discovery and workflow error code
   });
 });
 
+describe('video, enterprise resource, team space and resident agent error code translations', () => {
+  it.each([
+    ['video_not_found', '未找到此视频任务'],
+    ['video_queue_full', '视频任务队列已满'],
+    ['video_adapter_unavailable', '视频生成适配器暂不可用'],
+    ['video_operation_unsupported', '视频服务不支持此操作'],
+    ['video_invalid_result', '视频生成返回了无效结果'],
+    ['video_invalid_file', '视频生成返回的文件无效'],
+    ['video_idempotency_conflict', '视频任务请求与已有任务冲突'],
+    ['video_cancel_unsupported', '此视频任务不支持取消'],
+    ['video_result_not_ready', '视频结果尚未就绪'],
+    ['video_provider_unavailable', '视频模型供应商暂不可用'],
+    ['video_provider_invalid', '视频请求不符合模型供应商要求'],
+    ['video_submit_rejected', '视频模型供应商拒绝了此任务'],
+    ['invalid_resource_grant_request', '资源授权请求无效'],
+    ['resource_grant_denied', '无权管理企业资源授权'],
+    ['resource_grant_conflict', '企业资源授权已变化'],
+    ['invalid_resource_request', '资源请求格式无效'],
+    ['resource_request_denied', '无权处理此企业资源申请'],
+    ['resource_request_conflict', '企业资源申请已变化'],
+    ['resource_request_too_large', '企业资源申请超出大小限制'],
+    ['team_forbidden', '无权访问此团队空间'],
+    ['last_team_owner', '不能移除团队空间的最后一个所有者'],
+    ['identity_conflict', '身份信息冲突'],
+    ['invitation_used', '此团队邀请已被使用'],
+    ['invitation_unavailable', '团队邀请无效或已失效'],
+    ['account_resolution_required', '会话未能解析到权威账号'],
+    ['account_claim_state_unavailable', '账号关联状态暂不可用'],
+    ['claim_plan_shape_mismatch', '认领计划内容与服务端不一致'],
+    ['claim_material_expired', '认领材料已过期'],
+    ['use_installation_switch', '请改用安装开关'],
+    ['model_realtime_invalid', '实时连接请求无效'],
+    ['starmap_management_denied', '当前身份无权管理这些智能体群'],
+    ['starmap_group_not_found', '此智能体群已不存在'],
+    ['owner_item_not_found', '未找到此事项'],
+    ['run_not_found', '未找到此任务'],
+    ['resident_agent_invalid_status', '常驻智能体状态无效'],
+    ['resident_agent_not_found', '未找到此常驻智能体'],
+    ['office_unavailable', '文档服务暂不可用'],
+    ['invalid_package', '插件包无效'],
+    ['manifest_dependency_unresolved', '插件依赖尚未满足'],
+    ['owner_unavailable', '当前宿主无法运行此插件']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(400, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it('translates a message-less retired permission route instead of the HTTP label', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(410, 'Gone', { error: { code: 'use_installation_switch' } });
+    expect(error.message).toContain('请改用安装开关');
+    expect(error.message).not.toContain('Gone');
+  });
+
+  it('translates a message-less team refusal instead of the HTTP label', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(403, 'Forbidden', { error: { code: 'team_forbidden' } });
+    expect(error.message).toContain('无权访问此团队空间');
+    expect(error.message).not.toContain('Forbidden');
+  });
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
