@@ -555,6 +555,81 @@ describe('plugin, installation, catalog and channel error code translations', ()
   });
 });
 
+describe('MCP, library, device, session and channel error code translations', () => {
+  it.each([
+    ['mcp_invalid_request', 'MCP 请求无效'],
+    ['mcp_unauthorized', '需要 MCP 管理权限'],
+    ['mcp_installation_missing', '未找到此 MCP 安装记录'],
+    ['mcp_platform_error', 'MCP 平台操作未完成'],
+    ['input_request_missing', '未找到此补充输入请求'],
+    ['not_authorized', '当前身份没有执行此操作的权限'],
+    ['authority_unavailable', '授权服务暂不可用'],
+    ['approval_conflict', '连接授权已变化'],
+    ['approval_missing', '未找到连接授权'],
+    ['installation_changed', '插件安装已变化'],
+    ['component_missing', '未找到此插件组件'],
+    ['endpoint_not_approved', '此连接地址尚未获得授权'],
+    ['credential_header_forbidden', '请求头或环境变量'],
+    ['unsupported_profile', '不支持此连接协议'],
+    ['stdio_host_missing', '暂不支持本机程序连接'],
+    ['executable_not_approved', '本机程序尚未获得运行授权'],
+    ['spawn_failed', '插件程序启动失败'],
+    ['library_unavailable', '无权读取记忆库内容'],
+    ['library_not_found', '无法读取此内容'],
+    ['library_read_failed', '记忆库内容读取失败'],
+    ['document_source_unavailable', '无法定位这份文档的索引来源'],
+    ['document_changed', '文档内容已变化'],
+    ['console_grant_changed', '图谱授权已变更'],
+    ['library_index_rebuild_required', '记忆库索引需要在 LinkeeMem 中重建'],
+    ['experience_request_failed', '记忆库请求未完成'],
+    ['session_memory_invalid', '会话记忆内容无效'],
+    ['session_memory_conflict', '会话记忆已变化'],
+    ['session_not_found', '会话不存在'],
+    ['attachment_content_changed', '附件内容已更新'],
+    ['attachment_parse_changed', '附件解析版本已更新'],
+    ['document_not_found', '未找到此文档或附件'],
+    ['device_access_revoked', '设备授权已失效'],
+    ['device_authorization_unavailable', '设备授权请求无效'],
+    ['web_login_required', '请先在 Web 登录'],
+    ['invalid_code', '授权码格式无效'],
+    ['authorization_unavailable', '授权码已过期'],
+    ['origin_mismatch', '无法核对当前网页地址'],
+    ['management_session_required', '当前管理授权已到期'],
+    ['origin_denied', '请在 KeeCo 网页中操作'],
+    ['client_asset_unavailable', '插件资源暂不可用'],
+    ['channel_event_unavailable', '通道事件服务暂不可用'],
+    ['channel_binding_rejected', '通道身份绑定未通过'],
+    ['channel_admission_unavailable', '通道消息服务暂不可用'],
+    ['channel_not_registered', '尚未配置此通道提供方'],
+    ['channel_unauthorized', '需要企业管理员权限'],
+    ['channel_bot_link_unavailable', '通道机器人链接暂不可用'],
+    ['channel_event_unauthorized', '通道事件验证未通过']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(400, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it('translates a message-less missing session instead of the HTTP label', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(404, 'Not Found', { error: { code: 'session_not_found' } });
+    expect(error.message).toContain('会话不存在');
+    expect(error.message).not.toContain('Not Found');
+  });
+
+  it('translates a top-level origin refusal instead of the HTTP label', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(403, 'Forbidden', { code: 'origin_denied' });
+    expect(error.message).toContain('请在 KeeCo 网页中操作');
+    expect(error.message).not.toContain('Forbidden');
+  });
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
