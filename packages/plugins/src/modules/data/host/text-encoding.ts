@@ -41,7 +41,7 @@ export function decodeTextSource(bytes: Uint8Array): string {
   ].find((candidate) => startsWith(bytes, candidate.bom));
   if (marked) {
     const text = decodeWith(bytes.subarray(marked.bom.length), marked.encoding);
-    if (text === null) throw new Error('data_source_format_unsupported');
+    if (text === null) throw new Error('data_source_encoding_unsupported');
     return text;
   }
   const utf8 = decodeWith(bytes, 'utf-8');
@@ -49,6 +49,7 @@ export function decodeTextSource(bytes: Uint8Array): string {
   // A NUL byte means the file is not text, or is UTF-16 without a mark.
   if (bytes.includes(0)) throw new Error('data_source_format_unsupported');
   const gb18030 = decodeWith(bytes, 'gb18030');
-  if (gb18030 === null || gb18030.includes('\0')) throw new Error('data_source_format_unsupported');
+  if (gb18030 === null) throw new Error('data_source_encoding_unsupported');
+  if (gb18030.includes('\0')) throw new Error('data_source_format_unsupported');
   return gb18030;
 }

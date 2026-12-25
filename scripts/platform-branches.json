@@ -13,7 +13,7 @@
     "apps/api/src/process-supervisor.ts": 1,
     "apps/desktop/src/backend-supervisor.ts": 2,
     "apps/desktop/src/local-files.ts": 7,
-    "apps/desktop/src/main.ts": 24,
+    "apps/desktop/src/main.ts": 23,
     "apps/desktop/src/preload.cjs": 3,
     "apps/desktop/src/updates.ts": 3,
     "packages/agent-runtime/src/execution/isolated-node-command.ts": 1,

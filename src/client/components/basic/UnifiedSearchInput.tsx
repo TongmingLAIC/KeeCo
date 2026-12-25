@@ -10,13 +10,24 @@ export interface UnifiedSearchInputProps extends Omit<
   InputProps,
   'onChange' | 'prefix' | 'suffix' | 'value'
 > {
-  presentation?: 'default' | 'navigation' | 'prominent' | 'embedded' | 'picker' | 'mobile';
+  presentation?:
+    | 'default'
+    | 'navigation'
+    | 'prominent'
+    | 'embedded'
+    | 'picker'
+    | 'mobile'
+    | 'catalog'
+    | 'large'
+    | 'console-toolbar'
+    | 'resource-filter';
   value?: string;
   onChange?: (value: string) => void;
   onSearch?: (value: string) => void;
   searchLabel?: string;
   showLeadingIcon?: boolean;
   showSearchButton?: boolean;
+  reserveTrailingHint?: boolean;
   inputRef?: Ref<HTMLInputElement>;
   ref?: Ref<InputRef>;
 }
@@ -34,6 +45,7 @@ export function UnifiedSearchInput({
   searchLabel = interfaceCopy('搜索'),
   showLeadingIcon = true,
   showSearchButton,
+  reserveTrailingHint = false,
   disabled,
   placeholder = interfaceCopy('搜索'),
   allowClear = true,
@@ -69,6 +81,7 @@ export function UnifiedSearchInput({
       className={[
         'tm-search-input',
         presentation !== 'default' && 'tm-search-input-' + presentation,
+        reserveTrailingHint && 'tm-search-input-reserve-hint',
         className
       ]
         .filter(Boolean)

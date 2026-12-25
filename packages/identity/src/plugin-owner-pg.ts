@@ -1,4 +1,4 @@
-import { pluginOwnerSchema, type PluginOwner } from '@keeco/contracts';
+import { PluginOwnerUnavailableError, pluginOwnerSchema, type PluginOwner } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import type { Pool } from 'pg';
 
@@ -73,7 +73,7 @@ export async function pgPluginOwner(
         [tenantId]
       )
     ).rows[0];
-    if (!account) throw new Error('Plugin owner is unavailable');
+    if (!account) throw new PluginOwnerUnavailableError('Plugin owner is unavailable');
     return pluginOwnerSchema.parse({ kind: 'account', id: account.account_id });
   }
   if (tenant.kind === 'personal') {
@@ -86,7 +86,8 @@ export async function pgPluginOwner(
         [tenantId]
       )
     ).rows;
-    if (rows.length !== 1) throw new Error('Personal plugin owner is ambiguous or unavailable');
+    if (rows.length !== 1)
+      throw new PluginOwnerUnavailableError('Personal plugin owner is ambiguous or unavailable');
     return pluginOwnerSchema.parse({ kind: 'account', id: rows[0]!.account_id });
   }
   return pluginOwnerSchema.parse({

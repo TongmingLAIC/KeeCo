@@ -14,9 +14,9 @@ export async function cloudCredentialWorld(
     uiUpstream?: string;
     tenantClient?: boolean;
     executionAuthority?: string;
+    maxConnections?: number;
     artifacts?: false;
     modelProviderFetch?: typeof fetch;
-    maxConnections?: number;
     pluginCommunity?: NonNullable<ReturnType<typeof configSchema.parse>['pluginCommunity']>;
     appStoreScanner?: { toolDirectory: string; tempDirectory: string };
   } = {}
@@ -31,7 +31,12 @@ export async function cloudCredentialWorld(
   const root = await mkdtemp(join(tmpdir(), 'keeco-management-test-'));
   const connection = new URL(loaded.database.connectionString);
   connection.searchParams.set('options', `-c search_path=${schema} -c transaction_timeout=30s`);
-  const database = { ...loaded.database, schema, connectionString: connection.toString() };
+  const database = {
+    ...loaded.database,
+    ...(options.maxConnections === undefined ? {} : { maxConnections: options.maxConnections }),
+    schema,
+    connectionString: connection.toString()
+  };
   const pool = createPool(database, () => {}, options.executionAuthority);
   const cookieName = `test_${schema}`;
   const cleanup = async () => {

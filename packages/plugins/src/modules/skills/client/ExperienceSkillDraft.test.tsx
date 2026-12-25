@@ -1,5 +1,5 @@
 import { webcrypto } from 'node:crypto';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { experienceConversion } from '@keeco/shared/pluginUI/experienceConversion';
 const { conversionApi } = experienceConversion!;
@@ -163,4 +163,43 @@ it('clears reviewed experience when the current user changes', async () => {
   fireEvent.click(screen.getByRole('button', { name: '生成技能草稿' }));
   await screen.findByText('登录身份或来源已变化，请重新打开事项。');
   expect(screen.queryByRole('button', { name: '生成草稿' })).toBeNull();
+});
+
+it('cancels a slow status request when hidden and stops after a terminal response', async () => {
+  vi.mocked(conversionApi.createJob).mockResolvedValue(job);
+  vi.mocked(conversionApi.getJob)
+    .mockImplementationOnce(
+      (_id, signal) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+        })
+    )
+    .mockResolvedValueOnce({ ...job, status: 'completed' });
+  render(<ExperienceSkillDraft matterId="matter-1" />);
+  await open();
+
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  vi.useFakeTimers();
+  try {
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '生成草稿' })));
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(conversionApi.getJob).toHaveBeenCalledOnce();
+    const requestSignal = vi.mocked(conversionApi.getJob).mock.calls[0]?.[1];
+    expect(requestSignal?.aborted).toBe(false);
+
+    hidden.mockReturnValue(true);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(requestSignal?.aborted).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(conversionApi.getJob).toHaveBeenCalledOnce();
+
+    hidden.mockReturnValue(false);
+    await act(async () => fireEvent(document, new Event('visibilitychange')));
+    expect(conversionApi.getJob).toHaveBeenCalledTimes(2);
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(conversionApi.getJob).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+    hidden.mockRestore();
+  }
 });

@@ -4,6 +4,7 @@
     "target": "ES2024",
     "jsx": "preserve",
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "customConditions": [],
     "paths": {
       "@keeco/execution-plane": ["./packages/execution-plane/src/index.ts"],

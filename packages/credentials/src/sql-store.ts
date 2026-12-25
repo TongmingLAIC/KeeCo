@@ -1,5 +1,6 @@
 import type { SecretsBox } from '@keeco/secrets';
 import {
+  StorageEngineError,
   defineTable,
   type EngineStatement,
   type EngineValue,
@@ -284,7 +285,13 @@ export class SqlCredentialStore implements CredentialStore {
     ).rows[0];
     // The guard may query another domain; no lock or connection is held while it runs.
     if (!(await guard())) return false;
-    if (!row) return true;
+    if (!row) {
+      const appeared = await this.engine.query(
+        `SELECT 1 FROM credential_records WHERE ${ADDRESS} LIMIT 1`,
+        address(tenantId, key)
+      );
+      return appeared.rows.length === 0;
+    }
     const deleted = await this.engine.query(
       `DELETE FROM credential_records WHERE ${ADDRESS} AND sealed_payload = ? RETURNING record_id`,
       [...address(tenantId, key), String(row['sealed_payload'])]
@@ -341,16 +348,24 @@ export class SqlCredentialStore implements CredentialStore {
       // The new address must open before the old one is given up.
       (await this.box()).decrypt(sealed, aad(tenantId, next.key));
       writes.push({
-        sql: `UPDATE credential_records SET scope = ?, record_id = ?, sealed_payload = ? WHERE ${ADDRESS}`,
+        sql: `UPDATE credential_records SET scope = ?, record_id = ?, sealed_payload = ? WHERE ${ADDRESS} AND sealed_payload = ?`,
         params: [
           credentialKeyScope(next.key),
           credentialKeyId(next.key),
           sealed,
-          ...address(tenantId, key)
-        ]
+          ...address(tenantId, key),
+          String(row['sealed_payload'])
+        ],
+        expectRows: 1
       });
     }
     await this.box();
-    await this.engine.transaction([...writes, receipt]);
+    try {
+      await this.engine.transaction([...writes, receipt]);
+    } catch (error) {
+      if (error instanceof StorageEngineError && error.code === 'engine_expectation_failed')
+        throw conflict();
+      throw error;
+    }
   }
 }

@@ -787,6 +787,30 @@ describe('asr service', () => {
     expect((await service.getPreferenceView(ids.tenantId, ids.userId)).mode).toBe('stream');
   });
 
+  it('updatePreference rejects incompatible WebSocket addresses and non-string config values', async () => {
+    const { service, ids } = make();
+    for (const baseUrl of ['https://example.test', 'wss://user:secret@example.test', 'not-a-url']) {
+      await expect(
+        service.updatePreference(ids.tenantId, ids.userId, {
+          mode: 'stream',
+          provider: 'openai_compatible',
+          providerConfig: { baseUrl, apiKey: 'sk-personal' }
+        })
+      ).rejects.toMatchObject({
+        code: 'asr_invalid',
+        message: '服务地址须使用 ws:// 或 wss:// 且不能包含用户名或密码。'
+      });
+    }
+    await expect(
+      service.updatePreference(ids.tenantId, ids.userId, {
+        mode: 'stream',
+        provider: 'openai_compatible',
+        providerConfig: { baseUrl: 123 as unknown as string, apiKey: 'sk-personal' }
+      })
+    ).rejects.toMatchObject({ code: 'asr_invalid' });
+    expect((await service.getPreferenceView(ids.tenantId, ids.userId)).provider).toBe('');
+  });
+
   it('openStream resolves personal-over-tenant, falls back, and fails unconfigured', async () => {
     const { service, ids } = make();
     const stubClient: AsrStreamClient = {
@@ -989,5 +1013,150 @@ describe('asr outbound dialers over a local ws server', () => {
     await expect(
       dialOpenAICompatible({ baseUrl: 'https://api.example.com', apiKey: 'k' })
     ).rejects.toThrow('baseUrl must be a ws:// or wss:// URL');
+  });
+
+  it('parsers return error events instead of throwing on null, non-object, or malformed JSON payloads', () => {
+    expect(parseDashScopeMessage('null')[0]?.kind).toBe('error');
+    expect(parseDashScopeMessage('[]')[0]?.kind).toBe('error');
+    expect(parseDashScopeMessage('"scalar"')[0]?.kind).toBe('error');
+    expect(parseXfyunRTASRMessage('null')[0]?.kind).toBe('error');
+    expect(parseXfyunRTASRMessage('123')[0]?.kind).toBe('error');
+    expect(
+      parseXfyunRTASRMessage(JSON.stringify({ action: 'result', code: '0', data: '{}' }))[0]?.kind
+    ).toBe('error');
+    expect(
+      parseXfyunRTASRMessage(JSON.stringify({ action: 'result', code: '0', data: 'null' }))[0]?.kind
+    ).toBe('error');
+    expect(
+      parseXfyunRTASRMessage(
+        JSON.stringify({
+          action: 'result',
+          code: '0',
+          data: JSON.stringify([{ ls: true, ws: [{ cw: [{ w: 'ok' }] }] }])
+        })
+      )
+    ).toEqual([{ kind: 'final', text: 'ok' }]);
+    expect(
+      parseXfyunRTASRMessage(
+        JSON.stringify({ action: 'result', code: '0', data: JSON.stringify([null]) })
+      )[0]?.kind
+    ).toBe('error');
+    const [oaiNull, oaiNullMeaningful] = parseOpenAICompatibleMessage('null');
+    expect(oaiNullMeaningful).toBe(true);
+    expect(oaiNull?.kind).toBe('error');
+    const [oaiBadType, oaiBadTypeMeaningful] = parseOpenAICompatibleMessage('{"type":123}');
+    expect(oaiBadTypeMeaningful).toBe(true);
+    expect(oaiBadType?.kind).toBe('error');
+    expect(parseOpenAICompatibleMessage('{"type":null,"text":"ignored frame"}')).toEqual([
+      null,
+      false
+    ]);
+  });
+
+  it('dialAliyunDashScopeAt rejects when the server closes before task-started', async () => {
+    const { WebSocketServer } = await import('ws');
+    const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    cleanup.push(
+      () =>
+        new Promise((resolvePromise) => {
+          server.close(() => resolvePromise(undefined));
+        })
+    );
+    server.on('connection', (socket) => {
+      socket.once('message', () => socket.close(1008, 'policy violation'));
+    });
+    await new Promise<void>((resolvePromise) => server.once('listening', resolvePromise));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('expected tcp address');
+    const { dialAliyunDashScopeAt } = await import('@keeco/asr');
+    await expect(
+      Promise.race([
+        dialAliyunDashScopeAt({ apiKey: 'sk-test' }, `ws://127.0.0.1:${address.port}`),
+        new Promise((_, rejectPromise) =>
+          setTimeout(() => rejectPromise(new Error('dial_hung')), 1500)
+        )
+      ])
+    ).rejects.toThrow(/closed before task started/);
+  });
+
+  it('dialAliyunDashScopeAt rejects cleanly on null JSON acknowledgement without throwing uncaught errors', async () => {
+    const { WebSocketServer } = await import('ws');
+    const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    cleanup.push(
+      () =>
+        new Promise((resolvePromise) => {
+          server.close(() => resolvePromise(undefined));
+        })
+    );
+    server.on('connection', (socket) => {
+      socket.once('message', () => socket.send('null'));
+    });
+    await new Promise<void>((resolvePromise) => server.once('listening', resolvePromise));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('expected tcp address');
+    const { dialAliyunDashScopeAt } = await import('@keeco/asr');
+    await expect(
+      Promise.race([
+        dialAliyunDashScopeAt({ apiKey: 'sk-test' }, `ws://127.0.0.1:${address.port}`),
+        new Promise((_, rejectPromise) =>
+          setTimeout(() => rejectPromise(new Error('dial_hung')), 1500)
+        )
+      ])
+    ).rejects.toThrow(/unexpected task start acknowledgement/);
+  });
+
+  it('dialAliyunDashScopeAt times out if the server never sends task-started', async () => {
+    const { WebSocketServer } = await import('ws');
+    const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    cleanup.push(
+      () =>
+        new Promise((resolvePromise) => {
+          server.close(() => resolvePromise(undefined));
+        })
+    );
+    server.on('connection', () => {
+      // Deliberately accept the WebSocket upgrade and never send task-started.
+    });
+    await new Promise<void>((resolvePromise) => server.once('listening', resolvePromise));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('expected tcp address');
+    const { dialAliyunDashScopeAt } = await import('@keeco/asr');
+    await expect(
+      dialAliyunDashScopeAt({ apiKey: 'sk-test' }, `ws://127.0.0.1:${address.port}`, {
+        ackTimeoutMs: 150
+      })
+    ).rejects.toThrow(/timed out/);
+  });
+
+  it('DashScopeClient surfaces an error event instead of crashing on a mid-stream null JSON frame', async () => {
+    const { WebSocketServer } = await import('ws');
+    const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    cleanup.push(
+      () =>
+        new Promise((resolvePromise) => {
+          server.close(() => resolvePromise(undefined));
+        })
+    );
+    server.on('connection', (socket) => {
+      socket.once('message', (raw: Buffer) => {
+        const msg = JSON.parse(raw.toString('utf8')) as { header?: { task_id?: string } };
+        socket.send(
+          JSON.stringify({ header: { event: 'task-started', task_id: msg.header?.task_id } })
+        );
+        socket.send('null');
+      });
+    });
+    await new Promise<void>((resolvePromise) => server.once('listening', resolvePromise));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('expected tcp address');
+    const { dialAliyunDashScopeAt } = await import('@keeco/asr');
+    const client = await dialAliyunDashScopeAt(
+      { apiKey: 'sk-test' },
+      `ws://127.0.0.1:${address.port}`
+    );
+    cleanup.push(() => client.close());
+    const events: string[] = [];
+    for await (const event of client.events()) events.push(event.kind);
+    expect(events).toEqual(['error']);
   });
 });

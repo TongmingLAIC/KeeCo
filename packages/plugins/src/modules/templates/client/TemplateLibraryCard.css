@@ -136,8 +136,6 @@
 
 .template-library-actions > .keeco-button {
   width: min(128px, 90%);
-  border-radius: var(--keeco-radius-md);
-  font-weight: var(--keeco-weight-medium);
 }
 
 .template-library-actions > .keeco-button:first-of-type {
@@ -149,12 +147,6 @@
   grid-row: 3;
   align-self: start;
   min-height: 36px;
-  color: var(--keeco-catalog-accent);
-  border-color: var(--keeco-catalog-border);
-}
-
-.template-library-actions > .keeco-button:last-of-type:not(:hover, :focus-visible, :disabled) {
-  border-color: var(--keeco-color-border);
 }
 
 @media (hover: none), (pointer: coarse) {
@@ -178,6 +170,5 @@
     flex: auto;
     width: auto;
     min-height: var(--keeco-touch-target);
-    padding-inline: var(--keeco-space-2);
   }
 }

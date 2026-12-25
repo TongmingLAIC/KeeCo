@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { AppConfig } from '@keeco/config';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { markUnavailableRoute } from './host-feature-availability.js';
 
 const text = z.string().max(8000);
 const strings = z.array(text).max(256);
@@ -259,9 +260,16 @@ export class CommunityModelHub {
 
 export function registerCommunityModelHubRoutes(
   app: FastifyInstance,
-  hub: CommunityModelHub,
+  hub: CommunityModelHub | null,
   resolveActor: (request: FastifyRequest) => unknown
 ) {
+  // Without a configured hub the routes still answer, honestly refusing, and the
+  // host reports the facility absent as it does for a route it never mounted.
+  if (!hub) markUnavailableRoute(app, 'GET', '/api/v1/model-hub');
+  const readHub = async () => {
+    if (!hub) throw new Error('community_model_hub_unconfigured');
+    return hub.read();
+  };
   const read =
     (kind: 'models' | 'protocols' | 'catalog') =>
     async (request: FastifyRequest, reply: FastifyReply) => {
@@ -270,12 +278,14 @@ export function registerCommunityModelHubRoutes(
           .code(401)
           .send({ error: { code: 'authentication_required', message: '请先登录' } });
       try {
-        const result = await hub.read();
+        const result = await readHub();
         reply.header('Cache-Control', 'no-store').header('X-Model-Hub-State', result.meta.state);
         return reply.send(
           kind === 'catalog' ? result : { data: result.catalog[kind], meta: result.meta }
         );
-      } catch {
+      } catch (error) {
+        // The reply is the same for every cause; the host log names this one.
+        request.log.warn({ err: error }, 'community model hub unavailable');
         return reply
           .code(503)
           .header('Retry-After', '15')
@@ -302,7 +312,7 @@ export function registerCommunityModelHubRoutes(
       error: {
         code: 'model_assets_managed_in_community',
         message: '统一模型资产已迁移至社区 Model Hub，请前往社区维护',
-        publicUrl: hub.config.publicUrl
+        publicUrl: hub?.config.publicUrl ?? null
       }
     });
   };

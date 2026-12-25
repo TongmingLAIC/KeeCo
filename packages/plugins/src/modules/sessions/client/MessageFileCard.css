@@ -29,15 +29,7 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
-  padding-inline: var(--keeco-space-2);
   text-align: start;
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-}
-
-.message-file-card .message-file-card-main.keeco-button:enabled:hover {
-  background: var(--keeco-color-bg-fill);
 }
 
 .message-file-card-icon {

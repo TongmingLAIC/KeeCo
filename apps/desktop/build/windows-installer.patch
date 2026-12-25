@@ -22,23 +22,24 @@
  StrCpy $appExe "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
 --- a/include/extractAppPackage.nsh
 +++ b/include/extractAppPackage.nsh
-@@ -91,48 +91,31 @@
+@@ -90,49 +90,18 @@
+ !macroend
 
  !macro extractUsing7za FILE
-   Push $OUTDIR
+-  Push $OUTDIR
 -  CreateDirectory "$PLUGINSDIR\7z-out"
 +  DetailPrint "$(keecoExtractingFiles)"
++  InitPluginsDir
++  StrCpy $R0 "error"
    ClearErrors
-   SetOutPath "$PLUGINSDIR\7z-out"
+-  SetOutPath "$PLUGINSDIR\7z-out"
+-  Nsis7z::Extract "${FILE}"
++  File /oname=$PLUGINSDIR\keeco-7za.exe "${KEECO_NSIS_7ZIP}"
 +  IfErrors KeecoExtractFailed
-   Nsis7z::Extract "${FILE}"
-+  IfErrors KeecoExtractFailed
-+  IfFileExists "$PLUGINSDIR\7z-out\${APP_EXECUTABLE_FILENAME}" 0 KeecoExtractFailed
-+  IfFileExists "$PLUGINSDIR\7z-out\resources\app.asar" 0 KeecoExtractFailed
-+  IfFileExists "$PLUGINSDIR\7z-out\resources\node\node.exe" 0 KeecoExtractFailed
++  nsExec::ExecToLog '"$PLUGINSDIR\keeco-7za.exe" x -y -aoa -o"$INSTDIR" "${FILE}"'
    Pop $R0
 -  SetOutPath $R0
-
+-
 -  # Retry counter
 -  StrCpy $R1 0
 -
@@ -47,13 +48,7 @@
 -
 -    # Attempt to copy files in atomic way
 -    CopyFiles /SILENT "$PLUGINSDIR\7z-out\*" $OUTDIR
-+  CopyExtractedFiles:
-+    DetailPrint "$(keecoCopyingFiles)"
-+    ClearErrors
-+    SetOutPath $R0
-+    IfErrors KeecoCopyFailed
-+    CopyFiles /SILENT "$PLUGINSDIR\7z-out\*" "$R0"
-     IfErrors 0 DoneExtract7za
+-    IfErrors 0 DoneExtract7za
 -
 -    DetailPrint `Can't modify "${PRODUCT_NAME}"'s files.`
 -    ${if} $R1 < 5
@@ -75,8 +70,9 @@
 -    Goto DoneExtract7za
 -
 -  AbortExtract7za:
-+  KeecoCopyFailed:
-+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(keecoCopyFailed)" /SD IDCANCEL IDRETRY CopyExtractedFiles
++  StrCmp $R0 0 KeecoExtractDone
++  KeecoExtractFailed:
++    MessageBox MB_OK|MB_ICONSTOP "$(keecoExtractFailed) ($R0)" /SD IDOK
 +    SetErrorLevel 2
      Quit
 -
@@ -84,15 +80,12 @@
 -    Sleep 1000
 -    Goto LoopExtract7za
 -
-+  KeecoExtractFailed:
-+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(keecoExtractFailed)" /SD IDOK
-+    SetErrorLevel 2
-+    Quit
-   DoneExtract7za:
+-  DoneExtract7za:
++  KeecoExtractDone:
  !macroend
 --- a/include/installUtil.nsh
 +++ b/include/installUtil.nsh
-@@ -207,39 +207,39 @@
+@@ -207,39 +207,25 @@
    ${endif}
 
    StrCpy $uninstallerFileNameTemp "$PLUGINSDIR\old-uninstaller.exe"
@@ -106,26 +99,16 @@
 -
 -    ${if} $R5 > 5
 -      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(appCannotBeClosed)" /SD IDCANCEL IDRETRY OneMoreAttempt
-+
-+  TryUninstall:
-+    DetailPrint "$(keecoRemovingOldVersion)"
-+    !insertmacro copyFile "$uninstallerFileName" "$uninstallerFileNameTemp"
-+    ClearErrors
-+    ExecWait '"$uninstallerFileNameTemp" /S /KEEP_APP_DATA $0 _?=$installationDir' $R0
-+    IfErrors TryInPlace CheckResult
-+
-+  TryInPlace:
-+    ClearErrors
-+    ExecWait '"$uninstallerFileName" /S /KEEP_APP_DATA $0 _?=$installationDir' $R0
-+    IfErrors CouldNotStart
-+
-+  CheckResult:
-+    ${if} $R0 == 0
-       Return
-     ${endIf}
+-      Return
+-    ${endIf}
 -
 -  OneMoreAttempt:
--    ExecWait '"$uninstallerFileNameTemp" /S /KEEP_APP_DATA $0 _?=$installationDir' $R0
++  TryUninstall:
++    DetailPrint "$(keecoRemovingOldVersion)"
++    ClearErrors
++    File /oname=$PLUGINSDIR\old-uninstaller.exe "${UNINSTALLER_OUT_FILE}"
++    IfErrors KeecoUninstallerStartFailed
+     ExecWait '"$uninstallerFileNameTemp" /S /KEEP_APP_DATA $0 _?=$installationDir' $R0
 -    ifErrors TryInPlace CheckResult
 -
 -    TryInPlace:
@@ -144,20 +127,17 @@
 -
 -  DoesNotExist:
 -    SetErrors
-+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(uninstallFailed) ($R0)" /SD IDCANCEL IDRETRY TryUninstall
-+    Goto AbortUpgrade
-+
-+  CouldNotStart:
-+    ${IfNot} ${FileExists} "$uninstallerFileName"
-+    ${AndIfNot} ${FileExists} "$installationDir\${APP_EXECUTABLE_FILENAME}"
-+    ${AndIfNot} ${FileExists} "$installationDir\resources\node\node.exe"
-+      ClearErrors
-+      StrCpy $R0 0
++    IfErrors KeecoUninstallerStartFailed
++    ${If} $R0 == 0
 +      Return
 +    ${EndIf}
++    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(keecoUninstallFailed) ($R0)" /SD IDCANCEL IDRETRY TryUninstall
++    Goto KeecoAbortUpgrade
++
++  KeecoUninstallerStartFailed:
 +    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(keecoUninstallerFailedToStart)" /SD IDCANCEL IDRETRY TryUninstall
 +
-+  AbortUpgrade:
++  KeecoAbortUpgrade:
 +    SetErrorLevel 2
 +    Quit
  FunctionEnd
@@ -165,7 +145,7 @@
  !macro uninstallOldVersion ROOT_KEY
 --- a/messages.yml
 +++ b/messages.yml
-@@ -238,3 +238,38 @@
+@@ -238,3 +238,33 @@
  appClosing:
    en: "Closing running ${PRODUCT_NAME}..."
    cs: "Ukončuji aplikaci ${PRODUCT_NAME}..."
@@ -175,25 +155,15 @@
 +  zh_CN: "正在解压 KeeCo 安装文件…"
 +  zh_TW: "正在解壓縮 KeeCo 安裝檔案…"
 +
-+keecoCopyingFiles:
-+  en: "Copying KeeCo files to the installation folder…"
-+  zh_CN: "正在将 KeeCo 文件复制到安装目录…"
-+  zh_TW: "正在將 KeeCo 檔案複製到安裝資料夾…"
-+
 +keecoRemovingOldVersion:
 +  en: "Removing the previous KeeCo version…"
 +  zh_CN: "正在卸载旧版 KeeCo…"
 +  zh_TW: "正在解除安裝舊版 KeeCo…"
 +
 +keecoExtractFailed:
-+  en: "KeeCo could not extract the installer. Check free space and write access in the Windows temporary folder, then run the installer again."
-+  zh_CN: "无法解压 KeeCo 安装文件。请检查 Windows 临时目录的可用空间和写入权限，再运行安装程序。"
-+  zh_TW: "無法解壓縮 KeeCo 安裝檔案。請檢查 Windows 暫存資料夾的可用空間和寫入權限，再執行安裝程式。"
-+
-+keecoCopyFailed:
-+  en: "KeeCo could not copy its files. Check free space, path length, write access, and files in use before retrying."
-+  zh_CN: "无法复制 KeeCo 安装文件。请检查可用空间、路径长度、写入权限和文件占用，再重试。"
-+  zh_TW: "無法複製 KeeCo 安裝檔案。請檢查可用空間、路徑長度、寫入權限和檔案使用狀態，再重試。"
++  en: "KeeCo could not extract the installer. Check free space and write access in the installation and Windows temporary folders, then run the installer again."
++  zh_CN: "无法解压 KeeCo 安装文件。请检查安装目录和 Windows 临时目录的可用空间和写入权限，再运行安装程序。"
++  zh_TW: "無法解壓縮 KeeCo 安裝檔案。請檢查安裝資料夾和 Windows 暫存資料夾的可用空間和寫入權限，再執行安裝程式。"
 +
 +keecoProcessCheckFailed:
 +  en: "KeeCo could not check which processes are running. Exit KeeCo completely before continuing."
@@ -204,3 +174,8 @@
 +  en: "KeeCo could not start the previous version's uninstaller. Try uninstalling KeeCo from Windows Settings before installing again."
 +  zh_CN: "无法启动旧版 KeeCo 卸载程序。请先在 Windows 设置中卸载旧版，再重新安装。"
 +  zh_TW: "無法啟動舊版 KeeCo 解除安裝程式。請先在 Windows 設定中解除安裝舊版，再重新安裝。"
++
++keecoUninstallFailed:
++  en: "KeeCo could not remove the previous version. If present, see the .uninstall-error.log file beside the installation folder."
++  zh_CN: "无法卸载旧版 KeeCo。若安装目录旁有 .uninstall-error.log，请查看其中的错误详情。"
++  zh_TW: "無法解除安裝舊版 KeeCo。若安裝資料夾旁有 .uninstall-error.log，請查看檔案中的錯誤詳情。"

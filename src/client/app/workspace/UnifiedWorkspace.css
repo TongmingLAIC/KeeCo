@@ -507,6 +507,9 @@
     min-height: 42px;
     margin: 0;
   }
+  .unified-workspace > .sess-history .sess-project-heading .sess-section-toggle {
+    min-height: 28px;
+  }
   .sess-history-scroll {
     margin-inline: calc(-1 * var(--keeco-space-3));
     padding: 0 var(--keeco-space-3) var(--keeco-space-4);

@@ -15,6 +15,21 @@
 		Permissions-Policy "camera=(), microphone=(self), geolocation=(), payment=()"
 	}
 
+	# Event streams (text/event-stream, application/x-ndjson) are left out, so
+	# they reach the client unencoded and unbuffered.
+	encode zstd gzip {
+		match {
+			header Content-Type text/html*
+			header Content-Type text/plain*
+			header Content-Type text/css*
+			header Content-Type text/javascript*
+			header Content-Type application/javascript*
+			header Content-Type application/json*
+			header Content-Type image/svg+xml*
+			header Content-Type application/wasm*
+		}
+	}
+
 	reverse_proxy api:4310 {
 		flush_interval -1
 	}

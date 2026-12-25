@@ -31,6 +31,8 @@ import { overlayWidth, type OverlaySize } from '@keeco/components/basic/Overlays
 import {
   InteractionLaneClient,
   interactionFrameUrl,
+  interactionLaneAccessLost,
+  interactionLaneCloseReasonText,
   imageTargetRef,
   interactionsApi,
   type InteractionActionOutcome,
@@ -71,19 +73,40 @@ import { useNativeBrowser } from './useNativeBrowser';
  * 证新鲜度后持久化）→ onAnnotate 上抛宿主，随 Session steer 进入模型。
  */
 
-const actionRefusalText = (error: { code: string; message: string }) =>
-  ({
-    observation_stale: '画面已发生变化，请重试。',
-    transform_stale: '画面尺寸已变化，请重试。',
-    target_changed: '应用窗口暂未就绪，请稍后重试。',
-    permission_required: '请先开启 KeeComputerUse 的系统权限。',
-    authorization_revoked: '此资源的使用权限已撤销。',
-    node_offline: '设备已断开，请等待重新连接。',
-    handoff_pending: '正在等待先前操作结束，请稍后重试。',
-    not_controller: '控制权已改变，请重新接管。',
-    fence_stale: '控制权已改变，请重新接管。',
-    token_unknown: '控制权已失效，请重新接管。'
-  })[error.code] ?? error.message;
+const refusalCodeLabels: Record<string, string> = {
+  observation_stale: '画面已发生变化，请重试。',
+  transform_stale: '画面尺寸已变化，请重试。',
+  target_changed: '应用窗口暂未就绪，请稍后重试。',
+  permission_required: '请先开启 KeeComputerUse 的系统权限。',
+  authorization_revoked: '此资源的使用权限已撤销。',
+  node_offline: '设备已断开，请等待重新连接。',
+  handoff_pending: '正在等待先前操作结束，请稍后重试。',
+  not_controller: '控制权已改变，请重新接管。',
+  fence_stale: '控制权已改变，请重新接管。',
+  fence_rejected: '控制权已改变，请重新接管。',
+  token_unknown: '控制权已失效，请重新接管。',
+  lease_dead: '控制权已失效，请重新接管。',
+  lease_expired: '控制权已过期，请重新接管。',
+  resource_mismatch: '当前控制权不属于这个资源，请重新接管。',
+  not_human_mode: '当前不处于人工接管状态，请重新接管。',
+  resource_busy: '资源正被占用，请稍后重试。',
+  resource_unknown: '找不到这个交互资源。',
+  activation_missing: '资源尚未就绪，请稍后重试。',
+  capability_unavailable: '当前资源不支持这个操作。',
+  model_vision_required: '当前模型不支持读取画面，请切换支持图像的模型。',
+  operation_unknown: '操作结果无法确认，请重新观察后再试。',
+  result_too_large: '画面或结果超出大小限制。',
+  invalid_request: '操作参数无效，请重新操作。',
+  cleanup_failed: '资源清理未完成，请联系管理员。',
+  driver_error: '交互驱动未能执行操作，请重试。',
+  provider_missing: '当前环境未接入交互操作。',
+  action_unconfirmed: '操作未确认完成，请检查画面。'
+};
+
+const actionRefusalText = (error: { code: string; message: string }) => {
+  const label = refusalCodeLabels[error.code];
+  return label ? interfaceCopy(label) : error.message;
+};
 
 const inactivePage = (status?: string) =>
   !!status && ['closed', 'unavailable', 'quarantined', 'draining'].includes(status);
@@ -138,10 +161,19 @@ export interface InteractionViewProps {
   onAnnotate?: (mark: SessionTargetAnnotationMark) => void;
 }
 
+const executionOutcomeLabels: Record<string, string> = {
+  rejected: '已拒绝',
+  completed: '已完成',
+  failed: '失败',
+  interrupted: '已中断',
+  unknown: '结果未知'
+};
+
 const frameOutcomeText = (outcome: InteractionActionOutcome): string =>
   'receipt' in outcome
-    ? `已执行：${outcome.receipt.execution}`
-    : `被拒绝：${outcome.refused.code} ${outcome.refused.message}`;
+    ? interfaceCopy('执行结果：') +
+      interfaceCopy(executionOutcomeLabels[outcome.receipt.execution] ?? '结果未知')
+    : interfaceCopy('被拒绝：') + actionRefusalText(outcome.refused);
 
 const realtimeTarget = 'handoff-desktop';
 
@@ -503,7 +535,7 @@ export function InteractionView({
           if (layout !== 'workspace') setFrameCount((count) => count + 1);
           lane.ack(incoming.frameId);
         },
-        onClose: (code, reason) => {
+        onClose: (_code, reason) => {
           if (cancelled || accessExpired.current) return;
           inputEpoch.current++;
           liveFrame.current = null;
@@ -526,7 +558,8 @@ export function InteractionView({
             }
           }
           setLaneStatus('closed');
-          setLaneNotice(`画面连接已关闭（${code}${reason ? `：${reason}` : ''}），请重新连接。`);
+          const reasonText = interactionLaneCloseReasonText(reason);
+          setLaneNotice(reasonText ?? interfaceCopy('画面连接已关闭，请重新连接。'));
         }
       });
       laneRef.current = lane;
@@ -733,6 +766,7 @@ export function InteractionView({
         }
         const accessLost =
           (cause instanceof ApiError && [401, 403, 404].includes(cause.status)) ||
+          interactionLaneAccessLost(cause) ||
           (cause instanceof Error && /revoked|forbidden|unauthorized/i.test(cause.message));
         if (accessLost) forgetPage();
         const retryable =

@@ -16,6 +16,10 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
+import {
+  applyCurrentSessionColumns,
+  dropCurrentSessionColumns
+} from './helpers/legacy-session-schema.js';
 import type { Pool } from 'pg';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
@@ -48,6 +52,8 @@ async function freshSchema(throughVersion?: string): Promise<Pool> {
     schema,
     throughVersion ? { throughVersion } : undefined
   );
+  // The current session store selects columns a pinned schema predates.
+  if (throughVersion) await applyCurrentSessionColumns(pool);
   return pool;
 }
 
@@ -122,6 +128,7 @@ describePg('SqlSessionStore (US02 unified session identity)', () => {
     );
     const schema = (await pool.query<{ schema: string }>('SELECT current_schema() AS schema'))
       .rows[0]!.schema;
+    await dropCurrentSessionColumns(pool);
     await migrateTestSchema(pool, schema);
     const store = pgSessionStore(pool);
     expect((await store.resolveAlias(scope.tenantId, 'assistant', 'old-source'))?.sessionId).toBe(
@@ -387,6 +394,7 @@ describePg('SqlSessionStore (US02 unified session identity)', () => {
     // Verify its rerun at its own schema version, then upgrade normally.
     const schema = (await pool.query<{ schema: string }>('SELECT current_schema() AS schema'))
       .rows[0]!.schema;
+    await dropCurrentSessionColumns(pool);
     await migrateTestSchema(pool, schema);
     const store = pgSessionStore(pool);
     const sessionId = newEntityId();

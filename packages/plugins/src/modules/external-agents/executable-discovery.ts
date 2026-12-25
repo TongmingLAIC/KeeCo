@@ -26,13 +26,13 @@
  * interfaces, so tests construct scenarios in temporary directories without
  * touching the real machine.
  */
-import { runtimeHostPlatform } from '@keeco/agent-runtime';
 import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access, open, stat } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { dirname, isAbsolute, join, resolve, win32 } from 'node:path';
 import { meetsMinimumVersion } from './compatibility.js';
+import { currentHostPlatform } from '@keeco/connections';
 
 /** Windows creates these extensions via PATHEXT; npm shims are .cmd files. */
 export const WIN32_PATHEXT_DEFAULT = ['.com', '.exe', '.cmd', '.bat'];
@@ -76,7 +76,7 @@ export interface DiscoveryIo {
 /** The live Node implementation; tests inject fakes instead. */
 export function nodeDiscoverySystem(): DiscoveryPlatform {
   return {
-    platform: runtimeHostPlatform(),
+    platform: currentHostPlatform(),
     env: process.env,
     homedir: userInfo().homedir,
     cwd: process.cwd()
@@ -86,7 +86,7 @@ export function nodeDiscoverySystem(): DiscoveryPlatform {
 /** The live Node implementation; tests inject fakes instead.
  * `platform` matches the executable-bit semantics to the probed platform so
  * matrix tests can exercise POSIX rules on any host. */
-export function nodeDiscoveryIo(platform: NodeJS.Platform = runtimeHostPlatform()): DiscoveryIo {
+export function nodeDiscoveryIo(platform: NodeJS.Platform = currentHostPlatform()): DiscoveryIo {
   return {
     async isExecutableFile(path) {
       try {
@@ -130,7 +130,7 @@ export function nodeDiscoveryIo(platform: NodeJS.Platform = runtimeHostPlatform(
       }
     },
     async runTool(command, args, timeoutMs) {
-      return runLocatorOrToolchain(command, args, timeoutMs, platform);
+      return runLocatorOrToolchain(command, args, timeoutMs);
     },
     now: () => Date.now()
   };
@@ -144,11 +144,10 @@ export function nodeDiscoveryIo(platform: NodeJS.Platform = runtimeHostPlatform(
 async function runLocatorOrToolchain(
   command: string,
   args: string[],
-  timeoutMs: number,
-  platform: NodeJS.Platform
+  timeoutMs: number
 ): Promise<string | null> {
   try {
-    const windows = platform === 'win32';
+    const windows = currentHostPlatform() === 'win32';
     const child = windows
       ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', command, ...args], {
           windowsHide: true
@@ -535,7 +534,7 @@ export async function desktopSearchDirectories(options: SearchPathOptions): Prom
   ];
   if (options.probePackageManager !== false) {
     // npm is the host's own toolchain (see the security note at the top).
-    const prefix = await npmPrefix(io, system.platform);
+    const prefix = await npmPrefix(io, windows);
     if (prefix) directories.push(windows ? prefix : paths.join(prefix, 'bin'));
   }
   for (const convention of [pnpmHome, yarnHome]) {
@@ -551,7 +550,7 @@ export async function desktopSearchDirectories(options: SearchPathOptions): Prom
 }
 
 /** `npm config get prefix --json`; tolerant of JSON-quoted and bare output. */
-async function npmPrefix(io: DiscoveryIo, platform: NodeJS.Platform): Promise<string | null> {
+async function npmPrefix(io: DiscoveryIo, windows: boolean): Promise<string | null> {
   const stdout = await io.runTool('npm', ['config', 'get', 'prefix', '--json'], TOOL_TIMEOUT_MS);
   if (!stdout) return null;
   const line = stdout
@@ -565,7 +564,9 @@ async function npmPrefix(io: DiscoveryIo, platform: NodeJS.Platform): Promise<st
   } catch {
     prefix = line.replace(/^"(.*)"$/, '$1');
   }
-  return typeof prefix === 'string' && prefix && pathFor(platform).isAbsolute(prefix)
+  return typeof prefix === 'string' &&
+    prefix &&
+    pathFor(windows ? 'win32' : currentHostPlatform()).isAbsolute(prefix)
     ? prefix
     : null;
 }

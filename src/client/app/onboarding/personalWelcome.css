@@ -199,7 +199,6 @@
       gap: var(--keeco-space-3);
       & > button {
         gap: var(--keeco-space-3);
-        padding-inline: var(--keeco-space-3);
       }
     }
     .welcome-option {
@@ -276,8 +275,6 @@
       padding-top: var(--keeco-space-4);
       button {
         min-height: var(--keeco-space-12);
-        font-size: var(--keeco-font-body);
-        color: var(--keeco-mobile-secondary);
       }
     }
     .personal-welcome-ready,
@@ -371,15 +368,10 @@
         flex-direction: column;
         padding-top: 10px;
         gap: var(--keeco-space-2);
+        --keeco-onboarding-input-height: 58px;
         & > label {
           font-size: var(--keeco-font-body);
           line-height: 22px;
-        }
-        .welcome-input {
-          min-height: 58px;
-          input:not(:focus) {
-            text-overflow: ellipsis;
-          }
         }
         & > button {
           margin-top: 0;
@@ -574,10 +566,6 @@
     min-width: 88px;
     min-height: 36px;
     gap: 6px;
-    padding: 0;
-    border: none;
-    color: var(--keeco-color-text-body);
-    font-weight: var(--keeco-weight-medium);
     img {
       display: block;
     }
@@ -600,26 +588,6 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--keeco-space-4);
-  }
-  .personal-welcome-primary {
-    width: 100%;
-    min-height: 46px;
-    border: none;
-    border-radius: var(--keeco-radius-lg);
-    font-size: var(--keeco-font-body);
-    font-weight: var(--keeco-weight-medium);
-    background: var(--keeco-primary-fill, var(--keeco-color-primary));
-    color: var(--keeco-color-on-primary);
-    box-shadow: var(--keeco-shadow-action);
-    &:hover:not(:disabled) {
-      background: var(--keeco-primary-fill, var(--keeco-color-primary));
-      filter: brightness(1.08);
-    }
-    &:disabled {
-      background: var(--keeco-color-primary-soft);
-      color: var(--keeco-color-primary-on-soft);
-      box-shadow: none;
-    }
   }
   &:is([data-step='model'], [data-step='device']) {
     --welcome-wave-opacity: 0.69;
@@ -666,7 +634,6 @@
       }
     }
     .personal-welcome-alternative {
-      color: var(--keeco-color-primary);
       gap: 6px;
       min-height: 34px;
       margin-top: var(--keeco-space-2);
@@ -717,27 +684,6 @@
     line-height: var(--keeco-leading-body);
     & > button {
       margin-top: 19px;
-    }
-    .welcome-input {
-      min-height: 46px;
-      padding-inline: 14px;
-      border-radius: var(--keeco-radius-md);
-      font-size: var(--keeco-font-content);
-      color: var(--keeco-color-text-heading);
-      background: var(--keeco-color-bg-container);
-      border-color: var(--keeco-color-control-border);
-      &:is(:hover, :focus-within) {
-        border-color: var(--keeco-color-primary);
-      }
-      &:has([aria-invalid='true']) {
-        border-color: var(--keeco-color-error);
-      }
-      img {
-        margin-inline-end: 6px;
-      }
-      input::placeholder {
-        color: var(--keeco-color-text-tertiary);
-      }
     }
     .personal-welcome-connection-error {
       margin-top: 6px;
@@ -805,8 +751,7 @@
     background-image: url('./artwork/wordmark-dark.svg');
   }
   .personal-welcome-back img,
-  .personal-welcome-result dt img,
-  .welcome-input img {
+  .personal-welcome-result dt img {
     filter: brightness(2);
   }
 }

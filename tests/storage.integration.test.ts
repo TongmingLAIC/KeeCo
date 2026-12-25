@@ -124,6 +124,19 @@ it.skipIf(!existsSync(filename))(
       expect(results.flat().filter((name) => name === files[0]).length).toBe(1);
       expect(await databaseStatus(pool, schema)).toBe('ready');
       expect(await migrate(pool, directory, schema)).toEqual([]);
+      const alias = '1128_approval_argument_json.sql';
+      await pool.query(
+        "INSERT INTO keeco_schema_migrations(name,checksum) SELECT $1,checksum FROM keeco_schema_migrations WHERE name='1146_approval_argument_json.sql'",
+        [alias]
+      );
+      expect(await databaseStatus(pool, schema)).toBe('ready');
+      expect(await migrate(pool, directory, schema)).toEqual([]);
+      await pool.query("UPDATE keeco_schema_migrations SET checksum=repeat('0',64) WHERE name=$1", [
+        alias
+      ]);
+      expect(await databaseStatus(pool, schema)).toBe('migration-required');
+      await expect(migrate(pool, directory, schema)).rejects.toThrow('Applied migration differs');
+      await pool.query('DELETE FROM keeco_schema_migrations WHERE name=$1', [alias]);
       const companion = '0383_personal_todo_details.sql';
       await pool.query(
         'ALTER TABLE personal_todos DROP COLUMN details, DROP COLUMN initial_payload, DROP COLUMN activity, DROP COLUMN comment_receipts, DROP COLUMN series, DROP COLUMN deleted'

@@ -1224,8 +1224,8 @@ function OperationsNarrower(props: {
 
   return (
     <div className="agent-plugin-operations">
-      <button
-        type="button"
+      <ControlButton
+        htmlType="button"
         className="agent-plugin-operations-toggle"
         aria-expanded={open}
         onClick={() => props.onToggle(!open)}
@@ -1235,7 +1235,7 @@ function OperationsNarrower(props: {
         {narrowed ? (
           <span className="agent-ai-suggest-caution">{interfaceCopy('已收窄')}</span>
         ) : null}
-      </button>
+      </ControlButton>
       {open ? (
         <div
           className="agent-plugin-operations-list"

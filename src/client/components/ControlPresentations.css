@@ -1,0 +1,293 @@
+/* Shared components own the appearance of their controls across host surfaces. */
+
+.home-mobile-header .keeco-button.mobile-home-scan {
+  color: var(--keeco-mobile-ink);
+}
+.home-mobile-header .keeco-button.mobile-home-scan {
+  background: radial-gradient(circle, var(--keeco-mobile-soft) 19px, transparent 19px);
+}
+.mobile-home-launch .keeco-button.mobile-home-search {
+  padding-inline: var(--keeco-space-3);
+}
+.mobile-home-launch .keeco-button.mobile-home-search {
+  border: none;
+}
+.mobile-home-launch .keeco-button.mobile-home-search {
+  border-radius: var(--keeco-radius-lg);
+}
+.mobile-home-launch .keeco-button.mobile-home-search {
+  background: var(--keeco-mobile-canvas);
+}
+.mobile-home-launch .keeco-button.mobile-home-search {
+  color: var(--keeco-mobile-secondary);
+}
+.mobile-home-launch .keeco-button.mobile-home-search {
+  font-size: var(--keeco-font-content);
+}
+.mobile-home-create .keeco-button[data-button-type] {
+  padding-inline: var(--keeco-space-2);
+}
+.mobile-home-create .keeco-button[data-button-type] {
+  border-radius: var(--keeco-mobile-compact-radius);
+}
+.mobile-home-create .keeco-button[data-button-type] {
+  line-height: var(--keeco-leading-process);
+}
+.mobile-home-create .keeco-button[data-button-type] {
+  font-weight: var(--keeco-weight-medium);
+}
+.mobile-home-create .keeco-button[data-button-type] {
+  box-shadow: none;
+}
+.mobile-home-create .keeco-button[data-button-type='default'] {
+  font-size: var(--keeco-font-content);
+}
+.mobile-home-create .keeco-button[data-button-type='default']:enabled {
+  background: var(--keeco-mobile-paper);
+}
+.mobile-home-create .keeco-button[data-button-type='default']:enabled {
+  color: var(--keeco-mobile-body);
+}
+.mobile-home-create .keeco-button[data-button-type='default']:enabled {
+  border-color: color-mix(in srgb, var(--keeco-mobile-accent) 15%, var(--keeco-mobile-paper));
+}
+.mobile-home-recents > header .keeco-button[data-button-type] {
+  padding: 0;
+}
+.mobile-home-recents > header .keeco-button[data-button-type] {
+  border: none;
+}
+.mobile-home-recents > header .keeco-button[data-button-type] {
+  color: var(--keeco-mobile-secondary);
+}
+.mobile-home-recents > header .keeco-button[data-button-type] {
+  font-weight: var(--keeco-weight-medium);
+}
+.mobile-home-recents > header h2 .keeco-button[data-button-type] {
+  font-size: inherit;
+}
+.mobile-home-recents > header .mobile-home-select {
+  font-size: var(--keeco-font-body);
+}
+.mobile-home-waiting[aria-pressed='true'] > span,
+.mobile-home-waiting[aria-pressed='true'] > span > span,
+.mobile-home-recents > header:has([aria-pressed='true']) .keeco-button.mobile-home-select {
+  color: var(--keeco-mobile-accent);
+}
+.home-mobile-header .mobile-home-device-heading .mobile-device-trigger.keeco-button {
+  background: transparent;
+}
+.home-mobile-header .mobile-home-device-heading .mobile-device-trigger.keeco-button {
+  color: var(--keeco-mobile-ink);
+}
+.home-mobile-header .mobile-home-device-heading .mobile-device-trigger.keeco-button {
+  font-size: var(--keeco-font-body);
+}
+.home-mobile-header .mobile-home-device-heading .mobile-device-trigger.keeco-button {
+  font-weight: var(--keeco-weight-medium);
+}
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .sess-dock-page[data-kind='approval'] .sess-dock-actions {
+    & > .keeco-button {
+      padding-inline: var(--keeco-space-2);
+    }
+  }
+}
+
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .personal-welcome {
+    .welcome-options {
+      & > button {
+        padding-inline: var(--keeco-space-3);
+      }
+    }
+  }
+}
+
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .personal-welcome {
+    .welcome-foot {
+      button {
+        font-size: var(--keeco-font-body);
+      }
+    }
+  }
+}
+
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .personal-welcome {
+    .welcome-foot {
+      button {
+        color: var(--keeco-mobile-secondary);
+      }
+    }
+  }
+}
+.mobile-history-front .mobile-recent-more.keeco-icon-button {
+  color: var(--keeco-mobile-secondary);
+}
+.mobile-session-switcher {
+  & :is(a, button):focus-visible {
+    outline: 2px solid var(--keeco-mobile-accent);
+  }
+}
+.mobile-session-switcher {
+  & :is(a, button):focus-visible {
+    outline-offset: -2px;
+  }
+}
+
+.mobile-switch-title {
+  & .keeco-icon-button.keeco-button {
+    padding: 0;
+  }
+}
+
+.mobile-switch-title {
+  & .keeco-icon-button.keeco-button {
+    color: var(--keeco-mobile-body);
+  }
+}
+
+.mobile-switch-title {
+  & .keeco-icon-button.keeco-button {
+    border-radius: var(--keeco-radius-round);
+  }
+}
+
+.mobile-switch-heading {
+  & > .keeco-button {
+    padding: 0 0 0 2px;
+  }
+}
+
+.mobile-switch-heading {
+  & > .keeco-button {
+    font: inherit;
+  }
+}
+
+.mobile-switch-heading {
+  & > .keeco-button {
+    color: inherit;
+  }
+}
+
+.mobile-switch-heading {
+  & > .keeco-button {
+    border: 0;
+  }
+}
+.sess-grant.keeco-system-card {
+  border-color: var(--message-line, var(--keeco-color-split));
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-container);
+  font-size: var(--keeco-font-content);
+  color: var(--message-ink, var(--keeco-color-text-body));
+  line-height: var(--keeco-leading-body);
+}
+.sess-grant-actions button.keeco-button:disabled {
+  border-color: var(--keeco-color-split);
+}
+.sess-grant-actions button.keeco-button:disabled {
+  color: var(--keeco-color-text-tertiary);
+}
+.sess-grant-actions button.keeco-button:disabled {
+  background: var(--keeco-color-bg-fill);
+}
+.sess-grant-actions button.keeco-button:disabled {
+  box-shadow: none;
+}
+@media (pointer: coarse) {
+  .sess-grant-purpose textarea {
+    font-size: max(16px, var(--keeco-font-control));
+  }
+}
+@container sess-grant (max-width: 360px) {
+  .sess-grant-actions .keeco-button {
+    padding-inline: var(--keeco-space-2);
+  }
+}
+
+.mobile-switcher-footer > a,
+.mobile-switcher-footer .workspace-account-trigger.keeco-button,
+.mobile-switcher-footer .mobile-device-card-trigger.keeco-picker-trigger.keeco-button {
+  padding: 0;
+}
+
+.mobile-switcher-footer > a,
+.mobile-switcher-footer .workspace-account-trigger.keeco-button,
+.mobile-switcher-footer .mobile-device-card-trigger.keeco-picker-trigger.keeco-button {
+  color: inherit;
+}
+
+.mobile-switcher-footer > a,
+.mobile-switcher-footer .workspace-account-trigger.keeco-button,
+.mobile-switcher-footer .mobile-device-card-trigger.keeco-picker-trigger.keeco-button {
+  font-weight: var(--keeco-weight-medium);
+}
+
+.mobile-switcher-footer > a,
+.mobile-switcher-footer .workspace-account-trigger.keeco-button,
+.mobile-switcher-footer .mobile-device-card-trigger.keeco-picker-trigger.keeco-button {
+  font-size: var(--keeco-font-content);
+}
+
+.mobile-switcher-footer .mobile-device-card-trigger.keeco-picker-trigger.keeco-button {
+  background: transparent;
+}
+
+.mobile-switcher-footer .mobile-device-card-trigger.keeco-picker-trigger.keeco-button {
+  font-size: var(--keeco-font-body);
+}
+.sess-dock-page[data-device] {
+  .device-notes {
+    .device-settings {
+      padding-inline: 0;
+    }
+  }
+}
+.sess-dock-page[data-device] {
+  .device-notes {
+    .device-settings {
+      font-size: var(--keeco-font-label);
+    }
+  }
+}
+
+.mobile-switch-controls {
+  & .tm-search-input.tm-search-input-mobile {
+    min-height: 44px;
+    border: 0;
+    padding-inline: var(--keeco-space-3);
+    background: var(--keeco-mobile-canvas);
+    border-radius: var(--keeco-radius-lg);
+    font-size: var(--keeco-font-content);
+  }
+}
+
+.workspace-rail-utilities .desktop-update-action {
+  padding: 0;
+  border-radius: var(--keeco-radius-md);
+  color: var(--keeco-color-primary);
+  background: var(--keeco-color-primary-soft);
+}
+
+.sess-plugin-trigger.keeco-button {
+  color: var(--message-muted, var(--keeco-color-text-secondary));
+  font-size: var(--message-detail-size, var(--keeco-font-control));
+}
+
+.sess-plugin-trigger.keeco-button:is(:hover, :focus-visible, [aria-expanded='true']) {
+  color: var(--message-ink, var(--keeco-color-text-body));
+  background: transparent;
+}
+
+button.sess-tool-file-link {
+  color: inherit;
+  font-size: inherit;
+}
+
+.sess-tool-file-link:is(:hover, :focus-visible) {
+  color: var(--message-ink, var(--keeco-color-text-body));
+}

@@ -53,6 +53,17 @@ it('requires an explicit source selection even with a single authorized model an
   });
 });
 
+it('names an unavailable default model in Chinese instead of its retired key', async () => {
+  await mount({
+    ...base,
+    defaultKey: 'retired-model',
+    models: [],
+    decisionModels: []
+  });
+  expect(screen.getByText('模型已失效')).toBeTruthy();
+  expect(screen.queryByText(/retired-model/)).toBeNull();
+});
+
 it('allows clearing a retired source model while the plugin and default model are unavailable', async () => {
   const settings = { ...base.settings, revision: 2, mode: 'auto' as const, candidates: ['saved'] };
   const control = await mount(

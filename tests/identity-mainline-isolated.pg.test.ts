@@ -143,7 +143,8 @@ suite('identity authentication mainline: isolated full application', () => {
     let openId = 'first-external';
     let providerEmail = '';
     const network = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
-      if (String(url).endsWith('/token')) return Response.json({ access_token: 'synthetic-token' });
+      if (String(url).endsWith('/token'))
+        return Response.json({ code: 0, access_token: 'synthetic-token' });
       if (String(url).endsWith('/user_info'))
         return Response.json({
           code: 0,
@@ -187,7 +188,7 @@ suite('identity authentication mainline: isolated full application', () => {
         payload: { flowToken: flow.response.json().flowToken, ...payload }
       });
     const flow = await begin();
-    expect(flow.response.json().bindingRequired).toBe(true);
+    expect(flow.response.json(), flow.response.body).toMatchObject({ bindingRequired: true });
     expect((await pool.query('SELECT count(*)::int n FROM identity_accounts')).rows[0].n).toBe(1);
     expect(
       (await complete(flow, { action: 'bind', email: 'person@example.test', password: 'wrong' }))

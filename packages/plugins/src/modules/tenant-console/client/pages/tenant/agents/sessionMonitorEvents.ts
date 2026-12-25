@@ -48,6 +48,7 @@ const names: Record<string, string> = {
   'goal.stopped': '目标停止',
   'task.handoff': '任务交接',
   'delegation.updated': '委派进度',
+  'delegation.approval.responded': '委派授权已回应',
   'context.compacted': '上下文已整理',
   'context.compaction': '上下文整理',
   'skill.applied': '载入技能',
@@ -88,6 +89,8 @@ const names: Record<string, string> = {
   'plugin.delivery': '插件交付',
   'plugin.progress': '插件进度',
   'session.memory.updated': '会话记忆已更新',
+  'device.access': '设备访问',
+  'device.operation': '设备操作',
   'member.invited': '邀请会话成员',
   'member.removed': '移除会话成员'
 };
@@ -112,6 +115,7 @@ export const states: Record<string, string> = {
   idle: '未运行',
   open: '正常',
   archived: '已归档',
+  tombstoned: '已删除',
   accepted: '已接收',
   scheduled: '已排期',
   started: '处理中',
@@ -138,22 +142,94 @@ export const states: Record<string, string> = {
   partial: '部分完成',
   waiting_question: '等待答复',
   awaiting_resolution: '等待处理',
-  settled: '已完成'
+  settled: '已完成',
+  pending_approval: '等待授权',
+  not_accepted: '未受理',
+  not_found: '未找到',
+  asked: '等待回答',
+  answered: '已回答',
+  duplicate: '重复提交',
+  conflict: '存在冲突',
+  waiting: '等待中',
+  resource_conflict: '资源冲突',
+  max_children: '已达子任务上限',
+  missing: '缺失',
+  live: '进行中',
+  in_progress: '进行中',
+  published: '已发布',
+  withdrawn: '已撤回',
+  blocked: '已阻塞',
+  cancel_requested: '已请求取消',
+  pending_admission: '等待准入'
 };
+const approvalLabels: Record<string, string> = {
+  pending: '等待授权',
+  approved: '已授权',
+  rejected: '授权已拒绝',
+  cancelled: '授权已取消',
+  canceled: '授权已取消',
+  expired: '授权已过期'
+};
+const ownerTypeLabels: Record<string, string> = {
+  human: '成员',
+  agent: '智能体',
+  service: '服务账号'
+};
+const reasonLabels: Record<string, string> = {
+  'delegation-required': '需要权限委派',
+  'operation-confirmation': '操作确认',
+  'mandatory-confirmation': '必须确认'
+};
+const modeLabels: Record<string, string> = {
+  always_ask: '每次询问',
+  on_demand: '按需询问',
+  on_risk: '自动审查',
+  full_access: '完全访问'
+};
+
+/** Closed server codes: an unknown code must never reach the screen. */
+export function eventStateLabel(value?: string | null): string | undefined {
+  const key = value?.trim();
+  if (!key) return undefined;
+  return states[key] ?? '未知状态';
+}
+
+export function eventApprovalLabel(value?: string | null): string | undefined {
+  const key = value?.trim();
+  if (!key) return undefined;
+  return approvalLabels[key] ?? '授权状态未知';
+}
+
+export function sessionOwnerTypeLabel(value?: string | null): string {
+  const key = value?.trim();
+  if (!key) return '其他类型';
+  return ownerTypeLabels[key] ?? '其他类型';
+}
+
+export function approvalReasonLabel(value?: string | null): string | undefined {
+  const key = value?.trim();
+  if (!key) return undefined;
+  return reasonLabels[key] ?? '其他授权原因';
+}
+
+export function approvalModeLabel(value?: string | null): string | undefined {
+  const key = value?.trim();
+  if (!key) return undefined;
+  return modeLabels[key] ?? '其他授权策略';
+}
+
 export function presentMonitorEvent(e: MonitorEvent) {
   const input = e.type.startsWith('input.');
   const approval =
     e.type === 'run.authorization_revoked' || e.type === 'delivery.approved' || Boolean(e.approval);
   const additional =
     input && (e.kind === 'steer' || e.kind === 'queue' || e.type === 'input.queued');
-  let title = names[e.type] ?? e.type;
+  let title = names[e.type] ?? '其他事件';
   if (e.type === 'call.updated') title = e.kind === 'model' ? '模型请求' : '工具调用';
   if (additional && e.type === 'input.accepted')
     title = e.kind === 'steer' ? '收到追加输入' : '收到排队输入';
   const badge = e.approval
-    ? ({ pending: '等待授权', approved: '已授权', rejected: '授权已拒绝', cancelled: '授权已取消' }[
-        e.approval
-      ] ?? e.approval)
+    ? eventApprovalLabel(e.approval)
     : approval
       ? '授权'
       : additional
@@ -164,7 +240,7 @@ export function presentMonitorEvent(e: MonitorEvent) {
   return {
     title,
     badge,
-    state: states[e.status ?? e.disposition ?? ''] ?? e.status ?? e.disposition,
+    state: eventStateLabel(e.status ?? e.disposition),
     attention: approval || additional || e.type === 'question.asked'
   };
 }

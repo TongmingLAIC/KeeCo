@@ -49,6 +49,7 @@ export function LoginHostPreview({ host, profile, onToggle, hostSelector }: Prev
     }
     return (
       <Button
+        presentation="login-preview-option"
         color="primary"
         variant={primary ? 'solid' : 'filled'}
         className="login-host-preview-option"

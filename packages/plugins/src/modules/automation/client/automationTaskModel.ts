@@ -1,6 +1,10 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import { automationSignalSourceLabel, todoWallTime } from '@keeco/contracts';
+import {
+  automationRunReasonLabel,
+  automationSignalSourceLabel,
+  todoWallTime
+} from '@keeco/contracts';
 import { defaultScheduleTimezone } from './automationTimezones';
 import type {
   AutomationPermission,
@@ -206,56 +210,9 @@ export function fromAutomationTaskWire(
   };
 }
 
-const runReasonCopy: Record<string, string> = {
-  automation_resource_not_executed: '所选方案未成功执行，请查看运行会话。',
-  project_not_accessible: '所属项目不可用，请检查项目状态与访问权限。',
-  automation_resource_unavailable: '插件方案不可用，请检查插件和方案。',
-  plugin_operation_revoked: '插件操作已不可用，请检查插件授权。',
-  automation_research_scope_changed: '智能体的来源或工具范围已变化，请重新确认限定来源研究权限。',
-  task_paused: '任务已暂停，本次执行已跳过。',
-  task_deleted: '任务已删除，本次执行已跳过。',
-  automation_submission_invalid: '任务设置无效，请检查后重新保存。',
-  automation_agent_unavailable: '执行智能体不可用，请检查安装与授权',
-  automation_model_not_in_publication: '任务的模型已变更，请检查智能体的模型设置。',
-  // The dispatcher settles a failed/skipped run with a RunFailureCode (or
-  // execution_canceled when the run carried no failure). These are persisted
-  // ledger codes; every surface that shows run.reason must localize them.
-  execution_canceled: '本次执行已取消。',
-  task_blocked: '任务被阻止，本次未执行。',
-  budget_exhausted: '本次执行已达到预算上限。',
-  unknown_side_effect: '有一项操作的结果未确认，请先核对操作结果再重试。',
-  model_unavailable: '执行模型当前不可用，请检查智能体的模型设置。',
-  provider_truncated: '模型输出被截断，本次结果不完整。',
-  internal_error: '执行时发生内部错误，请查看运行会话。',
-  bridge_receipt_failed: '执行回执未能确认，请查看运行会话。',
-  bridge_settled_failed: '执行结算未能确认，请查看运行会话。',
-  history_unavailable: '读取会话历史失败，本次未能继续。',
-  recovery_unavailable: '本次执行未能恢复，可在会话中继续。',
-  // session-entry outcomes for a session-targeted (owner_review) run.
-  session_stopped: '目标会话已停止或暂停，本次未能执行。',
-  question_continuation_refused: '会话追问的后续输入被拒绝，本次未能继续。',
-  steer_not_supported: '目标会话不接受追加输入，本次未能送达。',
-  delivery_unavailable: '会话输入暂时无法送达，本次未能执行。'
-};
-
-/** session-entry emits `session_input_<status>` and `delivery_attempt_<n>:<cause>`
- *  for a session-targeted run; name both families so no raw code reaches a surface. */
 function runReasonLabel(reason: string): string | undefined {
-  const direct = runReasonCopy[reason];
-  if (direct) return interfaceCopy(direct);
-  const input = /^session_input_(.+)$/.exec(reason);
-  if (input)
-    return interfaceCopy(
-      input[1] === 'canceled'
-        ? '本次执行已取消。'
-        : input[1] === 'rejected'
-          ? '会话输入被拒绝，本次未能执行。'
-          : '会话输入未能完成，本次未能执行。'
-    );
-  const delivery = /^delivery_attempt_\d+:(.+)$/.exec(reason);
-  if (delivery)
-    return interfaceCopy(runReasonCopy[delivery[1]!] ?? '会话输入暂时无法送达，本次未能执行。');
-  return undefined;
+  const label = automationRunReasonLabel(reason);
+  return label ? interfaceCopy(label) : undefined;
 }
 
 export function fromAutomationRunWire(run: AutomationRun, taskName: string): AutomationRunRecord {
@@ -272,7 +229,10 @@ export function fromAutomationRunWire(run: AutomationRun, taskName: string): Aut
     executionId: run.agentExecutionId,
     sessionId: run.sessionId,
     pendingInteraction: run.pendingInteraction,
-    reason: run.reason ? (runReasonLabel(run.reason) ?? run.reason) : run.reason
+    reason: run.reason
+      ? (runReasonLabel(run.reason) ??
+        (/[\u4e00-\u9fff]/.test(run.reason) ? run.reason : '本次运行未能完成，请查看运行会话。'))
+      : run.reason
   };
 }
 

@@ -281,12 +281,12 @@ export function createConnectionPlugin(
           async run(args, run, signal, dispatch) {
             // Bindings created before the platform gate removed run must fail
             // with a directed next step instead of a raw runtime error.
+            const context = sessionToolContext(run, dispatch);
+            const ownerId = await authorize(run, input.capabilities.run, args, context.callId);
             if (!runBindable)
               throw new Error(
                 `external_agent_unsupported_platform: 本平台暂不支持 ${input.provider} 委托执行；先调 ${input.capabilities.status} 查看 runtimeSupported。`
               );
-            const context = sessionToolContext(run, dispatch);
-            const ownerId = await authorize(run, input.capabilities.run, args, context.callId);
             const result = await use(ownerId, async (connection) => {
               const selectedProvider = run.input.sessionContext?.externalAgent;
               const project =

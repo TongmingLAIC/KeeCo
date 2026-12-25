@@ -135,23 +135,31 @@ function gifDimensions(bytes: Uint8Array): { width: number; height: number } | n
 
 /** JPEG: scan segment markers to the first SOF frame. */
 function jpegDimensions(bytes: Uint8Array): { width: number; height: number } | null {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let offset = 2;
-  while (offset + 9 < bytes.length) {
+  while (offset < bytes.length) {
     if (bytes[offset] !== 0xff) return null;
-    const marker = bytes[offset + 1] ?? 0;
+    // Skip 0xFF fill bytes permitted between markers by ISO/IEC 10918-1.
+    while (offset < bytes.length && bytes[offset] === 0xff) offset += 1;
+    if (offset >= bytes.length) return null;
+    const marker = bytes[offset++]!;
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    if (marker === 0xd9 || marker === 0xda) return null;
     // SOF0..SOF15 except DHT (0xc4), DAC (0xcc) and JPG (0xc8) — none are frames.
     const isSof =
       marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
     if (isSof) {
+      if (offset + 7 > bytes.length) return null;
       return {
-        height: view.getUint16(offset + 5),
-        width: view.getUint16(offset + 7)
+        height: view.getUint16(offset + 3),
+        width: view.getUint16(offset + 5)
       };
     }
-    const length = view.getUint16(offset + 2);
-    if (length <= 0) return null;
-    offset += 2 + length;
+    if (offset + 2 > bytes.length) return null;
+    const length = view.getUint16(offset);
+    if (length < 2) return null;
+    offset += length;
   }
   return null;
 }
@@ -165,10 +173,11 @@ function webpDimensions(bytes: Uint8Array): { width: number; height: number } | 
   const tag = String.fromCharCode(bytes[12] ?? 0, bytes[13] ?? 0, bytes[14] ?? 0, bytes[15] ?? 0);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (tag === 'VP8 ') {
-    // Lossy keyframe: dims at frame tag + sync code, 14 bits each, +1.
+    // Lossy keyframe (RFC 6386 §9.1): 3-byte sync code then exact 14-bit dims.
+    if (bytes[23] !== 0x9d || bytes[24] !== 0x01 || bytes[25] !== 0x2a) return null;
     return {
-      width: (view.getUint16(26, true) & 0x3fff) + 1,
-      height: (view.getUint16(28, true) & 0x3fff) + 1
+      width: view.getUint16(26, true) & 0x3fff,
+      height: view.getUint16(28, true) & 0x3fff
     };
   }
   if (tag === 'VP8L') {
@@ -229,18 +238,24 @@ function dimensionsOf(
   mimeType: string,
   bytes: Uint8Array
 ): { width: number; height: number } | null {
+  let dims: { width: number; height: number } | null;
   switch (mimeType) {
     case 'image/png':
-      return pngDimensions(bytes);
+      dims = pngDimensions(bytes);
+      break;
     case 'image/jpeg':
-      return jpegDimensions(bytes);
+      dims = jpegDimensions(bytes);
+      break;
     case 'image/gif':
-      return gifDimensions(bytes);
+      dims = gifDimensions(bytes);
+      break;
     case 'image/webp':
-      return webpDimensions(bytes);
+      dims = webpDimensions(bytes);
+      break;
     default:
       return null;
   }
+  return dims && dims.width > 0 && dims.height > 0 ? dims : null;
 }
 
 /** Encoded-image dimensions for a supported MIME type (null when unreadable). */

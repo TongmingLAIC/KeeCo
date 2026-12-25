@@ -18,15 +18,7 @@
     max-width: 24rem;
   }
   .sess-workflow-step-select {
-    padding: var(--keeco-space-4);
     min-height: 72px;
-    background: var(--keeco-color-bg-container);
-    border: 1px solid var(--capability-line);
-    border-radius: var(--keeco-radius-lg);
-    &[aria-pressed='true'] {
-      border-color: var(--capability-accent);
-      background: var(--capability-soft);
-    }
   }
 }
 

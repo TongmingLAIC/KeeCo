@@ -1,7 +1,12 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Button, Tag } from '@keeco/components/basic';
 import { formatFullDateTime } from '@keeco/shared/domain';
-import { presentMonitorEvent, states, type MonitorEvent } from './sessionMonitorEvents';
+import {
+  eventApprovalLabel,
+  eventStateLabel,
+  presentMonitorEvent,
+  type MonitorEvent
+} from './sessionMonitorEvents';
 
 export interface SessionTraceField {
   label: string;
@@ -163,7 +168,7 @@ export function buildSessionTrace(
           anchor,
           kind: 'model' as const,
           title: recovery ? '恢复读取' : view.title,
-          status: fact ? (states[fact.status] ?? fact.status) : view.state,
+          status: fact ? eventStateLabel(fact.status) : view.state,
           at,
           fields
         };
@@ -173,7 +178,7 @@ export function buildSessionTrace(
     if (event.kind === 'tool' && event.approval) {
       fields.push({
         label: '授权',
-        value: view.badge || states[event.approval] || event.approval
+        value: view.badge || eventApprovalLabel(event.approval) || '授权状态未知'
       });
       if (event.approval === 'pending') {
         fields.push(
@@ -376,8 +381,8 @@ export function SessionTraceReading({
             <header className="session-trace-run">
               <strong>{run.label}</strong>
               {run.status && (
-                <Tag bordered={false} color={statusColor(states[run.status] ?? run.status)}>
-                  {states[run.status] ?? run.status}
+                <Tag bordered={false} color={statusColor(eventStateLabel(run.status) ?? '')}>
+                  {eventStateLabel(run.status)}
                 </Tag>
               )}
               <span>{[run.at, `${run.requestCount} 个模型请求`].filter(Boolean).join(' · ')}</span>

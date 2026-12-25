@@ -56,7 +56,7 @@ it('serves a bounded revision index and one authorized version without weakening
         payload: { scope, commandId: newEntityId(), memory: { text } }
       });
     expect((await write('document', '忆'.repeat(1_000_001))).statusCode).toBe(400);
-    expect((await write('document', 'x'.repeat(4_100_000))).statusCode).toBe(413);
+    expect((await write('document', 'x'.repeat(6_300_000))).statusCode).toBe(413);
     expect((await write('records/forget', 'x'.repeat(1_048_576))).statusCode).toBe(413);
     const base = `/api/v1/memory/document/history`;
     const query = `kind=personal&id=${scope.id}`;

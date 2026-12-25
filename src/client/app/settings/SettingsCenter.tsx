@@ -118,7 +118,7 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
         }))
     }))
     .filter((group) => group.items.length > 0);
-  return (
+  const layout = (
     <SettingsLayout
       mobile={{
         level: index ? 'index' : 'panel',
@@ -165,6 +165,7 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
       </DesktopWindowProvider>
     </SettingsLayout>
   );
+  return layout;
 }
 
 function SettingsIdentity() {

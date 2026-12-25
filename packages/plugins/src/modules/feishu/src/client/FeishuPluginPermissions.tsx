@@ -47,6 +47,7 @@ import {
 } from '@keeco/contracts';
 import {
   Button,
+  Disclosure,
   Drawer,
   Dropdown,
   IconButton,
@@ -994,12 +995,12 @@ function PersonalAccounts({
           onRequest={(sources) => void requestWork(sources)}
         />
       )}
-      <details
+      <Disclosure
         className="feishu-applications"
         open={applications ?? purchase}
         onToggle={(event) => setApplications(event.currentTarget.open)}
       >
-        <summary>{copy('自建应用与采购预审')}</summary>
+        <Disclosure.Summary>{copy('自建应用与采购预审')}</Disclosure.Summary>
         {(applications ?? purchase) && (
           <FeishuWorkApplications
             key={JSON.stringify([owner, selected?.id, report?.userBinding?.appId])}
@@ -1020,7 +1021,7 @@ function PersonalAccounts({
             }}
           />
         )}
-      </details>
+      </Disclosure>
     </div>
   );
   const permissionPanel = managing && groups.length > 0 && (
@@ -1226,7 +1227,7 @@ function PersonalAccounts({
         confirmLoading={busy}
         cancelButtonProps={{ disabled: busy }}
         closable={!busy}
-        onOk={() => void confirmDisable()}
+        onOk={confirmDisable}
         onCancel={() => {
           if (!busy) {
             setDisableTarget(undefined);
@@ -1371,7 +1372,7 @@ function PersonalAccounts({
             setDisableTarget(undefined);
             setError('');
           }}
-          onConfirm={() => void confirmDisable()}
+          onConfirm={confirmDisable}
         />
       )}
       {review && (

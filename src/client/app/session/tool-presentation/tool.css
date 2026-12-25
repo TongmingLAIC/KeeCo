@@ -187,8 +187,6 @@ a.sess-tool-provider:focus-visible {
   height: calc(14px + var(--dsh-content-font-delta, 0px));
 }
 button.sess-tool-file-link {
-  color: inherit;
-  font-size: inherit;
   text-align: start;
   cursor: pointer;
 }
@@ -246,7 +244,6 @@ button.sess-tool-file-link {
   font-variant-numeric: tabular-nums;
 }
 .sess-tool-file-link:is(:hover, :focus-visible) {
-  color: var(--message-ink, var(--keeco-color-text-body));
   text-decoration-color: currentColor;
 }
 .sess-tool-call pre {

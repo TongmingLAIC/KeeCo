@@ -72,6 +72,7 @@ it.each(['unconfigured', 'brief', 'video'])(
         headers
       });
       expect(before.statusCode, before.body).toBe(mode === 'unconfigured' ? 409 : 200);
+      const historyUrl = '/api/v1/knowledge-subscription/history?day=2026-12-17';
       if (mode === 'unconfigured') {
         const installations = await host.app.inject({
           url: '/api/v1/standard-plugins/installations',
@@ -92,6 +93,12 @@ it.each(['unconfigured', 'brief', 'video'])(
         });
         expect(enable.statusCode).toBe(200);
       }
+      const history = await host.app.inject({ url: historyUrl, headers });
+      expect(history.statusCode).toBe(200);
+      expect(history.json()).toEqual({ issues: [], next: null });
+      expect(
+        (await host.app.inject({ url: historyUrl + '&before=invalid', headers })).statusCode
+      ).toBe(400);
       const catalog = await host.app.inject({ url: '/api/v1/session-plugins', headers });
       expect(catalog.statusCode).toBe(200);
       const item = catalog

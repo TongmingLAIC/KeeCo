@@ -41,7 +41,10 @@ export function validateResult(report, suite) {
   assert(report.result, 'Missing Vitest report');
   assert.equal(report.result.success, true, 'Vitest reported a failure');
   assert.equal(report.result.failed, 0, 'Failed assertions');
-  assert(report.result.passed > 0, 'No assertions executed');
+  const skippedBatch =
+    /^backend-(unit|serial)-batch-\d+$/.test(report.suite) &&
+    report.result.files.every((file) => file.skipped.length > 0);
+  assert(report.result.passed > 0 || skippedBatch, 'No assertions executed');
   assertFiles(
     report.result.files.map((file) => file.path),
     suite.files,

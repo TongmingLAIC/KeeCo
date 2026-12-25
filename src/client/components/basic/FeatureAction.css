@@ -1,0 +1,67 @@
+.keeco-feature-action.ant-btn {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  min-height: 186px;
+  padding: var(--keeco-space-5) 46% var(--keeco-space-5) 26px;
+  border: 0;
+  border-radius: var(--keeco-radius-xl);
+  overflow: hidden;
+  gap: 7px;
+  text-align: start;
+  background: linear-gradient(
+    95deg,
+    color-mix(in srgb, var(--keeco-color-primary-soft) 96%, var(--keeco-color-primary)),
+    color-mix(in srgb, var(--keeco-color-primary-soft) 85%, var(--keeco-color-bg-container)) 56%
+  );
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  color: var(--keeco-color-text-body);
+}
+.keeco-feature-action.ant-btn > img {
+  position: absolute;
+  z-index: -1;
+  inset-inline-end: 0;
+  inset-block-start: 0;
+  width: min(520px, 52%);
+  height: 100%;
+  object-fit: cover;
+  mask-image: linear-gradient(to right, transparent, black 35%);
+}
+.keeco-feature-action.ant-btn > span:last-of-type {
+  text-wrap: balance;
+}
+.keeco-feature-action.ant-btn > span:first-of-type {
+  font-size: calc(var(--keeco-font-body) - 1px);
+  line-height: var(--keeco-leading-control);
+  color: var(--keeco-color-primary);
+  font-weight: var(--keeco-weight-medium);
+}
+.keeco-feature-action.ant-btn > strong {
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-display);
+  line-height: var(--keeco-leading-display);
+  font-weight: var(--keeco-weight-bold);
+}
+.keeco-feature-action.ant-btn:is(:hover, :focus-visible, [aria-pressed='true']) {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: -2px;
+}
+.theme-dark .keeco-feature-action.ant-btn > img {
+  opacity: 0.8;
+  mix-blend-mode: luminosity;
+  mask-image: linear-gradient(to right, transparent, black 55%);
+  filter: brightness(0.66) contrast(1.25);
+}
+@container plugin-directory (max-width: 48rem) {
+  .plugin-directory[data-catalog] .keeco-feature-action.ant-btn {
+    min-height: 146px;
+    padding-inline: var(--keeco-space-4) 37%;
+  }
+  .plugin-directory[data-catalog] .keeco-feature-action.ant-btn > img {
+    width: 40%;
+  }
+}

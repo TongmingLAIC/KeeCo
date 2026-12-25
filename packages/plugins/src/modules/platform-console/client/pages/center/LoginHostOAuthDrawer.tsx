@@ -329,7 +329,7 @@ function UnsupportedProvider({
           <div>
             <dt>{interfaceCopy('可用登录方式')}</dt>
             <dd>
-              <Button type="link" block onClick={onFeishu}>
+              <Button presentation="inline-link" type="link" block onClick={onFeishu}>
                 {providerLabel(t, 'feishu')}
                 <ChevronRight size={16} aria-hidden />
               </Button>

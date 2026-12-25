@@ -150,6 +150,7 @@ export function StarmapSearch({
       <Button
         ref={trigger}
         variant="text"
+        presentation={standalone ? 'search-trigger' : undefined}
         className="starmap-search-trigger"
         aria-haspopup="dialog"
         aria-label={copy('查找节点')}

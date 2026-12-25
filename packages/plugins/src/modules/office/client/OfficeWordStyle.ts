@@ -362,6 +362,11 @@ const WORD_LIST_STYLES: ReadonlyArray<{ id: string; name: string }> = [
   { id: 'ListNumber', name: '编号列表' }
 ];
 
+/** The display label for a style: its built-in name, else the declared name. */
+export function wordStyleLabel(id: string, name?: string): string {
+  return WORD_STYLE_LABELS[id] ?? name ?? id;
+}
+
 /**
  * The paragraph styles to offer, in one place so the gallery and the dropdown
  * cannot drift. Only styles the document declares are listed — applying an

@@ -131,7 +131,7 @@ const statuses = new Map(
 function statusText(status?: string) {
   if (!status) return;
   const label = statuses.get(status);
-  return label ? copy(label) : status;
+  return label ? copy(label) : copy('其他状态');
 }
 
 export function failureSummary(code: string) {

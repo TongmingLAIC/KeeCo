@@ -151,7 +151,8 @@ it('shows the health access window, source scope and failures without exposing r
     screen.getAllByText(formatFullDateTime(startAt) + ' – ' + formatFullDateTime(endAt))
   ).toHaveLength(3);
   expect(screen.getAllByText('不包含')).toHaveLength(2);
-  expect(screen.getByText(/健康记录过多.*缩短查询时段.*health_too_many_records/)).toBeTruthy();
+  expect(screen.getByText('健康记录过多，请缩短查询时段。')).toBeTruthy();
+  expect(screen.queryByText(/health_too_many_records/)).toBeNull();
   expect(container.textContent).not.toMatch(/4267|private-source|0 条|0 步|已授权/u);
 });
 
@@ -223,6 +224,45 @@ it('keeps job submissions, requests and confirmed cancellations distinct in rece
   expect(screen.getByText('操作 ID（任务编号）')).toBeTruthy();
   expect(screen.getAllByText(id(10))).toHaveLength(3);
   expect(screen.queryByText(/1 条/)).toBeNull();
+});
+
+it('names an unknown device action in Chinese instead of leaking the raw code', async () => {
+  const id = (n: number) => '01900000-0000-7000-8000-0000000000' + String(n).padStart(2, '0');
+  vi.mocked(performMobileDeviceAction).mockResolvedValue({
+    status: 'completed',
+    records: mobileAccessRecord.array().parse([
+      {
+        ref: id(1),
+        action: 'future.action',
+        at: '2026-12-18T05:45:00Z',
+        count: 1,
+        scope: {},
+        receipt: {
+          requestId: id(2),
+          deviceId: id(3),
+          status: 'completed',
+          platform: 'android',
+          component: {
+            packageKey: '@keeco/plugins/android-future',
+            packageDigest: 'sha256:' + 'a'.repeat(64),
+            packageId: id(4),
+            resourceId: id(5),
+            installationId: id(6),
+            controlVersion: 1,
+            componentId: 'host'
+          },
+          source: { kind: 'manual' }
+        }
+      }
+    ])
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RecentAccess actions={['future.action' as never]} />
+    </QueryClientProvider>
+  );
+  expect(await screen.findByText('其他设备操作')).toBeTruthy();
+  expect(screen.queryByText(/future\.action/)).toBeNull();
 });
 
 it('exposes a handoff receipt even when the plugin needs no system permission switch', async () => {
@@ -365,7 +405,10 @@ it('shows page counts for completed native reads without misreporting count-only
   expect(screen.queryByText(/[34] 条/)).toBeNull();
   expect(screen.getByText(/已完成.*5 个文件/)).toBeTruthy();
   expect(screen.getByText('在系统选择器中选取的内容')).toBeTruthy();
-  expect(screen.getByText(/无法接收分享.*16 MiB.*share_failed/)).toBeTruthy();
+  expect(
+    screen.getByText('无法接收分享，请重新分享。每次最多 8 个文件，合计不超过 16 MiB。')
+  ).toBeTruthy();
+  expect(screen.queryByText(/share_failed/)).toBeNull();
   expect(screen.queryByText(/6 个文件/)).toBeNull();
   expect(screen.getByText(/已打开系统界面.*7 个文件/)).toBeTruthy();
   expect(screen.getAllByText('指定的附件')).toHaveLength(2);

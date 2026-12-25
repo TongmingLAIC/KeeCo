@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstatSync, readFileSync } from 'node:fs';
+import { lstatSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 const git = (...args) =>
   execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
@@ -22,9 +23,23 @@ const credentialLiteral =
 const invalid = git('ls-files', '--others', '--ignored', '--exclude-standard', '-z', '--', 'public')
   .split('\0')
   .filter(Boolean);
-for (const file of git('ls-files', '-coz', '--exclude-standard').split('\0').filter(Boolean)) {
+const files = new Set(git('ls-files', '-coz', '--exclude-standard').split('\0').filter(Boolean));
+for (const file of files) {
   const stat = lstatSync(file, { throwIfNoEntry: false });
   if (!stat) continue;
+  if (stat.isSymbolicLink()) {
+    const skill = /^\.claude\/skills\/([a-z0-9-]+)$/.exec(file)?.[1];
+    const target = `.agents/skills/${skill}`;
+    // The canonical skill is scanned separately; do not follow aliases to other sources.
+    if (
+      skill &&
+      readlinkSync(file) === `../../${target}` &&
+      files.has(`${target}/SKILL.md`) &&
+      lstatSync(`${target}/SKILL.md`, { throwIfNoEntry: false })?.isFile() &&
+      realpathSync(target) === resolve(target)
+    )
+      continue;
+  }
   if (!stat.isFile() || privateFile.test(file) || privateDirectory.test(file)) {
     invalid.push(file);
     continue;

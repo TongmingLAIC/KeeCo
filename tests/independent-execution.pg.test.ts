@@ -96,6 +96,7 @@ suite('independent APIs sharing business data', () => {
         await admin.query('SELECT DISTINCT claimed_by FROM agent_outbox WHERE run_id=$1', [id])
       ).rows;
       expect(claims).toEqual([{ claimed_by: 'api-a' }]);
+      // A generated column takes DEFAULT only, so the copy names the writable columns.
       for (const round of [1, 2])
         await a.query(
           `INSERT INTO agent_calls

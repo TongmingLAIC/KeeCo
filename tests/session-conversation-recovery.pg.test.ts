@@ -13,6 +13,10 @@ import {
 } from '@keeco/session';
 import { fixture, owner, scope } from './helpers/session-question-fixture.js';
 import { registerSessionRoutes } from '../apps/api/src/sessions.js';
+import { logPgFailures } from './helpers/log-pg-failures.js';
+
+// The host reports a database failure by code only; name the statement behind it.
+logPgFailures();
 
 for (const pg of [false, true]) {
   const suite = pg && !existsSync('.local/test-database.yaml') ? describe.skip : describe;
@@ -192,7 +196,13 @@ for (const pg of [false, true]) {
         h.admission.recoverConversation(cmd),
         h.admission.recoverConversation({ ...cmd, inputSeq: 2 })
       ]);
-      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      expect(
+        results.filter((r) => r.status === 'fulfilled'),
+        results
+          .filter((r) => r.status === 'rejected')
+          .map((r) => String(r.reason))
+          .join('\n')
+      ).toHaveLength(1);
       expect(await h.store.listForks(scope, h.id())).toHaveLength(0);
     });
 

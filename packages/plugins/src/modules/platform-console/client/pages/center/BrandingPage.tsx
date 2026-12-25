@@ -573,6 +573,7 @@ function HostBrandingEditor({ host, hostSelector }: { host: LoginHost; hostSelec
                           </small>
                         )}
                         <Button
+                          presentation="branding-restore"
                           type="text"
                           block
                           className="branding-restore"
@@ -635,7 +636,7 @@ const COPY_FIELDS = [
 ] as const;
 
 function languageName(value: string) {
-  return LOCALE_OPTIONS.find((item) => item.value === value)?.label ?? value;
+  return LOCALE_OPTIONS.find((item) => item.value === value)?.label ?? interfaceCopy('其他语言');
 }
 
 function urlRules(t: TFunction) {

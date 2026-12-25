@@ -327,6 +327,20 @@ describe('ModelDetailPage', () => {
     expect(screen.queryByText('Token 价格')).toBeNull();
   });
 
+  it('names model tags in the UI language instead of leaking raw codes', () => {
+    renderWithQueryClient(
+      <AntdApp>
+        <MemoryRouter initialEntries={['/tenant/models?tid=Tenant123456&id=model-1']}>
+          <Routes>
+            <Route path="/tenant/models" element={<ModelDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AntdApp>
+    );
+    expect(screen.getAllByText('对话 · 工具调用').length).toBeGreaterThan(0);
+    expect(screen.queryByText('chat · tools')).toBeNull();
+  });
+
   it('shows the release status of a matched model reference, not only a platform model spec', () => {
     installModelReferenceCatalog({
       version: 'test',
@@ -627,5 +641,6 @@ describe('ModelDetailPage', () => {
 describe('modalityText', () => {
   it('names the document modality instead of its raw code', () => {
     expect(modalityText(['text', 'image', 'document'])).toBe('文本、图像、文档');
+    expect(modalityText(['text', 'future_modality'])).toBe('文本、其他模态');
   });
 });

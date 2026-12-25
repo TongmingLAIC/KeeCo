@@ -2021,6 +2021,66 @@ describe('XLSX read computation', () => {
     );
   });
 
+  test('preserves iterative calculation settings when editing formulas', () => {
+    const engine = new XlsxFormatEngine();
+    const original = new OoxmlPackage(fixture()).replace(
+      'xl/workbook.xml',
+      bytes(
+        `<workbook xmlns="${SHEET}" xmlns:r="${REL}"><sheets><sheet name="Data" sheetId="5" r:id="rId8"/></sheets><calcPr calcId="191029" calcMode="auto" iterate="1"><iterate iterateCount="100" iterateDelta="0.001"/></calcPr></workbook>`
+      )
+    );
+    const edited = engine.apply(original, [
+      { type: 'setCellFormula', sheetId: 's5', cell: 'C2', formula: '=A2*2' }
+    ]);
+    const workbook = new TextDecoder().decode(
+      new OoxmlPackage(edited.document).part('xl/workbook.xml')
+    );
+    expect(workbook).toContain(
+      '<calcPr calcId="191029" calcMode="auto" iterate="1" fullCalcOnLoad="1" forceFullCalc="1"><iterate iterateCount="100" iterateDelta="0.001"/></calcPr>'
+    );
+  });
+
+  test('preserves iterative calculation settings when deleting a worksheet', () => {
+    const engine = new XlsxFormatEngine();
+    const added = engine.apply(fixture(), [{ type: 'addSheet', name: 'Keep' }]);
+    const archive = new OoxmlPackage(added.document);
+    const withIterate = archive.replace(
+      'xl/workbook.xml',
+      bytes(
+        new TextDecoder()
+          .decode(archive.part('xl/workbook.xml'))
+          .replace(
+            '</workbook>',
+            '<calcPr calcId="191029" calcMode="manual" iterate="1">\n  <iterate iterateCount="50" iterateDelta="0.01"/>\n</calcPr></workbook>'
+          )
+      )
+    );
+    const deleted = engine.apply(withIterate, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    expect(deleted.metadata).toMatchObject({
+      statistics: { sheets: 1 },
+      sheets: [{ sheetId: 's6', name: 'Keep' }]
+    });
+    const workbook = new TextDecoder().decode(
+      new OoxmlPackage(deleted.document).part('xl/workbook.xml')
+    );
+    expect(workbook).toContain(
+      '<calcPr calcId="191029" calcMode="auto" iterate="1" fullCalcOnLoad="1" forceFullCalc="1">\n  <iterate iterateCount="50" iterateDelta="0.01"/>\n</calcPr>'
+    );
+  });
+
+  test('still rejects unsupported calcPr child elements', () => {
+    const engine = new XlsxFormatEngine();
+    const original = new OoxmlPackage(fixture()).replace(
+      'xl/workbook.xml',
+      bytes(
+        `<workbook xmlns="${SHEET}" xmlns:r="${REL}"><sheets><sheet name="Data" sheetId="5" r:id="rId8"/></sheets><calcPr calcId="191029"><extLst><ext/></extLst></calcPr></workbook>`
+      )
+    );
+    expect(() =>
+      engine.apply(original, [{ type: 'setTableCell', sheetId: 's5', cell: 'A2', number: 4 }])
+    ).toThrow('Workbook calculation settings are complex.');
+  });
+
   test('applies a rectangular paste with nulls, booleans and optional formulas in one sheet rewrite', () => {
     const engine = new XlsxFormatEngine();
     const original = fixture();
@@ -6872,6 +6932,24 @@ describe('XLSX worksheet structure edits', () => {
     expect(() =>
       engine.apply(created, [{ type: 'setRowHidden', sheetId: 's1', row: 'A2', hidden: true }])
     ).toThrow(/Spreadsheet row visibility/);
+  });
+
+  test('hides a mixed range of present and missing rows without overlapping patches', () => {
+    const engine = new XlsxFormatEngine();
+    const source = fixture(
+      `<worksheet xmlns="${SHEET}"><dimension ref="A1:A3"/><sheetData><row r="1"><c r="A1"><v>1</v></c></row><row r="3"><c r="A3"><v>3</v></c></row></sheetData></worksheet>`
+    );
+    // Rows 1 and 3 exist; 2 and 4 are missing. Row 3 is rewritten and also the
+    // anchor row 2 inserts before, so the insert must fold into its replacement.
+    const hidden = engine.apply(source, [
+      { type: 'setRowHidden', sheetId: 's5', row: '1:4', hidden: true }
+    ]);
+    expect(
+      (hidden.metadata as { sheets: { hiddenRows?: number[] }[] }).sheets[0]!.hiddenRows
+    ).toEqual([1, 2, 3, 4]);
+    expect(hidden.metadata).toMatchObject({
+      sheets: [{ cells: expect.arrayContaining([expect.objectContaining({ cell: 'A3' })]) }]
+    });
   });
 
   test('restyles an existing table without touching its range or columns', () => {

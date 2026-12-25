@@ -61,6 +61,27 @@ it('shows the actual per-page process, completed preview and pending work', () =
   expect(screen.queryByRole('button', { name: '打开第 2 页' })).toBeNull();
 });
 
+it('names an unknown generation page layout in Chinese instead of leaking its id', () => {
+  render(
+    <OfficeGenerationProgress
+      generation={{
+        ...generation,
+        pages: [
+          {
+            title: '封面',
+            purpose: '开场',
+            status: 'pending',
+            layout: 'future-layout'
+          }
+        ]
+      }}
+    />
+  );
+  const text = document.body.textContent ?? '';
+  expect(text).toContain('版式：其他版式');
+  expect(text).not.toContain('future-layout');
+});
+
 it('confirms the whole-document restore and uses the recorded pre-generation version', async () => {
   const restore = vi.fn(async () => true);
   const view = render(

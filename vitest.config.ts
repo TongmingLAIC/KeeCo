@@ -7,6 +7,8 @@ const systemExclusions: string[] = JSON.parse(process.env.KEECO_CI_PLUGIN_TEST_E
 const dedicatedExclusions: string[] = JSON.parse(
   process.env.KEECO_CI_DEDICATED_TEST_EXCLUDES ?? '[]'
 );
+const setupFiles = ['tests/helpers/office-node-platform.ts'];
+if (process.env.KEECO_CI_DEFER_BASELINE === '1') setupFiles.push('scripts/ci/skip-baseline.mjs');
 
 const resolve = {
   // Cross-layer contract tests reuse pure browser helpers without starting a browser.

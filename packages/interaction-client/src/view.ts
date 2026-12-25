@@ -145,7 +145,10 @@ export function ticketUsable(
 ): boolean {
   if (ticket.resourceId !== context.resourceId) return false;
   if (ticket.fence !== context.fence) return false;
-  return ticket.expiresAt > now;
+  const expiresAtMs = Date.parse(ticket.expiresAt);
+  const nowMs = Date.parse(now);
+  if (!Number.isFinite(expiresAtMs) || !Number.isFinite(nowMs)) return false;
+  return expiresAtMs > nowMs;
 }
 
 export { clientKindSchema, clientPresentationSchema };

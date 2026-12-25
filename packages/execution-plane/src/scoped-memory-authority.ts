@@ -159,6 +159,8 @@ export class SqlMemoryScopeAuthority implements MemoryScopeAuthority<ScopedMemor
           writable: admin(member.id),
           tenantId: member.tenant_id
         });
+      // An agent name is a JSON scalar: read its text so the guard compares
+      // the stored value on either engine, and the label is the string itself.
       const agents = (
         await tx.query(
           `SELECT id,name,created_by FROM agents WHERE tenant_id=?${admin(member.id) ? '' : ' AND created_by=?'} ORDER BY id`,

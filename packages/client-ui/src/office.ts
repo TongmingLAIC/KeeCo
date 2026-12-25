@@ -320,6 +320,7 @@ export interface DocxBlock {
     hangingChars?: number;
     /** Right indent in characters; absent when the paragraph uses its default. */
     rightChars?: number;
+    tabs?: { positionPt: number; align: string; leader?: string }[];
     charSpacingPt?: number;
     /** Raised (positive) or lowered (negative) baseline offset in points. */
     positionPt?: number;

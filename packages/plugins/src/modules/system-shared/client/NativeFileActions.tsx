@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { DesktopFileDelivery, DesktopFileRecord } from '@keeco/contracts';
-import { Button, Disclosure, Modal, type MenuProps } from '@keeco/components/basic';
+import { Button, Disclosure, Modal } from '@keeco/components/basic';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice, type NoticeTone } from '@keeco/components/basic/StatusNotice';
 import { apiQuery, apiRequest } from '@keeco/shared/api';
@@ -9,6 +9,7 @@ import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import type { NativeFileMenuItem } from '@keeco/shared/pluginUI/fileActions';
 import type { FileEntry, DesktopFileControls } from '@keeco/shared/api/types/files';
 import './NativeFileActions.css';
 
@@ -195,10 +196,10 @@ export function useNativeFileActions(list?: DesktopFileControls | null) {
         void client.invalidateQueries({ queryKey: ['native-file-history', owner, kind, id] });
     }
   }
-  function menu(entry?: FileEntry): MenuProps['items'] {
+  function menu(entry?: FileEntry): NativeFileMenuItem[] {
     if (!entry || !enabled) return [];
     const actions: Action[] = delivery?.actions ?? ['open', 'reveal'];
-    const items: NonNullable<MenuProps['items']> = actions
+    const items: NativeFileMenuItem[] = actions
       .filter((action) => entry.kind !== 'folder' || action === 'reveal')
       .map((action) => ({
         key: 'native-' + action,

@@ -105,10 +105,12 @@ const sdk: Record<string, () => Promise<unknown>> = {
   '@keeco/shared/auth/useManagementScopes': () => import('@keeco/shared/auth/useManagementScopes'),
   '@keeco/shared/brandLogos': () => import('@keeco/shared/brandLogos'),
   '@keeco/shared/branding': () => import('@keeco/shared/branding'),
+  '@keeco/shared/catalogPresentation': () => import('@keeco/shared/catalogPresentation'),
   '@keeco/shared/domain': () => import('@keeco/shared/domain'),
   '@keeco/shared/domain/protocolRouteGraph': () =>
     import('@keeco/shared/domain/protocolRouteGraph'),
   '@keeco/shared/format': () => import('@keeco/shared/format'),
+  '@keeco/shared/gatewayTraceFailure': () => import('@keeco/shared/gatewayTraceFailure'),
   '@keeco/shared/hooks': () => import('./consoleHooks'),
   '@keeco/shared/hooks/modelServices': () => import('@keeco/shared/hooks/modelServices'),
   '@keeco/shared/hooks/platformServiceMonitor': () =>
@@ -124,6 +126,7 @@ const sdk: Record<string, () => Promise<unknown>> = {
     import('@keeco/shared/icons/CapabilityCatalogMark'),
   '@keeco/shared/icons/NavigationIcon': () => import('@keeco/shared/icons/NavigationIcon'),
   '@keeco/shared/icons/SpectrumIcon': () => import('@keeco/shared/icons/SpectrumIcon'),
+  '@keeco/shared/importDiagnostics': () => import('@keeco/shared/importDiagnostics'),
   '@keeco/shared/interfaceCopy': () => import('@keeco/shared/interfaceCopy'),
   '@keeco/shared/interfaceLocale': () => import('@keeco/shared/interfaceLocale'),
   '@keeco/shared/menu/consoleNavigation': () => import('@keeco/shared/menu/consoleNavigation'),
@@ -149,6 +152,7 @@ const sdk: Record<string, () => Promise<unknown>> = {
   '@keeco/shared/pluginUI/workflowRuns': () => import('@keeco/shared/pluginUI/workflowRuns'),
   '@keeco/shared/pluginUI/workspaceConnections': () =>
     import('@keeco/shared/pluginUI/workspaceConnections'),
+  '@keeco/shared/videoJobFailure': () => import('@keeco/shared/videoJobFailure'),
   '@keeco/shared/theme': () => import('@keeco/shared/theme'),
   '@tanstack/react-query': () => import('@tanstack/react-query'),
   react: () => import('react'),

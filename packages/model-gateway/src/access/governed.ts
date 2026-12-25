@@ -193,8 +193,8 @@ function cleanScopeStrings(values: readonly string[]): string[] {
 /** Legacy subsetOrInherited, per dimension. */
 function subsetOrInherited(requested: readonly string[], allowed: readonly string[]): string[] {
   const cleanedAllowed = cleanScopeStrings(allowed);
-  if (requested.length === 0) return [...cleanedAllowed];
   const cleanedRequested = cleanScopeStrings(requested);
+  if (cleanedRequested.length === 0) return [...cleanedAllowed];
   const allowedSet = new Set(cleanedAllowed);
   for (const value of cleanedRequested) {
     if (!allowedSet.has(value)) {
@@ -423,6 +423,9 @@ export class GovernedGatewayKeyService {
     options: { readonly overlapHours?: number; readonly reason?: string } = {}
   ): Promise<{ key: GatewayApiKeyView; token: string }> {
     return this.track(async () => {
+      if (options.overlapHours !== undefined && !Number.isFinite(options.overlapHours)) {
+        throw new GatewayKeyError('gateway_key_invalid', 'Gateway API key request is invalid.');
+      }
       let hours = options.overlapHours ?? 0;
       if (hours <= 0) hours = 24;
       if (hours > 720) {
@@ -443,12 +446,14 @@ export class GovernedGatewayKeyService {
         // transactor rolls the insert back, preserving one-transaction
         // atomicity exactly as before.
         const held = await this.store.findKey(actor.tenantId, keyId, tx);
+        const heldExpiresAtMs = held?.expiresAt == null ? null : Date.parse(held.expiresAt);
         if (
           !held ||
           held.serviceAccountId !== serviceAccountId ||
           held.rotationDueAt ||
           held.status !== 'active' ||
-          (held.expiresAt && Date.parse(held.expiresAt) <= now.getTime())
+          (heldExpiresAtMs !== null &&
+            (!Number.isFinite(heldExpiresAtMs) || heldExpiresAtMs <= now.getTime()))
         ) {
           throw new GatewayKeyError('gateway_key_not_found', 'Gateway API key was not found.');
         }

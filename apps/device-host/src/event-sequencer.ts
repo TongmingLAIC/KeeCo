@@ -122,7 +122,7 @@ export class DeviceEventSequencer {
     if (options === null || typeof options !== 'object' || typeof options.release !== 'function') {
       throw new TypeError('DeviceEventSequencer requires a release() sink');
     }
-    if (!Number.isFinite(options.maxDelayMs) || options.maxDelayMs <= 0) {
+    if (!Number.isFinite(options.maxDelayMs) || Math.floor(options.maxDelayMs) <= 0) {
       throw new TypeError('maxDelayMs must be a positive number');
     }
     this.options = options;
@@ -155,27 +155,29 @@ export class DeviceEventSequencer {
       this.options.log?.('device_event_rejected', 'malformed event');
       return refuse('device_event_invalid_sequence');
     }
-    const state = this.streamOf(kind);
-    if (seq < state.nextSeq || state.pending.has(seq)) {
+    const existing = this.streams.get(kind);
+    const nextSeq = existing?.nextSeq ?? 1;
+    if (seq < nextSeq || existing?.pending.has(seq)) {
       this.duplicates += 1;
       this.options.log?.('device_event_duplicate', `${kind}:${seq}`);
       return refuse('device_event_duplicate');
     }
-    if (seq - state.nextSeq > this.maxAhead) {
+    if (seq - nextSeq > this.maxAhead) {
       // A device that skips far ahead would move the watermark for every later
-      // reading; refuse the event and keep the stream's own position.
+      // reading; refuse the event and keep the stream's own position without
+      // allocating stream state for unseen kinds.
       this.rejected += 1;
       this.options.log?.('device_event_sequence_jump', `${kind}:${seq}`);
       return refuse('device_event_sequence_jump');
     }
+    const state = existing ?? this.streamOf(kind);
     state.pending.set(seq, {
       event: { kind, seq, payload },
       arrivedAt: this.now()
     });
+    this.drain(state);
     if (state.pending.size > this.maxPending) {
       this.releaseAll(state, 'pending_overflow');
-    } else {
-      this.drain(state);
     }
     return { accepted: true, code: null };
   }

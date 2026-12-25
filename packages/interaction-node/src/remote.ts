@@ -7,7 +7,7 @@ import type {
   NodeEffectRecord
 } from '@keeco/interaction-contracts';
 import { nodeMessageSchema, NODE_PROTOCOL_VERSION } from '@keeco/interaction-contracts';
-import { computeDelegationProof } from './handshake.js';
+import { computeDelegationProof, hexProofsEqual } from './handshake.js';
 import type { NodeJournal } from './journal.js';
 
 /**
@@ -159,9 +159,10 @@ export class NodeRemoteLink {
       };
     if (envelope.authorityDomain !== this.options.claims.authorityDomain)
       return { handled: false, refusal: { kind: 'authority_domain' } };
-    if (envelope.deadlineMs <= this.options.now())
+    const now = this.options.now();
+    if (!Number.isFinite(now) || envelope.deadlineMs <= now)
       return { handled: false, refusal: { kind: 'deadline' } };
-    if (computeEnvelopeProof(this.options.secret, envelope) !== envelope.proof)
+    if (!hexProofsEqual(computeEnvelopeProof(this.options.secret, envelope), envelope.proof))
       return { handled: false, refusal: { kind: 'proof' } };
     if (!this.admitsNewCommands()) return { handled: false, refusal: { kind: 'freshness' } };
     const high = this.fenceHighWater.get(envelope.binding.resourceId) ?? 0;

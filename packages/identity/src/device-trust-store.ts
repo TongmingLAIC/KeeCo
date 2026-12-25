@@ -42,7 +42,12 @@ import {
   type PairingPurpose
 } from './device-trust.js';
 import type { SqliteOwnerDatabase } from './account-store-sqlite.js';
-import { advanceTrustFloor, checkpointObservedExpiries, effectiveTrustNow } from './trust-clock.js';
+import {
+  advanceTrustFloor,
+  checkpointObservedExpiries,
+  effectiveTrustNow,
+  isExpiredTimestamp
+} from './trust-clock.js';
 import { applyIdentitySqliteMigrations } from './sqlite-schema.js';
 
 export const pairingInvitationsTable = defineTable({
@@ -178,7 +183,7 @@ type CredentialState =
     }
   | { state: 'unknown' }
   | { state: 'blocked' }
-  | { state: 'expired' };
+  | { state: 'expired'; expiresAt: string };
 
 function iso(value: EngineValue | undefined): string {
   return String(value);
@@ -204,7 +209,7 @@ function invitationOf(row: Row): InvitationRow {
 function mapInvitationState(row: InvitationRow, now: string): never {
   if (row.revoked_at) throw new DeviceTrustError('PAIRING_REVOKED');
   if (row.consumed_at) throw new DeviceTrustError('PAIRING_ALREADY_USED');
-  if (row.expires_at <= now) throw new DeviceTrustError('PAIRING_EXPIRED');
+  if (isExpiredTimestamp(row.expires_at, now)) throw new DeviceTrustError('PAIRING_EXPIRED');
   if (row.attempts >= row.max_attempts) throw new DeviceTrustError('PAIRING_TOO_MANY_ATTEMPTS');
   throw new DeviceTrustError('PAIRING_NOT_FOUND');
 }
@@ -403,17 +408,19 @@ export class DeviceTrustStore
 
   private async deviceSession(token: string): Promise<DeviceSession> {
     if (!token.startsWith('acs_')) throw new DeviceTrustError('DEVICE_AUTH_REQUIRED', 401);
+    const effective = await this.effective();
     const row = (
       await this.engine.query(
-        `SELECT s.account_id,s.device_id FROM identity_account_sessions s
+        `SELECT s.account_id,s.device_id,s.expires_at FROM identity_account_sessions s
          JOIN identity_account_credentials c ON c.account_id=s.account_id AND c.version=s.credential_version
          JOIN identity_accounts a ON a.id=s.account_id AND a.status='active' AND a.authentication_mode='account'
          JOIN identity_login_devices d ON d.id=s.device_id AND d.account_id=a.id AND d.blocked_at IS NULL
          WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>?`,
-        [this.identityCrypto.sha256Hex(token), this.now().toISOString()]
+        [this.identityCrypto.sha256Hex(token), effective]
       )
     ).rows[0];
-    if (!row) throw new DeviceTrustError('DEVICE_AUTH_REQUIRED', 401);
+    if (!row || isExpiredTimestamp(String(row['expires_at']), effective))
+      throw new DeviceTrustError('DEVICE_AUTH_REQUIRED', 401);
     return { account_id: String(row['account_id']), device_id: String(row['device_id']) };
   }
 
@@ -518,7 +525,7 @@ export class DeviceTrustStore
     if (
       invitation.revoked_at ||
       invitation.consumed_at ||
-      invitation.expires_at <= observed ||
+      isExpiredTimestamp(invitation.expires_at, observed) ||
       invitation.attempts >= invitation.max_attempts
     )
       mapInvitationState(invitation, observed);
@@ -669,7 +676,7 @@ export class DeviceTrustStore
   }): Promise<DeviceCredentialRotated> {
     if (!input.nextDeviceKey) throw new DeviceTrustError('DEVICE_CREDENTIAL_MISSING');
     if (!input.currentDeviceKey) throw new DeviceTrustError('DEVICE_AUTH_REQUIRED', 401);
-    const effective = await this.effective();
+    const trustTime = await effectiveTrustNow(this.engine, this.now);
     const active = (
       await this.engine.query(
         `SELECT g.device_id,g.generation,g.expires_at,d.account_id
@@ -682,8 +689,10 @@ export class DeviceTrustStore
     ).rows[0];
     if (!active) throw new DeviceTrustError('DEVICE_AUTH_REQUIRED', 401);
     const expiresAt = isoOrNull(active['expires_at']);
-    if (expiresAt !== null && expiresAt <= effective)
+    if (expiresAt !== null && isExpiredTimestamp(expiresAt, trustTime.effective)) {
+      await checkpointObservedExpiries(this.engine, trustTime, [expiresAt]);
       throw new DeviceTrustError('DEVICE_CREDENTIAL_EXPIRED', 401);
+    }
     return this.swapDeviceCredential({
       accountId: String(active['account_id']),
       deviceId: String(active['device_id']),
@@ -754,7 +763,7 @@ export class DeviceTrustStore
   async deviceCredentialStatus(input: {
     deviceKey: string;
   }): Promise<DeviceCredentialStatus | null> {
-    const effective = await this.effective();
+    const trustTime = await effectiveTrustNow(this.engine, this.now);
     const row = (
       await this.engine.query(
         `SELECT g.device_id,g.generation,g.expires_at,d.account_id,d.blocked_at
@@ -770,8 +779,10 @@ export class DeviceTrustStore
     if (row['blocked_at']) return { state: 'blocked', deviceId, accountId };
     const expiresAt = isoOrNull(row['expires_at']);
     const generation = Number(row['generation']);
-    if (expiresAt && expiresAt <= effective)
+    if (expiresAt !== null && isExpiredTimestamp(expiresAt, trustTime.effective)) {
+      await checkpointObservedExpiries(this.engine, trustTime, [expiresAt]);
       return { state: 'expired', deviceId, accountId, generation, expiresAt };
+    }
     return { state: 'eligible', deviceId, accountId, generation, expiresAt };
   }
 
@@ -794,7 +805,8 @@ export class DeviceTrustStore
     if (!row) return { state: 'unknown' };
     if (row['blocked_at']) return { state: 'blocked' };
     const expiresAt = isoOrNull(row['expires_at']);
-    if (expiresAt !== null && expiresAt <= effective) return { state: 'expired' };
+    if (expiresAt !== null && isExpiredTimestamp(expiresAt, effective))
+      return { state: 'expired', expiresAt };
     return {
       state: 'valid',
       deviceId: String(row['device_id']),
@@ -808,8 +820,16 @@ export class DeviceTrustStore
   async resolveDevicePrincipal(input: {
     deviceKey: string;
   }): Promise<DeviceAuthorizationPrincipal | null> {
-    const effective = await this.effective();
-    const credential = await this.credentialState(this.principalEngine, input.deviceKey, effective);
+    const trustTime = await effectiveTrustNow(this.engine, this.now);
+    const credential = await this.credentialState(
+      this.principalEngine,
+      input.deviceKey,
+      trustTime.effective
+    );
+    if (credential.state === 'expired') {
+      await checkpointObservedExpiries(this.engine, trustTime, [credential.expiresAt]);
+      return null;
+    }
     if (credential.state !== 'valid') return null;
     return {
       deviceId: credential.deviceId,
@@ -823,14 +843,18 @@ export class DeviceTrustStore
   async explainDeviceCredential(input: {
     deviceKey: string;
   }): Promise<DeviceCredentialDenial | null> {
+    const trustTime = await effectiveTrustNow(this.engine, this.now);
     const credential = await this.credentialState(
       this.engine,
       input.deviceKey,
-      await this.effective()
+      trustTime.effective
     );
     if (credential.state === 'valid') return null;
     if (credential.state === 'blocked') return 'credential_blocked';
-    if (credential.state === 'expired') return 'credential_expired';
+    if (credential.state === 'expired') {
+      await checkpointObservedExpiries(this.engine, trustTime, [credential.expiresAt]);
+      return 'credential_expired';
+    }
     return 'unknown_credential';
   }
 
@@ -876,11 +900,18 @@ export class DeviceTrustStore
     deviceKey: string;
     scopeKey: string;
   }): Promise<AuthorizationCacheLookup> {
-    const effective = await this.effective();
-    const credential = await this.credentialState(this.engine, input.deviceKey, effective);
+    const trustTime = await effectiveTrustNow(this.engine, this.now);
+    const credential = await this.credentialState(
+      this.engine,
+      input.deviceKey,
+      trustTime.effective
+    );
     if (credential.state === 'unknown') return { hit: false, cause: 'unknown_credential' };
     if (credential.state === 'blocked') return { hit: false, cause: 'credential_blocked' };
-    if (credential.state === 'expired') return { hit: false, cause: 'credential_expired' };
+    if (credential.state === 'expired') {
+      await checkpointObservedExpiries(this.engine, trustTime, [credential.expiresAt]);
+      return { hit: false, cause: 'credential_expired' };
+    }
     const row = (
       await this.engine.query(
         'SELECT allowed,reason,expires_at FROM identity_device_authorization_cache WHERE device_id=? AND scope_key=?',
@@ -889,11 +920,12 @@ export class DeviceTrustStore
     ).rows[0];
     if (!row) return { hit: false, cause: 'no_entry' };
     const expiresAt = iso(row['expires_at']);
-    if (expiresAt <= effective) {
+    if (isExpiredTimestamp(expiresAt, trustTime.effective)) {
       await this.engine.query(
         'DELETE FROM identity_device_authorization_cache WHERE device_id=? AND scope_key=?',
         [credential.deviceId, input.scopeKey]
       );
+      await checkpointObservedExpiries(this.engine, trustTime, [expiresAt]);
       return { hit: false, cause: 'entry_expired' };
     }
     return {
@@ -1365,7 +1397,7 @@ export class DeviceTrustStore
     const link = await this.accountLink(targetScope);
     if (!link.usable) return { kind: 'unavailable', reason: '统一账号连接尚未完成或已停止。' };
     const expiresAt = isoOrNull(row['expires_at']);
-    if (expiresAt !== null && expiresAt <= trustTime.effective) {
+    if (expiresAt !== null && isExpiredTimestamp(expiresAt, trustTime.effective)) {
       await checkpointObservedExpiries(this.engine, trustTime, [expiresAt]);
       return { kind: 'unavailable', reason: '该目标凭据已过离线硬期限，需轮换后恢复。' };
     }
@@ -1394,7 +1426,9 @@ export class DeviceTrustStore
       Date.parse(currentTrustTime.effective),
       this.now().getTime()
     );
-    const expiredAfterRead = expiresAt !== null && Date.parse(expiresAt) <= effectiveAfterRead;
+    const expiredAfterRead =
+      expiresAt !== null &&
+      (!Number.isFinite(Date.parse(expiresAt)) || Date.parse(expiresAt) <= effectiveAfterRead);
     if (
       !live ||
       Object.keys(row).some((key) => row[key] !== live[key]) ||

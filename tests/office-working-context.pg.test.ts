@@ -287,7 +287,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           parentItemId: null,
           audience: 'members',
           throughSeq: 1,
-          payload: { kind: 'tool', runId: kind, callId, tool: 'office.use', sourceInputSeq: 1 },
+          payload: { kind: 'tool', runId: kind, callId, tool: evidence.tool, sourceInputSeq: 1 },
           now: new Date()
         });
         await pool.query("UPDATE agent_runs SET status='succeeded' WHERE id=$1", [kind]);

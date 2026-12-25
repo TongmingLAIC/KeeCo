@@ -123,30 +123,86 @@ export class McpStdioTransport implements Transport {
   }
 }
 
-function privateAddress(address: string): boolean {
-  if (isIP(address) === 6) {
-    const lower = address.toLowerCase();
-    return (
-      lower === '::' ||
-      lower === '::1' ||
-      lower.startsWith('fc') ||
-      lower.startsWith('fd') ||
-      /^fe[89ab]/.test(lower) ||
-      lower.startsWith('ff') ||
-      lower.startsWith('::ffff:')
-    );
-  }
-  const [a = 0, b = 0] = address.split('.').map(Number);
+function privateIpv4Octets(a: number, b: number, c: number, d: number): boolean {
   return (
     a === 0 ||
     a === 10 ||
     a === 127 ||
     a >= 224 ||
+    (a === 168 && b === 63 && c === 129 && d === 16) || // Azure WireServer / IMDS
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 0 && (c === 0 || c === 2)) || // 192.0.0.0/24, 192.0.2.0/24 (TEST-NET-1)
     (a === 192 && b === 168) ||
+    (a === 198 && (b === 18 || b === 19)) || // 198.18.0.0/15 (Benchmarking)
+    (a === 198 && b === 51 && c === 100) || // 198.51.100.0/24 (TEST-NET-2)
+    (a === 203 && b === 0 && c === 113) || // 203.0.113.0/24 (TEST-NET-3)
     (a === 100 && b >= 64 && b <= 127)
   );
+}
+
+function parseIpv6Groups(address: string): number[] | null {
+  const bare = address.split('%', 1)[0]!.toLowerCase();
+  const halves = bare.split('::');
+  if (halves.length > 2) return null;
+  const expand = (part: string): number[] | null => {
+    if (!part) return [];
+    const tokens = part.split(':');
+    const out: number[] = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const token = tokens[i]!;
+      if (token.includes('.')) {
+        if (i !== tokens.length - 1) return null;
+        const octets = token.split('.').map(Number);
+        if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255))
+          return null;
+        out.push((octets[0]! << 8) | octets[1]!, (octets[2]! << 8) | octets[3]!);
+      } else {
+        if (!/^[0-9a-f]{1,4}$/.test(token)) return null;
+        out.push(Number.parseInt(token, 16));
+      }
+    }
+    return out;
+  };
+  const left = expand(halves[0]!);
+  const right = halves.length === 2 ? expand(halves[1]!) : [];
+  if (!left || !right) return null;
+  if (halves.length === 1) return left.length === 8 ? left : null;
+  const missing = 8 - (left.length + right.length);
+  if (missing < 1) return null;
+  return [...left, ...new Array<number>(missing).fill(0), ...right];
+}
+
+function privateAddress(address: string): boolean {
+  const family = isIP(address);
+  if (family === 6) {
+    const groups = parseIpv6Groups(address);
+    if (!groups) return true;
+    const [g0, g1, g2, g3, g4, g5, g6, g7] = groups as [
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number
+    ];
+    if (g0 === 0x0064 && g1 === 0xff9b && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0)
+      return privateIpv4Octets(g6 >> 8, g6 & 0xff, g7 >> 8, g7 & 0xff); // 64:ff9b::/96 well-known NAT64
+    if ((g0 & 0xe000) !== 0x2000) return true; // non-global-unicast (::/96, ::ffff:0:0/96, 100::/64, 64:ff9b:1::/48, fc00::/7, fe80::/10, fec0::/10, ff00::/8, etc.)
+    if (g0 === 0x2002) return true; // 2002::/16 6to4
+    if (g0 === 0x2001 && g1 === 0x0000) return true; // 2001::/32 Teredo
+    if (g0 === 0x2001 && g1 === 0x0002 && g2 === 0x0000) return true; // 2001:2::/48 benchmarking
+    if (g0 === 0x2001 && ((g1 & 0xfff0) === 0x0010 || (g1 & 0xfff0) === 0x0020)) return true; // 2001:10::/28 ORCHID, 2001:20::/28 ORCHIDv2
+    if (g0 === 0x2001 && g1 === 0x0db8) return true; // 2001:db8::/32 documentation
+    return false;
+  }
+  if (family !== 4) return true;
+  const octets = address.split('.').map(Number);
+  if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255))
+    return true;
+  return privateIpv4Octets(octets[0]!, octets[1]!, octets[2]!, octets[3]!);
 }
 /** Address inspection only: no HTTP request, credentials, MCP connection or tool call. */
 export async function inspectMcpHttpEndpoint(endpoint: string) {
@@ -161,7 +217,12 @@ export async function inspectMcpHttpEndpoint(endpoint: string) {
         isIP(hostname)
           ? [hostname]
           : await Promise.race([
-              lookup(hostname, { all: true }).then((rows) => rows.map((row) => row.address)),
+              lookup(hostname, { all: true }).then(
+                (rows) => rows.map((row) => row.address),
+                () => {
+                  throw new McpBoundaryError('invalid_endpoint');
+                }
+              ),
               new Promise<never>((_resolve, reject) => {
                 timer = setTimeout(() => reject(new McpBoundaryError('invalid_endpoint')), 5000);
                 timer.unref();
@@ -217,14 +278,54 @@ export class McpPinnedHttp {
         throw new McpBoundaryError('egress_denied');
       const leaseHeaders = await this.beforeRequest();
       const hostname = url.hostname.replace(/^\[|\]$/g, '');
-      const addresses = isIP(hostname)
-        ? [hostname]
-        : (await lookup(hostname, { all: true })).map((item) => item.address);
+      let addresses: string[];
+      if (isIP(hostname)) {
+        addresses = [hostname];
+      } else {
+        if (this.closed || signal.aborted) throw new McpBoundaryError('closed');
+        if (req.signal.aborted) throw new McpBoundaryError('http_transport_failure');
+        const lookupSignal = AbortSignal.any([signal, req.signal]);
+        let lookupTimer: ReturnType<typeof setTimeout> | undefined;
+        let onLookupAbort: (() => void) | undefined;
+        try {
+          const resolved = await Promise.race([
+            lookup(hostname, { all: true }).then(
+              (rows) => rows.map((item) => item.address),
+              () => {
+                throw new McpBoundaryError(
+                  this.closed || signal.aborted ? 'closed' : 'http_transport_failure'
+                );
+              }
+            ),
+            new Promise<never>((_resolve, reject) => {
+              onLookupAbort = () =>
+                reject(
+                  new McpBoundaryError(
+                    this.closed || signal.aborted ? 'closed' : 'http_transport_failure'
+                  )
+                );
+              lookupSignal.addEventListener('abort', onLookupAbort, { once: true });
+              lookupTimer = setTimeout(
+                () => reject(new McpBoundaryError('http_transport_failure')),
+                Math.min(5000, limits.timeoutMs)
+              );
+              lookupTimer.unref?.();
+            })
+          ]);
+          addresses = [...new Set(resolved)];
+        } finally {
+          if (lookupTimer) clearTimeout(lookupTimer);
+          if (onLookupAbort) lookupSignal.removeEventListener('abort', onLookupAbort);
+        }
+      }
       if (
         addresses.length === 0 ||
+        addresses.length > 64 ||
         addresses.some(
           (a) =>
-            !approved.addresses.includes(a) || (!approved.allowPrivateNetwork && privateAddress(a))
+            !isIP(a) ||
+            !approved.addresses.includes(a) ||
+            (!approved.allowPrivateNetwork && privateAddress(a))
         )
       )
         throw new McpBoundaryError('network_not_approved');

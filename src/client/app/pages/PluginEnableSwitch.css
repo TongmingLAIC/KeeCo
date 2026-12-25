@@ -22,25 +22,6 @@
     }
     .compact-confirm-actions {
       margin-top: 37px;
-      .keeco-button:enabled {
-        font-weight: var(--keeco-weight-medium);
-        border-radius: var(--keeco-radius-md);
-      }
-      .keeco-button:first-child:enabled {
-        color: var(--keeco-color-primary);
-        border-color: var(--keeco-catalog-border);
-        &:hover {
-          background: var(--keeco-color-primary-soft);
-        }
-      }
-      .keeco-button:last-child:enabled {
-        color: var(--keeco-color-on-media);
-        background: var(--keeco-catalog-danger);
-        border-color: transparent;
-        &:hover {
-          filter: brightness(1.08);
-        }
-      }
     }
   }
 }

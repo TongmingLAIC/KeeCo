@@ -435,3 +435,125 @@ describe('control-plane restart recovery (§14 step 5)', () => {
     });
   });
 });
+
+describe('control-plane live revocation and mid-stream scope narrowing', () => {
+  const binding = () => ({ resourceId: newEntityId(), activationId: newEntityId(), generation: 1 });
+
+  it('refuses sendCommand, retryPending, and pushQualification after mid-stream revocation', async () => {
+    const harness = await makeSession({ startAt: 1_000 });
+    await harness.session.handle(helloFor(harness));
+    const first = harness.session.sendCommand({
+      kind: 'command',
+      capability,
+      runId: newEntityId(),
+      binding: binding(),
+      fence: 1,
+      argsDigest: sha256('before-revoke'),
+      deadlineMs: harness.nowMs.value + 10_000
+    });
+    expect(first.status).toBe('sent');
+
+    harness.nowMs.value = 2_000;
+    expect(
+      await harness.authority.revoke({
+        nodeId: harness.nodeId,
+        reason: 'device_blocked',
+        now: harness.nowMs.value
+      })
+    ).toBe(true);
+
+    harness.collector.sent.length = 0;
+    expect(
+      harness.session.sendCommand({
+        kind: 'command',
+        capability,
+        runId: newEntityId(),
+        binding: binding(),
+        fence: 2,
+        argsDigest: sha256('after-revoke')
+      })
+    ).toEqual({ status: 'refused', reason: 'no_secret' });
+    expect(harness.session.retryPending()).toBe(0);
+    harness.session.pushQualification(harness.nowMs.value + 60_000);
+    expect(harness.collector.sent).toHaveLength(0);
+  });
+
+  it('enforces mid-stream narrowScope on sendCommand, retryPending, and nodeClaims without reconnect', async () => {
+    const harness = await makeSession({ startAt: 1_000 });
+    await harness.session.handle(helloFor(harness));
+    const initialClaims = harness.session.nodeClaims()!;
+
+    // Stage a pending command before narrowing its provider away.
+    const pendingBefore = harness.session.sendCommand({
+      kind: 'command',
+      capability,
+      runId: newEntityId(),
+      binding: binding(),
+      fence: 1,
+      argsDigest: sha256('pending-before-narrow'),
+      deadlineMs: harness.nowMs.value + 10_000
+    });
+    expect(pendingBefore.status).toBe('sent');
+
+    // Narrow providers from ['playwright'] to ['playwright-mcp'] on the live authority.
+    const narrowed = await harness.authority.narrowScope({
+      nodeId: initialClaims.nodeId,
+      accountId: initialClaims.accountId,
+      deviceId: initialClaims.deviceId,
+      kinds: ['browser'],
+      providers: ['playwright-mcp'],
+      authorityDomain: AUTHORITY_DOMAIN
+    });
+    expect(narrowed?.providers).toEqual(['playwright-mcp']);
+    expect(harness.session.nodeClaims()?.providers).toEqual(['playwright-mcp']);
+
+    harness.collector.sent.length = 0;
+    // Old provider is now refused out_of_scope and its pending command is not retried.
+    expect(
+      harness.session.sendCommand({
+        kind: 'command',
+        capability,
+        runId: newEntityId(),
+        binding: binding(),
+        fence: 2,
+        argsDigest: sha256('narrowed-out')
+      })
+    ).toEqual({ status: 'refused', reason: 'out_of_scope' });
+    expect(harness.session.retryPending()).toBe(0);
+    expect(harness.collector.sent).toHaveLength(0);
+
+    // Narrowed-in provider still dispatches normally.
+    const allowed = harness.session.sendCommand({
+      kind: 'command',
+      capability: { kind: 'browser', provider: 'playwright-mcp' },
+      runId: newEntityId(),
+      binding: binding(),
+      fence: 3,
+      argsDigest: sha256('narrowed-in')
+    });
+    expect(allowed.status).toBe('sent');
+
+    // Narrowing authorityDomain away from this control plane refuses further sends and qualifications.
+    await harness.authority.narrowScope({
+      nodeId: initialClaims.nodeId,
+      accountId: initialClaims.accountId,
+      deviceId: initialClaims.deviceId,
+      kinds: ['browser'],
+      providers: ['playwright-mcp'],
+      authorityDomain: 'other.domain'
+    });
+    harness.collector.sent.length = 0;
+    expect(
+      harness.session.sendCommand({
+        kind: 'command',
+        capability: { kind: 'browser', provider: 'playwright-mcp' },
+        runId: newEntityId(),
+        binding: binding(),
+        fence: 4,
+        argsDigest: sha256('domain-narrowed-out')
+      })
+    ).toEqual({ status: 'refused', reason: 'out_of_scope' });
+    harness.session.pushQualification(harness.nowMs.value + 60_000);
+    expect(harness.collector.sent).toHaveLength(0);
+  });
+});

@@ -23,8 +23,8 @@ export const conversionApi = {
   listJobs: () =>
     apiQuery<{ data: ConversionJob[] }>(conversionJobsPath).then((response) => response.data),
 
-  getJob: (id: string) =>
-    apiQuery<ConversionJob>(`${conversionJobsPath}/detail`, { query: { id } }),
+  getJob: (id: string, signal?: AbortSignal) =>
+    apiQuery<ConversionJob>(`${conversionJobsPath}/detail`, { query: { id }, signal }),
 
   createJob: (body: ConversionJobRequest) => apiCommand<ConversionJob>(conversionJobsPath, body),
 

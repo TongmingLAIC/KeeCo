@@ -226,18 +226,20 @@ export class GatewayKeyService {
     if (record.status !== 'active') {
       throw new GatewayKeyError('gateway_key_revoked', 'gateway API key has been revoked');
     }
-    if (record.expiresAt !== null && new Date(record.expiresAt).getTime() <= now.getTime()) {
-      throw new GatewayKeyError('gateway_key_expired', 'gateway API key has expired');
+    if (record.expiresAt !== null) {
+      const expiresAtMs = Date.parse(record.expiresAt);
+      if (!Number.isFinite(expiresAtMs) || expiresAtMs <= now.getTime()) {
+        throw new GatewayKeyError('gateway_key_expired', 'gateway API key has expired');
+      }
     }
-    if (
-      record.rotationDueAt !== null &&
-      record.rotationDueAt !== undefined &&
-      new Date(record.rotationDueAt).getTime() <= now.getTime()
-    ) {
-      throw new GatewayKeyError(
-        'gateway_key_rotation_due',
-        'gateway API key rotation overlap window has closed'
-      );
+    if (record.rotationDueAt !== null && record.rotationDueAt !== undefined) {
+      const rotationDueAtMs = Date.parse(record.rotationDueAt);
+      if (!Number.isFinite(rotationDueAtMs) || rotationDueAtMs <= now.getTime()) {
+        throw new GatewayKeyError(
+          'gateway_key_rotation_due',
+          'gateway API key rotation overlap window has closed'
+        );
+      }
     }
   }
 
@@ -431,19 +433,33 @@ export class GatewayKeyService {
       if ((held.replacementKeyId ?? null) !== proposed.id) {
         return { ok: false, reason: 'no_link', proposedCredentialId: proposedId };
       }
-      // Non-expansion per dimension, legacy empty-array semantics: an empty
-      // HELD dimension is "no restriction recorded" (nothing to widen); a
-      // non-empty held dimension demands a non-empty, subset proposed one —
-      // dropping to empty would mean unrestricted, i.e. WIDER.
-      const dims: Array<[readonly string[], readonly string[]]> = [
-        [keyArray(held.scopes, 'names'), keyArray(proposed.scopes, 'names')],
-        [keyArray(held.scopes, 'endpoints'), keyArray(proposed.scopes, 'endpoints')],
-        [keyArray(held.scopes, 'models'), keyArray(proposed.scopes, 'models')],
-        [keyArray(held.scopes, 'workspaces'), keyArray(proposed.scopes, 'workspaces')],
-        [keyArray(held.scopes, 'ipAllowlist'), keyArray(proposed.scopes, 'ipAllowlist')]
+      // Non-expansion per dimension matching GatewayAccess.assertScope():
+      // - undefined/null means unrestricted (nothing to widen on the held side,
+      //   but dropping a restricted held dimension to unrestricted widens).
+      // - [] means explicitly closed / deny-all (cannot widen to non-empty or
+      //   unrestricted; only [] -> [] preserves the closed restriction).
+      // - a non-empty held dimension requires a non-empty subset.
+      const dims: Array<[ScopeDimension, ScopeDimension]> = [
+        [scopeDimension(held.scopes, 'names'), scopeDimension(proposed.scopes, 'names')],
+        [scopeDimension(held.scopes, 'endpoints'), scopeDimension(proposed.scopes, 'endpoints')],
+        [scopeDimension(held.scopes, 'models'), scopeDimension(proposed.scopes, 'models')],
+        [scopeDimension(held.scopes, 'workspaces'), scopeDimension(proposed.scopes, 'workspaces')],
+        [scopeDimension(held.scopes, 'ipAllowlist'), scopeDimension(proposed.scopes, 'ipAllowlist')]
       ];
       for (const [heldDim, proposedDim] of dims) {
-        if (heldDim.length === 0) continue;
+        if (heldDim === null || proposedDim === null) {
+          return { ok: false, reason: 'scope_expansion', proposedCredentialId: proposedId };
+        }
+        if (heldDim === 'unrestricted') continue;
+        if (proposedDim === 'unrestricted') {
+          return { ok: false, reason: 'scope_expansion', proposedCredentialId: proposedId };
+        }
+        if (heldDim.length === 0) {
+          if (proposedDim.length > 0) {
+            return { ok: false, reason: 'scope_expansion', proposedCredentialId: proposedId };
+          }
+          continue;
+        }
         if (proposedDim.length === 0) {
           return { ok: false, reason: 'scope_expansion', proposedCredentialId: proposedId };
         }
@@ -480,10 +496,17 @@ export class GatewayKeyService {
   }
 }
 
-/** Scope-array reader over the 0010 scopes jsonb convention. */
-function keyArray(scopes: Record<string, unknown>, key: string): string[] {
+type ScopeDimension = 'unrestricted' | readonly string[] | null;
+
+/**
+ * Scope-dimension reader over the 0010 scopes jsonb convention.
+ * Distinguishes absent/null ('unrestricted') from an explicit empty array ([] = closed).
+ */
+function scopeDimension(scopes: Record<string, unknown>, key: string): ScopeDimension {
   const value = scopes[key];
-  return Array.isArray(value) ? value.map((entry) => String(entry)) : [];
+  if (value === undefined || value === null) return 'unrestricted';
+  if (!Array.isArray(value) || !value.every((entry) => typeof entry === 'string')) return null;
+  return value;
 }
 
 export type GatewayRotationLinkReason =

@@ -106,10 +106,16 @@ export function assertGrantPayload(value: unknown): Record<string, unknown> {
       'Credential payload must be a JSON object.'
     );
   }
-  let encoded: string;
+  let encoded: string | undefined;
   try {
     encoded = JSON.stringify(value);
   } catch {
+    throw new CredentialError(
+      'credential_invalid_payload',
+      'Credential payload must be a JSON object.'
+    );
+  }
+  if (typeof encoded !== 'string') {
     throw new CredentialError(
       'credential_invalid_payload',
       'Credential payload must be a JSON object.'

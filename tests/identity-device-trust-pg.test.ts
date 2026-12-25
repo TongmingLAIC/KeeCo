@@ -744,4 +744,30 @@ describePg('data: identity device trust cloud twin (PG)', () => {
       deviceKey: 'legacy-plaintext-key'
     });
   });
+
+  it('refuses an expired device session when the wall clock rolls back behind the trust clock floor (H14)', async () => {
+    const { pool } = await world();
+    const worldFacts = await seedAccountWorld(pool, 'session-h14');
+    await pool.query(
+      `UPDATE identity_account_sessions SET expires_at='2026-10-17T10:02:00.000Z' WHERE account_id=$1`,
+      [worldFacts.accountId]
+    );
+    await pool.query(
+      `INSERT INTO identity_trust_clock(singleton,floor) VALUES (1,'2026-10-17T10:05:00.000Z')
+       ON CONFLICT (singleton) DO UPDATE SET floor=GREATEST(identity_trust_clock.floor,EXCLUDED.floor)`
+    );
+    const rolledBack = new DeviceTrustStore(postgresEngine(pool, { detached: true }), {
+      now: () => new Date('2026-10-17T10:01:00.000Z')
+    });
+    await expect(
+      rolledBack.createPairingInvitation({
+        token: worldFacts.token,
+        purpose: 'device-connect'
+      })
+    ).rejects.toMatchObject({ code: 'DEVICE_AUTH_REQUIRED', statusCode: 401 });
+    await expect(rolledBack.listDevices({ token: worldFacts.token })).rejects.toMatchObject({
+      code: 'DEVICE_AUTH_REQUIRED',
+      statusCode: 401
+    });
+  });
 });

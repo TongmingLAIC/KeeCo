@@ -12,6 +12,7 @@ import {
   ConfirmActionButton,
   CopyButton,
   DateTimePicker,
+  Disclosure,
   StatusNotice
 } from '@keeco/components/basic';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -123,8 +124,10 @@ export function FindingBody({
         </p>
       )}
       {!!finding.refs.length && (
-        <details>
-          <summary>{copy('查看来源（{{count}}）', { count: finding.refs.length })}</summary>
+        <Disclosure>
+          <Disclosure.Summary>
+            {copy('查看来源（{{count}}）', { count: finding.refs.length })}
+          </Disclosure.Summary>
           <ul className="kee-card-list kee-feishu-coverage">
             {finding.refs.map((ref, refIndex) => (
               <li key={JSON.stringify([ref.source, ref.id, ref.scope])}>
@@ -162,11 +165,11 @@ export function FindingBody({
               </li>
             ))}
           </ul>
-        </details>
+        </Disclosure>
       )}
       {finding.draft && (
-        <details>
-          <summary>{copy('查看询问文稿')}</summary>
+        <Disclosure>
+          <Disclosure.Summary>{copy('查看询问文稿')}</Disclosure.Summary>
           <p className="kee-feishu-draft">{finding.draft}</p>
           <div className="kee-card-meta">
             {copy('文稿仅供核对，未发送。')}
@@ -174,7 +177,7 @@ export function FindingBody({
               {copy('复制文稿')}
             </CopyButton>
           </div>
-        </details>
+        </Disclosure>
       )}
     </div>
   );

@@ -599,6 +599,20 @@ describe('InteractionView', () => {
     ).toBeTruthy();
   });
 
+  it('画面连接被关闭时用中文说明原因，而不是透出服务端的英文关闭原因', async () => {
+    installFetchRoutes({ transport: 'cdp-screencast', mode: 'agent', waitingOn: 'nothing' });
+    render(<InteractionView resourceId="r1" />);
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    const socket = FakeWebSocket.instances[0]!;
+    await act(async () => {
+      socket.serverOpen();
+      socket.receive({ wireVersion: 1, lane: 'watch_result', resourceId: 'r1', admitted: true });
+      socket.onclose?.({ code: 4001, reason: 'fence moved; renegotiate the view ticket' });
+    });
+    expect(await screen.findByText('控制权已改变，请重新连接画面。')).toBeTruthy();
+    expect(screen.queryByText(/fence moved|renegotiate/)).toBeNull();
+  });
+
   it('人工接管取控制器令牌，交还后回到代理态', async () => {
     const routes = {
       transport: 'none',
@@ -748,7 +762,76 @@ describe('InteractionView', () => {
         action: 'click'
       }
     });
-    expect(await screen.findByText('已执行：completed')).toBeTruthy();
+    expect(await screen.findByText('执行结果：已完成')).toBeTruthy();
+  });
+
+  it('names a refused human action in the UI language instead of showing the raw refusal code', async () => {
+    const routes: TestRoutes = { transport: 'cdp-screencast', mode: 'agent', waitingOn: 'nothing' };
+    installFetchRoutes(routes);
+    const route = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input: unknown, init?: RequestInit) =>
+      String(input).endsWith('/action')
+        ? Promise.resolve(
+            jsonResponse({
+              refused: {
+                at: 'control_boundary',
+                code: 'fence_stale',
+                message: 'resource is no longer controllable'
+              }
+            })
+          )
+        : route(input, init)
+    );
+    render(<InteractionView resourceId="r1" />);
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    const socket = FakeWebSocket.instances[0]!;
+    await act(async () => {
+      socket.serverOpen();
+      socket.receive({ wireVersion: 1, lane: 'watch_result', resourceId: 'r1', admitted: true });
+      socket.receive({
+        wireVersion: 1,
+        lane: 'view',
+        resourceId: 'r1',
+        frameId: 5,
+        revision: 6,
+        dataRef: 'att-5',
+        mimeType: 'image/jpeg',
+        byteSize: 256,
+        frameRef: 'cdp:r1:5',
+        transform: {
+          transformRevision: 6,
+          origin: { x: 0, y: 0 },
+          scale: 0.5,
+          rotation: '0',
+          capturedWidthPx: 400,
+          capturedHeightPx: 300,
+          logicalWidth: 800,
+          logicalHeight: 600
+        },
+        capturedAt: '2026-10-14T00:00:00Z'
+      });
+    });
+    const image = (await waitFor(() =>
+      screen.getByRole('img', { name: '交互画面第 5 帧' })
+    )) as HTMLImageElement;
+    routes.mode = 'human';
+    routes.waitingOn = 'human_input';
+    fireEvent.click(screen.getByRole('button', { name: '人工接管' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '交还代理' })).toBeTruthy());
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: 400,
+      bottom: 300,
+      width: 400,
+      height: 300,
+      toJSON: () => ({})
+    } as DOMRect);
+    fireEvent.click(image, { clientX: 100, clientY: 75 });
+    expect(await screen.findByText('被拒绝：控制权已改变，请重新接管。')).toBeTruthy();
+    expect(screen.queryByText(/fence_stale|no longer controllable/)).toBeNull();
   });
 
   it('④-4 位置标注：接管态下画面点击改为捕获像素位置，二拍确认记录 image ref', async () => {

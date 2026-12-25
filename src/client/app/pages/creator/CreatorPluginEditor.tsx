@@ -43,6 +43,7 @@ const resourceKinds: Record<string, string> = {
   Mcp: 'MCP 服务',
   Workflow: '工作流'
 };
+const resourceKindLabel = (kind: string) => resourceKinds[kind] ?? '其他资源';
 
 /** The files of the picked directory with the manifest as it is being written. */
 function withManifest(files: LocalPluginEntry[], manifest: string): LocalPluginEntry[] {
@@ -196,7 +197,7 @@ export function CreatorPluginEditor({
   const resource = current?.preview?.view;
   const anotherKind =
     resource?.rootKind && resource.rootKind !== 'Plugin' && resource.rootKind !== 'Model'
-      ? (resourceKinds[resource.rootKind] ?? resource.rootKind)
+      ? resourceKindLabel(resource.rootKind)
       : '';
   const canSave = !!picked && ready && !!resource && !resource.assemblyOnly && !anotherKind;
   const submit = async () => {

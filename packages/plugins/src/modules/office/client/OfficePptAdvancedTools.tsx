@@ -180,6 +180,10 @@ export const officeSlideLayoutLabels: Record<string, string> = {
   }
 };
 
+export function officeSlideLayoutLabel(layout: string): string {
+  return officeSlideLayoutLabels[layout] ?? interfaceCopy('其他版式');
+}
+
 export function OfficePptAdvancedTools({
   session,
   slide,
@@ -370,7 +374,7 @@ export function OfficePptAdvancedTools({
       disabled={locked}
       items={insertSlideLayoutIds(session.document?.result?.inspect?.layouts).map((key) => ({
         id: key,
-        label: officeSlideLayoutLabels[key] ?? key
+        label: officeSlideLayoutLabel(key)
       }))}
       onInsert={(layout) =>
         session.apply(`slide:${createClientCorrelationToken()}`, [
@@ -1045,7 +1049,7 @@ export function OfficePptPageActions({
               { value: '', label: <>{interfaceCopy('新建幻灯片')}</> },
               ...insertSlideLayoutIds(session.document?.result?.inspect?.layouts).map((key) => ({
                 value: key,
-                label: <>{officeSlideLayoutLabels[key] ?? key}</>
+                label: <>{officeSlideLayoutLabel(key)}</>
               }))
             ]}
           />
@@ -1074,7 +1078,7 @@ export function OfficePptPageActions({
               }}
               options={(session.document?.result?.inspect?.layouts ?? []).map((key) => ({
                 value: key,
-                label: <>{officeSlideLayoutLabels[key] ?? key}</>
+                label: <>{officeSlideLayoutLabel(key)}</>
               }))}
             />
           </span>

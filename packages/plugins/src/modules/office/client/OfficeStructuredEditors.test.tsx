@@ -998,6 +998,25 @@ it('inserts a column break from the Divider menu after the caret paragraph', asy
   );
 });
 
+it('states why a section break is unavailable when no editable paragraph holds the caret', async () => {
+  view.result = {
+    inspect: {
+      kind: 'docx',
+      blocks: [{ blockId: 'p1', type: 'paragraph', text: '第一节', editable: true }]
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="分节符.docx" onClose={() => {}} />);
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^分隔符/ }));
+  for (const name of ['下一页分节符', '连续分节符', '偶数页分节符', '奇数页分节符']) {
+    const entry = await screen.findByRole('button', { name });
+    expect((entry as HTMLButtonElement).disabled).toBe(true);
+    expect(entry.getAttribute('title')).toBe('请将光标放在可编辑的正文段落中');
+  }
+});
+
 it('inserts a section break from the Divider menu at the caret paragraph', async () => {
   view.result = {
     inspect: {
@@ -7859,11 +7878,19 @@ it('toggles a todo checkbox control on the selected paragraph from the toolbar',
   };
   render(<OfficeDocumentEditor documentId="word" name="待办.docx" onClose={() => {}} />);
   const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.click(screen.getByRole('checkbox', { name: '自动保存' }));
   fireEvent.focus(first);
   restoreWordRange(first, { start: 0, count: 0 });
   fireEvent.mouseUp(first);
   fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
-  fireEvent.click(await screen.findByRole('button', { name: '待办事项' }));
+  const todo = await screen.findByRole('button', { name: '待办事项' });
+  fireEvent.click(todo);
+  expect(screen.getByRole('checkbox', { name: '待办事项' })).toBeTruthy();
+  fireEvent.click(todo);
+  expect(screen.queryByRole('checkbox', { name: '待办事项' })).toBeNull();
+  expect(todo.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(todo);
+  expect(todo.getAttribute('aria-pressed')).toBe('true');
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
@@ -7928,7 +7955,7 @@ it('applies an underline colour to the selected text from the toolbar', async ()
   );
 });
 
-it('renders a clickable checkbox on a paragraph that already has one', async () => {
+it('toggles an inline Word checkbox repeatedly before saving', async () => {
   view.result = {
     inspect: {
       kind: 'docx',
@@ -7945,6 +7972,7 @@ it('renders a clickable checkbox on a paragraph that already has one', async () 
   };
   render(<OfficeDocumentEditor documentId="word" name="待办.docx" onClose={() => {}} />);
   const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.click(screen.getByRole('checkbox', { name: '自动保存' }));
   fireEvent.focus(editor);
   const box = await screen.findByRole('checkbox', { name: '待办事项' });
   expect(box.getAttribute('aria-checked')).toBe('false');

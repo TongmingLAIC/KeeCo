@@ -2,6 +2,7 @@ import {
   EXTERNAL_AGENT_GATEWAY_CONTENT_POLICY,
   EXTERNAL_AGENT_MODEL_CONTENT_POLICY
 } from '@keeco/contracts';
+import { currentHostPlatform } from '@keeco/connections';
 import { meetsMinimumVersion } from './compatibility.js';
 import { externalModelRelay, type ExternalModelAccess } from './model-relay.js';
 import { approvedWorkspaceFileIO } from './approved-files.js';
@@ -12,11 +13,7 @@ import { access, mkdir, mkdtemp, rm, realpath, readFile } from 'node:fs/promises
 import { isAbsolute, join, relative } from 'node:path';
 import { userInfo } from 'node:os';
 import { newEntityId } from '@keeco/ids';
-import {
-  runtimeHostPlatform,
-  probePlatformIsolation,
-  workspaceFilesFromGrant
-} from '@keeco/agent-runtime';
+import { probePlatformIsolation, workspaceFilesFromGrant } from '@keeco/agent-runtime';
 import type { ExternalAgentStore, ExternalCall } from './store.js';
 import { AgentPresentation } from './agent-presentation.js';
 import { ActivityPublisher } from './activity-publisher.js';
@@ -63,7 +60,7 @@ export async function desktopAgentInstallation(
   const resourceRoot = join(applicationsRoot, `${name}.app/Contents/Resources`);
   // Windows installs register in the uninstall registry (any directory), not a
   // .app bundle; probe the installer's own record when enabled.
-  if (runtimeHostPlatform() === 'win32' && options.windowsRegistry !== false) {
+  if (currentHostPlatform() === 'win32' && options.windowsRegistry !== false) {
     const registered = await windowsDesktopAppInstallation(name, expected);
     if (registered) return registered;
     return { installed: false, verified: false, version: null, expected, resourceRoot };
@@ -90,7 +87,7 @@ export async function desktopAgentConfig(
   root: string
 ): Promise<DesktopAgentConnectionConfig | null> {
   if (configured !== undefined) return configured;
-  if (runtimeHostPlatform() !== 'darwin') return null;
+  if (currentHostPlatform() !== 'darwin') return null;
   const resourceRoot = `/Applications/${provider === 'zcode' ? 'ZCode' : 'WorkBuddy'}.app/Contents/Resources`;
   const executable =
     provider === 'zcode' ? process.execPath : '/Applications/WorkBuddy.app/Contents/MacOS/Electron';

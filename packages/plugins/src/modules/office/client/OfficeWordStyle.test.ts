@@ -5,8 +5,15 @@ import {
   underlineStyle,
   wordParagraphStyle,
   wordStyleChoices,
+  wordStyleLabel,
   wordTextStyle
 } from './OfficeWordStyle';
+
+it('prefers a built-in style label, then the declared name, then the id', () => {
+  expect(wordStyleLabel('Heading1', 'heading 1')).toBe('标题 1');
+  expect(wordStyleLabel('ThemeQuote', '引用样式')).toBe('引用样式');
+  expect(wordStyleLabel('CustomId')).toBe('CustomId');
+});
 
 it('labels the built-in styles and always offers both list styles', () => {
   const choices = wordStyleChoices([

@@ -76,9 +76,8 @@ test('every required job rejects missing, failed, cancelled and skipped results'
   jobs.scope = { result: 'success', outputs: { scope: 'system' } };
   jobs['external-content-scanner-macos'] = { result: 'skipped' };
   jobs['desktop-windows'] = { result: 'skipped' };
-  jobs['plugin-boundary'] = { result: 'skipped' };
   verifyJobs(jobs, false);
-  for (const name of requiredJobs.filter((name) => scopePolicy('system')[name])) {
+  for (const name of requiredJobs) {
     for (const result of [undefined, 'failure', 'cancelled', 'skipped']) {
       assert.throws(() => verifyJobs({ ...jobs, [name]: { result } }, false), /Required job/);
     }
@@ -236,6 +235,13 @@ test('every impact scope strictly requires selected jobs and rejects unplanned s
   assert.deepEqual(backendMatrix('docs'), []);
   assert.equal(backendMatrix('system').length, 10);
   assert.equal(backendMatrix('client').length, 4);
+  for (const scope of ['system', 'client']) {
+    const workers = backendMatrix(scope).map(({ worker }) => worker);
+    assert.deepEqual(
+      workers,
+      Array.from({ length: workers.length }, (_, index) => index + 1)
+    );
+  }
   assert.equal(scopePolicy('docs')['client-builds'], false);
   assert.equal(scopePolicy('client')['client-builds'], true);
   assert.equal(scopePolicy('client-docs')['client-builds'], true);
@@ -302,8 +308,8 @@ test('scope CLI emits the complete job and matrix contract without installing de
     const summaryText = readFileSync(summary, 'utf8');
     assert.ok(summaryText.includes(`CI impact scope: **${expected}**.`));
     if (expected === 'plugins') {
-      assert.match(summaryText, /Required jobs: plugin-boundary\./);
-      assert.doesNotMatch(summaryText, /source manifest/);
+      assert.match(summaryText, /Required jobs: prepare, source-checks, plugin-boundary, plugin-tests\./);
+      assert.doesNotMatch(summaryText, /client-tests|backend-tests|deployment-image/);
     }
   }
 });
@@ -351,11 +357,19 @@ test('documentation plans cannot disguise missing code suites or schedule unveri
   );
   assert.throws(
     () => validatePlan({ ...plan, groups: { hidden: ['tests/a.test.ts'] } }),
-    /Documentation/
+    /docs must not schedule/
   );
 });
 
-test('plugin-only verification requires the scope decision, the boundary and every heavy job skipped', () => {
+test('plugin-client changes still run the guards that scan plugin client source', () => {
+  const pluginClient = 'packages/plugins/src/modules/office/client/OfficeShapeGallery.tsx';
+  assert.equal(classifyPaths([pluginClient]), 'plugins');
+  const policy = scopePolicy('plugins');
+  assert.equal(policy.prepare, true, 'source-checks needs the prepared build');
+  assert.equal(policy['source-checks'], true, 'the client guards live in source-checks');
+});
+
+test('plugin-only verification runs source checks, boundary checks and plugin tests but skips unrelated heavy jobs', () => {
   const jobs = Object.fromEntries(
     [...requiredJobs, 'external-content-scanner-macos', 'desktop-windows'].map((name) => [
       name,
@@ -363,6 +377,9 @@ test('plugin-only verification requires the scope decision, the boundary and eve
     ])
   );
   jobs.scope = { result: 'success', outputs: { scope: 'plugins' } };
+  jobs.prepare = { result: 'success' };
+  jobs['source-checks'] = { result: 'success' };
+  jobs['plugin-tests'] = { result: 'success' };
   jobs['plugin-boundary'] = { result: 'success' };
   assert.equal(verifyJobs(jobs, true, true), 'plugins');
   for (const scope of [
@@ -373,8 +390,6 @@ test('plugin-only verification requires the scope decision, the boundary and eve
     assert.throws(() => verifyJobs({ ...jobs, scope }, false));
   for (const result of ['failure', 'cancelled', 'success', undefined])
     assert.throws(() => verifyJobs({ ...jobs, 'backend-tests': { result } }, false));
-  for (const result of ['failure', 'cancelled', 'skipped', undefined])
-    assert.throws(() => verifyJobs({ ...jobs, 'plugin-boundary': { result } }, false));
   assert.throws(() =>
     verifyJobs({ ...jobs, scope: { result: 'success', outputs: { scope: 'system' } } }, false)
   );
@@ -485,19 +500,19 @@ test('backend CI excludes dedicated files while their owning jobs and local disc
     ...definitions.sqlite.args,
     ...definitions['scanner-linux'].args.filter((arg) => !arg.startsWith('--'))
   ].sort();
-  assert.deepEqual(definitions['backend-unit-1'].excludeFiles, dedicated);
-  assert.deepEqual(definitions['backend-serial-1'].excludeFiles, dedicated);
+  assert.deepEqual(definitions['backend-unit'].excludeFiles, dedicated);
+  assert.deepEqual(definitions['backend-serial'].excludeFiles, dedicated);
   assert.equal(suiteEnvironment(definitions.sqlite).KEECO_CI_DEDICATED_TEST_EXCLUDES, undefined);
   assert.equal(
     suiteEnvironment(definitions['scanner-linux']).KEECO_CI_DEDICATED_TEST_EXCLUDES,
     undefined
   );
   assert.equal(
-    suiteEnvironment(definitions['backend-unit-1'], false).KEECO_CI_DEDICATED_TEST_EXCLUDES,
+    suiteEnvironment(definitions['backend-unit'], false).KEECO_CI_DEDICATED_TEST_EXCLUDES,
     undefined
   );
   const suite = {
-    ...definitions['backend-unit-1'],
+    ...definitions['backend-unit'],
     args: ['--project=unit', 'tests/setup-contract.test.ts', 'tests/boundaries.test.ts']
   };
   assert.deepEqual(discover(root, suite, join(directory, 'backend.json')), [
@@ -851,12 +866,12 @@ test('workflow matrices and final needs cover the registered suites', () => {
   const jobs = workflow.jobs;
   assert(Object.hasOwn(workflow.on, 'merge_group'));
   assert.equal(jobs.verify.if, '${{ always() }}');
-  for (const [name, job] of Object.entries(jobs)) {
-    if (['external-content-scanner-macos', 'desktop-windows'].includes(name)) continue;
-    assert(job['runs-on'].includes('self-hosted'), `${name} must use the self-hosted CI pool`);
-    const pool = ['scope', 'verify'].includes(name) ? 'keeco-linux' : 'keeco-prod';
-    assert(job['runs-on'].includes(pool), `${name} must select the ${pool} runner pool`);
-    assert(job['runs-on'].includes('isolated-docker'), `${name} must use isolated Docker`);
+  const routed = ['prepare', 'source-checks', 'client-tests', 'client-builds'];
+  for (const name of ['scope', 'verify', ...requiredJobs]) {
+    const expected = routed.includes(name)
+      ? "${{ needs.scope.outputs.build-runner || 'ubuntu-latest' }}"
+      : 'ubuntu-latest';
+    assert.equal(jobs[name]['runs-on'], expected, name);
   }
   const cancellation = parse(
     readFileSync(join(root, '.github/workflows/cancel-merged-pr-checks.yml'), 'utf8')
@@ -912,7 +927,7 @@ test('workflow matrices and final needs cover the registered suites', () => {
     assert.equal(
       step.if,
       step.with.pattern
-        ? "needs.scope.outputs.client-tests == 'true'"
+        ? "needs.scope.outputs.client-tests == 'true' || needs.scope.outputs.plugin-tests == 'true'"
         : "needs.scope.outputs.prepare == 'true'"
     );
   assert.deepEqual(jobs.verify.permissions, { contents: 'read', actions: 'write' });
@@ -939,9 +954,88 @@ test('workflow matrices and final needs cover the registered suites', () => {
   assert(
     jobs['backend-tests'].steps.indexOf(sandboxPreparation) <
       jobs['backend-tests'].steps.findIndex(
-        (step) => step.name === 'Run backend test shard with an isolated database'
+        (step) => step.name === 'Run backend queue with an isolated database'
       )
   );
+  const downloadPlan = jobs['backend-tests'].steps.find(
+    (step) => step.uses === 'actions/download-artifact@v4' && step.with?.path === '.local/ci/plan'
+  );
+  const backendTools = jobs['backend-tests'].steps.find((step) => step.id === 'tools');
+  const chromeSandbox = jobs['backend-tests'].steps.find(
+    (step) => step.name === 'Restore the packaged sandbox for standalone Chromium'
+  );
+  assert(downloadPlan, 'backend-tests must download the frozen test plan before selecting tools');
+  assert(backendTools, 'backend-tests must define id: tools before the Chrome sandbox step');
+  assert.equal(jobs['backend-tests'].env?.KEECO_TEST_CHROMIUM_NO_SANDBOX, '0');
+  const chromeInstall = jobs['backend-tests'].steps.find(
+    (step) => step.name === 'Prepare Chromium for browser integration tests'
+  );
+  assert(chromeInstall);
+  assert.doesNotMatch(chromeInstall.run, /--no-sandbox/);
+  assert.match(chromeInstall.run, /sudo -n true/);
+  assert.match(chromeInstall.run, /playwright install --with-deps chromium/);
+  assert.match(chromeInstall.run, /playwright install chromium/);
+  assert(chromeSandbox);
+  assert.equal(chromeSandbox.if, "steps.tools.outputs.attach == 'true'");
+  assert.doesNotMatch(chromeSandbox.run, /--no-sandbox/);
+  assert.match(chromeSandbox.run, /attach-probe-native/);
+  assert.match(chromeSandbox.run, /attach-probe-native\.err/);
+  assert.match(chromeSandbox.run, /cat "\$probe_err" >&2/);
+  assert.match(chromeSandbox.run, /md5sum --check --strict -/);
+  assert(
+    chromeSandbox.run.indexOf('timeout -k 5s 30s "$chrome"') <
+      chromeSandbox.run.indexOf('/opt/google/chrome/chrome-sandbox'),
+    'must probe native Chromium userns sandbox before falling back to the packaged SUID helper'
+  );
+  assert(
+    chromeSandbox.run.indexOf('md5sum --check --strict -') <
+      chromeSandbox.run.indexOf('sudo chmod 4755 "$helper"'),
+    'must verify chrome-sandbox checksum before setting the SUID bit'
+  );
+  assert(
+    jobs['backend-tests'].steps.indexOf(downloadPlan) <
+      jobs['backend-tests'].steps.indexOf(backendTools)
+  );
+  assert(
+    jobs['backend-tests'].steps.indexOf(backendTools) <
+      jobs['backend-tests'].steps.indexOf(chromeSandbox)
+  );
+  const toolProbeDir = mkdtempSync(join(tmpdir(), 'keeco-ci-tools-'));
+  try {
+    mkdirSync(join(toolProbeDir, '.local/ci/plan'), { recursive: true });
+    for (const [groups, expected] of [
+      [{ 'backend-unit': ['tests/interaction/attach.test.ts'], 'backend-serial': [] }, 'true'],
+      [
+        { 'backend-unit': [], 'backend-serial': ['tests/interaction/attach-invalidation.test.ts'] },
+        'true'
+      ],
+      [{ 'backend-unit': ['tests/a.test.ts'], 'backend-serial': ['tests/b.test.ts'] }, 'false'],
+      [{ 'backend-unit': ['tests/a.test.ts'] }, 'false'],
+      [{}, 'false']
+    ]) {
+      writeJson(join(toolProbeDir, '.local/ci/plan/plan.json'), { groups });
+      const output = join(toolProbeDir, 'github-output');
+      writeFileSync(output, '');
+      execFileSync('sh', ['-ec', backendTools.run], {
+        cwd: toolProbeDir,
+        env: { ...process.env, GITHUB_OUTPUT: output },
+        stdio: 'pipe'
+      });
+      assert.equal(readFileSync(output, 'utf8').trim(), `attach=${expected}`);
+    }
+  } finally {
+    rmSync(toolProbeDir, { recursive: true, force: true });
+  }
+  const setupUv = jobs['backend-tests'].steps.find(
+    (step) => typeof step.uses === 'string' && step.uses.startsWith('astral-sh/setup-uv@')
+  );
+  assert(setupUv);
+  assert.equal(setupUv.with?.['enable-cache'], false);
+  const kleinToolchain = jobs['backend-tests'].steps.find(
+    (step) => step.run === 'node scripts/ci/klein-toolchain.mjs'
+  );
+  assert(kleinToolchain);
+  assert.equal(kleinToolchain.if, undefined);
   const suites = suiteDefinitions(root, true, 'system', true);
   assert(!Object.hasOwn(suiteDefinitions(root, true), 'desktop-windows'));
   assert(!Object.hasOwn(suiteDefinitions(root, true, 'client', true), 'desktop-windows'));
@@ -949,6 +1043,7 @@ test('workflow matrices and final needs cover the registered suites', () => {
     jobs['backend-tests'].strategy.matrix,
     '${{ fromJSON(needs.scope.outputs.backend-matrix) }}'
   );
+  assert.equal(jobs['backend-tests'].strategy['max-parallel'], backendMatrix('system').length);
   assert(
     jobs['client-builds'].steps.some((step) => step.run === 'npm run bundle -w @keeco/client')
   );
@@ -958,16 +1053,25 @@ test('workflow matrices and final needs cover the registered suites', () => {
   const client = jobs['client-tests'].strategy.matrix.shard.map(
     (shard) => `client-${shard.split('/')[0]}`
   );
-  assert.deepEqual(
-    [...backend, ...client, 'sqlite', 'scanner-linux', 'scanner-macos', 'desktop-windows'].sort(),
-    Object.keys(suites).sort()
+  const nonMatrixSuites = Object.keys(suites).filter(
+    (name) => !name.startsWith('backend-') && !name.startsWith('client-')
   );
+  assert.equal(backend.length, backendMatrix('system').length);
+  assert.deepEqual(client.sort(), ['client-1', 'client-2']);
+  assert.deepEqual(nonMatrixSuites.sort(), [
+    'desktop-windows',
+    'plugin-unit',
+    'scanner-linux',
+    'scanner-macos',
+    'sqlite'
+  ]);
   assert.deepEqual(
     [...jobs.verify.needs].sort(),
     ['scope', ...requiredJobs, 'external-content-scanner-macos', 'desktop-windows'].sort()
   );
   for (const name of [
     'backend-tests',
+    'plugin-tests',
     'client-tests',
     'client-builds',
     'local-sqlite',

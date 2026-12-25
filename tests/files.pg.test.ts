@@ -225,7 +225,7 @@ suite('independent file catalog over existing document and attachment identities
   });
 });
 it('reports unconfigured storage honestly', async () => {
-  const server = Fastify();
+  const server = Fastify({ logger: { level: 'error' } });
   registerFileRoutes(server, { catalog: null, resolveActor: () => actor });
   const response = await server.inject({ method: 'GET', url: '/api/v1/files' });
   expect(response.statusCode).toBe(503);

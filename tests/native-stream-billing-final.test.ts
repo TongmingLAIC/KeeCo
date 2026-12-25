@@ -95,6 +95,30 @@ describe('final Anthropic streaming billing', () => {
       )
     ).toMatchObject({ promptTokens: 0, totalTokens: 1, cacheReadTokens: 0 });
   });
+  it('preserves message_start input and cache counts when message_delta emits null fields', async () => {
+    expect(
+      await replay(
+        {
+          input_tokens: 100,
+          cache_read_input_tokens: 30,
+          cache_creation_input_tokens: 20,
+          output_tokens: 0
+        },
+        {
+          input_tokens: null,
+          cache_read_input_tokens: null,
+          cache_creation_input_tokens: null,
+          output_tokens: 25
+        }
+      )
+    ).toMatchObject({
+      promptTokens: 150,
+      completionTokens: 25,
+      totalTokens: 175,
+      cacheReadTokens: 30,
+      cacheWriteTokens: 20
+    });
+  });
   it('uses declared OpenAI billing semantics without double-counting wrapped cache tokens', async () => {
     expect(
       await replay(

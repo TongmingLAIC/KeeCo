@@ -120,3 +120,22 @@ export function isKnowledgeSubscription(
     selection.cordis.packageKey === 'knowledge-subscription'
   );
 }
+const briefHistoryEntrySchema = z.object({
+  id: z.string(),
+  sessionId: id,
+  itemId: z.string(),
+  artifactId: id,
+  publishedAt: z.iso.datetime(),
+  title: z.string(),
+  headlines: z.array(z.string()),
+  /** The plan the host sealed the brief to. Absent on a brief made without one. */
+  planId: z.string().optional()
+});
+
+export const briefHistoryPageSchema = z.object({
+  issues: z.array(briefHistoryEntrySchema),
+  next: z.string().nullable()
+});
+
+export type BriefHistoryEntry = z.infer<typeof briefHistoryEntrySchema>;
+export type BriefHistoryPage = z.infer<typeof briefHistoryPageSchema>;

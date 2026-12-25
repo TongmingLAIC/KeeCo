@@ -8,6 +8,13 @@
   color: var(--keeco-color-text-secondary);
 }
 
+.tm-search-input.tm-search-input-mobile {
+  background: var(--keeco-mobile-paper, var(--keeco-color-bg-container));
+  &:focus-within {
+    box-shadow: var(--keeco-shadow-focus);
+  }
+}
+
 /* A suffix must fit the input line box instead of increasing the field height. */
 .tm-search-input .tm-search-input-action.ant-btn {
   flex: none;
@@ -57,6 +64,50 @@
 }
 .tm-search-input-picker input::placeholder {
   color: var(--keeco-color-text-tertiary);
+}
+
+.tm-search-input.tm-search-input-catalog {
+  height: 38px;
+  padding-inline: 38px 12px;
+  background: var(--keeco-search-background, var(--keeco-color-bg-fill));
+  border-color: transparent;
+  border-radius: var(--keeco-radius-lg);
+  font-size: calc(var(--keeco-font-body) - 1px);
+}
+.tm-search-input.tm-search-input-reserve-hint {
+  padding-inline-end: 40px;
+}
+.tm-search-input-catalog:focus-within {
+  border-color: var(--keeco-search-focus, var(--keeco-color-primary));
+}
+.tm-search-input-catalog::placeholder,
+.tm-search-input-catalog input::placeholder {
+  color: var(--keeco-search-placeholder, var(--keeco-color-text-secondary));
+}
+
+.tm-search-input.tm-search-input-large {
+  min-height: 40px;
+  border-radius: var(--keeco-radius-md);
+}
+
+.tm-search-input.tm-search-input-console-toolbar {
+  height: var(--keeco-search-height, calc(var(--keeco-space-8) + var(--keeco-space-1)));
+  min-height: var(--keeco-search-height, calc(var(--keeco-space-8) + var(--keeco-space-1)));
+  border-radius: var(--keeco-search-radius, var(--keeco-radius-lg));
+}
+.tm-search-input.tm-search-input-resource-filter {
+  padding-inline: var(--keeco-space-3);
+  border-radius: var(--keeco-radius-lg);
+}
+.tm-search-input-resource-filter input::placeholder {
+  color: var(--keeco-color-text-tertiary);
+}
+.tm-search-input-console-toolbar:not(:focus-within):not(:hover) {
+  background: var(--keeco-search-background, var(--keeco-color-bg-container));
+  border-color: transparent;
+}
+.tm-search-input-console-toolbar input::placeholder {
+  color: var(--keeco-search-placeholder, var(--keeco-color-text-tertiary));
 }
 
 .tm-search-input.tm-search-input-mobile {

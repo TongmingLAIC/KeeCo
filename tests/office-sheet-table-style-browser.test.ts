@@ -21,7 +21,11 @@ test('paints changed table styles in the sheet grid and preserves direct formatt
       '@keeco/components': resolve('src/client/components'),
       '@keeco/shared': resolve('src/client/shared')
     },
-    define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' }
+    define: {
+      'process.env.NODE_ENV': '"production"',
+      'import.meta.env': '{}',
+      'import.meta.url': '"http://localhost/"'
+    }
   });
   const css = (
     await Promise.all(

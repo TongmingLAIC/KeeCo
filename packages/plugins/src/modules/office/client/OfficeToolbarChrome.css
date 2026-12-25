@@ -944,7 +944,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
 }
-.office-ppt-template-grid button.keeco-button {
+.office-ppt-template-grid .office-ppt-template-option {
   justify-content: flex-start;
   width: 100%;
   height: auto;

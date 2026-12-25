@@ -22,6 +22,7 @@ import {
 import { ProjectError } from '@keeco/session/portable';
 import { type ProjectGitCommandResult } from '@keeco/session';
 import { ContainerRepositoryGitRuntime } from './repository-git-runtime.js';
+import { currentHostPlatform } from '@keeco/connections';
 
 type Input = Parameters<RepositoryCloneRunner['run']>[0];
 const targetChanged = () =>

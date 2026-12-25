@@ -419,6 +419,7 @@ function Dashboard({
   const mobile = useMobileForm();
   const filters = (
     <Button
+      presentation="secondary-surface"
       className="monitor-filter"
       variant="outlined"
       aria-haspopup="dialog"

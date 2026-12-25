@@ -14,7 +14,8 @@ import {
   ConfirmActionButton,
   Input,
   Select,
-  StatusNotice
+  StatusNotice,
+  UnifiedSearchInput
 } from '@keeco/components/basic';
 import { apiGet } from '@keeco/shared/api/client';
 import { useSelfExecutionModels } from '@keeco/shared/hooks';
@@ -74,29 +75,23 @@ function ChatPicker({ value, disabled, set }: EditorProps) {
   };
   return (
     <div className="kee-feishu-body">
-      <label>
-        {copy('指定群聊（最多 8 个）')}
-        <Input
-          aria-label={copy('指定群聊')}
-          value={input}
-          disabled={disabled || value.chatIds.length >= 8}
-          maxLength={103}
-          placeholder={copy('搜索群名，或输入 oc_ 开头的群 ID')}
-          onChange={(e) => setInput(e.target.value)}
-          onPressEnter={run}
-          suffix={
-            <Button
-              size="small"
-              type="text"
-              loading={search.isPending}
-              disabled={!canSearch}
-              onClick={run}
-            >
-              {copy(isId ? '添加' : '搜索')}
-            </Button>
-          }
-        />
-      </label>
+      <div className="kee-feishu-chat-picker">
+        <label>
+          {copy('指定群聊（最多 8 个）')}
+          <UnifiedSearchInput
+            aria-label={copy('指定群聊')}
+            value={input}
+            disabled={disabled || value.chatIds.length >= 8}
+            maxLength={103}
+            placeholder={copy('搜索群名，或输入 oc_ 开头的群 ID')}
+            onChange={setInput}
+            onPressEnter={run}
+          />
+        </label>
+        <Button loading={search.isPending} disabled={!canSearch} onClick={run}>
+          {copy(isId ? '添加' : '搜索')}
+        </Button>
+      </div>
       {!isId && query.length > 64 && (
         <p className="kee-card-state">{copy('群名最多输入 64 个字符。')}</p>
       )}

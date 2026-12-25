@@ -96,7 +96,9 @@ abstract class SqlFairScheduler implements FairScheduler {
         sql: `DELETE FROM resource_dispatch_queue WHERE state='queued' AND expires<=${this.nowSql}`
       },
       {
-        sql: `UPDATE resource_dispatch_queue SET state='active' WHERE id=? AND state='queued'
+        // Mark newly promoted rows with expires=-1 inside this transaction so a
+        // duplicate claim() on an already-active id never advances serial/served.
+        sql: `UPDATE resource_dispatch_queue SET state='active', expires=-1 WHERE id=? AND state='queued'
         AND (SELECT count(*) FROM resource_dispatch_queue active WHERE active.resource=resource_dispatch_queue.resource AND active.state='active')
           < (SELECT capacity FROM resource_dispatch_policy WHERE resource=resource_dispatch_queue.resource)
         AND id=(SELECT q.id FROM resource_dispatch_queue q
@@ -109,12 +111,16 @@ abstract class SqlFairScheduler implements FairScheduler {
       },
       {
         sql: `UPDATE resource_dispatch_policy SET serial=serial+1 WHERE resource IN
-        (SELECT resource FROM resource_dispatch_queue WHERE id=? AND state='active')`,
+        (SELECT resource FROM resource_dispatch_queue WHERE id=? AND state='active' AND expires=-1)`,
         params: [id]
       },
       {
         sql: `UPDATE resource_dispatch_actors SET served=(SELECT serial FROM resource_dispatch_policy p WHERE p.resource=resource_dispatch_actors.resource)
-        WHERE EXISTS(SELECT 1 FROM resource_dispatch_queue q WHERE q.id=? AND q.state='active' AND q.resource=resource_dispatch_actors.resource AND q.actor=resource_dispatch_actors.actor)`,
+        WHERE EXISTS(SELECT 1 FROM resource_dispatch_queue q WHERE q.id=? AND q.state='active' AND q.expires=-1 AND q.resource=resource_dispatch_actors.resource AND q.actor=resource_dispatch_actors.actor)`,
+        params: [id]
+      },
+      {
+        sql: `UPDATE resource_dispatch_queue SET expires=0 WHERE id=? AND state='active' AND expires=-1`,
         params: [id]
       }
     ]);
@@ -202,6 +208,21 @@ export class SchedulingCapacityError extends Error {
     super('resource_dispatch_capacity_exceeded');
   }
 }
+function waitForPoll(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal!.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 /** Cancellation while queued releases only this request, before any side effect. */
 export async function awaitScheduling(
   scheduler: FairScheduler,
@@ -220,7 +241,7 @@ export async function awaitScheduling(
         return () => scheduler.release(input.id);
       }
       if (Date.now() >= deadline) throw new SchedulingCapacityError();
-      await new Promise<void>((resolve) => setTimeout(resolve, pollMs));
+      await waitForPoll(Math.min(pollMs, Math.max(1, deadline - Date.now())), signal);
       pollMs = Math.min(250, pollMs * 1.5);
     }
   } catch (error) {

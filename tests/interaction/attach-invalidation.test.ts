@@ -73,7 +73,13 @@ interface AttachHost {
 async function startAttachHost(site: SyntheticSite, dataDir: string): Promise<AttachHost> {
   const host = spawn(
     chromium.executablePath(),
-    ['--remote-debugging-port=0', `--user-data-dir=${dataDir}`, ...HOST_FLAGS, 'about:blank'],
+    [
+      ...(process.env.KEECO_TEST_CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox'] : []),
+      '--remote-debugging-port=0',
+      `--user-data-dir=${dataDir}`,
+      ...HOST_FLAGS,
+      'about:blank'
+    ],
     { stdio: ['ignore', 'ignore', 'pipe'] }
   );
   const wsUrl = await new Promise<string>((resolve, reject) => {
@@ -90,7 +96,10 @@ async function startAttachHost(site: SyntheticSite, dataDir: string): Promise<At
         resolve(/(ws:\/\/\S+)/.exec(line)![1]!);
       }
     });
-    host.on('exit', () => reject(new Error('host browser exited during startup')));
+    host.once('exit', (code, signal) => {
+      clearTimeout(timer);
+      reject(new Error(`host browser exited during startup (${code ?? signal}): ${buffer.trim()}`));
+    });
   });
   const bootstrap = await chromium.connectOverCDP(wsUrl, { timeout: 30_000 });
   try {

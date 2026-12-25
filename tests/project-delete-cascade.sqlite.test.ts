@@ -148,25 +148,33 @@ it('previews and hard-deletes a project with its sessions, facts and ladder-crea
       code: 'project_denied'
     });
     expect(
-      (await db.query('SELECT count(*) AS total FROM sessions WHERE id IN (?,?)', [
-        ladderSessions[0],
-        ladderSessions[1]
-      ])).rows[0]!['total']
+      (
+        await db.query('SELECT count(*) AS total FROM sessions WHERE id IN (?,?)', [
+          ladderSessions[0],
+          ladderSessions[1]
+        ])
+      ).rows[0]!['total']
     ).toBe(0);
     expect(
-      (await db.query('SELECT count(*) AS total FROM project_sessions WHERE project_id=?', [
-        ladder.id
-      ])).rows[0]!['total']
+      (
+        await db.query('SELECT count(*) AS total FROM project_sessions WHERE project_id=?', [
+          ladder.id
+        ])
+      ).rows[0]!['total']
     ).toBe(0);
     expect(
-      (await db.query('SELECT count(*) AS total FROM session_inputs WHERE session_id=?', [
-        ladderSessions[0]
-      ])).rows[0]!['total']
+      (
+        await db.query('SELECT count(*) AS total FROM session_inputs WHERE session_id=?', [
+          ladderSessions[0]
+        ])
+      ).rows[0]!['total']
     ).toBe(0);
     expect(
-      (await db.query('SELECT count(*) AS total FROM session_items WHERE session_id=?', [
-        ladderSessions[0]
-      ])).rows[0]!['total']
+      (
+        await db.query('SELECT count(*) AS total FROM session_items WHERE session_id=?', [
+          ladderSessions[0]
+        ])
+      ).rows[0]!['total']
     ).toBe(0);
     // The chosen folder's project survives with its session and disk folder.
     expect((await projects.get(actor, chosen.id)).id).toBe(chosen.id);

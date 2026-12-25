@@ -4,7 +4,6 @@
 @container admin-content (min-width: 768px) {
   .console-home .enterprise-home-trend-title,
   .console-home .enterprise-home-trend-picker.keeco-button {
-    font-size: var(--console-heading-size);
   }
   .console-home .enterprise-home-trend .keeco-management-range-preset {
     min-width: calc(var(--console-header-height) - var(--keeco-space-1) / 2);

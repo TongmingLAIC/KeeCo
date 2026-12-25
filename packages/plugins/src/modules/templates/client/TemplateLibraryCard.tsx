@@ -126,6 +126,7 @@ export function TemplateLibraryCard({
         {reason && <span id={reasonId}>{reason}</span>}
         <Button
           type="primary"
+          presentation="catalog-footer-primary"
           aria-describedby={nameId}
           disabled={Boolean(disabledReason)}
           title={disabledReason}
@@ -136,6 +137,7 @@ export function TemplateLibraryCard({
         <Button
           color="primary"
           variant="outlined"
+          presentation="catalog-footer-secondary"
           aria-describedby={nameId}
           disabled={Boolean(previewDisabledReason)}
           title={previewDisabledReason}

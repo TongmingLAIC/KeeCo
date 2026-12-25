@@ -19,8 +19,8 @@ const kinds: Record<string, string> = {
   skill: '技能'
 };
 const layers: Record<string, string> = { team: '团队共享', member: '个人' };
-const label = (value: string, vocabulary: Record<string, string>) =>
-  Object.hasOwn(vocabulary, value) ? copy(vocabulary[value]) : value;
+const label = (value: string, vocabulary: Record<string, string>, fallback: string) =>
+  Object.hasOwn(vocabulary, value) ? copy(vocabulary[value]) : copy(fallback);
 
 function date(value?: string) {
   if (!value) return '';
@@ -50,13 +50,13 @@ export function MemoryLibraryMemories({
   const rows = data.results.filter(
     (row) => (!kind || row.kind === kind) && (!layer || row.layer === layer)
   );
-  const options = (key: 'kind' | 'layer', names: Record<string, string>) =>
+  const options = (key: 'kind' | 'layer', names: Record<string, string>, fallback: string) =>
     Array.from(
       new Set(data.results.map((row) => row[key]).filter((value): value is string => !!value)),
-      (value) => ({ value, label: label(value, names) })
+      (value) => ({ value, label: label(value, names, fallback) })
     );
-  const kindOptions = options('kind', kinds);
-  const layerOptions = options('layer', layers);
+  const kindOptions = options('kind', kinds, '其他类型');
+  const layerOptions = options('layer', layers, '其他归属');
   const paged =
     !query && data.total !== undefined && (offset > 0 || data.total > data.results.length);
   return (
@@ -100,10 +100,10 @@ export function MemoryLibraryMemories({
                 <span className="library-reading-meta">
                   {hit.kind && (
                     <span className="library-kind" data-kind={hit.kind}>
-                      {label(hit.kind, kinds)}
+                      {label(hit.kind, kinds, '其他类型')}
                     </span>
                   )}
-                  {hit.layer && <span>{label(hit.layer, layers)}</span>}
+                  {hit.layer && <span>{label(hit.layer, layers, '其他归属')}</span>}
                   {hit.person && <span>{hit.person}</span>}
                   {date(hit.createdAt) && (
                     <time dateTime={hit.createdAt}>{date(hit.createdAt)}</time>
@@ -147,8 +147,8 @@ export function MemoryLibraryMemories({
             </p>
             <dl>
               {[
-                [copy('记忆类型'), label(selected.kind, kinds)],
-                [copy('记忆归属'), selected.layer && label(selected.layer, layers)],
+                [copy('记忆类型'), label(selected.kind, kinds, '其他类型')],
+                [copy('记忆归属'), selected.layer && label(selected.layer, layers, '其他归属')],
                 [copy('成员'), selected.person],
                 [copy('来源智能体'), selected.agent],
                 [copy('写入时间'), date(selected.createdAt)],

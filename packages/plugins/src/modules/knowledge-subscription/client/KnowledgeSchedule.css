@@ -87,7 +87,7 @@
   text-align: end;
   color: var(--keeco-catalog-heading);
 }
-.knowledge-schedule .knowledge-schedule-values dd :is(button, a) {
+.knowledge-schedule .knowledge-schedule-values dd > a {
   font: inherit;
   padding: 0;
   background: none;
@@ -172,7 +172,7 @@
 .knowledge-schedule
   :is(
     .knowledge-schedule-next:hover strong,
-    .knowledge-schedule-values dd :is(button, a):hover,
+    .knowledge-schedule-values dd > a:hover,
     .knowledge-schedule-history a:hover b
   ) {
   color: var(--keeco-catalog-accent);

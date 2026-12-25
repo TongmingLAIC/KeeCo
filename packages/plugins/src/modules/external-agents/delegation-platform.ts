@@ -1,4 +1,5 @@
-import { runtimeHostPlatform, probePlatformIsolation } from '@keeco/agent-runtime';
+import { probePlatformIsolation } from '@keeco/agent-runtime';
+import { currentHostPlatform } from '@keeco/connections';
 import { isNativeAcpProvider } from './native-acp-config.js';
 
 /**
@@ -10,8 +11,9 @@ import { isNativeAcpProvider } from './native-acp-config.js';
  * sealing the whole host catalog into their graph.
  */
 export function externalAgentDelegationPlatformSupported(provider: string): boolean {
-  if (isNativeAcpProvider(provider)) return runtimeHostPlatform() === 'darwin';
+  const platform = currentHostPlatform();
+  if (isNativeAcpProvider(provider)) return platform === 'darwin';
   if (['opencode', 'zcode', 'workbuddy'].includes(provider))
     return probePlatformIsolation().osIsolation;
-  return runtimeHostPlatform() !== 'win32';
+  return platform !== 'win32';
 }

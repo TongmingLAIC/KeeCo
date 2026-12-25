@@ -28,8 +28,9 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       ![fixture.admin, fixture.community].every((url) => /^http:\/\/127\.0\.0\.1:\d+$/.test(url))
     )
       throw new Error('Community acceptance requires isolated loopback endpoints');
-    const { app, pool, cookieOf, close, installConsole } = await cloudCredentialWorld(
-      fixture
+    const { app, pool, cookieOf, close, installConsole } = await cloudCredentialWorld({
+      maxConnections: 8,
+      ...(fixture
         ? {
             pluginCommunity: {
               origin: fixture.community,
@@ -37,8 +38,14 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
               identityKeyFile: fixture.identityKeyFile
             }
           }
-        : {}
-    );
+        : {})
+    });
+    // A response the server destroys mid-request names no route of its own.
+    const inject = app.inject.bind(app);
+    app.inject = ((options: { method?: string; url: string }) =>
+      inject(options as never).catch((error: unknown) => {
+        throw new Error(`${options.method ?? 'GET'} ${options.url} :: ${String(error)}`);
+      })) as typeof app.inject;
     try {
       const tenantId = newEntityId();
       const otherTenant = newEntityId();

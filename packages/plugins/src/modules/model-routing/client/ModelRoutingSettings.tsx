@@ -94,7 +94,7 @@ function RoutingForm({ subjectId, inactive = false }: SettingsProps) {
     return { value, label: [label, provider, duplicate && value].filter(Boolean).join(' · ') };
   });
   const model = (id: string) => models.find((item) => item.value === id);
-  const label = (id: string) => model(id)?.label ?? id;
+  const label = (id: string) => model(id)?.label ?? copy('模型已失效');
   const strategy = current.strategy ?? (query.data.settings.revision ? 'cost' : undefined);
   const active = current.mode !== 'off';
   const ids = current.candidates;

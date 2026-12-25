@@ -973,6 +973,7 @@ function SessionComposerContent({
       onQueueEditSettled?.();
       return;
     }
+    const draftBeforeEdit = valueRef.current;
     setQueueEdit((current) => {
       const preserveStash =
         current &&
@@ -982,7 +983,7 @@ function SessionComposerContent({
       return {
         inputId: queued.id,
         key: queueEditRequest.key,
-        stash: preserveStash ? current.stash : valueRef.current
+        stash: preserveStash ? current.stash : draftBeforeEdit
       };
     });
     valueRef.current = queued.text;
@@ -1004,7 +1005,12 @@ function SessionComposerContent({
       onQueueEditSettled?.();
     }
   }, [queueEdit, editingQueued]);
-  const settleQueueEdit = () => {
+  const settleQueueEdit = (draft?: string) => {
+    if (draft !== undefined) {
+      valueRef.current = draft;
+      setValue(draft);
+      persist(draft);
+    }
     setQueueEdit(undefined);
     onQueueEditSettled?.();
   };
@@ -1501,10 +1507,12 @@ function SessionComposerContent({
         queueEditSubmissionRef.current = operationScope;
         setQueueEditSubmitScope(operationScope);
         setSubmitFailure(undefined);
+        const editIsCurrent = () =>
+          activeScope.current === operationScope && lastQueueEditKey.current === editingQueued.key;
         try {
           await session.editQueued(editingQueued.inputId, text);
         } catch (error) {
-          if (activeScope.current !== operationScope) return;
+          if (!editIsCurrent()) return;
           setSubmitFailure(
             error instanceof Error && error.message
               ? error.message
@@ -1517,13 +1525,8 @@ function SessionComposerContent({
           }
           setQueueEditSubmitScope((current) => (current === operationScope ? undefined : current));
         }
-        if (activeScope.current !== operationScope) return;
-        if (valueRef.current === value) {
-          valueRef.current = '';
-          setValue('');
-          persist('');
-        }
-        settleQueueEdit();
+        if (!editIsCurrent()) return;
+        settleQueueEdit(valueRef.current === value ? editingQueued.stash : undefined);
         return;
       }
       if (
@@ -2737,11 +2740,7 @@ function SessionComposerContent({
                       aria-label={interfaceCopy('取消编辑排队消息')}
                       disabled={session.submitting || queueEditSubmitting}
                       onClick={() => {
-                        // Cancelling hands back the draft that was set aside.
-                        valueRef.current = editingQueued.stash;
-                        setValue(editingQueued.stash);
-                        persist(editingQueued.stash);
-                        settleQueueEdit();
+                        settleQueueEdit(editingQueued.stash);
                         composerInput.current?.focus();
                       }}
                     >

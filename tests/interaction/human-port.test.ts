@@ -186,7 +186,9 @@ describe.skipIf(!chromiumReady)('WP06 human port (real browser)', () => {
       if (capture.transformRevision) castRevisions.push(capture.transformRevision);
     });
     try {
-      expect(await agent({ kind: 'activate', target: await node('Open details') })).toMatchObject({
+      await expect.poll(() => castRevisions.includes(provider.transformRevision(id)!)).toBe(true);
+      const activation = await agent({ kind: 'activate', target: await node('Open details') });
+      expect(activation, JSON.stringify(activation)).toMatchObject({
         receipt: { execution: 'completed' }
       });
       await expect.poll(async () => (await active()).url).toBe(site.baseUrl + '/detail');

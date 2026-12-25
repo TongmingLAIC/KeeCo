@@ -145,11 +145,10 @@ async function pdfOutline(pdf: PDFDocumentProxy): Promise<PdfOutlineEntry[]> {
       if (entries.length >= OUTLINE_LIMIT) return;
       const item = node as Record<string, unknown>;
       const title = typeof item['title'] === 'string' ? item['title'].trim() : '';
-      if (!title) continue;
-      const page = await outlinePage(pdf, item['dest']);
-      entries.push({ title: title.slice(0, 200), page, level });
+      const page = await (title ? outlinePage(pdf, item['dest']) : 0);
+      if (title) entries.push({ title: title.slice(0, 200), page, level });
       if (entries.length >= OUTLINE_LIMIT) return;
-      await visit(item['items'], level + 1);
+      await visit(item['items'], title ? level + 1 : level);
     }
   };
   await visit(raw, 0);

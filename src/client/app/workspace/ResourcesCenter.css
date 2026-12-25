@@ -94,7 +94,7 @@
   padding: var(--keeco-space-1) var(--keeco-space-3);
   color: var(--keeco-color-text-body);
   text-decoration: none;
-  border-radius: var(--keeco-radius-md);
+  border-radius: var(--keeco-radius-sm);
   font-size: var(--keeco-font-body);
   font-weight: var(--keeco-weight-regular);
 }

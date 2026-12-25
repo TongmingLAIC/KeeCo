@@ -99,7 +99,62 @@ export interface InstalledContent {
 const MANIFEST_NAME = 'keeco-package.json';
 
 function encodeName(name: string): string {
+  if (!name || name === '.' || name === '..' || name.includes('\0')) {
+    throw new HarnessOperationError({
+      code: HarnessErrorCode.packageDigestMismatch,
+      phase: 'validate',
+      reason: `invalid package store segment: ${name}`,
+      retryable: false
+    });
+  }
   return name.replace(/[^a-zA-Z0-9._-]/g, (ch) => '%' + ch.charCodeAt(0).toString(16));
+}
+
+function validatePathSegment(value: string, label: string): string {
+  if (
+    !value ||
+    value === '.' ||
+    value === '..' ||
+    value.includes('/') ||
+    value.includes('\\') ||
+    value.includes('\0') ||
+    /^[A-Za-z]:/.test(value)
+  ) {
+    throw new HarnessOperationError({
+      code: HarnessErrorCode.packageDigestMismatch,
+      phase: 'validate',
+      reason: `invalid package store ${label}: ${value}`,
+      retryable: false
+    });
+  }
+  return value;
+}
+
+function validateArchiveEntryPath(rawPath: string): string {
+  if (
+    !rawPath ||
+    rawPath.includes('\0') ||
+    rawPath.includes('\\') ||
+    isAbsolute(rawPath) ||
+    /^[A-Za-z]:/.test(rawPath)
+  ) {
+    throw new HarnessOperationError({
+      code: HarnessErrorCode.packageDigestMismatch,
+      phase: 'acquire',
+      reason: `archive path escapes its root: ${rawPath}`,
+      retryable: false
+    });
+  }
+  const segments = rawPath.split('/');
+  if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
+    throw new HarnessOperationError({
+      code: HarnessErrorCode.packageDigestMismatch,
+      phase: 'acquire',
+      reason: `archive path must be normalized and relative: ${rawPath}`,
+      retryable: false
+    });
+  }
+  return rawPath;
 }
 
 /**
@@ -177,8 +232,8 @@ export class PackageStore {
       this.root,
       'packages',
       encodeName(descriptor.name),
-      descriptor.version,
-      descriptor.contentDigest.slice(0, 16)
+      validatePathSegment(descriptor.version, 'version'),
+      validatePathSegment(descriptor.contentDigest.slice(0, 16), 'contentDigest')
     );
   }
 
@@ -218,7 +273,12 @@ export class PackageStore {
    * corrupt state and fails loud (never a silent pick).
    */
   async findContentDir(name: string, version: string): Promise<string | undefined> {
-    const versionDir = join(this.root, 'packages', encodeName(name), version);
+    const versionDir = join(
+      this.root,
+      'packages',
+      encodeName(name),
+      validatePathSegment(version, 'version')
+    );
     let digests: string[];
     try {
       digests = await readdir(versionDir);
@@ -320,28 +380,21 @@ export class PackageStore {
           reason: `archive exceeds ${this.limits.maxEntries} entries`,
           retryable: false
         });
-      if (!entry.path || isAbsolute(entry.path) || entry.path.split('/').includes('..'))
-        throw new HarnessOperationError({
-          code: HarnessErrorCode.packageDigestMismatch,
-          phase: 'acquire',
-          reason: `archive path escapes its root: ${entry.path}`,
-          retryable: false
-        });
-      if (entry.path === MANIFEST_NAME)
+      const entryPath = validateArchiveEntryPath(entry.path);
+      const entryKey = entryPath.toLowerCase();
+      if (entryKey === MANIFEST_NAME)
         throw new Error('Archive cannot replace the content manifest');
-      if (seen.has(entry.path))
+      if (seen.has(entryKey))
         throw new HarnessOperationError({
           code: HarnessErrorCode.packageDigestMismatch,
           phase: 'acquire',
           reason: `duplicate archive path ${entry.path}`,
           retryable: false
         });
-      seen.add(entry.path);
-      const destination = resolve(target, entry.path);
-      if (
-        relative(target, destination).startsWith('..') ||
-        isAbsolute(relative(target, destination))
-      )
+      seen.add(entryKey);
+      const destination = resolve(target, entryPath);
+      const inside = relative(target, destination);
+      if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside))
         throw new HarnessOperationError({
           code: HarnessErrorCode.packageDigestMismatch,
           phase: 'acquire',
@@ -446,7 +499,19 @@ export class PackageStore {
     descriptor: Pick<PackageDescriptor, 'name' | 'version' | 'contentDigest'>,
     dependencyName: string
   ): Promise<boolean> {
-    const nested = join(this.contentDir(descriptor), 'node_modules', ...dependencyName.split('/'));
+    if (!dependencyName || dependencyName.includes('\\') || dependencyName.includes('\0')) {
+      return false;
+    }
+    const segments = dependencyName.split('/');
+    if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
+      return false;
+    }
+    const nodeModulesRoot = resolve(this.contentDir(descriptor), 'node_modules');
+    const nested = resolve(nodeModulesRoot, ...segments);
+    const inside = relative(nodeModulesRoot, nested);
+    if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
+      return false;
+    }
     return stat(join(nested, 'package.json'))
       .then(() => true)
       .catch(() => false);

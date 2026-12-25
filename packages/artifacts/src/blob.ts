@@ -31,22 +31,6 @@ export function byteReaderFromStream(
   // destroy() (autoDestroy), so awaiting this promise is a real release
   // confirmation, not an assumption that a generator's return reached the
   // underlying byte source.
-  let confirmClose!: () => void;
-  const closed = new Promise<void>((resolve) => {
-    confirmClose = resolve;
-  });
-  stream.once('close', confirmClose);
-  // E01 round-8 — release failures are settlement facts, not noise. The only
-  // EXPECTED stream error is the deliberate cancel's destroy(error); every
-  // other error (e.g. EIO while closing) is recorded and surfaces through
-  // close()'s settlement — a release that failed is never reported as
-  // confirmed. The listener also keeps a destroy() outside active iteration
-  // from crashing the process.
-  let releaseError: Error | null = null;
-  let canceled = false;
-  stream.once('error', (error) => {
-    if (!canceled) releaseError = error;
-  });
   let released = false;
   let closing: Promise<void> | null = null;
   const detach = () => {
@@ -61,17 +45,46 @@ export function byteReaderFromStream(
     canceled = true;
     stream.destroy(new Error('artifact byte read canceled'));
   };
-  if (signal !== null) {
+  let confirmClose!: () => void;
+  const closed = new Promise<void>((resolve) => {
+    confirmClose = resolve;
+  });
+  if (stream.closed) {
+    confirmClose();
+  } else {
+    stream.once('close', () => {
+      detach();
+      confirmClose();
+    });
+  }
+  // E01 round-8 — release failures are settlement facts, not noise. The only
+  // EXPECTED stream error is the deliberate cancel's destroy(error); every
+  // other error (e.g. EIO while closing) is recorded and surfaces through
+  // close()'s settlement — a release that failed is never reported as
+  // confirmed. The listener also keeps a destroy() outside active iteration
+  // from crashing the process.
+  let releaseError: Error | null = null;
+  let canceled = false;
+  stream.once('error', (error) => {
+    if (!canceled) releaseError = error;
+  });
+  if (signal !== null && !stream.closed) {
     if (signal.aborted) onAbort();
     else signal.addEventListener('abort', onAbort, { once: true });
   }
   return {
     next() {
       if (closing !== null) return Promise.resolve({ done: true, value: undefined });
-      return iterator.next().then((result) => {
-        if (result.done) detach(); // natural end: give the borrowed signal back
-        return result;
-      });
+      return iterator.next().then(
+        (result) => {
+          if (result.done) detach(); // natural end: give the borrowed signal back
+          return result;
+        },
+        (error) => {
+          detach();
+          throw error;
+        }
+      );
     },
     close() {
       if (closing === null) {
@@ -328,7 +341,10 @@ export class InMemoryBlobStore implements ArtifactBlobStore {
       // In-memory bytes never block on IO, so an abort can only land between
       // pulls: the flag ends the read on the next settle, per the contract.
       next() {
-        if (closed || delivered) return Promise.resolve({ done: true, value: undefined });
+        if (closed || delivered) {
+          detach();
+          return Promise.resolve({ done: true, value: undefined });
+        }
         delivered = true;
         return Promise.resolve({ done: false, value: copy });
       },

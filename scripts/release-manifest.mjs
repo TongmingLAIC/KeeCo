@@ -9,9 +9,17 @@ const manifestPath = 'release-manifest.json';
 const mode = process.argv[2];
 if (
   process.argv.length > 3 ||
-  ![undefined, '--verify-source', '--with-artifacts', '--verify-artifacts'].includes(mode)
+  ![
+    undefined,
+    '--verify-source',
+    '--with-artifacts',
+    '--refresh-artifacts',
+    '--verify-artifacts'
+  ].includes(mode)
 ) {
-  throw new Error('Expected --verify-source, --with-artifacts, --verify-artifacts or no argument');
+  throw new Error(
+    'Expected --verify-source, --with-artifacts, --refresh-artifacts, --verify-artifacts or no argument'
+  );
 }
 
 function records(files) {
@@ -47,6 +55,13 @@ if (mode === '--verify-artifacts') {
   if (!saved.artifacts?.length || JSON.stringify(builtFiles()) !== JSON.stringify(saved.artifacts))
     throw new Error('Build output does not match the recorded artifacts');
   console.log(`Verified ${saved.artifacts.length} artifacts in ${saved.release}`);
+} else if (mode === '--refresh-artifacts') {
+  const saved = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  if (!saved.release || !saved.sourceDigest || !saved.sourceFiles?.length)
+    throw new Error('Cannot refresh artifacts without a source receipt');
+  const receipt = { ...saved, artifacts: builtFiles() };
+  writeFileSync(manifestPath, JSON.stringify(receipt, null, 2) + '\n');
+  console.log(`Recorded ${receipt.artifacts.length} runtime artifacts in ${receipt.release}`);
 } else {
   const { included } = evaluateContextWalk('.', readFileSync('.dockerignore', 'utf8'));
   const sourceFiles = records(included.filter((file) => file !== manifestPath));

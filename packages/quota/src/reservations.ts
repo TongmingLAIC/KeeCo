@@ -61,10 +61,19 @@ export function budgetUsage(charged: number, reserved: number): BudgetUsage {
     throw new Error('invalid_budget_usage');
   return { charged, reserved };
 }
-export function validateReservation(input: BudgetReservation) {
+const MAX_DATE_EPOCH_MS = 8_640_000_000_000_000;
+const HOLD_GRACE_MS = 15 * 60_000;
+
+export function validateReservation(input: BudgetReservation, nowMs?: number) {
   if (
     ![input.limit, input.amount].every((n) => Number.isSafeInteger(n) && n > 0) ||
-    (input.windowMs !== null && (!Number.isSafeInteger(input.windowMs) || input.windowMs <= 0))
+    (input.windowMs !== null &&
+      (!Number.isSafeInteger(input.windowMs) ||
+        input.windowMs <= 0 ||
+        input.windowMs > MAX_DATE_EPOCH_MS - HOLD_GRACE_MS ||
+        (nowMs !== undefined &&
+          (!Number.isFinite(nowMs) ||
+            Math.abs(nowMs + HOLD_GRACE_MS + input.windowMs) > MAX_DATE_EPOCH_MS))))
   )
     throw new Error('invalid_budget_reservation');
 }
@@ -90,8 +99,8 @@ export class MemoryBudgetReservations
     return budgetUsage(charged, reserved);
   }
   async reserve(input: BudgetReservation): Promise<boolean> {
-    validateReservation(input);
     const now = this.now();
+    validateReservation(input, now);
     // An unconfirmed call may still be running upstream. Time alone is not a
     // release receipt; crash recovery must settle it conservatively.
     for (const [id, row] of this.rows)
@@ -164,15 +173,15 @@ export class MemoryBudgetReservations
     await this.settle(id, row.amount);
   }
   async collectExpired(limit = 100) {
-    let deleted = 0;
-    for (const [id, row] of this.rows) {
-      if (deleted >= maintenanceLimit(limit)) break;
-      if (row.settled && row.expiresAt !== null && row.expiresAt <= this.now()) {
-        this.rows.delete(id);
-        deleted++;
-      }
+    const now = this.now();
+    const expired = [...this.rows.values()]
+      .filter((row) => row.settled && row.expiresAt !== null && row.expiresAt <= now)
+      .sort((a, b) => a.expiresAt! - b.expiresAt! || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+      .slice(0, maintenanceLimit(limit));
+    for (const row of expired) {
+      this.rows.delete(row.id);
     }
-    return deleted;
+    return expired.length;
   }
 }
 
@@ -245,7 +254,7 @@ export class SqlBudgetReservations implements BudgetReservationStore, BudgetRese
     return budgetUsage(Number(row?.['charged']), Number(row?.['reserved']));
   }
   async reserve(input: BudgetReservation): Promise<boolean> {
-    validateReservation(input);
+    validateReservation(input, this.now());
     await this.collectExpired(100);
     return this.engine.transact(async (tx) => {
       await tx.lock(`resource-budget/${JSON.stringify(['budget', input.tenantId, input.bucket])}`);

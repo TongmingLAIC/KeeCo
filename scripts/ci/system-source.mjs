@@ -1,6 +1,7 @@
 // Select the roots checked by the system CI. TypeScript still follows imports
 // from those roots, including any plugin implementation used by the shipped app.
 import { execFileSync } from 'node:child_process';
+import { lstatSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -49,9 +50,16 @@ function typecheck(directory, config) {
     }
   );
   if (!options || options.errors.length) throw new Error(`Cannot resolve ${path}`);
-  const files = options.fileNames.filter(
-    (file) => file.endsWith('.d.ts') || !isPluginPath(relativeFile(root, file))
-  );
+  // Vite discovers contributions through import.meta.glob. TypeScript needs their
+  // entry points to see module augmentations used by the host.
+  const files = options.fileNames.filter((file) => {
+    const path = relativeFile(root, file);
+    return (
+      file.endsWith('.d.ts') ||
+      !isPluginPath(path) ||
+      (directory === client && path.includes('/client/contributions/'))
+    );
+  });
   if (!files.length) throw new Error(`No system sources in ${config}`);
   // The host still resolves plugin exports and checks every call site. Product
   // body diagnostics belong to the plugin owner; Vite must still bundle the app.
@@ -138,15 +146,17 @@ switch (process.argv[2]) {
     typecheck(client, 'tsconfig.json');
     break;
   case 'format': {
+    // Prettier takes files, not directory aliases. Their targets are already in sources.
+    const files = sources.filter((file) => !lstatSync(join(root, file)).isSymbolicLink());
     const cli = join(require.resolve('prettier/package.json'), '../bin/prettier.cjs');
     // Keep each argument vector well below the runner's exec limit.
-    for (let start = 0; start < sources.length; start += 900) {
+    for (let start = 0; start < files.length; start += 900) {
       run(process.execPath, [
         cli,
         '--check',
         '--ignore-unknown',
         '--',
-        ...sources.slice(start, start + 900)
+        ...files.slice(start, start + 900)
       ]);
     }
     break;

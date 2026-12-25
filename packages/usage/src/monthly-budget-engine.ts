@@ -273,11 +273,11 @@ export class MonthlyBudgetEngine<Tx> {
         )!;
         const policy = await this.storage.accountPolicy(client, tenantId, defaults.id);
         const policyTokens =
-          policy?.status === 'active'
+          policy?.status === 'active' && BigInt(policy.token_limit) > 0n
             ? BigInt(policy.token_limit) + BigInt(policy.temporary_allowance_tokens)
             : 0n;
         const policyCost =
-          policy?.status === 'active'
+          policy?.status === 'active' && decimalToPicos(policy.cost_limit) > 0n
             ? decimalToPicos(policy.cost_limit) + decimalToPicos(policy.temporary_allowance_cost)
             : 0n;
         await save(

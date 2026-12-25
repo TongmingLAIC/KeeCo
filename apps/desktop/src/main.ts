@@ -55,6 +55,8 @@ import { mkdir, readFile, stat } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const hostPlatform = process.platform;
+
 import {
   BackendSupervisor,
   buildBackendEnvironment,
@@ -268,7 +270,7 @@ class DesktopHost {
       .catch(() => {})
       .then(async () => {
         const previous = await readDesktopSettings(this.settingsPath);
-        await writeDesktopSettings(this.settingsPath, { ...previous, ...patch }, process.platform);
+        await writeDesktopSettings(this.settingsPath, { ...previous, ...patch }, hostPlatform);
       });
     this.settingsWrites = write;
     return write;
@@ -281,7 +283,7 @@ class DesktopHost {
   private vaultSnapshot: VaultSnapshot = {
     state: 'unavailable',
     backend: 'none',
-    platform: process.platform,
+    platform: hostPlatform,
     keyCount: 0,
     reason: 'vault_not_initialized'
   };
@@ -881,7 +883,7 @@ class DesktopHost {
             `cookieName: keeco_desktop_acceptance_${createHash('sha256').update(this.args.dataRoot!).digest('hex').slice(0, 16)}`
           )
         : templateText,
-      platform
+      platform: hostPlatform
     });
     this.origin = this.config.origin;
   }

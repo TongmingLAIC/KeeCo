@@ -330,7 +330,7 @@ export function FeishuPermissionManager({
                 </ListItemButton>
               ))}
             </div>
-            <Button type="link" icon={<RefreshCw size={16} />} onClick={clickSync}>
+            <Button type="link" size="small" icon={<RefreshCw size={16} />} onClick={clickSync}>
               {copy('同步权限')}
             </Button>
             <IconButton label={copy('关闭权限')} icon={<X size={18} />} onClick={onClose} />
@@ -382,6 +382,7 @@ export function FeishuPermissionManager({
                               ) : (
                                 <Button
                                   type="link"
+                                  size="small"
                                   disabled={expired}
                                   aria-label={copy('按组授权 · {{name}}', { name: section.title })}
                                   onClick={() => showScopes(section.title, section.items, true)}
@@ -549,10 +550,7 @@ function GrantReview({
       onCancel={onCancel}
       onOk={() => onSubmit()}
       okText={action}
-      okButtonProps={{
-        danger: stopping,
-        className: stopping ? undefined : 'feishu-grants-confirm'
-      }}
+      okButtonProps={{ danger: stopping }}
       cancelText={copy(existing ? '返回' : '取消')}
       cancelButtonProps={{ disabled: busy, variant: 'outlined' }}
     >

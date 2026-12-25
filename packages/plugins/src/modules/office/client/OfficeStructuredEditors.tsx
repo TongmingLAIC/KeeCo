@@ -1,6 +1,6 @@
 import { useOfficeRevisionRequest } from './OfficeWritingFeedback';
 import { ContentState } from '@keeco/components/basic/ContentState';
-import { DocumentCellInput } from '@keeco/components/basic';
+import { Checkbox, DocumentCellInput } from '@keeco/components/basic';
 import { OfficeSheetCellText } from './OfficeSheetCellText';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -28,7 +28,6 @@ import { OFFICE_THEME_EA_FONTS, OFFICE_THEME_LATIN_FONTS } from './OfficeStylePi
 import {
   Select as AntSelect,
   Button as TextButton,
-  Checkbox,
   Popover,
   Dropdown,
   Modal
@@ -864,6 +863,9 @@ export function OfficeTextEditor({
       });
   }, [focusRequest?.id]);
   const selectedBlock = blocks.find((block) => block.blockId === selected);
+  const selectedDraftBlock = selectedBlock
+    ? wordDraftBlock(selectedBlock, structuralDraft.staged)
+    : undefined;
   // The Word table cell that directly contains the selected paragraph, if any.
   // Its native fill and vertical anchor are read back from the owning table's
   // cells[] view, keyed by the paragraph's table/row/column.
@@ -937,8 +939,8 @@ export function OfficeTextEditor({
     : [];
   const selectionStyle: { format: WordFormat; mixed: Set<keyof WordFormat> } = selectedStyles[0]
     ? { format: { ...selectedStyles[0].format }, mixed: new Set(selectedStyles[0].mixed) }
-    : selectedBlock
-      ? wordSelectionStyle(wordDraftBlock(selectedBlock, structuralDraft.staged), textRange, [])
+    : selectedDraftBlock
+      ? wordSelectionStyle(selectedDraftBlock, textRange, [])
       : { format: {}, mixed: new Set<keyof WordFormat>() };
   for (const style of selectedStyles.slice(1)) {
     for (const key of style.mixed) selectionStyle.mixed.add(key);
@@ -2212,15 +2214,17 @@ export function OfficeTextEditor({
           {
             type: 'setTodo',
             blockId: block.blockId,
-            present: block.checkbox === undefined,
+            present: wordDraftBlock(block, structuralDraft.staged).checkbox === undefined,
             checked: false
           }
         ]);
   };
   const toggleTodoCheck = (block: DocxBlock) => {
     if (formatLocked || block.editable === false || block.truncated) return;
+    const checkbox = wordDraftBlock(block, structuralDraft.staged).checkbox;
+    if (!checkbox) return;
     session.stage(`todo:${block.blockId}`, [
-      { type: 'setTodo', blockId: block.blockId, present: true, checked: !block.checkbox?.checked }
+      { type: 'setTodo', blockId: block.blockId, present: true, checked: !checkbox.checked }
     ]);
   };
   const setRun = (change: Record<string, unknown>, range = textRange, block = selectedBlock) => {
@@ -3106,9 +3110,9 @@ export function OfficeTextEditor({
         autoInsertSpace={false}
         htmlType="button"
         aria-label={interfaceCopy('待办事项')}
-        aria-pressed={selectedBlock?.checkbox !== undefined}
+        aria-pressed={selectedDraftBlock?.checkbox !== undefined}
         title={
-          selectedBlock?.checkbox !== undefined
+          selectedDraftBlock?.checkbox !== undefined
             ? interfaceCopy('待办事项 · 再次点击移除复选框')
             : interfaceCopy('待办事项 · 为段落添加复选框')
         }
@@ -4602,49 +4606,34 @@ export function OfficeTextEditor({
       {interfaceCopy('分栏符')}
     </TextButton>
   );
+  // Every section break entry states why it cannot run, the way the page and
+  // column break entries already do; the caret reason is the same one.
+  const sectionBreakToolFor = (
+    breakType: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage',
+    label: string,
+    enabledTitle: string
+  ) => (
+    <TextButton
+      type="text"
+      title={
+        sectionBreakUnavailable
+          ? interfaceCopy('请将光标放在可编辑的正文段落中')
+          : interfaceCopy(enabledTitle)
+      }
+      disabled={sectionBreakUnavailable}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => insertSectionBreak(breakType)}
+    >
+      {interfaceCopy(label)}
+    </TextButton>
+  );
   const sectionBreakTool: Partial<
     Record<'nextPage' | 'continuous' | 'evenPage' | 'oddPage', ReactNode>
   > = {
-    nextPage: (
-      <TextButton
-        type="text"
-        disabled={sectionBreakUnavailable}
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => insertSectionBreak('nextPage')}
-      >
-        {interfaceCopy('下一页分节符')}
-      </TextButton>
-    ),
-    continuous: (
-      <TextButton
-        type="text"
-        disabled={sectionBreakUnavailable}
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => insertSectionBreak('continuous')}
-      >
-        {interfaceCopy('连续分节符')}
-      </TextButton>
-    ),
-    evenPage: (
-      <TextButton
-        type="text"
-        disabled={sectionBreakUnavailable}
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => insertSectionBreak('evenPage')}
-      >
-        {interfaceCopy('偶数页分节符')}
-      </TextButton>
-    ),
-    oddPage: (
-      <TextButton
-        type="text"
-        disabled={sectionBreakUnavailable}
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => insertSectionBreak('oddPage')}
-      >
-        {interfaceCopy('奇数页分节符')}
-      </TextButton>
-    )
+    nextPage: sectionBreakToolFor('nextPage', '下一页分节符', '从下一页开始新的一节'),
+    continuous: sectionBreakToolFor('continuous', '连续分节符', '在同一页开启新的一节'),
+    evenPage: sectionBreakToolFor('evenPage', '偶数页分节符', '从下一个偶数页开始新的一节'),
+    oddPage: sectionBreakToolFor('oddPage', '奇数页分节符', '从下一个奇数页开始新的一节')
   };
   const insertTools = (
     <OfficeWordInsertPanel

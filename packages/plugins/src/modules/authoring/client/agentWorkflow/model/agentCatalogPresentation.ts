@@ -51,7 +51,7 @@ const GRANT_STATUS_LABELS = {
 
 export function presentAgentSourceKind(kind: Agent['sourceKind']): string {
   if (!kind) return '平台原生';
-  return SOURCE_LABELS[kind] ?? kind;
+  return SOURCE_LABELS[kind] ?? '其他来源';
 }
 
 export function presentAgentInspectionStatus(status: Agent['inspectionStatus']): {
@@ -59,7 +59,7 @@ export function presentAgentInspectionStatus(status: Agent['inspectionStatus']):
   color?: string;
 } {
   if (!status) return { label: '未检查' };
-  return INSPECTION_LABELS[status] ?? { label: status };
+  return INSPECTION_LABELS[status] ?? { label: '检查状态未知' };
 }
 
 export function presentAgentEnvironmentStatus(status: Agent['environmentStatus']): {
@@ -67,14 +67,14 @@ export function presentAgentEnvironmentStatus(status: Agent['environmentStatus']
   color?: string;
 } {
   if (!status) return { label: '未配置' };
-  return ENVIRONMENT_LABELS[status] ?? { label: status };
+  return ENVIRONMENT_LABELS[status] ?? { label: '环境状态未知' };
 }
 
 export function presentAgentReleaseStatus(status: Agent['releaseStatus']): {
   label: string;
   color?: string;
 } {
-  return RELEASE_LABELS[status ?? 'not_released'];
+  return RELEASE_LABELS[status ?? 'not_released'] ?? { label: '发布状态未知' };
 }
 
 export function findAgentGrant(
@@ -101,7 +101,7 @@ export function presentAgentAuthorization(
     return { label: '未授权' };
   }
   const status = GRANT_STATUS_LABELS[grant.grant.status] ?? {
-    label: grant.grant.status
+    label: '授权状态未知'
   };
   return {
     ...status,

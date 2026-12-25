@@ -421,9 +421,7 @@ export class LocalPeerDelegation {
     try {
       const pair = await this.options.peer.trust.ownedByOwner(actor.ownerId, binding.pairingId);
       if (pair.state !== 'paired' || pair.peerDeviceId !== binding.deviceId) return null;
-      const grant = (await this.options.peer.authorization.grants(pair.id)).find(
-        (g) => g.id === binding.grantId
-      );
+      const grant = await this.options.peer.authorization.grantById(pair.id, binding.grantId);
       if (
         !grant ||
         grant.action !== 'task.execute' ||
@@ -1064,8 +1062,9 @@ export class LocalPeerDelegation {
             if (predecessorValue) {
               const predecessor = readRemoteRunContinuationRef(predecessorValue);
               const checkpoint = await this.options.runs.getCheckpoint(predecessor.checkpointId);
-              const grant = (await this.options.peer.authorization.grants(pair.id)).find(
-                (g) => g.id === predecessor.sourceGrantId
+              const grant = await this.options.peer.authorization.grantById(
+                pair.id,
+                predecessor.sourceGrantId
               );
               if (
                 !checkpoint ||

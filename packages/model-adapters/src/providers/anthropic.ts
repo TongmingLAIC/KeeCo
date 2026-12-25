@@ -128,11 +128,15 @@ async function consumeAnthropicSse(
   // Anthropic splits usage across frames: message_start carries input_tokens,
   // message_delta carries only cumulative output_tokens. Merge field-wise so
   // prompt tokens are not lost when the later frame replaces the usage object.
+  const resolveBlockIndex = (raw: unknown): number | undefined => {
+    if (raw === undefined) return 0;
+    return typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 ? raw : undefined;
+  };
   const mergeAnthropicUsage = (raw: unknown): void => {
     const next = usageFromUnknown(raw, 'anthropic');
     if (!next) return;
-    const promptTokens = next.promptTokens || usage?.promptTokens || 0;
-    const completionTokens = next.completionTokens || usage?.completionTokens || 0;
+    const promptTokens = Math.max(next.promptTokens, usage?.promptTokens ?? 0);
+    const completionTokens = Math.max(next.completionTokens, usage?.completionTokens ?? 0);
     usage = {
       ...mergeUsage(usage, next),
       promptTokens,
@@ -148,7 +152,7 @@ async function consumeAnthropicSse(
       continue;
     }
     const type = frame.event && frame.event !== 'message' ? frame.event : payload['type'];
-    if (type === 'error')
+    if (type === 'error' || (payload['error'] !== undefined && payload['error'] !== null))
       throw new ProviderHttpError(
         'provider_stream_interrupted',
         200,
@@ -161,12 +165,15 @@ async function consumeAnthropicSse(
       continue;
     }
     if (type === 'content_block_start') {
-      const index = typeof payload['index'] === 'number' ? (payload['index'] as number) : 0;
+      const index = resolveBlockIndex(payload['index']);
+      if (index === undefined || blocks.has(index)) {
+        ordered = false;
+        continue;
+      }
       const block = asRecord(payload['content_block']);
       // An unseen earlier item may have been a mutating tool. Keep ambiguous
       // streams on the final-response path, where all call identities are known.
-      ordered &&=
-        payload.index === blocks.size && !blocks.has(index) && typeof block?.type === 'string';
+      ordered &&= payload.index === blocks.size && typeof block?.type === 'string';
       const started = {
         type: typeof block?.['type'] === 'string' ? (block['type'] as string) : 'text',
         id: typeof block?.id === 'string' && block.id.trim() ? callId(block.id) : '',
@@ -194,7 +201,11 @@ async function consumeAnthropicSse(
       continue;
     }
     if (type === 'content_block_delta') {
-      const index = typeof payload['index'] === 'number' ? (payload['index'] as number) : 0;
+      const index = resolveBlockIndex(payload['index']);
+      if (index === undefined) {
+        ordered = false;
+        continue;
+      }
       ordered &&= payload.index === index && blocks.has(index);
       const delta = asRecord(payload['delta']);
       const current = blocks.get(index) ?? {
@@ -218,7 +229,12 @@ async function consumeAnthropicSse(
         text += delta['text'];
         onDelta?.({ text: delta['text'] as string });
       }
-      if (delta?.['type'] === 'input_json_delta' && typeof delta['partial_json'] === 'string') {
+      if (
+        current.type === 'tool_use' &&
+        delta?.['type'] === 'input_json_delta' &&
+        typeof delta['partial_json'] === 'string' &&
+        delta['partial_json'].length > 0
+      ) {
         if (!current.receivedFragment && current.arguments === '{}') current.arguments = '';
         current.receivedFragment = true;
         current.arguments += delta['partial_json'];
@@ -234,11 +250,15 @@ async function consumeAnthropicSse(
       continue;
     }
     if (type === 'content_block_stop') {
-      const index = payload['index'];
-      const block = typeof index === 'number' ? blocks.get(index) : undefined;
+      const rawIndex = payload['index'];
+      const index =
+        typeof rawIndex === 'number' && Number.isInteger(rawIndex) && rawIndex >= 0
+          ? rawIndex
+          : undefined;
+      const block = index !== undefined ? blocks.get(index) : undefined;
       ordered &&= !!block && !block.closed;
       if (
-        typeof index === 'number' &&
+        index !== undefined &&
         ordered &&
         block?.type === 'tool_use' &&
         !block.closed &&

@@ -592,7 +592,8 @@ it('retries a failed attempt by cancelling it before starting over', async () =>
   );
   await flush();
   expect(screen.getByText('连接未完成')).toBeTruthy();
-  expect(screen.getByText('provider_denied')).toBeTruthy();
+  expect(screen.getByText('提供方拒绝了授权')).toBeTruthy();
+  expect(screen.queryByText('provider_denied')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
   await flush();
   expect(screen.getByText('正在等待提供方响应…')).toBeTruthy();
@@ -1026,29 +1027,50 @@ it('can hand a new account to provider-hosted registration without showing a cre
   expect(screen.queryByRole('textbox')).toBeNull();
 });
 
-it('suspends authorization while hidden and offers a new attempt if the server expires it', async () => {
-  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
-  mocks.begin.mockResolvedValue(attemptOf({ step: { kind: 'waiting' } }));
-  mocks.view.mockRejectedValue(new ApiError(404, 'Attempt expired'));
-  const view = render(
-    <GenericConnectionDialog open providerId="feishu" requestedScopes={[]} onClose={vi.fn()} />
+it('pauses pending attempt polling while hidden and stops on permanent 404', async () => {
+  const pending = attemptOf({
+    step: { kind: 'open-url', url: 'https://provider.example/authorize' }
+  });
+  mocks.begin.mockResolvedValue(pending);
+  mocks.view.mockRejectedValue(
+    new ApiError(404, 'Attempt expired', { error: { code: 'not_found' } })
   );
+  const view = render(
+    <GenericConnectionDialog
+      open
+      providerId="feishu"
+      authMethod="oauth-pkce"
+      requestedScopes={[]}
+      allowAppSetup={false}
+      onClose={vi.fn()}
+    />
+  );
+  await flush();
+
   try {
-    await flush();
-    await act(() => vi.advanceTimersByTimeAsync(15000));
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(15000);
+    });
     expect(mocks.view).not.toHaveBeenCalled();
-    visibility.mockReturnValue('visible');
+
+    Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
     await act(async () => {
       document.dispatchEvent(new Event('visibilitychange'));
     });
-    expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
-    await act(() => vi.advanceTimersByTimeAsync(30000));
     expect(mocks.view).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: '重试' }));
-    await flush();
-    expect(mocks.begin).toHaveBeenCalledTimes(2);
+
+    // Permanent 404 stops further polling instead of retrying every 3s forever.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30000);
+    });
+    expect(mocks.view).toHaveBeenCalledTimes(1);
   } finally {
+    Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
     view.unmount();
-    visibility.mockRestore();
   }
 });

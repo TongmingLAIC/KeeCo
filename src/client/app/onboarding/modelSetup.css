@@ -52,17 +52,6 @@
     & > button {
       min-width: 114px;
       min-height: 46px;
-      border-radius: var(--keeco-radius-lg);
-      font-size: var(--keeco-font-body);
-      font-weight: var(--keeco-weight-medium);
-      &:not(:disabled) {
-        border-color: transparent;
-        background: var(--keeco-color-primary-soft);
-        color: var(--keeco-color-primary-on-soft);
-        &:hover {
-          border-color: currentColor;
-        }
-      }
     }
   }
   .model-setup-actions {

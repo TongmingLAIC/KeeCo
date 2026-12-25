@@ -275,7 +275,9 @@ export async function assertLegacyMigrationContract(input: {
     const lateWrite = legacy.disconnect(scope.tenantId, scope.userId, queued.connectionId);
     release();
     const [migratedResult, writerResult] = await Promise.allSettled([migration, lateWrite]);
-    expect(migratedResult.status).toBe('fulfilled');
+    expect(
+      migratedResult.status === 'fulfilled' ? 'fulfilled' : String(migratedResult.reason)
+    ).toBe('fulfilled');
     expect(writerResult).toMatchObject({
       status: 'rejected',
       reason: { code: 'connector_operation_updated' }

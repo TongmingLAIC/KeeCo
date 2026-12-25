@@ -37,9 +37,10 @@
   overflow-wrap: anywhere;
 }
 .provider-directory th {
-  color: var(--keeco-color-text-secondary);
+  border-block-start: 1px solid var(--keeco-color-split);
+  color: var(--keeco-color-text-tertiary);
   background: var(--keeco-color-bg-fill);
-  font-size: var(--keeco-font-label);
+  font-size: var(--keeco-font-caption);
   font-weight: var(--keeco-weight-medium);
 }
 .provider-directory tbody tr {

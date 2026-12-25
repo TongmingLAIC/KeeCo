@@ -30,6 +30,12 @@ const roleNames: Record<string, string> = {
   viewer: '查看者'
 };
 
+const memberStatusNames: Record<SessionMemberView['status'], string> = {
+  active: '活跃',
+  invited: '已邀请',
+  removed: '已移除'
+};
+
 interface ParticipantPaneProps {
   sessionId: string | null;
   detail?: SessionDetail | null;
@@ -62,7 +68,7 @@ export default function ParticipantPane({
     return result;
   }, [sessionId, visibleItems, viewer]);
   const roleName = (value?: string | null) =>
-    value ? interfaceCopy(roleNames[value] ?? value) : '…';
+    value ? interfaceCopy(roleNames[value] ?? '其他角色') : '…';
 
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -132,7 +138,9 @@ export default function ParticipantPane({
                       member.principalId.slice(-8)}
                 </span>{' '}
                 · {roleName(member.role)}
-                {member.status !== 'active' ? ` · ${member.status}` : ''}
+                {member.status !== 'active'
+                  ? ` · ${interfaceCopy(memberStatusNames[member.status] ?? '状态未知')}`
+                  : ''}
               </li>
             ))}
           </ul>

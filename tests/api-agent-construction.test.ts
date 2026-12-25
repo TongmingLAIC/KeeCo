@@ -84,12 +84,19 @@ describePg('agent construction wiring (PostgreSQL)', () => {
     };
   }
 
-  async function createAgent(server: FastifyInstance, session: string): Promise<string> {
+  async function createAgent(
+    server: FastifyInstance,
+    session: string,
+    name = 'Support Bot'
+  ): Promise<string> {
     const created = await server.inject({
       method: 'POST',
       url: '/api/v1/agents',
       headers: { cookie: session },
-      payload: { name: 'Support Bot', spec: SPEC }
+      payload: {
+        name,
+        spec: { ...SPEC, metadata: { ...SPEC.metadata, name } }
+      }
     });
     expect(created.statusCode).toBe(201);
     return (created.json() as { id: string }).id;
@@ -281,7 +288,7 @@ describePg('agent construction wiring (PostgreSQL)', () => {
     });
     expect(own.statusCode, own.body).toBe(202);
     expect(own.json().status).toBe('succeeded');
-    const agentId = await createAgent(server, await adminCookie());
+    const agentId = await createAgent(server, await adminCookie(), 'Admin Support Bot');
     const denied = await server.inject({
       method: 'POST',
       url: `/api/v1/agents/construction-runs?agentId=${encodeURIComponent(agentId)}`,

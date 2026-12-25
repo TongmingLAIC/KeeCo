@@ -1,6 +1,7 @@
 import { Button, DialogSurface } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useEffect, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { useOfficePrintShortcuts } from './useOfficePrintShortcuts';
 import type { DocxBlock, OfficeInspectResult } from '@keeco/shared/api/types/office';
 import { officeWordPages, sectionFirstPages } from './OfficeWordTools';
 import { OfficeWordPaper } from './OfficeWordPaper';
@@ -42,19 +43,7 @@ export function OfficeWordPrintPreview({
   const pages = officeWordPages(blocks ?? NO_BLOCKS);
   const sectionFirstPage = sectionFirstPages(pages);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {
-        event.preventDefault();
-        window.print();
-      }
-    };
-    globalThis.document.addEventListener('keydown', onKeyDown);
-    return () => globalThis.document.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  useOfficePrintShortcuts(onClose);
 
   return (
     <DialogSurface

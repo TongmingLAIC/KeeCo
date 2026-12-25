@@ -19,9 +19,25 @@ import { UnifiedSearchInput } from './UnifiedSearchInput';
 import './Controls.css';
 import './TabControls.css';
 import './optionControls.css';
+import '../ControlPresentations.css';
 
 export const ButtonDefaultType = createContext<'default' | 'text'>('default');
-export const BorderlessButtons = createContext(false);
+const ButtonPresentationContext = createContext<
+  'report-action' | 'connection-review-action' | undefined
+>(undefined);
+export function ButtonPresentationProvider({
+  value,
+  children
+}: {
+  value: 'report-action' | 'connection-review-action';
+  children: ReactNode;
+}) {
+  return (
+    <ButtonPresentationContext.Provider value={value}>
+      {children}
+    </ButtonPresentationContext.Provider>
+  );
+}
 
 const buttonVariants = {
   default: 'outlined',
@@ -47,6 +63,40 @@ export const Button = forwardRef<
     inline?: boolean;
     hoverStyle?: ButtonHoverStyle;
     mobileAction?: 'primary' | 'secondary' | undefined;
+    presentation?:
+      | 'onboarding-back'
+      | 'onboarding-alternative'
+      | 'onboarding-soft'
+      | 'catalog-view'
+      | 'catalog-import'
+      | 'catalog-primary'
+      | 'navigation-tab'
+      | 'search-trigger'
+      | 'secondary-surface'
+      | 'inline-link'
+      | 'media-contrast'
+      | 'catalog-choice'
+      | 'catalog-footer-secondary'
+      | 'catalog-footer-primary'
+      | 'sidebar-management'
+      | 'resource-filter'
+      | 'inline-inherit'
+      | 'upload-tile'
+      | 'selectable-row'
+      | 'workflow-step'
+      | 'console-scope'
+      | 'console-search'
+      | 'knowledge-source-row'
+      | 'brief-search'
+      | 'catalog-filter-empty'
+      | 'selected-text'
+      | 'control-reveal'
+      | 'branding-restore'
+      | 'login-preview-option'
+      | 'compact-link'
+      | 'heading-action'
+      | 'medium-text'
+      | undefined;
   }
 >(function Button(
   {
@@ -56,6 +106,7 @@ export const Button = forwardRef<
     inline,
     hoverStyle,
     mobileAction,
+    presentation,
     className,
     loading,
     autoInsertSpace = false,
@@ -65,13 +116,14 @@ export const Button = forwardRef<
 ) {
   useInterfaceLanguage();
   const groupType = useContext(ButtonDefaultType);
-  const borderless = useContext(BorderlessButtons);
+  const inheritedPresentation = useContext(ButtonPresentationContext);
+  const resolvedPresentation = presentation ?? inheritedPresentation;
   const lightweight =
     inline ||
     hoverStyle ||
     (props.icon && props.children == null) ||
     (props.role && lightControlRoles.has(props.role));
-  const requestedType =
+  const resolvedType =
     type ??
     (mobileAction === 'primary'
       ? 'primary'
@@ -82,15 +134,12 @@ export const Button = forwardRef<
           : lightweight
             ? 'text'
             : groupType);
-  const appearance = variant ?? buttonVariants[requestedType];
-  const useText = borderless && (appearance === 'outlined' || appearance === 'dashed');
-  const resolvedType = useText ? 'text' : requestedType;
   const resolvedColor =
     color ??
     (variant
       ? props.danger
         ? 'danger'
-        : requestedType === 'primary'
+        : resolvedType === 'primary'
           ? 'primary'
           : 'default'
       : undefined);
@@ -108,7 +157,7 @@ export const Button = forwardRef<
       {...props}
       ref={ref}
       data-button-type={resolvedType}
-      data-hover-style={borderless && hoverStyle === 'outlined' ? 'highlight' : hoverStyle}
+      data-hover-style={hoverStyle}
       data-mobile-action={mobileAction}
       aria-label={
         props['aria-label'] ?? (typeof props.children === 'string' ? props.children : undefined)
@@ -117,13 +166,18 @@ export const Button = forwardRef<
       loading={
         loading ? { ...(typeof loading === 'object' ? loading : {}), icon: loadingIcon } : false
       }
-      className={['keeco-button', inline && 'keeco-button-inline', className]
+      className={[
+        'keeco-button',
+        inline && 'keeco-button-inline',
+        resolvedPresentation && `keeco-button-${resolvedPresentation}`,
+        className
+      ]
         .filter(Boolean)
         .join(' ')}
       autoInsertSpace={autoInsertSpace}
       type={resolvedType}
       color={resolvedColor}
-      variant={useText ? 'text' : (variant ?? (color ? appearance : undefined))}
+      variant={variant ?? (color ? buttonVariants[resolvedType] : undefined)}
     />
   );
 });
@@ -131,13 +185,25 @@ export const Button = forwardRef<
 /** The main submission for a page, form, dialog or empty state. */
 export type PrimaryActionButtonProps = Omit<ButtonProps, 'type' | 'color' | 'variant'> & {
   mobileAction?: 'primary' | undefined;
+  presentation?: 'onboarding' | undefined;
 };
 export const PrimaryActionButton = forwardRef<
   HTMLButtonElement | HTMLAnchorElement,
   PrimaryActionButtonProps
->(function PrimaryActionButton(props, ref) {
+>(function PrimaryActionButton({ presentation, className, ...props }, ref) {
   useInterfaceLanguage();
-  return <Button {...props} ref={ref} type="primary" />;
+  return (
+    <Button
+      {...props}
+      ref={ref}
+      type="primary"
+      className={
+        [presentation === 'onboarding' && 'keeco-primary-action-onboarding', className]
+          .filter(Boolean)
+          .join(' ') || undefined
+      }
+    />
+  );
 });
 
 /** Document headings share indentation and keyboard/pointer states with other text actions. */
@@ -163,9 +229,10 @@ export interface IconButtonProps extends Omit<ButtonProps, 'children' | 'icon'> 
   /** Retain the same button and keyboard focus while its associated surface is open. */
   active?: boolean;
   surface?: 'soft' | 'paper' | 'canvas' | undefined;
+  presentation?: 'catalog-install' | 'muted' | 'control-reveal' | undefined;
 }
 export const IconButton = forwardRef<HTMLButtonElement | HTMLAnchorElement, IconButtonProps>(
-  function IconButton({ label, className, active, surface, ...props }, ref) {
+  function IconButton({ label, className, active, surface, presentation, ...props }, ref) {
     useInterfaceLanguage();
     return (
       <Button
@@ -175,7 +242,12 @@ export const IconButton = forwardRef<HTMLButtonElement | HTMLAnchorElement, Icon
         data-surface={surface}
         {...props}
         ref={ref}
-        className={['keeco-icon-button', active && 'keeco-icon-button-active', className]
+        className={[
+          'keeco-icon-button',
+          active && 'keeco-icon-button-active',
+          presentation && `keeco-icon-button-${presentation}`,
+          className
+        ]
           .filter(Boolean)
           .join(' ')}
       />
@@ -262,10 +334,11 @@ export function CopyButton({
 export type SaveButtonProps = Omit<
   ButtonProps,
   'type' | 'color' | 'className' | 'style' | 'styles'
->;
+> & { presentation?: 'catalog-footer-primary' };
 export function SaveButton({
   children = interfaceCopy('保存'),
   variant = 'outlined',
+  presentation,
   ...props
 }: SaveButtonProps) {
   useInterfaceLanguage();
@@ -275,6 +348,7 @@ export function SaveButton({
       {...props}
       color={props.danger ? 'danger' : 'primary'}
       variant={variant}
+      presentation={presentation}
     >
       {children}
     </Button>

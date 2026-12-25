@@ -27,6 +27,7 @@ import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { formatFullDateTime } from '@keeco/shared/format';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { videoJobFailureLabel } from '@keeco/shared/videoJobFailure';
 import './ModelExtensionAction.css';
 
 const endpoint = '/api/self/v1/gateway/videos';
@@ -369,7 +370,7 @@ function VideoDialog({
                 <div>
                   {copy('任务 ID')} <CopyableText code value={task.id} />
                 </div>
-                {task.errorCode && <code>{task.errorCode}</code>}
+                {task.errorCode && <span>{videoJobFailureLabel(task.errorCode)}</span>}
               </Flex>
             );
           })
