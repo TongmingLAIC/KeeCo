@@ -264,6 +264,99 @@ describe('external agent and project error code translations', () => {
   });
 });
 
+describe('billing and quota error code translations', () => {
+  it.each([
+    ['billing_account_attribution_conflict', '账号归属'],
+    ['billing_calendar_unavailable', '计费日历'],
+    ['billing_dispatch_in_progress', '正在处理中'],
+    ['billing_display_overflow', '超出可显示范围'],
+    ['billing_exchange_rate_unavailable', '汇率'],
+    ['billing_legacy_limit_conflict', '历史额度'],
+    ['billing_legacy_policy_conflict', '历史计费策略'],
+    ['billing_media_price_unavailable', '媒体计费单价'],
+    ['billing_period_unavailable', '计费周期'],
+    ['billing_policy_unavailable', '计费策略'],
+    ['billing_price_snapshot_required', '价格快照'],
+    ['billing_price_unavailable', '模型价格'],
+    ['billing_receipt_conflict', '计费凭证已变化'],
+    ['billing_receipt_identity_conflict', '计费凭证与当前请求不一致'],
+    ['billing_reconciliation_not_retryable', '无法重试'],
+    ['billing_reconciliation_unavailable', '计费对账'],
+    ['billing_request_already_reserved', '已完成额度预占'],
+    ['billing_reservation_missing', '额度预占记录'],
+    ['billing_reservation_not_extendable', '无法延长'],
+    ['billing_reservation_not_releasable', '无法释放'],
+    ['billing_reservation_released', '额度预占已释放'],
+    ['billing_reservation_unavailable', '额度预占服务'],
+    ['billing_source_conflict', '计费来源'],
+    ['billing_subject_unavailable', '计费主体'],
+    ['billing_team_hierarchy_invalid', '团队层级'],
+    ['cost_scope_mismatch', '费用查询范围'],
+    ['invalid_billing_estimate', '计费预估'],
+    ['invalid_billing_month', '月份格式无效'],
+    ['invalid_billing_receipt', '计费凭证无效'],
+    ['invalid_cost_range', '费用查询时间范围'],
+    ['invalid_quota', '额度设置无效'],
+    ['monthly_quota_exceeded', '本月可用额度不足'],
+    ['quota_has_pending_usage', '待确认的用量预占'],
+    ['quota_historical_usage_requires_adjustment', '历史用量'],
+    ['quota_not_found', '额度记录'],
+    ['quota_policy_unavailable', '额度策略'],
+    ['quota_subject_unavailable', '额度对象']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(400, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it('translates a message-less quota refusal instead of the HTTP label', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(400, 'Bad Request', { error: { code: 'invalid_quota' } });
+    expect(error.message).toContain('额度设置无效');
+    expect(error.message).not.toContain('Bad Request');
+  });
+});
+
+describe('data, usage and request error code translations', () => {
+  it.each([
+    ['invalid_security_policy', '安全策略无效'],
+    ['agent_launch_unavailable', '暂不支持启动智能体'],
+    ['channel_binding_invalid', '通道绑定请求无效'],
+    ['channel_binding_unavailable', '通道绑定服务'],
+    ['sandbox_service_unavailable', '沙箱服务工作区'],
+    ['unsupported_platform_filter', '不支持该筛选条件'],
+    ['invalid_platform_tenant', '企业标识无效'],
+    ['invalid_month', '月份格式无效'],
+    ['data_account_unavailable', '数据账号'],
+    ['data_settings_invalid', '数据设置无效'],
+    ['data_settings_conflict', '其他窗口更新'],
+    ['data_embedding_model_unavailable', '嵌入模型'],
+    ['invalid_cursor', '分页参数无效'],
+    ['invalid_source', '资料标识无效'],
+    ['unauthenticated', '登录状态已失效'],
+    ['invalid_query', '查询参数无效']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(400, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it('translates a message-less bad request instead of the HTTP label', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(400, 'Bad Request', { error: { code: 'invalid_query' } });
+    expect(error.message).toContain('查询参数无效');
+    expect(error.message).not.toContain('Bad Request');
+  });
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
