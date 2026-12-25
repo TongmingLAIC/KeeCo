@@ -840,6 +840,62 @@ describe('video, enterprise resource, team space and resident agent error code t
   });
 });
 
+describe('plugin resource store error code translations', () => {
+  it.each([
+    ['app_store_product_managed', '此资源由系统托管'],
+    ['app_store_source_drift', '发布来源已变化'],
+    ['app_store_invalid', '资源安装请求无效'],
+    ['app_store_installation_ambiguous', '存在多个安装记录'],
+    ['app_store_selection_unsupported', '当前会话选择不受支持'],
+    ['app_store_unauthenticated', '请先登录后再操作资源'],
+    ['app_store_forbidden', '无权执行此资源操作'],
+    ['app_store_unavailable', '资源服务暂不可用'],
+    ['app_store_admission_denied', '资源未通过准入检查'],
+    ['app_store_not_found', '未找到此资源、安装或计划'],
+    ['app_store_version_conflict', '资源版本或计划内容已变化'],
+    ['app_store_revision_conflict', '资源发布修订已变化'],
+    ['app_store_version_revoked', '此资源版本已撤销'],
+    ['app_store_plan_expired', '安装计划已过期'],
+    ['app_store_unpublished', '此资源版本尚未发布或已下架'],
+    ['app_store_host_unsupported', '当前宿主不支持此资源'],
+    ['app_store_host_unavailable', '当前宿主未提供此资源能力'],
+    ['app_store_target_required', '请先选择安装目标'],
+    ['app_store_target_conflict', '安装目标冲突'],
+    ['app_store_receipt_invalid', '安装回执无效'],
+    ['app_store_cleanup_required', '有未完成的清理任务'],
+    ['app_store_dependency_invalid', '资源依赖无效或存在循环'],
+    ['app_store_configuration_invalid', '资源配置无效'],
+    ['app_store_external_identity_mismatch', '外部身份与已选资源不一致'],
+    ['app_store_idempotency_conflict', '相同请求已处理过'],
+    ['app_store_operation_pending', '已有资源操作正在进行'],
+    ['app_store_operation_stale', '资源操作已过期'],
+    ['app_store_system_essential', '系统必需资源不能停用或卸载']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(400, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it('translates a message-less invalid resource request instead of the HTTP label', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(400, 'Bad Request', { error: { code: 'app_store_invalid' } });
+    expect(error.message).toContain('资源安装请求无效');
+    expect(error.message).not.toContain('Bad Request');
+  });
+
+  it('translates a message-less missing resource instead of the HTTP label', async () => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const error = new ApiError(404, 'Not Found', { error: { code: 'app_store_not_found' } });
+    expect(error.message).toContain('未找到此资源、安装或计划');
+    expect(error.message).not.toContain('Not Found');
+  });
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
