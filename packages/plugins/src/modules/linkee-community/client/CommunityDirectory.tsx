@@ -218,6 +218,7 @@ export function CommunityPluginDirectory({
       ) : (
         connection.data?.enabled && (
           <CommunityAccount
+            chipOnly={false}
             key={JSON.stringify([
               category,
               authSubjectId(user),
@@ -232,7 +233,30 @@ export function CommunityPluginDirectory({
         )
       )}
       {canBrowse ? (
-        <DirectoryRows category={category} query={query} group={group} search={search} clear={clear} />
+        <DirectoryRows
+          category={category}
+          query={query}
+          group={group}
+          search={search}
+          clear={clear}
+          headerControls={
+            connection.data?.enabled ? (
+              <CommunityAccount
+                chipOnly
+                key={JSON.stringify([
+                  category,
+                  authSubjectId(user),
+                  user?.tenantId,
+                  connection.data.settingsUrl,
+                  connection.data.account?.id
+                ])}
+                category={category}
+                status={connection.data}
+                reload={() => connection.refetch()}
+              />
+            ) : undefined
+          }
+        />
       ) : (
         // The CommunityAccount strip above already offers the account action
         // for this state, so the empty state itself carries none.
@@ -476,13 +500,15 @@ function DirectoryRows({
   query,
   group,
   search,
-  clear
+  clear,
+  headerControls
 }: {
   category: HubKind;
   query: UseInfiniteQueryResult<InfiniteData<CommunityDirectoryData>, Error>;
   group: string | null;
   search: string;
   clear: () => void;
+  headerControls?: ReactNode;
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -568,7 +594,7 @@ function DirectoryRows({
   // The public Plugin Hub does not declare KeeCo host identities or session-command components.
   return (
     <div className="application-catalog-groups" aria-label={copy('灵玑社区')}>
-      <CapabilityList title={copy(hubNames[category])}>
+      <CapabilityList title={copy(hubNames[category])} controls={headerControls}>
         {rows.map((row) => {
           const tags = row.tags.filter((t) => !isProductTagLabel(t));
           // The hub list corroborates the local install; when it is unavailable

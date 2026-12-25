@@ -10,11 +10,15 @@ import { type Connection, type HubKind, canContribute, useCommunityTime } from '
 export function CommunityAccount({
   category,
   status,
-  reload
+  reload,
+  chipOnly = false
 }: {
   category: HubKind;
   status: Extract<Connection, { enabled: true }>;
   reload: () => Promise<unknown>;
+  /** Header-chip form: the account button and contribute entries without the
+      notice rows, which keep their own strip below the section heading. */
+  chipOnly?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [publisherId, setPublisherId] = useState<string>();
@@ -27,22 +31,9 @@ export function CommunityAccount({
       ? Date.parse(status.expiresAt) - now
       : Infinity;
   const expiry = status.expiresAt ? new Date(status.expiresAt).toLocaleDateString() : null;
-  return (
-    <Space wrap>
-      {status.reconnectRequired && (
-        <StatusNotice as="span" tone="warning" role="status">
-          {copy('社区授权已失效，请重新授权。')}
-        </StatusNotice>
-      )}
-      {remaining <= 7 * 86400000 && (
-        <StatusNotice as="span" tone="info" role="status">
-          {copy(
-            remaining <= 0 ? '灵玑授权已到期，请重新授权。' : '灵玑授权即将到期，可在社区续期。'
-          )}{' '}
-          {expiry}
-        </StatusNotice>
-      )}
-      <Button onClick={() => setOpen(true)}>
+  const chip = (
+    <>
+      <Button className="community-account-chip" onClick={() => setOpen(true)}>
         {status.account ? status.account.username : copy('关联社区账号')}
       </Button>
       {allowed && category === 'skills' && (
@@ -53,7 +44,9 @@ export function CommunityAccount({
         />
       )}
       {allowed && (category === 'plugins' || category === 'agents') && (
-        <Button onClick={() => setPublisherId(status.account?.id)}>{copy('向社区投稿')}</Button>
+        <Button className="community-account-chip" onClick={() => setPublisherId(status.account?.id)}>
+          {copy('向社区投稿')}
+        </Button>
       )}
       <Drawer
         open={open}
@@ -82,6 +75,25 @@ export function CommunityAccount({
           onError={reload}
         />
       ) : null}
+    </>
+  );
+  if (chipOnly) return <span className="community-account-chip-group">{chip}</span>;
+  return (
+    <Space wrap>
+      {status.reconnectRequired && (
+        <StatusNotice as="span" tone="warning" role="status">
+          {copy('社区授权已失效，请重新授权。')}
+        </StatusNotice>
+      )}
+      {remaining <= 7 * 86400000 && (
+        <StatusNotice as="span" tone="info" role="status">
+          {copy(
+            remaining <= 0 ? '灵玑授权已到期，请重新授权。' : '灵玑授权即将到期，可在社区续期。'
+          )}{' '}
+          {expiry}
+        </StatusNotice>
+      )}
+      {chip}
     </Space>
   );
 }
