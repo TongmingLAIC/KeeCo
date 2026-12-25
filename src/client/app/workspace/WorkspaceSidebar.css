@@ -199,7 +199,32 @@
 }
 .workspace-sidebar[data-expanded] .workspace-rail-utilities {
   flex-direction: row;
-  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px;
+}
+/* One bottom row: the device switcher takes the remaining width, the search
+   and application-menu buttons sit fixed at its right at the same height. */
+.workspace-sidebar[data-expanded] .workspace-rail-utilities .session-device-picker {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+}
+.workspace-sidebar[data-expanded] .workspace-rail-utilities .session-device-trigger.keeco-button.ant-btn {
+  width: 100%;
+  min-height: 44px;
+  justify-content: flex-start;
+  padding-inline: var(--keeco-space-2);
+}
+.workspace-sidebar[data-expanded] .workspace-rail-utilities .keeco-sidebar-rail-button.keeco-button.ant-btn {
+  flex: none;
+  width: 40px;
+  height: 44px;
+  min-height: 44px;
+}
+.workspace-sidebar[data-expanded] .workspace-rail-utilities .keeco-sidebar-rail-button > span {
+  white-space: nowrap;
 }
 /* Drag handle on the sidebar's right edge: a 6px hot zone that reads as part
    of the seam (same pattern as the app sidebar resizer). */

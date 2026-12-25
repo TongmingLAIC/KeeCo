@@ -28,6 +28,7 @@ import { WorkspaceCapabilityMenu } from './WorkspaceCapabilityMenu';
 import { useWorkspaceActiveMainTab, useWorkspaceMainTabs } from './WorkspaceMainTabs';
 import { workspaceRailTooltipProps } from './workspaceRailTooltip';
 import { WorkspaceSidebarHistory } from './WorkspaceSessionSidebar';
+import { MobileHomeDevices } from '../desktop/MobileHomeDevices';
 import { PanelLeft, PanelLeftClose, Plus } from 'lucide-react';
 import './WorkspaceSidebar.css';
 
@@ -94,6 +95,19 @@ export function WorkspaceNavigation({
   // address carries no deep-link parameter (the rail button's in-place open).
   const activeMainTab = useWorkspaceActiveMainTab();
   const sessionWindowAddress = /^\/session(\/|$)/.test(location.pathname);
+  // The rail footer owns the device switcher so the picker and the utility
+  // buttons share one bottom row; the session column reads the same value.
+  const activeSessionId = location.pathname.startsWith('/session/')
+    ? location.pathname.split('/')[2]
+    : null;
+  const routeDevice =
+    new URLSearchParams(location.search).get(activeSessionId ? 'device' : 'homeDevice') ?? '';
+  const [historyDevice, setHistoryDevice] = useState(routeDevice);
+  useEffect(() => setHistoryDevice(routeDevice), [routeDevice]);
+  const deviceSwitcher =
+    status === 'authenticated' ? (
+      <MobileHomeDevices variant="sidebar" selected={historyDevice} onSelect={setHistoryDevice} />
+    ) : null;
   // The rail sidebar absorbs the session column: one bar, expanded by default
   // on the desktop, a pure icon rail when collapsed.
   const [expanded, setExpanded] = useState(readSidebarExpanded);
@@ -523,10 +537,13 @@ export function WorkspaceNavigation({
               unified
               hidden={!expanded}
               beforeNavigate={sidebarFeed.beforeNavigate}
+              device={historyDevice}
+              onDeviceChange={setHistoryDevice}
             />
           ) : null}
         </div>
         <div className="workspace-rail-utilities">
+          {expanded && deviceSwitcher}
           <Tooltip {...workspaceRailTooltipProps} title={searchOpen ? undefined : searchLabel}>
             <SidebarRailButton
               aria-label={searchLabel}

@@ -71,6 +71,9 @@ export interface WorkspaceSidebarHistoryProps {
   onFetchPendingChange?: (pending: boolean) => void;
   /** Collapsed rail: the column stays mounted but leaves the a11y tree. */
   hidden?: boolean;
+  /** Controlled by the rail footer so the device picker shares the utility row. */
+  device?: string;
+  onDeviceChange?: (device: string) => void;
 }
 
 /**
@@ -89,7 +92,9 @@ export function WorkspaceSidebarHistory({
   homeStartupVisible = true,
   onSidebarPendingChange,
   onFetchPendingChange,
-  hidden = false
+  hidden = false,
+  device,
+  onDeviceChange
 }: WorkspaceSidebarHistoryProps) {
   useInterfaceLanguage();
   const layout = useSharedSessionLayout();
@@ -100,8 +105,10 @@ export function WorkspaceSidebarHistory({
     : null;
   const routeDevice =
     new URLSearchParams(location.search).get(activeId ? 'device' : 'homeDevice') ?? '';
-  const [historyDevice, setHistoryDevice] = useState(routeDevice);
-  useEffect(() => setHistoryDevice(routeDevice), [routeDevice]);
+  const [localDevice, setLocalDevice] = useState(routeDevice);
+  useEffect(() => setLocalDevice(routeDevice), [routeDevice]);
+  const historyDevice = device ?? localDevice;
+  const setHistoryDevice = onDeviceChange ?? setLocalDevice;
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [sidebarPending, setSidebarPending] = useState(false);
   useEffect(() => onSidebarPendingChange?.(sidebarPending), [onSidebarPendingChange, sidebarPending]);
@@ -473,7 +480,6 @@ export function WorkspaceSidebarHistory({
           </SidebarLoadingScope>
         )}
       </div>
-      {mobile ? null : deviceSwitcher}
     </div>
   );
 }
