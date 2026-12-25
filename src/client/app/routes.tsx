@@ -13,6 +13,7 @@ import {
   Navigate,
   Outlet,
   useLocation,
+  useNavigate,
   useParams,
   useRoutes,
   useSearchParams,
@@ -23,6 +24,7 @@ import { consoleMounts } from './plugins/consoleMounts';
 import { canonicalAdminPathname } from '@keeco/shared/menu/consoleRoutes';
 import { AgentDebugConversationContext } from '@keeco/shared/pluginUI/agentDebug';
 import { capabilityHref } from '@keeco/shared/pluginUI/catalogLinks';
+import { hostNavigateEvent } from '@keeco/shared/pluginUI/hostNavigate';
 import { hasWebConsoleEntry, useManagementSurface } from '@keeco/shared/auth/managementSurface';
 import { StartupScreen } from './StartupScreen';
 import {
@@ -352,6 +354,27 @@ const applicationPageRoutes: RouteObject[] = [
 
 export const applicationRoutes = applicationPageRoutes;
 
+// The catalog panels render on their own private routers; their cards hand
+// /session launches (trial prompts, skill references) to the host through
+// this bridge.
+function HostNavigateBridge() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    window.__keecoHostNavigateBridge = true;
+    const open = (event: Event) => {
+      if (!(event instanceof CustomEvent)) return;
+      const detail = event.detail as { to?: unknown; state?: unknown } | undefined;
+      if (typeof detail?.to === 'string') navigate(detail.to, { state: detail.state });
+    };
+    window.addEventListener(hostNavigateEvent, open);
+    return () => {
+      window.removeEventListener(hostNavigateEvent, open);
+      delete window.__keecoHostNavigateBridge;
+    };
+  }, [navigate]);
+  return null;
+}
+
 // Historical /?cid and /agent translate to the same neutral Session entry.
 // Home is mounted by DesktopWorkspace, outside these routes.
 // Retired launcher links return to the unified home and its direct navigation.
@@ -395,63 +418,73 @@ const workspaceRoute: RouteObject = {
 
 export const router = createBrowserRouter([
   {
-    lazy: { Component: async () => (await import('./ApplicationRoot')).default },
-    errorElement: <RouteErrorBoundary />,
-    hydrateFallbackElement: <StartupScreen />,
+    element: (
+      <>
+        <HostNavigateBridge />
+        <Outlet />
+      </>
+    ),
     children: [
-      { path: '/device/authorize', element: <DeviceAuthorizationPage /> },
-      { path: '/agent-cards/:agentId', element: <AgentCardPage /> },
-      { path: '/connections/result', element: <ConnectionsResultPage /> },
-      { path: '/enterprise/authorizations', element: <EnterpriseConsentPage /> },
-      { path: '/welcome', element: <WelcomePage /> },
-      { path: '/login', element: <LoginPage /> },
-      { path: '/login/continue', element: <LoginTransitionPage /> },
-      { path: '/auth/processing', element: <AuthProcessingPage /> },
-      { path: '/auth/callback', element: <AuthProcessingPage /> },
-      { path: '/auth/callback/:provider', element: <AuthProcessingPage /> },
-      { path: '/admin/*', element: <LegacyManagementSurfaceRedirect /> },
       {
-        handle: { surface: 'management' },
-        element: (
-          <ManagementSurfaceBoundary>
-            <WebConsoleCredentials />
-          </ManagementSurfaceBoundary>
-        ),
+        lazy: { Component: async () => (await import('./ApplicationRoot')).default },
+        errorElement: <RouteErrorBoundary />,
+        hydrateFallbackElement: <StartupScreen />,
         children: [
-          { path: '/admin', element: <ManagementLanding /> },
+          { path: '/device/authorize', element: <DeviceAuthorizationPage /> },
+          { path: '/agent-cards/:agentId', element: <AgentCardPage /> },
+          { path: '/connections/result', element: <ConnectionsResultPage /> },
+          { path: '/enterprise/authorizations', element: <EnterpriseConsentPage /> },
+          { path: '/welcome', element: <WelcomePage /> },
+          { path: '/login', element: <LoginPage /> },
+          { path: '/login/continue', element: <LoginTransitionPage /> },
+          { path: '/auth/processing', element: <AuthProcessingPage /> },
+          { path: '/auth/callback', element: <AuthProcessingPage /> },
+          { path: '/auth/callback/:provider', element: <AuthProcessingPage /> },
+          { path: '/admin/*', element: <LegacyManagementSurfaceRedirect /> },
           {
+            handle: { surface: 'management' },
             element: (
-              <BrandingProvider app="admin">
-                <AgentDebugConversationContext.Provider value={SessionAgentDebugConversation}>
-                  <AdminApp />
-                </AgentDebugConversationContext.Provider>
-              </BrandingProvider>
+              <ManagementSurfaceBoundary>
+                <WebConsoleCredentials />
+              </ManagementSurfaceBoundary>
             ),
-            children: adminRouteChildren
-          }
+            children: [
+              { path: '/admin', element: <ManagementLanding /> },
+              {
+                element: (
+                  <BrandingProvider app="admin">
+                    <AgentDebugConversationContext.Provider value={SessionAgentDebugConversation}>
+                      <AdminApp />
+                    </AgentDebugConversationContext.Provider>
+                  </BrandingProvider>
+                ),
+                children: adminRouteChildren
+              }
+            ]
+          },
+          ...['memory', 'experiences', 'materials'].map((section) => ({
+            path: `/profile/${section}`,
+            element: <Navigate to="/memory/personal" replace />
+          })),
+          {
+            path: '/profile/models',
+            element: <Navigate to="/profile" replace />
+          },
+          {
+            path: '/profile/channels',
+            element: <Navigate to="/settings" replace />
+          },
+          {
+            path: '/profile/security',
+            element: <Navigate to="/settings?section=account" replace />
+          },
+          {
+            path: '/profile/notifications',
+            element: <Navigate to="/notifications" replace />
+          },
+          workspaceRoute
         ]
-      },
-      ...['memory', 'experiences', 'materials'].map((section) => ({
-        path: `/profile/${section}`,
-        element: <Navigate to="/memory/personal" replace />
-      })),
-      {
-        path: '/profile/models',
-        element: <Navigate to="/profile" replace />
-      },
-      {
-        path: '/profile/channels',
-        element: <Navigate to="/settings" replace />
-      },
-      {
-        path: '/profile/security',
-        element: <Navigate to="/settings?section=account" replace />
-      },
-      {
-        path: '/profile/notifications',
-        element: <Navigate to="/notifications" replace />
-      },
-      workspaceRoute
+      }
     ]
   }
 ]);

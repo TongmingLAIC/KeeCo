@@ -101,6 +101,7 @@ import {
   pluginMemberHref,
   registeredMcpHref
 } from './capabilities/capabilityNavigation';
+import { hostNavigate } from '@keeco/shared/pluginUI/hostNavigate';
 import {
   ExternalAgentsCatalog,
   localAgentStatusLabel,
@@ -1181,10 +1182,10 @@ export function PluginLibraryPage({
   const manage = (pkg: Package) => {
     const focus = selected ? state : context(pkg.packageKey);
     if (isPluginDirectory && !management) {
+      const state = { ...focus, catalog: location.pathname + location.search + location.hash };
       if (!returnToList('/settings/capabilities/plugins'))
-        go('/settings/capabilities/plugins', {
-          state: { ...focus, catalog: location.pathname + location.search + location.hash }
-        });
+        if (!hostNavigate('/settings/capabilities/plugins', state))
+          go('/settings/capabilities/plugins', { state });
     } else if (selected) openRelated(href(pkg.packageKey, true));
     else go(href(pkg.packageKey, true), { state: focus });
   };
@@ -2423,9 +2424,17 @@ export function PluginLibraryPage({
                                   type="text"
                                   className="plugin-card-use"
                                   disabled={busy || query.isError}
-                                  onClick={() =>
-                                    go('/session', { state: { launchPrompt: catalogExample } })
-                                  }
+                                  onClick={() => {
+                                    // Inside the market main tab the private
+                                    // router owns no /session route; hand the
+                                    // launch to the host router.
+                                    if (
+                                      !hostNavigate('/session', {
+                                        launchPrompt: catalogExample
+                                      })
+                                    )
+                                      go('/session', { state: { launchPrompt: catalogExample } });
+                                  }}
                                 >
                                   {copy('使用')}
                                 </Button>

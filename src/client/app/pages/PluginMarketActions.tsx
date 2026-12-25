@@ -5,6 +5,7 @@ import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import type { PluginDetailMenuLink } from '@keeco/shared/pluginUI/catalogDetail';
+import { hostNavigate } from '@keeco/shared/pluginUI/hostNavigate';
 import { useQueryClient } from '@tanstack/react-query';
 import { BookOpen, Ellipsis, MessageCircle, Pin, PinOff, Settings2, Trash2 } from 'lucide-react';
 import { useState, type Ref } from 'react';
@@ -94,7 +95,10 @@ export function PluginMarketActions({
             label: copy('试用'),
             icon: <MessageCircle size={16} />,
             disabled: busy,
-            onClick: () => go('/session', { state: { launchPrompt: trial } })
+            onClick: () => {
+              if (!hostNavigate('/session', { launchPrompt: trial }))
+                go('/session', { state: { launchPrompt: trial } });
+            }
           }
         : null,
       { key: 'detail', label: detailLabel, icon: <BookOpen size={16} />, onClick: onDetail },

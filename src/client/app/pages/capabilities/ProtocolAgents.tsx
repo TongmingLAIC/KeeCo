@@ -9,6 +9,7 @@ import {
   CapabilityListItem
 } from '@keeco/components/advanced/market/CapabilityList';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import { hostNavigate } from '@keeco/shared/pluginUI/hostNavigate';
 import { protocolAgentsPath, type useProtocolAgents } from '@keeco/shared/api/protocolAgents';
 import { apiCommand } from '@keeco/shared/api/client';
 import { ApiError } from '@keeco/shared/api/errors';
@@ -194,14 +195,14 @@ export function ProtocolAgentsList({
           actions={
             <>
               <Button
-                onClick={() =>
-                  navigate('/session', {
-                    state: agentMentionNavigationState({
-                      id: 'external:registered:' + agent.id,
-                      name: agent.name
-                    })
-                  })
-                }
+                onClick={() => {
+                  const state = agentMentionNavigationState({
+                    id: 'external:registered:' + agent.id,
+                    name: agent.name
+                  });
+                  // Inside the market main tab the private router owns no /session route.
+                  if (!hostNavigate('/session', state)) navigate('/session', { state });
+                }}
               >
                 {copy('发起会话')}
               </Button>

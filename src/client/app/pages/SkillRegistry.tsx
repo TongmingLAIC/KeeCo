@@ -24,6 +24,7 @@ import { CapabilitySourceTag } from './CapabilitySourceTag';
 import { capabilityOriginLabel } from './capabilityOrigin';
 import { Link } from 'react-router-dom';
 import { capabilityHref } from './capabilities/capabilityNavigation';
+import { hostNavigate } from '@keeco/shared/pluginUI/hostNavigate';
 import { PluginDetailLayout } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { PluginCatalogStatus } from './PluginCatalogStatus';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
@@ -211,6 +212,12 @@ export function InstalledSkillSection({
                     <Link
                       to="/session"
                       state={{ launchInstalledSkill: { ...row.nativeSelection, name: row.name } }}
+                      onClick={(event) => {
+                        // Inside the market main tab the private router owns no
+                        // /session route; hand the launch to the host router.
+                        if (hostNavigate('/session', { launchInstalledSkill: { ...row.nativeSelection, name: row.name } }))
+                          event.preventDefault();
+                      }}
                     >
                       {copy('在会话中使用')}
                     </Link>
