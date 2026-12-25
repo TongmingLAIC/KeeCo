@@ -1641,14 +1641,17 @@ export function PluginLibraryPage({
       divided
       className="plugin-catalog-tag-bar mcp-registry-filters"
       actions={
-        <label className="mcp-connected-filter">
-          {copy('仅显示已连接')}
-          <Switch
-            aria-label={copy('仅显示已连接')}
-            checked={mcpConnected}
-            onChange={(checked) => filterMcpRegistry(mcpSource, checked)}
-          />
-        </label>
+        <>
+          <label className="mcp-connected-filter">
+            {copy('仅显示已连接')}
+            <Switch
+              aria-label={copy('仅显示已连接')}
+              checked={mcpConnected}
+              onChange={(checked) => filterMcpRegistry(mcpSource, checked)}
+            />
+          </label>
+          {!searchInToolbar && recentCalls}
+        </>
       }
     >
       {searchInToolbar && (
@@ -2111,6 +2114,7 @@ export function PluginLibraryPage({
                   onChange={openSource}
                 />
                 {statusFilter}
+                {mcpDirectory && recentCalls}
               </ListToolbar>
             ) : (
               <ListToolbar

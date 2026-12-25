@@ -1301,7 +1301,9 @@ it('opens authorization records from the details menu and manages the permission
     `/api/v1/standard-plugins/installations/${installation.id}/disable`,
     { expectedControlVersion: 2 }
   );
-  fireEvent.click(screen.getByRole('button', { name: 'KeeCo 权限许可的更多操作' }));
+  // 卸载收敛到详情页菜单：市场卡片三态化后目录卡不再带更多操作菜单。
+  fireEvent.click(await screen.findByRole('link', { name: /^KeeCo 权限许可/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'KeeCo 权限许可的更多操作' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '卸载' }));
   vi.mocked(pluginApiCommand).mockImplementationOnce(async () => {
     installation.observedState = 'tombstoned';
@@ -1310,7 +1312,7 @@ it('opens authorization records from the details menu and manages the permission
   });
   const confirm = await screen.findByRole('dialog', { name: '卸载「KeeCo 权限许可」？' });
   fireEvent.click(within(confirm).getByRole('button', { name: '卸载' }));
-  expect(await screen.findByRole('button', { name: '安装KeeCo 权限许可' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: '安装插件' })).toBeTruthy();
   expect(pluginApiCommand).toHaveBeenCalledWith(
     `/api/v1/standard-plugins/installations/${installation.id}/revoke`,
     { expectedControlVersion: 3 }
@@ -3058,8 +3060,9 @@ it.each([false, true])(
       const confirm = await screen.findByRole('dialog', { name: '卸载「示例服务」？' });
       fireEvent.click(within(confirm).getByRole('button', { name: '取消' }));
       expect(pluginApiCommand).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));
-      fireEvent.click(await screen.findByRole('button', { name: '示例服务的更多操作' }));
+      // 卸载收敛到详情页菜单：目录卡三态化后不再带菜单；取消后按需重开详情菜单。
+      if (!screen.queryByRole('menuitem', { name: '卸载' }))
+        fireEvent.click(screen.getByRole('button', { name: '示例服务的更多操作' }));
       fireEvent.click(await screen.findByRole('menuitem', { name: '卸载' }));
       vi.mocked(pluginApiCommand).mockImplementationOnce(async () => {
         isInstalled = false;
@@ -3067,7 +3070,7 @@ it.each([false, true])(
       });
       const dialog = await screen.findByRole('dialog', { name: '卸载「示例服务」？' });
       fireEvent.click(within(dialog).getByRole('button', { name: '卸载' }));
-      expect(await screen.findByRole('button', { name: '安装示例服务' })).toBeTruthy();
+      expect(await screen.findByRole('button', { name: '安装插件' })).toBeTruthy();
       expect(pluginApiCommand).toHaveBeenCalledExactlyOnceWith(
         '/api/v1/standard-plugins/installations/' + id(61) + '/revoke',
         { expectedControlVersion: 3 }
@@ -3710,11 +3713,8 @@ it('keeps a filtered plugin catalog when moving between details and settings, wi
   expect(within(catalogRow).getByRole('switch', { name: '启用 白板' })).toBeTruthy();
   expect(within(catalogRow).queryByRole('button', { name: '安装白板' })).toBeNull();
   expect(within(catalogRow).getByRole('button', { name: '使用' })).toBeTruthy();
-  fireEvent.click(within(catalogRow).getByRole('button', { name: '白板的更多操作' }));
-  const menu = within(await screen.findByRole('menu'));
-  expect(menu.queryByRole('menuitem', { name: '试用' })).toBeNull();
-  expect(menu.getByRole('menuitem', { name: '卸载' }).getAttribute('aria-disabled')).toBe('true');
-  fireEvent.click(menu.getByRole('menuitem', { name: '查看详情' }));
+  // 目录卡三态化后不带菜单：详情经卡片链接直达。
+  fireEvent.click(within(catalogRow).getByRole('link', { name: /^白板/ }));
   expect(await screen.findByRole('switch', { name: '启用 白板' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '打开白板目录' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '新建白板' })).toBeTruthy();
@@ -3723,7 +3723,10 @@ it('keeps a filtered plugin catalog when moving between details and settings, wi
   expect(screen.queryByRole('button', { name: '安装插件' })).toBeNull();
   expect(screen.queryByRole('button', { name: '立即试用' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '白板的更多操作' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: '关于插件' }));
+  const menu = within(await screen.findByRole('menu'));
+  // 已启用安装的卸载项保持禁用（先停用再卸载）。
+  expect(menu.getByRole('menuitem', { name: '卸载' }).getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(menu.getByRole('menuitem', { name: '关于插件' }));
   expect(screen.getByRole('heading', { name: '关于' }).closest('footer')).toBe(
     document.activeElement
   );

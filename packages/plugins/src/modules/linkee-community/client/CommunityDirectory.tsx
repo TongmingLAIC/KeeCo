@@ -276,9 +276,26 @@ export function CommunityPluginDirectory({
           />
         )
       ) : (
-        // The CommunityAccount strip above already offers the account action
-        // for this state, so the empty state itself carries none.
-        !connection.isError && <ContentState title={copy('请先在插件中心启用灵玑社区。')} />
+        // The unlinked state's one account entry is the chip beside the empty
+        // state; the notice strip above stays empty until an account exists.
+        !connection.isError &&
+        connection.data?.enabled && (
+          <>
+            <CommunityAccount
+              chipOnly
+              key={JSON.stringify([
+                category,
+                authSubjectId(user),
+                user?.tenantId,
+                connection.data.settingsUrl
+              ])}
+              category={category}
+              status={connection.data}
+              reload={() => connection.refetch()}
+            />
+            <ContentState title={copy('请先在插件中心启用灵玑社区。')} />
+          </>
+        )
       )}
     </>
   );
