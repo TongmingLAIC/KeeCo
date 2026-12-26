@@ -1,3 +1,4 @@
+import { interfaceCopy } from '../interfaceCopy';
 import {
   resolveBrowserWebSocketUrl,
   tryResolveServiceRouteStreamTarget,
@@ -199,7 +200,7 @@ export class ConnectionManager {
       return {
         ok: false,
         code: 'reconnect_denied',
-        message: `Authorized stream reconnect denied (${decision.state})`,
+        message: interfaceCopy('流连接当前不可用。'),
         decision
       };
     }
@@ -208,14 +209,14 @@ export class ConnectionManager {
       return {
         ok: false,
         code: 'socket_url_invalid',
-        message: 'Unable to build WebSocket URL from authorized relative ServiceRoute path'
+        message: interfaceCopy('无法从工作区服务路径建立连接地址。')
       };
     }
     if (!socketUrlContainsAuthorizedPath(socketUrl, target.value.streamPath, input.pageOrigin)) {
       return {
         ok: false,
         code: 'invalid_service_path',
-        message: 'WebSocket URL escaped the authorized ServiceRoute root'
+        message: interfaceCopy('流连接地址超出了工作区服务范围。')
       };
     }
     this.closeAuthorizedStream();
