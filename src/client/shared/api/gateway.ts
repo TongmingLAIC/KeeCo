@@ -127,7 +127,7 @@ async function gatewayFetch(path: string, options: GatewayFetchOptions = {}): Pr
     const body = await parseGatewayBody(res);
     throw new ApiError(
       res.status,
-      gatewayErrorMessage(body, res.statusText || `网关请求失败 (${res.status})`),
+      gatewayErrorMessage(body, `网关请求失败 (${res.status})`),
       body,
       {
         requestId: gatewayRequestId(res),

@@ -16614,5 +16614,9 @@
   "工作区服务路径包含编码后的分隔符。": "The workspace service path contains encoded separators.",
   "流连接当前不可用。": "The stream connection is currently unavailable.",
   "无法从工作区服务路径建立连接地址。": "Unable to build a connection address from the authorized workspace service path.",
-  "流连接地址超出了工作区服务范围。": "The stream address escaped the authorized workspace service root."
+  "流连接地址超出了工作区服务范围。": "The stream address escaped the authorized workspace service root.",
+  "请先登录后再继续操作。": "Sign in before continuing.",
+  "请求的内容不存在，请刷新后重试。": "The requested content does not exist. Refresh and try again.",
+  "请求与当前状态冲突，请刷新后重试。": "The request conflicts with the current state. Refresh and try again.",
+  "操作过于频繁，请稍后再试。": "Too many requests. Try again later."
 }

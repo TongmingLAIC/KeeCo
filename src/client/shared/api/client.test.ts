@@ -727,6 +727,28 @@ describe('apiRequest', () => {
     });
   });
 
+  it('localizes unstructured 4xx responses instead of exposing English status text', async () => {
+    for (const [status, statusText, expected] of [
+      [400, 'Bad Request', '请求失败 (400)'],
+      [401, 'Unauthorized', '请先登录后再继续操作。'],
+      [403, 'Forbidden', '没有执行此操作的权限。'],
+      [404, 'Not Found', '请求的内容不存在，请刷新后重试。'],
+      [409, 'Conflict', '请求与当前状态冲突，请刷新后重试。'],
+      [429, 'Too Many Requests', '操作过于频繁，请稍后再试。']
+    ] as const) {
+      fetchMock.mockResolvedValueOnce(new Response('', { status, statusText }));
+      let error: unknown;
+      try {
+        await apiRequest('/api/v1/auth/login', { unauthenticated: true });
+      } catch (cause) {
+        error = cause;
+      }
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).message).toBe(expected);
+      expect((error as ApiError).message).not.toContain(statusText);
+    }
+  });
+
   it('does not expose a reverse-proxy HTML error page as user-visible copy', async () => {
     const html = '<html><head><title>502 Bad Gateway</title></head><body>nginx</body></html>';
     fetchMock.mockResolvedValueOnce(
