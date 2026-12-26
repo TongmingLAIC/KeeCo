@@ -78,6 +78,23 @@ it('closes a late host stream after the user cancels opening it', async () => {
   expect(mock.request).toHaveBeenCalledWith('speech.close', { streamId: 'late-host-stream' });
 });
 
+it('names a native bridge failure in the UI language instead of its English detail', async () => {
+  mock.request.mockRejectedValueOnce(
+    Object.assign(new Error('the native carrier failed to answer the request'), {
+      code: 'mobile_bridge_transport_failed'
+    })
+  );
+  const client = new MobileNativeSpeechClient(
+    mock.carrier as MobileNativeBridgeCarrier,
+    vi.fn(),
+    'connected/resource'
+  );
+  const error = await client.open().catch((cause: unknown) => cause);
+  expect(error).toBeInstanceOf(Error);
+  expect((error as Error).message).not.toContain('native carrier');
+  expect((error as Error).message).not.toContain('mobile_bridge_');
+});
+
 it('does not continue sending audio after the native carrier changes', async () => {
   mock.request.mockImplementation(async (op: string) =>
     op === 'speech.open' ? { streamId: 'host-stream' } : { events: [] }
