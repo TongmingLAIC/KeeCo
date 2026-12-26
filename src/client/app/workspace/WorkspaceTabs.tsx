@@ -64,7 +64,7 @@ import { WorkspaceNewTabButton, type WorkspaceCapabilityItem } from './Workspace
 import { workspaceTabFileName, workspaceTabFileType } from './workspaceTabFileType';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { workspaceTabLabel } from './workspaceTabLabel';
-import { WorkspaceTabVisibility } from './WorkspaceTabVisibility';
+import { WorkspaceTabVisibility, useWorkspaceTabVisible } from './WorkspaceTabVisibility';
 import { tabPresentation } from './workspaceTabRegistry';
 import type { WorkspaceTool } from '@keeco/shared/pluginUI/workspaceTabs';
 import { workspaceResourcePolicy } from './workspaceResourceRegistry';
@@ -182,6 +182,7 @@ export function WorkspaceTabs({
   useInterfaceLanguage();
   const id = useId();
   const compact = useMobileForm();
+  const tabVisible = useWorkspaceTabVisible();
   const retained = useRetainedPortal();
   const selected = tabs.find((tab) => tab.key === active);
   const canAddTab = !tabs.some((tab) => tab.kind === 'start');
@@ -898,7 +899,7 @@ export function WorkspaceTabs({
   );
   return (
     <>
-      {directoryTab && !compact && (
+      {directoryTab && !compact && tabVisible && (
         <WindowToolbar className="files-workbench-chrome">
           {renderHeader()}
           {!active && directoryTab.toolbar}

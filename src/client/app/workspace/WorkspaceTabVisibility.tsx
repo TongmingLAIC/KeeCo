@@ -1,5 +1,5 @@
 import { createContext, useContext, useRef, type ReactNode } from 'react';
-const Visibility = createContext(false);
+const Visibility = createContext(true);
 export const useWorkspaceTabVisible = () => useContext(Visibility);
 /** Resource views mount on first selection. Hiding is never resource disposal. */
 export function WorkspaceTabVisibility({

@@ -35,8 +35,10 @@
   border-bottom: 0;
 }
 .capabilities-workspace[data-embedded] .capabilities-panel-nav .keeco-view-tab {
+  flex: none;
   align-self: stretch;
   min-height: 0;
+  white-space: nowrap;
 }
 .capabilities-workspace[data-embedded] .capabilities-content {
   padding: var(--keeco-space-3) var(--keeco-space-3) var(--keeco-space-8);

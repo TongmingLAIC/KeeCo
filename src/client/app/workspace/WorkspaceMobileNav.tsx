@@ -105,27 +105,6 @@ export function WorkspaceMobileNav({
               list.footer
             ) : (
               <footer className="mobile-switcher-footer">
-                <Link
-                  to={device ? peerHomePath(device) : '/'}
-                  onClick={guardLink}
-                  aria-current={
-                    isWorkspaceHomePath(location.pathname, location.search) ? 'page' : undefined
-                  }
-                >
-                  <House size={20} strokeWidth={1.8} aria-hidden />
-                  {interfaceCopy('主页')}
-                </Link>
-                {device && (
-                  <Button
-                    type="text"
-                    icon={<Search size={20} strokeWidth={1.8} aria-hidden />}
-                    onClick={() => {
-                      if (beforeNavigate()) navigate(peerHomePath(device, 'search'));
-                    }}
-                  >
-                    {interfaceCopy('搜索')}
-                  </Button>
-                )}
                 {!hostCapability('deviceActions') && (
                   <nav className="mobile-switcher-apps" aria-label={interfaceCopy('应用')}>
                     {entries
@@ -156,6 +135,27 @@ export function WorkspaceMobileNav({
                         );
                       })}
                   </nav>
+                )}
+                <Link
+                  to={device ? peerHomePath(device) : '/'}
+                  onClick={guardLink}
+                  aria-current={
+                    isWorkspaceHomePath(location.pathname, location.search) ? 'page' : undefined
+                  }
+                >
+                  <House size={20} strokeWidth={1.8} aria-hidden />
+                  {interfaceCopy('主页')}
+                </Link>
+                {device && (
+                  <Button
+                    type="text"
+                    icon={<Search size={20} strokeWidth={1.8} aria-hidden />}
+                    onClick={() => {
+                      if (beforeNavigate()) navigate(peerHomePath(device, 'search'));
+                    }}
+                  >
+                    {interfaceCopy('搜索')}
+                  </Button>
                 )}
                 <MobileHomeDevices
                   variant="footer"
