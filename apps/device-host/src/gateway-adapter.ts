@@ -25,11 +25,16 @@
 import { DeviceSession } from './device-session.js';
 import { DEVICE_MAX_LINE_BYTES, type DeviceReply } from './protocol.js';
 
+/** Default cap on pipelined complete frames awaiting sequential dispatch. */
+export const DEFAULT_MAX_PENDING_FRAMES = 64;
+
 export interface GatewayLinkOptions {
   /** Sends one reply line (including the trailing "\n") to the device. */
   send(frame: string): void | Promise<void>;
-  /** Incomplete-tail ceiling; defaults to DEVICE_MAX_LINE_BYTES. */
+  /** Per-line and incomplete-tail ceiling; defaults to DEVICE_MAX_LINE_BYTES. */
   maxFrameBytes?: number;
+  /** Maximum queued complete lines awaiting dispatch; defaults to 64. */
+  maxPendingFrames?: number;
   log?: (event: string, detail?: string) => void;
 }
 
@@ -47,11 +52,19 @@ export function attachGatewayLink(
   options: GatewayLinkOptions
 ): GatewayLink {
   const maxBytes = options.maxFrameBytes ?? DEVICE_MAX_LINE_BYTES;
+  if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
+    throw new RangeError('maxFrameBytes must be a positive safe integer.');
+  }
+  const maxPending = options.maxPendingFrames ?? DEFAULT_MAX_PENDING_FRAMES;
+  if (!Number.isSafeInteger(maxPending) || maxPending <= 0) {
+    throw new RangeError('maxPendingFrames must be a positive safe integer.');
+  }
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
   let pending = '';
   let closed = false;
   let replies = 0;
+  let pendingFrames = 0;
   let chain: Promise<void> = Promise.resolve();
 
   const deliver = (reply: DeviceReply): void => {
@@ -83,6 +96,7 @@ export function attachGatewayLink(
   };
 
   const dispatch = (line: string): void => {
+    pendingFrames += 1;
     chain = chain
       .then(async () => {
         if (closed) return;
@@ -90,7 +104,10 @@ export function attachGatewayLink(
         deliver(reply);
         if (close) closeLink('device_session_closed');
       })
-      .catch((error: unknown) => closeLink(`dispatch failed: ${messageOf(error)}`));
+      .catch((error: unknown) => closeLink(`dispatch failed: ${messageOf(error)}`))
+      .finally(() => {
+        pendingFrames = Math.max(0, pendingFrames - 1);
+      });
   };
 
   const receiveFrame = (frame: string | Uint8Array): void => {
@@ -98,14 +115,42 @@ export function attachGatewayLink(
     pending += typeof frame === 'string' ? frame : decoder.decode(frame, { stream: true });
     let newline = pending.indexOf('\n');
     while (newline >= 0 && !closed) {
-      const line = pending.slice(0, newline + 1);
+      const line = pending.slice(0, newline);
       pending = pending.slice(newline + 1);
-      dispatch(line);
+      if (encoder.encode(line).length > maxBytes) {
+        pending = '';
+        deliver({
+          v: 1,
+          id: null,
+          ok: false,
+          error: {
+            code: 'device_line_too_large',
+            message: 'Request line exceeds the channel limit.'
+          }
+        });
+        closeLink('device_line_too_large');
+        return;
+      }
+      if (pendingFrames >= maxPending) {
+        pending = '';
+        deliver({
+          v: 1,
+          id: null,
+          ok: false,
+          error: {
+            code: 'device_limit_exceeded',
+            message: 'Pending request queue limit exceeded.'
+          }
+        });
+        closeLink('device_limit_exceeded');
+        return;
+      }
+      dispatch(`${line}\n`);
       newline = pending.indexOf('\n');
     }
     if (!closed && encoder.encode(pending).length > maxBytes) {
-      // Complete lines were queued above; only an oversized incomplete tail is
-      // fatal, so a burst of many small requests is never misread as too big.
+      // Complete lines were checked and queued above; only an oversized
+      // incomplete tail is fatal, so a burst of small lines is still accepted.
       deliver({
         v: 1,
         id: null,
