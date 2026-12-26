@@ -5,7 +5,7 @@ import {
   automationSignalSourceLabel,
   todoWallTime
 } from '@keeco/contracts';
-import { defaultScheduleTimezone } from './automationTimezones';
+import { currentTimezone, defaultScheduleTimezone, timezoneLabel } from './automationTimezones';
 import type {
   AutomationPermission,
   AutomationRun,
@@ -257,7 +257,18 @@ export function changeSourceLabel(source?: string): string {
   return interfaceCopy(automationSignalSourceLabel(source ?? ''));
 }
 
-export function formatScheduleCondition(frequency: AutomationFrequency, compact = false): string {
+export function formatScheduleCondition(
+  frequency: AutomationFrequency,
+  compact = false,
+  includeZone = false
+): string {
+  const condition = scheduleConditionText(frequency, compact);
+  const zone = frequency.timezone;
+  if (!includeZone || !zone || zone === currentTimezone()) return condition;
+  return interfaceCopy('{{v0}}（{{v1}}）', { v0: condition, v1: timezoneLabel(zone) });
+}
+
+function scheduleConditionText(frequency: AutomationFrequency, compact: boolean): string {
   if (frequency.kind === 'change')
     return frequency.source === 'memory.document@1'
       ? interfaceCopy('记忆变化时')

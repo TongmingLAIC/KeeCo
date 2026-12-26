@@ -537,6 +537,44 @@ describe('unified application shell', () => {
     expect(localStorage.getItem('keeco.workspace-sidebar.expanded')).toBe('true');
   });
 
+  it('keeps search and the application menu reachable on the collapsed rail', async () => {
+    setup();
+    const rail = await screen.findByRole('navigation', { name: '主导航' });
+    fireEvent.click(within(rail).getByRole('button', { name: '收起导航' }));
+    expect(within(rail).getByRole('button', { name: '展开导航' })).toBeTruthy();
+    expect(within(rail).getByRole('link', { name: '新会话' }).getAttribute('href')).toBe('/');
+    fireEvent.click(within(rail).getByRole('button', { name: '搜索全部内容' }));
+    expect(await screen.findByRole('dialog', { name: '搜索工作空间' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '关闭搜索' }));
+    expect(within(rail).getByRole('button', { name: '应用菜单' })).toBeTruthy();
+    fireEvent.click(within(rail).getByRole('button', { name: '展开导航' }));
+    expect(within(rail).getAllByRole('link', { name: '新会话' })).toHaveLength(1);
+    expect(within(rail).getByRole('link', { name: '新会话' }).textContent).toContain('新会话');
+  });
+
+  it('starts a new conversation from the collapsed rail', async () => {
+    const router = setup('/session/one');
+    await screen.findByLabelText('会话草稿');
+    const rail = screen.getByRole('navigation', { name: '主导航' });
+    fireEvent.click(within(rail).getByRole('button', { name: '收起导航' }));
+    fireEvent.click(within(rail).getByRole('link', { name: '新会话' }));
+    await screen.findByLabelText('首页草稿');
+    expect(router.state.location.pathname).toBe('/');
+    expect(router.state.location.state).toEqual({ newConversation: true });
+  });
+
+  it('opens the project directory for the mobile project entry', async () => {
+    state.appearance = { style: 'android', compact: true };
+    const router = setup();
+    expect(screen.queryByRole('complementary', { name: '主导航' })).toBeNull();
+    await act(async () => {
+      await router.navigate('/session?navigation=projects');
+    });
+    const sidebar = await screen.findByRole('complementary', { name: '主导航' });
+    expect(sidebar.getAttribute('aria-hidden')).toBe('false');
+    expect(await within(sidebar).findByRole('heading', { name: '项目与会话' })).toBeTruthy();
+  });
+
   it('starts a new conversation on the unified home from an existing session', async () => {
     const router = setup('/session/one');
     await screen.findByLabelText('会话草稿');

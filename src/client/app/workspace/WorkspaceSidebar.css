@@ -117,9 +117,28 @@
   padding: 8px 8px 10px;
   margin-top: auto;
 }
-/* Collapsed rail: the search and menu buttons moved to the session top bar. */
+/* Collapsed rail: utilities remain reachable as icon buttons. Conversation
+   surfaces keep their search and application menu in the session top bar. */
+.workspace-sidebar.is-collapsed .workspace-sidebar-new-session-rail {
+  width: 40px;
+  min-height: 40px;
+  margin: 0 auto 4px;
+  padding: 0;
+}
 .workspace-sidebar:not([data-expanded]) .workspace-rail-utilities {
-  display: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 8px 10px;
+}
+.workspace-sidebar:not([data-expanded])
+  .workspace-rail-utilities
+  .keeco-sidebar-rail-button.keeco-button {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
 }
 .workspace-sidebar[data-expanded] .workspace-rail-utilities {
   flex-direction: row;

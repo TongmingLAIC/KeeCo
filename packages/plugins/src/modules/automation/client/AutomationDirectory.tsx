@@ -16,7 +16,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { PrimaryActionButton } from '@keeco/components/basic/Controls';
 import {
   changeSourceLabel,
-  formatFrequency,
+  formatScheduleCondition,
   runStatusLabels,
   type AutomationRunRecord,
   type AutomationTask
@@ -114,7 +114,7 @@ export function TaskTable({
                       ? FileText
                       : CalendarRange;
             const next = nextOccurrenceText(task);
-            const condition = formatFrequency(task.frequency);
+            const condition = formatScheduleCondition(task.frequency, true, true);
             const source = interfaceCopy(
               { manual: '手动创建', conversation: '对话内创建', agent_authored: '智能体创建' }[
                 task.source

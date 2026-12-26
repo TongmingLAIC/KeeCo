@@ -12,8 +12,9 @@ import nextIcon from '@keeco/shared/assets/mobile/chevronRight.svg';
 import type { SessionComposerSurface } from '../session/SessionComposerAdapter';
 import { MobileHomeActions } from './MobileHomeActions';
 
+const projectShortcutHref = '/session?navigation=projects';
 const shortcuts = [
-  ['项目', applicationCatalog.projects.href, Layers],
+  ['项目', projectShortcutHref, Layers],
   ['文件', applicationCatalog.files.href, Folder],
   ['知识', applicationCatalog.knowledge.href, BookOpen],
   ['能力中心', marketRootPath, null]
@@ -47,7 +48,7 @@ export function MobileHomeTools({
               {interfaceCopy(label)}
             </>
           );
-          if (deviceId && href !== applicationCatalog.projects.href) {
+          if (deviceId && label !== '项目') {
             return (
               <span
                 key={href}

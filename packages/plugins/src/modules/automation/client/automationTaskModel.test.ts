@@ -228,6 +228,19 @@ describe('task detail presentation', () => {
     expect(defaultScheduleTimezone('en-US')).toBe(currentTimezone());
   });
 
+  it('names the task time zone in list conditions only when it differs from the device', () => {
+    expect(
+      formatScheduleCondition({ kind: 'daily', time: '09:00', timezone: 'UTC' }, true, true)
+    ).toBe('每天 09:00（协调世界时 · UTC+00:00）');
+    expect(
+      formatScheduleCondition(
+        { kind: 'daily', time: '09:00', timezone: 'Asia/Shanghai' },
+        true,
+        true
+      )
+    ).toBe('每天 09:00');
+  });
+
   it('localizes names without changing IANA values and calculates offsets for the scheduled date', () => {
     const forDate = (language: string, date: string) =>
       timezoneOptions('Pacific/Chatham', language, new Date(date));

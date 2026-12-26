@@ -56,3 +56,20 @@ it('dates when the task last ran, not only when it will next run', () => {
   });
   expect(table.querySelector('time[datetime="2026-09-06T09:00:00Z"]')).not.toBeNull();
 });
+
+it('states the schedule zone when a task fires in a different zone from the device', () => {
+  const table = showTask({
+    id: 'task-1',
+    name: '每日简报',
+    prompt: '整理今日重点',
+    modelId: 'auto',
+    permission: '帮我批准',
+    frequency: { kind: 'daily', time: '09:00', timezone: 'UTC' },
+    enabled: false,
+    source: 'manual',
+    notifyOnCompletion: false,
+    createdAt: '2026-09-05T08:00:00Z',
+    updatedAt: '2026-09-06T08:00:00Z'
+  });
+  expect(within(table).getAllByText('每天 09:00（协调世界时 · UTC+00:00）')).toHaveLength(2);
+});

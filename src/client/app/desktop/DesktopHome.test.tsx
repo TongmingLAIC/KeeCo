@@ -329,7 +329,7 @@ it('exposes creation and four mobile destinations without bypassing the draft gu
       .getAllByRole('link')
       .map((link) => [link.textContent, link.getAttribute('href')])
   ).toEqual([
-    ['项目', '/projects'],
+    ['项目', '/session?navigation=projects'],
     ['文件', '/files'],
     ['知识', '/knowledge'],
     ['能力中心', '/market']

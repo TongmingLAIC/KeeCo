@@ -515,7 +515,7 @@
   flex: 0 0 100%;
   min-width: 0;
   align-items: center;
-  gap: var(--keeco-space-1);
+  gap: 2px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -529,8 +529,9 @@
   flex: none;
   align-items: center;
   justify-content: center;
+  min-width: 44px;
   min-height: 44px;
-  padding: 0 var(--keeco-space-2);
+  padding: 0 3px;
   border-radius: var(--keeco-radius-md);
   color: var(--keeco-color-text-body);
   font-size: var(--keeco-font-body);

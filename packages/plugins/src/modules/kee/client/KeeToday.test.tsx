@@ -620,6 +620,36 @@ it('moves a bundled daily item to the device time zone before enabling it', asyn
   ]);
 });
 
+it('names the daily brief schedule in a readable zone instead of raw UTC', () => {
+  vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+    timeZone: 'Asia/Shanghai'
+  } as Intl.ResolvedDateTimeFormatOptions);
+  show(
+    <KeeSettings
+      resident={resident([
+        {
+          id: 'brief',
+          name: '每日简报',
+          enabled: true,
+          definitionDigest: 'provisioned',
+          schedule: { kind: 'daily', time: '09:00', timezone: 'UTC' }
+        }
+      ])}
+      modelLabel=""
+      ratings={[]}
+      changeStatus={vi.fn()}
+      savingStatus={false}
+      failedStatus={false}
+      saveQuietHours={vi.fn()}
+      savingQuietHours={false}
+      failedQuietHours={false}
+      refresh={vi.fn()}
+    />
+  );
+  expect(screen.getByText(/每天 09:00（协调世界时 · UTC\+00:00）/)).toBeTruthy();
+  expect(screen.getByText(/本机时区（北京时间 · UTC\+08:00）/)).toBeTruthy();
+});
+
 it('shows a bundled skill description in the settings instructions', async () => {
   show(
     <KeeSettings

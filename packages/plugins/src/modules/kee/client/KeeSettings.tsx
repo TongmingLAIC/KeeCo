@@ -9,6 +9,7 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { apiCommand } from '@keeco/shared/api/client';
 import { useNativeOverlayBackClaim } from '@keeco/shared/hooks/useNativeBackIntent';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import { currentTimezone, timezoneLabel } from '@keeco/shared/timezoneLabel';
 import { keePath } from './workspace';
 import type { AttentionTask, KeeActivityPage, KeeBinding, QuietHours } from './workspace';
 
@@ -201,7 +202,7 @@ function AttentionSetting({
   const [draft, setDraft] = useState({ digest: task.definitionDigest, calls: String(initial) });
   const calls = draft.digest === task.definitionDigest ? draft.calls : String(initial);
   const guard = { id: task.id, expectedDefinitionDigest: task.definitionDigest };
-  const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const deviceZone = currentTimezone();
   const daily = task.schedule.kind === 'daily';
   // Bundled daily items are provisioned in UTC before any device is known.
   const unlocalized = daily && task.schedule.timezone === 'UTC' && deviceZone !== 'UTC';
@@ -252,7 +253,10 @@ function AttentionSetting({
   const description = [
     daily &&
       task.schedule.time &&
-      copy('每天 {{time}}（{{zone}}）', { time: task.schedule.time, zone: task.schedule.timezone }),
+      copy('每天 {{time}}（{{zone}}）', {
+        time: task.schedule.time,
+        zone: timezoneLabel(task.schedule.timezone)
+      }),
     task.reviewMode && copy(task.reviewMode === 'draft' ? '备好' : '提醒'),
     copy('每次最多 {{count}} 次调用', { count: initial }),
     rating?.total
@@ -353,7 +357,9 @@ function AttentionSetting({
             </Button>
           }
         >
-          {copy('这一项按 UTC 时间触发，与本机时区（{{zone}}）不同。', { zone: deviceZone })}
+          {copy('这一项按 UTC 时间触发，与本机时区（{{zone}}）不同。', {
+            zone: timezoneLabel(deviceZone)
+          })}
         </StatusNotice>
       )}
       {rating?.suggestAdjustment && (

@@ -504,7 +504,7 @@ export function WorkspaceNavigation({
             </SidebarItemButton>
           )}
         </div>
-        {expanded && (
+        {expanded ? (
           <SidebarLink
             kind="create"
             className="workspace-sidebar-new-session"
@@ -517,6 +517,21 @@ export function WorkspaceNavigation({
             <Plus size={16} />
             {interfaceCopy('新会话')}
           </SidebarLink>
+        ) : (
+          <Tooltip {...workspaceRailTooltipProps} title={interfaceCopy('新会话')}>
+            <SidebarLink
+              kind="rail"
+              className="workspace-sidebar-new-session workspace-sidebar-new-session-rail"
+              to="/"
+              state={{ newConversation: true }}
+              aria-label={interfaceCopy('新会话')}
+              onClick={(event) => {
+                if (history?.beforeNavigate && !history.beforeNavigate()) event.preventDefault();
+              }}
+            >
+              <Plus size={16} />
+            </SidebarLink>
+          </Tooltip>
         )}
         <div className="workspace-rail-primary">
           {expanded ? (
@@ -591,9 +606,9 @@ export function WorkspaceNavigation({
         <div className="workspace-rail-utilities">
           <DesktopUpdateButton collapsed={!expanded} />
           {/* In a conversation the top bar carries the search and application
-              menu; other surfaces keep them here beside the device switcher. */}
+              menu; other surfaces keep them here, expanded or collapsed. */}
           {expanded && deviceSwitcher}
-          {(!expanded || !conversationSurface) && (
+          {!conversationSurface && (
             <>
               <Tooltip {...workspaceRailTooltipProps} title={searchOpen ? undefined : searchLabel}>
                 <SidebarRailButton

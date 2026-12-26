@@ -132,7 +132,7 @@ export function MobileTaskBanner({
         </span>
         <TaskStatus enabled={task.enabled} />
       </span>
-      <strong>{formatScheduleCondition(task.frequency)}</strong>
+      <strong>{formatScheduleCondition(task.frequency, false, true)}</strong>
       <small>{[project, copy(task.permission)].filter(Boolean).join('  ·  ')}</small>
     </>
   );
@@ -169,7 +169,7 @@ export function MobileTaskSettings({
     {
       key: 'schedule',
       name: copy('执行计划'),
-      value: formatScheduleCondition(task.frequency),
+      value: formatScheduleCondition(task.frequency, false, true),
       icon: plan
     },
     {
