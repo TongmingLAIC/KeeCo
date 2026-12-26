@@ -2344,7 +2344,24 @@
     "recovery_busy": "Stop running tasks and clear queued inputs, pending questions or long-term goals before returning to a checkpoint.",
     "outbound_enrollment_tenant_mismatch": "The target device paired this host into another tenant; the credential was not saved.",
     "outbound_enrollment_missing": "No outbound enrollment exists for this scope.",
-    "outbound_credential_unavailable": "The outbound credential is unavailable. Enroll again."
+    "outbound_credential_unavailable": "The outbound credential is unavailable. Enroll again.",
+    "not_found": "The requested content does not exist. Refresh and try again.",
+    "conflict": "The request conflicts with the current state. Refresh and try again.",
+    "unauthorized": "Sign in before continuing.",
+    "rate_limited": "Too many requests. Try again later.",
+    "invalid_credentials": "The account or password is incorrect.",
+    "login_locked": "Too many attempts. Try again later.",
+    "invalid_password": "The password does not meet the requirements.",
+    "fresh_authentication_required": "Sign in again and complete verification.",
+    "password_already_set": "A password is already set. Sign in with it.",
+    "account_backend_unavailable": "The account service is unavailable. Try again later.",
+    "verified_email_required": "Feishu did not return a valid email. Complete the Feishu email or link an existing account.",
+    "email_already_registered": "An account already exists for this email. Link the existing account.",
+    "external_identity_already_bound": "This Feishu identity is already linked to another account.",
+    "local_account_binding_forbidden": "A local default account must link a cloud account through the data claim flow.",
+    "password_login_disabled": "Password sign-in is not enabled for this domain.",
+    "login_config_unavailable": "The sign-in methods cannot be read right now. Try again later.",
+    "invalid_registration": "The registration information is invalid."
   },
   "skillHub": {
     "findings": {

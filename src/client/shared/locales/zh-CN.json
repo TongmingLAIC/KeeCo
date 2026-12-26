@@ -2356,7 +2356,24 @@
     "recovery_busy": "请先停止正在执行的任务，并处理排队输入、待回应问题或长期目标，再回到检查点。",
     "outbound_enrollment_tenant_mismatch": "目标设备将本机配对到了其他租户，凭据未保存。",
     "outbound_enrollment_missing": "该范围尚无出站注册记录。",
-    "outbound_credential_unavailable": "出站凭据暂不可用，请重新注册。"
+    "outbound_credential_unavailable": "出站凭据暂不可用，请重新注册。",
+    "not_found": "请求的内容不存在，请刷新后重试。",
+    "conflict": "请求与当前状态冲突，请刷新后重试。",
+    "unauthorized": "请先登录后再继续操作。",
+    "rate_limited": "操作过于频繁，请稍后再试。",
+    "invalid_credentials": "账号或密码不正确。",
+    "login_locked": "尝试次数过多，请稍后再试。",
+    "invalid_password": "密码不符合要求。",
+    "fresh_authentication_required": "请重新登录并完成验证。",
+    "password_already_set": "已设置过密码，请直接使用密码登录。",
+    "account_backend_unavailable": "账号服务暂不可用，请稍后重试。",
+    "verified_email_required": "飞书未返回有效邮箱，请先完善飞书邮箱或关联已有账号。",
+    "email_already_registered": "该邮箱已有账号，请关联已有账号。",
+    "external_identity_already_bound": "该飞书身份已关联其他账号，请勿重复绑定。",
+    "local_account_binding_forbidden": "本地默认账号需要通过数据认领流程连接云账号。",
+    "password_login_disabled": "此域名未启用密码登录。",
+    "login_config_unavailable": "暂时无法读取登录方式，请稍后重试。",
+    "invalid_registration": "注册信息不符合要求。"
   },
   "skillHub": {
     "findings": {
