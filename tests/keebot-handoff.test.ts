@@ -90,7 +90,7 @@ async function harness(status: ResidentAgent['status'] = 'active') {
     ownerForRequest: () => owner
   });
   await app.ready();
-  const call = (payload: unknown) =>
+  const call = (payload: Record<string, unknown>) =>
     app.inject({ method: 'POST', url: '/api/v1/keebot/handoff', payload });
   const notices = () =>
     (core.events.get(sourceSessionId) ?? []).filter((event) => event.type === 'keebot.handoff');

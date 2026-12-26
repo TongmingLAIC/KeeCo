@@ -346,7 +346,9 @@ it('preserves manual input and the saved provider after discovery fails, then re
 
 it('shows the localized catalog failure when loading models from an invalid base URL', async () => {
   vi.mocked(selfMaasProvidersApi.discoverModels).mockRejectedValueOnce(
-    new ApiError(502, 'model discovery failed: endpoint_missing (404)', { code: 'modelhub_unavailable' })
+    new ApiError(502, 'model discovery failed: endpoint_missing (404)', {
+      code: 'modelhub_unavailable'
+    })
   );
   mount('custom');
   fillConnection();
@@ -870,7 +872,11 @@ it('updates switch state on a saved connection without creating another provider
 
 it('refreshes the model list from the provider and leaves new rows switched off', async () => {
   vi.mocked(selfMaasProvidersApi.discoverModels)
-    .mockRejectedValueOnce(new ApiError(502, 'model discovery failed: endpoint_missing (404)', { code: 'modelhub_unavailable' }))
+    .mockRejectedValueOnce(
+      new ApiError(502, 'model discovery failed: endpoint_missing (404)', {
+        code: 'modelhub_unavailable'
+      })
+    )
     .mockResolvedValue({
       data: [
         { id: 'kimi-k2.6', contextLength: 262144, providerCapabilities: ['image-input'] },

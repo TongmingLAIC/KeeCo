@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronRight } from 'lucide-react';
 import { BriefGlyph as Glyph } from './BriefGlyph';
 import type { SubscriptionPlan } from '@keeco/contracts';
 import { Button, StatusNotice } from '@keeco/components/basic';

@@ -875,7 +875,7 @@ describe('unified application shell', () => {
     }
   ];
 
-      it('leaves the current settings entry untouched when the draft guard rejects back or close', async () => {
+  it('leaves the current settings entry untouched when the draft guard rejects back or close', async () => {
     state.appearance = { style: 'android', compact: true };
     const guard = vi.fn(() => false);
     function GuardedPanel() {

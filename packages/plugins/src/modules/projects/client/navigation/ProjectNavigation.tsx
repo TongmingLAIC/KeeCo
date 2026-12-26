@@ -38,7 +38,7 @@ import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { useAuth } from '@keeco/shared/auth';
 import { ApiError } from '@keeco/shared/api';
 import { NativeAgentBadge } from '@keeco/components/advanced/NativeAgentBadge';
-import { projectHref, projectManagementHref } from '../projectApi';
+import { projectHref } from '../projectApi';
 import { readProjectSessionPage, ProjectSessionReadError } from '../session/projectSessionQueries';
 import {
   externalAgentNames,
@@ -68,8 +68,7 @@ import { isLocalOwner } from '@keeco/shared/auth/subject';
 import {
   projectNavigationKey,
   readProjectNavigation,
-  type NavigationPreferences,
-  type ProjectDisplayMode
+  type NavigationPreferences
 } from '../session/projectNavigationPreferences';
 export type { ProjectDisplayMode } from '../session/projectNavigationPreferences';
 

@@ -1,4 +1,3 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { keeBotLogoUrl } from '@keeco/shared/assets/logos';
@@ -6,30 +5,19 @@ import { PageHeader } from '@keeco/components/advanced';
 import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { apiRequest } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
-import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useUserDefaultModel } from '@keeco/shared/hooks/useUserDefaultModel';
 import { useRecordHomeWorkspace } from '@keeco/shared/systemAppearance/homeRecentUsage';
 import { KeeBadge, KeeLoadFailure } from './KeeCard';
 import { DEFAULT_CONVERSATION_SHARE, KeeConversation } from './KeeConversation';
 import { KeePanel, useKeeActivity, useKeeBinding, useKeeWaiting } from './KeePanel';
-import {
-  keeView,
-  pendingCount,
-  type Count,
-  type KeeBinding,
-  type KeePanelView,
-  type QuietHours
-} from './workspace';
+import { keeView, type Count, type KeePanelView } from './workspace';
 import './KeePage.css';
 
 export { keeView, keeViews } from './workspace';
 export type { KeePanelView } from './workspace';
-
-const bindingPath = '/api/v1/resident-agents/keeco.kee';
 
 export type KeeSessionRenderer =
   import('@keeco/shared/pluginUI/embeddedSession').EmbeddedSessionRenderer;
@@ -50,20 +38,9 @@ export default function KeePage({
   const [blockedHomeId, setBlockedHomeId] = useState<string | null>(null);
   const [conversationShare, setConversationShare] = useState(DEFAULT_CONVERSATION_SHARE);
   const scope = [user?.tenantId, authSubjectId(user)];
-  const client = useQueryClient();
   const bindingKey = ['kee', ...scope];
   const authenticated = status === 'authenticated';
   const binding = useKeeBinding(scope, bindingKey, authenticated);
-  const changeStatus = useMutation({
-    mutationFn: (next: KeeBinding['status']) =>
-      apiRequest<KeeBinding>(bindingPath, { method: 'PATCH', body: { status: next } }),
-    onSuccess: (next) => client.setQueryData(bindingKey, next)
-  });
-  const quietHours = useMutation({
-    mutationFn: (next: QuietHours | null) =>
-      apiRequest<KeeBinding>(bindingPath, { method: 'PATCH', body: { quietHours: next } }),
-    onSuccess: (next) => client.setQueryData(bindingKey, next)
-  });
   const homeSessionId = binding.data?.homeSessionId;
   const onAdmissionBlocked = useCallback(
     (blocked: boolean) => setBlockedHomeId(blocked ? (homeSessionId ?? null) : null),
@@ -93,7 +70,6 @@ export default function KeePage({
         )
       ).values()
     );
-  const failures = waitingPages?.reduce((total, page) => total + page.failed, 0) ?? 0;
   const blocked = blockedHomeId === resident.homeSessionId || model.data?.available === false;
   const displayStatus =
     resident.status === 'paused'
@@ -155,7 +131,12 @@ export default function KeePage({
             }
           />
           <div className="kee-side-panel">
-            <KeePanel running={running} runningTasks={runningTasks} view={view} onViewChange={openView} />
+            <KeePanel
+              running={running}
+              runningTasks={runningTasks}
+              view={view}
+              onViewChange={openView}
+            />
           </div>
         </div>
       </div>

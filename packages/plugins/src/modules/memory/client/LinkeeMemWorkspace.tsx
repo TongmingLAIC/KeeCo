@@ -15,8 +15,6 @@ import {
 } from '@keeco/plugins/memory/client/sections';
 import { useAuth } from '@keeco/shared/auth';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
-import { homeRecentScope, recordHomeUsage } from '@keeco/shared/systemAppearance/homeRecentUsage';
-import { linkeeMemConnection } from '../public';
 import { MaterialsSubtabs } from './marketRoute';
 import MemoryPage from './MemoryPage';
 import { MemoryLibraryBrowser } from './MemoryLibraryBrowser';

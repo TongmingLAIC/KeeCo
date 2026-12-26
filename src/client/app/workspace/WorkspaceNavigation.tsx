@@ -28,10 +28,7 @@ import { useSharedSessionLayout } from '../session/SessionLayoutContext';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { useTabletForm } from '@keeco/shared/hooks/useTabletForm';
 import { WorkspaceMobileNav } from './WorkspaceMobileNav';
-import {
-  workspaceHomeEntry,
-  workspaceNavEntries
-} from './workspaceNavEntries';
+import { workspaceHomeEntry, workspaceNavEntries } from './workspaceNavEntries';
 import { usePluginUpdates } from '../pages/usePluginUpdates';
 import { WorkspaceCapabilityMenu } from './WorkspaceCapabilityMenu';
 import { useWorkspaceActiveMainTab, useWorkspaceMainTabs } from './WorkspaceMainTabs';
@@ -117,9 +114,7 @@ export function WorkspaceNavigation({
       ? keeRunningCount > 0 || keeAttentionCount > 0
       : false;
   // The brand logo is the home anchor; the entry lists carry surfaces only.
-  const sidebarEntries = workspaceNavEntries.filter(
-    ({ key }) => key !== workspaceHomeEntry.key
-  );
+  const sidebarEntries = workspaceNavEntries.filter(({ key }) => key !== workspaceHomeEntry.key);
   // The session window's selected main tab lights its rail entry even when the
   // address carries no deep-link parameter (the rail button's in-place open).
   const activeMainTab = useWorkspaceActiveMainTab();
@@ -188,7 +183,8 @@ export function WorkspaceNavigation({
     const base = width ?? defaultWidth();
     let next: number | undefined;
     if (event.key === 'ArrowLeft') next = Math.max(SIDEBAR_MIN_WIDTH, base - SIDEBAR_RESIZE_STEP);
-    else if (event.key === 'ArrowRight') next = Math.min(SIDEBAR_MAX_WIDTH, base + SIDEBAR_RESIZE_STEP);
+    else if (event.key === 'ArrowRight')
+      next = Math.min(SIDEBAR_MAX_WIDTH, base + SIDEBAR_RESIZE_STEP);
     else if (event.key === 'Home') next = SIDEBAR_MIN_WIDTH;
     else if (event.key === 'End') next = SIDEBAR_MAX_WIDTH;
     else if (event.key === 'Escape' && drag.current) {
@@ -395,8 +391,7 @@ export function WorkspaceNavigation({
       // bound resident agent there is no home session to enter.
       const homeSessionId = keeHomeSessionId;
       if (!homeSessionId) return;
-      if (location.pathname !== '/session/' + homeSessionId)
-        navigate('/session/' + homeSessionId);
+      if (location.pathname !== '/session/' + homeSessionId) navigate('/session/' + homeSessionId);
       mainTabs.openKee('overview');
     };
     // The rail entry doubles as the resident agent's activity light: a 6px

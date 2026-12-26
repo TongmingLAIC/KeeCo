@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useId, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { SplitHandle } from '@keeco/components/basic/SplitHandle';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 

@@ -66,20 +66,14 @@ export function FilesSectionContent() {
         }
       }
     >
-      <section
-        className="files-main files-directory-content"
-        data-grouped={grouped || undefined}
-      >
+      <section className="files-main files-directory-content" data-grouped={grouped || undefined}>
         {section === 'self' ? (
           <PersonalFilesBrowser catalog />
         ) : section === 'all' ? (
           <MaterialsLibrary />
         ) : mobileFiles ? (
           <MobileLocalFilesBrowser
-            key={JSON.stringify([
-              authSubjectId(user),
-              location.state?.deviceFile && location.key
-            ])}
+            key={JSON.stringify([authSubjectId(user), location.state?.deviceFile && location.key])}
           />
         ) : section === 'local' ? (
           folders?.host ? (

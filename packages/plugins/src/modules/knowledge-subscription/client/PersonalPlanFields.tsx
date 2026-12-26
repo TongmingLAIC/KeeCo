@@ -17,9 +17,7 @@ export function PersonalPlanFields({
   available,
   orientationOptions,
   schedule,
-  setSchedule,
-  choosing,
-  setChoosing
+  setSchedule
 }: {
   draft: Draft;
   change(value: Draft): void;

@@ -302,8 +302,6 @@ export function CommunityPluginDirectory({
   );
 }
 
-const communitySectionPreviewLimit = 5;
-
 function CommunitySectionRows({
   category,
   query,
@@ -722,8 +720,7 @@ function DirectoryRows({
                         };
                         // Inside the market main tab the private router owns no
                         // /session route; hand the launch to the host router.
-                        if (!hostNavigate('/session', state))
-                          navigate('/session', { state });
+                        if (!hostNavigate('/session', state)) navigate('/session', { state });
                       }}
                     >
                       {copy('使用')}

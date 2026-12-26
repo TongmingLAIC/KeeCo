@@ -610,9 +610,7 @@ export function CreatorCenterPage() {
               .concat(['skills', 'plugins'])
               .map(
                 (value) =>
-                  copy(workKinds[value]) +
-                  ' ' +
-                  works.filter((work) => work.kind === value).length
+                  copy(workKinds[value]) + ' ' + works.filter((work) => work.kind === value).length
               )
               .join(' · ')}
           />

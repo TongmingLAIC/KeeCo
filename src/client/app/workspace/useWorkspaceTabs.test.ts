@@ -363,7 +363,9 @@ it('appends a guide-launched tool at the right end while other tabs keep their o
   const guide = result.current.active!;
   act(() => result.current.open(file('a')));
   expect(result.current.tabs.map((tab) => tab.key)).toEqual([guide, 'a']);
-  act(() => result.current.openTool('changes', { replaceTab: result.current.captureTarget(guide) }));
+  act(() =>
+    result.current.openTool('changes', { replaceTab: result.current.captureTarget(guide) })
+  );
   expect(result.current.tabs.map((tab) => tab.key)).toEqual(['a', 'changes']);
   expect(result.current.active).toBe('changes');
 });
@@ -609,7 +611,10 @@ it('projects container sub tabs as the flat tab list and routes legacy writes on
   // files container stays: it is the kept empty surface until its main tab is
   // closed explicitly (browser and terminal containers drain instead).
   act(() => result.current.closeSub('a'));
-  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['interaction:web', 'editor-container']);
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual([
+    'interaction:web',
+    'editor-container'
+  ]);
   expect(result.current.containers?.editor?.subTabs).toEqual([]);
   // The legacy UI close of a projected tab lands on the matching sub tab.
   act(() => result.current.selectSub('interaction:web'));
@@ -624,7 +629,10 @@ it('projects container sub tabs as the flat tab list and routes legacy writes on
   act(() => result.current.attachSub(browserPage('web')));
   expect(result.current.tabs.map((tab) => tab.key)).toEqual(['editor-container']);
   act(() => result.current.openSub(browserPage('web')));
-  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['editor-container', 'interaction:web']);
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual([
+    'editor-container',
+    'interaction:web'
+  ]);
   act(() => result.current.updateSubLocation('interaction:web', 'https://example.test/'));
   expect(result.current.containers?.browser?.subTabs[0]).toMatchObject({
     url: 'https://example.test/'
