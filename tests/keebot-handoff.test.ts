@@ -161,6 +161,12 @@ it('replays the stored receipt by submissionToken and appends the notice once', 
   // The replayed receipt keeps its original disposition (scheduled → 202).
   expect(replay.statusCode).toBe(202);
   expect(replay.json()).toMatchObject({ inputId: first.json().inputId, replayed: true });
+  const changed = await h.call({
+    sessionId: h.homeSessionId,
+    text: '同一条',
+    submissionToken: token
+  });
+  expect(changed.statusCode).toBe(409);
   expect(h.submittedRuns()).toBe(1);
   expect(h.notices()).toHaveLength(1);
   await h.app.close();

@@ -424,6 +424,7 @@ it.each([
       }
     });
     open();
+    mocks.getProjectWorkspace.mockClear();
     fireEvent.click(
       screen.getByRole('button', { name: tool === 'workspace.files.read' ? path : 'index.ts' })
     );
@@ -641,8 +642,8 @@ it.each(['canceling', 'archived', 'viewer'])(
 
 function openChanges() {
   if (screen.queryByRole('region', { name: '产物与变更' })) return;
-  // The card dismissal keeps the panel open, so the workspace opener may be
-  // gone while the changes tab is still mounted — go through the strip then.
+  const restore = screen.queryByRole('button', { name: '打开面板' });
+  if (restore) fireEvent.click(restore);
   if (!screen.queryByRole('tablist'))
     fireEvent.click(screen.getByRole('button', { name: /^(打开|恢复)工作区$/ }));
   if (!screen.queryByRole('region', { name: '产物与变更' })) {
@@ -1751,8 +1752,7 @@ it('places creation results in the shared right panel even without files', async
   view.rerender(authoringPage());
   expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
   expect(screen.getByRole('region', { name: '产物与进展提示' })).toBeTruthy();
-  // The card dismisses in place; the tool panel (tab strip) stays available.
-  expect(screen.getByRole('tablist')).toBeTruthy();
+  expect(screen.getByRole('toolbar', { name: '收起的标签页' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '收起进展提示' }));
   view.rerender(authoringPage());
   expect(screen.queryByRole('region', { name: '产物与进展提示' })).toBeNull();
@@ -1817,11 +1817,8 @@ it('keeps optimizer configuration in the shared panel without reopening for a ne
   fireEvent.click(screen.getByRole('button', { name: '收起标签页' }));
   mocks.optimizations = [{ ...job, version: 2 }];
   view.rerender(authoringPage());
-  // The card dismisses in place: the tool panel and its tab stay, only the
-  // card hides (a stub offers the reopen), and the configuration survives.
   expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
-  expect(screen.getByRole('tablist')).toBeTruthy();
-  expect(screen.getByText('产物与变更已收起')).toBeTruthy();
+  expect(screen.getByRole('toolbar', { name: '收起的标签页' })).toBeTruthy();
   // While dismissed, the conversation progress row keeps the entry chip; it
   // reopens the card instead of being stranded by the active tab.
   fireEvent.click(screen.getByRole('button', { name: '技能优化 待设置' }));
@@ -1867,9 +1864,7 @@ it('keeps new-tab controls in one place, replaces the chooser and restores the l
   fireEvent.click(await screen.findByRole('menuitem', { name: /^参与与权限/ }));
   fireEvent.click(screen.getByRole('tab', { name: '目标与续行' }));
   fireEvent.click(screen.getByRole('button', { name: '收起标签页' }));
-  // With a resumable workspace the opener now reads 恢复工作区 and restores the
-  // last viewed tab.
-  fireEvent.click(screen.getByRole('button', { name: '恢复工作区' }));
+  fireEvent.click(screen.getByRole('button', { name: '打开面板' }));
   await waitFor(() =>
     expect(screen.getByRole('tab', { name: '目标与续行' }).getAttribute('aria-selected')).toBe(
       'true'
@@ -1985,10 +1980,8 @@ it.each(['select', 'hide'])(
         'true'
       );
     } else {
-      // 收起 ≠ 销毁：标签条留在 rail 里，键盘与读屏仍可切回。
-      expect(screen.getByRole('tablist')).toBeTruthy();
-      expect(screen.getByRole('button', { name: '展开标签页' })).toBeTruthy();
-      expect(screen.getByRole('button', { name: '恢复工作区' })).toBeTruthy();
+      expect(screen.getByRole('toolbar', { name: '收起的标签页' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: '打开面板' })).toBeTruthy();
     }
     expect(screen.queryByRole('tab', { name: '目标与续行', hidden: true })).toBeNull();
     localStorage.clear();
@@ -2132,7 +2125,7 @@ it.each(['start', 'collapsed'])(
         expect(screen.getByRole('tab', { name: 'first.docx' }).getAttribute('aria-selected')).toBe(
           'false'
         );
-      } else expect(screen.getByRole('tablist')).toBeTruthy(); // 收起 ≠ 销毁：rail 保留标签条
+      } else expect(screen.getByRole('toolbar', { name: '收起的标签页' })).toBeTruthy(); // 收起 ≠ 销毁：rail 保留标签条
       expect(screen.queryByRole('textbox', { name: '编辑第 1 段' })).toBeNull();
     } finally {
       cleanup();

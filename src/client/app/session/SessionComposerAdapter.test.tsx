@@ -410,6 +410,7 @@ vi.mock('@keeco/components/advanced/AgentInputComposer', () => ({
     inputContext,
     attachedTop,
     contextControls,
+    projectHeaderControl,
     folderMentions,
     usageMeter,
     slotActions,
@@ -475,6 +476,7 @@ vi.mock('@keeco/components/advanced/AgentInputComposer', () => ({
     inputContext?: import('react').ReactNode;
     attachedTop?: import('react').ReactNode;
     contextControls?: import('react').ReactNode;
+    projectHeaderControl?: import('react').ReactNode;
     folderMentions?: readonly string[];
     usageMeter?: import('react').ReactNode;
     slotActions?: readonly import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerSlotAction[];
@@ -570,6 +572,7 @@ vi.mock('@keeco/components/advanced/AgentInputComposer', () => ({
       {inputContext}
       {attachedTop}
       {contextControls}
+      {projectHeaderControl}
       <output data-testid="folder-mentions">{JSON.stringify(folderMentions)}</output>
       {usageMeter}
       <output data-testid="composer-features">{JSON.stringify(features)}</output>

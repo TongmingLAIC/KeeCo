@@ -1176,7 +1176,9 @@ it.each([
     expect(screen.getByRole('heading', { name: title })).toBeTruthy();
     expect(screen.getByRole('textbox', { name: '搜索' + name })).toBeTruthy();
     expect(screen.getByRole('group', { name: '来源' })).toBeTruthy();
-    expect(screen.getByRole('status', { name: '正在读取目录' })).toBeTruthy();
+    expect(
+      screen.getByRole('status', { name: from === 'plugins' ? '正在读取社区目录' : '正在读取目录' })
+    ).toBeTruthy();
 
     finishLoading();
     await screen.findByText(nextEmpty);
@@ -1365,7 +1367,9 @@ it('opens authorization records from the details menu and manages the permission
   mount('/market/plugins?q=权限');
   const control = await screen.findByRole('switch', { name: '启用 KeeCo 权限许可', checked: true });
   expect(control.hasAttribute('disabled')).toBe(false);
-  expect(control.closest('li')?.querySelector('.plugin-catalog-status')?.textContent).toBe('已安装');
+  expect(control.closest('li')?.querySelector('.plugin-catalog-status')?.textContent).toBe(
+    '已安装'
+  );
   vi.mocked(pluginApiCommand).mockImplementationOnce(async () => {
     installation.observedState = 'installed_disabled';
     installation.controlVersion++;
@@ -1612,14 +1616,12 @@ it('carries a plugin update from the category to the card and update control', a
   expect(categories.getAllByTitle('1 个插件可更新')).toHaveLength(1);
   fireEvent.click(plugins);
 
-  fireEvent.click(await screen.findByRole('button', { name: '管理已安装能力', expanded: false }));
-  const shortcuts = within(await screen.findByRole('navigation', { name: '已安装插件' }));
-  const cards = within(screen.getByLabelText('插件库'));
-  for (const list of [shortcuts, cards]) {
-    expect(within(list.getByRole('link', { name: /示例插件/ })).getByText('有更新')).toBeTruthy();
-    expect(within(list.getByRole('link', { name: /另一个插件/ })).queryByText('有更新')).toBeNull();
-  }
-  fireEvent.click(shortcuts.getByRole('link', { name: /示例插件/ }));
+  fireEvent.click(await screen.findByRole('button', { name: '管理' }));
+  const cards = within(await screen.findByLabelText('插件库'));
+  const sample = await cards.findByRole('link', { name: /示例插件/ });
+  expect(within(sample).getByText('有更新')).toBeTruthy();
+  expect(within(cards.getByRole('link', { name: /另一个插件/ })).queryByText('有更新')).toBeNull();
+  fireEvent.click(sample);
   await screen.findByRole('heading', { name: '示例插件' });
   const version = within(await screen.findByRole('region', { name: '版本与安装' }));
   expect(version.getByText('有更新')).toBeTruthy();
@@ -2061,6 +2063,7 @@ it('groups plugins into presentation shelves and keeps the source off the cards'
     }
   ];
   vi.mocked(pluginApiGet).mockImplementation(async (path) => {
+    if (path === '/api/v1/skill/installed') return { data: [], unavailable: [] } as never;
     if (path === '/api/v1/plugin-resources/items') return [] as never;
     if (path.endsWith('/packages'))
       return {
@@ -2181,7 +2184,9 @@ it('groups plugins into presentation shelves and keeps the source off the cards'
   ).toEqual(['全部', 'KeeCo内置', '仅用户']);
   fireEvent.click(screen.getByRole('button', { name: '管理' }));
   expect(screen.queryByText('灵玑众忆')).toBeNull();
-  expect(within(screen.getByLabelText('插件库')).getByRole('link', { name: /示例服务/ })).toBeTruthy();
+  expect(
+    within(screen.getByLabelText('插件库')).getByRole('link', { name: /示例服务/ })
+  ).toBeTruthy();
   // Which sources are offered does not depend on what the current view happens to hold.
   expect(
     sources()
@@ -4538,7 +4543,7 @@ it('launches a standalone manifest skill with its own revision', async () => {
       }
     }
   ]);
-  mount('/market/skills');
+  mount('/market/skills?view=installed');
   fireEvent.click(await screen.findByRole('link', { name: '在会话中使用' }));
   expect(JSON.parse(screen.getByLabelText('navigation-state').textContent!)).toEqual({
     launchInstalledSkill: { ...pin, name: '校对合同' }
@@ -5653,7 +5658,11 @@ it.each(['agent', 'skill'] as const)(
     const category = kind === 'agent' ? 'agents' : 'skills';
     mount(`/market/${category}?status=active&q=${encodeURIComponent(title)}`);
     // The card link's name carries its summary; match from the start of it.
-    const card = await screen.findByRole('link', { name: new RegExp('^' + title) }, { timeout: 5000 });
+    const card = await screen.findByRole(
+      'link',
+      { name: new RegExp('^' + title) },
+      { timeout: 5000 }
+    );
     fireEvent.click(card);
     await screen.findByRole('button', { name: '管理' });
     const enabledSwitch = { name: '启用 ' + title, checked: true };

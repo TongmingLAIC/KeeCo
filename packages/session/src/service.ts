@@ -751,6 +751,7 @@ export class SessionService {
     const submissionFacts = {
       token: body.submissionToken,
       sessionId: body.sessionId ?? null,
+      ...(body.handoffOrigin ? { handoffOrigin: body.handoffOrigin } : {}),
       ...(body.projectId ? { projectId: body.projectId } : {}),
       kind: body.kind,
       targetRunId: body.targetRunId ?? null,

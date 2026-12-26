@@ -463,7 +463,7 @@ function SessionPageContent({
   // The tool panel is scoped to the entered session: entering a session (or
   // its project) resets the panel to that session type's initial state —
   // a project session lands on its file workspace, a standalone one on an
-  // empty strip, the resident agent's home window on its KeeBot tab. No tabs
+  // empty strip on switch (remounts keep their own layout), the resident agent's home window on its KeeBot tab. No tabs
   // from the previously visited session survive the switch. Wait for the
   // session record so a project session is never reset twice (once blind).
   // Draft states have no session record: the compose draft bound to a project
@@ -507,7 +507,7 @@ function SessionPageContent({
       tabs.reset([{ key: KEE_TAB_KEY, kind: 'kee', title: interfaceCopy('KeeBot') }]);
       return;
     }
-    tabs.reset([]);
+    if (previous || !sessionId) tabs.reset([]);
   }, [
     sessionId,
     remoteSession,
@@ -1852,7 +1852,7 @@ function SessionPageContent({
   // Collapsed with tool tabs: the right-edge pill owns reopening, so the
   // conversation header keeps no second panel button.
   const canOpenWorkspace =
-    !remoteSession && !tabs.active && !tabs.tabs.some((tab) => tab.kind !== 'start');
+    !remoteSession && !tabs.active && (mobile || !tabs.tabs.some((tab) => tab.kind !== 'start'));
   const resumeWorkspace = !mobile && tabs.resumeKey;
   const workspaceLabel = interfaceCopy(resumeWorkspace ? '恢复工作区' : '打开工作区');
   const mobileSessionHeading = mobile && !embeddedConversation && !dedicatedHeading;
