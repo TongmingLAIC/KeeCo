@@ -48,7 +48,7 @@ const provider: ToolResultProvider = (tool) => {
       )
         return;
       const issues = payload.metadata.issues;
-      if (issues) return { fields: { issues } };
+      if (Array.isArray(issues)) return { fields: { issues }, omitExcerpt: true };
     },
     ...(isCatalog || multiplexed
       ? {

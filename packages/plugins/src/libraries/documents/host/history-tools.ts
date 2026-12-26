@@ -148,11 +148,13 @@ export function canPreviewOfficeResult(tool: string, args: unknown, result: unkn
     const doc = committed?.result;
     return (
       !!doc &&
-      (doc.format === 'pptx' || doc.format === 'docx') &&
       record(doc.metadata) &&
       !doc.metadata.partial &&
       !doc.metadata.coverage &&
-      !doc.metadata.textSearch
+      !doc.metadata.textSearch &&
+      (doc.format === 'pptx' ||
+        doc.format === 'docx' ||
+        (doc.format === 'xlsx' && Array.isArray(doc.metadata.issues)))
     );
   }
   if (committed) return true;
