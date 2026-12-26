@@ -293,3 +293,32 @@ it('opens task details from a graph node and preserves the recorded failure on t
   fireEvent.click(screen.getByRole('tab', { name: '任务列表' }));
   expect(screen.getByText('任务 b · 失败')).toBeTruthy();
 });
+it('names a delegated task failure in the UI language instead of showing its English diagnostic', () => {
+  render(
+    <CollaborationTasks
+      items={[
+        item('schema', 'failed', {
+          failure: { code: 'result_schema_invalid', message: 'items.0: expected string' }
+        }),
+        item('conflict', 'failed', {
+          failure: { code: 'order_conflict', message: 'outbox order digest conflict' }
+        }),
+        item('unknown', 'failed', {
+          failure: { code: 'future_reason', message: 'private provider diagnostics' }
+        })
+      ]}
+    />
+  );
+  fireEvent.click(screen.getByText(/协作活动 · 已载入/));
+  fireEvent.click(screen.getByText('任务 schema · 失败'));
+  expect(screen.getByText('结果校验未通过')).toBeTruthy();
+  fireEvent.click(screen.getByText('任务 conflict · 失败'));
+  expect(screen.getByText('子任务顺序校验未通过。')).toBeTruthy();
+  fireEvent.click(screen.getByText('任务 unknown · 失败'));
+  expect(screen.getByText('子任务未能完成。')).toBeTruthy();
+  const text = document.body.textContent ?? '';
+  expect(text).not.toContain('expected string');
+  expect(text).not.toContain('outbox order digest conflict');
+  expect(text).not.toContain('private provider diagnostics');
+  expect(text).not.toContain('future_reason');
+});
