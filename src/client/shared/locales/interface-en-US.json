@@ -16979,5 +16979,8 @@
   "资源清理未完成，请联系管理员。": "Resource cleanup did not finish. Contact an administrator.",
   "设备节点离线，请等待重新连接。": "The device node is offline. Wait for it to reconnect.",
   "运行授权已失效。": "The run authorization is no longer valid.",
-  "任务调用次数已用尽。": "The task has used all its calls."
+  "任务调用次数已用尽。": "The task has used all its calls.",
+  "所属任务已结束。": "The task has ended.",
+  "当前登录已失效，请人工接管。": "Your sign-in expired. A person needs to take over.",
+  "任务已超过截止时间。": "The task passed its deadline."
 }
