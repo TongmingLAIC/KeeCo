@@ -1,6 +1,5 @@
 import { RouteReturnProvider } from '@keeco/shared/hooks/useRouteReturn';
 import { UISurfaceProvider, type UISurfaceRegistry } from '@keeco/shared/pluginUI';
-import { registerFilePanel } from '@keeco/shared/test/filePanel';
 import { App as ComponentsApp, ContentState } from '@keeco/components/basic';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { applicationCatalog } from '../../shared/applications/catalog';
@@ -25,7 +24,7 @@ import DesktopWorkspace from './DesktopWorkspace';
 import SessionLayout from '../session/SessionLayout';
 import { useSharedSessionLayout, type SessionLayoutContext } from '../session/SessionLayoutContext';
 import { applicationForLocation } from './applications';
-import { tenantMenu, testRegistry } from './menu/test/fixtures';
+import { tenantMenu } from './menu/test/fixtures';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { HomeSessionOpeningContext } from '../session/HomeSessionOpening';

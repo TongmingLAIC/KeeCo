@@ -4643,7 +4643,6 @@ it('finds skills installed in a session by repository and counts each usable loc
     return readCatalog(path, options);
   });
   mount('/market/skills?q=superpowers');
-  const directory = within(await screen.findByLabelText('技能'));
   // The browse page stays market-only; installed community skills live behind the 管理 view.
   fireEvent.click(screen.getByRole('button', { name: '管理' }));
   fireEvent.click(await screen.findByRole('tab', { name: /^技能/ }));

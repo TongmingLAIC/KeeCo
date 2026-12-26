@@ -88,7 +88,6 @@ export function GroupedHistory<
   entries,
   renderEntry,
   activeId,
-  id,
   defaultExpanded = false,
   identifySections,
   local
@@ -96,7 +95,6 @@ export function GroupedHistory<
   entries: T[];
   renderEntry: (entry: T, groupName: string) => ReactNode;
   activeId?: string | null | undefined;
-  id?: string;
   /** The phone home list reads at a glance; only the session sidebar collapses. */
   defaultExpanded?: boolean;
   identifySections?: boolean;

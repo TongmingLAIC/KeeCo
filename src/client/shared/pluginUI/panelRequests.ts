@@ -70,7 +70,7 @@ export function marketPanelRequest(search: string): { category: string; seed: st
 /** Where a legacy materials link lands: the session route carrying ?materials=. */
 export function materialsPanelHref(pathname: string, search: string): string {
   const params = new URLSearchParams(search);
-  const section = materialPanelSection(pathname, search);
+  const section = materialPanelSection(pathname);
   params.set('materials', materialSections.has(section) ? section : 'self');
   return '/session?' + params.toString();
 }
@@ -84,7 +84,7 @@ export function materialsPanelRequest(search: string): { section: string } | nul
 }
 
 /** Mirrors the host materialSections.ts mapping for the retired surface roots. */
-function materialPanelSection(pathname: string, search: string): string {
+function materialPanelSection(pathname: string): string {
   const path = pathname.replace(/\/+$/, '');
   if (path === '/knowledge' || path === '/highlights' || path === '/memory') {
     return path === '/knowledge' ? 'knowledge' : path === '/memory' ? 'memory' : 'highlights';

@@ -58,10 +58,11 @@ slots.register({ name: 'project.panel', id: 'invalid' }, async () => (props: { r
       [join(root, 'node_modules/typescript/bin/tsc'), '-p', join(directory, 'tsconfig.json')],
       { cwd: directory }
     );
+    const esbuild = join(root, 'node_modules/esbuild/bin/esbuild');
     execFileSync(
-      process.execPath,
+      process.platform === 'win32' ? process.execPath : esbuild,
       [
-        join(root, 'node_modules/esbuild/bin/esbuild'),
+        ...(process.platform === 'win32' ? [esbuild] : []),
         'client.ts',
         '--bundle',
         '--platform=browser',
