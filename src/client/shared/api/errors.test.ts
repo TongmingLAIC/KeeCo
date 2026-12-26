@@ -2091,6 +2091,31 @@ describe('interaction error code translations', () => {
   });
 });
 
+describe('MCP approval error code translations', () => {
+  it.each([
+    ['component_kind', '此连接配置不支持该组件类型'],
+    ['mcp_asset_missing', '插件包中缺少 MCP 配置文件'],
+    ['size_limit', '连接配置超出大小限制'],
+    ['artifact_unavailable', '无法读取插件文件'],
+    ['artifact_binding_changed', '插件文件已变化，请刷新后重试。'],
+    ['artifact_bytes_changed', '插件文件内容已变化，请刷新后重试。'],
+    ['invalid_mcp_artifact', 'MCP 配置文件无效，请检查后重试。'],
+    ['component_config_changed', '连接配置与当前版本不一致，请刷新后重试。'],
+    ['transport_not_enabled', '当前连接方式暂不支持。'],
+    ['package_path_denied', '插件包包含无效路径。'],
+    ['package_resource_limit', '插件包资源超出限制。'],
+    ['package_bytes_changed', '插件包文件已变化，请刷新后重试。'],
+    ['canceled', '操作已取消，请重试。']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'MCP operation refused';
+    const error = new ApiError(400, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+});
+
 describe('structured API failure messages', () => {
   it('shows a top-level debug refusal instead of only the HTTP status', () => {
     expect(

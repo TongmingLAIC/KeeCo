@@ -2410,7 +2410,20 @@
     "delivery_not_found": "未找到此次交付的文件。",
     "resource_use_forbidden": "当前账号无权使用此资源，请检查授权后重试。",
     "not_implemented": "当前环境暂不支持此操作。",
-    "transport_error": "连接暂时中断，请稍后重试。"
+    "transport_error": "连接暂时中断，请稍后重试。",
+    "component_kind": "此连接配置不支持该组件类型。",
+    "mcp_asset_missing": "插件包中缺少 MCP 配置文件。",
+    "size_limit": "连接配置超出大小限制。",
+    "artifact_unavailable": "无法读取插件文件。",
+    "artifact_binding_changed": "插件文件已变化，请刷新后重试。",
+    "artifact_bytes_changed": "插件文件内容已变化，请刷新后重试。",
+    "invalid_mcp_artifact": "MCP 配置文件无效，请检查后重试。",
+    "component_config_changed": "连接配置与当前版本不一致，请刷新后重试。",
+    "transport_not_enabled": "当前连接方式暂不支持。",
+    "package_path_denied": "插件包包含无效路径。",
+    "package_resource_limit": "插件包资源超出限制。",
+    "package_bytes_changed": "插件包文件已变化，请刷新后重试。",
+    "canceled": "操作已取消，请重试。"
   },
   "skillHub": {
     "findings": {
