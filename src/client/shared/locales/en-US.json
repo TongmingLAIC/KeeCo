@@ -2389,6 +2389,7 @@
     "STREAM_LIMIT": "Too many live connections. Try again later.",
     "IMPORT_NOT_FOUND": "The import record does not exist.",
     "INVALID_APPROVAL": "The approval request is invalid. Refresh and try again.",
+    "APPROVAL_REFUSED": "The approval request or policy changed. Refresh and try again.",
     "SESSION_AUTHORIZATION_REVOKED": "The session authorization was revoked. Refresh and try again.",
     "E100400": "A request identifier is required.",
     "E100404": "The request trace does not exist.",

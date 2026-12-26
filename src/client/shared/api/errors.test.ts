@@ -1959,6 +1959,7 @@ describe('platform error code translations', () => {
     ['STREAM_LIMIT', '实时连接数量已达上限'],
     ['IMPORT_NOT_FOUND', '导入记录不存在'],
     ['INVALID_APPROVAL', '授权请求无效'],
+    ['APPROVAL_REFUSED', '授权请求或策略已变化'],
     ['SESSION_AUTHORIZATION_REVOKED', '会话授权已撤销'],
     ['E100400', '请求标识'],
     ['E100404', '请求追踪记录不存在'],
