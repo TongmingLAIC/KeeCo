@@ -3,10 +3,10 @@ import { lazy, Suspense, type ComponentProps, type ReactNode } from 'react';
 import { MemoryRouter, UNSAFE_LocationContext, Navigate, useLocation } from 'react-router-dom';
 import { pluginPageLoader } from '@keeco/shared/pluginUI/pluginPages';
 import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
-import CapabilitiesPage from '../pages/CapabilitiesPage';
 import { migratedSettingsHref } from '../pages/SettingsPage';
 import { SettingsCenter } from './SettingsCenter';
 
+const CapabilitiesPage = lazy(() => import('../pages/CapabilitiesPage'));
 const SettingsPage = lazy(() => import('../pages/SettingsPage'));
 const ModelSettingsPage = lazy(() => import('./ModelSettingsPage'));
 const MobileDeviceData = lazy(() => import('./MobileDeviceData'));

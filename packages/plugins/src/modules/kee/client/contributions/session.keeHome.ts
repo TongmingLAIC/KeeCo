@@ -1,7 +1,7 @@
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import type { KeeHomeSession, SessionKeeHome } from '@keeco/shared/pluginUI/keePanel';
-import { useKeeBinding } from '../KeePanel';
+import { useKeeBinding } from '../binding';
 
 function useKeeHomeSession(enabled = true): KeeHomeSession {
   const { user, status } = useAuth();

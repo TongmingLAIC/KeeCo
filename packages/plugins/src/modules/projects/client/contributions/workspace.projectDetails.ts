@@ -1,6 +1,10 @@
+import { lazy } from 'react';
 import type { Contribution } from '@keeco/shared/pluginUI/discovery';
 import type { WorkspaceProjectDetailsContribution } from '@keeco/shared/pluginUI/workspaceProjectDetails';
-import { ProjectDetails } from '../pages/ProjectViews';
+
+const ProjectDetails = lazy(() =>
+  import('../pages/ProjectViews').then((module) => ({ default: module.ProjectDetails }))
+);
 
 export default {
   value: { ProjectDetails } satisfies WorkspaceProjectDetailsContribution

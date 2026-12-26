@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Activity as RetainedView,
   useId,
@@ -36,18 +36,9 @@ import {
   type KeePanelView,
   type QuietHours
 } from './workspace';
+import { bindingPath, useKeeBinding } from './binding';
 
-const bindingPath = '/api/v1/resident-agents/keeco.kee';
-
-export function useKeeBinding(scope: unknown[], bindingKey: unknown[], enabled: boolean) {
-  return useQuery({
-    queryKey: bindingKey,
-    queryFn: ({ signal }) => apiGet<KeeBinding>(bindingPath, { signal }),
-    enabled,
-    refetchInterval: 30_000,
-    retry: false
-  });
-}
+export { useKeeBinding };
 
 export function useKeeActivity(scope: unknown[], id: string | undefined) {
   return useInfiniteQuery({

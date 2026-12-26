@@ -8,6 +8,8 @@ import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
 import type { WorkspaceProjectAgendaContribution } from '@keeco/shared/pluginUI/workspaceProjectAgenda';
 import type { WorkspaceProjectDetailsContribution } from '@keeco/shared/pluginUI/workspaceProjectDetails';
 import {
+  lazy,
+  Suspense,
   useContext,
   useEffect,
   useMemo,
@@ -17,11 +19,7 @@ import {
   type ReactNode
 } from 'react';
 import { MemoryRouter, UNSAFE_LocationContext, useLocation, useNavigate } from 'react-router-dom';
-import CapabilitiesPage from '../pages/CapabilitiesPage';
-import { MainTabSettings } from '../settings/settingsTabContent';
 import { capabilitySection, capabilitySections } from './capabilitySections';
-import { MainTabKee } from './MainTabKee';
-import { MainTabMaterials } from './MainTabMaterials';
 import { useKeeHomeSession } from '../session/residentHomeSession';
 import type { SessionTab } from './useWorkspaceTabs';
 import {
@@ -49,6 +47,16 @@ const projectAgenda = optionalContribution<WorkspaceProjectAgendaContribution>(
   )
 );
 const useProjectContribution = projectAgenda?.useProjectContribution ?? (() => undefined);
+const CapabilitiesPage = lazy(() => import('../pages/CapabilitiesPage'));
+const MainTabSettings = lazy(() =>
+  import('../settings/settingsTabContent').then((module) => ({ default: module.MainTabSettings }))
+);
+const MainTabKee = lazy(() =>
+  import('./MainTabKee').then((module) => ({ default: module.MainTabKee }))
+);
+const MainTabMaterials = lazy(() =>
+  import('./MainTabMaterials').then((module) => ({ default: module.MainTabMaterials }))
+);
 
 const KEE_VIEW_DEFAULT = 'overview';
 function isKeePanelView(value: string): boolean {
@@ -418,40 +426,39 @@ export function WorkspaceMainTabView({
   onKeeViewChange: (view: string) => void;
   onUnavailable: () => void;
 }) {
-  if (tab.kind === 'settings') return <MainTabSettings address={tab.address} />;
-  if (tab.kind === 'kee')
-    return <MainTabKee view={tab.view ?? KEE_VIEW_DEFAULT} onViewChange={onKeeViewChange} />;
-  if (tab.kind === 'market')
-    return (
-      <MainTabMarket
-        category={tab.category}
-        categoryVersion={tab.categoryVersion}
-        seed={tab.seed}
-        onCategoryChange={onCategoryChange}
-      />
-    );
-  if (tab.kind === 'materials')
-    return (
-      <MainTabMaterials
-        section={tab.section ?? MATERIALS_SECTION_DEFAULT}
-        onSectionChange={onMaterialsSectionChange}
-      />
-    );
-  if (!tab.projectId)
-    return (
-      <ContentState
-        layout="fill"
-        title={interfaceCopy('在会话侧栏选择项目')}
-        description={interfaceCopy('项目与其会话、文件、记忆都在侧栏的项目列表里。')}
-      />
-    );
   return (
-    <MainTabProjectDetails
-      key={tab.projectId}
-      projectId={tab.projectId}
-      tab={tab.tab ?? 'sessions'}
-      onTabChange={onDetailsTabChange}
-      onUnavailable={onUnavailable}
-    />
+    <Suspense fallback={<ContentState layout="fill" busy title={interfaceCopy('正在读取…')} />}>
+      {tab.kind === 'settings' ? (
+        <MainTabSettings address={tab.address} />
+      ) : tab.kind === 'kee' ? (
+        <MainTabKee view={tab.view ?? KEE_VIEW_DEFAULT} onViewChange={onKeeViewChange} />
+      ) : tab.kind === 'market' ? (
+        <MainTabMarket
+          category={tab.category}
+          categoryVersion={tab.categoryVersion}
+          seed={tab.seed}
+          onCategoryChange={onCategoryChange}
+        />
+      ) : tab.kind === 'materials' ? (
+        <MainTabMaterials
+          section={tab.section ?? MATERIALS_SECTION_DEFAULT}
+          onSectionChange={onMaterialsSectionChange}
+        />
+      ) : !tab.projectId ? (
+        <ContentState
+          layout="fill"
+          title={interfaceCopy('在会话侧栏选择项目')}
+          description={interfaceCopy('项目与其会话、文件、记忆都在侧栏的项目列表里。')}
+        />
+      ) : (
+        <MainTabProjectDetails
+          key={tab.projectId}
+          projectId={tab.projectId}
+          tab={tab.tab ?? 'sessions'}
+          onTabChange={onDetailsTabChange}
+          onUnavailable={onUnavailable}
+        />
+      )}
+    </Suspense>
   );
 }
