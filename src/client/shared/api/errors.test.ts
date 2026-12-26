@@ -1874,6 +1874,53 @@ describe('mobile transport, plugin lifecycle and session error code translations
   );
 });
 
+describe('generic and account error code translations', () => {
+  it.each([
+    ['not_found', '请求的内容不存在'],
+    ['conflict', '请求与当前状态冲突'],
+    ['unauthorized', '请先登录后再继续操作'],
+    ['invalid_credentials', '账号或密码不正确'],
+    ['login_locked', '尝试次数过多'],
+    ['invalid_password', '密码不符合要求'],
+    ['fresh_authentication_required', '重新登录并完成验证'],
+    ['password_already_set', '已设置过密码'],
+    ['account_backend_unavailable', '账号服务暂不可用'],
+    ['verified_email_required', '飞书未返回有效邮箱'],
+    ['email_already_registered', '该邮箱已有账号'],
+    ['external_identity_already_bound', '该飞书身份已关联其他账号'],
+    ['local_account_binding_forbidden', '本地默认账号'],
+    ['password_login_disabled', '此域名未启用密码登录'],
+    ['login_config_unavailable', '暂时无法读取登录方式'],
+    ['invalid_registration', '注册信息不符合要求'],
+    ['rate_limited', '操作过于频繁']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(409, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it.each([
+    ['not_found', 404, 'Not Found', '请求的内容不存在'],
+    ['conflict', 409, 'Conflict', '请求与当前状态冲突'],
+    ['unauthorized', 401, 'Unauthorized', '请先登录后再继续操作'],
+    ['login_locked', 429, 'Too Many Requests', '尝试次数过多'],
+    ['rate_limited', 429, 'Too Many Requests', '操作过于频繁'],
+    ['account_backend_unavailable', 503, 'Service Unavailable', '账号服务暂不可用']
+  ])(
+    'falls back to the translation for %s without a server message',
+    async (code, status, statusText, phrase) => {
+      const i18n = setupI18n('zh-CN');
+      await i18n.changeLanguage('zh-CN');
+      const error = new ApiError(status, statusText, { code });
+      expect(error.message).toContain(phrase);
+      expect(error.message).not.toContain(statusText);
+    }
+  );
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
