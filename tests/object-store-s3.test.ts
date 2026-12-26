@@ -235,6 +235,76 @@ describe('S3ObjectStore prefix, endpoint, and list handling', () => {
     expect(keys).toEqual(["a's 'file' &apos;.bin", "b's.bin"]);
     expect(requestedUrls[1]).toContain('continuation-token=tok%27%2B1');
   });
+
+  it('refuses HTTP redirects fail-closed and passes redirect: manual on S3 requests', async () => {
+    const seenRedirects: Array<RequestRedirect | undefined> = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      seenRedirects.push(init?.redirect);
+      return new Response(null, {
+        status: 302,
+        headers: { location: 'https://evil.example/redirected' }
+      });
+    });
+
+    const store = new S3ObjectStore(baseConfig);
+    await expect(store.get('tenant=local/a.bin')).rejects.toMatchObject({
+      code: 'redirect_refused',
+      statusCode: 302
+    });
+    expect(seenRedirects).toEqual(['manual']);
+  });
+
+  it('validates endpoint scheme/credentials/query, bucket name, and timeoutMs in constructor', () => {
+    for (const badEndpoint of [
+      'ftp://127.0.0.1:9000',
+      'http://user:pass@127.0.0.1:9000',
+      'http://127.0.0.1:9000?x=1',
+      'http://127.0.0.1:9000#frag',
+      'http://127.0.0.1:9000/extra'
+    ]) {
+      expect(() => new S3ObjectStore({ ...baseConfig, endpoint: badEndpoint })).toThrow(
+        ObjectStoreError
+      );
+    }
+    for (const badBucket of [
+      '',
+      'ab',
+      'evil.com@',
+      'bad/bucket',
+      'a..b',
+      'UPPER',
+      '-bad',
+      'bad-'
+    ]) {
+      expect(() => new S3ObjectStore({ ...baseConfig, bucket: badBucket })).toThrow(
+        ObjectStoreError
+      );
+    }
+    for (const badTimeout of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, 1.5]) {
+      expect(() => new S3ObjectStore({ ...baseConfig, timeoutMs: badTimeout })).toThrow(
+        ObjectStoreError
+      );
+    }
+  });
+
+  it('aborts list pagination immediately when NextContinuationToken repeats', async () => {
+    let calls = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1;
+      return new Response(
+        '<?xml version="1.0" encoding="UTF-8"?><ListBucketResult>' +
+          '<IsTruncated>true</IsTruncated>' +
+          '<NextContinuationToken>stuck-token</NextContinuationToken>' +
+          '<Contents><Key>traces/a.bin</Key></Contents>' +
+          '</ListBucketResult>',
+        { status: 200, headers: { 'content-type': 'application/xml' } }
+      );
+    });
+
+    const store = new S3ObjectStore(baseConfig);
+    await expect(store.list('')).rejects.toMatchObject({ code: 'list_truncated' });
+    expect(calls).toBe(2);
+  });
 });
 
 describe('FsObjectStore', () => {
@@ -282,6 +352,28 @@ describe('FsObjectStore', () => {
       expect(await store.list('tenant=missing/date=2026-12-11/')).toEqual([]);
     } finally {
       await chmod(unrelatedDir, 0o700).catch(() => {});
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('treats directory-prefix and non-directory-ancestor keys as absent on get/delete and rejects trailing-slash object keys', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'keeco-fs-object-store-parity-'));
+    try {
+      const store = new FsObjectStore(dir);
+      await store.put('tenant=a/doc.bin', Buffer.from('hello'));
+
+      expect(await store.get('tenant=a')).toBeNull();
+      expect(await store.get('tenant=a/doc.bin/child')).toBeNull();
+      await expect(store.delete('tenant=a')).resolves.toBeUndefined();
+      await expect(store.delete('tenant=a/doc.bin/child')).resolves.toBeUndefined();
+      expect((await store.get('tenant=a/doc.bin'))?.toString('utf8')).toBe('hello');
+
+      await expect(store.put('tenant=a/', Buffer.from('x'))).rejects.toMatchObject({
+        code: 'invalid_key'
+      });
+      await expect(store.get('tenant=a/')).rejects.toMatchObject({ code: 'invalid_key' });
+      await expect(store.delete('tenant=a/')).rejects.toMatchObject({ code: 'invalid_key' });
+    } finally {
       await rm(dir, { recursive: true, force: true });
     }
   });

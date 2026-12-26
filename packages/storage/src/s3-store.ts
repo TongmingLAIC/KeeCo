@@ -190,10 +190,32 @@ export class S3ObjectStore implements ObjectStore {
   private readonly endpointUrl: URL;
 
   constructor(private readonly config: S3StoreConfig) {
-    this.endpointUrl = new URL(config.endpoint);
-    if (this.endpointUrl.pathname !== '/' && this.endpointUrl.pathname !== '') {
-      throw new ObjectStoreError('S3 endpoint must not carry a path', 'invalid_endpoint');
+    let endpointUrl: URL;
+    try {
+      endpointUrl = new URL(config.endpoint);
+    } catch {
+      throw new ObjectStoreError('S3 endpoint is invalid', 'invalid_endpoint');
     }
+    if (
+      !['http:', 'https:'].includes(endpointUrl.protocol) ||
+      endpointUrl.username ||
+      endpointUrl.password ||
+      endpointUrl.search ||
+      endpointUrl.hash ||
+      (endpointUrl.pathname !== '/' && endpointUrl.pathname !== '')
+    ) {
+      throw new ObjectStoreError(
+        'S3 endpoint must be an http(s) origin without credentials, path, query, or fragment',
+        'invalid_endpoint'
+      );
+    }
+    if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(config.bucket) || config.bucket.includes('..')) {
+      throw new ObjectStoreError('S3 bucket name is invalid', 'invalid_bucket');
+    }
+    if (!Number.isSafeInteger(config.timeoutMs) || config.timeoutMs <= 0) {
+      throw new ObjectStoreError('S3 timeoutMs must be a positive integer', 'invalid_config');
+    }
+    this.endpointUrl = endpointUrl;
   }
 
   private objectUrl(key: string): string {
@@ -245,6 +267,7 @@ export class S3ObjectStore implements ObjectStore {
     const init: RequestInit = {
       method,
       headers: { ...extraHeaders, ...signed.headers, authorization: signed.authorization },
+      redirect: 'manual',
       signal: AbortSignal.timeout(this.config.timeoutMs)
     };
     if (method !== 'GET' && method !== 'HEAD') init.body = new Uint8Array(payload);
@@ -328,6 +351,7 @@ export class S3ObjectStore implements ObjectStore {
     const logicalPrefix = `${strip}${prefix}`;
     const keys: string[] = [];
     let continuationToken: string | undefined;
+    const seenTokens = new Set<string>();
     for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
       const query: Record<string, string> = { 'list-type': '2', prefix: logicalPrefix };
       if (continuationToken) query['continuation-token'] = continuationToken;
@@ -346,12 +370,26 @@ export class S3ObjectStore implements ObjectStore {
       }
       if (!token)
         throw new ObjectStoreError('List truncated without a continuation token', 'list_truncated');
-      continuationToken = decodeXmlEntities(token);
+      const nextToken = decodeXmlEntities(token);
+      if (seenTokens.has(nextToken)) {
+        throw new ObjectStoreError('List returned a repeated continuation token', 'list_truncated');
+      }
+      seenTokens.add(nextToken);
+      continuationToken = nextToken;
     }
     throw new ObjectStoreError(`List exceeded ${MAX_LIST_PAGES} pages`, 'list_too_large');
   }
 
   private async error(op: string, key: string, response: Response): Promise<ObjectStoreError> {
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel().catch(() => {});
+      return new ObjectStoreError(
+        `S3 ${op} failed: unexpected redirect (HTTP ${response.status})`,
+        'redirect_refused',
+        response.status,
+        key
+      );
+    }
     const body = await response.text().catch(() => '');
     const code = parseS3ErrorCode(body);
     return new ObjectStoreError(
