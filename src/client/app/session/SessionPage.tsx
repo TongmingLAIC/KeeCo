@@ -134,7 +134,7 @@ import SessionComposerAdapter, { type SessionComposerAdapterProps } from './Sess
 import { WorkspaceAccountMenu } from '../workspace/WorkspaceAccountMenu';
 import { usePluginWebsite } from '../plugins/usePluginWebsite';
 import { CollaborationTasks, memberActivityRows, memberStatusLabel } from './CollaborationActivity';
-import { collaborationActivities } from './collaborationTasks';
+import { collaborationActivities, taskFailureText } from './collaborationTasks';
 import { SessionStatusRow } from './SessionStatusRow';
 import { planStatus } from './sessionStatusModel';
 import { sessionPluginRows } from './pluginSessionModel';
@@ -1614,9 +1614,9 @@ function SessionPageContent({
               />
             </div>
           )}
-          {failure && typeof record(failure)?.message === 'string' ? (
+          {failure && taskFailureText(failure, interfaceLanguage) ? (
             <StatusNotice as="p" tone="error" role="status" className="sess-notice">
-              {String(record(failure)?.message)}
+              {taskFailureText(failure, interfaceLanguage)}
             </StatusNotice>
           ) : null}
           <SessionTimeline

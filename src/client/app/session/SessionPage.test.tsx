@@ -908,6 +908,40 @@ it('selects an earlier member attempt by keyboard in the restored conversation t
   fireEvent.keyDown(select, { key: 'Enter', keyCode: 13 });
   expect(await screen.findByText('上次复核失败')).toBeTruthy();
 });
+it('names a member failure in the UI language instead of showing the English delegation diagnostic', async () => {
+  const failed = {
+    itemId: 'attempt-failed',
+    sessionId: 'session-one',
+    kind: 'call' as const,
+    parentItemId: null,
+    revision: 1,
+    throughCursor: 'cursor',
+    audience: 'members' as const,
+    payload: {
+      lastEventType: 'delegation.updated',
+      delegationId: 'attempt-failed',
+      participantKind: 'agent',
+      memberRole: '审阅员',
+      memberAgentId: 'reviewer',
+      delegationState: 'failed',
+      failure: { code: 'remote_failed', message: 'failed' }
+    }
+  };
+  mocks.view.state = {
+    ...mocks.view.state,
+    items: { [failed.itemId]: failed },
+    itemOrder: [failed.itemId]
+  };
+  const key = 'session-agent:agent:reviewer';
+  writeWorkspaceLayout('undefined:owner:session:session-one', {
+    tabs: [{ key, kind: 'session-agent', title: '审阅员', memberKey: 'agent:reviewer' }],
+    active: key,
+    full: false
+  });
+  open();
+  expect(await screen.findByText('子任务执行失败。')).toBeTruthy();
+  expect(screen.queryByText('failed')).toBeNull();
+});
 
 it('keeps the current session title visible with the document workspace open or closed', () => {
   open();

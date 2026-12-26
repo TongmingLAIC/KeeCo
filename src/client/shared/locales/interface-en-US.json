@@ -17036,5 +17036,19 @@
   "暂时无法完成操作，请稍后重试。": "Could not complete the action. Try again later.",
   "语音识别连接已取消": "Speech recognition connection cancelled",
   "语音服务响应超时，请重新开始录音。": "Speech service timed out. Start recording again.",
-  "语音服务暂不可用，请稍后重试。": "Speech service is temporarily unavailable. Try again later."
+  "语音服务暂不可用，请稍后重试。": "Speech service is temporarily unavailable. Try again later.",
+  "子任务顺序校验未通过。": "The subtask order failed validation.",
+  "子任务结果已过期。": "The subtask result has expired.",
+  "子任务执行失败。": "The subtask failed to run.",
+  "子任务已停止。": "The subtask was stopped.",
+  "用户放弃了等待中的委托。": "The user stopped waiting for this delegation.",
+  "子任务失败。": "The subtask failed.",
+  "子任务已超过截止时间。": "The subtask passed its deadline.",
+  "子任务已超出可执行时间窗口。": "The subtask is outside its execution window.",
+  "执行服务暂不可用。": "The execution service is temporarily unavailable.",
+  "子任务的预算预留未能确认。": "The subtask budget reservation could not be confirmed.",
+  "会话执行权限已转移，子任务未执行。": "Session execution authority moved; the subtask was not run.",
+  "子任务权限不能超过委托者权限。": "A subtask cannot exceed the delegator's permissions.",
+  "子任务所需材料缺失。": "The subtask is missing required materials.",
+  "子任务未能完成。": "The subtask could not be completed."
 }
