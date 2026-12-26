@@ -437,6 +437,41 @@ it('names a package diagnostic in the UI language instead of the server message'
   expect(screen.queryByText(/Unknown top-level field/)).toBeNull();
 });
 
+it('names an unparseable package failure in the UI language instead of the parser error', async () => {
+  render(<StandardPluginImportModal onClose={() => {}} onImported={() => {}} />);
+  const input = screen.getByLabelText('插件目录') as HTMLInputElement;
+  await waitFor(() => expect(input.disabled).toBe(false));
+  fireEvent.change(input, {
+    target: { files: [new File(['{not json'], 'plugin.json')] }
+  });
+  await screen.findByText(/plugin\.json 不是有效的 JSON/);
+  expect(screen.queryByText(/is not valid JSON/)).toBeNull();
+});
+
+it('keeps a manifest location while naming the parser failure in the UI language', async () => {
+  const yaml = [
+    'apiVersion: keeco.dev/v1alpha1',
+    'kind: Plugin',
+    'metadata:',
+    '  name: notes',
+    '  version: 1.0.0',
+    'spec:',
+    '  dependencies:',
+    '    other:',
+    '      package: other',
+    '      version: "not-a-range"'
+  ].join('\n');
+  render(<StandardPluginImportModal onClose={() => {}} onImported={() => {}} />);
+  const input = screen.getByLabelText('插件目录') as HTMLInputElement;
+  await waitFor(() => expect(input.disabled).toBe(false));
+  fireEvent.change(input, {
+    target: { files: [new File([yaml], 'keeco.yaml')] }
+  });
+  await screen.findByText(/Plugin\/notes\.spec\.dependencies\.other\.version/);
+  expect(screen.getByText(/版本范围格式无效/)).toBeTruthy();
+  expect(screen.queryByText(/invalid SemVer range/)).toBeNull();
+});
+
 it('does not stage an import when the host has no import capability', async () => {
   vi.mocked(apiGet).mockResolvedValue({ import: false, catalog: true });
   render(<StandardPluginImportModal onClose={() => {}} onImported={() => {}} />);
