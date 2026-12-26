@@ -206,8 +206,14 @@ function refusalCopy(code: string | undefined): string | undefined {
       return interfaceCopy('资源清理未完成，请联系管理员。');
     case 'precondition_node_offline':
       return interfaceCopy('设备节点离线，请等待重新连接。');
+    case 'precondition_run_dead':
+      return interfaceCopy('所属任务已结束。');
+    case 'precondition_login_expired':
+      return interfaceCopy('当前登录已失效，请人工接管。');
     case 'precondition_authorization_revoked':
       return interfaceCopy('运行授权已失效。');
+    case 'precondition_deadline_passed':
+      return interfaceCopy('任务已超过截止时间。');
     case 'precondition_budget_exhausted':
       return interfaceCopy('任务调用次数已用尽。');
     default:

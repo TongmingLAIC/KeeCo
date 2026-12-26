@@ -151,7 +151,10 @@ it.each([
   ['invalid_request', '操作参数无效，请重新操作。'],
   ['cleanup_failed', '资源清理未完成，请联系管理员。'],
   ['precondition_node_offline', '设备节点离线，请等待重新连接。'],
+  ['precondition_run_dead', '所属任务已结束。'],
+  ['precondition_login_expired', '当前登录已失效，请人工接管。'],
   ['precondition_authorization_revoked', '运行授权已失效。'],
+  ['precondition_deadline_passed', '任务已超过截止时间。'],
   ['precondition_budget_exhausted', '任务调用次数已用尽。']
 ])(
   'names the structured refusal %s in the UI language instead of its English JSON',
