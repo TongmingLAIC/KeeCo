@@ -261,6 +261,132 @@ describe('MCP owned resource lifecycle', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+  it('enforces maxFrameBytes incrementally on streaming request bodies and cancels early', async () => {
+    let serverHits = 0;
+    const server = createServer((_req, res) => {
+      serverHits += 1;
+      res.writeHead(200);
+      res.end('ok');
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw new Error('No port');
+    const descriptor = connection(`http://127.0.0.1:${addr.port}/mcp`);
+    if (descriptor.transport.kind !== 'http') throw new Error('HTTP');
+    const http = new McpPinnedHttp(
+      descriptor.transport,
+      { ...DEFAULT_MCP_LIMITS, maxFrameBytes: 256 },
+      async () => ({}),
+      new AbortController().signal
+    );
+    let chunksPulled = 0;
+    let streamCancelled = false;
+    const oversized = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (chunksPulled >= 64) {
+          controller.close();
+          return;
+        }
+        chunksPulled += 1;
+        controller.enqueue(new Uint8Array(1024).fill(0x61));
+      },
+      cancel() {
+        streamCancelled = true;
+      }
+    });
+    try {
+      await expect(
+        http.fetch(descriptor.transport.url, {
+          method: 'POST',
+          body: oversized,
+          duplex: 'half'
+        } as RequestInit)
+      ).rejects.toThrow('frame_limit');
+      expect(chunksPulled).toBeLessThanOrEqual(2);
+      expect(streamCancelled).toBe(true);
+      expect(serverHits).toBe(0);
+    } finally {
+      await http.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+  it('aborts stalled streaming request bodies on transport signal abort and http.close()', async () => {
+    const descriptor = connection('http://127.0.0.1:1/mcp');
+    if (descriptor.transport.kind !== 'http') throw new Error('HTTP');
+
+    const ac = new AbortController();
+    const httpBySignal = new McpPinnedHttp(
+      descriptor.transport,
+      { ...DEFAULT_MCP_LIMITS, maxFrameBytes: 1024 },
+      async () => ({}),
+      ac.signal
+    );
+    let signalCancelled = false;
+    const stalledForSignal = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('partial'));
+      },
+      cancel() {
+        signalCancelled = true;
+        return new Promise<void>(() => {});
+      }
+    });
+    const signalTimer = setTimeout(() => ac.abort(), 25);
+    try {
+      await expect(
+        Promise.race([
+          httpBySignal.fetch(descriptor.transport.url, {
+            method: 'POST',
+            body: stalledForSignal,
+            duplex: 'half'
+          } as RequestInit),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('hung_on_signal')), 300)
+          )
+        ])
+      ).rejects.toThrow('closed');
+      expect(signalCancelled).toBe(true);
+    } finally {
+      clearTimeout(signalTimer);
+      await httpBySignal.close();
+    }
+
+    const httpByClose = new McpPinnedHttp(
+      descriptor.transport,
+      { ...DEFAULT_MCP_LIMITS, maxFrameBytes: 1024 },
+      async () => ({}),
+      new AbortController().signal
+    );
+    let closeCancelled = false;
+    const stalledForClose = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('partial'));
+      },
+      cancel() {
+        closeCancelled = true;
+      }
+    });
+    const closeTimer = setTimeout(() => void httpByClose.close(), 25);
+    try {
+      await expect(
+        Promise.race([
+          httpByClose.fetch(descriptor.transport.url, {
+            method: 'POST',
+            body: stalledForClose,
+            duplex: 'half'
+          } as RequestInit),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('hung_on_close')), 300)
+          )
+        ])
+      ).rejects.toThrow('closed');
+      expect(closeCancelled).toBe(true);
+    } finally {
+      clearTimeout(closeTimer);
+      await httpByClose.close();
+    }
+  });
 });
 
 describe('MCP preflight cancellation and deadline ownership', () => {
