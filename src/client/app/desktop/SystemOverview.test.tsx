@@ -87,6 +87,7 @@ function hostStatus(overrides: {
   phase?: 'starting' | 'ready' | 'restarting' | 'stopped' | 'failed';
   vault?: 'available' | 'unavailable';
   restarts?: number;
+  lastError?: { code: string; message: string } | null;
 }) {
   return {
     version: 1 as const,
@@ -94,7 +95,7 @@ function hostStatus(overrides: {
     backend: {
       phase: overrides.phase ?? 'ready',
       restarts: overrides.restarts ?? 0,
-      lastError: null
+      lastError: overrides.lastError ?? null
     },
     vault: {
       state: overrides.vault ?? 'available',
@@ -146,6 +147,34 @@ it('reports an unavailable OS keychain without exposing key material', async () 
   setup();
   expect(await screen.findByRole('status', { name: '本机状态：本机密钥不可用' })).toBeTruthy();
   expect(document.body.textContent).not.toContain('masterKey');
+});
+
+it('names a local service startup failure in the UI language without exposing its raw code', async () => {
+  api.get.mockResolvedValue({ ready: true });
+  installHost(
+    hostStatus({
+      phase: 'failed',
+      lastError: {
+        code: 'backend_start_timeout',
+        message: 'The local backend did not become ready in time.'
+      }
+    })
+  );
+  setup();
+  const chip = await screen.findByRole('status', { name: '本机状态：本机服务启动失败' });
+  expect(chip.getAttribute('title')).toContain('打开工作区超时');
+  expect(chip.getAttribute('title')).not.toContain('backend_start_timeout');
+});
+
+it('falls back to generic UI copy for an unknown startup failure code', async () => {
+  api.get.mockResolvedValue({ ready: true });
+  installHost(
+    hostStatus({ phase: 'failed', lastError: { code: 'secret=/private/key', message: 'private' } })
+  );
+  setup();
+  const chip = await screen.findByRole('status', { name: '本机状态：本机服务启动失败' });
+  expect(chip.getAttribute('title')).not.toContain('secret');
+  expect(chip.getAttribute('title')).not.toContain('/private/key');
 });
 
 it('checks the current readiness endpoint without opening the retired runtime socket', async () => {
