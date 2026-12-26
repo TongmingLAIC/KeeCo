@@ -1,4 +1,5 @@
 import type { AgentExperienceSurface, AgentExperienceSurfaceKind } from '../api/types';
+import { interfaceCopy } from '../interfaceCopy';
 
 /** Live workspace runtime states (non-terminal). */
 export type UnifiedWorkspaceRuntimeState =
@@ -135,7 +136,7 @@ const presentationByKind = new Map<ExperienceSurfaceKind, ExperiencePresentation
 export function appWorkspacePath(installationId: string, surfaceId?: string): string {
   const id = installationId.trim();
   if (!id) {
-    throw new Error('installationId is required');
+    throw new Error(interfaceCopy('缺少工作区安装标识。'));
   }
   const base = `/workspace?installation=${encodeURIComponent(id)}`;
   const surface = surfaceId?.trim();
@@ -165,14 +166,14 @@ export function tryResolveExperienceSurfaces(
     return {
       ok: false,
       code: 'installation_required',
-      message: 'installationId is required'
+      message: interfaceCopy('缺少工作区安装标识。')
     };
   }
   if (!Array.isArray(surfaces) || surfaces.length === 0) {
     return {
       ok: false,
       code: 'empty_surfaces',
-      message: 'ExperienceSpec has no presentation surfaces'
+      message: interfaceCopy('工作区没有可展示的页面。')
     };
   }
 
@@ -196,7 +197,7 @@ export function tryResolveExperienceSurfaces(
     return {
       ok: false,
       code: 'no_closed_surface',
-      message: 'ExperienceSpec has no closed presentation surface'
+      message: interfaceCopy('工作区配置中没有可展示的页面。')
     };
   }
 
@@ -209,7 +210,7 @@ export function tryResolveExperienceSurfaces(
       return {
         ok: false,
         code: 'preferred_surface_missing',
-        message: `Preferred surface "${preferred}" is not in the closed ExperienceSpec`
+        message: interfaceCopy('所选页面“{{v0}}”不在这个智能体的页面配置中。', { v0: preferred })
       };
     }
     active = matched;
@@ -276,7 +277,7 @@ export function tryResolveServiceRouteTarget(input: {
     return {
       ok: false,
       code: 'launch_target_required',
-      message: 'Launch ServiceRoute target is required'
+      message: interfaceCopy('缺少工作区服务地址。')
     };
   }
   const root = assertAuthorizedLaunchRoot(stableUrl);
@@ -287,7 +288,7 @@ export function tryResolveServiceRouteTarget(input: {
     return {
       ok: false,
       code: 'missing_service_route',
-      message: 'ServiceRoute identity is required'
+      message: interfaceCopy('工作区服务标识缺失。')
     };
   }
   const pathResult = normalizeServiceRelativePath(input.surface.servicePath);
@@ -341,7 +342,7 @@ export function tryResolveServiceRouteStreamTarget(input: {
     return {
       ok: false,
       code: 'invalid_service_path',
-      message: 'ServiceRoute stream target must remain a relative path'
+      message: interfaceCopy('工作区服务路径必须是相对路径。')
     };
   }
   return {
@@ -402,7 +403,7 @@ function normalizeSurface(surface: AgentExperienceSurface): NormalizeResult {
     return {
       ok: false,
       code: 'no_closed_surface',
-      message: 'Malformed ExperienceSpec surface'
+      message: interfaceCopy('工作区页面定义无效。')
     };
   }
   const id = typeof surface.id === 'string' ? surface.id.trim() : '';
@@ -415,7 +416,7 @@ function normalizeSurface(surface: AgentExperienceSurface): NormalizeResult {
     return {
       ok: false,
       code: 'no_closed_surface',
-      message: 'Surface is not a closed presentation kind'
+      message: interfaceCopy('这个工作区页面类型不受支持。')
     };
   }
   // Platform-native chat surfaces are rendered by the employee shell and do
@@ -424,7 +425,7 @@ function normalizeSurface(surface: AgentExperienceSurface): NormalizeResult {
     return {
       ok: false,
       code: 'missing_service_route',
-      message: `Surface "${id}" is missing ServiceRoute identity`
+      message: interfaceCopy('工作区页面缺少服务标识（{{v0}}）。', { v0: id })
     };
   }
   const pathResult = normalizeServiceRelativePath(rawPath);
@@ -436,7 +437,7 @@ function normalizeSurface(surface: AgentExperienceSurface): NormalizeResult {
     return {
       ok: false,
       code: 'no_closed_surface',
-      message: `Surface kind "${kind}" has no presentation contract`
+      message: interfaceCopy('工作区页面类型“{{v0}}”没有可用的展示方式。', { v0: kind })
     };
   }
   return {
@@ -470,7 +471,7 @@ function normalizeServiceRelativePath(
     return {
       ok: false,
       code: 'absolute_surface_path_forbidden',
-      message: 'ExperienceSpec path must be service-relative, not an absolute URL'
+      message: interfaceCopy('工作区页面路径必须是站内相对路径，不能使用完整网址。')
     };
   }
   if (
@@ -482,7 +483,7 @@ function normalizeServiceRelativePath(
     return {
       ok: false,
       code: 'invalid_service_path',
-      message: 'ExperienceSpec path is unsafe'
+      message: interfaceCopy('工作区页面路径不安全。')
     };
   }
   let decoded: string;
@@ -492,7 +493,7 @@ function normalizeServiceRelativePath(
     return {
       ok: false,
       code: 'invalid_service_path',
-      message: 'ExperienceSpec path encoding is invalid'
+      message: interfaceCopy('工作区页面路径编码无效。')
     };
   }
   if (
@@ -505,7 +506,7 @@ function normalizeServiceRelativePath(
     return {
       ok: false,
       code: 'invalid_service_path',
-      message: 'ExperienceSpec path is unsafe'
+      message: interfaceCopy('工作区页面路径不安全。')
     };
   }
   const withSlash = decoded.startsWith('/') ? decoded : `/${decoded}`;
@@ -526,7 +527,7 @@ function assertAuthorizedLaunchRoot(
     return {
       ok: false,
       code: 'launch_target_required',
-      message: 'Launch ServiceRoute target is required'
+      message: interfaceCopy('缺少工作区服务地址。')
     };
   }
   if (
@@ -537,7 +538,7 @@ function assertAuthorizedLaunchRoot(
     return {
       ok: false,
       code: 'absolute_surface_path_forbidden',
-      message: 'Launch ServiceRoute target must be same-origin relative'
+      message: interfaceCopy('工作区服务地址必须是同源相对路径。')
     };
   }
   if (
@@ -549,14 +550,14 @@ function assertAuthorizedLaunchRoot(
     return {
       ok: false,
       code: 'invalid_service_path',
-      message: 'Launch ServiceRoute target must not carry query, hash, or separators'
+      message: interfaceCopy('工作区服务地址不能包含查询参数、片段或分隔符。')
     };
   }
   if (/%2e/i.test(trimmed) || /%2f/i.test(trimmed) || /%5c/i.test(trimmed)) {
     return {
       ok: false,
       code: 'invalid_service_path',
-      message: 'Launch ServiceRoute target contains encoded separators'
+      message: interfaceCopy('工作区服务地址包含编码后的分隔符。')
     };
   }
   let decoded: string;
@@ -566,7 +567,7 @@ function assertAuthorizedLaunchRoot(
     return {
       ok: false,
       code: 'invalid_service_path',
-      message: 'Launch ServiceRoute target encoding is invalid'
+      message: interfaceCopy('工作区服务地址编码无效。')
     };
   }
   if (
@@ -579,7 +580,7 @@ function assertAuthorizedLaunchRoot(
     return {
       ok: false,
       code: 'invalid_service_path',
-      message: 'Launch ServiceRoute target is unsafe'
+      message: interfaceCopy('工作区服务地址不安全。')
     };
   }
   return normalizeUrlPathname(decoded);
@@ -609,7 +610,7 @@ function joinUnderAuthorizedRouteRoot(
     return {
       ok: false,
       code: 'invalid_service_path',
-      message: 'ServiceRoute path escaped the authorized route root'
+      message: interfaceCopy('工作区服务地址超出了授权范围。')
     };
   }
   return { ok: true, value: joined.value };
@@ -624,7 +625,7 @@ function normalizeUrlPathname(
     return {
       ok: false,
       code: 'invalid_service_path',
-      message: 'ServiceRoute path is unsafe'
+      message: interfaceCopy('工作区服务路径不安全。')
     };
   }
   const segments: string[] = [];
@@ -636,14 +637,14 @@ function normalizeUrlPathname(
       return {
         ok: false,
         code: 'invalid_service_path',
-        message: 'ServiceRoute path contains dot segments'
+        message: interfaceCopy('工作区服务路径包含相对目录。')
       };
     }
     if (/%2e/i.test(segment) || /%2f/i.test(segment) || /%5c/i.test(segment)) {
       return {
         ok: false,
         code: 'invalid_service_path',
-        message: 'ServiceRoute path contains encoded separators'
+        message: interfaceCopy('工作区服务路径包含编码后的分隔符。')
       };
     }
     segments.push(segment);
