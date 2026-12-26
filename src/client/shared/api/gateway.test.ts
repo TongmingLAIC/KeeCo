@@ -62,6 +62,22 @@ describe('maasGatewayApi.selfChatCompletionsStream', () => {
     });
   });
 
+  it('localizes an unstructured gateway failure instead of exposing the HTTP status text', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response('', { status: 404, statusText: 'Not Found' }))
+    );
+
+    let error: unknown;
+    try {
+      await maasGatewayApi.selfChatCompletions(request);
+    } catch (cause) {
+      error = cause;
+    }
+    expect(error).toMatchObject({ status: 404, originalMessage: '网关请求失败 (404)' });
+    expect((error as Error).message).not.toContain('Not Found');
+  });
+
   it('keeps an in-band upstream stream error separate from its gateway classification', async () => {
     const upstream = {
       error: {

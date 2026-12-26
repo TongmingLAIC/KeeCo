@@ -241,7 +241,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 /** Normalize a non-success response without assuming JSON or consuming a live SSE body. */
 export async function apiErrorFromResponse(res: Response): Promise<ApiError> {
   const parsed = await parseBody(res);
-  const fallback = publicHTTPErrorMessage(res.status, res.statusText);
+  const fallback = publicHTTPErrorMessage(res.status);
   const message = shouldHideResponseBody(res.status, parsed)
     ? fallback
     : readErrorMessage(parsed, fallback);
@@ -269,14 +269,19 @@ setServiceProbe(() =>
   apiResponse('/platform-config.json', { method: 'GET', unauthenticated: true })
 );
 
-function publicHTTPErrorMessage(status: number, statusText: string): string {
+function publicHTTPErrorMessage(status: number): string {
   if (status === 502 || status === 503 || status === 504) {
     return interfaceCopy('服务暂时不可用，请稍后重试');
   }
   if (status >= 500) {
     return interfaceCopy('服务暂时异常，请稍后重试');
   }
-  return statusText || interfaceCopy('请求失败 ({{v0}})', { v0: status });
+  if (status === 401) return interfaceCopy('请先登录后再继续操作。');
+  if (status === 403) return interfaceCopy('没有执行此操作的权限。');
+  if (status === 404) return interfaceCopy('请求的内容不存在，请刷新后重试。');
+  if (status === 409) return interfaceCopy('请求与当前状态冲突，请刷新后重试。');
+  if (status === 429) return interfaceCopy('操作过于频繁，请稍后再试。');
+  return interfaceCopy('请求失败 ({{v0}})', { v0: status });
 }
 
 function shouldHideResponseBody(status: number, body: unknown): boolean {
