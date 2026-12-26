@@ -1541,6 +1541,75 @@ describe('agenda, collaboration and platform error code translations', () => {
   );
 });
 
+describe('mobile, session management and workflow operation error code translations', () => {
+  it.each([
+    ['app_host_speech_unavailable', '尚未选择音色'],
+    ['app_host_speech_unverified', '语音模型和音色还没有验证'],
+    ['asr_request_invalid', '语音配置格式无效'],
+    ['authoring_assist_output_invalid', 'AI 生成结果未通过校验'],
+    ['business_operation_confirmation_required', '尚未发送'],
+    ['business_operation_invalid', '操作目标缺失或与批准时不一致'],
+    ['child_failed', '子任务失败'],
+    ['context_predispatch_refused', '上下文校验未通过'],
+    ['device_authorization_not_completed', '授权响应无效'],
+    ['duplicate_ref', '该 ref 已有生效端点'],
+    ['execution_unavailable', '执行服务暂不可用'],
+    ['feishu_registration_unavailable', '无法保管飞书应用凭据'],
+    ['file_access_revoked', '文件访问权限已变更'],
+    ['gateway_key_transfer_expired', '二维码已失效'],
+    ['gateway_key_transfer_failed', '无法从网关导入 API Key'],
+    ['handback_observation_failed', '网页暂时无法读取'],
+    ['interaction_response_requires_owner', '请在对应问题中提交回答'],
+    ['invalid_authorization', '授权码格式无效'],
+    ['invalid_permission_activity_request', '权限记录查询无效'],
+    ['lifecycle_invalid', '当前会话状态不允许此操作'],
+    ['memory_call_changed', '记忆记录已变化'],
+    ['memory_call_denied', '没有权限读取'],
+    ['memory_call_invalid', '记忆记录无效'],
+    ['memory_call_unavailable', '无法读取本次记忆记录'],
+    ['model_check_unavailable', '模型检查暂不可用'],
+    ['negotiation_pending', '能力协商等待授权层接线'],
+    ['peer_local_auth_required', '请重新打开本机应用'],
+    ['peer_service_unavailable', '设备连接不可用'],
+    ['permission_activity_unavailable', '暂时无法读取权限记录'],
+    ['personal_input_invalid', '请输入有效的内容'],
+    ['plugin_request_failed', '插件未能完成这次请求'],
+    ['prior_effect_unconfirmed', '此前的操作结果尚未确认'],
+    ['project_application_unavailable', '项目权限服务不可用'],
+    ['remote_outcome_unknown', '本端已停止等待'],
+    ['revision_conflict', '会话已被其他修改更新'],
+    ['same_origin_required', '需要有效应用来源'],
+    ['search_access_revoked', '搜索权限已变更'],
+    ['todo_invalid', '请输入有效的待办内容']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(409, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it.each([
+    ['lifecycle_invalid', 409, 'Conflict', '当前会话状态不允许此操作'],
+    ['memory_call_unavailable', 503, 'Service Unavailable', '无法读取本次记忆记录'],
+    ['gateway_key_transfer_expired', 410, 'Gone', '二维码已失效'],
+    ['invalid_authorization', 400, 'Bad Request', '授权码格式无效'],
+    ['file_access_revoked', 403, 'Forbidden', '文件访问权限已变更'],
+    ['handback_observation_failed', 503, 'Service Unavailable', '网页暂时无法读取'],
+    ['same_origin_required', 403, 'Forbidden', '需要有效应用来源']
+  ])(
+    'falls back to the translation for %s without a server message',
+    async (code, status, statusText, phrase) => {
+      const i18n = setupI18n('zh-CN');
+      await i18n.changeLanguage('zh-CN');
+      const error = new ApiError(status, statusText, { code });
+      expect(error.message).toContain(phrase);
+      expect(error.message).not.toContain(statusText);
+    }
+  );
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
