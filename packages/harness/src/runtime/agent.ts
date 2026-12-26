@@ -1132,7 +1132,10 @@ export interface ResumeAgentOptions {
    * must not drive the loop. Wake requests remain parked until resumePending.
    * Decision checkpoints can persist a proven repair suffix and decision intent
    * before invoking a provider; failure retains those facts for the next recovery. */
-  readonly recover?: (agent: Agent, signal: AbortSignal) => Promise<void>;
+  readonly recover?: (
+    agent: Agent,
+    signal: AbortSignal
+  ) => Promise<void | { readonly deferTurnClose?: boolean }>;
 }
 
 /**

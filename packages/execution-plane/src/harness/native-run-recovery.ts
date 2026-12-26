@@ -26,6 +26,7 @@ import {
 } from '@keeco/harness/runtime/types';
 import { supportsFolderWriteRecovery } from '../application-permission-port.js';
 import { nativeInputRecoveryPlan, type NativeInputRecoveryPlan } from './native-model-recovery.js';
+import { validNotDispatchedProofs } from './native-recovery-evidence.js';
 import {
   hasAtomicResourceCommit,
   nativeToolRecoveryPlan,
@@ -72,6 +73,7 @@ export function nativeRecoveryProof(
   readonly tool?: NativeToolRecoveryPlan;
   readonly turn?: NativeTurnRecoveryPlan;
 } {
+  if (!validNotDispatchedProofs(ownership, events, calls)) return { restored: new Set<string>() };
   const input =
     ledger.modelEntryProtocol === 'native-model-entry-v1'
       ? nativeInputRecoveryPlan(ownership, events, inputs, calls, {
@@ -274,6 +276,7 @@ export async function resumeInterruptedRun(
   const stopped =
     end?.kind === 'interrupted' || (end?.kind === 'aborted' && end.reason?.kind === 'disposed');
   if (end && !stopped) return;
+  if (!validNotDispatchedProofs(ownership, events, recorded)) return;
   const surfaced = new Set(
     events.flatMap((event) =>
       event.type === 'tool/result' ? [`tool:${event.data.message.source.callId}`] : []

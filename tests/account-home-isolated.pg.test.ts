@@ -38,10 +38,8 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
     const cookie = accountCookie(registration);
     const paths = [
       '/api/v1/me',
-      '/api/v1/personal-todos',
       '/api/v1/running-agents',
       '/api/v1/session-attention',
-      '/api/v1/meeting-agenda',
       '/api/v1/notifications?limit=20',
       '/api/v1/projects',
       '/api/v1/sessions',

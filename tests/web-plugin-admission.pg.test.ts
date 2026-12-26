@@ -8,6 +8,7 @@ import { newEntityId } from '@keeco/ids';
 import { toBundlePackageSupply } from '@keeco/imports';
 import { loadConfig } from '@keeco/config';
 import { Context } from '@keeco/cordis';
+import { sessionCapabilityModule } from '@keeco/plugin-metadata';
 import { openComposition } from '@keeco/plugins/composition';
 import { createPool, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { ArtifactService, InMemoryBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
@@ -58,7 +59,14 @@ it
         await pool.query(await readFile(resolve(`migrations/${path}.sql`), 'utf8'));
       await composition.mountAll([
         { name: feishu.entries[0]!.name!, plugin: { name: 'feishu-features', apply() {} } },
-        { name: bundle.entries[0]!.name!, plugin: { name: 'shared-session-store', apply() {} } }
+        {
+          name: bundle.entries[0]!.name!,
+          plugin: {
+            name: 'shared-session-store',
+            apply() {},
+            session: sessionCapabilityModule('shared-session-store', ['tools.script'])
+          }
+        }
       ]);
       const actors = [0, 1].map(() => ({
         tenantId: newEntityId(),
