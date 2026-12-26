@@ -411,6 +411,32 @@ it('rejects an incomplete folder without sending an import', async () => {
   expect(apiCommand).not.toHaveBeenCalled();
 });
 
+it('names a package diagnostic in the UI language instead of the server message', async () => {
+  render(<StandardPluginImportModal onClose={() => {}} onImported={() => {}} />);
+  const input = screen.getByLabelText('插件目录') as HTMLInputElement;
+  await waitFor(() => expect(input.disabled).toBe(false));
+  fireEvent.change(input, {
+    target: {
+      files: [
+        new File(
+          [
+            JSON.stringify({
+              $schema: pluginSchema,
+              name: 'my-plugin',
+              version: '1.2',
+              extraField: true
+            })
+          ],
+          'plugin.json'
+        )
+      ]
+    }
+  });
+  await screen.findByText(/plugin\.json\/extraField/);
+  expect(screen.getByText(/未知顶层字段/)).toBeTruthy();
+  expect(screen.queryByText(/Unknown top-level field/)).toBeNull();
+});
+
 it('does not stage an import when the host has no import capability', async () => {
   vi.mocked(apiGet).mockResolvedValue({ import: false, catalog: true });
   render(<StandardPluginImportModal onClose={() => {}} onImported={() => {}} />);

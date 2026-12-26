@@ -17,6 +17,68 @@ import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { standardPluginFailure } from '../plugins/catalog/standardFailure';
 
 type Format = 'agent-plugins' | 'bundle' | 'skill' | 'keeco-manifest';
+
+/** Server-side package diagnostics are English; name each known finding in the UI language. */
+const DIAGNOSTIC_MESSAGE_LABELS: Record<string, string> = {
+  'Unknown top-level field ignored': '未知顶层字段，已忽略',
+  'Non-object extensions ignored': 'extensions 不是对象，已忽略',
+  'Invalid display translations; standard fields remain available': '展示翻译无效，仍保留标准字段',
+  'Extension namespaces preserved without execution or authority':
+    '扩展命名空间已保留，但不授予执行权限',
+  'Manifest rejected before component discovery': '清单未通过校验',
+  'Skills disabled: expected contained directory': '技能目录位置无效，未读取技能',
+  'MCP disabled: expected contained regular file': 'mcp.json 位置无效，未读取 MCP 服务',
+  'MCP configuration must be UTF-8 JSON': 'MCP 配置必须使用 UTF-8 JSON',
+  'Invalid MCP root configuration; MCP disabled': 'MCP 根配置无效，已停用 MCP',
+  'SKILL.md must be UTF-8': 'SKILL.md 必须使用 UTF-8 编码',
+  'SKILL.md requires YAML frontmatter': 'SKILL.md 缺少 YAML frontmatter',
+  'Invalid SKILL.md YAML': 'SKILL.md 的 YAML 无效',
+  'Invalid SKILL.md YAML aliases': 'SKILL.md 的 YAML 别名无效',
+  'Skill frontmatter must be a mapping': '技能 frontmatter 必须是映射结构',
+  'Skill name must match its directory and naming constraints':
+    '技能名称需要与目录名一致并符合命名规则',
+  'Invalid skill description': '技能描述无效',
+  'Invalid skill license': '技能 license 字段无效',
+  'Invalid skill allowed-tools': '技能 allowed-tools 字段无效',
+  'Invalid skill compatibility': '技能 compatibility 字段无效',
+  'Skill metadata must map strings to strings': '技能 metadata 必须是字符串映射',
+  'Unknown server field': 'MCP 服务包含未知字段',
+  'Invalid plugin-relative path': '插件相对路径无效',
+  'Package path escapes root': '包内路径超出根目录',
+  'Invalid package path': '包内路径无效',
+  'MCP server must be an object': 'MCP 服务必须是对象',
+  'Command must be one executable token': 'command 必须是单个可执行名称',
+  'Command must name a file': 'command 必须指向文件',
+  'Command must be a bare name or plugin-relative path': 'command 必须是裸名称或插件相对路径',
+  'Invalid args': 'args 无效',
+  'Invalid or reserved environment entry': '环境变量项无效或使用了保留名称',
+  'Invalid cwd': 'cwd 无效',
+  'Invalid cwd base': 'cwd 基准目录无效',
+  'Invalid MCP URL': 'MCP URL 无效',
+  'MCP URL must not contain credentials or fragments': 'MCP URL 不能包含凭据或片段',
+  'Non-loopback MCP requires HTTPS': '非本机 MCP 必须使用 HTTPS',
+  'Invalid headers': 'headers 无效',
+  'Duplicate case-insensitive header': '存在仅大小写不同的重复请求头',
+  'Invalid HTTP header': 'HTTP 请求头无效',
+  'Unsupported MCP transport': '不支持的 MCP 传输类型'
+};
+const DIAGNOSTIC_CODE_LABELS: Record<string, string> = {
+  invalid_skill: '技能文件无效',
+  invalid_mcp_server: 'MCP 服务配置无效',
+  invalid_mcp: 'MCP 配置无效，已停用 MCP',
+  invalid_skills_location: '技能目录位置无效，未读取技能',
+  invalid_mcp_location: 'mcp.json 位置无效，未读取 MCP 服务'
+};
+const TARGET_WARNING_LABELS: Record<string, string> = {
+  'Runtime requirements need an executable Bundle':
+    '运行时要求需要可执行安装包，当前仅支持静态预览。',
+  'Agent Plugins cannot represent this native Bundle': 'Agent Plugins 格式无法表示此原生安装包。'
+};
+function pluginDiagnosticMessage(code: string, message: string) {
+  const label = DIAGNOSTIC_MESSAGE_LABELS[message.trim()] ?? DIAGNOSTIC_CODE_LABELS[code];
+  return copy(label ?? '插件包存在需要核对的内容。');
+}
+
 type Member = {
   key?: string;
   icon?: string;
@@ -134,7 +196,7 @@ async function inspect(format: Format, files: Entry[]): Promise<PackageView> {
         version: null,
         groups,
         assemblyOnly: true,
-        warnings: [cause.message]
+        warnings: [copy(TARGET_WARNING_LABELS[cause.message] ?? '请先构建并审阅 KeeCo 宿主目标。')]
       };
     }
   }
@@ -253,7 +315,9 @@ async function inspect(format: Format, files: Entry[]): Promise<PackageView> {
     publisher: publisher(manifest),
     version: pkg.originalVersion,
     groups,
-    warnings: pkg.diagnostics.filter((d) => d.path).map((d) => d.path + ' · ' + d.message)
+    warnings: pkg.diagnostics
+      .filter((d) => d.path)
+      .map((d) => d.path + ' · ' + pluginDiagnosticMessage(d.code, d.message))
   };
 }
 
