@@ -42,7 +42,7 @@
   min-width: 0;
   min-height: 0;
   border-left: 1px solid var(--sess-border);
-  background: var(--keeco-color-bg-container, #fff);
+  background: var(--keeco-color-bg-container);
   transition: width 160ms ease-out;
 }
 .sess-tabs[data-resizing] {
@@ -70,10 +70,10 @@
   width: 48px;
   margin: 0 10px 0 auto;
   padding: 4px;
-  background: var(--keeco-color-bg-container, #fff);
-  border: 1px solid var(--sess-border, #e2e8f0);
-  border-radius: 26px;
-  box-shadow: 0 4px 12px rgb(0 0 0 / 10%);
+  background: var(--keeco-color-bg-container);
+  border: 1px solid var(--sess-border);
+  border-radius: var(--keeco-radius-round, 999px);
+  box-shadow: var(--keeco-shadow-card);
 }
 .workspace-collapse-pill .keeco-editor-tab-action {
   width: 40px;
@@ -192,7 +192,7 @@
     height: 24px;
     min-height: 24px;
   }
-  .keeco-editor-tab .keeco-editor-tab-select.ant-btn {
+  .keeco-editor-tab .keeco-editor-tab-select {
     min-height: 24px;
   }
   /* A single tab reads as the panel's title. */
@@ -301,7 +301,7 @@
 /* The new-tab menu adapts to the viewport instead of a fixed cap, and its
    scroll container keeps bottom breathing room so the last capability row can
    scroll fully into view. */
-.keeco-editor-tab-menu.workspace-new-tab-menu .ant-dropdown-menu {
+.keeco-editor-tab-menu.workspace-new-tab-menu [role='menu'] {
   max-height: calc(100dvh - 96px);
   padding-block-end: var(--keeco-space-2);
   overflow-y: auto;

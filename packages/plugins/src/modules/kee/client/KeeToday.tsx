@@ -4,6 +4,7 @@ import { BellRing } from 'lucide-react';
 import { ownerItemDue, type OwnerItem } from '@keeco/contracts';
 import { formatAttentionSourceText } from '@keeco/shared/attentionSourceText';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { ListItemButton } from '@keeco/components/basic';
 import { KeeBadge, KeeFullTextButton, KeeLoadFailure } from './KeeCard';
 import { KeeMarkdown } from './KeeMarkdown';
 import { KeeWaitingList } from './KeeFollowUp';
@@ -86,9 +87,13 @@ function DigestCard({
         <h2 id={headingId}>{copy(title)}</h2>
         {!!count && <KeeBadge>{count > 99 ? '99+' : count}</KeeBadge>}
         {onOpenView ? (
-          <button type="button" className="kee-digest-open" onClick={() => onOpenView(view)}>
+          <ListItemButton
+            variant="row"
+            className="kee-digest-open"
+            onClick={() => onOpenView(view)}
+          >
             {copy(action)}
-          </button>
+          </ListItemButton>
         ) : (
           <Link to={keePath(view)}>{copy(action)}</Link>
         )}
@@ -262,9 +267,9 @@ export function KeeToday({
         <h2>{copy('今天')}</h2>
         <p>{date.format(new Date())}</p>
         {onOpenConversation && (
-          <button type="button" className="kee-today-open" onClick={onOpenConversation}>
+          <ListItemButton variant="row" className="kee-today-open" onClick={onOpenConversation}>
             {copy('打开对话')}
-          </button>
+          </ListItemButton>
         )}
       </header>
       <DigestCard

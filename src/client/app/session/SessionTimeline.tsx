@@ -2,6 +2,7 @@ import type { SessionCallActions } from '../plugins/useSessionResources';
 import { isOlderArtifactVersion } from '../../shared/domain/artifactPayload';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { ListItemButton } from '@keeco/components/basic';
 import { Link, useInRouterContext, useLocation, useNavigate } from 'react-router-dom';
 import {
   replyActions,
@@ -1890,8 +1891,7 @@ function KeeHandoffNoticeLink({
   const layout = useSharedSessionLayout();
   return (
     <p className="sess-notice-item" data-kind="keebot-handoff">
-      <button
-        type="button"
+      <ListItemButton
         className="sess-keebot-handoff-link"
         disabled={!homeSessionId}
         title={interfaceCopy('打开 KeeBot 会话')}
@@ -1901,7 +1901,7 @@ function KeeHandoffNoticeLink({
         }}
       >
         {label}
-      </button>
+      </ListItemButton>
       {excerpt}
     </p>
   );

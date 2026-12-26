@@ -25,11 +25,11 @@ function SettingsLinkRow({
 }) {
   if (onOpen)
     return (
-      <button type="button" className="kee-settings-link" onClick={onOpen}>
+      <ListItemButton variant="row" className="kee-settings-link" onClick={onOpen}>
         <span>{label}</span>
         {value && <span className="kee-settings-value">{value}</span>}
         <ChevronRight size={16} aria-hidden />
-      </button>
+      </ListItemButton>
     );
   return (
     <Link className="kee-settings-link" to={to}>

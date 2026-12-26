@@ -9,29 +9,28 @@ import {
 } from 'react';
 import { Link, useLocation, useNavigate, type Location } from 'react-router-dom';
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
-import { KeeCoLogo, Tooltip } from '@keeco/components/basic';
+import { KeeCoLogo, SplitHandle, Tooltip } from '@keeco/components/basic';
 import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
 // (Entry definitions live in ./workspaceNavEntries, shared with the phone bar.)
-import { SidebarLink, SidebarRailButton } from '@keeco/components/advanced/SidebarNavigation';
+import {
+  SidebarItemButton,
+  SidebarLink,
+  SidebarRailButton
+} from '@keeco/components/advanced/SidebarNavigation';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { warmWorkspaceRoute } from '../routes';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
-import { DesktopUpdateButton } from '../components/DesktopUpdateButton';
 import { useSharedSessionLayout } from '../session/SessionLayoutContext';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { useTabletForm } from '@keeco/shared/hooks/useTabletForm';
 import { WorkspaceMobileNav } from './WorkspaceMobileNav';
 import {
   workspaceHomeEntry,
-  workspaceNavEntries,
-  availableWorkspaceNavEntries
+  workspaceNavEntries
 } from './workspaceNavEntries';
-import { useQueryClient } from '@tanstack/react-query';
-import { marketPluginsPath } from '@keeco/shared/menu/marketRoutes';
-import { standardPluginPackageOptions } from '../pages/standardPluginPackages';
 import { usePluginUpdates } from '../pages/usePluginUpdates';
 import { WorkspaceCapabilityMenu } from './WorkspaceCapabilityMenu';
 import { useWorkspaceActiveMainTab, useWorkspaceMainTabs } from './WorkspaceMainTabs';
@@ -44,8 +43,6 @@ import { WorkspaceSidebarHistory } from './WorkspaceSessionSidebar';
 import { MobileHomeDevices } from '../desktop/MobileHomeDevices';
 import { PanelLeft, PanelLeftClose, Plus } from 'lucide-react';
 import './WorkspaceSidebar.css';
-
-const railEntries = workspaceNavEntries.filter((entry) => entry.key !== workspaceHomeEntry.key);
 
 const SIDEBAR_EXPANDED_KEY = 'keeco.workspace-sidebar.expanded';
 function readSidebarExpanded(): boolean {
@@ -96,7 +93,6 @@ export function WorkspaceNavigation({
   const tablet = useTabletForm();
   const updates = usePluginUpdates(!mobile);
   const { status, user } = useAuth();
-  const client = useQueryClient();
   const { requestLogin } = useAuthChallenge();
   const { profile: branding } = useBranding();
   const history = useSharedSessionLayout();
@@ -346,16 +342,16 @@ export function WorkspaceNavigation({
     };
     const icon = <NavigationIcon name={entry.icon} active={active} />;
     return expandedEntry ? (
-      <button
+      <SidebarItemButton
         key={entry.key}
-        type="button"
+        kind="disclosure"
         className="workspace-sidebar-entry workspace-sidebar-entry-button"
         aria-current={active ? 'page' : undefined}
         onClick={open}
       >
         {icon}
         <span>{entry.title}</span>
-      </button>
+      </SidebarItemButton>
     ) : (
       <Tooltip key={entry.key} {...workspaceRailTooltipProps} title={entry.title}>
         <SidebarRailButton
@@ -418,16 +414,16 @@ export function WorkspaceNavigation({
       </span>
     );
     return expandedEntry ? (
-      <button
+      <SidebarItemButton
         key={entry.key}
-        type="button"
+        kind="disclosure"
         className="workspace-sidebar-entry workspace-sidebar-entry-button"
         aria-current={active ? 'page' : undefined}
         onClick={open}
       >
         {icon}
         <span>{entry.title}</span>
-      </button>
+      </SidebarItemButton>
     ) : (
       <Tooltip key={entry.key} {...workspaceRailTooltipProps} title={entry.title}>
         <SidebarRailButton
@@ -466,13 +462,13 @@ export function WorkspaceNavigation({
                     asset, the same way the app sidebar does. */}
                 <img
                   className="workspace-sidebar-lockup workspace-sidebar-lockup-light"
-                  src={resolveBrandingAsset(branding, 'logo', '/logo.svg')}
+                  src={resolveBrandingAsset(branding, 'logo')}
                   alt={branding.productName}
                   draggable={false}
                 />
                 <img
                   className="workspace-sidebar-lockup workspace-sidebar-lockup-dark"
-                  src={resolveBrandingAsset(branding, 'logo_dark', '/logo-dark.svg')}
+                  src={resolveBrandingAsset(branding, 'logo_dark')}
                   alt=""
                   draggable={false}
                 />
@@ -489,8 +485,8 @@ export function WorkspaceNavigation({
           ) : (
             /* Collapsed: the logo itself is the only expansion entry; hover
                and keyboard focus both reveal the expand glyph on it. */
-            <button
-              type="button"
+            <SidebarItemButton
+              kind="disclosure"
               className="workspace-sidebar-logo workspace-sidebar-expand"
               aria-label={interfaceCopy('展开导航')}
               aria-expanded={false}
@@ -509,7 +505,7 @@ export function WorkspaceNavigation({
                 <KeeCoLogo className="workspace-sidebar-mark" draggable={false} />
               )}
               <PanelLeft size={16} className="workspace-sidebar-expand-glyph" aria-hidden />
-            </button>
+            </SidebarItemButton>
           )}
         </div>
         {expanded && (
@@ -617,16 +613,14 @@ export function WorkspaceNavigation({
           )}
         </div>
         {expanded && (
-          <div
-            className="workspace-sidebar-resizer"
-            role="separator"
-            aria-orientation="vertical"
+          <SplitHandle
+            edge="right"
+            active={dragging}
             aria-label={interfaceCopy('调整导航宽度')}
             aria-valuemin={SIDEBAR_MIN_WIDTH}
             aria-valuemax={SIDEBAR_MAX_WIDTH}
             aria-valuenow={width ?? defaultWidth()}
             title={interfaceCopy('拖动调整宽度；双击恢复默认')}
-            tabIndex={0}
             onPointerDown={onResizeStart}
             onPointerMove={onResizeMove}
             onPointerUp={onResizeEnd}

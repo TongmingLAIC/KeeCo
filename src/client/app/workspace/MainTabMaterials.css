@@ -98,18 +98,6 @@
   display: none;
 }
 
-.materials-main-tab-subtabs .tm-option-pills > .keeco-button {
-  padding-inline: var(--keeco-space-3);
-  border-color: transparent;
-  border-radius: var(--keeco-radius-md);
-  font-weight: var(--keeco-weight-medium);
-  white-space: nowrap;
-}
-
-.materials-main-tab-subtabs .tm-option-pills > .keeco-button:is([aria-pressed='false'], [aria-selected='false']):not(:hover) {
-  background: transparent;
-}
-
 .materials-main-tab-sections a:hover {
   background: var(--keeco-color-fill-tertiary);
 }

@@ -218,7 +218,7 @@
 .catalog-anchor-bar[data-pinned] {
   padding-block: var(--keeco-space-1);
   border-bottom-color: var(--keeco-color-split);
-  box-shadow: 0 4px 12px rgb(0 0 0 / 6%);
+  box-shadow: var(--keeco-shadow-catalog);
 }
 .catalog-anchor-bar .keeco-view-tabs {
   flex: 1 1 auto;
@@ -649,10 +649,4 @@
   display: inline-flex;
   align-items: center;
   gap: var(--keeco-space-1);
-}
-.community-account-chip.keeco-button.ant-btn {
-  min-height: 26px;
-  padding: 0 var(--keeco-space-2);
-  font-size: var(--keeco-font-caption);
-  border-radius: var(--keeco-radius-pill);
 }

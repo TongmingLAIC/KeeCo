@@ -1,6 +1,10 @@
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { Badge, Tooltip } from '@keeco/components/basic';
-import { SidebarLink, SidebarRailButton } from '@keeco/components/advanced/SidebarNavigation';
+import {
+  SidebarItemButton,
+  SidebarLink,
+  SidebarRailButton
+} from '@keeco/components/advanced/SidebarNavigation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { marketPluginsPath } from '@keeco/shared/menu/marketRoutes';
 import { capabilitiesRoute } from '../session/preloadSessionRoute';
@@ -49,8 +53,8 @@ export function WorkspaceCapabilityMenu({
     // The expanded sidebar itemizes every entry as an icon-left + label row;
     // the rail keeps the stacked icon button.
     const button = expanded ? (
-      <button
-        type="button"
+      <SidebarItemButton
+        kind="disclosure"
         className="workspace-sidebar-entry workspace-sidebar-entry-button"
         aria-current={active ? 'page' : undefined}
         onClick={() => {
@@ -60,7 +64,7 @@ export function WorkspaceCapabilityMenu({
       >
         {icon}
         <span>{label}</span>
-      </button>
+      </SidebarItemButton>
     ) : (
       <SidebarRailButton
         aria-label={label}

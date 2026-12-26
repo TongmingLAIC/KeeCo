@@ -11,6 +11,7 @@ import type { SessionAttentionPage } from '@keeco/contracts';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { ViewTabs } from '@keeco/components/basic/ViewTabs';
+import { ListItemButton } from '@keeco/components/basic';
 import { apiGet, apiRequest } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -293,13 +294,13 @@ export function KeePanel({
             aria-label={copy(resident.status === 'paused' ? '已暂停' : '常驻中')}
           />
           {onOpenConversation && (
-            <button
-              type="button"
+            <ListItemButton
+              variant="row"
               className="kee-panel-open-conversation"
               onClick={onOpenConversation}
             >
               {copy('打开对话')}
-            </button>
+            </ListItemButton>
           )}
         </div>
       )}

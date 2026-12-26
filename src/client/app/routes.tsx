@@ -10,7 +10,6 @@ import {
   Outlet,
   useLocation,
   useNavigate,
-  useParams,
   useRoutes,
   useSearchParams,
   type RouteObject

@@ -114,7 +114,6 @@ export function WorkspaceSidebarHistory({
   showTools = false,
   onClose,
   beforeNavigate,
-  homeStartupVisible = true,
   onSidebarPendingChange,
   onFetchPendingChange,
   hidden = false,
@@ -135,7 +134,7 @@ export function WorkspaceSidebarHistory({
   const historyDevice = device ?? localDevice;
   const setHistoryDevice = onDeviceChange ?? setLocalDevice;
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
-  const [sidebarPending, setSidebarPending] = useState(false);
+  const [sidebarPending] = useState(false);
   useEffect(() => onSidebarPendingChange?.(sidebarPending), [onSidebarPendingChange, sidebarPending]);
   const catalog = useProjectsCatalog();
   const [cursor, setCursor] = useState<string>();

@@ -13,7 +13,7 @@ import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
-import { projectHref, projectManagementHref } from '../projectApi';
+import { projectHref } from '../projectApi';
 import { CreateProjectDialog, useProjectsCatalog } from '../session/ProjectControls';
 import { ProjectMark } from '../session/ProjectAppearance';
 import { ProjectDetails } from './ProjectViews';

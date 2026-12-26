@@ -278,7 +278,6 @@ function SessionPageContent({
   const dedicatedHeading = origin?.heading;
   const documents = useSessionDocuments();
   const returnToTask = returnTo?.startsWith('/automations') === true;
-  const automationAuthoring = returnToTask && location.state?.purpose === 'automation';
   // @KeeBot 转交落队提示：只在到达时读一次，确认后清掉，不留常驻横幅。
   const [keeHandoffQueued, setKeeHandoffQueued] = useState(
     (location.state as { keeHandoffQueued?: boolean } | null)?.keeHandoffQueued === true

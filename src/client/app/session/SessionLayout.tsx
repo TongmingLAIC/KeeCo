@@ -10,7 +10,7 @@ import {
   SessionActivityRow
 } from '../plugins/sessionActivity';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { Button, IconButton, ListItemButton, Modal, SplitHandle } from '@keeco/components/basic';
+import { IconButton, ListItemButton, Modal, SplitHandle } from '@keeco/components/basic';
 import { sessionTitle, sessionTooltip } from '@keeco/shared/sessionTitle';
 import { SessionHistoryLabel } from './SessionHistoryLabel';
 import { sessionPeers } from '../plugins/sessionPeers';
@@ -52,7 +52,7 @@ import {
 } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { SessionNavigationContext } from '@keeco/shared/pluginUI/sessionNavigation';
-import { ChevronDown, ChevronRight, MessageSquare, PanelLeft, Plus, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, PanelLeft, Plus, X } from 'lucide-react';
 import {
   MobileShellActionBar,
   MobileShellProvider,
@@ -176,7 +176,6 @@ function SessionLayoutHost({
   routeBackRefusal,
   toolPanel
 }: SessionLayoutProps) {
-  const interfaceLanguage = useInterfaceLanguage();
   const location = useLocation();
   const navigate = useNavigate();
   const navigationGuard = useRef<(() => boolean) | undefined>(undefined);
@@ -548,8 +547,7 @@ function SessionLayoutHost({
   });
   const {
     visible: scopedVisible = [],
-    sections = [],
-    historyFirst = true
+    sections = []
   } = historyNavigation ?? {};
   const visible = useMemo(
     () =>
@@ -1069,7 +1067,7 @@ function SessionLayoutHost({
             </main>
             {toolPanel}
             {mobile && historyVisible && (
-              <Button
+              <div
                 className="mobile-navigation-dismiss"
                 aria-hidden="true"
                 onClick={closeHistory}
