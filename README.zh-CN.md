@@ -202,6 +202,8 @@ Lin[**KeeCo**](#collective-intelligence)-evolve 围绕经过验证的经验开�
 
 ## 参与项目
 
+请从最新的 `main` 创建开发分支，向 `main` 提交 PR。`dev` 已转为只读。请在 2026 年 12 月 30 日前[迁移在途工作](https://github.com/TongmingLAIC/KeeCo/issues/2297)。12 月 31 日复查通过后，将归档并删除远端 `dev`。
+
 项目欢迎代码、文档、翻译、设计、测试与研究建议等形式的贡献。围绕四类核心探索，可提交任务设计、能力组合方案、可复现实验与评估结果，包括未达到预期或不支持原有假设的结果。
 
 - **问题与建议**：通过 [GitHub Issues](https://github.com/TongmingLAIC/KeeCo/issues) 提交需求、问题报告或改进建议。

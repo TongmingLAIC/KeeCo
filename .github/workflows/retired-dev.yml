@@ -1,0 +1,37 @@
+name: Redirect pull requests targeting dev
+
+on:
+  pull_request_target:
+    branches: [dev]
+    types: [opened, reopened, edited]
+
+permissions:
+  pull-requests: write
+
+concurrency:
+  group: retired-dev-${{ github.event.pull_request.number }}
+
+jobs:
+  notify:
+    if: github.repository == 'TongmingLAIC/KeeCo' && (github.event.action != 'edited' || github.event.changes.base)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Point contributors to main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          current=$(gh api "$api/pulls/$PR" --jq '[.state, .base.ref] | join("/")')
+          if [[ "$current" != open/dev ]]; then exit 0; fi
+          seen=$(gh api --paginate "$api/issues/$PR/comments?per_page=100" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- retired-dev -->"))) | .id')
+          if [[ -n "$seen" ]]; then exit 0; fi
+          gh api --method POST "$api/issues/$PR/comments" --silent -F body=@- <<'NOTICE'
+          <!-- retired-dev -->
+          `dev` 已只读。请保留现有分支，核对改动后将 PR 的目标改为 `main`。如果包含无关历史，请从最新 `main` 创建分支并迁移功能改动。详见 #2297。
+
+          `dev` is read-only. Please review the diff and target `main`. If the diff includes unrelated history, move your changes to a fresh branch from `main`. See #2297.
+          NOTICE

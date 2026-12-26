@@ -202,6 +202,8 @@ These directions are connected within a shared workspace. Solid lines represent 
 
 ## Contributing
 
+Start new branches from `main` and open pull requests against `main`. The `dev` branch is read-only. Please [migrate outstanding work](https://github.com/TongmingLAIC/KeeCo/issues/2297) by December 30, 2026, ahead of the December 31 archive and deletion checks.
+
 The project welcomes contributions to code, documentation, translation, design, testing and research. Contributions to the four core exploration areas may include task designs, capability configurations, reproducible experiments and evaluations, including results that do not meet expectations or support an initial hypothesis.
 
 - **Issues and proposals**: submit requirements, problem reports or improvement proposals through [GitHub Issues](https://github.com/TongmingLAIC/KeeCo/issues).
