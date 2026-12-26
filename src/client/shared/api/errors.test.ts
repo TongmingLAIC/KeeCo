@@ -1610,6 +1610,58 @@ describe('mobile, session management and workflow operation error code translati
   );
 });
 
+describe('authority, connection and highlight error code translations', () => {
+  it.each([
+    ['approval_changed', '任务状态已变化'],
+    ['authority_cache_expired', '离线授权缓存已过期'],
+    ['authority_on_behalf_of_unknown', '代操作成员不存在或未启用'],
+    ['authority_subject_inactive', '授权主体当前不可用'],
+    ['authority_subject_unknown', '无法解析授权主体'],
+    ['authority_tenant_inactive', '企业空间当前不可用'],
+    ['authority_workspace_out_of_scope', '工作空间不在服务账号授权范围内'],
+    ['connection_not_completed', '连接未完成'],
+    ['context_capacity_exceeded', '超出模型上下文容量'],
+    ['device_unavailable', '手机操作不可用'],
+    ['highlight_conflict', '重点已发生变化'],
+    ['highlight_denied', '当前没有此范围的权限'],
+    ['highlight_not_found', '这条重点不存在或不可见'],
+    ['memory_history_version_missing', '此版本已不可用'],
+    ['native_project_directory_required', '授权访问原项目目录'],
+    ['peer_response_invalid', '设备响应无效'],
+    ['provider_timeout', '模型服务响应超时'],
+    ['revocation_proof_unavailable', '设备凭据不可用'],
+    ['workflow_admission_unavailable', '工作流任务暂无法提交'],
+    ['workflow_cancellation_unavailable', '工作流任务暂无法停止'],
+    ['workflow_reconciliation_unavailable', '工作流任务状态暂无法核对']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(409, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it.each([
+    ['approval_changed', 409, 'Conflict', '任务状态已变化'],
+    ['authority_subject_unknown', 403, 'Forbidden', '无法解析授权主体'],
+    ['context_capacity_exceeded', 413, 'Payload Too Large', '超出模型上下文容量'],
+    ['highlight_conflict', 409, 'Conflict', '重点已发生变化'],
+    ['memory_history_version_missing', 404, 'Not Found', '此版本已不可用'],
+    ['peer_response_invalid', 502, 'Bad Gateway', '设备响应无效'],
+    ['workflow_admission_unavailable', 503, 'Service Unavailable', '工作流任务暂无法提交']
+  ])(
+    'falls back to the translation for %s without a server message',
+    async (code, status, statusText, phrase) => {
+      const i18n = setupI18n('zh-CN');
+      await i18n.changeLanguage('zh-CN');
+      const error = new ApiError(status, statusText, { code });
+      expect(error.message).toContain(phrase);
+      expect(error.message).not.toContain(statusText);
+    }
+  );
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
