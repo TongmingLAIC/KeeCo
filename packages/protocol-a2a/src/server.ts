@@ -841,8 +841,6 @@ export class A2AInboundService {
     principal: A2ATransportPrincipal | null,
     publicOnly = false
   ): Promise<{ ok: true; card: AgentCard } | { ok: false; reason: 'unknown-agent' | 'forbidden' }> {
-    const agent = await this.findLiveAgent(agentKey, principal);
-    if (!agent || (publicOnly && !agent.publicCard)) return { ok: false, reason: 'unknown-agent' };
     if (principal) {
       let decision;
       try {
@@ -855,6 +853,8 @@ export class A2AInboundService {
       }
       if (!decision.allowed) return { ok: false, reason: 'forbidden' };
     }
+    const agent = await this.findLiveAgent(agentKey, principal);
+    if (!agent || (publicOnly && !agent.publicCard)) return { ok: false, reason: 'unknown-agent' };
     return {
       ok: true,
       card: projectAgentCard({

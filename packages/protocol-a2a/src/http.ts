@@ -211,11 +211,12 @@ export function createA2AHttpHandler(
       sendJson(res, 400, errorEnvelope(null, -32700, 'request body is not valid JSON'));
       return;
     }
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+      sendJson(res, 400, errorEnvelope(null, -32600, 'request body must be a JSON-RPC object'));
+      return;
+    }
     const rpcId = requestIdOf(body);
-    const method =
-      typeof body === 'object' && body !== null
-        ? (body as Record<string, unknown>)['method']
-        : undefined;
+    const method = (body as Record<string, unknown>)['method'];
     const methodName = typeof method === 'string' ? method : '';
 
     const version = req.headers[A2A_VERSION_HEADER.toLowerCase()];
@@ -232,24 +233,15 @@ export function createA2AHttpHandler(
     // (cross-tenant/subject get/cancel) stay inside the handler. Denials
     // answer with a stable public message only — the port's own message text
     // (which may embed policy internals or secrets) is never echoed.
-    if (SUBMIT_METHODS.has(methodName)) {
-      const decision = await authorization.authorize(principal, {
-        kind: 'submit',
-        agentKey
-      });
-      if (!decision.allowed) {
-        sendJson(res, 403, errorEnvelope(rpcId, A2A_SERVER_ERROR.FORBIDDEN, 'request forbidden'));
-        return;
-      }
-    } else if (TASK_METHODS.has(methodName)) {
-      const decision = await authorization.authorize(principal, {
-        kind: 'list-tasks',
-        agentKey
-      });
-      if (!decision.allowed) {
-        sendJson(res, 403, errorEnvelope(rpcId, A2A_SERVER_ERROR.FORBIDDEN, 'request forbidden'));
-        return;
-      }
+    const operation = SUBMIT_METHODS.has(methodName)
+      ? ({ kind: 'submit', agentKey } as const)
+      : TASK_METHODS.has(methodName)
+        ? ({ kind: 'list-tasks', agentKey } as const)
+        : ({ kind: 'read-card', agentKey } as const);
+    const decision = await authorization.authorize(principal, operation);
+    if (!decision.allowed) {
+      sendJson(res, 403, errorEnvelope(rpcId, A2A_SERVER_ERROR.FORBIDDEN, 'request forbidden'));
+      return;
     }
 
     const cachedAgent = SUBMIT_METHODS.has(methodName) ? null : inbound.agentOf(agentKey);
