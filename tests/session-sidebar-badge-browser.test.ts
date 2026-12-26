@@ -16,6 +16,13 @@ async function loadSidebar(page: Page) {
   await fixture.open(page, '<div id="root" class="unified-workspace-frame"></div>');
   await page.locator('.sess-history-entry').first().waitFor();
   await page.evaluate(() => document.fonts.ready);
+  // A fresh page reports the pointer at the viewport origin, which the first layout
+  // resolves onto the first row; park it outside the sidebar and let the hover
+  // transitions finish before a resting position is measured.
+  await page.mouse.move(1000, 700);
+  await page.evaluate(() =>
+    Promise.all(document.getAnimations().map((animation) => animation.finished))
+  );
 }
 
 it('keeps the device picker at the bottom when the last history entry disappears', async () => {
@@ -57,8 +64,13 @@ it.each(['hover', 'focus'] as const)(
       for (const row of await rows.all()) {
         const label = row.locator('.sess-history-line');
         const start = await label.evaluate((node) => node.getBoundingClientRect().left);
-        if (interaction === 'hover') await row.hover();
-        else await row.focus();
+        if (interaction === 'hover') {
+          // Hovering also reserves room for the row actions on the right, so a
+          // scroll-into-view hover would shift the whole column; the pointer alone
+          // isolates the leading-edge shift under test.
+          const box = (await row.boundingBox())!;
+          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        } else await row.focus();
         const nested = await row.evaluate((node) => !!node.closest('.sess-project-children'));
         const shift = () =>
           label.evaluate((node, from) => node.getBoundingClientRect().left - from, start);
