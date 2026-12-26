@@ -116,6 +116,26 @@ it('reports an operation whose result could not be confirmed', () => {
   ).toBe('有一项操作的结果未确认。请先核对操作结果，再决定是否重试。');
 });
 
+it('names browser capacity and busy refusals in the UI language instead of the English refusal', () => {
+  const capacity = JSON.stringify({
+    code: 'capacity_exceeded',
+    message:
+      'All 1 pages of this node are in use, so nothing was opened. Leave existing tabs open. Continue in a page this session already has, or read a public page with web.fetch.',
+    recovery: 'retry'
+  });
+  expect(toolFailureText(capacity, 'DISPATCH_REFUSED')).toBe(
+    '当前节点可同时打开的页面已达上限。请关闭不需要的页面或停止一个资源后重试。'
+  );
+  expect(toolFailureText(capacity, 'DISPATCH_REFUSED')).not.toContain('All 1 pages');
+  const busy = JSON.stringify({
+    code: 'resource_busy',
+    message: 'lease refused: held by another',
+    recovery: 'retry'
+  });
+  expect(toolFailureText(busy, 'DISPATCH_REFUSED')).toBe('资源正被占用，请稍后重试。');
+  expect(toolFailureText(busy, 'DISPATCH_REFUSED')).not.toContain('lease refused');
+});
+
 it('uses the typed Office receipt even if the model-facing wording changes', () => {
   expect(toolFailureText('another provider message', 'office.not_found')).toContain('未找到文档');
   expect(
