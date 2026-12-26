@@ -11,7 +11,7 @@ import {
   type A2AProtocolStore,
   type A2APublishedAgent,
   type A2ATransportPrincipal
-} from '../packages/protocol-a2a/src/index.js';
+} from '@keeco/protocol-a2a';
 
 const ALPHA: A2APublishedAgent = {
   agentKey: 'alpha',

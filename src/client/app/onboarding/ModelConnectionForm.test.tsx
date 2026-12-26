@@ -345,7 +345,7 @@ it('preserves manual input and the saved provider after discovery fails, then re
   expect(selfMaasProvidersApi.create).toHaveBeenCalledTimes(1);
 });
 
-it('shows the gateway hint when loading models from an invalid base URL', async () => {
+it('shows the localized unavailable error when loading models from an invalid base URL', async () => {
   vi.mocked(selfMaasProvidersApi.discoverModels).mockRejectedValueOnce(
     new ApiError(502, discoveryHint, { code: 'modelhub_unavailable' })
   );
@@ -355,7 +355,9 @@ it('shows the gateway hint when loading models from an invalid base URL', async 
     target: { value: 'https://example.test/v9' }
   });
   load();
-  expect((await screen.findByRole('alert')).textContent).toContain(discoveryHint);
+  const alertText = (await screen.findByRole('alert')).textContent;
+  expect(alertText).toContain('模型目录服务暂不可用，请稍后重试。');
+  expect(alertText).not.toContain(discoveryHint);
   expect(screen.getByLabelText<HTMLInputElement>('API 地址').value).toBe('https://example.test/v9');
 });
 
@@ -911,7 +913,9 @@ it('refreshes the model list from the provider and leaves new rows switched off'
       </MemoryRouter>
     </QueryClientProvider>
   );
-  expect((await screen.findByRole('alert')).textContent).toContain(discoveryHint);
+  const alertText = (await screen.findByRole('alert')).textContent;
+  expect(alertText).toContain('模型目录服务暂不可用，请稍后重试。');
+  expect(alertText).not.toContain(discoveryHint);
   expect(selfMaasProvidersApi.discoverModels).toHaveBeenCalledWith(
     'moonshot-provider',
     'openai.chat'
