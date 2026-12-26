@@ -16959,5 +16959,6 @@
   "清单字段不符合结构要求": "A manifest field does not match the required structure.",
   "清单字段 {{v0}} 类型无效": "Invalid manifest field {{v0}} type",
   "文件内容无效": "The file content is invalid.",
-  "JSON 内容格式无效": "The JSON content is invalid."
+  "JSON 内容格式无效": "The JSON content is invalid.",
+  "请求超时，请重试。": "The request timed out. Try again."
 }
