@@ -271,6 +271,7 @@ async function readBoundedRequestBody(
         break;
       }
       const chunk = next.value;
+      if (chunk.byteLength === 0) continue;
       if (total + chunk.byteLength > maxBytes) throw new McpBoundaryError('frame_limit');
       total += chunk.byteLength;
       chunks.push(chunk);
@@ -280,7 +281,7 @@ async function readBoundedRequestBody(
     if (error instanceof McpBoundaryError) throw error;
     throw new McpBoundaryError(isClosed() ? 'closed' : 'http_transport_failure');
   } finally {
-    if (!done) await reader.cancel().catch(() => undefined);
+    if (!done) void reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
 }

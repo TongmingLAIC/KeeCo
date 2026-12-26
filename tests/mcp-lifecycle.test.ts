@@ -329,6 +329,7 @@ describe('MCP owned resource lifecycle', () => {
       },
       cancel() {
         signalCancelled = true;
+        return new Promise<void>(() => {});
       }
     });
     const signalTimer = setTimeout(() => ac.abort(), 25);
