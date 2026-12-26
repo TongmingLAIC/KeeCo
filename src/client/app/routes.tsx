@@ -1,9 +1,3 @@
-import {
-  discoverContributions,
-  optionalContribution,
-  uniqueEntries
-} from '@keeco/shared/pluginUI/discovery';
-import type { PluginPageRoute, RouteLoader } from '@keeco/shared/pluginUI/routes';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { PageErrorBoundary, RouteErrorBoundary } from '@keeco/components/basic/errors';
 import { useAuth } from '@keeco/shared/auth/core';
@@ -15,6 +9,7 @@ import {
   Navigate,
   Outlet,
   useLocation,
+  useNavigate,
   useRoutes,
   useSearchParams,
   type RouteObject
@@ -23,7 +18,14 @@ import { adminRouteChildren } from '../admin/routes';
 import { consoleMounts } from './plugins/consoleMounts';
 import { canonicalAdminPathname } from '@keeco/shared/menu/consoleRoutes';
 import { DebugConversationProvider, ResourcesCenter, pluginPageRoute } from './plugins/pageRoutes';
+import {
+  discoverContributions,
+  optionalContribution,
+  uniqueEntries
+} from '@keeco/shared/pluginUI/discovery';
+import type { PluginPageRoute, RouteLoader } from '@keeco/shared/pluginUI/routes';
 import { capabilityHref } from '@keeco/shared/pluginUI/catalogLinks';
+import { hostNavigateEvent } from '@keeco/shared/pluginUI/hostNavigate';
 import { hasWebConsoleEntry, useManagementSurface } from '@keeco/shared/auth/managementSurface';
 import { StartupScreen } from './StartupScreen';
 import {
@@ -50,6 +52,7 @@ import {
 } from '../shared/menu/marketRoutes';
 import { SettingsCenter } from './settings/SettingsCenter';
 import { isSettingsManagedPath } from './settings/settingsNavigation';
+import { SettingsPanelGate } from './settings/settingsPanelRoute';
 import { profileRoutes } from './settings/profileRoutes';
 const ManagementCredentialBoundary = lazy(() =>
   import('@keeco/components/advanced/auth/ManagementCredentialBoundary').then((m) => ({
@@ -86,7 +89,7 @@ const managementShell = optionalContribution<RouteLoader>(
     { eager: true, import: 'default' }
   )
 );
-const AdminApp = managementShell && lazy(managementShell);
+const AdminApp = managementShell ? lazy(managementShell) : null;
 const WelcomePage = lazy(() => import('./onboarding/WelcomePage'));
 
 const sessionEntry = discoverContributions<ComponentType<{ children: ReactNode }>>(
@@ -197,6 +200,27 @@ uniqueEntries(
 );
 export const applicationRoutes = applicationPageRoutes;
 
+// The catalog panels render on their own private routers; their cards hand
+// /session launches (trial prompts, skill references) to the host through
+// this bridge.
+function HostNavigateBridge() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    window.__keecoHostNavigateBridge = true;
+    const open = (event: Event) => {
+      if (!(event instanceof CustomEvent)) return;
+      const detail = event.detail as { to?: unknown; state?: unknown } | undefined;
+      if (typeof detail?.to === 'string') navigate(detail.to, { state: detail.state });
+    };
+    window.addEventListener(hostNavigateEvent, open);
+    return () => {
+      window.removeEventListener(hostNavigateEvent, open);
+      delete window.__keecoHostNavigateBridge;
+    };
+  }, [navigate]);
+  return null;
+}
+
 // Historical /?cid and /agent translate to the same neutral Session entry.
 // Home is mounted by DesktopWorkspace, outside these routes.
 // Retired launcher links return to the unified home and its direct navigation.
@@ -216,9 +240,11 @@ const windowRoutes: RouteObject[] = [
         ),
       {
         element: (
-          <SettingsCenter>
-            <Outlet />
-          </SettingsCenter>
+          <SettingsPanelGate>
+            <SettingsCenter>
+              <Outlet />
+            </SettingsCenter>
+          </SettingsPanelGate>
         ),
         children: [
           ...applicationRoutes.filter((route) => isSettingsManagedPath(route.path ?? '')),
@@ -238,53 +264,73 @@ const workspaceRoute: RouteObject = {
 
 export const router = createBrowserRouter([
   {
-    lazy: { Component: async () => (await import('./ApplicationRoot')).default },
-    errorElement: <RouteErrorBoundary />,
-    hydrateFallbackElement: <StartupScreen />,
+    element: (
+      <>
+        <HostNavigateBridge />
+        <Outlet />
+      </>
+    ),
     children: [
-      ...pluginRoutes.standalone,
-      { path: '/enterprise/authorizations', element: <EnterpriseConsentPage /> },
-      { path: '/welcome', element: <WelcomePage /> },
-      { path: '/login', element: <LoginPage /> },
-      { path: '/login/continue', element: <LoginTransitionPage /> },
-      { path: '/auth/processing', element: <AuthProcessingPage /> },
-      { path: '/auth/callback', element: <AuthProcessingPage /> },
-      { path: '/auth/callback/:provider', element: <AuthProcessingPage /> },
-      { path: '/admin/*', element: <LegacyManagementSurfaceRedirect /> },
       {
-        handle: { surface: 'management' },
-        element: (
-          <ManagementSurfaceBoundary>
-            <WebConsoleCredentials />
-          </ManagementSurfaceBoundary>
-        ),
+        lazy: { Component: async () => (await import('./ApplicationRoot')).default },
+        errorElement: <RouteErrorBoundary />,
+        hydrateFallbackElement: <StartupScreen />,
         children: [
-          { path: '/admin', element: <ManagementLanding /> },
+          // Standalone plugin pages (device authorization, agent cards,
+          // connection results) mount through the route.pages contributions.
+          ...pluginRoutes.standalone,
+          { path: '/enterprise/authorizations', element: <EnterpriseConsentPage /> },
+          { path: '/welcome', element: <WelcomePage /> },
+          { path: '/login', element: <LoginPage /> },
+          { path: '/login/continue', element: <LoginTransitionPage /> },
+          { path: '/auth/processing', element: <AuthProcessingPage /> },
+          { path: '/auth/callback', element: <AuthProcessingPage /> },
+          { path: '/auth/callback/:provider', element: <AuthProcessingPage /> },
+          { path: '/admin/*', element: <LegacyManagementSurfaceRedirect /> },
           {
+            handle: { surface: 'management' },
             element: (
-              <BrandingProvider app="admin">
-                <DebugConversationProvider>
-                  <>{AdminApp ? <AdminApp /> : <Navigate to="/" replace />}</>
-                </DebugConversationProvider>
-              </BrandingProvider>
+              <ManagementSurfaceBoundary>
+                <WebConsoleCredentials />
+              </ManagementSurfaceBoundary>
             ),
-            children: adminRouteChildren
-          }
+            children: [
+              { path: '/admin', element: <ManagementLanding /> },
+              {
+                element: (
+                  <BrandingProvider app="admin">
+                    <DebugConversationProvider>
+                      {AdminApp ? <AdminApp /> : null}
+                    </DebugConversationProvider>
+                  </BrandingProvider>
+                ),
+                children: adminRouteChildren
+              }
+            ]
+          },
+          ...['memory', 'experiences', 'materials'].map((section) => ({
+            path: `/profile/${section}`,
+            element: <Navigate to="/memory/personal" replace />
+          })),
+          {
+            path: '/profile/models',
+            element: <Navigate to="/profile" replace />
+          },
+          {
+            path: '/profile/channels',
+            element: <Navigate to="/settings" replace />
+          },
+          {
+            path: '/profile/security',
+            element: <Navigate to="/settings?section=account" replace />
+          },
+          {
+            path: '/profile/notifications',
+            element: <Navigate to="/notifications" replace />
+          },
+          workspaceRoute
         ]
-      },
-      {
-        path: '/profile/models',
-        element: <Navigate to="/profile" replace />
-      },
-      {
-        path: '/profile/channels',
-        element: <Navigate to="/settings" replace />
-      },
-      {
-        path: '/profile/security',
-        element: <Navigate to="/settings?section=account" replace />
-      },
-      workspaceRoute
+      }
     ]
   }
 ]);
@@ -374,4 +420,32 @@ function LegacyManagementSurfaceRedirect() {
       actions={<a href="/">{interfaceCopy('返回首页')}</a>}
     />
   );
+}
+
+// 切换功能时的导航预热：悬停/聚焦侧栏入口即提前取回目标页面的路由模块，
+// 点击时目标 surface 直接同步渲染；页面内数据读取交给骨架与局部加载态，
+// 不再出现整面加载遮罩（SurfacePanel 的 loadingScope 已固定为 'module'）。
+// Warm handles for surfaces mounted through route.pages contributions: the
+// handle only preloads the module, the plugin contribution owns the route.
+const pluginPageWarmers: Array<[string, () => void]> = pages.flat().flatMap((page) => {
+  if (!('load' in page)) return [];
+  const warm = () => {
+    void page.load().catch(() => {});
+  };
+  const paths = typeof page.path === 'string' ? [page.path] : page.path;
+  return paths
+    .filter((path) => path.startsWith('/') && !/[:*]/.test(path))
+    .map((path): [string, () => void] => [path.toLowerCase(), warm]);
+});
+const warmEntryModules: Array<[string, () => void]> = [
+  ['/market', () => capabilitiesRoute.warm()],
+  ['/files', () => filesRoute.warm()],
+  ...pluginPageWarmers
+];
+
+export function warmWorkspaceRoute(href: string): void {
+  const hit = warmEntryModules.find(
+    ([prefix]) => href === prefix || href.startsWith(prefix + '/') || href.startsWith(prefix + '?')
+  );
+  hit?.[1]();
 }

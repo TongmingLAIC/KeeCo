@@ -13,7 +13,6 @@ import {
   SidebarItemButton,
   SidebarSectionButton
 } from '@keeco/components/advanced/SidebarNavigation';
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Dropdown, Popover } from '@keeco/components/basic';
@@ -28,9 +27,7 @@ import {
   ChevronsUp,
   Clock,
   Folder,
-  List,
   ListFilter,
-  ListTree,
   MessageSquare,
   Monitor,
   Pin,
@@ -41,7 +38,7 @@ import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { useAuth } from '@keeco/shared/auth';
 import { ApiError } from '@keeco/shared/api';
 import { NativeAgentBadge } from '@keeco/components/advanced/NativeAgentBadge';
-import { projectHref, projectManagementHref } from '../projectApi';
+import { projectHref } from '../projectApi';
 import { readProjectSessionPage, ProjectSessionReadError } from '../session/projectSessionQueries';
 import {
   externalAgentNames,
@@ -71,8 +68,7 @@ import { isLocalOwner } from '@keeco/shared/auth/subject';
 import {
   projectNavigationKey,
   readProjectNavigation,
-  type NavigationPreferences,
-  type ProjectDisplayMode
+  type NavigationPreferences
 } from '../session/projectNavigationPreferences';
 export type { ProjectDisplayMode } from '../session/projectNavigationPreferences';
 
@@ -81,12 +77,13 @@ interface ProjectNavigationProps {
   beforeNavigate?: () => boolean;
   activeId?: string | null;
   activeProjectId?: string | null;
-  onModeChange?: (mode: ProjectDisplayMode) => void;
   reload?: number;
   compactEmpty?: boolean;
   home?: boolean;
   refreshingHistory?: boolean;
   knownSessions?: SessionSummary[];
+  /** Partition title; the unified workspace sidebar renames it 项目会话. */
+  sectionLabel?: string;
 }
 
 // Standalone project navigation owns its catalog. The session sidebar shares its
@@ -109,19 +106,18 @@ export function SidebarProjects({
   beforeNavigate = () => true,
   activeId,
   activeProjectId,
-  onModeChange,
   reload = 0,
   compactEmpty = false,
   home = false,
   refreshingHistory = false,
-  knownSessions = []
+  knownSessions = [],
+  sectionLabel = '全部项目'
 }: ProjectNavigationProps & { catalog: ReturnType<typeof useProjectsCatalog> }) {
   const { Indicators, SidebarLoading, directory: sessionDirectory } = useSessionNavigationHost();
   useInterfaceLanguage();
   const mobile = useMobileForm();
   const projectListId = useId();
   const [mobileExpanded, setMobileExpanded] = useState<Record<string, boolean>>({});
-  const [recentExpanded, setRecentExpanded] = useState<string[]>([]);
   const groupedProjects = useMemo(
     () => projectNavigationGroups(catalog.projects),
     [catalog.projects]
@@ -147,7 +143,7 @@ export function SidebarProjects({
   const location = useLocation();
   useEffect(() => {
     if (new URLSearchParams(location.search).get('navigation') === 'projects')
-      setPreferences((current) => ({ ...current, sectionCollapsed: false, mode: 'project' }));
+      setPreferences((current) => ({ ...current, sectionCollapsed: false }));
   }, [location.search]);
   const requestedProject = activeProjectId || new URLSearchParams(location.search).get('project');
   const currentProject = requestedProject ? navigationId(requestedProject) : null;
@@ -156,9 +152,6 @@ export function SidebarProjects({
       .find((project) => project.id === currentProject)
       ?.members.map((member) => member.id) ?? []
   );
-  useEffect(() => {
-    onModeChange?.(mobile ? 'project' : preferences.mode);
-  }, [preferences.mode, onModeChange, mobile]);
   useEffect(() => {
     if (!currentProject) return;
     setPreferences((value) => ({
@@ -262,9 +255,7 @@ export function SidebarProjects({
     const pinned = isPinned(project);
     const expanded = mobile
       ? (mobileExpanded[project.id] ?? (home || currentProject === project.id))
-      : preferences.mode === 'recent'
-        ? recentExpanded.includes(project.id)
-        : !isCollapsed(project);
+      : !isCollapsed(project);
     return (
       <ProjectTreeRow
         key={project.id}
@@ -285,12 +276,6 @@ export function SidebarProjects({
         }
         onToggle={() => {
           if (mobile) setMobileExpanded((value) => ({ ...value, [project.id]: !expanded }));
-          else if (preferences.mode === 'recent')
-            setRecentExpanded((value) =>
-              value.includes(project.id)
-                ? value.filter((id) => id !== project.id)
-                : [...value, project.id]
-            );
           else
             change({
               collapsed: expanded
@@ -328,15 +313,28 @@ export function SidebarProjects({
           {pinnedProjects.map(renderProjectRow)}
         </section>
       ) : null}
-      <section className="sess-project-nav" aria-label={interfaceCopy('项目与会话')}>
+      <section className="sess-project-nav" aria-label={interfaceCopy(sectionLabel)}>
         {home ? null : emptyCatalog ? (
           <div className="sess-project-heading">
-            <ControlButton className="sess-project-create-empty" onClick={() => setCreating(true)}>
-              <Plus size={16} aria-hidden />
-              {interfaceCopy('新建项目')}
-            </ControlButton>
-            {refreshStatus}
-            <Indicators />
+            <h2>{interfaceCopy(sectionLabel)}</h2>
+            <div className="sess-project-row-actions">
+              <SidebarIconButton
+                htmlType="button"
+                className="sess-icon-button"
+                aria-label={interfaceCopy('新建项目')}
+                disabled={catalog.loading || !catalog.available}
+                title={
+                  !catalog.loading && !catalog.available
+                    ? interfaceCopy('项目暂不可用，请重试')
+                    : interfaceCopy('新建项目')
+                }
+                onClick={() => setCreating(true)}
+              >
+                <Plus size={16} />
+              </SidebarIconButton>
+              {refreshStatus}
+              <Indicators />
+            </div>
           </div>
         ) : (
           <div className="sess-project-heading">
@@ -349,7 +347,7 @@ export function SidebarProjects({
                 aria-controls={projectListId}
                 onClick={() => change({ sectionCollapsed: !preferences.sectionCollapsed })}
               >
-                {interfaceCopy(mobile || preferences.mode === 'project' ? '项目与会话' : '项目')}
+                {interfaceCopy(sectionLabel)}
                 {preferences.sectionCollapsed ? (
                   <ChevronRight size={13} />
                 ) : (
@@ -365,19 +363,6 @@ export function SidebarProjects({
                 menu={{
                   selectable: false,
                   items: [
-                    {
-                      key: 'project',
-                      label: interfaceCopy('分项目显示'),
-                      icon: <ListTree size={14} aria-hidden />,
-                      extra: preferences.mode === 'project' ? <MenuCheck /> : undefined
-                    },
-                    {
-                      key: 'recent',
-                      label: interfaceCopy('合并显示'),
-                      icon: <List size={14} aria-hidden />,
-                      extra: preferences.mode === 'recent' ? <MenuCheck /> : undefined
-                    },
-                    { type: 'divider' },
                     {
                       key: 'activity',
                       label: interfaceCopy('按最近活动排序'),
@@ -415,7 +400,6 @@ export function SidebarProjects({
                     }
                   ],
                   onClick: ({ key }) => {
-                    if (key === 'project' || key === 'recent') change({ mode: key });
                     if (key === 'activity' || key === 'name') change({ sort: key });
                     if (key === 'manual')
                       change({
@@ -426,7 +410,6 @@ export function SidebarProjects({
                       });
                     if (key === 'collapse') {
                       change({ collapsed: groupedProjects.map((project) => project.id) });
-                      setRecentExpanded([]);
                       setMobileExpanded(
                         Object.fromEntries(groupedProjects.map(({ id }) => [id, false]))
                       );
@@ -491,7 +474,7 @@ export function SidebarProjects({
               onRetry={catalog.retry}
             />
           ) : null}
-          {pinnedProjects.length && visible.length && preferences.mode === 'project' ? (
+          {pinnedProjects.length && visible.length ? (
             <h3 className="sess-project-subheading">{interfaceCopy('其他项目')}</h3>
           ) : null}
           {visible.map(renderProjectRow)}
@@ -521,7 +504,11 @@ export function SidebarProjects({
           onCreated={(project) => {
             setCreating(false);
             if (!beforeNavigate()) return;
-            navigate(projectManagementHref(project.id));
+            // Same landing as the projects page header: into the conversation, and
+            // for a folder- or workspace-bound project with its files container open.
+            navigate(
+              projectHref(project.id) + (project.localFolder ? '&compose=1&files=1' : '&compose=1')
+            );
             onOpen();
           }}
         />
@@ -606,6 +593,17 @@ function ProjectTreeRow({
   const [limit, setLimit] = useState(5);
   const [drop, setDrop] = useState<'session' | 'before' | 'after'>();
   const [showSidebarLoading, setShowSidebarLoading] = useState(expanded);
+  // The tree children stay mounted through the collapse animation so the grid
+  // track can ease 1fr→0fr; unmounting waits for the transition to finish.
+  const [childrenMounted, setChildrenMounted] = useState(expanded);
+  useEffect(() => {
+    if (expanded) setChildrenMounted(true);
+  }, [expanded]);
+  useEffect(() => {
+    if (expanded || !childrenMounted) return;
+    const timer = window.setTimeout(() => setChildrenMounted(false), 200);
+    return () => window.clearTimeout(timer);
+  }, [expanded, childrenMounted]);
   function toggle() {
     // Keep the shared startup notice out of the layout during manual expansion.
     setShowSidebarLoading(false);
@@ -803,6 +801,7 @@ function ProjectTreeRow({
                 onClick={toggle}
                 aria-current={selected ? 'page' : undefined}
               >
+                <ChevronRight size={13} aria-hidden className="sess-project-tree-chevron" />
                 <span className="sess-project-tree-mark" data-loading={showRowLoading || undefined}>
                   <ProjectMark
                     appearance={project.appearance}
@@ -819,9 +818,6 @@ function ProjectTreeRow({
                 {project.lifecycle === 'archived' ? <small>{interfaceCopy('已归档')}</small> : null}
                 {collapsedActivity && (
                   <ActivityIndicator id={activityId} activity={collapsedActivity} />
-                )}
-                {!mobile && !collapsedActivity && (
-                  <ChevronDown className="sess-project-disclosure" size={14} aria-hidden />
                 )}
               </SidebarItemButton>
               <Indicators projectIds={project.members.map((member) => member.id)} />
@@ -861,9 +857,9 @@ function ProjectTreeRow({
       {firstReadPending && showSidebarLoading ? (
         <SidebarLoading label={interfaceCopy('读取会话…')} />
       ) : null}
-      {expanded && (visible.length > 0 || showMore) ? (
-        <div className="sess-project-children">
-          <ul>
+      {childrenMounted && (visible.length > 0 || showMore) ? (
+        <div className="sess-project-children" data-open={expanded || undefined}>
+          <div className="sess-project-children-clip" inert={!expanded || undefined}>
             {visible.map((session) => (
               <li key={session.id}>
                 <SessionProjectMenu session={session}>
@@ -893,21 +889,19 @@ function ProjectTreeRow({
                 </SessionProjectMenu>
               </li>
             ))}
-          </ul>
-          {showMore ? (
-            <SidebarItemButton
-              kind="pagination"
-              nested
-              className="sess-text-button sess-history-pagination"
-              disabled={loading}
-              loading={loading}
-              onClick={() =>
-                matching.length > limit ? setLimit((value) => value + 10) : void loadNextPage()
-              }
-            >
-              {interfaceCopy(loading ? '正在读取会话…' : '显示更多会话')}
-            </SidebarItemButton>
-          ) : null}
+            {showMore ? (
+              <SidebarItemButton
+                kind="pagination"
+                className="sess-text-button sess-history-pagination"
+                disabled={loading}
+                onClick={() =>
+                  matching.length > limit ? setLimit((value) => value + 10) : void loadNextPage()
+                }
+              >
+                {interfaceCopy(loading ? '正在读取会话…' : '显示更多会话')}
+              </SidebarItemButton>
+            ) : null}
+          </div>
         </div>
       ) : null}
     </div>

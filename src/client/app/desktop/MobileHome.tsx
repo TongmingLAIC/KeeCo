@@ -260,6 +260,7 @@ function LocalSessions({
         ...session,
         title: mobileSessionTitle(session),
         href: '/session/' + encodeURIComponent(session.id),
+        lifecycle: session.lifecycle === 'archived' ? ('archived' as const) : ('active' as const),
         project: session.projectId
           ? (byId?.get(session.projectId) ?? {
               id: session.projectId,
@@ -347,7 +348,7 @@ function LocalSessions({
             beforeNavigate={beforeNavigate}
           />
         ) : grouped ? (
-          historyDateGroups(rows).map(([date, entries]) => (
+          historyDateGroups([...sessions]).map(([date, entries]) => (
             <section key={date} className="mobile-home-date">
               <h3>{date}</h3>
               {renderRows(entries)}

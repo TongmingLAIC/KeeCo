@@ -11,11 +11,14 @@ import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { Button, ContentState, IconButton, Modal } from '@keeco/components/basic';
 import { PluginDetailLayout } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { PluginCatalogStatus } from './PluginCatalogStatus';
-import { ListToolbar } from '@keeco/components/advanced/PageSkeletons';
+import { ListToolbar, PageHeader } from '@keeco/components/advanced/PageSkeletons';
 import { MarketplaceTagFilter } from './MarketplaceTagFilter';
 import { CatalogEnableSwitch } from './PluginEnableSwitch';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
+import { ViewTabs } from '@keeco/components/basic/ViewTabs';
+import { capabilitySections } from '../workspace/capabilitySections';
+import { CatalogAnchorBar } from './capabilities/InstalledCapabilityManagement';
 import {
   CapabilityList,
   CapabilityListItem,
@@ -33,7 +36,6 @@ import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import workflowIcon from '@keeco/shared/assets/mobile/capabilities/catalog/workflowItem.svg';
 import { MobileCapabilityBanner } from './capabilities/MobileCapabilityBanner';
 import './capabilities/MobileCapabilityWorks.css';
-import { CapabilityCatalogHeader } from '../workspace/CapabilitiesWorkspace';
 
 const releaseChannelLabels: Record<string, string> = {
   stable: '正式版',
@@ -388,20 +390,11 @@ function WorkflowLibrary({
   const layout = mobile ? 'list' : 'grid';
   return (
     <ProPageContainer scrollable title={false} className="application-store workflow-directory">
-      <CapabilityCatalogHeader
+      <PageHeader
+        className="catalog-page-header plugin-catalog-heading"
         title={copy('工作流目录')}
+        description={mobile ? undefined : copy('发现、安装和管理自己的工作流')}
         actions={
-          <div className="application-search">
-            <UnifiedSearchInput
-              presentation={mobile ? 'mobile' : 'default'}
-              aria-label={copy('搜索工作流')}
-              placeholder={copy('搜索工作流')}
-              value={search}
-              onChange={(value) => change('q', value)}
-            />
-          </div>
-        }
-        primaryAction={
           canEdit && (
             <Button
               className="mobile-work-create"
@@ -415,6 +408,37 @@ function WorkflowLibrary({
           )
         }
       />
+      {!mobile && (
+        <CatalogAnchorBar
+          bar={
+            <>
+              <ViewTabs
+                id="workflow-catalog-sections"
+                label={copy('能力分类')}
+                value="workflows"
+                onChange={(key) => {
+                  if (key !== 'workflows') go(`/market/${key}`);
+                }}
+                items={capabilitySections.map(({ key, label: sectionLabel }) => ({
+                  key,
+                  label: copy(sectionLabel)
+                }))}
+              />
+              <div className="plugin-catalog-sticky-search">
+                <div className="application-search">
+                  <UnifiedSearchInput
+                    presentation={mobile ? 'mobile' : 'default'}
+                    aria-label={copy('搜索工作流')}
+                    placeholder={copy('搜索工作流')}
+                    value={search}
+                    onChange={(value) => change('q', value)}
+                  />
+                </div>
+              </div>
+            </>
+          }
+        />
+      )}
       {mobile &&
         catalog.isSuccess &&
         installs.isSuccess &&

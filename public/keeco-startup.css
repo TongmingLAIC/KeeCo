@@ -6,27 +6,88 @@
 }
 
 .keeco-workspace-pending {
+  /* Static-splash palette: no runtime tokens exist before React applies the theme. */
   --pending-fill: #ebeff4;
+  --pending-muted: #778094;
+  --pending-panel: #f6f8fa;
+  --pending-border: #ebedf2;
+  --pending-ink: #1c2330;
   display: grid;
-  grid-template-columns: clamp(220px, 26vw, 370px) 1fr;
+  grid-template-columns: clamp(240px, 16vw, 320px) 1fr;
   height: 100dvh;
+  color: var(--pending-ink);
   background: #fff;
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  .keeco-workspace-pending {
+    --pending-fill: #23262e;
+    --pending-muted: #98a0ad;
+    --pending-panel: #171a20;
+    --pending-border: #262a32;
+    --pending-ink: #e6e8eb;
+    background: #0f1115;
+  }
 }
 
 .keeco-pending-navigation {
-  background: linear-gradient(to right, #fff 56px, #f6f8fa 56px);
-  border-right: 1px solid #ebedf2;
+  grid-area: 1 / 1;
+  background: linear-gradient(to right, transparent 57px, var(--pending-panel) 57px);
+  border-right: 1px solid var(--pending-border);
 }
 
 .keeco-pending-navigation::before {
   content: '';
   display: block;
-  width: 56px;
+  width: 57px;
   height: 230px;
   background: radial-gradient(circle, var(--pending-fill) 10px, transparent 11px) center 6px / 100% 46px;
 }
 
+.keeco-pending-content {
+  grid-area: 1 / 2;
+  align-self: center;
+  justify-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.keeco-pending-mark {
+  width: clamp(120px, 12vw, 168px);
+  aspect-ratio: 770 / 180;
+  background: currentColor;
+  -webkit-mask: var(--keeco-startup-logo, linear-gradient(transparent, transparent)) center / contain no-repeat;
+  mask: var(--keeco-startup-logo, linear-gradient(transparent, transparent)) center / contain no-repeat;
+}
+
+.keeco-pending-status {
+  font-size: 13px;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  color: var(--pending-muted);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .keeco-pending-mark {
+    animation: keeco-pending-breathe 2.4s ease-in-out infinite;
+  }
+  @keyframes keeco-pending-breathe {
+    0%,
+    100% {
+      opacity: 0.35;
+    }
+    50% {
+      opacity: 0.75;
+    }
+  }
+}
+
 .keeco-pending-composer {
+  grid-area: 1 / 2;
   align-self: end;
   justify-self: center;
   display: flex;
@@ -37,7 +98,7 @@
   width: min(78%, 720px);
   height: 108px;
   margin-bottom: 40px;
-  border: 1px solid #e4e8ef;
+  border: 1px solid var(--pending-border);
   border-radius: 20px;
 }
 
@@ -67,7 +128,12 @@
     --pending-fill: #e5ebf4;
     background: #f6faff;
   }
+  .keeco-pending-content {
+    grid-area: 1 / 1;
+    justify-self: center;
+  }
   .keeco-pending-navigation {
+    grid-area: 1 / 1;
     background: transparent;
     border: none;
     padding: max(20px, env(safe-area-inset-top)) 20px 0;
@@ -79,12 +145,23 @@
     border-radius: 9px;
   }
   .keeco-pending-composer {
+    grid-area: 2 / 1;
     width: calc(100% - 24px);
     height: 54px;
     padding: 10px;
     margin-bottom: max(10px, env(safe-area-inset-bottom));
     background: #fff;
     border-radius: 28px;
+  }
+}
+
+@media (max-width: 760px) and (prefers-color-scheme: dark) {
+  .keeco-workspace-pending {
+    --pending-fill: #262b35;
+    background: #12151b;
+  }
+  .keeco-pending-composer {
+    background: #171a20;
   }
 }
 

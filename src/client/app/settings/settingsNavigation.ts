@@ -32,35 +32,6 @@ export const settingsGroups = [
     ]
   },
   {
-    label: '能力管理',
-    items: [
-      {
-        id: 'capability-agents',
-        label: '智能体',
-        href: '/settings/capabilities/agents',
-        navigationIcon: 'agents'
-      },
-      {
-        id: 'capability-plugins',
-        label: '插件',
-        href: '/settings/capabilities/plugins',
-        navigationIcon: 'plugins'
-      },
-      {
-        id: 'capability-skills',
-        label: '技能',
-        href: '/settings/capabilities/skills',
-        navigationIcon: 'skills'
-      },
-      {
-        id: 'capability-mcp',
-        label: 'MCP',
-        href: '/settings/capabilities/mcp',
-        navigationIcon: 'mcp'
-      }
-    ]
-  },
-  {
     label: '关于',
     items: [
       {

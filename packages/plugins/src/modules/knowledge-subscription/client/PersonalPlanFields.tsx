@@ -28,6 +28,8 @@ export function PersonalPlanFields({
   orientationOptions: { value: Draft['orientation']; label: string }[];
   schedule: SchedulePreference | undefined;
   setSchedule(value?: SchedulePreference): void;
+  choosing: boolean;
+  setChoosing(value: boolean): void;
 }) {
   const suffix = <img src={expand} alt="" />;
   return (

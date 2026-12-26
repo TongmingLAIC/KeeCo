@@ -43,6 +43,7 @@ import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { hostNavigate } from '@keeco/shared/pluginUI/hostNavigate';
 import { useNavigate } from 'react-router-dom';
 import { installedSkillCatalogKey, queryKeys } from '@keeco/shared/hooks/queryKeys';
 
@@ -118,13 +119,17 @@ export function CommunityPluginDirectory({
   search,
   group,
   renderFilters,
-  clear
+  clear,
+  section
 }: {
   group: string | null;
   renderFilters?(options: { value: string; label: string }[]): ReactNode;
   category: HubKind;
   search: string;
   clear: () => void;
+  /** Section form: the host page owns the heading and the account chip, and
+      the rows stay a preview handing off to the full community view. */
+  section?: { limit: number; onViewMore: () => void };
 }) {
   const { user } = useAuth();
   const connection = useCommunityConnection();
@@ -202,6 +207,35 @@ export function CommunityPluginDirectory({
   const plugins = query.data?.pages.flatMap((page) => page.plugins) ?? [];
   const tags = new Set(plugins.flatMap((row) => row.tags.filter((tag) => !isProductTagLabel(tag))));
   if (group && search.trim() && !isProductTagLabel(group)) tags.add(group);
+  const accountChip = connection.data?.enabled ? (
+    <CommunityAccount
+      key={JSON.stringify([
+        category,
+        authSubjectId(user),
+        user?.tenantId,
+        connection.data.settingsUrl,
+        connection.data.account?.id
+      ])}
+      category={category}
+      status={connection.data}
+      reload={() => connection.refetch()}
+    />
+  ) : null;
+  const accountNotices = connection.data?.enabled ? (
+    <CommunityAccount
+      noticesOnly
+      key={JSON.stringify([
+        category,
+        authSubjectId(user),
+        user?.tenantId,
+        connection.data.settingsUrl,
+        connection.data.account?.id
+      ])}
+      category={category}
+      status={connection.data}
+      reload={() => connection.refetch()}
+    />
+  ) : null;
   return (
     <>
       {canBrowse && (
@@ -214,36 +248,96 @@ export function CommunityPluginDirectory({
         />
       )}
       {canBrowse && renderFilters?.([...tags].map((tag) => ({ value: tag, label: tag })))}
+      {/* The section form's caller renders the chip beside its own heading; the
+          full view keeps the notice rows here and the chip on the list header. */}
       {connection.isError ? (
         <LoadFailure title={copy('无法读取社区授权状态')} onRetry={connection.refetch} />
       ) : (
-        connection.data?.enabled && (
-          <CommunityAccount
-            key={JSON.stringify([
-              category,
-              authSubjectId(user),
-              user?.tenantId,
-              connection.data.settingsUrl,
-              connection.data.account?.id
-            ])}
-            category={category}
-            status={connection.data}
-            reload={() => connection.refetch()}
-          />
-        )
+        !section && accountNotices
       )}
       {canBrowse ? (
-        <DirectoryRows
-          category={category}
-          query={query}
-          group={group}
-          search={search}
-          clear={clear}
-        />
+        section ? (
+          <CommunitySectionRows
+            category={category}
+            query={query}
+            group={group}
+            search={search}
+            clear={clear}
+            limit={section.limit}
+            onViewMore={section.onViewMore}
+          />
+        ) : (
+          <DirectoryRows
+            category={category}
+            query={query}
+            group={group}
+            search={search}
+            clear={clear}
+            headerControls={accountChip}
+          />
+        )
       ) : (
-        // The CommunityAccount strip above already offers the account action
-        // for this state, so the empty state itself carries none.
-        !connection.isError && <ContentState title={copy('请先在插件中心启用灵玑社区。')} />
+        // The unlinked state's one account entry is the chip beside the empty
+        // state; the notice strip above stays empty until an account exists.
+        !connection.isError &&
+        connection.data?.enabled && (
+          <>
+            <CommunityAccount
+              chipOnly
+              key={JSON.stringify([
+                category,
+                authSubjectId(user),
+                user?.tenantId,
+                connection.data.settingsUrl
+              ])}
+              category={category}
+              status={connection.data}
+              reload={() => connection.refetch()}
+            />
+            <ContentState title={copy('请先在插件中心启用灵玑社区。')} />
+          </>
+        )
+      )}
+    </>
+  );
+}
+
+function CommunitySectionRows({
+  category,
+  query,
+  group,
+  search,
+  clear,
+  limit,
+  onViewMore
+}: {
+  category: HubKind;
+  query: UseInfiniteQueryResult<InfiniteData<CommunityDirectoryData>, Error>;
+  group: string | null;
+  search: string;
+  clear: () => void;
+  limit: number;
+  onViewMore: () => void;
+}) {
+  if (query.isError)
+    return <LoadFailure title={copy('无法读取社区目录')} onRetry={query.refetch} />;
+  if (!query.data) return <CapabilityListSkeleton heading label={copy('正在读取目录')} />;
+  const total = query.data.pages[0]?.total ?? 0;
+  if (!total) return <ContentState title={copy('此分类暂无可用内容')} />;
+  return (
+    <>
+      <DirectoryRows
+        category={category}
+        query={query}
+        group={group}
+        search={search}
+        clear={clear}
+        rowLimit={limit}
+      />
+      {total > limit && (
+        <p className="plugin-directory-more">
+          <Button onClick={onViewMore}>{copy('查看更多')}</Button>
+        </p>
       )}
     </>
   );
@@ -483,13 +577,19 @@ function DirectoryRows({
   query,
   group,
   search,
-  clear
+  clear,
+  headerControls,
+  rowLimit
 }: {
   category: HubKind;
   query: UseInfiniteQueryResult<InfiniteData<CommunityDirectoryData>, Error>;
   group: string | null;
   search: string;
   clear: () => void;
+  headerControls?: ReactNode;
+  /** Section preview: render at most this many rows; the caller owns the
+      pagination and count handoff. */
+  rowLimit?: number;
 }) {
   if (!skillInstallation) return <UnavailableSurface />;
   const { useSkillHubInstalled, skillHubApi, SessionSkillInstall } = skillInstallation;
@@ -581,8 +681,8 @@ function DirectoryRows({
   // The public Plugin Hub does not declare KeeCo host identities or session-command components.
   return (
     <div className="application-catalog-groups" aria-label={copy('灵玑社区')}>
-      <CapabilityList title={copy(hubNames[category])}>
-        {rows.map((row) => {
+      <CapabilityList title={copy(hubNames[category])} controls={headerControls}>
+        {(rowLimit ? rows.slice(0, rowLimit) : rows).map((row) => {
           const tags = row.tags.filter((t) => !isProductTagLabel(t));
           // The hub list corroborates the local install; when it is unavailable
           // the card falls back to offering the install flow.
@@ -610,17 +710,18 @@ function DirectoryRows({
                 category !== 'skills' ? undefined : canUse ? (
                   <>
                     <Button
-                      onClick={() =>
-                        navigate('/session', {
-                          state: {
-                            launchInstalledSkill: {
-                              skillId: match!.skill!.id,
-                              revisionId: match!.revisionId!,
-                              name: row.name
-                            }
+                      onClick={() => {
+                        const state = {
+                          launchInstalledSkill: {
+                            skillId: match!.skill!.id,
+                            revisionId: match!.revisionId!,
+                            name: row.name
                           }
-                        })
-                      }
+                        };
+                        // Inside the market main tab the private router owns no
+                        // /session route; hand the launch to the host router.
+                        if (!hostNavigate('/session', state)) navigate('/session', { state });
+                      }}
                     >
                       {copy('使用')}
                     </Button>
@@ -680,18 +781,20 @@ function DirectoryRows({
           );
         })}
       </CapabilityList>
-      {query.hasNextPage && (
+      {!rowLimit && query.hasNextPage && (
         <p className="plugin-directory-more">
           <Button onClick={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage}>
             {query.isFetchingNextPage ? copy('正在加载') : copy('加载更多')}
           </Button>
         </p>
       )}
-      <p className="plugin-directory-count">
-        {copy(category === 'plugins' ? '共 {{count}} 个插件' : '共 {{count}} 项', {
-          count: total
-        })}
-      </p>
+      {!rowLimit && (
+        <p className="plugin-directory-count">
+          {copy(category === 'plugins' ? '共 {{count}} 个插件' : '共 {{count}} 项', {
+            count: total
+          })}
+        </p>
+      )}
       {review && (
         <SessionSkillInstall
           start={review}

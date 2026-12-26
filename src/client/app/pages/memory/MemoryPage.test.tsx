@@ -170,7 +170,8 @@ it('explains an absent team without requiring organization membership', async ()
   ]);
   page('team', '');
   expect((await screen.findByText('尚未加入团队')).closest('.content-state--fill')).toBeTruthy();
-  fireEvent.click(screen.getByRole('tab', { name: '全部记忆' }));
+  // Scopes are the list state's selector, not sibling tabs of the content types.
+  fireEvent.click(screen.getByRole('button', { name: '全部记忆' }));
   expect(await screen.findByRole('link', { name: '个人记忆' })).toBeTruthy();
 });
 it('lets the user compare the latest revision and merge without losing a conflicting draft', async () => {

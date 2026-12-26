@@ -1,10 +1,21 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor
+} from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { OfficeSheetEditor } from './OfficeStructuredEditors';
 import { OfficeViewActive } from './officeViewState';
 import type { OfficeSession } from './useOfficeSession';
 import type { XlsxSheet } from '@keeco/shared/api/types/office';
 import { applyWordFormatChange, wordParagraphStyle, wordTextStyle } from './OfficeWordStyle';
+
+// The sheet grid mounts through a lazy editor chunk; give async waits slack over 1s.
+configure({ asyncUtilTimeout: 10_000 });
 
 afterEach(cleanup);
 function mountSheet(extra: Partial<XlsxSheet> = {}, run = vi.fn()) {
@@ -270,4 +281,4 @@ it('keeps truncated cells findable while skipping them during replacement and re
     commands: [{ type: 'setRangeValues', sheetId: 's1', range: 'C1', values: [['final']] }]
   });
   expect(await screen.findByText('已替换 1 个单元格，已跳过 1 个未完整读取的单元格')).toBeTruthy();
-});
+}, 60_000);

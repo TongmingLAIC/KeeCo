@@ -11,8 +11,8 @@ export interface SessionProjectCatalog {
   error: string;
   retry(): void;
   available: boolean;
-  localFoldersAvailable?: boolean;
-  unavailableReason?: ProjectCatalogView['unavailableReason'];
+  localFoldersAvailable: boolean;
+  unavailableReason: ProjectCatalogView['unavailableReason'];
 }
 
 export interface SessionNavigationLayout {

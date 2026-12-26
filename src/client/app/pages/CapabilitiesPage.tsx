@@ -27,6 +27,8 @@ import { ConfigProvider, ContentState } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { CapabilitiesWorkspace, CapabilityCatalogHeader } from '../workspace/CapabilitiesWorkspace';
 import { capabilitySection } from '../workspace/capabilitySections';
+import { marketPanelHref } from '../workspace/marketPanel';
+import { useWorkspaceMainTabs } from '../workspace/WorkspaceMainTabs';
 import { capabilityHref, capabilityMarketPath } from './capabilities/capabilityNavigation';
 import { PluginAuthorizationList } from './PluginAuthorizationList';
 import { PluginLibraryPage } from './PluginLibraryPage';
@@ -63,27 +65,42 @@ const CreatorCenterPage = lazy(() =>
 
 const overlayPresentation = { classNames: { root: 'capability-overlay keeco-sectioned-overlay' } };
 
-export default function CapabilitiesPage() {
+/** Dock-panel mode: the market renders inside a tool panel tab. */
+export default function CapabilitiesPage({ embedded = false }: { embedded?: boolean }) {
   return (
     <ConfigProvider modal={overlayPresentation} drawer={overlayPresentation}>
-      <CapabilityPageContent />
+      <CapabilityPageContent embedded={embedded} />
     </ConfigProvider>
   );
 }
 
-function CapabilityPageContent() {
+function CapabilityPageContent({ embedded = false }: { embedded?: boolean }) {
   const { t } = useTranslation();
   const { user, status } = useAuth();
   const native = hostCapability('mobileRuntime');
   const mobile = useMobileForm() || native;
   const location = useLocation();
   const [params] = useSearchParams();
+  const panel = useWorkspaceMainTabs();
+  const management = location.pathname.startsWith('/settings/capabilities/');
   const owner = authSubjectId(user);
   if (status === 'unauthenticated')
     return <GuestAccessEmpty description={t('auth.catalogAfterLogin')} />;
   if (status === 'loading' || !owner)
     return <ContentState layout="fill" title={copy('正在确认身份')} busy />;
 
+  // The /market surface retired into the session window's market main tab:
+  // a unified-workspace host hands the address over (the panel tab honors it
+  // through its private router); hosts without the main-tab host keep the
+  // standalone page. The management views keep their settings surface.
+  if (panel && !embedded && !management)
+    return (
+      <Navigate
+        replace
+        state={location.state}
+        to={marketPanelHref(location.pathname, location.search)}
+      />
+    );
   // Previously issued assistant messages linked to the registry with an exact
   // source/version. Continue their review in the original session.
   if (
@@ -98,7 +115,6 @@ function CapabilityPageContent() {
     if (!session || entityIdSchema.safeParse(session).success)
       return <Navigate replace to={`/session${session ? '/' + session : ''}?${query}`} />;
   }
-  const management = location.pathname.startsWith('/settings/capabilities/');
   if (native) {
     const Fallback = catalogNativeFallback(location.pathname, params.get('section'));
     if (Fallback) return <Fallback />;
@@ -116,7 +132,7 @@ function CapabilityPageContent() {
     const workspace = bundledCatalogWorkspaces.find(({ path }) => path === location.pathname);
     if (workspace)
       return (
-        <CapabilitiesWorkspace>
+        <CapabilitiesWorkspace embedded={embedded}>
           <Suspense fallback={<ContentState layout="fill" busy title={copy('正在读取目录')} />}>
             <workspace.Page
               key={JSON.stringify([owner, user?.tenantId])}
@@ -157,7 +173,7 @@ function CapabilityPageContent() {
   }
   if (category === 'models') {
     return (
-      <CapabilitiesWorkspace>
+      <CapabilitiesWorkspace embedded={embedded}>
         <Suspense fallback={<ContentState layout="fill" busy title={copy('正在读取目录')} />}>
           <ModelServiceCatalogPage key={JSON.stringify([owner, user?.tenantId])} />
         </Suspense>
@@ -168,7 +184,7 @@ function CapabilityPageContent() {
     // The creator center is a workspace of its own and has no management view.
     if (management) return <Navigate replace to="/market/creator" />;
     return (
-      <CapabilitiesWorkspace>
+      <CapabilitiesWorkspace embedded={embedded}>
         <Suspense fallback={<ContentState layout="fill" busy title={copy('正在读取目录')} />}>
           <CreatorCenterPage key={JSON.stringify([owner, user?.tenantId])} />
         </Suspense>
@@ -189,7 +205,7 @@ function CapabilityPageContent() {
         />
       );
     return (
-      <CapabilitiesWorkspace>
+      <CapabilitiesWorkspace embedded={embedded}>
         <HostFeatureBoundary feature="workflowCatalog">
           <Suspense fallback={<ContentState layout="fill" busy title={copy('正在读取工作流')} />}>
             <WorkflowLibraryPage key={JSON.stringify([owner, user?.tenantId])} />
@@ -198,17 +214,17 @@ function CapabilityPageContent() {
       </CapabilitiesWorkspace>
     );
   }
-  const panel = params.get('panel');
+  const panelParam = params.get('panel');
   if (
     native &&
     category === 'plugins' &&
     params.has('plugin') &&
-    (panel === 'skill' || panel === 'mcp' || panel === 'sharing')
+    (panelParam === 'skill' || panelParam === 'mcp' || panelParam === 'sharing')
   )
     return (
       <MobileMemberDetail
         key={JSON.stringify([owner, user?.tenantId, location.search])}
-        category={panel === 'skill' ? 'skills' : 'mcp'}
+        category={panelParam === 'skill' ? 'skills' : 'mcp'}
       />
     );
   const plugin = category === 'plugins' && params.get('plugin');
@@ -240,5 +256,9 @@ function CapabilityPageContent() {
       management={management}
     />
   );
-  return management ? page : <CapabilitiesWorkspace>{page}</CapabilitiesWorkspace>;
+  return management ? (
+    page
+  ) : (
+    <CapabilitiesWorkspace embedded={embedded}>{page}</CapabilitiesWorkspace>
+  );
 }

@@ -12,7 +12,25 @@ import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { keePath } from './workspace';
 import type { AttentionTask, KeeActivityPage, KeeBinding, QuietHours } from './workspace';
 
-function SettingsLinkRow({ to, label, value }: { to: string; label: string; value?: string }) {
+function SettingsLinkRow({
+  to,
+  label,
+  value,
+  onOpen
+}: {
+  to: string;
+  label: string;
+  value?: string;
+  onOpen?: () => void;
+}) {
+  if (onOpen)
+    return (
+      <ListItemButton variant="row" className="kee-settings-link" onClick={onOpen}>
+        <span>{label}</span>
+        {value && <span className="kee-settings-value">{value}</span>}
+        <ChevronRight size={16} aria-hidden />
+      </ListItemButton>
+    );
   return (
     <Link className="kee-settings-link" to={to}>
       <span>{label}</span>
@@ -358,7 +376,8 @@ export function KeeSettings({
   saveQuietHours,
   savingQuietHours,
   failedQuietHours,
-  refresh
+  refresh,
+  onOpenView
 }: {
   feishu?: ReactNode;
   feishuEnabled?: boolean | undefined;
@@ -372,6 +391,7 @@ export function KeeSettings({
   savingQuietHours: boolean;
   failedQuietHours: boolean;
   refresh: () => unknown;
+  onOpenView?: (view: 'memory') => void;
 }) {
   const statusId = useId();
   const [quietHoursOpen, setQuietHoursOpen] = useState(false);
@@ -406,7 +426,12 @@ export function KeeSettings({
           )}
         </div>
         <SettingsLinkRow to="/settings/models" label={copy('模型')} value={modelLabel} />
-        <SettingsLinkRow to={keePath('memory')} label={copy('记住的事')} value={copy('查看记忆')} />
+        <SettingsLinkRow
+          to={keePath('memory')}
+          label={copy('记住的事')}
+          value={copy('查看记忆')}
+          onOpen={onOpenView ? () => onOpenView('memory') : undefined}
+        />
       </SettingsSection>
       <SettingsSection className="kee-settings-group" title={copy('通知与权限')}>
         <div>

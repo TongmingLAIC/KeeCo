@@ -1,32 +1,93 @@
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { Badge, Tooltip } from '@keeco/components/basic';
-import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
+import {
+  SidebarItemButton,
+  SidebarLink,
+  SidebarRailButton
+} from '@keeco/components/advanced/SidebarNavigation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { marketPluginsPath } from '@keeco/shared/menu/marketRoutes';
 import { capabilitiesRoute } from '../session/preloadSessionRoute';
 import { workspaceRailTooltipProps } from './workspaceRailTooltip';
+import { useWorkspaceMainTabs } from './WorkspaceMainTabs';
 
 import type { LinkProps } from 'react-router-dom';
 
-/** Categories live inside the capability workspace, never in a hover flyout. */
+/**
+ * The unified workspace opens the session window's market main tab, bringing
+ * the session surface forward first when another application is active;
+ * standalone hosts keep the direct catalog link. Categories live inside the
+ * capability workspace, never in a hover flyout.
+ */
 export function WorkspaceCapabilityMenu({
   active,
+  expanded = false,
   updateCount = 0,
   to = marketPluginsPath,
   state,
+  onOpenSession,
   onOpen
 }: {
   active: boolean;
+  /** The expanded sidebar itemizes the entry: icon plus label row. */
+  expanded?: boolean;
   updateCount?: number;
   to?: LinkProps['to'];
   state?: LinkProps['state'];
+  /** Brings the session window forward; the host supplies its activation authority. */
+  onOpenSession?: () => void;
   onOpen?: () => void;
 }) {
   useInterfaceLanguage();
-  const label = interfaceCopy('能力');
+  const mainTabs = useWorkspaceMainTabs();
+  const label = interfaceCopy('能力市场');
   const updatesLabel = updateCount
     ? interfaceCopy('{{count}} 个插件可更新', { count: updateCount })
     : undefined;
+  const icon = (
+    <Badge count={updateCount} size="small" title={false}>
+      <NavigationIcon name="capabilities" active={active} />
+    </Badge>
+  );
+  if (mainTabs) {
+    // The expanded sidebar itemizes every entry as an icon-left + label row;
+    // the rail keeps the stacked icon button.
+    const button = expanded ? (
+      <SidebarItemButton
+        kind="disclosure"
+        className="workspace-sidebar-entry workspace-sidebar-entry-button"
+        aria-current={active ? 'page' : undefined}
+        onClick={() => {
+          mainTabs.openMarket();
+          onOpenSession?.();
+        }}
+      >
+        {icon}
+        <span>{label}</span>
+      </SidebarItemButton>
+    ) : (
+      <SidebarRailButton
+        aria-label={label}
+        aria-current={active ? 'page' : undefined}
+        onClick={() => {
+          mainTabs.openMarket();
+          onOpenSession?.();
+        }}
+      >
+        {icon}
+      </SidebarRailButton>
+    );
+    return expanded ? (
+      button
+    ) : (
+      <Tooltip
+        {...workspaceRailTooltipProps}
+        title={updatesLabel ? `${label} · ${updatesLabel}` : label}
+      >
+        {button}
+      </Tooltip>
+    );
+  }
   return (
     <Tooltip
       {...workspaceRailTooltipProps}
@@ -45,9 +106,7 @@ export function WorkspaceCapabilityMenu({
         aria-label={label}
         aria-current={active ? 'page' : undefined}
       >
-        <Badge count={updateCount} size="small" title={false}>
-          <NavigationIcon name="capabilities" active={active} />
-        </Badge>
+        {icon}
       </SidebarLink>
     </Tooltip>
   );

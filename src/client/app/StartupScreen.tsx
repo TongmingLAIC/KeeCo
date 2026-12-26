@@ -39,6 +39,26 @@ export function StartupScreen() {
       </div>
     );
   return (
+    <div
+      className="keeco-workspace-pending"
+      role="status"
+      aria-label={interfaceCopy('正在打开工作区')}
+    >
+      <div className="keeco-pending-navigation" aria-hidden="true" />
+      <div className="keeco-pending-content" aria-hidden="true">
+        <span className="keeco-pending-mark" />
+        <span className="keeco-pending-status">{interfaceCopy('正在打开工作区')}</span>
+      </div>
+      <div className="keeco-pending-composer" aria-hidden="true" />
+    </div>
+  );
+}
+
+// The poster gate keeps the full-screen brand splash so the native poster
+// replaces the same visual instead of appearing over a half-drawn workspace.
+function StartupLogoScreen() {
+  useInterfaceLanguage();
+  return (
     <div className="keeco-startup" role="status" aria-label={interfaceCopy('正在打开工作区')}>
       <span className="keeco-startup-mark" aria-hidden="true" />
     </div>
@@ -136,7 +156,7 @@ export function ColdStartupScreen({
                 onDismiss={dismiss}
               />
             ) : (
-              <StartupScreen />
+              <StartupLogoScreen />
             )}
           </div>,
           document.body

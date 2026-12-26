@@ -188,7 +188,9 @@ export function CommunityAuthorization({
             {copy(
               status.authorizationNotice === 'denied'
                 ? '你已拒绝本次授权。'
-                : '授权请求已过期，请重新发起。'
+                : status.authorizationNotice === 'unreachable'
+                  ? '暂时无法连接社区核验授权，请稍后重试。'
+                  : '授权请求已过期，请重新发起。'
             )}
           </StatusNotice>
         )}

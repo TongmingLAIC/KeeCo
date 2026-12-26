@@ -25,7 +25,7 @@ export interface TabPresentation {
 }
 export interface WorkspaceTabContribution {
   kinds: readonly (ContributedTab['kind'] | WorkspaceTool)[];
-  tools?: readonly { kind: WorkspaceTool; title: string; multiple?: boolean }[];
+  tools?: readonly { kind: WorkspaceTool; title: string; menuLabel: string; multiple?: boolean }[];
   // The same projection must strip ephemeral fields on both save and restore.
   descriptor(input: SavedTab): ContributedTab | WorkspaceToolTab | undefined;
   present?(tab: TabIdentity, peers: readonly TabIdentity[]): TabPresentation;

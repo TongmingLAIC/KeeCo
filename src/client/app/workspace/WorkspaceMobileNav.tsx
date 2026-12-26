@@ -22,7 +22,10 @@ import { MobileSessionListContext, useMobileSessionList } from '../session/Mobil
 import { useSharedSessionLayout } from '../session/SessionLayoutContext';
 import { mobileNavigationDevice, sessionReturnPath } from '../session/sessionReturnPath';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
-import type { WorkspaceNavEntry } from './workspaceNavEntries';
+import { isWorkspaceHomePath, type WorkspaceNavEntry } from './workspaceNavEntries';
+
+import { materialsPanelHref } from './materialsPanel';
+import { keePanelHref } from './keePanel';
 
 export function WorkspaceMobileNav({
   entries,
@@ -52,6 +55,14 @@ export function WorkspaceMobileNav({
   const guardLink = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!beforeNavigate()) event.preventDefault();
   };
+  // The 资料 and Kee entries open the session window's main tabs directly
+  // instead of the retired surfaces' redirect hop.
+  const entryDestination = (key: string, href: string) =>
+    key === 'resources'
+      ? materialsPanelHref(href, '')
+      : key === 'kee'
+        ? keePanelHref(href, '')
+        : href;
   const returnTo = sessionReturnPath(location.state?.sessionReturnTo);
   const params = new URLSearchParams(location.search);
   const device = mobileNavigationDevice(location);
@@ -94,10 +105,58 @@ export function WorkspaceMobileNav({
               list.footer
             ) : (
               <footer className="mobile-switcher-footer">
-                <Link to={device ? peerHomePath(device) : '/'} onClick={guardLink}>
+                <Link
+                  to={device ? peerHomePath(device) : '/'}
+                  onClick={guardLink}
+                  aria-current={
+                    isWorkspaceHomePath(location.pathname, location.search) ? 'page' : undefined
+                  }
+                >
                   <House size={20} strokeWidth={1.8} aria-hidden />
                   {interfaceCopy('主页')}
                 </Link>
+                {device && (
+                  <Button
+                    type="text"
+                    icon={<Search size={20} strokeWidth={1.8} aria-hidden />}
+                    onClick={() => {
+                      if (beforeNavigate()) navigate(peerHomePath(device, 'search'));
+                    }}
+                  >
+                    {interfaceCopy('搜索')}
+                  </Button>
+                )}
+                {!hostCapability('deviceActions') && (
+                  <nav className="mobile-switcher-apps" aria-label={interfaceCopy('应用')}>
+                    {entries
+                      .filter((entry) => entry.key !== 'home')
+                      .map((entry) => {
+                        const retained = [...surfaces]
+                          .reverse()
+                          .find((item) =>
+                            entry.matches(item.location.pathname, item.location.search)
+                          );
+                        return (
+                          <Link
+                            key={entry.key}
+                            to={retained?.location ?? entry.href}
+                            onClick={(event) => {
+                              event.preventDefault();
+                              if (!beforeNavigate()) return;
+                              if (retained)
+                                activateApplication(
+                                  retained.id,
+                                  entryDestination(entry.key, entry.href)
+                                );
+                              else navigate(entryDestination(entry.key, entry.href));
+                            }}
+                          >
+                            {entry.label}
+                          </Link>
+                        );
+                      })}
+                  </nav>
+                )}
                 <MobileHomeDevices
                   variant="footer"
                   selected={device}
@@ -203,9 +262,10 @@ export function WorkspaceMobileNav({
                   const retained = [...surfaces]
                     .reverse()
                     .find((item) => matches(item.location.pathname, item.location.search));
-                  if (key === 'home' && retained?.location.state?.newConversation) navigate(home);
-                  else if (retained) activateApplication(retained.id, href);
-                  else navigate(href);
+                  if (key === 'home' && (active || retained?.location.state?.newConversation))
+                    navigate(home);
+                  else if (retained) activateApplication(retained.id, entryDestination(key, href));
+                  else navigate(entryDestination(key, href));
                 }}
               >
                 <span className="mobile-menu-artwork">
@@ -217,7 +277,7 @@ export function WorkspaceMobileNav({
                     <NavigationIcon name={icon} active={active} />
                   )}
                 </span>
-                <span>{key === 'capabilities' ? interfaceCopy('能力中心') : label}</span>
+                <span>{label}</span>
               </Link>
             );
           })}

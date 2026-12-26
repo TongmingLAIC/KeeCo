@@ -1,6 +1,6 @@
 import type { CapabilityProjectSeed } from '@keeco/shared/pluginUI/sessionWorkspace';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
-import { ListRow, ListToolbar } from '@keeco/components/advanced/PageSkeletons';
+import { ListRow } from '@keeco/components/advanced/PageSkeletons';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
 import {
   ArrowLeft,
@@ -40,11 +40,14 @@ import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import worksIcon from '@keeco/shared/assets/mobile/capabilities/catalog/works.svg';
 import { MobileCapabilityBanner } from '../capabilities/MobileCapabilityBanner';
 import '../capabilities/MobileCapabilityWorks.css';
+import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
+import { ViewTabs } from '@keeco/components/basic/ViewTabs';
+import { capabilitySections } from '../../workspace/capabilitySections';
 import { CapabilityCatalogHeader } from '../../workspace/CapabilitiesWorkspace';
+import { CatalogAnchorBar } from '../capabilities/InstalledCapabilityManagement';
 import { CapabilityChoiceMenu, type CapabilityChoice } from '../capabilities/CapabilityChoiceMenu';
 import { capabilityHref } from '../capabilities/capabilityNavigation';
 import { loadAuthoredAgents } from '../authoredAgents';
-import { MarketplaceTagFilter } from '../MarketplaceTagFilter';
 import { PluginMark } from '../PluginLibraryMark';
 import {
   localText,
@@ -77,11 +80,6 @@ import '../capabilities/CapabilityCatalog.css';
 import './CreatorCenterPage.css';
 
 const workKinds = { agents: '智能体', skills: '技能', plugins: '插件' } as const;
-const kindEmpty = {
-  agents: '还没有智能体作品',
-  skills: '还没有技能作品',
-  plugins: '还没有插件作品'
-} as const;
 type WorkKind = keyof typeof workKinds;
 
 /** Something the signed-in user made. What they only imported belongs to their source, not here. */
@@ -266,8 +264,6 @@ export function CreatorCenterPage() {
   const canAuthor = !!user && !user.unavailableFeatures?.includes('sessionAuthoring');
   const [params, setParams] = useSearchParams();
   const scope = JSON.stringify([authSubjectId(user), user?.tenantId]);
-  const requestedKind = params.get('type') ?? '';
-  const kind: WorkKind | '' = requestedKind in workKinds ? (requestedKind as WorkKind) : '';
   const term = (params.get('q') ?? '').trim().toLocaleLowerCase();
   const change = (values: Record<string, string | null>) =>
     setParams(new URLSearchParams(capabilityHref(params, values, '').slice(1)), { replace: true });
@@ -511,17 +507,9 @@ export function CreatorCenterPage() {
         };
       })
   ];
-  const visible = works.filter(
-    (work) =>
-      (!kind || work.kind === kind) &&
-      (!term || [work.name, work.summary].some((text) => text.toLocaleLowerCase().includes(term)))
+  const visible = works.filter((work) =>
+    [work.name, work.summary].some((text) => text.toLocaleLowerCase().includes(term))
   );
-  const kindOptions = [
-    { value: '', label: copy('全部') },
-    ...(listAgents ? [{ value: 'agents' as const, label: copy(workKinds.agents) }] : []),
-    { value: 'skills' as const, label: copy(workKinds.skills) },
-    { value: 'plugins' as const, label: copy(workKinds.plugins) }
-  ];
   const failures = (
     <>
       {listAgents && agents.isError && (
@@ -576,43 +564,57 @@ export function CreatorCenterPage() {
       breadcrumbRender={false}
     >
       <div className="creator-center">
-        <CapabilityCatalogHeader
+        <PageHeader
+          className="catalog-page-header plugin-catalog-heading"
           title={copy('创作者中心')}
-          actions={
-            <div className="application-search">
-              <UnifiedSearchInput
-                presentation={mobile ? 'mobile' : 'default'}
-                aria-label={copy('搜索作品')}
-                placeholder={copy('搜索作品')}
-                value={params.get('q') ?? ''}
-                onChange={(value) => change({ q: value || null })}
-              />
-            </div>
-          }
-          primaryAction={createButton}
+          description={mobile ? undefined : copy('发布、管理你的作品与创作主页')}
+          actions={createButton}
         />
-        {mobile && !reading && !failed && !term && !kind && works.length > 0 && (
+        {!mobile && (
+          <CatalogAnchorBar
+            bar={
+              <>
+                <ViewTabs
+                  id="creator-catalog-sections"
+                  label={copy('能力分类')}
+                  value="creator"
+                  onChange={(key) => {
+                    if (key !== 'creator') go(`/market/${key}`);
+                  }}
+                  items={capabilitySections.map(({ key, label: sectionLabel }) => ({
+                    key,
+                    label: copy(sectionLabel)
+                  }))}
+                />
+                <div className="plugin-catalog-sticky-search">
+                  <div className="application-search">
+                    <UnifiedSearchInput
+                      presentation={mobile ? 'mobile' : 'default'}
+                      aria-label={copy('搜索作品')}
+                      placeholder={copy('搜索作品')}
+                      value={params.get('q') ?? ''}
+                      onChange={(value) => change({ q: value || null })}
+                    />
+                  </div>
+                </div>
+              </>
+            }
+          />
+        )}
+        {mobile && !reading && !failed && !term && works.length > 0 && (
           <MobileCapabilityBanner
             icon={<img src={worksIcon} alt="" />}
             title={copy('我的作品')}
             meta={copy('{{count}} 项', { count: works.length })}
-            description={kindOptions
-              .filter(({ value }) => value)
+            description={((listAgents ? ['agents'] : []) as WorkKind[])
+              .concat(['skills', 'plugins'])
               .map(
-                ({ value, label }) =>
-                  label + ' ' + works.filter((work) => work.kind === value).length
+                (value) =>
+                  copy(workKinds[value]) + ' ' + works.filter((work) => work.kind === value).length
               )
               .join(' · ')}
           />
         )}
-        <ListToolbar divided className="plugin-catalog-tag-bar">
-          <MarketplaceTagFilter
-            ariaLabel={copy('作品类型')}
-            value={kind}
-            options={kindOptions}
-            onChange={(value) => change({ type: value || null })}
-          />
-        </ListToolbar>
         {failures}
         {failure && (
           <StatusNotice as="p" tone="error" role="alert">
@@ -666,16 +668,13 @@ export function CreatorCenterPage() {
           <ContentState busy title={copy('正在加载')} />
         ) : failed ? null : (
           <ContentState
-            // A kind with nothing yet is not a failed search: it says what is missing and how to start.
-            title={copy(term ? '没有匹配的结果' : kind ? kindEmpty[kind] : '还没有作品')}
+            title={copy(term ? '没有匹配的结果' : '还没有作品')}
             actions={
               term ? (
                 <Button type="text" onClick={() => change({ q: null })}>
                   {copy('清除筛选')}
                 </Button>
-              ) : (
-                createButton
-              )
+              ) : undefined
             }
           />
         )}

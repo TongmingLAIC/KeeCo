@@ -49,7 +49,12 @@ const renderSession: EmbeddedSessionRenderer = (id, conversation) => (
 
 function CatalogEditor({ section, children }: { section: string; children: ReactNode }) {
   const mobile = useMobileForm();
-  return mobile ? children : <CatalogWorkspace editor={section}>{children}</CatalogWorkspace>;
+  if (mobile) return children;
+  // Only the authoring contributions declare an editor section; anything else
+  // is a contract violation rather than a silent plain render.
+  if (section !== 'agents' && section !== 'workflows')
+    throw new Error('Invalid catalog editor: ' + section);
+  return <CatalogWorkspace editor={section}>{children}</CatalogWorkspace>;
 }
 
 function AccountPage({ title, children }: { title: string; children: ReactNode }) {

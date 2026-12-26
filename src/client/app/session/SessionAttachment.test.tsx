@@ -272,7 +272,7 @@ describe('Session attachment preview', () => {
     );
     expect(api.blob).not.toHaveBeenCalled();
   });
-  it('skips oversized image bytes and withholds download when preview cannot read the image', async () => {
+  it('skips oversized image bytes and offers the original for download', async () => {
     api.read.mockResolvedValue({
       id: 'big-1',
       name: 'huge.png',
@@ -284,8 +284,10 @@ describe('Session attachment preview', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'huge.png' }));
     expect(await screen.findByText(/文件超过当前预览大小限制/)).toBeTruthy();
     expect(api.blob).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: '下载附件' })).toBeNull();
-    expect(api.download).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '下载附件' }));
+    await waitFor(() =>
+      expect(api.download).toHaveBeenCalledWith('big-1', 'huge.png', expect.any(AbortSignal))
+    );
   });
   it('rejects an image that differs from the stored render receipt before reading its bytes', async () => {
     api.read.mockResolvedValue({

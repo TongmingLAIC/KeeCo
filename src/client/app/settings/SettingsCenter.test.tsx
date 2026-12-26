@@ -276,9 +276,9 @@ it('uses the same settings groups on mobile and enters device connections direct
   state.compact = true;
   setup('/settings');
   expect(screen.queryByRole('link', { name: '记忆' })).toBeNull();
-  expect(screen.getByRole('link', { name: '插件' }).getAttribute('href')).toBe(
-    '/settings/capabilities/plugins'
-  );
+  // Capability management lives in the capability market, not the settings list.
+  expect(screen.queryByRole('link', { name: '插件' })).toBeNull();
+  expect(screen.queryByRole('link', { name: '技能' })).toBeNull();
   for (const group of settingsGroups)
     expect(screen.getByRole('region', { name: group.label })).toBeTruthy();
   fireEvent.click(screen.getByRole('link', { name: '我的设备' }));
@@ -331,11 +331,11 @@ it('shows the native default and keeps home filters across a device switch', asy
   const model = screen.getByRole('link', { name: '模型' });
   expect(model.getAttribute('href')).toBe('/settings/models');
   expect(within(model).getByText('本机测试模型')).toBeTruthy();
-  expect(within(screen.getByRole('link', { name: '插件' })).getByText('1 个已安装')).toBeTruthy();
-  expect(
-    within(screen.getByRole('link', { name: '智能体' })).getByText('1 个可用助手')
-  ).toBeTruthy();
-  expect(within(screen.getByRole('link', { name: '技能' })).getByText('1 个已启用')).toBeTruthy();
+  // Capability management retired to the capability market: the settings list
+  // no longer repeats the market's own entries.
+  expect(screen.queryByRole('link', { name: '插件' })).toBeNull();
+  expect(screen.queryByRole('link', { name: '智能体' })).toBeNull();
+  expect(screen.queryByRole('link', { name: '技能' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /KeeCo.*本机空间/ }));
   const sheet = await screen.findByRole('dialog', { name: '切换设备' });
   fireEvent.click(within(sheet).getByRole('button', { name: /办公电脑/ }));
@@ -405,7 +405,11 @@ it('keeps permission management in each capability without a separate overview e
   setup('/settings/capabilities/plugins');
   const nav = screen.getByRole('navigation', { name: '设置分类' });
   expect(within(nav).queryByRole('link', { name: '授权管理' })).toBeNull();
-  expect(within(nav).getByRole('link', { name: '插件' }).getAttribute('aria-current')).toBe('page');
+  // Capability management retired to the capability market; the settings
+  // navigation no longer repeats the market's own entries.
+  expect(within(nav).queryByRole('link', { name: '插件' })).toBeNull();
+  expect(within(nav).queryByRole('link', { name: '智能体' })).toBeNull();
+  expect(screen.getByLabelText('当前分类地址').textContent).toBe('/settings/capabilities/plugins');
 });
 
 it('switches the settings search label and placeholder with the interface language', async () => {

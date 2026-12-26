@@ -57,8 +57,8 @@
     line-height: var(--keeco-leading-content);
   }
   .capabilities-content .capability-list[data-layout='grid'] {
-    --card-title: max(34px, var(--keeco-leading-content));
-    --card-tags: var(--keeco-leading-control);
+    --card-title: max(26px, var(--keeco-leading-content));
+    --card-tags: calc(var(--keeco-leading-control) - 4px);
     margin-top: 0;
   }
   .capabilities-content header ~ .capability-list[data-layout='grid'] {
@@ -67,18 +67,28 @@
   .capabilities-content .workflow-directory .capability-list-section + .capability-list-section {
     margin-top: var(--keeco-space-8);
   }
+  /* Catalog cards stay dense on laptop widths: tighter padding, one smaller
+   * title step and a two-line summary keep two columns within ~1366px windows. */
   .capabilities-content .capability-list[data-layout='grid'] > .capability-list-item {
     --item-icon-size: 34px;
     position: relative;
-    padding: 15px;
+    padding: 11px 12px;
     column-gap: 10px;
-    row-gap: var(--keeco-space-3);
+    row-gap: var(--keeco-space-2);
     align-self: stretch;
     height: auto;
-    min-height: 148px;
+    min-height: 96px;
     grid-template-rows: var(--card-title) minmax(var(--card-tags), auto) auto;
     border-color: var(--keeco-color-border);
     border-radius: var(--keeco-radius-md);
+  }
+  .capabilities-content .capability-list[data-layout='grid'] .capability-item-summary {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: calc(var(--keeco-font-body) - 2px);
+    line-height: 1.35;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
   .capabilities-content
     .capability-list[data-layout='grid']
@@ -92,7 +102,7 @@
     height: 18px;
   }
   .capabilities-content .capability-list[data-layout='grid'] .capability-item-title strong {
-    font-size: var(--keeco-font-content);
+    font-size: calc(var(--keeco-font-content) - 1px);
     line-height: var(--keeco-leading-content);
     color: var(--keeco-color-text-heading);
   }

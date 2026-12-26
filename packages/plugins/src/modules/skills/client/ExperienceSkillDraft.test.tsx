@@ -170,7 +170,7 @@ it('cancels a slow status request when hidden and stops after a terminal respons
   vi.mocked(conversionApi.getJob)
     .mockImplementationOnce(
       (_id, signal) =>
-        new Promise((_resolve, reject) => {
+        new Promise<ConversionJob>((_resolve, reject) => {
           signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
         })
     )

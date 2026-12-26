@@ -1,5 +1,5 @@
 import { sessionHistory, type HistoryEntry } from '../plugins/sessionHistory';
-import { formatDateTime } from '@keeco/shared/dateTime';
+import { formatDateTime, relativeTimeLabel } from '@keeco/shared/dateTime';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { mobileSessionTime } from '@keeco/shared/mobileSessionTime';
@@ -23,11 +23,13 @@ export function SessionHistoryLabel({
   session,
   projectName,
   timeOnly,
+  updatedAt,
   groupedByDate = false
 }: {
   session: HistoryEntry & { title: string };
   projectName?: string | undefined;
   timeOnly?: boolean;
+  updatedAt?: string | undefined;
   groupedByDate?: boolean;
 }) {
   const mobile = useMobileForm();
@@ -39,6 +41,7 @@ export function SessionHistoryLabel({
     </time>
   );
   const updated =
+    updatedAt === undefined &&
     !mobile &&
     !formatted &&
     session.updatedAt &&
@@ -60,6 +63,11 @@ export function SessionHistoryLabel({
         </span>
       )}
       {projectName && <small>{projectName}</small>}
+      {updatedAt && (
+        <small aria-hidden title={interfaceCopy('更新时间')}>
+          {relativeTimeLabel(updatedAt)}
+        </small>
+      )}
     </span>
   );
 }

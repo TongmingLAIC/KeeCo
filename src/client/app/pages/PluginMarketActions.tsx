@@ -5,6 +5,7 @@ import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import type { PluginDetailMenuLink } from '@keeco/shared/pluginUI/catalogDetail';
+import { hostNavigate } from '@keeco/shared/pluginUI/hostNavigate';
 import { useQueryClient } from '@tanstack/react-query';
 import { BookOpen, Ellipsis, MessageCircle, Settings2, Trash2 } from 'lucide-react';
 import { useState, type Ref } from 'react';
@@ -34,6 +35,7 @@ export function PluginMarketActions({
   onManage,
   manageLabel,
   needsSessionGrant = false,
+  hideTrial = false,
   menuLinks = []
 }: {
   name: string;
@@ -46,6 +48,8 @@ export function PluginMarketActions({
   onManage?: () => void;
   manageLabel?: string;
   needsSessionGrant?: boolean;
+  /** The card carries its own `使用` button, so the menu drops its trial entry. */
+  hideTrial?: boolean;
   menuLinks?: readonly PluginDetailMenuLink[] | undefined;
 }) {
   const go = useNavigate();
@@ -82,13 +86,16 @@ export function PluginMarketActions({
   };
   const menu = (requestConfirmation?: () => void) => {
     const items: MenuProps['items'] = [
-      trial
+      trial && !hideTrial
         ? {
             key: 'try',
             label: copy('试用'),
             icon: <MessageCircle size={16} />,
             disabled: busy,
-            onClick: () => go('/session', { state: { launchPrompt: trial } })
+            onClick: () => {
+              if (!hostNavigate('/session', { launchPrompt: trial }))
+                go('/session', { state: { launchPrompt: trial } });
+            }
           }
         : null,
       { key: 'detail', label: detailLabel, icon: <BookOpen size={16} />, onClick: onDetail },

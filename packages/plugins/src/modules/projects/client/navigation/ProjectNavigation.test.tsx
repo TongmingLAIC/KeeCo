@@ -1,5 +1,5 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProjectNavigation as View } from './ProjectNavigation';
 import { withNavigationHost } from '../../../../../../../src/client/app/plugins/SessionNavigationHost';
@@ -9,7 +9,14 @@ import {
   type ActiveSessionActivity
 } from '../../../../../../../src/client/app/session/SessionActivityIndicator';
 
-const projectApiMock = vi.hoisted(() => ({ listProjects: vi.fn() }));
+const projectApiMock = vi.hoisted(() => ({
+  listProjects: vi.fn(),
+  chooseProjectFolder: vi.fn(),
+  createProject: vi.fn(),
+  createFolderProject: vi.fn(),
+  resolveDefaultWorkspace: vi.fn(),
+  announceProjectsChanged: vi.fn()
+}));
 const readPageMock = vi.hoisted(() => ({ readProjectSessionPage: vi.fn() }));
 const listSessions = vi.hoisted(() => vi.fn());
 vi.mock('../../../../../../../src/client/app/session/sessionApi', async (importOriginal) => ({
@@ -21,7 +28,12 @@ vi.mock('../../../../../../../src/client/app/session/sessionApi', async (importO
 vi.mock('../projectApi', () => ({
   listProjects: projectApiMock.listProjects,
   projectManagementHref: (id: string) => '/projects?project=' + id,
-  projectHref: (id: string) => `/session?project=${id}`
+  projectHref: (id: string) => `/session?project=${id}`,
+  chooseProjectFolder: projectApiMock.chooseProjectFolder,
+  createProject: projectApiMock.createProject,
+  createFolderProject: projectApiMock.createFolderProject,
+  resolveDefaultWorkspace: projectApiMock.resolveDefaultWorkspace,
+  announceProjectsChanged: projectApiMock.announceProjectsChanged
 }));
 vi.mock('../session/projectSessionQueries', () => ({
   readProjectSessionPage: readPageMock.readProjectSessionPage,
@@ -54,6 +66,11 @@ afterEach(() => {
   storage.clear();
   vi.unstubAllGlobals();
   projectApiMock.listProjects.mockReset();
+  projectApiMock.chooseProjectFolder.mockReset();
+  projectApiMock.createProject.mockReset();
+  projectApiMock.createFolderProject.mockReset();
+  projectApiMock.resolveDefaultWorkspace.mockReset();
+  projectApiMock.announceProjectsChanged.mockReset();
   readPageMock.readProjectSessionPage.mockReset();
   listSessions.mockReset();
 });
@@ -89,6 +106,15 @@ function mount(reload: number) {
     <MemoryRouter>
       <ProjectNavigation onOpen={() => {}} reload={reload} />
     </MemoryRouter>
+  );
+}
+
+function LocationProbe() {
+  const { pathname, search } = useLocation();
+  return (
+    <output role="status" aria-label="地址">
+      {pathname + search}
+    </output>
   );
 }
 
@@ -205,7 +231,9 @@ it('shows live activity on a collapsed project and returns it to session rows on
   fireEvent.click(toggle);
   view.rerender(tree({ id: waiting.id, projectId: related.id, activity: null }));
   expect(screen.getByRole('button', { name: project.name, description: '进行中' })).toBe(toggle);
-  expect(screen.queryByRole('link', { name: /运行中的会话/ })).toBeNull();
+  // Folding keeps children mounted only for the collapse ease (inert, clipped);
+  // the rows leave the tree once the transition settles.
+  await waitFor(() => expect(screen.queryByRole('link', { name: /运行中的会话/ })).toBeNull());
 
   listSessions.mockResolvedValue({
     sessions: [
@@ -216,26 +244,6 @@ it('shows live activity on a collapsed project and returns it to session rows on
   await act(async () => fireEvent(document, new Event('visibilitychange')));
   expect(toggle.hasAttribute('aria-describedby')).toBe(false);
   expect(within(toggle).queryByRole('img', { name: '进行中' })).toBeNull();
-});
-
-it('expands a project in the merged view while keeping the merged preference', async () => {
-  const key = 'keeco.project.navigation.test:test';
-  storage.set(key, JSON.stringify({ mode: 'recent' }));
-  projectApiMock.listProjects.mockResolvedValue({ available: true, projects: [project] });
-  readPageMock.readProjectSessionPage.mockResolvedValue(page([entry('s1', '会话一')]));
-  mount(0);
-
-  const projectButton = await screen.findByRole('button', { name: '示例项目' });
-  expect(projectButton.getAttribute('aria-expanded')).toBe('false');
-  expect(readPageMock.readProjectSessionPage).not.toHaveBeenCalled();
-
-  fireEvent.click(projectButton);
-  expect(await screen.findByRole('link', { name: '会话一' })).toBeTruthy();
-  expect(projectButton.getAttribute('aria-expanded')).toBe('true');
-  expect(JSON.parse(storage.get(key)!).mode).toBe('recent');
-
-  fireEvent.click(projectButton);
-  expect(screen.queryByRole('link', { name: '会话一' })).toBeNull();
 });
 
 it('keeps the full preview name and distinguishes the project mark from the folder path', async () => {
@@ -367,4 +375,65 @@ it('shows a newly opened scheduled conversation in its already loaded project', 
     'page'
   );
   expect(readPageMock.readProjectSessionPage).toHaveBeenCalledTimes(2);
+});
+
+it('moves a plain new project from the sidebar straight into its conversation composer', async () => {
+  projectApiMock.listProjects.mockResolvedValue({ available: true, projects: [project] });
+  projectApiMock.createProject.mockResolvedValue({
+    project: { id: 'plain-project', name: '纯分组' }
+  });
+  readPageMock.readProjectSessionPage.mockResolvedValue(page([]));
+  render(
+    <MemoryRouter>
+      <ProjectNavigation onOpen={() => {}} />
+      <LocationProbe />
+    </MemoryRouter>
+  );
+  await screen.findByText('示例项目');
+  fireEvent.click(screen.getByRole('button', { name: '新建项目' }));
+  fireEvent.change(await screen.findByRole('textbox', { name: '项目名称' }), {
+    target: { value: '纯分组' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
+  await waitFor(() =>
+    expect(screen.getByRole('status', { name: '地址' }).textContent).toBe(
+      '/session?project=plain-project&compose=1'
+    )
+  );
+});
+
+it('lands a folder-bound sidebar creation in the conversation with the files intent', async () => {
+  projectApiMock.listProjects.mockResolvedValue({
+    available: true,
+    localFoldersAvailable: true,
+    projects: [project]
+  });
+  projectApiMock.chooseProjectFolder.mockResolvedValue({
+    selection: { token: 'host-selection', path: '/code/project', name: 'project' }
+  });
+  projectApiMock.resolveDefaultWorkspace.mockResolvedValue({
+    root: 'D:\\KeeCoWorkspaces',
+    source: 'd-drive',
+    folderName: 'project'
+  });
+  projectApiMock.createFolderProject.mockResolvedValue({
+    project: { id: 'server-project', name: 'project', localFolder: { path: '/code/project' } }
+  });
+  readPageMock.readProjectSessionPage.mockResolvedValue(page([]));
+  render(
+    <MemoryRouter>
+      <ProjectNavigation onOpen={() => {}} />
+      <LocationProbe />
+    </MemoryRouter>
+  );
+  await screen.findByText('示例项目');
+  fireEvent.click(screen.getByRole('button', { name: '新建项目' }));
+  fireEvent.click(await screen.findByRole('button', { name: '添加文件夹' }));
+  await screen.findByText('/code/project');
+  fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
+  await waitFor(() =>
+    expect(screen.getByRole('status', { name: '地址' }).textContent).toBe(
+      '/session?project=server-project&compose=1&files=1'
+    )
+  );
 });

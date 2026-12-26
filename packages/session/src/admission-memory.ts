@@ -974,6 +974,9 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
                 responseMode: answerSource.responseMode
               }
             : {}),
+          ...(input.handoffOrigin
+            ? { origin: 'keebot-handoff', sourceSessionId: input.handoffOrigin.sourceSessionId }
+            : {}),
           // US10: bounded display excerpt (same rule as the PG admission).
           ...inputExcerptOf(input.content)
         },

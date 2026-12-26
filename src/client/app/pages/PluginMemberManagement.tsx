@@ -14,6 +14,7 @@ import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import { ResourceIconImage } from '@keeco/shared/icons/ResourceIconImage';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { hostNavigate } from '@keeco/shared/pluginUI/hostNavigate';
 import { pluginMemberViewKey, PluginMemberViewsContext } from '@keeco/shared/pluginUI/members';
 import { usePluginClients } from '../plugins/clientActivation';
 import { refreshUIPlugins } from '../plugins/uiPluginRefresh';
@@ -299,7 +300,14 @@ export function PluginMemberManagement({
         <PluginMemberContent pkg={pkg} member={skill} kind="skill" />
         {!install && installAction}
         {launch && (
-          <Link to="/session" state={{ launchInstalledSkill: { ...launch, name: title } }}>
+          <Link
+            to="/session"
+            state={{ launchInstalledSkill: { ...launch, name: title } }}
+            onClick={(event) => {
+              if (hostNavigate('/session', { launchInstalledSkill: { ...launch, name: title } }))
+                event.preventDefault();
+            }}
+          >
             {copy('在会话中使用')}
           </Link>
         )}

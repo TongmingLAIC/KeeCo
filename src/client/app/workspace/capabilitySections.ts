@@ -21,6 +21,7 @@ export const catalogCopy = {
   plugins: {
     name: '插件',
     title: '插件',
+    about: '发现、安装和管理插件',
     discover: '发现插件',
     settings: '插件设置',
     back: '返回插件目录'
@@ -28,6 +29,7 @@ export const catalogCopy = {
   agents: {
     name: '智能体',
     title: '智能体',
+    about: '发现、接入和管理智能体',
     discover: '发现智能体',
     settings: '智能体设置',
     back: '返回智能体目录'
@@ -35,6 +37,7 @@ export const catalogCopy = {
   skills: {
     name: '技能',
     title: '技能',
+    about: '发现、安装和管理技能',
     discover: '发现技能',
     settings: '技能设置',
     back: '返回技能目录'
@@ -42,6 +45,7 @@ export const catalogCopy = {
   mcp: {
     name: 'MCP',
     title: 'MCP',
+    about: '连接和管理 MCP 服务',
     discover: '发现 MCP',
     settings: 'MCP 设置',
     back: '返回 MCP 目录'

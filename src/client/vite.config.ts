@@ -214,6 +214,9 @@ export default defineConfig(() => {
     publicDir: path.join(repoRoot, 'public'),
     // Prebundle dependencies of lazy workspaces before the first navigation.
     optimizeDeps: {
+      // Serve newly discovered dependencies as soon as they are bundled
+      // instead of holding the first navigation until the crawl ends.
+      holdUntilCrawlEnd: false,
       include: [
         '@pierre/diffs',
         '@pierre/diffs/react',

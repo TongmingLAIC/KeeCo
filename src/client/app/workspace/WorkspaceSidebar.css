@@ -1,0 +1,164 @@
+/* One unified left sidebar: the brand rail absorbs the session column.
+   Collapsed it is the pure icon rail; expanded it carries the brand lockup,
+   the new-session entry, itemized navigation and the session column. */
+.workspace-sidebar {
+  --workspace-sidebar-width: 57px;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  position: relative;
+  width: var(--workspace-sidebar-width);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  border-right: 1px solid var(--sess-border);
+  background: color-mix(in srgb, var(--sess-accent) 4%, var(--sess-surface));
+  scrollbar-width: thin;
+  transition: width 180ms ease-out;
+}
+.workspace-sidebar[data-expanded] {
+  /* Same proportion as the retired history column preference. */
+  --workspace-sidebar-width: clamp(240px, 16vw, 320px);
+}
+.workspace-sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  min-height: 56px;
+  padding: 0 8px;
+  box-sizing: border-box;
+}
+.workspace-sidebar-brand .workspace-sidebar-lockup {
+  max-height: 28px;
+  max-width: 100%;
+  object-fit: contain;
+}
+/* The lockup swaps to its dark asset under the theme roots, the same
+   pairing the app sidebar renders. */
+.workspace-sidebar-lockup-dark {
+  display: none;
+}
+.theme-dark .workspace-sidebar-lockup-light,
+.self-theme.theme-dark .workspace-sidebar-lockup-light,
+.app-theme.theme-dark .workspace-sidebar-lockup-light {
+  display: none;
+}
+.theme-dark .workspace-sidebar-lockup-dark,
+.self-theme.theme-dark .workspace-sidebar-lockup-dark,
+.app-theme.theme-dark .workspace-sidebar-lockup-dark {
+  display: block;
+}
+.workspace-sidebar-brand .workspace-sidebar-mark {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+.workspace-sidebar-toggle {
+  flex: 0 0 auto;
+}
+.workspace-sidebar .workspace-sidebar-new-session {
+  flex: 0 0 auto;
+  margin: 0 8px 8px;
+  min-height: 36px;
+}
+.workspace-sidebar .workspace-rail-primary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 0 0 auto;
+  padding: 0 8px;
+}
+.workspace-sidebar.is-collapsed {
+  gap: 12px;
+  padding-top: 8px;
+}
+.workspace-sidebar.is-collapsed .workspace-rail-primary {
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+}
+.workspace-sidebar.is-collapsed .workspace-sidebar-brand {
+  flex-direction: column;
+  gap: 8px;
+  min-height: 56px;
+  padding: 0 8px;
+}
+/* Expanded: the rail entries become icon + label rows. */
+.workspace-sidebar-history {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.workspace-sidebar.is-collapsed .workspace-sidebar-history {
+  display: none;
+}
+/* The absorbed session column keeps its history presentation. */
+.workspace-sidebar[data-expanded] .sess-history-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 12px 10px 0;
+  container: sess-history / inline-size;
+}
+.workspace-sidebar[data-expanded] .sess-history-scroll {
+  flex: 1;
+  min-height: 0;
+}
+.workspace-sidebar .workspace-rail-utilities {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  padding: 8px 8px 10px;
+  margin-top: auto;
+}
+/* Collapsed rail: the search and menu buttons moved to the session top bar. */
+.workspace-sidebar:not([data-expanded]) .workspace-rail-utilities {
+  display: none;
+}
+.workspace-sidebar[data-expanded] .workspace-rail-utilities {
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px;
+}
+/* One bottom row: the device switcher takes the remaining width, the search
+   and application-menu buttons sit fixed at its right at the same height. */
+.workspace-sidebar[data-expanded] .workspace-rail-utilities .session-device-picker {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+}
+.workspace-sidebar[data-expanded] .workspace-rail-utilities .keeco-sidebar-rail-button > span {
+  white-space: nowrap;
+}
+/* Drag handle on the sidebar's right edge: a 6px hot zone that reads as part
+   of the seam (same pattern as the app sidebar resizer). */
+.workspace-sidebar.is-resizing {
+  transition: none;
+  user-select: none;
+}
+/* The rail KeeBot entry doubles as the resident agent's activity light: a
+   6px brand dot rides the icon while a run is in flight or a follow-up
+   waits for the user. */
+.workspace-kee-rail-icon {
+  position: relative;
+  display: inline-flex;
+}
+.workspace-kee-rail-activity {
+  position: absolute;
+  top: -3px;
+  right: -5px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--keeco-radius-round, 50%);
+  background: var(--keeco-color-primary);
+  /* A surface-colored ring keeps the dot legible over the icon glyph. */
+  outline: 2px solid var(--sess-surface);
+}

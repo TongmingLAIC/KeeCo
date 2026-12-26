@@ -98,13 +98,13 @@ it('uses a 4:6 conversation/file split with a left resize handle and resets to t
   }
   render(<Workspace />);
   const root = screen.getByTestId('right-workspace');
-  expect(root.style.gridTemplateColumns).toBe('minmax(0, 1fr) var(--agent-home-doc-track, 60%)');
-  expect(root.style.getPropertyValue('--agent-home-doc-track')).toBe('720px');
+  expect(root.style.gridTemplateColumns).toBe('minmax(0, 1fr) var(--agent-home-doc-track, 45%)');
+  expect(root.style.getPropertyValue('--agent-home-doc-track')).toBe('540px');
   expect(screen.getByText('left')).toBeTruthy();
   fireEvent.click(screen.getByText('resize'));
   expect(root.style.getPropertyValue('--agent-home-doc-track')).toBe('850px');
   fireEvent.click(screen.getByText('reset'));
-  expect(root.style.getPropertyValue('--agent-home-doc-track')).toBe('720px');
+  expect(root.style.getPropertyValue('--agent-home-doc-track')).toBe('540px');
 });
 
 it('observes the replacement workspace when document resolution remounts the collaboration scope', () => {
@@ -135,7 +135,7 @@ it('observes the replacement workspace when document resolution remounts the col
   const view = render(<Workspace scope="attachment" />);
   expect(
     screen.getByTestId('scope-workspace').style.getPropertyValue('--agent-home-doc-track')
-  ).toBe('720px');
+  ).toBe('540px');
   width = 700;
   view.rerender(<Workspace scope="resolved-document" />);
   expect(screen.getByTestId('scope-workspace').getAttribute('data-layout')).toBe('stacked');

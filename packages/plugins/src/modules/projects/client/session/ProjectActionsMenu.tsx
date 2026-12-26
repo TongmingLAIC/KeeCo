@@ -36,6 +36,7 @@ import { ProjectDeleteDialog } from './ProjectDeleteDialog';
 import { projectMessage } from './ProjectControls';
 import { useProjectFileLauncher } from '../navigation/projectFileLauncher';
 import { NativeAgentBadge } from '@keeco/components/advanced/NativeAgentBadge';
+import { useWorkspaceMainTabs } from '@keeco/shared/pluginUI/workspaceMainTabs';
 
 /** Project rows expose the same commands through context and keyboard menus. */
 export function ProjectActionsMenu({
@@ -61,6 +62,8 @@ export function ProjectActionsMenu({
 }) {
   useInterfaceLanguage();
   const navigate = useNavigate();
+  const panel = useWorkspaceMainTabs();
+
   const openProjectFiles = useProjectFileLauncher();
   const [modal, modalHolder] = Modal.useModal();
   const [open, setOpen] = useState(false);
@@ -208,7 +211,11 @@ export function ProjectActionsMenu({
             setOpen(false);
             setError('');
             if (key.startsWith('project:') && beforeNavigate()) {
-              navigate(projectManagementHref(key.slice('project:'.length)));
+              const memberId = key.slice('project:'.length);
+              // The unified workspace opens the project details main tab in
+              // place instead of swapping to the projects window.
+              if (panel) panel.openProject(memberId);
+              else navigate(projectManagementHref(memberId));
               onOpen();
               return;
             }
@@ -218,11 +225,9 @@ export function ProjectActionsMenu({
               return;
             }
             if (['compose', 'sessions', 'files', 'memory'].includes(key) && beforeNavigate()) {
-              navigate(
-                key === 'compose'
-                  ? projectHref(project.id) + '&compose=1'
-                  : projectManagementHref(project.id) + '&tab=' + key
-              );
+              if (key === 'compose') navigate(projectHref(project.id) + '&compose=1');
+              else if (panel) panel.openProject(project.id, key);
+              else navigate(projectManagementHref(project.id) + '&tab=' + key);
               onOpen();
             }
             if (key === 'pin') onPin();
@@ -233,7 +238,8 @@ export function ProjectActionsMenu({
               setRenaming(true);
             }
             if (key === 'settings' && beforeNavigate()) {
-              navigate(projectManagementHref(project.id) + '&tab=settings');
+              if (panel) panel.openProject(project.id, 'settings');
+              else navigate(projectManagementHref(project.id) + '&tab=settings');
               onOpen();
             }
             if (key === 'archive') {

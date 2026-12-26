@@ -12,6 +12,10 @@ import {
   type WorkspaceResourceTab
 } from './workspaceResourceRegistry';
 
+export function workspaceResourceContribution(id: string) {
+  return workspaceResources.find((item) => item.id === id);
+}
+
 export function WorkspaceResourceLaunchers({
   target,
   onOpen

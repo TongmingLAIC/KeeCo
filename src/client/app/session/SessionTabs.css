@@ -42,11 +42,45 @@
   min-width: 0;
   min-height: 0;
   border-left: 1px solid var(--sess-border);
-  background: var(--keeco-color-bg-container, #fff);
+  background: var(--keeco-color-bg-container);
+  transition: width 160ms ease-out;
+}
+.sess-tabs[data-resizing] {
+  transition: none;
 }
 .sess-tabs[hidden],
 .sess-tab-panel[hidden] {
   display: none;
+}
+/* 收起 rail：面板内容整体卸载，右缘只剩一枚悬浮图标药丸。 */
+.sess-tabs[data-collapsed] {
+  align-self: stretch;
+  width: 58px;
+  border-left: 0;
+  background: transparent;
+  /* Below the session window's 32px tab strip, with its 12px gap. */
+  padding-block-start: calc(var(--sess-topbar-h, 32px) + 12px);
+  padding-block-end: var(--keeco-space-3);
+}
+.workspace-collapse-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 48px;
+  margin: 0 10px 0 auto;
+  padding: 4px;
+  background: var(--keeco-color-bg-container);
+  border: 1px solid var(--sess-border);
+  border-radius: var(--keeco-radius-round, 999px);
+  box-shadow: var(--keeco-shadow-card);
+}
+.workspace-collapse-pill .keeco-editor-tab-action {
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  min-height: 40px;
+  border-radius: 20px;
 }
 .sess-tab-panel {
   position: relative;
@@ -78,10 +112,71 @@
   display: flex;
   flex-direction: column;
 }
+.sess-tab-start {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 100%;
+  padding: 24px;
+  color: var(--sess-text);
+}
+.sess-tab-start::after {
+  content: '';
+  flex: 0 1 10%;
+}
+.sess-tab-start-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: 380px;
+  max-width: 100%;
+}
+.sess-tab-start-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+}
+.sess-tab-start:not([data-compact]) {
+  &::after {
+    flex-basis: 18%;
+  }
+  .sess-tab-start-content {
+    width: 100%;
+    flex-flow: row wrap;
+    justify-content: center;
+    align-items: start;
+    gap: var(--keeco-space-3);
+  }
+  .sess-tab-start-grid {
+    display: contents;
+  }
+  .sess-tab-start-content > :not(.sess-tab-start-grid),
+  .sess-tab-start-grid > * {
+    flex: 1 1 9rem;
+    max-width: 10rem;
+    min-width: 0;
+  }
+}
+/* The session window's top rows share one height so the conversation header
+ * and the dock's tab strip keep their bottom edges on the same line. */
+.unified-workspace {
+  --sess-topbar-h: 32px;
+}
 .unified-workspace[data-desktop-conversation] .sess-tabs > .keeco-editor-tab-header {
-  flex-basis: 51px;
-  padding-block: var(--keeco-space-1);
+  flex-basis: var(--sess-topbar-h, 32px);
+  padding-block: 3px;
   background: var(--sess-surface);
+  .keeco-editor-tab-list-shell,
+  .keeco-editor-tab-list,
+  .keeco-editor-tab {
+    min-height: 0;
+    height: 100%;
+  }
   .keeco-editor-tab {
     border-radius: var(--keeco-radius-md);
   }
@@ -91,6 +186,14 @@
   .keeco-editor-tab[data-active='true'] {
     border-color: transparent;
     background: var(--sess-subtle);
+  }
+  /* The strip halves its height; buttons keep a 24px usable target inside it. */
+  :is(.keeco-editor-tab-action, .keeco-editor-tab-close, .keeco-editor-tab-scroll) {
+    height: 24px;
+    min-height: 24px;
+  }
+  .keeco-editor-tab .keeco-editor-tab-select {
+    min-height: 24px;
   }
   /* A single tab reads as the panel's title. */
   .keeco-editor-tab:only-child {
@@ -193,4 +296,28 @@
   align-items: center;
   gap: 6px;
   min-height: 44px;
+}
+
+/* The new-tab menu adapts to the viewport instead of a fixed cap, and its
+   scroll container keeps bottom breathing room so the last capability row can
+   scroll fully into view. */
+.keeco-editor-tab-menu.workspace-new-tab-menu [role='menu'] {
+  max-height: calc(100dvh - 96px);
+  padding-block-end: var(--keeco-space-2);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Nested container close confirmation (PR2). */
+.sess-container-close-list {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-body);
+}
+
+.sess-container-close-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }

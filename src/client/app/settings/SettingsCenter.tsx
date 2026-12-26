@@ -95,27 +95,21 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
   })
     .map((group) => ({
       label: group.label,
-      items: group.items
-        .filter(
-          (item) =>
-            !(
-              compact &&
-              nativeMobile &&
-              item.id === 'capability-agents' &&
-              user?.unavailableFeatures?.includes('agentCatalog')
-            )
+      items: group.items.map((item) => ({
+        ...item,
+        // The first mobile level is the bare path, so the general panel needs its own address.
+        href: compact && item.href === '/settings' ? '/settings?section=general' : item.href,
+        label:
+          compact && !index && item.id === activeId
+            ? settingsPageTitle(location.pathname, location.search, location.hash)
+            : item.label,
+        detail: mobileIndex && details[item.id] && (
+          <small className="mobile-settings-detail">{details[item.id]}</small>
+        ),
+        icon: (mobileIndex && mobileSettingsIcon(item.id)) || (
+          <SettingsIcon name={item.navigationIcon} active={item.id === activeId} />
         )
-        .map((item) => ({
-          ...item,
-          // The first mobile level is the bare path, so the general panel needs its own address.
-          href: compact && item.href === '/settings' ? '/settings?section=general' : item.href,
-          detail: mobileIndex && details[item.id] && (
-            <small className="mobile-settings-detail">{details[item.id]}</small>
-          ),
-          icon: (mobileIndex && mobileSettingsIcon(item.id)) || (
-            <SettingsIcon name={item.navigationIcon} active={item.id === activeId} />
-          )
-        }))
+      }))
     }))
     .filter((group) => group.items.length > 0);
   const layout = (

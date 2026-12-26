@@ -101,6 +101,17 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.keeco-editor-tab-menu .workspace-capability-item {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+}
+.keeco-editor-tab-menu .workspace-capability-item > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 @media (max-width: 767px), (pointer: coarse) {
   .keeco-editor-tab-header {
     flex-basis: 48px;

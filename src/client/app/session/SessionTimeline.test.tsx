@@ -4511,6 +4511,37 @@ describe('SessionTimeline', () => {
     expect(screen.getAllByLabelText('会话时间线')).toHaveLength(1);
   });
 
+  it('renders a KeeBot handoff receipt as a light card that opens the home session', () => {
+    function Probe() {
+      return <output data-testid="loc">{useLocation().pathname}</output>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/session/s1']}>
+        <Routes>
+          <Route path="/session/:sessionId" element={<Probe />} />
+        </Routes>
+        <SessionTimeline
+          state={stateWith([
+            item('input:i1', 'user_message', { inputSeq: 1, excerpt: '@KeeBot 整理这份资料' }),
+            item('keebot-handoff:inp-9', 'notice', {
+              lastEventType: 'keebot.handoff',
+              homeSessionId: 'kee-home',
+              disposition: 'queued',
+              excerpt: '整理这份资料'
+            })
+          ])}
+          draft={false}
+          onSurfaceApplied={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+    expect(screen.getByText('已转交 KeeBot')).toBeTruthy();
+    expect(screen.getByText('整理这份资料')).toBeTruthy();
+    expect(screen.getByTestId('loc').textContent).toBe('/session/s1');
+    fireEvent.click(screen.getByRole('button', { name: '已转交 KeeBot' }));
+    expect(screen.getByTestId('loc').textContent).toBe('/session/kee-home');
+  });
+
   it('streams a preview fragment as its own bubble before the item commits', async () => {
     const base = stateWith([item('input:i1', 'user_message', { excerpt: '继续' })]);
     const streaming = sessionViewReducer(base, {

@@ -49,7 +49,11 @@ vi.mock('@keeco/components/advanced/auth/GuestAccess', async (importOriginal) =>
   return { ...actual, GuestAccessEmpty: () => null };
 });
 
-vi.mock('@keeco/shared/auth', () => ({ useAuth: () => ({ status: 'authenticated' }) }));
+vi.mock('@keeco/shared/auth', () => ({
+  // The identity scopes the files tab storage; without a user the workbench
+  // runs unpersisted and the retained-tab round trips cannot happen.
+  useAuth: () => ({ status: 'authenticated', user: { id: 'u', tenantId: 't' } })
+}));
 vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@keeco/shared/auth/authChallengeContext')>();
   return { ...actual, useAuthChallenge: () => ({ requestLogin: vi.fn() }) };
@@ -146,6 +150,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   sessionStorage.removeItem('keeco.materials.recent:undefined:undefined');
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -293,8 +298,11 @@ describe('mobile files', () => {
   it('offers the current file catalog instead of loading a native template plugin', async () => {
     vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
     phone('/files?section=templates');
-    expect(screen.getByText('请在电脑端打开模板库。')).toBeTruthy();
-    await openRow(screen.getByRole('link', { name: '返回文件列表' }));
+    // The templates surface now loads the market plugin (unavailable state in
+    // this offline harness) instead of a retired native template fallback.
+    expect(screen.getByRole('heading', { name: '模板' })).toBeTruthy();
+    expect(screen.getByText('插件已停用或暂不可用')).toBeTruthy();
+    await openRow(screen.getByRole('link', { name: '最近产物' }));
     expect(screen.getByLabelText('页面地址').textContent).toBe('/files?section=self');
   });
 
@@ -654,7 +662,10 @@ describe('desktop-style file browser', () => {
     expect(screen.getByRole('tab', { name: '调研报告' }).getAttribute('aria-selected')).toBe(
       'true'
     );
-    fireEvent.click(screen.getByRole('tab', { name: '产物' }));
+    // The browser is no longer a sibling tab: closing the artifact tab is the
+    // way back, and the explicitly chosen layout survives the round trip.
+    fireEvent.click(screen.getByRole('button', { name: '关闭标签页：调研报告' }));
+    await waitFor(() => expect(screen.queryByRole('tab', { name: '调研报告' })).toBeNull());
     expect(container.querySelector('.file-system-entries[data-layout="list"]')).toBeTruthy();
     fireEvent.click(
       within(screen.getByRole('navigation', { name: '文件夹路径' })).getByRole('button', {
@@ -682,12 +693,16 @@ describe('desktop-style file browser', () => {
       fireEvent.submit(screen.getByRole('textbox', { name: '文件夹路径' }).closest('form')!);
     };
     goTo('cd /项目资料');
-    await screen.findByRole('button', { name: /^调研报告$/ });
+    await screen.findByRole('button', { name: /^调研报告$/ }, { timeout: 5000 });
     expect(screen.getByLabelText('页面地址').textContent).toBe(
       '/files?section=self&folderId=folder'
     );
     goTo('不存在');
-    const errorDialog = await screen.findByRole('dialog', { name: '目录读取失败' });
+    const errorDialog = await screen.findByRole(
+      'dialog',
+      { name: '目录读取失败' },
+      { timeout: 5000 }
+    );
     expect(within(errorDialog).getByText('目录不存在或不可访问')).toBeTruthy();
     expect(area.contains(errorDialog)).toBe(false);
     expect(screen.getByLabelText('页面地址').textContent).toBe(
@@ -806,13 +821,22 @@ describe('desktop-style file browser', () => {
       <MemoryRouter initialEntries={['/files?section=self&folderId=folder']}>
         <BrowserHarness />
         <Link to="/files?section=local">此电脑</Link>
+        <Link to="/files?section=self">最近产物</Link>
       </MemoryRouter>
     );
     await openRow(screen.findByRole('button', { name: '调研报告' }));
     await screen.findByLabelText('文档渲染器');
     fireEvent.click(screen.getByRole('link', { name: '此电脑' }));
-    expect(screen.getByRole('tab', { name: '此电脑', selected: true })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: '调研报告', selected: false })).toBeTruthy();
+    // The local root is a catalog location, not a tab; the open artifact
+    // survives the section round trip through the files tab storage.
+    expect(
+      await screen.findByRole('heading', { name: '本机文件' }, { timeout: 5000 })
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: '最近产物' }));
+    // The files workbench retains tabs without reactivating them on return.
+    expect(
+      await screen.findByRole('tab', { name: '调研报告', selected: false }, { timeout: 5000 })
+    ).toBeTruthy();
   });
   it('restores the folder scroll position after closing a preview', async () => {
     render(

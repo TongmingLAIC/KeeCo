@@ -1514,6 +1514,7 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
               <>
                 <Button
                   variant={workspace ? 'outlined' : 'text'}
+                  presentation={workspace ? 'catalog-footer-secondary' : undefined}
                   disabled={saving}
                   onClick={() => setDraft(undefined)}
                 >
@@ -1521,6 +1522,7 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
                 </Button>
                 <SaveButton
                   variant="solid"
+                  presentation={workspace ? 'catalog-footer-primary' : undefined}
                   icon={null}
                   htmlType="submit"
                   form={formId}
@@ -1553,6 +1555,8 @@ export function KnowledgePlanManager({ workspace = false }: { workspace?: boolea
                   }))}
                   schedule={scheduleAfterSave}
                   setSchedule={setScheduleAfterSave}
+                  choosing={choosing}
+                  setChoosing={setChoosing}
                 />
               ) : (
                 <>
