@@ -28,11 +28,13 @@ export interface RagflowConfig {
   readonly baseUrl: string;
   readonly apiKey: string;
   readonly timeoutMs: number;
+  /** Maximum response body size in bytes before refusing (default 4 MiB). */
+  readonly maxResponseBytes?: number;
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 /** Legacy io.LimitReader(resp.Body, 4<<20). */
-const MAXIMUM_RESPONSE_BYTES = 4 << 20;
+export const DEFAULT_RAGFLOW_MAX_RESPONSE_BYTES = 4 << 20;
 
 interface RagflowEnvelope {
   code?: number;
@@ -45,13 +47,19 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
   private readonly baseUrl: string;
   private readonly apiKey: string;
   private readonly timeoutMs: number;
+  private readonly maxResponseBytes: number;
 
   /** Legacy New(): fails closed on any unsafe or malformed base URL. */
   constructor(config: RagflowConfig) {
     const parsed = parseBaseUrl(config.baseUrl);
+    const maxResponseBytes = config.maxResponseBytes ?? DEFAULT_RAGFLOW_MAX_RESPONSE_BYTES;
+    if (!Number.isSafeInteger(maxResponseBytes) || maxResponseBytes <= 0) {
+      throw new RangeError('ragflow: maxResponseBytes must be a positive safe integer');
+    }
     this.baseUrl = parsed;
     this.apiKey = config.apiKey;
     this.timeoutMs = config.timeoutMs > 0 ? config.timeoutMs : DEFAULT_TIMEOUT_MS;
+    this.maxResponseBytes = maxResponseBytes;
   }
 
   // ---- dataset lifecycle ----
@@ -68,7 +76,8 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
 
   async updateDataset(ref: KnowledgeEngineDatasetRef, spec: KnowledgeDatasetSpec): Promise<void> {
     const payload = datasetPayload(spec);
-    const response = await this.call('PUT', `/api/v1/datasets/${ref.id}`, payload);
+    const datasetId = encodePathSegment(ref.id, 'dataset');
+    const response = await this.call('PUT', `/api/v1/datasets/${datasetId}`, payload);
     if ((response.code ?? 0) !== 0) {
       throw ragflowAPIError('dataset update', response.code ?? -1, response.message ?? '');
     }
@@ -91,7 +100,7 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
     form.set('file', new Blob([new Uint8Array(content.data)]), content.name);
     const response = await this.callMultipart<Array<{ id?: string }>>(
       'POST',
-      `/api/v1/datasets/${ref.id}/documents`,
+      `/api/v1/datasets/${encodePathSegment(ref.id, 'dataset')}/documents`,
       form
     );
     const id = response.data?.[0]?.id ?? '';
@@ -105,9 +114,13 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
     ref: KnowledgeEngineDatasetRef,
     doc: KnowledgeEngineDocumentRef
   ): Promise<void> {
-    const response = await this.call('POST', `/api/v1/datasets/${ref.id}/chunks`, {
-      document_ids: [doc.id]
-    });
+    const response = await this.call(
+      'POST',
+      `/api/v1/datasets/${encodePathSegment(ref.id, 'dataset')}/chunks`,
+      {
+        document_ids: [doc.id]
+      }
+    );
     if ((response.code ?? 0) !== 0) {
       throw ragflowAPIError('document parse', response.code ?? -1, response.message ?? '');
     }
@@ -125,9 +138,13 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
     ref: KnowledgeEngineDatasetRef,
     doc: KnowledgeEngineDocumentRef
   ): Promise<void> {
-    const response = await this.call('DELETE', `/api/v1/datasets/${ref.id}/documents`, {
-      ids: [doc.id]
-    });
+    const response = await this.call(
+      'DELETE',
+      `/api/v1/datasets/${encodePathSegment(ref.id, 'dataset')}/documents`,
+      {
+        ids: [doc.id]
+      }
+    );
     if ((response.code ?? 0) !== 0) {
       throw ragflowAPIError('document deletion', response.code ?? -1, response.message ?? '');
     }
@@ -141,7 +158,11 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
     // status envelope. Status is read from the list endpoint filtered by id.
     const response = await this.call<{
       docs?: Array<{ run?: string; progress?: number; progress_msg?: unknown }>;
-    }>('GET', `/api/v1/datasets/${ref.id}/documents?id=${encodeURIComponent(doc.id)}`, null);
+    }>(
+      'GET',
+      `/api/v1/datasets/${encodePathSegment(ref.id, 'dataset')}/documents?id=${encodeURIComponent(doc.id)}`,
+      null
+    );
     if ((response.code ?? 0) !== 0) {
       throw ragflowAPIError('document status lookup', response.code ?? -1, response.message ?? '');
     }
@@ -201,7 +222,7 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
   ): Promise<KnowledgeEngineChunk[]> {
     const response = await this.call<{ chunks?: Array<{ id?: string; content?: string }> }>(
       'GET',
-      `/api/v1/datasets/${ref.id}/documents/${doc.id}/chunks?page=1&page_size=${limit}`,
+      `/api/v1/datasets/${encodePathSegment(ref.id, 'dataset')}/documents/${encodePathSegment(doc.id, 'document')}/chunks?page=1&page_size=${encodeURIComponent(String(limit))}`,
       null
     );
     if ((response.code ?? 0) !== 0) {
@@ -220,7 +241,7 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
   ): Promise<KnowledgeEngineChunk> {
     const response = await this.call<{ chunk?: { id?: string; content?: string } }>(
       'POST',
-      `/api/v1/datasets/${ref.id}/documents/${doc.id}/chunks`,
+      `/api/v1/datasets/${encodePathSegment(ref.id, 'dataset')}/documents/${encodePathSegment(doc.id, 'document')}/chunks`,
       { content: content.content }
     );
     if ((response.code ?? 0) !== 0) {
@@ -241,7 +262,7 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
   ): Promise<KnowledgeEngineChunk> {
     const response = await this.call(
       'PUT',
-      `/api/v1/datasets/${ref.id}/documents/${doc.id}/chunks/${chunk.id}`,
+      `/api/v1/datasets/${encodePathSegment(ref.id, 'dataset')}/documents/${encodePathSegment(doc.id, 'document')}/chunks/${encodePathSegment(chunk.id, 'chunk')}`,
       { content: content.content }
     );
     if ((response.code ?? 0) !== 0) {
@@ -257,7 +278,7 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
   ): Promise<void> {
     const response = await this.call(
       'DELETE',
-      `/api/v1/datasets/${ref.id}/documents/${doc.id}/chunks`,
+      `/api/v1/datasets/${encodePathSegment(ref.id, 'dataset')}/documents/${encodePathSegment(doc.id, 'document')}/chunks`,
       { chunk_ids: [chunk.id] }
     );
     if ((response.code ?? 0) !== 0) {
@@ -295,17 +316,104 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
   ): Promise<RagflowEnvelope & { data?: T }> {
     const response = await fetch(this.baseUrl + path, {
       method,
+      // Never follow redirects: 307/308 redirects would forward document uploads
+      // and request bodies off the validated baseUrl origin.
+      redirect: 'manual',
       headers,
       body,
       signal: AbortSignal.timeout(this.timeoutMs)
     });
-    const raw = Buffer.from(await response.arrayBuffer());
-    const bounded = raw.subarray(0, MAXIMUM_RESPONSE_BYTES);
-    if (response.status >= 400) {
-      throw ragflowHTTPError(response.status, bounded);
+    if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
+      await cancelResponseBody(response);
+      throw new Error(`ragflow: redirect refused (status ${response.status})`);
     }
-    return JSON.parse(bounded.toString('utf8')) as RagflowEnvelope & { data?: T };
+    const read = await readBoundedResponseBody(
+      response,
+      this.maxResponseBytes,
+      response.status >= 400
+    );
+    if (response.status >= 400) {
+      throw ragflowHTTPError(response.status, read.body);
+    }
+    if (read.truncated) {
+      throw new Error('ragflow: response exceeded size limit');
+    }
+    return JSON.parse(read.body.toString('utf8')) as RagflowEnvelope & { data?: T };
   }
+}
+
+function encodePathSegment(value: string, label: string): string {
+  if (value === '' || value === '.' || value === '..') {
+    throw new Error(`ragflow: invalid ${label} id`);
+  }
+  return encodeURIComponent(value);
+}
+
+async function cancelResponseBody(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel();
+  } catch {
+    // Ignore cancellation errors on already-closed or synthetic streams.
+  }
+}
+
+async function readBoundedResponseBody(
+  response: Response,
+  maxBytes: number,
+  allowTruncation: boolean
+): Promise<{ body: Buffer; truncated: boolean }> {
+  if (!allowTruncation) {
+    const rawLength = response.headers?.get('content-length');
+    if (rawLength !== null && rawLength !== undefined && rawLength.trim() !== '') {
+      const declared = Number(rawLength);
+      if (Number.isFinite(declared) && declared > maxBytes) {
+        await cancelResponseBody(response);
+        return { body: Buffer.alloc(0), truncated: true };
+      }
+    }
+  }
+  if (response.body !== null && response.body !== undefined) {
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    let truncated = false;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value === undefined || value.byteLength === 0) continue;
+        if (totalBytes + value.byteLength > maxBytes) {
+          if (allowTruncation) {
+            const remaining = maxBytes - totalBytes;
+            if (remaining > 0) {
+              chunks.push(value.subarray(0, remaining));
+              totalBytes += remaining;
+            }
+          }
+          truncated = true;
+          await reader.cancel().catch(() => {});
+          break;
+        }
+        chunks.push(value);
+        totalBytes += value.byteLength;
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    return {
+      body: truncated && !allowTruncation ? Buffer.alloc(0) : Buffer.concat(chunks, totalBytes),
+      truncated
+    };
+  }
+  // Fallback for synthetic test Response objects without a ReadableStream body.
+  const raw = Buffer.from(await response.arrayBuffer());
+  if (raw.byteLength > maxBytes) {
+    return {
+      body: allowTruncation ? raw.subarray(0, maxBytes) : Buffer.alloc(0),
+      truncated: true
+    };
+  }
+  return { body: raw, truncated: false };
 }
 
 /** Legacy New() URL validation: absolute http(s), no user info, no query, no
