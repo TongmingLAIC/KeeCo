@@ -12,6 +12,7 @@ import {
   workflowDebugPlatformFailure,
   type DebugPlatformStatus
 } from './debugPlatformStatus';
+import { workflowFailureText } from '../model/workflowParseFailure';
 import {
   ApiError,
   apiProblemCode,
@@ -581,7 +582,7 @@ function DebugDrawerView({
         error instanceof WorkflowDebugStageError &&
           error.cause instanceof Error &&
           !(error.cause instanceof ApiError)
-          ? error.cause.message
+          ? workflowFailureText(error.cause, workflowDebugPlatformCopy(platformStatus))
           : workflowDebugPlatformCopy(platformStatus)
       );
       pendingConversationTurnRef.current = undefined;
@@ -619,7 +620,7 @@ function DebugDrawerView({
       const admitted = await startWorkflowExecution(payload);
       if (admitted) setSubmittedInput(prompt || JSON.stringify(payload, null, 2));
     } catch (error) {
-      setLaunchError((error as Error).message || '调试没有开始，请稍后重试');
+      setLaunchError(workflowFailureText(error, '调试没有开始，请稍后重试'));
     }
   }
 
@@ -649,7 +650,7 @@ function DebugDrawerView({
         expectedVersion: runtimeExecution.version
       });
     } catch (error) {
-      message.error((error as Error).message || '停止失败，请稍后重试');
+      message.error(workflowFailureText(error, '停止失败，请稍后重试'));
       void runtimeExecutionQuery.refetch();
     }
   }

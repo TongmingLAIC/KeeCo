@@ -5242,6 +5242,16 @@
       "types": "./src/modules/projects/client/session/residentHomeSession.ts",
       "browser": "./src/modules/projects/client/session/residentHomeSession.ts",
       "import": "./src/modules/projects/client/session/residentHomeSession.ts"
+    },
+    "./authoring/client/agentWorkflow/model/workflowParseFailure": {
+      "types": "./src/modules/authoring/client/agentWorkflow/model/workflowParseFailure.ts",
+      "browser": "./src/modules/authoring/client/agentWorkflow/model/workflowParseFailure.ts",
+      "import": "./src/modules/authoring/client/agentWorkflow/model/workflowParseFailure.ts"
+    },
+    "./builtin/authoring/client/agentWorkflow/model/workflowParseFailure": {
+      "types": "./src/modules/authoring/client/agentWorkflow/model/workflowParseFailure.ts",
+      "browser": "./src/modules/authoring/client/agentWorkflow/model/workflowParseFailure.ts",
+      "import": "./src/modules/authoring/client/agentWorkflow/model/workflowParseFailure.ts"
     }
   },
   "files": [

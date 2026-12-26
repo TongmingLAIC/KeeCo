@@ -2009,4 +2009,56 @@ describe('WorkflowCanvasAdapter canonical boundary', () => {
       }
     ]);
   });
+
+  it('names FlowGram node projection mismatches in the UI language', () => {
+    const spec = createInitialWorkflowSpec({
+      key: 'node-projection-mismatch',
+      name: '节点投影校验',
+      goal: '节点投影校验',
+      sandbox: false
+    });
+    const editor = createDefaultEditorDocument(spec.graph);
+    const json = WorkflowCanvasAdapter.toWorkflowJSON(spec, editor);
+    const node = json.nodes[0]!;
+
+    expect(() =>
+      WorkflowCanvasAdapter.fromWorkflowJSON(spec, editor, {
+        ...json,
+        nodes: [{ ...node, data: undefined as unknown as typeof node.data }]
+      })
+    ).toThrow('缺少节点数据');
+    expect(() =>
+      WorkflowCanvasAdapter.fromWorkflowJSON(spec, editor, {
+        ...json,
+        nodes: [{ ...node, id: 'renamed' }]
+      })
+    ).toThrow('标识不一致');
+    expect(() =>
+      WorkflowCanvasAdapter.fromWorkflowJSON(spec, editor, {
+        ...json,
+        nodes: [{ ...node, type: 'Prompt' }]
+      })
+    ).toThrow('类型不一致');
+  });
+
+  it('names an invalid workflow specification in the UI language when a command fails', () => {
+    const spec = createInitialWorkflowSpec({
+      key: 'semantic-parse-failure',
+      name: '语义命令校验',
+      goal: '语义命令校验',
+      sandbox: false
+    });
+    const node = structuredClone(spec.graph.nodes[0]!);
+    node.displayName = 'x'.repeat(81);
+    let message = '';
+
+    try {
+      WorkflowCanvasAdapter.applySemanticCommands(spec, [{ type: 'replace-node', node }]);
+    } catch (error) {
+      message = error instanceof Error ? error.message : '';
+    }
+
+    expect(message).toContain('显示名称不能超过 80 个字符');
+    expect(message).not.toMatch(/Invalid specification|displayName/);
+  });
 });

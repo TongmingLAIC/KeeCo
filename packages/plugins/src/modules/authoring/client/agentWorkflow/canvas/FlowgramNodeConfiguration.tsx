@@ -87,6 +87,7 @@ import {
   WEBHOOK_REQUEST_SCHEMA_REF
 } from '../model/agentDraftFactory';
 import { buildWorkflowNodeDisplayLabels } from '../model/workflowExecutionPresentation';
+import { workflowFailureText } from '../model/workflowParseFailure';
 import { isStructuredJoinSourceKind, workflowControlPortLabel } from '../model/workflowPorts';
 import {
   createDefaultExpressionForSchema,
@@ -1849,9 +1850,9 @@ function SchemaJsonControl({
       setParseError(undefined);
     } catch (error) {
       setParseError(
-        error instanceof Error
-          ? `结构声明无效：${error.message.replace(/^Invalid specification at \/schema:?\s*/, '')}`
-          : 'JSON 结构无效，修正前不会保存。'
+        interfaceCopy('结构声明无效：{{v0}}', {
+          v0: workflowFailureText(error, 'JSON 结构无效，修正前不会保存。')
+        })
       );
     }
   }
@@ -5886,7 +5887,7 @@ function JsonValueEditor<T>({
       setError(undefined);
       onCommit(parsed as T);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '请输入有效 JSON');
+      setError(workflowFailureText(reason, '请输入有效 JSON'));
     }
   }
 

@@ -170,7 +170,8 @@ export function AgentConsoleReleasePanel({
       setTarget(undefined);
       message.success(interfaceCopy('已撤销发布'));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : interfaceCopy('撤销发布失败，请重试。'));
+      const raw = cause instanceof Error ? cause.message.trim() : '';
+      setError(raw && /[\u4e00-\u9fff]/u.test(raw) ? raw : interfaceCopy('撤销发布失败，请重试。'));
     } finally {
       revoking.current = false;
       setBusy(false);

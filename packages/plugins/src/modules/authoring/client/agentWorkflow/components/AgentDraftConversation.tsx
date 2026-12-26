@@ -64,7 +64,8 @@ export function AgentDraftConversation({
       }
       navigate('/session/' + encodeURIComponent(result.sessionId), { state: { launchPrompt } });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '无法打开草稿会话');
+      const raw = cause instanceof Error ? cause.message.trim() : '';
+      setError(raw && /[\u4e00-\u9fff]/u.test(raw) ? raw : interfaceCopy('无法打开草稿会话'));
     } finally {
       setPending(false);
     }
@@ -166,7 +167,8 @@ export function AgentDraftReview({
       await onSaved();
       onClose();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '草稿修改失败');
+      const raw = cause instanceof Error ? cause.message.trim() : '';
+      setError(raw && /[\u4e00-\u9fff]/u.test(raw) ? raw : interfaceCopy('草稿修改失败'));
     } finally {
       setPending(false);
     }

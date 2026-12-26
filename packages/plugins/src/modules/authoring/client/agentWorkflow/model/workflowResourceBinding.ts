@@ -10,6 +10,7 @@ import type {
 } from '@keeco/contracts/graph-definition';
 import { isStructuredJoinSourceKind, structuredJoinBranchNames } from './workflowPorts';
 import { pluginInstallationLabel } from './pluginInstallationLabel';
+import { workflowFailureText } from './workflowParseFailure';
 
 export interface WorkflowModelBinding {
   nodeId: string;
@@ -216,7 +217,12 @@ export function setWorkflowExtensionInputSchema(
   nodeId: string,
   value: ValueSchema
 ): WorkflowSpec {
-  const schema = parseValueSchema(structuredClone(value));
+  let schema: ValueSchema;
+  try {
+    schema = parseValueSchema(structuredClone(value));
+  } catch (error) {
+    throw new Error(workflowFailureText(error, '插件操作参数结构无效'), { cause: error });
+  }
   if (schema.type !== 'object') throw new Error('插件操作参数必须是对象结构');
   const next = structuredClone(spec);
   const node = next.graph.nodes.find(({ id }) => id === nodeId);

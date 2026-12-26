@@ -48,7 +48,8 @@ export function AuthoringToolApprovals({
       );
       await query.refetch();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : interfaceCopy('操作失败，请重试。'));
+      const raw = cause instanceof Error ? cause.message.trim() : '';
+      setError(raw && /[\u4e00-\u9fff]/u.test(raw) ? raw : interfaceCopy('操作失败，请重试。'));
     } finally {
       setBusy(undefined);
     }

@@ -88,8 +88,9 @@ function formatAssistFailureDetail(detail: AssistFailureDetail | undefined): str
 function assistFailureMessage(error: unknown): string {
   if (error instanceof ApiError && error.isNotFound)
     return interfaceCopy('AI 自动创建暂不可用，请更新 KeeCo 后重试，或手工填写表单。');
+  const raw = error instanceof Error ? error.message.trim() : '';
   const base =
-    error instanceof Error ? error.message : interfaceCopy('AI 自动创建未完成，请稍后重试。');
+    raw && /[\u4e00-\u9fff]/u.test(raw) ? raw : interfaceCopy('AI 自动创建未完成，请稍后重试。');
   const detail = formatAssistFailureDetail(readAssistFailureDetail(error));
   const advice =
     base.includes('重试') || base.includes('手工填写')

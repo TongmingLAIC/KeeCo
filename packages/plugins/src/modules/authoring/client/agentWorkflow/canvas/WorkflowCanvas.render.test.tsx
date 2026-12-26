@@ -4041,4 +4041,114 @@ describe('WorkflowCanvas render', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开节点库' }));
     expect(onOpenCatalog).toHaveBeenCalledTimes(1);
   });
+
+  it('names invalid JSON node schema diagnostics in the UI language', async () => {
+    const spec = createGuidedWorkflowSpec({
+      key: 'json-schema-form',
+      name: 'json-schema-form',
+      goal: 'json-schema-form',
+      sandbox: false
+    });
+    spec.graph.nodes.push(createCatalogNode('Json', 'json-form'));
+
+    const { container } = render(
+      <WorkflowCanvas
+        spec={spec}
+        editor={createDefaultEditorDocument(spec.graph)}
+        issues={[]}
+        onAddNode={() => undefined}
+        onSelect={() => undefined}
+        onDeleteNodes={() => undefined}
+        onDeleteEdges={() => undefined}
+        onViewportChange={() => undefined}
+      />
+    );
+
+    await act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 80));
+    });
+    const form = container.querySelector<HTMLElement>('[data-flowgram-node-form="Json"]');
+    expect(form).toBeTruthy();
+    fireEvent.click(within(form as HTMLElement).getByRole('button', { name: /展开.+节点/ }));
+    const schema = within(form as HTMLElement).getByRole('textbox', {
+      name: '解析后的数据结构'
+    }) as HTMLTextAreaElement;
+
+    fireEvent.change(schema, { target: { value: '{' } });
+    await waitFor(() => {
+      const error = within(form as HTMLElement).getByText(/结构声明无效/).textContent ?? '';
+      expect(error).toContain('JSON 内容格式无效');
+      expect(error).not.toMatch(/Invalid specification|SyntaxError|expected/);
+    });
+
+    fireEvent.change(schema, {
+      target: {
+        value: JSON.stringify({
+          type: 'object',
+          extra: 1,
+          enum: [],
+          properties: [],
+          required: []
+        })
+      }
+    });
+    await waitFor(() => {
+      const error = within(form as HTMLElement).getByText(/结构声明无效/).textContent ?? '';
+      expect(error).toContain('未声明的配置项「extra」');
+      expect(error).not.toMatch(/Invalid specification|unknown property|expected/);
+    });
+  }, 20_000);
+
+  it('names invalid advanced expression diagnostics in the UI language', async () => {
+    const spec = createGuidedWorkflowSpec({
+      key: 'end-expression-form',
+      name: 'end-expression-form',
+      goal: 'end-expression-form',
+      sandbox: false
+    });
+
+    const { container } = render(
+      <WorkflowCanvas
+        spec={spec}
+        editor={createDefaultEditorDocument(spec.graph)}
+        issues={[]}
+        onAddNode={() => undefined}
+        onSelect={() => undefined}
+        onDeleteNodes={() => undefined}
+        onDeleteEdges={() => undefined}
+        onViewportChange={() => undefined}
+      />
+    );
+
+    await act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 80));
+    });
+    const endForm = container.querySelector<HTMLElement>('[data-flowgram-node-form="End"]');
+    expect(endForm).toBeTruthy();
+    fireEvent.click(within(endForm as HTMLElement).getByRole('button', { name: '展开结束节点' }));
+    fireEvent.click(
+      within(endForm as HTMLElement).getByRole('button', {
+        name: '编辑返回结果高级表达式'
+      })
+    );
+    const editor = within(endForm as HTMLElement).getByRole('textbox', {
+      name: 'FlowGram JSON 编辑器'
+    }) as HTMLTextAreaElement;
+
+    fireEvent.change(editor, { target: { value: '{' } });
+    await waitFor(() => {
+      expect(within(endForm as HTMLElement).getByText('JSON 内容格式无效')).toBeTruthy();
+    });
+    expect(within(endForm as HTMLElement).queryByText(/SyntaxError|Unexpected/)).toBeNull();
+
+    fireEvent.change(editor, { target: { value: '{}' } });
+    await waitFor(() => {
+      expect(within(endForm as HTMLElement).getByText('表达式必须包含 kind')).toBeTruthy();
+    });
+
+    fireEvent.change(editor, { target: { value: '{"kind":"ref"}' } });
+    await waitFor(() => {
+      expect(within(endForm as HTMLElement).getByText('表达式必须包含 ref 配置')).toBeTruthy();
+    });
+  }, 20_000);
 });

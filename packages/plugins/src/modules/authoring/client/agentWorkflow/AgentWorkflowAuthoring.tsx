@@ -223,6 +223,7 @@ import {
   planStructuredNodeInsertion
 } from './model/workflowGraphEditing';
 import { presentWorkflowIssue } from './model/workflowIssuePresentation';
+import { workflowFailureText } from './model/workflowParseFailure';
 import { resolveAgentWorkbenchKind, resolveAgentWorkbenchMode } from './workbenchKind';
 import {
   isStructuredJoinSourceKind,
@@ -755,7 +756,7 @@ function AgentCreateStudio({
       setSpec((current) => applyConversationalModelPin(current, pin));
       void message.success(`已选择模型「${model.displayName || model.modelId}」`);
     } catch (error) {
-      void message.error((error as Error).message || '模型选择失败');
+      void message.error(workflowFailureText(error, '模型选择失败'));
       throw error;
     }
   }
@@ -820,17 +821,21 @@ function AgentCreateStudio({
           return;
         }
         if (code === 'agent_spec_invalid' || code === 'agent_draft_encode_failed') {
-          void message.error(error.message || '保存失败：草稿无法编码，请检查配置后重试');
+          void message.error(
+            workflowFailureText(error, '保存失败：草稿无法编码，请检查配置后重试')
+          );
           return;
         }
         if (code === 'invalid_request_body') {
-          void message.error(error.message || '保存失败：请求内容格式无效，请检查配置后重试');
+          void message.error(
+            workflowFailureText(error, '保存失败：请求内容格式无效，请检查配置后重试')
+          );
           return;
         }
-        void message.error(error.message || '智能体创建失败');
+        void message.error(workflowFailureText(error, '智能体创建失败'));
         return;
       }
-      void message.error((error as Error).message || '智能体创建失败');
+      void message.error(workflowFailureText(error, '智能体创建失败'));
     }
   }
 
@@ -1047,9 +1052,7 @@ function AuthoringWorkbench({
           unavailableReason:
             error instanceof ApiError && error.status === 501
               ? '当前服务未提供授权 SDK'
-              : error instanceof Error
-                ? error.message
-                : '无法读取 UCP/DAP 安全物料'
+              : workflowFailureText(error, '无法读取 UCP/DAP 安全物料')
         }));
       });
     return () => {
@@ -1571,7 +1574,7 @@ function AuthoringWorkbench({
         if (cancelled) return;
         setDraftModels([]);
         setDraftModelId(undefined);
-        setDraftError((error as Error).message || '加载已授权模型失败。');
+        setDraftError(workflowFailureText(error, '加载已授权模型失败。'));
       })
       .finally(() => {
         if (!cancelled) setDraftModelsLoading(false);
@@ -1999,10 +2002,11 @@ function AuthoringWorkbench({
             v0: forceCanvas ? interfaceCopy('工作流') : interfaceCopy('智能体')
           })}
           description={
-            (loadError as Error | undefined)?.message ||
-            (specKindMismatch
-              ? `${forceCanvas ? '工作流' : '智能体'}草稿类型不匹配，请重试`
-              : `${forceCanvas ? '工作流' : '智能体'}数据不完整，请重试`)
+            loadError
+              ? workflowFailureText(loadError, '数据读取失败，请稍后重试')
+              : specKindMismatch
+                ? `${forceCanvas ? '工作流' : '智能体'}草稿类型不匹配，请重试`
+                : `${forceCanvas ? '工作流' : '智能体'}数据不完整，请重试`
           }
           action={
             <Button
@@ -2053,7 +2057,7 @@ function AuthoringWorkbench({
       setDraftDirty(true);
       return next;
     } catch (error) {
-      message.error((error as Error).message || '这次修改不符合工作流规则');
+      message.error(workflowFailureText(error, '这次修改不符合工作流规则'));
       return undefined;
     }
   }
@@ -2189,7 +2193,7 @@ function AuthoringWorkbench({
         const entryView = laidOutEditor.nodeViews.find(
           ({ nodeId }) => nodeId === recipe.entryNodeId
         );
-        if (!entryView) throw new Error('Unable to place authorization group entry node');
+        if (!entryView) throw new Error('无法定位授权子流程入口节点');
         const nextEditor = appendAuthorizationGroup(
           { ...laidOutEditor, selectedElementIds: [recipe.entryNodeId] },
           createUCPDAPAuthorizationGroup(recipe, { x: entryView.x, y: entryView.y })
@@ -2218,7 +2222,7 @@ function AuthoringWorkbench({
         setCatalogOpen(false);
         message.success('已插入完整 UCP/DAP 授权子流程，可使用一次撤销整体删除');
       } catch (error) {
-        message.error((error as Error).message || 'UCP/DAP 授权子流程创建失败');
+        message.error(workflowFailureText(error, 'UCP/DAP 授权子流程创建失败'));
       }
       return;
     }
@@ -2289,7 +2293,7 @@ function AuthoringWorkbench({
         });
       }
     } catch (error) {
-      message.error((error as Error).message || '节点创建失败');
+      message.error(workflowFailureText(error, '节点创建失败'));
       return;
     }
     const commands: WorkflowSemanticCommand[] = nodesToAdd.map((node) => ({
@@ -2400,7 +2404,7 @@ function AuthoringWorkbench({
         if (edgeToAdd) deletion = { ...deletion, mode: 'reconnect', edgeToAdd };
       }
     } catch (error) {
-      message.error((error as Error).message || '删除节点失败');
+      message.error(workflowFailureText(error, '删除节点失败'));
       return;
     }
     const reconnected = Boolean(deletion.edgeToAdd);
@@ -2494,7 +2498,7 @@ function AuthoringWorkbench({
       setDraftDirty(true);
       message.success(`已绑定模型「${model.displayName || model.modelId}」`);
     } catch (error) {
-      const reason = (error as Error).message || '模型绑定失败';
+      const reason = workflowFailureText(error, '模型绑定失败');
       setModelBindingErrors((current) => new Map(current).set(nodeId, reason));
       message.error(reason);
     } finally {
@@ -2534,7 +2538,7 @@ function AuthoringWorkbench({
       setDraftDirty(true);
       message.success(`已绑定智能体「${releasedRevision.agentName}」`);
     } catch (error) {
-      const reason = (error as Error).message || '智能体绑定失败';
+      const reason = workflowFailureText(error, '智能体绑定失败');
       setAgentBindingErrors((current) => new Map(current).set(nodeId, reason));
       message.error(reason);
     }
@@ -2568,7 +2572,7 @@ function AuthoringWorkbench({
       setDraftDirty(true);
       message.success(`已绑定子工作流「${releasedRevision.workflowName}」`);
     } catch (error) {
-      const reason = (error as Error).message || '子工作流绑定失败';
+      const reason = workflowFailureText(error, '子工作流绑定失败');
       setWorkflowBindingErrors((current) => new Map(current).set(nodeId, reason));
       message.error(reason);
     }
@@ -2602,7 +2606,7 @@ function AuthoringWorkbench({
       setDraftDirty(true);
       message.success(`已绑定补偿工作流「${releasedRevision.workflowName}」`);
     } catch (error) {
-      const reason = (error as Error).message || '补偿工作流绑定失败';
+      const reason = workflowFailureText(error, '补偿工作流绑定失败');
       setWorkflowBindingErrors((current) => new Map(current).set(nodeId, reason));
       message.error(reason);
     }
@@ -2652,7 +2656,7 @@ function AuthoringWorkbench({
       setDraftDirty(true);
       message.success(`已选择「${resource.name}」的 ${operation} 操作`);
     } catch (error) {
-      const reason = (error as Error).message || '插件绑定失败';
+      const reason = workflowFailureText(error, '插件绑定失败');
       setPluginBindingErrors((current) => new Map(current).set(nodeId, reason));
       message.error(reason);
     }
@@ -2672,7 +2676,7 @@ function AuthoringWorkbench({
       setDraftDirty(true);
       message.success('分支来源与汇聚节点已关联');
     } catch (error) {
-      message.error((error as Error).message || '节点关联失败');
+      message.error(workflowFailureText(error, '节点关联失败'));
     }
   }
 
@@ -2686,7 +2690,7 @@ function AuthoringWorkbench({
       draftChangeSequence.current += 1;
       setDraftDirty(true);
     } catch (error) {
-      message.error((error as Error).message || '分支更新失败');
+      message.error(workflowFailureText(error, '分支更新失败'));
     }
   }
 
@@ -2704,7 +2708,7 @@ function AuthoringWorkbench({
       draftChangeSequence.current += 1;
       setDraftDirty(true);
     } catch (error) {
-      message.error((error as Error).message || '判断分支更新失败');
+      message.error(workflowFailureText(error, '判断分支更新失败'));
     }
   }
 
@@ -2798,7 +2802,7 @@ function AuthoringWorkbench({
         message.error('保存失败：智能体名称已被占用，请换一个名称');
       } else {
         failedDraftSaveSequence.current = savingSequence;
-        message.error((error as Error).message || '草稿保存失败');
+        message.error(workflowFailureText(error, '草稿保存失败'));
       }
       throw error;
     }
@@ -2847,7 +2851,7 @@ function AuthoringWorkbench({
         setEditorSaveError(undefined);
         setConflict((current) => (current === 'draft' ? current : 'editor'));
       } else {
-        const reason = (error as Error).message || '画布布局保存失败';
+        const reason = workflowFailureText(error, '画布布局保存失败');
         setEditorSaveError(reason);
         message.error(reason);
       }
@@ -2972,7 +2976,7 @@ function AuthoringWorkbench({
       await saveDraft({ announceSuccess: false });
       setReleaseOpen(true);
     } catch (error) {
-      message.error((error as Error).message || '保存工作流失败，暂时不能发布');
+      message.error(workflowFailureText(error, '保存工作流失败，暂时不能发布'));
     }
   }
 
@@ -3253,7 +3257,7 @@ function AuthoringWorkbench({
       setConflict(undefined);
       message.info('已加载最新版本，本地修改已保留');
     } catch (error) {
-      message.error((error as Error).message || '加载最新版本失败');
+      message.error(workflowFailureText(error, '加载最新版本失败'));
     } finally {
       setConflictReloading(false);
     }
@@ -3345,7 +3349,7 @@ function AuthoringWorkbench({
       });
       setDraftProposal(proposal);
     } catch (error) {
-      setDraftError((error as Error).message || '生成草稿建议失败。');
+      setDraftError(workflowFailureText(error, '生成草稿建议失败。'));
     } finally {
       setDraftGenerating(false);
     }
@@ -3403,7 +3407,7 @@ function AuthoringWorkbench({
       });
       message.success('工作流名称已保存');
     } catch (error) {
-      message.error((error as Error).message || '工作流名称保存失败');
+      message.error(workflowFailureText(error, '工作流名称保存失败'));
     }
   }
 
@@ -3500,7 +3504,7 @@ function AuthoringWorkbench({
       applySpecUpdate(applyConversationalModelPin(current, pin));
       message.success(`已选择模型「${model.displayName || model.modelId}」`);
     } catch (error) {
-      message.error((error as Error).message || '模型选择失败');
+      message.error(workflowFailureText(error, '模型选择失败'));
       throw error;
     }
   }
@@ -4190,9 +4194,7 @@ function AuthoringWorkbench({
                         pendingCanvasDocumentRef.current = false;
                         const currentSpec = requireWorkflowSpec(specRef.current ?? activeSpec);
                         const currentEditor = editorRef.current ?? editor;
-                        const workflowChanged =
-                          stableCanonicalWorkflowJSON(nextSpec) !==
-                          stableCanonicalWorkflowJSON(currentSpec);
+                        const workflowChanged = !sameWorkflowSpec(nextSpec, currentSpec);
                         const editorChanged =
                           currentEditor === undefined ||
                           !sameEditorDocument(currentEditor, nextEditor);
@@ -4501,6 +4503,14 @@ function AuthoringWorkbench({
       ) : null}
     </ProPageContainer>
   );
+}
+
+function sameWorkflowSpec(left: WorkflowSpec, right: WorkflowSpec): boolean {
+  try {
+    return stableCanonicalWorkflowJSON(left) === stableCanonicalWorkflowJSON(right);
+  } catch (error) {
+    throw new Error(workflowFailureText(error, '工作流配置不符合规范'), { cause: error });
+  }
 }
 
 function uniqueNodeID(spec: WorkflowSpec, base: string) {

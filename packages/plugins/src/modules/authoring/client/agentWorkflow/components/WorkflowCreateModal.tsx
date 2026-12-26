@@ -21,6 +21,7 @@ import { ApiError } from '@keeco/shared/api';
 import { useCreateWorkflow } from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
 import { buildWorkflowKey } from '../authoringIdentity';
 import { createInitialWorkflowSpec } from '../model/agentDraftFactory';
+import { workflowFailureText } from '../model/workflowParseFailure';
 import { useContext, useState } from 'react';
 import { ChevronDown, Workflow as WorkflowIcon } from 'lucide-react';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
@@ -98,10 +99,10 @@ export function WorkflowCreateModal({
       onCreated(workflow);
     } catch (error) {
       if (error instanceof ApiError) {
-        void message.error(error.message || '工作流创建失败');
+        void message.error(workflowFailureText(error, '工作流创建失败'));
         return;
       }
-      void message.error((error as Error).message || '工作流创建失败');
+      void message.error(workflowFailureText(error, '工作流创建失败'));
     }
   }
 

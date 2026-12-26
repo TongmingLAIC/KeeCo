@@ -142,4 +142,18 @@ describe('collectPublishBlockers', () => {
 
     expect(blockers.find(({ code }) => code === 'model_required')?.message).toBe(expectedMessage);
   });
+
+  it('names an invalid agent spec in the UI language instead of echoing parser English', () => {
+    const spec = createInitialAgentSpec({
+      key: 'invalid-spec',
+      name: '损坏声明',
+      goal: '目标',
+      sandbox: false
+    });
+    spec.instructions.system = '';
+    const blockers = collectPublishBlockers({ spec, models: [] });
+    const blocker = blockers.find(({ code }) => code === 'agent_spec_invalid');
+    expect(blocker?.message).toContain('发布前配置未通过校验');
+    expect(blocker?.message).not.toMatch(/Invalid specification|expected|non-empty/);
+  });
 });
