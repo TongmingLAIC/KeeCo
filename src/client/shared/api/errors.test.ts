@@ -1662,6 +1662,75 @@ describe('authority, connection and highlight error code translations', () => {
   );
 });
 
+describe('gateway, model policy and video task error code translations', () => {
+  it.each([
+    ['quota_exceeded', '请求频率或模型供应商预算已达上限'],
+    ['billing_dispatch_expired', '请求在发出前已过期'],
+    ['model_protocol_mismatch', '所选模型不支持当前 API 协议'],
+    ['model_route_unavailable', '所选模型当前没有可用的供应商路由'],
+    ['provider_budget_operation_unverifiable', '此操作无法核验模型容量'],
+    ['provider_budget_pricing_unavailable', '暂时无法获取已核验的模型价格'],
+    ['provider_http_error', '模型服务拒绝了本次请求'],
+    ['provider_adapter_busy', '模型适配器正忙'],
+    ['provider_adapter_unavailable', '此主机无法运行模型适配器'],
+    ['provider_request_too_large', '超出模型适配器的输入上限'],
+    ['provider_unsupported_protocol', '模型服务不支持当前协议'],
+    ['provider_invalid_response', '模型服务返回了无效响应'],
+    ['provider_unreachable', '无法连接上游模型服务'],
+    ['model_revision_drift', '模型路由策略已变化'],
+    ['model_dlp_transport_unsupported', '当前音频或媒体通道尚不能完成该检查'],
+    ['model_dlp_input_denied', '本次输入未通过所用模型资源的内容检查'],
+    ['model_dlp_output_denied', '模型响应未通过内容检查'],
+    ['model_dlp_policy_unavailable', '无法读取所用模型资源的内容规则'],
+    ['gateway_auth_missing', '缺少网关 API Key'],
+    ['gateway_auth_invalid', '网关 API Key 无效或已被拒绝'],
+    ['gateway_quota_exceeded', '网关 API Key 的请求额度已用完'],
+    ['client_mtls_required', '要求双向 TLS 客户端证书'],
+    ['body_too_large', '请求内容超出网关大小限制'],
+    ['tools_forbidden', '禁止在请求中使用工具'],
+    ['personal_space_busy', '个人空间仍有进行中的任务或上传'],
+    ['account_closure_pending', '账号注销需要先结清其他成员身份与所有权'],
+    ['account_closure_blocked', '账号注销前需要完成所有权交接'],
+    ['video_idempotency_key_required', '视频请求缺少有效的幂等键'],
+    ['video_response_too_large', '视频服务返回的响应过大'],
+    ['video_result_type_invalid', '视频生成返回的文件类型无效'],
+    ['video_result_too_large', '视频生成返回的文件过大'],
+    ['video_result_empty', '视频生成返回的文件为空'],
+    ['video_result_unavailable', '视频结果暂不可用'],
+    ['video_artifact_owner_mismatch', '视频产物不属于当前账号或任务'],
+    ['video_lease_lost', '视频任务租约已失效'],
+    ['video_cancelled', '视频任务已取消'],
+    ['video_key_authority_unavailable', '视频任务凭据校验暂不可用'],
+    ['video_invalid_response', '视频服务返回了无效响应']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(409, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it.each([
+    ['model_route_unavailable', 503, 'Service Unavailable', '所选模型当前没有可用的供应商路由'],
+    ['provider_http_error', 502, 'Bad Gateway', '模型服务拒绝了本次请求'],
+    ['provider_unreachable', 502, 'Bad Gateway', '无法连接上游模型服务'],
+    ['gateway_auth_missing', 401, 'Unauthorized', '缺少网关 API Key'],
+    ['body_too_large', 413, 'Payload Too Large', '请求内容超出网关大小限制'],
+    ['personal_space_busy', 409, 'Conflict', '个人空间仍有进行中的任务或上传'],
+    ['video_lease_lost', 409, 'Conflict', '视频任务租约已失效']
+  ])(
+    'falls back to the translation for %s without a server message',
+    async (code, status, statusText, phrase) => {
+      const i18n = setupI18n('zh-CN');
+      await i18n.changeLanguage('zh-CN');
+      const error = new ApiError(status, statusText, { code });
+      expect(error.message).toContain(phrase);
+      expect(error.message).not.toContain(statusText);
+    }
+  );
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
