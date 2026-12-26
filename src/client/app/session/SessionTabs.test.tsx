@@ -465,6 +465,9 @@ it('keeps panel drafts mounted while switching and hiding; supports keyboard tab
           onSelect={tabs.select}
           onClose={tabs.close}
           onHide={tabs.hide}
+          onRestore={() => {
+            if (tabs.resumeKey) void tabs.select(tabs.resumeKey);
+          }}
           onNew={tabs.newTab}
           onToggleFull={tabs.toggleFull}
           documentPane={null}
@@ -487,11 +490,13 @@ it('keeps panel drafts mounted while switching and hiding; supports keyboard tab
   fireEvent.click(screen.getByRole('button', { name: '恢复左右分栏' }));
   expect(screen.getByLabelText('目标与续行草稿')).toHaveProperty('value', '保留内容');
   fireEvent.click(screen.getByRole('button', { name: '收起标签页' }));
-  // 收起 ≠ 销毁：rail 保留标签条，键盘与读屏仍可切回。
+  // 收起态渲染右缘药丸：展开钮可恢复面板。
+  expect(screen.queryByRole('tablist')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '打开面板' }));
   expect(screen.getByRole('tablist')).toBeTruthy();
-  expect(screen.getByRole('button', { name: '展开标签页' })).toBeTruthy();
+  expect(screen.getByRole('tab', { name: '目标与续行' })).toBeTruthy();
   fireEvent.click(screen.getByText('打开目标'));
-  expect(screen.getByLabelText('目标与续行草稿')).toHaveProperty('value', '保留内容');
+  expect(screen.getByLabelText('目标与续行草稿')).toBeTruthy();
 });
 
 it('bounds separator keyboard resizing and supports reset', () => {

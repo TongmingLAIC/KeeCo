@@ -197,6 +197,7 @@ export interface SessionComposerAdapterProps {
   workspaceCommands?: readonly import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerCommand[];
   workspaceCommandError?: string;
   workspaceAction?: AgentInputComposerExtensionAction | undefined;
+  workspaceActions?: readonly AgentInputComposerExtensionAction[];
   /** Hosts may arrange introductory content around the same complete composer. */
   renderSurface?: (surface: SessionComposerSurface) => JSX.Element;
   contributions?: readonly SessionComposerContribution[];
@@ -310,6 +311,7 @@ function SessionComposerContent({
   workspaceCommands = [],
   workspaceCommandError,
   workspaceAction,
+  workspaceActions = [],
   scope,
   contributions = [],
   session,
@@ -3062,6 +3064,7 @@ function SessionComposerContent({
             }
             extensionActions={[
               ...(workspaceAction ? [workspaceAction] : []),
+              ...workspaceActions,
               ...(localFolder.canChoose && !currentProjectId
                 ? [
                     {

@@ -724,7 +724,7 @@ function SessionLayoutHost({
     />
   );
   const historyContent = () => {
-    const tools = (!historyDevice || !navigation) && (
+    const tools = !historyDevice && (
       <div className="sess-history-tools">
         {tablet && navigation ? (
           <ListItemButton

@@ -657,13 +657,13 @@ it('groups an unassigned scheduled run with its task icon and collapsed default'
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   expect(screen.queryByRole('link', { name: '测试会话' })).toBeNull();
   fireEvent.click(toggle);
+  const section = screen.getByRole('region', { name: '定时任务运行记录' });
+  expect(within(section).queryByRole('link', { name: '测试会话' })).toBeNull();
+  const task = within(section).getByRole('button', { name: '测试会话' });
+  expect(task.closest('#scheduled-session-list')).not.toBeNull();
+  fireEvent.click(task);
   const link = screen.getByRole('link', { name: '测试会话' });
   expect(link.closest('#scheduled-session-list')).not.toBeNull();
-  expect(
-    within(link.closest('#scheduled-session-list') as HTMLElement).getByRole('button', {
-      name: '测试会话'
-    })
-  ).not.toBeNull();
   // The recent list stays empty: its heading collapses to an honest notice.
   expect(screen.getByRole('button', { name: '最近会话' }).getAttribute('aria-expanded')).toBe(
     'true'
@@ -685,6 +685,7 @@ it('links each occurrence of a recurring task to its own dated conversation', as
   fireEvent.click(await screen.findByRole('button', { name: '定时任务运行记录' }));
   const group = await screen.findByRole('region', { name: '定时任务运行记录' });
   const task = within(group).getByRole('button', { name: 'AI 工程周报' });
+  fireEvent.click(task);
   const links = within(group).getAllByRole('link');
   expect(links.map((link) => link.getAttribute('href'))).toEqual([
     '/session/newer',
@@ -708,6 +709,7 @@ it('shows the five most recent scheduled runs until more are requested', async (
   // The scheduled section ships collapsed; expanding it reveals the runs.
   fireEvent.click(await screen.findByRole('button', { name: '定时任务运行记录' }));
   const group = await screen.findByRole('region', { name: '定时任务运行记录' });
+  fireEvent.click(within(group).getByRole('button', { name: '测试会话' }));
   expect(within(group).getAllByRole('link')).toHaveLength(5);
   fireEvent.click(within(group).getByRole('button', { name: '显示更多' }));
   expect(within(group).getAllByRole('link')).toHaveLength(7);

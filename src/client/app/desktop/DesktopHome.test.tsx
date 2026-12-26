@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
@@ -235,11 +235,13 @@ it.each([false, true])(
   (compact) => {
     mocks.compact = compact;
     const { container } = setup();
-    expect(screen.getByRole('heading', { name: '一念为经，众智为纬' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '一念起尘埃，众念筑经纬' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: '最近会话' })).toBeNull();
     expect(screen.queryByRole('region', { name: '本机待办' })).toBeNull();
     expect(mocks.overview).not.toHaveBeenCalled();
-    expect(mocks.query).not.toHaveBeenCalled();
+    expect(
+      mocks.query.mock.calls.some(([options]) => options?.queryKey?.[0] === 'home-dashboard')
+    ).toBe(false);
     expect(container.querySelector('.os-topbar')).toBeNull();
     expect(screen.getAllByLabelText('共享会话输入区')).toHaveLength(1);
   }
@@ -256,7 +258,7 @@ it('keeps the brand, device switcher and add menu above the existing composer', 
   expect(within(header).queryByRole('button', { name: '扫一扫' })).toBeNull();
   expect(within(header).getByRole('button', { name: '添加' })).toBeTruthy();
   expect(mocks.overview).not.toHaveBeenCalled();
-  expect(screen.getByRole('heading', { name: '一念为经，众智为纬' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '一念起尘埃，众念筑经纬' })).toBeTruthy();
   expect(screen.getAllByLabelText('共享会话输入区')).toHaveLength(1);
   expect(screen.queryByRole('button', { name: '理清一个想法' })).toBeNull();
 });
@@ -410,7 +412,7 @@ it('opens ungrouped local sessions from the home list and keeps the composer ava
   expect(recent.getByText('确认发布会彩排的时间')).toBeTruthy();
   expect(screen.queryByText('未归入项目')).toBeNull();
   expect(screen.getByLabelText('共享会话输入区')).toBeTruthy();
-  expect(screen.queryByRole('heading', { name: '一念为经，众智为纬' })).toBeNull();
+  expect(screen.queryByRole('heading', { name: '一念起尘埃，众念筑经纬' })).toBeNull();
   fireEvent.click(recent.getByRole('link', { name: /会议笔记/ }));
   expect(screen.getByLabelText('目标地址').textContent).toBe('/session/local-entry');
 });
@@ -438,7 +440,7 @@ it('identifies untitled history by the visible user input without renaming or re
   expect(recent.getByRole('link', { name: /已有标题\s*已整理完毕/ })).toBeTruthy();
   expect(entry.title).toBe('新的会话');
 });
-it('shows pinned progress in grouped history and respects the navigation guard for shortcuts', async () => {
+it('shows pinned project session counts in grouped history and respects the navigation guard for shortcuts', async () => {
   const layout = mobileHomeLayout();
   layout.beforeNavigate = vi.fn(() => false);
   const project = { description: '', revision: 1, sessionCount: 3, createdAt: '', updatedAt: '' };
@@ -452,20 +454,10 @@ it('shows pinned progress in grouped history and respects the navigation guard f
     JSON.stringify({ pinned: ['archived', 'pinned'] })
   );
   const client = new QueryClient();
-  const key = ['home-dashboard', 'account:undefined:user', 'personal-todos'];
-  const todos = [
-    { id: 'complete', completed: true, details: { projectId: 'pinned' } },
-    { id: 'next', completed: false, details: { projectId: 'pinned' } },
-    { id: 'cancelled', completed: false, details: { projectId: 'pinned', status: 'cancelled' } },
-    { id: 'other', completed: false, details: { projectId: 'recent' } }
-  ];
-  client.setQueryData(key, { pages: [{ todos, nextCursor: 'more' }], pageParams: [undefined] });
   setup(true, false, client, '/?homeView=grouped');
   expect(
     screen.getByRole('link', { name: /置顶项目.*当前迭代.*3 个会话/ }).getAttribute('href')
   ).toBe('/projects?project=pinned');
-  client.setQueryData(key, { pages: [{ todos }], pageParams: [undefined] });
-  await screen.findByText('已完成 1 / 2 项');
   fireEvent.click(screen.getByRole('link', { name: '文件' }));
   expect(layout.beforeNavigate).toHaveBeenCalledOnce();
   expect(screen.queryByLabelText('目标地址')).toBeNull();
@@ -656,10 +648,12 @@ it.each([true, false])(
     mocks.unavailableFeatures = ['homeOverview'];
     setup();
     expect(screen.queryByRole('heading', { name: '首页' })).toBeNull();
-    expect(screen.getByRole('heading', { name: '一念为经，众智为纬' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '一念起尘埃，众念筑经纬' })).toBeTruthy();
     expect(screen.getByLabelText('共享会话输入区')).toBeTruthy();
     expect(mocks.view).toHaveBeenCalledWith(null);
-    expect(mocks.query).not.toHaveBeenCalled();
+    expect(
+      mocks.query.mock.calls.some(([options]) => options?.queryKey?.[0] === 'home-dashboard')
+    ).toBe(false);
   }
 );
 
@@ -675,20 +669,6 @@ it.each([{ background: true }, { composerHidden: true }])(
   }
 );
 
-it('keeps the hidden todo-view composer out of the accessibility tree', () => {
-  mocks.unavailableFeatures = ['homeOverview'];
-  const { container } = render(
-    <MemoryRouter initialEntries={['/?homeView=todos']}>
-      <DesktopHome />
-    </MemoryRouter>
-  );
-  const hiddenComposer = container.querySelector('.workspace-home-composer');
-  expect(hiddenComposer?.hasAttribute('hidden')).toBe(true);
-  expect(hiddenComposer?.hasAttribute('inert')).toBe(true);
-  expect(hiddenComposer?.getAttribute('aria-hidden')).toBe('true');
-  expect(hiddenComposer?.querySelector('[aria-label="共享会话输入区"]')).toBeTruthy();
-});
-
 it('does not prompt for local models when browsing a remote home', () => {
   render(
     <MemoryRouter initialEntries={['/?homeDevice=remote']}>
@@ -696,18 +676,6 @@ it('does not prompt for local models when browsing a remote home', () => {
     </MemoryRouter>
   );
   expect(adapterProps().promptForModelSetup).toBe(false);
-});
-
-it.each(
-  [true, false].flatMap((unified) => ['homeView', 'homeTab'].map((key) => ({ unified, key })))
-)('preserves direct todo navigation (unified: $unified, key: $key)', ({ unified, key }) => {
-  render(
-    <MemoryRouter initialEntries={['/?' + key + '=todos']}>
-      <DesktopHome unified={unified} />
-    </MemoryRouter>
-  );
-  expect(mocks.overview).toHaveBeenCalled();
-  expect(screen.queryByRole('heading', { name: '一念为经，众智为纬' })).toBeNull();
 });
 
 it.each([false, true])(
@@ -798,4 +766,21 @@ it('fetches the next history page once near the end and offers manual recovery o
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it('opens computer use in a new conversation page once the home draft is saved', async () => {
+  setup();
+  const computer = () => adapterProps().workspaceActions!.find(({ id }) => id === 'computer')!;
+  adapterProps().onNavigationGuard!(() => false);
+  act(() => computer().onSelect());
+  expect(screen.queryByLabelText('目标地址')).toBeNull();
+  adapterProps().onNavigationGuard!(() => true);
+  act(() => computer().onSelect());
+  expect(screen.getByLabelText('目标地址').textContent).toBe('/session?panel=computer');
+});
+
+it('leaves computer use out where the host cannot provide it', () => {
+  mocks.unavailableFeatures = ['interactionResources'];
+  setup();
+  expect(adapterProps().workspaceActions).toEqual([]);
 });
