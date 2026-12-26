@@ -1,4 +1,7 @@
 import type { ComponentType, ReactNode } from 'react';
+import type { LinkeeCommunityStatus } from '@keeco/contracts';
+
+export type CatalogCommunityStatus = LinkeeCommunityStatus | { enabled: false };
 
 export interface CatalogCommunity {
   packageKey: string;
@@ -9,6 +12,14 @@ export interface CatalogCommunity {
     category: 'skills' | 'agents' | 'plugins' | 'mcp';
     search: string;
     clear(): void;
+    section?: { limit: number; onViewMore: () => void };
+  }>;
+  Account: ComponentType<{
+    category: 'skills' | 'agents' | 'plugins' | 'mcp';
+    status: LinkeeCommunityStatus;
+    reload(): Promise<unknown>;
+    chipOnly?: boolean;
+    noticesOnly?: boolean;
   }>;
   useConnection(
     enabled: boolean,
@@ -21,5 +32,12 @@ export interface CatalogCommunity {
     isLoading: boolean;
     refetch(): Promise<unknown>;
     authorization: ReactNode;
+  };
+  useStatus(
+    enabled: boolean,
+    mode: 'installed' | 'use'
+  ): {
+    data: CatalogCommunityStatus | undefined;
+    refetch(): Promise<unknown>;
   };
 }

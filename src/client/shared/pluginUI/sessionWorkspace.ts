@@ -77,4 +77,9 @@ export interface SessionWorkspaceBinding {
   overlay?: ReactNode;
   desktopOnly?(tab: TabIdentity): boolean;
   renderTab?(tab: TabIdentity, actionsContainer: HTMLElement | null): ReactNode;
+  guide?(open: (tab: ContributedTab) => void): {
+    primaryAction?: { label: string; onClick: () => void };
+    openChanges?: () => void;
+    extraActions?: { key: string; label: string; onClick: () => void }[];
+  };
 }

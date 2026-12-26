@@ -1,6 +1,6 @@
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { optionalContribution } from '@keeco/shared/pluginUI/discovery';
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { isUserInvocableSkill, localizedAssetField } from '@keeco/contracts';
 import { ArrowUpRight } from 'lucide-react';
@@ -21,6 +21,7 @@ import { CapabilitySourceTag } from './CapabilitySourceTag';
 import { capabilityOriginLabel } from './capabilityOrigin';
 import { Link } from 'react-router-dom';
 import { capabilityHref } from './capabilities/capabilityNavigation';
+import { hostNavigate } from '@keeco/shared/pluginUI/hostNavigate';
 import { PluginDetailLayout } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { PluginCatalogStatus } from './PluginCatalogStatus';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
@@ -218,6 +219,16 @@ export function InstalledSkillSection({
                     <Link
                       to="/session"
                       state={{ launchInstalledSkill: { ...row.nativeSelection, name: row.name } }}
+                      onClick={(event) => {
+                        // Inside the market main tab the private router owns no
+                        // /session route; hand the launch to the host router.
+                        if (
+                          hostNavigate('/session', {
+                            launchInstalledSkill: { ...row.nativeSelection, name: row.name }
+                          })
+                        )
+                          event.preventDefault();
+                      }}
                     >
                       {copy('在会话中使用')}
                     </Link>
@@ -390,10 +401,20 @@ type Registry = ReturnType<typeof useSkillRegistry>;
 
 export function CreatedSkills({
   registry,
-  frameworkOwner
+  frameworkOwner,
+  localOnly = false,
+  authoredOnly = false,
+  sectionTitle,
+  controls
 }: {
   registry: Registry;
   frameworkOwner: string | undefined;
+  /** Three-section mode: the caller splits the two groups around the KeeCo
+      内置 section, so each half renders on its own. */
+  localOnly?: boolean;
+  authoredOnly?: boolean;
+  sectionTitle?: string;
+  controls?: ReactNode;
 }) {
   const { created: query, createdRows: rows } = registry;
   if (query.isError)
@@ -403,16 +424,20 @@ export function CreatedSkills({
     ({ skill }) => skill.origin === 'authored' || skill.key?.startsWith('creator.')
   );
   const local = rows.filter((row) => !authored.includes(row));
-  const groups = [
-    [copy('本机技能'), local],
-    [copy('KeeCo 创建的技能'), authored]
-  ] as const;
+  const groups: Array<[string, typeof rows]> = localOnly
+    ? [[sectionTitle ?? copy('本机技能'), local]]
+    : authoredOnly
+      ? [[sectionTitle ?? copy('KeeCo 创建的技能'), authored]]
+      : [
+          [copy('本机技能'), local],
+          [copy('KeeCo 创建的技能'), authored]
+        ];
   return (
     <>
       {groups.map(
         ([title, group]) =>
           group.length > 0 && (
-            <CapabilityList key={title} title={title}>
+            <CapabilityList key={title} title={title} controls={controls}>
               {group.map(({ skill, name, description }) => (
                 <CapabilityListItem
                   key={skill.id}

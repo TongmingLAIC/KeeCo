@@ -8,6 +8,11 @@ import type { DirectoryProject } from '../session/SessionDirectory';
 import type { SessionSummary } from '../session/types';
 
 export type ProjectFileAction = (path: string) => (() => void) | undefined;
+export interface LocalFolderSelection {
+  token: string;
+  path: string;
+  name: string;
+}
 interface SessionProjects {
   mobileDirectory(opts: {
     catalog: { projects: ProjectView[]; loading: boolean; error: string };

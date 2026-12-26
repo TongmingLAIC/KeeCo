@@ -8,10 +8,16 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { FileEditingTab, useDirtyFileTabs } from '@keeco/components/advanced/FileEditingState';
 import {
   DocumentViewActive,
-  DocumentViewRestoreFocus
+  DocumentViewRestoreFocus,
+  type DocumentPaneResize
 } from '@keeco/shared/pluginUI/sessionDocuments';
 import { useTabReorder } from './useTabReorder';
-import { tabCloseMenu, tabCloseTargets, type TabCloseAction } from './workspaceTabActions';
+import {
+  canCloseWorkspaceTab,
+  tabCloseMenu,
+  tabCloseTargets,
+  type TabCloseAction
+} from './workspaceTabActions';
 import { EditorActionBar } from '@keeco/components/advanced/EditorActionBar';
 import {
   EditorTab,
@@ -24,29 +30,45 @@ import { Drawer, NameAvatar, SplitHandle } from '@keeco/components/basic';
 import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
-  GitBranch,
   AppWindow,
   ChevronDown,
   X,
+  NotebookPen,
+  Globe,
+  Monitor,
   FileDiff,
+  FolderTree,
+  Package,
   FileText,
+  GitBranch,
+  GitPullRequest,
   Maximize2,
   Minimize2,
+  Plus,
+  Settings,
   Target,
   Users,
   ListTree,
-  PanelRightClose
+  PanelRightClose,
+  PanelRightOpen,
+  TerminalSquare,
+  Ellipsis,
+  Store,
+  FolderKanban,
+  LibraryBig,
+  Bot
 } from 'lucide-react';
-import type { DocumentPaneResize } from '@keeco/shared/pluginUI/sessionDocuments';
-import { type SessionTab } from './useWorkspaceTabs';
+import { mainPanelTabKinds, type SessionTab } from './useWorkspaceTabs';
 import '../session/SessionTabs.css';
-import { WorkspaceTabMenu } from './WorkspaceTabMenu';
+import { WorkspaceNewTabButton, type WorkspaceCapabilityItem } from './WorkspaceNewTabButton';
 import { workspaceTabFileName, workspaceTabFileType } from './workspaceTabFileType';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { workspaceTabLabel } from './workspaceTabLabel';
-import { WorkspaceTabVisibility } from './WorkspaceTabVisibility';
+import { WorkspaceTabVisibility, useWorkspaceTabVisible } from './WorkspaceTabVisibility';
 import { tabPresentation } from './workspaceTabRegistry';
+import type { WorkspaceTool } from '@keeco/shared/pluginUI/workspaceTabs';
 import { workspaceResourcePolicy } from './workspaceResourceRegistry';
+import { workspaceResourceContribution } from './WorkspaceResourceContributions';
 import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
 
 const toolIcons = {
@@ -55,14 +77,55 @@ const toolIcons = {
   participants: Users,
   collaboration: ListTree,
   fork: GitBranch,
-  plugin: AppWindow
+  plugin: AppWindow,
+  start: Plus
 };
+
+/* The collapsed pill shows each tab's strip identity icon. */
+function collapsedTabIcon(tab: SessionTab) {
+  if (tab.kind === 'resource')
+    return workspaceResourceContribution(tab.provider)?.Icon ?? AppWindow;
+  if (tab.kind in toolIcons) return toolIcons[tab.kind as keyof typeof toolIcons];
+  switch (tab.kind) {
+    case 'plugin':
+      return AppWindow;
+    case 'whiteboard':
+      return NotebookPen;
+    case 'interaction-resource':
+      return tab.resourceKind === 'browser' ? Globe : Monitor;
+    case 'repository-review':
+    case 'repository-comparison':
+      return GitPullRequest;
+    case 'project-environment':
+      return Package;
+    case 'project-files':
+    case 'editor-container':
+      return FolderTree;
+    case 'market':
+      return Store;
+    case 'project-details':
+      return FolderKanban;
+    case 'materials':
+      return LibraryBig;
+    case 'kee':
+      return Bot;
+    case 'settings':
+      return Settings;
+    case 'browser-container':
+      return Globe;
+    case 'terminal-container':
+      return TerminalSquare;
+    default:
+      return FileText;
+  }
+}
 export function WorkspaceTabs({
   scopeToken,
   tabs,
   active,
   full,
   resize,
+  subTabs,
   onSelect,
   onPin,
   onRename,
@@ -72,20 +135,26 @@ export function WorkspaceTabs({
   onReopen,
   onReorder,
   onHide,
+  onRestore,
   onEmptyFocus,
-  openItems,
+  onNew,
+  onNewResource,
   onToggleFull,
   renderTab,
   documentPane,
   documentTabKey,
   directoryTab,
-  hideLabel
+  hideLabel,
+  capabilities,
+  onOpenCapability
 }: {
   scopeToken?: object;
   tabs: SessionTab[];
   active: string | null;
   full: boolean;
   resize?: DocumentPaneResize;
+  /** Nested container tabs; only their dirty preview pinning rides on the strip. */
+  subTabs?: SessionTab[];
   onSelect: (key: string) => void | boolean | Promise<void | boolean>;
   onPin?: (key: string) => void;
   onRename?: (key: string, title: string) => Promise<void>;
@@ -95,27 +164,46 @@ export function WorkspaceTabs({
   onReopen?: () => void;
   onReorder?: (key: string, target: string, after: boolean) => void;
   onHide: () => void;
+  /** Collapsed-rail restore: brings back the last viewed tab instead of hiding. */
+  onRestore?: () => void;
   onEmptyFocus?: () => void;
-  /** Phones have no tab strip; this sheet lists what is open. */
-  openItems?: { open: boolean; onOpenChange: (open: boolean) => void };
+  onNew?: (full?: boolean) => void;
+  onNewResource?: (kind: WorkspaceTool) => void;
   onToggleFull?: () => void;
   renderTab: (tab: SessionTab, actionsContainer: HTMLElement | null) => ReactNode;
   documentPane: ReactNode | ((actionsContainer: HTMLElement | null) => ReactNode);
   documentTabKey?: string;
   directoryTab?: { title: string; tabId: string; panelId: string; toolbar: ReactNode };
   hideLabel?: string;
+  /** Declared main-tab capabilities for the "+" popup; the session tool panel supplies them. */
+  capabilities?: readonly WorkspaceCapabilityItem[];
+  onOpenCapability?: (key: string) => void;
 }) {
   useInterfaceLanguage();
   const id = useId();
   const compact = useMobileForm();
+  const tabVisible = useWorkspaceTabVisible();
   const retained = useRetainedPortal();
   const selected = tabs.find((tab) => tab.key === active);
+  const canAddTab = !tabs.some((tab) => tab.kind === 'start');
+  // The start guide is a function state, not a strip tab: the "+" button at the
+  // strip's end opens it, so it never renders as (or competes with) a real tab.
+  const stripTabs = tabs.filter((tab) => tab.kind !== 'start');
+  // 收起 ≠ 销毁：桌面收起后标签条留在读屏树里（slim rail），键盘仍可切回；
+  // 无任何标签或窄屏 compact 仍整体隐藏。
+  const collapsedRail = !compact && !active && stripTabs.length > 0;
+  const railFocusKey = collapsedRail ? stripTabs[0]?.key : undefined;
+  const stripIndex = new Map<string, number>();
+  {
+    let index = 0;
+    for (const tab of stripTabs) stripIndex.set(tab.key, index++);
+  }
   const tabList = useRef<HTMLDivElement>(null);
   const dirtyTabs = useDirtyFileTabs();
   useEffect(() => {
-    for (const tab of tabs)
-      if (dirtyTabs.has(tab.key) && tabPresentation(tab).preview) onPin?.(tab.key);
-  }, [tabs, dirtyTabs, onPin]);
+    for (const tab of [...tabs, ...(subTabs ?? [])])
+      if (tab.kind === 'project-file' && tab.preview && dirtyTabs.has(tab.key)) onPin?.(tab.key);
+  }, [tabs, subTabs, dirtyTabs, onPin]);
   const sorting = useTabReorder(tabList, onReorder, scopeToken, Boolean(active) && !compact);
   const closing = useRef<{ scopeToken?: object } | null>(null);
   const closedFocus = useRef<string | null>(null);
@@ -199,10 +287,10 @@ export function WorkspaceTabs({
       ['ArrowLeft', 'ArrowRight'].includes(event.key) &&
       onReorder
     ) {
-      const index = tabs.findIndex((tab) => tab.key === key);
+      const index = stripTabs.findIndex((tab) => tab.key === key);
       if (index < 0) return;
       event.preventDefault();
-      const target = tabs[index + (event.key === 'ArrowLeft' ? -1 : 1)];
+      const target = stripTabs[index + (event.key === 'ArrowLeft' ? -1 : 1)];
       if (target) onReorder(key, target.key, event.key === 'ArrowRight');
       return;
     }
@@ -269,21 +357,58 @@ export function WorkspaceTabs({
               }}
             />
           )}
-          {tabs.map((tab, index) => {
+          {stripTabs.map((tab, index) => {
             const label = workspaceTabLabel(tab, tabs);
             const details = tabPresentation(tab, tabs);
             const site = details.site;
             const fileType = workspaceTabFileType(tab);
             const Icon =
               tab.kind === 'resource'
-                ? (workspaceResourcePolicy(tab.provider)?.Icon ?? AppWindow)
-                : (details.icon ?? toolIcons[tab.kind as keyof typeof toolIcons] ?? FileText);
+                ? (workspaceResourceContribution(tab.provider)?.Icon ?? AppWindow)
+                : tab.kind in toolIcons
+                  ? toolIcons[tab.kind as keyof typeof toolIcons]
+                  : tab.kind === 'plugin'
+                    ? AppWindow
+                    : tab.kind === 'whiteboard'
+                      ? NotebookPen
+                      : tab.kind === 'interaction-resource'
+                        ? tab.resourceKind === 'browser'
+                          ? Globe
+                          : Monitor
+                        : tab.kind === 'repository-review' || tab.kind === 'repository-comparison'
+                          ? GitPullRequest
+                          : tab.kind === 'project-environment'
+                            ? Package
+                            : tab.kind === 'project-files'
+                              ? FolderTree
+                              : tab.kind === 'market'
+                                ? Store
+                                : tab.kind === 'project-details'
+                                  ? FolderKanban
+                                  : tab.kind === 'materials'
+                                    ? LibraryBig
+                                    : tab.kind === 'kee'
+                                      ? Bot
+                                      : tab.kind === 'settings'
+                                        ? Settings
+                                        : tab.kind === 'start'
+                                          ? Plus
+                                          : tab.kind === 'editor-container'
+                                            ? FolderTree
+                                            : tab.kind === 'browser-container'
+                                              ? Globe
+                                              : tab.kind === 'terminal-container'
+                                                ? TerminalSquare
+                                                : FileText;
             return (
               <EditorTabMenu
                 key={tab.key}
                 trigger={['contextMenu']}
                 menu={{
                   items: [
+                    ...(onNew && canAddTab
+                      ? [{ key: 'new', label: interfaceCopy('新建标签页') }]
+                      : []),
                     ...(onOpen ? [{ key: 'open', label: interfaceCopy('打开文件…') }] : []),
                     ...(onReopen
                       ? [{ key: 'reopen', label: interfaceCopy('重新打开已关闭的标签页') }]
@@ -294,13 +419,15 @@ export function WorkspaceTabs({
                     ...tabCloseMenu(tabs, tab.key)
                   ],
                   onClick: ({ key }) =>
-                    key === 'reopen'
-                      ? onReopen?.()
-                      : key === 'pin-preview'
-                        ? onPin?.(tab.key)
-                        : key === 'open'
-                          ? onOpen?.()
-                          : void close(tab.key, key as TabCloseAction)
+                    key === 'new'
+                      ? onNew?.()
+                      : key === 'reopen'
+                        ? onReopen?.()
+                        : key === 'pin-preview'
+                          ? onPin?.(tab.key)
+                          : key === 'open'
+                            ? onOpen?.()
+                            : void close(tab.key, key as TabCloseAction)
                 }}
               >
                 <EditorTab
@@ -351,11 +478,14 @@ export function WorkspaceTabs({
                     )
                   }
                   selected={active === tab.key}
-                  onClose={() => void close(tab.key)}
+                  onClose={
+                    canCloseWorkspaceTab(tabs, tab.key) ? () => void close(tab.key) : undefined
+                  }
                   tabProps={{
                     id: `${id}-tab-${index}`,
                     'aria-controls': `${id}-panel-${index}`,
-                    tabIndex: active === tab.key ? 0 : -1,
+                    // 收起 rail 里没有选中标签：首标签保留 Tab 停留点。
+                    tabIndex: active === tab.key || tab.key === railFocusKey ? 0 : -1,
                     onClick: () => {
                       void onSelect(tab.key);
                     },
@@ -367,15 +497,26 @@ export function WorkspaceTabs({
             );
           })}
         </EditorTabList>
-        {(directoryTab ? tabs.length > 0 || onReopen : tabs.length > 1) && (
-          <WorkspaceTabMenu
+        {(onNew || tabs.length > 0 || (directoryTab ? onReopen : onOpen)) && (
+          <WorkspaceNewTabButton
+            // The "+" button is a permanent strip-tail function button, never a
+            // tab; clicking while the guide is open refocuses the guide.
+            onNew={capabilities?.length ? undefined : onNew}
+            onNewResource={onNewResource}
+            showMenu
             onOpen={onOpen}
             onReopen={onReopen}
             dirtyTabs={dirtyTabs}
+            allTabs={tabs}
             onClose={active ? (action) => void close(active, action) : undefined}
-            tabs={tabs.map((tab) => ({ ...tab, title: workspaceTabLabel(tab, tabs).label }))}
+            tabs={stripTabs.map((tab) => ({
+              ...tab,
+              title: workspaceTabLabel(tab, tabs).label
+            }))}
             active={active}
             onSelect={onSelect}
+            capabilities={capabilities}
+            onOpenCapability={onOpenCapability}
           />
         )}
         <span className="workspace-tab-controls-spacer" aria-hidden />
@@ -392,11 +533,19 @@ export function WorkspaceTabs({
         {(!directoryTab || active) && (
           <EditorTabAction
             htmlType="button"
-            aria-label={hideLabel ?? interfaceCopy('收起标签页')}
-            title={hideLabel ?? interfaceCopy('收起标签页')}
-            onClick={onHide}
+            aria-label={
+              active || directoryTab
+                ? (hideLabel ?? interfaceCopy('收起标签页'))
+                : interfaceCopy('展开标签页')
+            }
+            title={
+              active || directoryTab
+                ? (hideLabel ?? interfaceCopy('收起标签页'))
+                : interfaceCopy('展开标签页')
+            }
+            onClick={active || directoryTab || !onRestore ? onHide : onRestore}
           >
-            <PanelRightClose size={17} />
+            {active || directoryTab ? <PanelRightClose size={17} /> : <PanelRightOpen size={17} />}
           </EditorTabAction>
         )}
       </EditorTabHeader>
@@ -405,8 +554,9 @@ export function WorkspaceTabs({
   const content = (
     <aside
       className="sess-tabs"
-      aria-label={interfaceCopy(compact ? '工作区' : '会话协作标签页')}
-      hidden={!active}
+      aria-label={interfaceCopy(compact ? '工作区' : '工具面板')}
+      hidden={!active && !collapsedRail}
+      data-collapsed={collapsedRail || undefined}
       data-resizing={resizing}
       onPointerDownCapture={() => setKeyboardTarget(undefined)}
       onKeyDownCapture={(event) => {
@@ -500,8 +650,76 @@ export function WorkspaceTabs({
           }}
         />
       ) : null}
-      {!compact && !directoryTab && renderHeader()}
-      <div className="sess-tab-workspace">
+      {collapsedRail && (
+        <div
+          className="workspace-collapse-pill"
+          role="toolbar"
+          aria-label={interfaceCopy('收起的标签页')}
+        >
+          {(() => {
+            const panelTabs = stripTabs.filter((tab) =>
+              (mainPanelTabKinds as readonly string[]).includes(tab.kind)
+            );
+            const visible = panelTabs.slice(0, 4);
+            if (!panelTabs.length)
+              return onRestore ? (
+                <EditorTabAction
+                  htmlType="button"
+                  aria-label={interfaceCopy('打开面板')}
+                  title={interfaceCopy('打开面板')}
+                  onClick={onRestore}
+                >
+                  <PanelRightOpen size={17} />
+                </EditorTabAction>
+              ) : null;
+            return (
+              <>
+                {onRestore && (
+                  <EditorTabAction
+                    htmlType="button"
+                    aria-label={interfaceCopy('展开标签页')}
+                    title={interfaceCopy('展开标签页')}
+                    onClick={onRestore}
+                  >
+                    <PanelRightOpen size={17} />
+                  </EditorTabAction>
+                )}
+                {visible.map((tab) => {
+                  const label = workspaceTabLabel(tab, tabs);
+                  const Icon = collapsedTabIcon(tab);
+                  return (
+                    <EditorTabAction
+                      key={tab.key}
+                      htmlType="button"
+                      aria-label={label.label}
+                      title={label.label}
+                      onClick={() => void onSelect(tab.key)}
+                    >
+                      <Icon size={16} />
+                    </EditorTabAction>
+                  );
+                })}
+                {panelTabs.length > visible.length && onRestore && (
+                  <EditorTabAction
+                    htmlType="button"
+                    aria-label={interfaceCopy('更多标签页')}
+                    title={interfaceCopy('展开标签页')}
+                    onClick={onRestore}
+                  >
+                    <Ellipsis size={16} />
+                  </EditorTabAction>
+                )}
+              </>
+            );
+          })()}
+        </div>
+      )}
+      {!compact && !directoryTab && !collapsedRail && renderHeader()}
+      <div
+        className="sess-tab-workspace"
+        hidden={collapsedRail}
+        style={collapsedRail ? { display: 'none' } : undefined}
+      >
         <div className="sess-tab-workspace-content">
           {!mobileReader && (
             <EditorActionBar
@@ -514,9 +732,9 @@ export function WorkspaceTabs({
           {tabs
             .filter(
               (tab) =>
-                tabPresentation(tab).actionBar ||
+                tab.kind === 'git' ||
                 (!mobileReader &&
-                  (tab.kind === 'file' || tab.kind === 'artifact' || tabPresentation(tab).fileName))
+                  (tab.kind === 'file' || tab.kind === 'artifact' || tab.kind === 'project-file'))
             )
             .map((tab) => {
               if (!actionRefs.current.has(tab.key))
@@ -541,17 +759,63 @@ export function WorkspaceTabs({
                 className="sess-tab-panel"
                 role={panelRole}
                 tabIndex={-1}
-                id={`${id}-panel-${index}`}
-                aria-labelledby={compact ? id + '-title' : `${id}-tab-${index}`}
+                id={`${id}-panel-${stripIndex.get(tab.key) ?? `x${index}`}`}
+                aria-labelledby={
+                  stripIndex.has(tab.key)
+                    ? compact
+                      ? id + '-title'
+                      : `${id}-tab-${stripIndex.get(tab.key)}`
+                    : undefined
+                }
                 hidden={active !== tab.key}
                 key={tab.key}
               >
+                {compact && tab.kind === 'start' && active === tab.key && tabs.length > 1 && (
+                  <section
+                    className="workspace-mobile-open-items"
+                    aria-label={interfaceCopy('已打开')}
+                  >
+                    <h2>{interfaceCopy('已打开')}</h2>
+                    {tabs
+                      .filter((item) => item.kind !== 'start')
+                      .map((item) => {
+                        const title = workspaceTabLabel(item, tabs).label;
+                        return (
+                          <div key={item.key}>
+                            <Button type="text" onClick={() => void onSelect(item.key)}>
+                              {dirtyTabs.has(item.key)
+                                ? interfaceCopy('{{v0}} · 未保存', { v0: title })
+                                : title}
+                            </Button>
+                            {canCloseWorkspaceTab(tabs, item.key) && (
+                              <Button
+                                type="text"
+                                aria-label={interfaceCopy('关闭{{v0}}', { v0: title })}
+                                onClick={() => void close(item.key)}
+                              >
+                                <X size={16} aria-hidden />
+                              </Button>
+                            )}
+                          </div>
+                        );
+                      })}
+                  </section>
+                )}
                 <PageErrorBoundary
                   pageLabel={workspaceTabLabel(tab, tabs).label}
                   loadingSize={tab.kind === 'file' ? 40 : undefined}
                   loadingLabel={tab.kind === 'file' ? interfaceCopy('正在读取文件…') : undefined}
                   resetKey={tab.key}
-                  collectLoadFailures={compact || !tabPresentation(tab).handlesLoadFailure}
+                  collectLoadFailures={
+                    compact || tab.kind !== 'interaction-resource' || tab.resourceKind !== 'browser'
+                  }
+                  // Container panes own their inner sub-panel loading surfaces; the nested
+                  // strip must stay reachable (not aria-hidden) while content settles.
+                  loadingBoundary={
+                    tab.kind !== 'editor-container' &&
+                    tab.kind !== 'browser-container' &&
+                    tab.kind !== 'terminal-container'
+                  }
                 >
                   <FileEditingTab tabKey={tab.key}>
                     <WorkspaceTabVisibility
@@ -569,9 +833,13 @@ export function WorkspaceTabs({
             className="sess-tab-panel sess-tab-document"
             hidden={!documentActive}
             role={documentIndex >= 0 ? panelRole : undefined}
-            id={`${id}-panel-${documentIndex}`}
+            id={`${id}-panel-${stripIndex.get(documentTabKey ?? '') ?? `x${documentIndex}`}`}
             aria-labelledby={
-              documentIndex < 0 ? undefined : compact ? id + '-title' : `${id}-tab-${documentIndex}`
+              documentIndex < 0 || !stripIndex.has(documentTabKey ?? '')
+                ? undefined
+                : compact
+                  ? id + '-title'
+                  : `${id}-tab-${stripIndex.get(documentTabKey ?? '')}`
             }
           >
             <DocumentViewActive.Provider value={documentActive}>
@@ -588,7 +856,12 @@ export function WorkspaceTabs({
     selected &&
     (['file', 'artifact', 'document'].includes(selected.kind) ||
       !!tabPresentation(selected).fileName);
-  const title = compact && selected ? workspaceTabLabel(selected, tabs).label : undefined;
+  const title =
+    compact && selected
+      ? selected.kind === 'start'
+        ? interfaceCopy('工具')
+        : workspaceTabLabel(selected, tabs).label
+      : undefined;
   const heading = <span id={id + '-title'}>{title}</span>;
   const backLabel = hideLabel ?? interfaceCopy('返回会话');
   const slot = <div className="workspace-tabs-slot" ref={retained.mount} />;
@@ -624,59 +897,9 @@ export function WorkspaceTabs({
   ) : (
     slot
   );
-  const sheet = openItems && compact && (
-    <Drawer
-      placement="bottom"
-      overlaySize="compact"
-      bodyLayout="canvas"
-      open={openItems.open}
-      onClose={() => openItems.onOpenChange(false)}
-      destroyOnHidden
-      rootClassName="workspace-reader-sheet"
-      title={interfaceCopy('已打开')}
-      closable={false}
-      extra={
-        <Button
-          htmlType="button"
-          className="workspace-reader-return"
-          onClick={() => openItems.onOpenChange(false)}
-        >
-          <ChevronDown size={18} aria-hidden />
-          {backLabel}
-        </Button>
-      }
-    >
-      <section className="workspace-mobile-open-items" aria-label={interfaceCopy('已打开')}>
-        {tabs.map((item) => {
-          const title = workspaceTabLabel(item, tabs).label;
-          return (
-            <div key={item.key}>
-              <Button
-                type="text"
-                onClick={() => {
-                  openItems.onOpenChange(false);
-                  void onSelect(item.key);
-                }}
-              >
-                {dirtyTabs.has(item.key) ? interfaceCopy('{{v0}} · 未保存', { v0: title }) : title}
-              </Button>
-              <Button
-                type="text"
-                aria-label={interfaceCopy('关闭{{v0}}', { v0: title })}
-                onClick={() => void close(item.key)}
-              >
-                <X size={16} aria-hidden />
-              </Button>
-            </div>
-          );
-        })}
-      </section>
-    </Drawer>
-  );
   return (
     <>
-      {sheet}
-      {directoryTab && !compact && (
+      {directoryTab && !compact && tabVisible && (
         <WindowToolbar className="files-workbench-chrome">
           {renderHeader()}
           {!active && directoryTab.toolbar}

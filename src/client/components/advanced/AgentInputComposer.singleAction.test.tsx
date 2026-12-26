@@ -209,7 +209,7 @@ it('shows selected plugin operations as one removable chip while retaining the o
   expect(onToggle).toHaveBeenCalledWith(items[1], false);
 });
 
-it('places the error bar above the project toolbar and keeps the draft after dismiss or retry', () => {
+it('places the error notice in the project toolbar row and keeps the draft after dismiss or retry', () => {
   const onAction = vi.fn();
   const onDismiss = vi.fn();
   const onSubmit = vi.fn();
@@ -231,7 +231,7 @@ it('places the error bar above the project toolbar and keeps the draft after dis
   const panel = container.querySelector('.agent-home-composer');
   expect(panel).toBeTruthy();
   expect(panel!.contains(bar)).toBe(false);
-  expect(bar.compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(toolbar.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(toolbar.compareDocumentPosition(panel!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(bar.textContent).toContain('发送失败，草稿已保留');
   fireEvent.click(screen.getByRole('button', { name: '重试' }));

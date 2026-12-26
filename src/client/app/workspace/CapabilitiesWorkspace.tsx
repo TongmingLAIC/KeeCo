@@ -1,16 +1,17 @@
-import { createContext, useContext, useId, useLayoutEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useId, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { SidebarItemButton, SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
+import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import { Badge } from '@keeco/components/basic';
 import { ContentLoadingIsolation } from '@keeco/components/basic/ContentLoadingBoundary';
+import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { defaultThemePackageId } from '@keeco/shared/theme';
 import { useAppSitePreferences } from '../sitePreferences';
 import { capabilitySection, capabilitySections } from './capabilitySections';
 import { useMobileCapabilitySections } from './useMobileCapabilitySections';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
-import { marketPluginsPath, marketRootPath } from '@keeco/shared/menu/marketRoutes';
+import { marketRootPath } from '@keeco/shared/menu/marketRoutes';
 import { CatalogRuntimeSidebar } from '@keeco/shared/pluginUI/catalogDetail';
 import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
 import { MobileChromeScope, useMobilePageChrome } from '@keeco/components/mobile/MobileShell';
@@ -74,53 +75,19 @@ export function CapabilityCatalogHeader({
   return target ? createPortal(header, target) : header;
 }
 
-const SidebarSlot = createContext<HTMLDivElement | null>(null);
-function ManageInstalledLabel() {
-  return (
-    <>
-      <CapabilityIcon name="settings" />
-      <span>{interfaceCopy('管理已安装能力')}</span>
-    </>
-  );
-}
-
-export function CapabilitySidebarContent({ children }: { children: ReactNode }) {
-  const slot = useContext(SidebarSlot);
-  const id = useId();
-  const [expanded, setExpanded] = useState(false);
-  useLayoutEffect(() => {
-    if (expanded) slot?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }, [expanded, slot]);
-  if (!slot || !children) return null;
-  return createPortal(
-    <>
-      <SidebarItemButton
-        kind="disclosure"
-        appearance="management"
-        className="capability-manage"
-        aria-expanded={expanded}
-        aria-controls={id}
-        onClick={() => setExpanded((open) => !open)}
-      >
-        <ManageInstalledLabel />
-      </SidebarItemButton>
-      <div id={id} hidden={!expanded} className="capability-shortcuts">
-        {children}
-      </div>
-    </>,
-    slot
-  );
-}
 export function CapabilitiesWorkspace({
   children,
-  editor
+  editor,
+  embedded = false
 }: {
   children: ReactNode;
-  editor?: string;
+  editor?: 'agents' | 'workflows';
+  /** Dock-panel mode: category navigation becomes a horizontal tab row. */
+  embedded?: boolean;
 }) {
   const [heading, setHeading] = useState<HTMLDivElement | null>(null);
-  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const [runtimeSlot, setRuntimeSlot] = useState<HTMLDivElement | null>(null);
+  const tabsId = useId();
   useInterfaceLanguage();
   const { themePackageId } = useAppSitePreferences();
   const location = useLocation();
@@ -159,6 +126,39 @@ export function CapabilitiesWorkspace({
       aria-hidden
     />
   );
+  if (embedded)
+    return (
+      <div className="capabilities-workspace" data-embedded>
+        <div className="capabilities-main">
+          <nav className="capabilities-panel-nav" aria-label={interfaceCopy('能力分类')}>
+            <ViewTabs
+              id={tabsId}
+              label={interfaceCopy('能力分类')}
+              value={selected?.key ?? 'plugins'}
+              onChange={(key) => navigate(`/market/${key}`)}
+              items={capabilitySections.map(({ key, label }) => ({
+                key,
+                label:
+                  key === 'plugins' ? (
+                    <>
+                      {interfaceCopy(label)}
+                      {updateBadge}
+                    </>
+                  ) : (
+                    interfaceCopy(label)
+                  )
+              }))}
+            />
+          </nav>
+          <div ref={setHeading} />
+          <div className="capabilities-content">
+            <ContentLoadingIsolation>
+              <HeadingSlot.Provider value={heading}>{children}</HeadingSlot.Provider>
+            </ContentLoadingIsolation>
+          </div>
+        </div>
+      </div>
+    );
   return (
     <div
       className="capabilities-workspace"
@@ -204,14 +204,6 @@ export function CapabilitiesWorkspace({
               </SidebarLink>
             ))}
           </nav>
-          <div className="capability-installed" ref={setSlot} />
-          <SidebarLink
-            appearance="management"
-            className="capability-manage"
-            to={marketPluginsPath + '?view=installed'}
-          >
-            <ManageInstalledLabel />
-          </SidebarLink>
         </aside>
       )}
       <div className="capabilities-main">
@@ -223,13 +215,11 @@ export function CapabilitiesWorkspace({
         >
           <ContentLoadingIsolation>
             <HeadingSlot.Provider value={heading}>
-              <SidebarSlot.Provider value={slot}>
-                <CatalogRuntimeSidebar.Provider
-                  value={sidebarCollapsed || compact ? null : runtimeSlot}
-                >
-                  <MobileChromeScope>{children}</MobileChromeScope>
-                </CatalogRuntimeSidebar.Provider>
-              </SidebarSlot.Provider>
+              <CatalogRuntimeSidebar.Provider
+                value={sidebarCollapsed || compact ? null : runtimeSlot}
+              >
+                <MobileChromeScope>{children}</MobileChromeScope>
+              </CatalogRuntimeSidebar.Provider>
             </HeadingSlot.Provider>
           </ContentLoadingIsolation>
         </div>

@@ -22,9 +22,10 @@ export default {
         get title() {
           return interfaceCopy('浏览器');
         },
+        menuLabel: '打开浏览器',
         multiple: true
       },
-      { kind: 'computer', title: 'Computer Use' }
+      { kind: 'computer', title: 'Computer Use', menuLabel: '电脑操作' }
     ],
     descriptor(value) {
       const { key, title, kind } = value;

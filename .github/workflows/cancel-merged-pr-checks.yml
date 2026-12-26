@@ -3,7 +3,7 @@ name: Cancel merged PR checks
 on:
   pull_request_target:
     types: [closed]
-    branches: [dev]
+    branches: [main, dev]
 
 permissions: {}
 
@@ -18,4 +18,4 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: echo 'The push to dev triggers the integration checks.'
+      - run: echo 'The push to main triggers the integration checks.'

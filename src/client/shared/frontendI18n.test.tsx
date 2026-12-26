@@ -1,7 +1,15 @@
 import { useState } from 'react';
 import { useMeetingComposerContribution } from '@keeco/plugins/meeting/client';
 import { NodeCatalog } from '@keeco/plugins/authoring/client/agentWorkflow/components/NodeCatalog';
-import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  within
+} from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '@keeco/components/basic';
 import { setupI18n } from './i18n';
@@ -90,6 +98,12 @@ it('switches composer copy and plugin commands without replacing the input, draf
   expect(submit).not.toHaveBeenCalled();
   expect(mode).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Open extensions menu' }));
+  // Commands live in the cascade folder of the Add menu.
+  fireEvent.click(
+    within(screen.getByRole('listbox', { name: 'Add content' })).getByRole('button', {
+      name: /^Instructions/
+    })
+  );
   fireEvent.click(screen.getByRole('option', { name: /Plan/ }));
   expect(mode).toHaveBeenCalledExactlyOnceWith('plan');
   expect(input.value).toBe('保留用户草稿 Save');
@@ -162,7 +176,7 @@ it('updates static menus while keeping keys stable and never translates user fil
     );
   const before = keys(officeSheetInsertItems('A1:C3'));
   const tabs = [
-    { key: 'changes', kind: 'changes', title: '产物与变更' },
+    { key: 'start', kind: 'start', title: '新标签页' },
     { key: 'file', kind: 'project-file', projectId: 'p', path: '保存', title: '保存' }
   ] as SessionTab[];
   const original = JSON.stringify(tabs);
@@ -170,7 +184,7 @@ it('updates static menus while keeping keys stable and never translates user fil
   expect(keys(officeSheetInsertItems('A1:C3'))).toEqual(before);
   expect(JSON.stringify(officeSheetFormulaItems())).toContain('Common functions');
   expect(JSON.stringify(officeSheetFormulaItems())).not.toContain('财务');
-  expect(workspaceTabLabel(tabs[0], tabs).label).toBe('Artifacts and changes');
+  expect(workspaceTabLabel(tabs[0], tabs).label).toBe('Tools');
   expect(workspaceTabLabel(tabs[1], tabs).label).toBe('保存');
   expect(JSON.stringify(tabs)).toBe(original);
   expect(applicationCatalog.profile.name).not.toMatch(/\p{Script=Han}/u);

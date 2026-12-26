@@ -46,16 +46,18 @@ export function HistorySection({
   children,
   id,
   className,
-  actions
+  actions,
+  defaultExpanded = true
 }: {
   title: string;
   children: ReactNode;
   id?: string;
   className?: string;
   actions?: ReactNode;
+  defaultExpanded?: boolean;
 }) {
   const autoId = useId();
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(defaultExpanded);
   return (
     <>
       <div className="sess-project-heading">
@@ -86,12 +88,15 @@ export function GroupedHistory<
   entries,
   renderEntry,
   activeId,
+  defaultExpanded = false,
   identifySections,
   local
 }: {
   entries: T[];
   renderEntry: (entry: T, groupName: string) => ReactNode;
   activeId?: string | null | undefined;
+  /** The phone home list reads at a glance; only the session sidebar collapses. */
+  defaultExpanded?: boolean;
   identifySections?: boolean;
   /** Local rows read the live-run roster; rows of another device carry their own run. */
   local?: boolean;
@@ -122,6 +127,7 @@ export function GroupedHistory<
       {...(identifySections ? { id } : {})}
       title={title()}
       className="sess-history-group"
+      defaultExpanded={defaultExpanded}
     >
       {Array.from(groups, ([groupId, group]) => {
         const key = id + ':' + groupId;

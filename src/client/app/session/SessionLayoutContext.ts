@@ -32,6 +32,11 @@ export interface SessionLayoutContext extends SessionNavigationContext {
   refreshHistory: () => void;
   setDraftNavigationGuard?: (guard: (() => boolean) | undefined) => void;
   reportActiveSession?: (session: ActiveSessionActivity | null) => void;
+  /** The mounted session's activity, for the sidebar's active project row. */
+  activeSession?: ActiveSessionActivity | null;
+  /** True when the host rail owns the sidebar (unified workspace): the
+      conversation header's own navigation toggle would be a no-op there. */
+  navigationOwned?: boolean;
 }
 
 export const SharedSessionLayout = createContext<SessionLayoutContext | undefined>(undefined);

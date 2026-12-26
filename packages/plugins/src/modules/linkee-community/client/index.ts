@@ -1,4 +1,5 @@
 export { CommunityHome } from './CommunityHome';
+export { CommunityAccount } from './CommunityAccount';
 export { CommunityPluginDirectory } from './CommunityDirectory';
 export { CommunityAuthorization } from './CommunityAuthorization';
 export {

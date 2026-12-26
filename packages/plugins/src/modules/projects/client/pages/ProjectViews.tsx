@@ -29,7 +29,7 @@ import {
   Trash2
 } from 'lucide-react';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   FileOpenProvider,
@@ -55,6 +55,7 @@ import {
 } from '../projectApi';
 import { ProjectDeleteDialog } from '../session/ProjectDeleteDialog';
 import { useProjectsCatalog } from '../session/ProjectControls';
+import { useWorkspaceMainTabs } from '@keeco/shared/pluginUI/workspaceMainTabs';
 import { NativeAgentBadge } from '@keeco/components/advanced/NativeAgentBadge';
 import { defaultProjectAppearance, type ProjectAppearance } from '@keeco/contracts';
 import { ProjectAppearancePicker, ProjectMark } from '../session/ProjectAppearance';
@@ -74,11 +75,22 @@ export function ProjectDetails({
   projectId,
   contributions = [],
   onAvailability,
-  backHref = '/projects'
+  onUnavailable,
+  backHref = '/projects',
+  embedded = false,
+  tab: controlledTab,
+  onTabChange
 }: {
   projectId: string;
   backHref?: string;
   onAvailability?: (ready: boolean) => void;
+  /** First authoritative 404/403 on the project read: the host retires the view. */
+  onUnavailable?: () => void;
+  contribution?: { key: string; label: string; content: ReactNode };
+  /** Dock-panel mode: view state comes from the host tab instead of the URL. */
+  embedded?: boolean;
+  tab?: string;
+  onTabChange?: (tab: string) => void;
   contributions?: readonly ProjectTab[];
 }) {
   useInterfaceLanguage();
@@ -90,9 +102,11 @@ export function ProjectDetails({
   const native = hostCapability('mobileRuntime');
   const requestedView = new URLSearchParams(location.search).get('tab');
   const requestedTab = contributions.find((tab) => tab.key === requestedView)?.key;
-  const [view, setView] = useState('sessions');
+  const [internalView, setView] = useState('sessions');
+  const view = embedded ? (controlledTab ?? 'sessions') : internalView;
   const [search, setSearch] = useState('');
   useEffect(() => {
+    if (embedded) return;
     const next = requestedView === 'materials' ? 'files' : requestedView;
     setView(
       [
@@ -114,6 +128,10 @@ export function ProjectDetails({
     return '/projects?' + params;
   }
   function selectView(next: string) {
+    if (embedded) {
+      onTabChange?.(next);
+      return;
+    }
     setView(next);
     navigate(viewHref(next));
   }
@@ -161,13 +179,16 @@ export function ProjectDetails({
       })
       .catch((error) => {
         if (!active) return;
-        if (error instanceof ApiError && [401, 403].includes(error.status)) setProject(undefined);
         setError(message(error));
+        if (error instanceof ApiError && [401, 403].includes(error.status)) setProject(undefined);
+        // A deleted or access-revoked project must not retry-storm from the
+        // dock panel; the host closes the tab on the first authoritative read.
+        if (error instanceof ApiError && error.status === 404) onUnavailable?.();
       });
     return () => {
       active = false;
     };
-  }, [projectId, reload, onAvailability]);
+  }, [projectId, reload, onAvailability, onUnavailable]);
   useEffect(() => {
     let active = true;
     setSessionsLoading(true);
@@ -570,6 +591,9 @@ export function ProjectDetails({
         )}
         {project && !mobileSubview && (
           <>
+            {/* The menu sits before the wrapping rows so the tool panel's header
+                keeps it on the title row; the grid areas place it regardless. */}
+            {!hoisted && projectMenu}
             {(view !== 'files' || project.externalAgent) && (
               <div className="project-detail-meta">
                 {view !== 'files' && (
@@ -603,7 +627,6 @@ export function ProjectDetails({
               onChange={selectView}
               items={views}
             />
-            {!hoisted && projectMenu}
           </>
         )}
       </header>
@@ -998,17 +1021,28 @@ export function ProjectAssignment({
 }) {
   useInterfaceLanguage();
   const catalog = useProjectsCatalog();
+  const panel = useWorkspaceMainTabs();
   const [action, setAction] = useState<'choose' | 'remove'>();
   if (!catalog.available) return null;
   return (
     <div className="sess-project-assignment">
       {projectId ? (
-        <Link className="sess-text-button" to={projectManagementHref(projectId)}>
+        <Link
+          className="sess-text-button"
+          to={projectManagementHref(projectId)}
+          onClick={(event) => {
+            // The unified workspace opens the project details main tab in place
+            // instead of leaving the conversation for the projects window.
+            if (!panel) return;
+            event.preventDefault();
+            panel.openProject(projectId);
+          }}
+        >
           {catalog.projects.find((project) => project.id === projectId)?.name ??
             interfaceCopy('打开项目')}
         </Link>
       ) : (
-        <span>{interfaceCopy('未归入项目')}</span>
+        <span>{interfaceCopy('独立会话')}</span>
       )}
       <TextButton
         autoInsertSpace={false}

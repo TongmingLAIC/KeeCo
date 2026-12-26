@@ -1,3 +1,5 @@
+import { useContext, useSyncExternalStore, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Navigate, useLocation } from 'react-router-dom';
 import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
@@ -5,7 +7,40 @@ import { ContentLoadingIsolation } from '@keeco/components/basic/ContentLoadingB
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import { RegistryContext, UIAvailabilityContext } from '@keeco/shared/pluginUI/index';
+import { MaterialsSubtabSlot } from '@keeco/shared/pluginUI/materialSources';
 import { linkeeMemConnection, linkeeMemWorkspaceSurface } from '../public';
+
+const noSubscribe = () => () => {};
+const unavailable = () => false;
+
+export { MaterialsSubtabSlot };
+
+/** Renders chrome into the materials persistent row when that row hosts it. */
+export function MaterialsSubtabs({ children }: { children: ReactNode }) {
+  const slot = useContext(MaterialsSubtabSlot);
+  // No slot (market route, or the slot's first paint): render in place, so the
+  // tabs never disappear between the section row's ref and the portal mount.
+  return slot ? createPortal(children, slot) : children;
+}
+
+export function useLinkeeMemWorkspaceStatus() {
+  const registry = useContext(RegistryContext);
+  const availability = useContext(UIAvailabilityContext);
+  const available = useSyncExternalStore(
+    registry?.subscribe ?? noSubscribe,
+    () =>
+      registry
+        ?.snapshot()
+        .some(
+          ({ slot, id }) =>
+            slot === linkeeMemWorkspaceSurface.slot && id === linkeeMemWorkspaceSurface.id
+        ) ?? false,
+    unavailable
+  );
+  if (availability && !availability.ready) return availability.error ? 'unavailable' : 'loading';
+  return available ? 'ready' : 'unavailable';
+}
 
 export function MemoryWorkspaceSurface() {
   const location = useLocation();

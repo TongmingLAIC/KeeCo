@@ -5,7 +5,7 @@ import { sequence, stepMeta } from './MonitorStep';
 const runId = 'run';
 const startedAt = '2026-12-14T12:00:00Z';
 
-function metaFor(step: MonitorStep): string {
+function metaFor(step: MonitorStep): string | undefined {
   const page: MonitorTimeline = {
     runId,
     sessionId: 'session',

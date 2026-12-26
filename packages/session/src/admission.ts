@@ -111,6 +111,10 @@ export interface AcceptSubmissionInput {
   discussionReference?: import('@keeco/contracts').SessionDiscussionReference;
   content: unknown;
   attachmentVersionIds?: readonly string[];
+  /** Trusted provenance for an input the host itself moved between sessions
+   *  (KeeBot handoff); never read from the request body. The input.accepted
+   *  event carries it so both timelines show where the message came from. */
+  handoffOrigin?: { sourceSessionId: string };
   now: Date;
 }
 

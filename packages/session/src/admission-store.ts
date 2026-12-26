@@ -1472,6 +1472,9 @@ export class SqlSessionAdmission implements SessionAdmissionStore {
                   responseMode: source.responseMode
                 }
               : {}),
+            ...(input.handoffOrigin
+              ? { origin: 'keebot-handoff', sourceSessionId: input.handoffOrigin.sourceSessionId }
+              : {}),
             // A bounded display excerpt; the input row stays the authority.
             ...inputExcerptOf(input.content)
           }),

@@ -1,19 +1,25 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { MenuProps } from '@keeco/components/basic';
 export type TabCloseAction = 'close' | 'close-right' | 'close-others' | 'close-all';
-type Tab = { key: string };
+type Tab = { key: string; kind?: string };
+/** DSH keeps the sole guide; hiding the pane is a separate operation. */
+export function canCloseWorkspaceTab(tabs: Tab[], key: string) {
+  const tab = tabs.find((item) => item.key === key);
+  return Boolean(tab && !(tabs.length === 1 && tab.kind === 'start'));
+}
 export function tabCloseTargets(tabs: Tab[], key: string, action: TabCloseAction) {
   const index = tabs.findIndex((tab) => tab.key === key);
   if (index < 0) return [];
   return tabs
     .filter(
       (tab, i) =>
-        action === 'close-all' ||
-        (action === 'close'
-          ? tab.key === key
-          : action === 'close-right'
-            ? i > index
-            : tab.key !== key)
+        canCloseWorkspaceTab(tabs, tab.key) &&
+        (action === 'close-all' ||
+          (action === 'close'
+            ? tab.key === key
+            : action === 'close-right'
+              ? i > index
+              : tab.key !== key))
     )
     .map((tab) => tab.key);
 }

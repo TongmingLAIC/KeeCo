@@ -163,6 +163,18 @@ const get = vi.hoisted(() => vi.fn());
 const listWatches = vi.hoisted(() => vi.fn());
 const command = vi.hoisted(() => vi.fn());
 const removeGrant = vi.hoisted(() => vi.fn());
+/** @KeeBot 转交：常驻主会话绑定与导航出口的测试手柄。 */
+const keeHome = vi.hoisted(() => ({
+  current: { homeSessionId: 'kee-home' as string | undefined, residentStatus: 'active' }
+}));
+const router = vi.hoisted(() => ({ navigate: vi.fn() }));
+vi.mock('./residentHomeSession', () => ({
+  useKeeHomeSession: () => keeHome.current
+}));
+vi.mock('react-router-dom', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-router-dom')>()),
+  useNavigate: () => router.navigate
+}));
 /** Mutable skills catalog behind the useSelfSkills mock. */
 const skills = vi.hoisted(() => ({
   current: [] as unknown[],
@@ -398,6 +410,7 @@ vi.mock('@keeco/components/advanced/AgentInputComposer', () => ({
     inputContext,
     attachedTop,
     contextControls,
+    projectHeaderControl,
     folderMentions,
     usageMeter,
     slotActions,
@@ -463,6 +476,7 @@ vi.mock('@keeco/components/advanced/AgentInputComposer', () => ({
     inputContext?: import('react').ReactNode;
     attachedTop?: import('react').ReactNode;
     contextControls?: import('react').ReactNode;
+    projectHeaderControl?: import('react').ReactNode;
     folderMentions?: readonly string[];
     usageMeter?: import('react').ReactNode;
     slotActions?: readonly import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerSlotAction[];
@@ -558,6 +572,7 @@ vi.mock('@keeco/components/advanced/AgentInputComposer', () => ({
       {inputContext}
       {attachedTop}
       {contextControls}
+      {projectHeaderControl}
       <output data-testid="folder-mentions">{JSON.stringify(folderMentions)}</output>
       {usageMeter}
       <output data-testid="composer-features">{JSON.stringify(features)}</output>
@@ -1459,6 +1474,7 @@ function renderWithProps(
       onRestore: () => void;
     };
     locked?: boolean;
+    focusRequest?: string;
     onSubmitted?: () => void;
     showStart?: boolean;
     scope?: SessionDraftScope;
@@ -1491,6 +1507,7 @@ function renderWithProps(
             renderSurface={props.renderSurface}
             attachedTop={props.attachedTop}
             locked={props.locked}
+            {...(props.focusRequest ? { focusRequest: props.focusRequest } : {})}
             showStart={props.showStart}
             scope={scope}
             session={session}
@@ -1526,6 +1543,7 @@ function renderWithProps(
                 renderSurface={next.renderSurface}
                 attachedTop={next.attachedTop}
                 locked={next.locked}
+                {...(next.focusRequest ? { focusRequest: next.focusRequest } : {})}
                 showStart={next.showStart}
                 scope={next.scope ?? scope}
                 session={session}
@@ -1614,7 +1632,18 @@ it('keeps an existing draft editable until the first read determines how to send
     )
   );
 });
-
+it('focuses the composer on a focus request, defers it while locked and resumes after unlock', () => {
+  const rendered = renderWithProps(hookWith(okSubmit()), { focusRequest: 'nav-1' });
+  const input = screen.getByLabelText('message');
+  expect(document.activeElement).toBe(input);
+  input.blur(); // native blur: jsdom resets activeElement to body
+  expect(document.activeElement).not.toBe(input);
+  // A request arriving while the composer is locked stays pending, not consumed.
+  rendered.rerenderWith({ focusRequest: 'nav-2', locked: true });
+  expect(document.activeElement).not.toBe(input);
+  rendered.rerenderWith({ focusRequest: 'nav-2' });
+  expect(document.activeElement).toBe(input);
+});
 it('requests bottom-follow only after a successful send, including queued messages', async () => {
   const submit = vi
     .fn()
@@ -1629,27 +1658,113 @@ it('requests bottom-follow only after a successful send, including queued messag
   fireEvent.click(screen.getByText('send'));
   await waitFor(() => expect(onSubmitted).toHaveBeenCalledTimes(1));
 });
-it('applies the active panel mode to the next send and releases the controls when it closes', async () => {
-  const submit = okSubmit();
-  const view = renderWithProps(hookWith(submit), {
-    composerPolicy: {
-      taskMode: 'ask',
-      placeholder: '输入草稿修改要求…',
-      taskModeReason: '草稿建议使用问答模式',
-      modelUnavailable: '请选择已授权的可用模型后发送。'
-    }
+const keeHandoffCommand = (over: Partial<Record<string, unknown>> = {}) =>
+  command.mockImplementation(async (path: string) => {
+    if (path === '/api/v1/session-drafts')
+      return {
+        draftId: 'd1',
+        submissionToken: 'token-1234567890',
+        expiresAt: '2026-01-01T00:00:00Z'
+      };
+    if (path === '/api/v1/keebot/handoff')
+      return {
+        homeSessionId: 'kee-home',
+        inputId: 'inp-9',
+        inputSeq: 3,
+        disposition: 'scheduled',
+        replayed: false,
+        ...over
+      };
+    throw new Error('unexpected command path: ' + path);
   });
-  const input = screen.getByPlaceholderText('输入草稿修改要求…');
-  expect(screen.getByTestId('task-mode').textContent).toBe('ask');
-  expect(screen.getByText('plan-task').hasAttribute('disabled')).toBe(true);
-  fireEvent.change(input, { target: { value: '请补充一段介绍。' } });
-  fireEvent.click(screen.getByText('send'));
-  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
-  expect(submit.mock.calls[0]?.[0].executionOptions?.taskMode).toBe('ask');
-  view.rerenderWith({});
-  expect(screen.getByText('plan-task').hasAttribute('disabled')).toBe(false);
+const draftWithKee = () => {
+  const input = screen.getByLabelText('message') as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: '@KeeBot 帮我整理这份资料' } });
+  return input;
+};
+it('hands an @KeeBot message to the resident home session instead of submitting here', async () => {
+  const submit = okSubmit();
+  const onSubmitted = vi.fn();
+  const onAgentChange = vi.fn();
+  keeHome.current = { homeSessionId: 'kee-home', residentStatus: 'active' };
+  keeHandoffCommand();
+  renderWithProps(hookWith(submit, openSessionState()), {
+    scope: 'session:s1',
+    onSubmitted,
+    onAgentChange
+  });
+  const input = draftWithKee();
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() => expect(router.navigate).toHaveBeenCalledWith('/session/kee-home', {}));
+  expect(submit).not.toHaveBeenCalled();
+  expect(command).toHaveBeenCalledWith('/api/v1/session-drafts', undefined);
+  expect(command).toHaveBeenCalledWith('/api/v1/keebot/handoff', {
+    sessionId: 's1',
+    text: '@KeeBot 帮我整理这份资料',
+    submissionToken: 'token-1234567890'
+  });
+  expect(onAgentChange).not.toHaveBeenCalled();
+  expect(onSubmitted).toHaveBeenCalledTimes(1);
+  expect(input.value).toBe('');
 });
-
+it('hands off a selected catalog KeeBot agent without a leading mention', async () => {
+  const submit = okSubmit();
+  const onSubmitted = vi.fn();
+  const onAgentChange = vi.fn();
+  keeHome.current = { homeSessionId: 'kee-home', residentStatus: 'active' };
+  keeHandoffCommand();
+  renderWithProps(hookWith(submit, openSessionState()), {
+    scope: 'session:s1',
+    onSubmitted,
+    onAgentChange,
+    agentId: '01a2a758-f7e9-7082-95a3-928044834766',
+    agentName: 'KeeBot'
+  });
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '帮我整理这份资料' } });
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() => expect(router.navigate).toHaveBeenCalledWith('/session/kee-home', {}));
+  expect(submit).not.toHaveBeenCalled();
+  expect(onAgentChange).toHaveBeenCalledWith(undefined);
+  expect(onSubmitted).toHaveBeenCalledTimes(1);
+});
+it('keeps the draft and explains a paused KeeBot instead of submitting locally', async () => {
+  const submit = okSubmit();
+  keeHome.current = { homeSessionId: 'kee-home', residentStatus: 'active' };
+  command.mockImplementation(async (path: string) => {
+    if (path === '/api/v1/session-drafts')
+      return {
+        draftId: 'd1',
+        submissionToken: 'token-1234567890',
+        expiresAt: '2026-01-01T00:00:00Z'
+      };
+    if (path === '/api/v1/keebot/handoff')
+      throw new ApiError(409, 'KeeBot 已暂停，恢复后才能接手会话消息。', {
+        error: { code: 'keebot_paused', message: 'KeeBot 已暂停，恢复后才能接手会话消息。' }
+      });
+    throw new Error('unexpected command path: ' + path);
+  });
+  renderWithProps(hookWith(submit, openSessionState()), { scope: 'session:s1' });
+  const input = draftWithKee();
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await screen.findByRole('alert');
+  expect(screen.getByRole('alert').textContent).toContain('KeeBot 已暂停');
+  expect(submit).not.toHaveBeenCalled();
+  expect(router.navigate).not.toHaveBeenCalled();
+  expect(input.value).toBe('@KeeBot 帮我整理这份资料');
+});
+it('signals a queued handoff to the opened home session window', async () => {
+  const submit = okSubmit();
+  keeHome.current = { homeSessionId: 'kee-home', residentStatus: 'active' };
+  keeHandoffCommand({ disposition: 'queued' });
+  renderWithProps(hookWith(submit, openSessionState()), { scope: 'session:s1' });
+  draftWithKee();
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() =>
+    expect(router.navigate).toHaveBeenCalledWith('/session/kee-home', {
+      state: { keeHandoffQueued: true }
+    })
+  );
+});
 it('selects and removes visible skills without changing the draft', async () => {
   skills.current = [sealableSkill];
   const submit = okSubmit();

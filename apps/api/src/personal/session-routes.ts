@@ -901,6 +901,13 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
     ...(runsLedger === undefined ? {} : { kick: sessionKick }),
     ...(d.localData ? { commandPlugins } : {})
   });
+  if (d.residentAgents)
+    d.product.keeBotHandoff({
+      service: sessionService,
+      store: sessions.store,
+      agents: d.residentAgents,
+      workspaceId: config.runtime.workspaceId
+    });
   const peerSessionRoutes = sessionRouteOptions(d.host, {
     senderDevice,
     service: sessionService,

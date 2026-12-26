@@ -207,7 +207,9 @@ it('creates through the backend and navigates using the returned authoritative I
   fireEvent.click(await screen.findByRole('button', { name: '新建项目' }));
   fireEvent.change(screen.getByLabelText('项目名称'), { target: { value: '个人产品' } });
   fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
-  await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith('/projects?project=project-a'));
+  await waitFor(() =>
+    expect(mocks.navigate).toHaveBeenCalledWith('/session?project=project-a&compose=1')
+  );
   expect(mocks.create).toHaveBeenCalledOnce();
   expect(mocks.create.mock.calls[0]![0]).toMatchObject({
     name: '个人产品',
@@ -597,7 +599,8 @@ it('nests sessions in the project tree and collapsing does not navigate', async 
   expect(child.getAttribute('aria-current')).toBe('page');
   const projectButton = screen.getByRole('button', { name: '个人产品' });
   fireEvent.click(projectButton);
-  expect(screen.queryByRole('link', { name: '项目中的会话' })).toBeNull();
+  // Children stay mounted for the collapse ease (inert) and unmount after it.
+  await waitFor(() => expect(screen.queryByRole('link', { name: '项目中的会话' })).toBeNull());
   fireEvent.click(projectButton);
   expect(await screen.findByRole('link', { name: '项目中的会话' })).toBeTruthy();
   expect(mocks.navigate).not.toHaveBeenCalled();

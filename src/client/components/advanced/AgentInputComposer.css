@@ -382,10 +382,12 @@
   margin: 0;
 }
 
-.agent-home-composer-palette.is-cascade .agent-home-palette-flyout {
+/* 行内展开只属于执行机制面板；级联文件夹的浮层保持绝对定位（悬停桥依赖它）。 */
+.agent-home-composer-palette.is-cascade .agent-home-palette-flyout.is-runtime-mode {
   position: relative;
   inset: auto;
   width: 100%;
+  height: auto;
   min-width: 0;
   max-width: none;
   margin: 2px 0 6px;
@@ -417,13 +419,26 @@
   line-height: var(--keeco-leading-caption);
 }
 
-/* 候选区滚动时保留「添加」标题。 */
+/* 「添加」面板：宽约输入框 1/4（224px 兜底）、靠左。标题、附件行与级联列表固定，
+   长尾候选独享滚动；级联列表钉在滚动容器之外——它若落在滚动容器内，overflow 会
+   横向裁掉绝对定位的子项浮层（悬停展开的二级窗口）。 */
 .agent-home-composer-palette.is-cascade.is-add {
-  grid-template-rows: auto minmax(0, 1fr);
-  overflow: hidden;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  right: auto;
+  width: max(25%, 224px);
+  overflow: visible;
 }
 
-.agent-home-composer-palette.is-cascade.is-add .agent-home-palette-groups {
+.agent-home-composer-palette.is-cascade.is-add .agent-home-palette-add-lead {
+  grid-row: 2;
+}
+
+.agent-home-composer-palette.is-cascade.is-add .agent-home-palette-cascade {
+  grid-row: 3;
+}
+
+.agent-home-composer-palette.is-cascade.is-add .agent-home-palette-add-tail {
+  grid-row: 4;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -481,25 +496,23 @@
   font-weight: var(--keeco-weight-regular);
 }
 
+/* 级联列表自身定位：子项浮层以它为包含块（等高、无缝贴边均相对它），
+   分类项不另行定位。 */
 .agent-home-palette-cascade {
+  position: relative;
   display: grid;
   min-width: 0;
   gap: 2px;
 }
 
-.agent-home-palette-cascade-item {
-  position: relative;
-}
-
-/* 隐形悬停桥：覆盖分类项与子菜单之间的空隙，避免鼠标穿越时触发级联容器的
-   mouseleave 关闭子菜单。必须挂在分类项上——子菜单自身是 overflow 滚动容器，
-   挂在它上面的盒外伪元素会被裁剪掉。 */
+/* 隐形悬停桥：跨过分类项与子菜单接缝时保持级联容器的悬停状态，
+   避免真实鼠标穿越接缝触发 mouseleave 提前收起。 */
 .agent-home-palette-cascade-item.is-open::after {
-  content: none;
+  content: '';
   position: absolute;
   top: -4px;
   bottom: -4px;
-  left: 100%;
+  inset-inline-start: 100%;
   width: 9px;
 }
 
@@ -541,23 +554,35 @@
   color: var(--agent-home-muted);
 }
 
+[dir='rtl'] .agent-home-palette-cascade-chevron {
+  transform: scaleX(-1);
+}
+
+.agent-home-palette-count.is-error {
+  color: var(--agent-home-muted);
+  background: var(--app-surface-soft, #f8fafc);
+}
+
 .agent-home-palette-options > button:disabled {
   cursor: not-allowed;
   opacity: 0.48;
 }
 
+/* 二级窗口：与主列表（级联列表）等高、左缘无缝贴合；内容超出时内部滚动。 */
 .agent-home-palette-flyout {
   position: absolute;
-  top: auto;
-  bottom: 0;
-  left: calc(100% + 8px);
+  top: 0;
+  inset-inline-start: 100%;
   z-index: 31;
   display: grid;
-  min-width: 248px;
-  max-width: min(320px, 70vw);
+  align-content: start;
+  height: 100%;
+  min-width: 280px;
+  max-width: min(360px, 70vw);
   max-height: min(360px, calc(100vh - 240px));
   padding: 8px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--app-surface, #ffffff);
   border: 1px solid var(--app-border-soft, #e2e8f0);
   border-radius: 14px;
@@ -677,6 +702,7 @@
 
 .agent-home-palette-option-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   min-width: 0;
   gap: 6px;
@@ -2386,6 +2412,7 @@
     top: 0;
     bottom: auto;
     left: 0;
+    height: auto;
     min-width: 0;
     max-width: none;
     margin: 2px 0 6px;
@@ -2468,6 +2495,7 @@
   html .agent-home-palette-flyout {
     position: static;
     width: 100%;
+    height: auto;
     min-width: 0;
     max-width: none;
     box-sizing: border-box;
@@ -2684,11 +2712,50 @@
   align-items: center;
   gap: var(--keeco-space-2);
   min-width: 0;
-  padding: var(--keeco-space-2);
+  padding: var(--keeco-space-1);
   color: var(--keeco-color-text-body);
   background: var(--keeco-color-bg-container);
   border: 1px solid var(--keeco-color-border);
   border-radius: var(--keeco-radius-md);
+}
+
+/* The notice rides the context row's right end instead of its own line;
+   the message collapses to a tooltip before the row ever wraps. */
+.keeco-composer-alert.is-inline {
+  flex: 0 1 auto;
+  order: 2;
+  margin-left: auto;
+  min-height: var(--composer-context-control-height, 36px);
+  padding: 2px var(--keeco-space-1);
+  background: transparent;
+  border: 0;
+  color: var(--keeco-color-text-secondary);
+}
+
+.keeco-composer-alert.is-inline > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.keeco-composer-alert.is-inline > p {
+  flex: 0 1 auto;
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+}
+
+.keeco-composer-alert.is-inline > button {
+  min-height: 24px;
+  padding-block: 2px;
+}
+
+.agent-input-composer-context-bar:has(.keeco-composer-alert.is-inline) {
+  flex-wrap: nowrap;
+}
+
+@container composer-project (max-width: 560px) {
+  .keeco-composer-alert.is-inline > p {
+    display: none;
+  }
 }
 
 .keeco-composer-alert > svg {
@@ -2700,15 +2767,18 @@
   flex: 1 1 auto;
   min-width: 0;
   margin: 0;
+  overflow: hidden;
   font-size: var(--keeco-font-body);
   font-weight: var(--keeco-weight-regular);
   line-height: var(--keeco-leading-body);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .keeco-composer-alert > button {
   flex: 0 0 auto;
-  min-height: 36px;
-  padding: var(--keeco-space-2);
+  min-height: 24px;
+  padding: var(--keeco-space-1) var(--keeco-space-2);
   color: var(--keeco-color-primary);
   font-size: var(--keeco-font-label);
   font-weight: var(--keeco-weight-regular);

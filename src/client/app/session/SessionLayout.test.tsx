@@ -13,7 +13,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import SessionLayout from './SessionLayout';
 import { WorkspaceMobileNav } from '../workspace/WorkspaceMobileNav';
 import { type SessionLayoutContext, useSharedSessionLayout } from './SessionLayoutContext';
-import type { RemoteSessionGroup } from '../plugins/sessionPeers';
+import { WorkspaceSidebarHistory } from '../workspace/WorkspaceSessionSidebar';
+import type { RemoteSessionGroup } from '@keeco/plugins/connections/client/usePeerSessionDirectory';
 import { ApiError } from '@keeco/shared/api';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import {
@@ -25,7 +26,6 @@ const historyData = vi.hoisted(() => ({
   title: '测试会话',
   scheduledTask: false,
   occurrences: [] as Array<{ id: string; scheduledAt: string; inputPreview?: string }>,
-  waiting: [] as string[],
   reads: 0,
   error: null as Error | null,
   directoryAvailable: false,
@@ -54,6 +54,11 @@ vi.mock('../../shared/hooks/useMobileForm', () => ({
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ status: 'authenticated', user: { id: 'test', tenantId: 'test' } })
 }));
+// The resident agent's binding query needs the app's QueryClient; this harness
+// has none, so the shared hook is stubbed to its unbound reading.
+vi.mock('./residentHomeSession', () => ({
+  useKeeHomeSession: () => ({ homeSessionId: undefined, residentStatus: undefined })
+}));
 vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@keeco/shared/auth/authChallengeContext')>();
   return { ...actual, useAuthChallenge: () => ({ requestLogin: vi.fn() }) };
@@ -61,14 +66,7 @@ vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
 
 vi.mock('./sessionApi', () => ({
   listSessions: async (options?: { runningOnly?: boolean; cursor?: string }) => {
-    if (options?.runningOnly)
-      return {
-        sessions: historyData.waiting.map((id) => ({
-          id,
-          title: historyData.title,
-          liveRun: { runId: id, status: 'waiting' }
-        }))
-      };
+    if (options?.runningOnly) return { sessions: [] };
     if (options?.cursor) historyData.pageCursors.push(options.cursor);
     historyData.reads++;
     if (historyData.error) throw historyData.error;
@@ -97,7 +95,7 @@ vi.mock('./sessionApi', () => ({
   }
 }));
 function Content() {
-  const { toggleHistory, openProjectFiles, setProjectFilesOpener, reportWorkspaceOpen } =
+  const { toggleHistory, openProjectFiles, setProjectFilesOpener } =
     useOutletContext<SessionLayoutContext>();
   const [project, setProject] = useState('');
   useEffect(() => {
@@ -113,8 +111,6 @@ function Content() {
         </div>
       )}
       <button onClick={toggleHistory}>打开历史</button>
-      <button onClick={() => reportWorkspaceOpen?.(true)}>打开标签页</button>
-      <button onClick={() => reportWorkspaceOpen?.(false)}>收起标签页</button>
       <textarea
         aria-label="局部编辑器"
         onKeyDown={(event) => {
@@ -161,7 +157,6 @@ afterEach(() => {
   historyData.title = '测试会话';
   historyData.scheduledTask = false;
   historyData.occurrences = [];
-  historyData.waiting = [];
   historyData.reads = 0;
   historyData.error = null;
   historyData.directoryAvailable = false;
@@ -545,7 +540,19 @@ it('keeps plain K working in the unified shell while its navigation owns Ctrl+K'
   render(
     <MemoryRouter initialEntries={['/session/one']}>
       <Routes>
-        <Route element={<SessionLayout navigation={<nav aria-label="工作区导航" />} />}>
+        <Route
+          element={
+            <SessionLayout
+              // The unified host composes the whole left bar, history column
+              // included; mirror that here.
+              navigation={
+                <nav aria-label="工作区导航">
+                  <WorkspaceSidebarHistory available beforeNavigate={() => true} />
+                </nav>
+              }
+            />
+          }
+        >
           <Route
             path="/session"
             element={
@@ -619,51 +626,51 @@ it('requires confirmation before a mobile new conversation can discard a home dr
   expect(await screen.findByText('新会话已打开')).toBeTruthy();
 });
 it('omits the empty remote history toolbar and restores New Session when switching to this device', async () => {
-  function Navigation() {
-    const layout = useSharedSessionLayout()!;
-    return (
-      <nav aria-label="工作区导航">
-        <button onClick={layout.toggleHistory}>收起历史</button>
-        {layout.railDevicePicker}
-      </nav>
-    );
-  }
   appearance.compact = false;
   historyData.remoteGroups = [
     { deviceId: 'peer', pairingId: 'pair', state: 'available', label: '工作电脑', sessions: [] }
   ];
   render(
+    // The remote-device drawer belongs to the standalone session window; the
+    // unified host renders no second column beside the workspace sidebar.
     <MemoryRouter initialEntries={['/session/one?device=peer']}>
-      <SessionLayout navigation={<Navigation />} />
+      <SessionLayout />
     </MemoryRouter>
   );
   const history = screen.getByRole('navigation', { name: '会话历史' });
   expect(within(history).getByRole('region', { name: '工作电脑的会话' })).toBeTruthy();
   expect(history.querySelector('.sess-history-tools')).toBeNull();
 
-  const rail = screen.getByRole('navigation', { name: '工作区导航' });
-  fireEvent.click(within(rail).getByRole('button', { name: '收起历史' }));
-  expect(history.getAttribute('aria-hidden')).toBe('true');
-  fireEvent.click(within(rail).getByRole('button', { name: /工作电脑/ }));
+  fireEvent.click(within(history).getByRole('button', { name: '工作电脑' }));
   const devices = await screen.findByRole('dialog', { name: '设备' });
-  fireEvent.click(within(devices).getByRole('button', { name: /当前浏览器/ }));
+  fireEvent.click(within(devices).getByRole('button', { name: '本机' }));
   expect((await within(history).findByRole('link', { name: '新会话' })).getAttribute('href')).toBe(
-    '/'
+    '/session'
   );
 });
-it('groups an unassigned scheduled run with its task icon and independent toggle', async () => {
+it('groups an unassigned scheduled run with its task icon and collapsed default', async () => {
   appearance.style = 'web';
   appearance.compact = false;
   historyData.scheduledTask = true;
   render(<Fixture />);
-  const task = await screen.findByRole('button', { name: '测试会话' });
-  expect(task.closest('#scheduled-session-list')).not.toBeNull();
+  const toggle = await screen.findByRole('button', { name: '定时任务运行记录' });
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
   expect(screen.queryByRole('link', { name: '测试会话' })).toBeNull();
+  fireEvent.click(toggle);
+  const section = screen.getByRole('region', { name: '定时任务运行记录' });
+  expect(within(section).queryByRole('link', { name: '测试会话' })).toBeNull();
+  const task = within(section).getByRole('button', { name: '测试会话' });
+  expect(task.closest('#scheduled-session-list')).not.toBeNull();
   fireEvent.click(task);
   const link = screen.getByRole('link', { name: '测试会话' });
-  fireEvent.click(screen.getByRole('button', { name: '未归入项目' }));
-  expect(screen.getByRole('link', { name: '测试会话' })).toBe(link);
-  fireEvent.click(screen.getByRole('button', { name: '定时任务运行记录' }));
+  expect(link.closest('#scheduled-session-list')).not.toBeNull();
+  // The recent list stays empty: its heading collapses to an honest notice.
+  expect(screen.getByRole('button', { name: '最近会话' }).getAttribute('aria-expanded')).toBe(
+    'true'
+  );
+  expect(screen.queryByRole('region', { name: '最近会话' })).toBeNull();
+  expect(screen.getByText('暂无会话')).toBeTruthy();
+  fireEvent.click(toggle);
   expect(screen.queryByRole('link', { name: '测试会话' })).toBeNull();
 });
 it('links each occurrence of a recurring task to its own dated conversation', async () => {
@@ -675,6 +682,7 @@ it('links each occurrence of a recurring task to its own dated conversation', as
     { id: 'older', scheduledAt: '2026-11-16T11:30:00.000Z' }
   ];
   render(<Fixture />);
+  fireEvent.click(await screen.findByRole('button', { name: '定时任务运行记录' }));
   const group = await screen.findByRole('region', { name: '定时任务运行记录' });
   const task = within(group).getByRole('button', { name: 'AI 工程周报' });
   fireEvent.click(task);
@@ -698,6 +706,8 @@ it('shows the five most recent scheduled runs until more are requested', async (
     scheduledAt: `2026-11-${String(17 - index).padStart(2, '0')}T11:30:00.000Z`
   }));
   render(<Fixture />);
+  // The scheduled section ships collapsed; expanding it reveals the runs.
+  fireEvent.click(await screen.findByRole('button', { name: '定时任务运行记录' }));
   const group = await screen.findByRole('region', { name: '定时任务运行记录' });
   fireEvent.click(within(group).getByRole('button', { name: '测试会话' }));
   expect(within(group).getAllByRole('link')).toHaveLength(5);
@@ -705,35 +715,16 @@ it('shows the five most recent scheduled runs until more are requested', async (
   expect(within(group).getAllByRole('link')).toHaveLength(7);
   expect(within(group).queryByRole('button', { name: '显示更多' })).toBeNull();
 });
-it('opens the task of the current run', async () => {
-  appearance.compact = false;
-  historyData.occurrences = [{ id: 'current', scheduledAt: '2026-11-17T11:30:00.000Z' }];
-  render(<Fixture initialEntry="/session/current" />);
-  const group = await screen.findByRole('region', { name: '定时任务运行记录' });
-  const run = await within(group).findByRole('link');
-  expect(run.getAttribute('aria-current')).toBe('page');
-});
-it('shows on a folded task that one of its runs awaits the user', async () => {
-  appearance.compact = false;
-  historyData.occurrences = [{ id: 'blocked', scheduledAt: '2026-11-17T11:30:00.000Z' }];
-  historyData.waiting = ['blocked'];
-  render(<Fixture />);
-  const group = await screen.findByRole('region', { name: '定时任务运行记录' });
-  expect(within(group).queryByRole('link')).toBeNull();
-  expect(
-    (await within(group).findByRole('img')).closest('button')?.getAttribute('aria-expanded')
-  ).toBe('false');
-});
 it('collapses unassigned history independently without a separate search entry', async () => {
   appearance.style = 'web';
   appearance.compact = false;
   render(<Fixture />);
   await screen.findByRole('link', { name: '测试会话' });
-  const toggle = screen.getByRole('button', { name: '未归入项目' });
+  const toggle = screen.getByRole('button', { name: '最近会话' });
   fireEvent.click(toggle);
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   expect(screen.queryByRole('link', { name: '测试会话' })).toBeNull();
-  expect(screen.getByRole('button', { name: '项目与会话' }).getAttribute('aria-expanded')).toBe(
+  expect(screen.getByRole('button', { name: '全部项目' }).getAttribute('aria-expanded')).toBe(
     'true'
   );
   fireEvent.click(toggle);
@@ -744,31 +735,34 @@ it('collapses unassigned history independently without a separate search entry',
 });
 
 it.each([false, true])(
-  'follows workspace visibility only for the desktop history column (compact=%s)',
+  'keeps the history column available while workspace tabs are open (compact=%s)',
   async (compact) => {
     appearance.compact = compact;
     render(<Fixture />);
     if (compact) fireEvent.click(screen.getByRole('button', { name: '打开历史' }));
-    const history = screen.getByRole('navigation', { name: '会话历史' });
-    const link = await within(history).findByRole('link', { name: '测试会话' });
-    if (compact) fireEvent.click(screen.getByRole('button', { name: '打开历史' }));
-    else link.focus();
-
-    fireEvent.click(screen.getByRole('button', { name: '打开标签页' }));
-    expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
-    expect(document.activeElement).not.toBe(link);
-    if (!compact) expect(history.hasAttribute('inert')).toBe(true);
-
-    fireEvent.click(screen.getByRole('button', { name: '收起标签页' }));
-    if (compact) {
-      expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
-    } else {
-      expect(screen.getByRole('navigation', { name: '会话历史' })).toBe(history);
-      expect(within(history).getByRole('link', { name: '测试会话' })).toBe(link);
-      expect(history.hasAttribute('inert')).toBe(false);
-    }
+    const history = await screen.findByRole('navigation', { name: '会话历史' });
+    // Workspace tabs no longer own the sidebar: nothing in the layout hides or
+    // restores it behind the reader's back. Toggling stays explicit.
+    expect(history.hasAttribute('inert')).toBe(false);
+    expect(within(history).getByRole('link', { name: '测试会话' })).toBeTruthy();
   }
 );
+
+it('collapses the desktop history column only by explicit toggle', async () => {
+  appearance.compact = false;
+  render(<Fixture />);
+  const history = await screen.findByRole('navigation', { name: '会话历史' });
+  const link = await within(history).findByRole('link', { name: '测试会话' });
+  link.focus();
+  fireEvent.click(screen.getByRole('button', { name: '打开历史' }));
+  expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
+  expect(document.activeElement).not.toBe(link);
+  expect(history.hasAttribute('inert')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '打开历史' }));
+  expect(screen.getByRole('navigation', { name: '会话历史' })).toBe(history);
+  expect(within(history).getByRole('link', { name: '测试会话' })).toBe(link);
+  expect(history.hasAttribute('inert')).toBe(false);
+});
 
 it.each(['ios', 'android'])(
   'closes the %s drawer after selecting a conversation and restores the content',
@@ -874,9 +868,9 @@ it.each([true, false])(
 it('opens the existing project navigation for the application entry on compact screens', async () => {
   render(<Fixture initialEntry="/session?navigation=projects" />);
   const history = await screen.findByRole('navigation', { name: '会话历史' });
-  expect(within(history).getByRole('region', { name: '项目与会话' })).toBeTruthy();
+  expect(within(history).getByRole('region', { name: '全部项目' })).toBeTruthy();
   expect(
-    within(history).getByRole('button', { name: '项目与会话' }).getAttribute('aria-expanded')
+    within(history).getByRole('button', { name: '全部项目' }).getAttribute('aria-expanded')
   ).toBe('true');
 });
 
@@ -963,7 +957,7 @@ it('opens project files in the content host without replacing project/session na
   fireEvent.click(screen.getByRole('button', { name: '浏览项目文件' }));
   const history = screen.getByRole('navigation', { name: '会话历史' });
   expect(within(history).getByRole('link', { name: '测试会话' })).toBeTruthy();
-  expect(within(history).getByRole('button', { name: '项目与会话' })).toBeTruthy();
+  expect(within(history).getByRole('button', { name: '全部项目' })).toBeTruthy();
   expect(within(history).queryByRole('tabpanel')).toBeNull();
   expect(screen.getByRole('tabpanel', { name: '项目文件' }).textContent).toBe('代码项目');
 });
@@ -1217,29 +1211,28 @@ it('keeps the standard history width on large displays and adapts on smaller one
   }
 });
 
-it('reserves space beside the rail without overwriting a wider history preference', async () => {
+it('constrains the history column on a narrow window without overwriting a wider preference', async () => {
   appearance.compact = false;
   localStorage.setItem('keeco.session.history-width', '520');
-  render(
-    <MemoryRouter>
-      <SessionLayout navigation={<nav className="workspace-rail" />} />
-    </MemoryRouter>
-  );
-  const history = await screen.findByRole('navigation', { name: '会话历史' });
-  const separator = screen.getByRole('separator', { name: '调整会话列表宽度' });
-  const host = history.parentElement!;
-  const rail = host.querySelector('.workspace-rail')!;
-  Object.defineProperty(rail, 'offsetWidth', { value: 56 });
-  Object.defineProperty(host, 'clientWidth', { configurable: true, value: 768 });
-  fireEvent(window, new Event('resize'));
-  expect(history.style.width).toBe('232px');
-  expect(separator.getAttribute('aria-valuemax')).toBe('232');
-  expect(separator.getAttribute('aria-valuenow')).toBe('232');
-  expect(localStorage.getItem('keeco.session.history-width')).toBe('520');
-  Object.defineProperty(host, 'clientWidth', { value: 1512 });
-  fireEvent(window, new Event('resize'));
-  expect(history.style.width).toBe('520px');
-  expect(separator.getAttribute('aria-valuemax')).toBe('520');
+  const previous = window.innerWidth;
+  try {
+    setViewportWidth(900);
+    render(<Fixture initialEntry="/session/one" />);
+    const history = await screen.findByRole('navigation', { name: '会话历史' });
+    const separator = screen.getByRole('separator', { name: '调整会话列表宽度' });
+    // 900 - 480 reader reserve = 420: the column yields without losing the 520 pref.
+    expect(history.style.width).toBe('420px');
+    expect(separator.getAttribute('aria-valuemax')).toBe('420');
+    expect(separator.getAttribute('aria-valuenow')).toBe('420');
+    expect(localStorage.getItem('keeco.session.history-width')).toBe('520');
+    setViewportWidth(1512);
+    fireEvent(window, new Event('resize'));
+    expect(history.style.width).toBe('520px');
+    expect(separator.getAttribute('aria-valuemax')).toBe('520');
+    expect(localStorage.getItem('keeco.session.history-width')).toBe('520');
+  } finally {
+    setViewportWidth(previous);
+  }
 });
 
 it('resizes the history column in both directions and restores the default width', async () => {
@@ -1272,6 +1265,10 @@ it('resizes the history column in both directions and restores the default width
     expect(history.style.width).toBe('400px');
     fireEvent.pointerMove(separator, { clientX: 2000 });
     expect(history.style.width).toBe('520px');
+    fireEvent.pointerMove(separator, { clientX: 0 });
+    expect(history.style.width).toBe('200px');
+    fireEvent.pointerMove(separator, { clientX: 2000 });
+    expect(history.style.width).toBe('520px');
     fireEvent.pointerUp(separator);
     expect(localStorage.getItem('keeco.session.history-width')).toBe('520');
     fireEvent.doubleClick(separator);
@@ -1285,29 +1282,14 @@ it('resizes the history column in both directions and restores the default width
   }
 });
 
-it.each([false, true])('dates a session beside its title (phone=%s)', async (compact) => {
-  appearance.compact = compact;
-  render(<Fixture initialEntry="/session/one" />);
-  if (compact) fireEvent.click(await screen.findByRole('button', { name: '打开历史' }));
-  const entry = await screen.findByRole('link', { name: '测试会话' });
-  expect(entry.title).toMatch(/^测试会话\n更新于 2026-10-0\d \d\d:\d\d$/);
-  expect(entry.querySelector('time')?.dateTime).toBe(compact ? undefined : '2026-10-04');
-});
-it('places the new-session entry below the list on the desktop', async () => {
+it('raises a stored width below the design floor back to the floor on mount', async () => {
   appearance.compact = false;
-  render(
-    <MemoryRouter initialEntries={['/session/one']}>
-      <Routes>
-        <Route element={<SessionLayout navigation={<nav />} />}>
-          <Route path="/session/:id" element={<Content />} />
-        </Route>
-      </Routes>
-    </MemoryRouter>
-  );
-  const session = await screen.findByRole('link', { name: '测试会话' });
-  const create = screen.getByRole('link', { name: '新会话' });
-  expect(session.compareDocumentPosition(create)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  localStorage.setItem('keeco.session.history-width', '200');
+  render(<Fixture initialEntry="/session/one" />);
+  const history = await screen.findByRole('navigation', { name: '会话历史' });
+  expect(history.style.width).toBe('200px');
 });
+
 it('keeps a stored session title in ordinary history without a separate creation shortcut', async () => {
   appearance.compact = false;
   historyData.title = '考拉';

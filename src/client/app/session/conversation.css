@@ -37,9 +37,76 @@
   align-items: center;
   gap: 8px;
   flex: none;
-  min-height: 46px;
-  padding-inline: 12px;
-  border-bottom: 1px solid var(--sess-border);
+  min-height: var(--sess-topbar-h, 26px);
+  padding-inline: 16px;
+}
+/* The header leads with the composer's project control and trails with the
+   search and application-menu buttons moved up from the sidebar footer. */
+.sess-header-project-slot {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+}
+.sess-header-project-slot:empty {
+  display: none;
+}
+/* KeeBot 会话窗：常驻主会话的专属头部——品牌淡染条 + KeeBot 身份 + 常驻状态，
+   无项目控件；与项目/普通会话窗可辨。 */
+.sess-conversation-header[data-kee-window] {
+  background: color-mix(in srgb, var(--keeco-color-primary) 6%, transparent);
+}
+.sess-kee-window-identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-width: 0;
+}
+.sess-kee-window-identity img {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+}
+.sess-kee-window-identity strong {
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-strong);
+}
+.sess-kee-window-state {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: var(--keeco-radius-round, 50%);
+  background: var(--keeco-color-success);
+}
+.sess-kee-window-state[data-paused] {
+  background: var(--keeco-color-warning);
+}
+.sess-header-session-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+@media (min-width: 768px) {
+  .sess-conversation-actions {
+    margin-left: auto;
+  }
+  .sess-header-project-slot {
+    flex: 0 1 auto;
+    margin-right: 0;
+  }
+  .sess-conversation-header .sess-header-project-slot:not(:empty) {
+    flex: 0 1 auto;
+  }
+}
+/* Desktop keeps the header at half height; the round action buttons stay
+ * usable at 24px. The mobile block below restores its own larger targets. */
+.sess-conversation-header > .sess-icon-button {
+  height: 24px;
+  min-height: 24px;
+  min-width: 24px;
 }
 .sess-conversation-actions {
   display: flex;
@@ -210,7 +277,8 @@
 
 .sess-conversation[data-desktop-session] {
   .sess-conversation-header {
-    min-height: 51px;
+    min-height: var(--sess-topbar-h, 26px);
+    padding-inline: calc(var(--keeco-conversation-gutter) + var(--sess-timeline-inset, 0px));
     border-color: color-mix(in srgb, var(--sess-accent) 8%, var(--sess-surface));
   }
   .sess-message[data-role='agent'] .sess-message-markdown > :is(p, ul, ol, blockquote) {

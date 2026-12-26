@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '@keeco/components/basic';
 import { restoreWordRange } from './OfficeWordText';
@@ -26,15 +26,13 @@ function Workspace() {
     <>
       <button onClick={() => setActive('document:word')}>恢复工作区</button>
       <SessionTabs
-        tabs={[
-          { key: 'document:word', kind: 'document', title: file.name, file },
-          { key: 'goals', kind: 'goals', title: '目标与续行' }
-        ]}
+        tabs={[{ key: 'document:word', kind: 'document', title: file.name, file }]}
         active={active}
         full={false}
         onSelect={setActive}
         onClose={() => {}}
         onHide={() => setActive(null)}
+        onNew={() => setActive('start')}
         documentTabKey="document:word"
         documentPane={<OfficePreviewDock files={[file]} />}
         renderTab={() => <p>打开文档</p>}
@@ -42,6 +40,9 @@ function Workspace() {
     </>
   );
 }
+
+// The Word editor chunk loads lazily; the default 1s async wait loses that race on cold runs.
+configure({ asyncUtilTimeout: 10_000 });
 
 beforeEach(() => {
   localStorage.clear();
@@ -88,19 +89,19 @@ it('keeps keyboard focus on the tab while restoring its reading position', async
   const pages = mounted.container.querySelector<HTMLElement>('.office-word-pages')!;
   pages.scrollTop = 680;
   fireEvent.scroll(pages);
-  const goals = screen.getByRole('tab', { name: '目标与续行' });
-  fireEvent.click(goals);
-  goals.focus();
-  fireEvent.keyDown(goals, { key: 'ArrowLeft' });
+  // The start guide is a function state opened by the strip's "+" button, not a tab.
+  fireEvent.click(screen.getByRole('button', { name: '新建标签页' }));
+  expect(screen.queryByRole('textbox', { name: '编辑第 1 段' })).toBeNull();
+  const tab = screen.getByRole('tab', { name: file.name });
+  tab.focus();
+  fireEvent.keyDown(tab, { key: 'ArrowLeft' });
   await waitFor(() =>
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: file.name }))
   );
   expect(pages.scrollTop).toBe(680);
-  fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
-  await waitFor(() => expect(document.activeElement).toBe(goals));
 });
 
-it.each(['目标与续行', '收起标签页'])(
+it.each(['新建标签页', '收起标签页'])(
   'retains the document reading state and draft when leaving through %s',
   async (exit) => {
     const mounted = render(
@@ -125,7 +126,7 @@ it.each(['目标与续行', '收起标签页'])(
     pages.scrollTop = 680;
     pages.scrollLeft = 12;
     fireEvent.scroll(pages);
-    fireEvent.click(screen.getByRole(exit === '目标与续行' ? 'tab' : 'button', { name: exit }));
+    fireEvent.click(screen.getByRole('button', { name: exit }));
     expect(screen.queryByRole('textbox', { name: '编辑第 1 段' })).toBeNull();
     expect(editor.isConnected).toBe(true);
     // Browsers can report zero positions when a retained viewport loses its layout.
@@ -142,5 +143,5 @@ it.each(['目标与续行', '收起标签页'])(
     );
     expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
   },
-  15_000
+  30_000
 );

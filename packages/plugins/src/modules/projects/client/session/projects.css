@@ -2,6 +2,12 @@
 .sess-project-nav {
   padding: 8px 0 14px;
 }
+/* The session column's two partitions (最近会话 / 项目会话) separate on a
+   hairline so the project folder tree reads as its own group. */
+.sess-partition-projects {
+  border-top: 1px solid var(--keeco-color-split);
+  margin-top: 2px;
+}
 .sess-project-heading {
   display: flex;
   align-items: center;
@@ -20,23 +26,14 @@
   gap: 6px;
   min-height: 30px;
 }
+/* Every section heading (置顶会话/置顶项目/全部项目/独立会话) stays plain: the
+   primary block and bar mean a selected row, never a section or a drop target. */
 .sess-history-row[draggable='true'] {
   cursor: grab;
   user-select: none;
 }
 .sess-history-row[draggable='true']:active {
   cursor: grabbing;
-}
-.sess-project-tree-row[data-drop='session'] {
-  background: color-mix(in srgb, var(--sess-accent) 18%, transparent);
-  outline: 2px solid var(--sess-accent);
-  outline-offset: -2px;
-}
-.sess-project-tree-row[data-drop='before'] {
-  box-shadow: inset 0 2px var(--sess-accent);
-}
-.sess-project-tree-row[data-drop='after'] {
-  box-shadow: inset 0 -2px var(--sess-accent);
 }
 .sess-history-row {
   display: flex;
@@ -319,16 +316,54 @@
 }
 .sess-project-tree-row {
   position: relative;
-  min-height: 36px;
-  border-radius: 8px;
+  min-height: 38px;
+  border-radius: var(--keeco-radius-md);
   gap: 0;
+  /* Resting rows stay neutral so the primary block and bar read as the
+     selected row. Hover feedback follows the toggle hit area (the tree-name
+     button), not the whole row: a soft tint invites the fold, never the
+     selected block. Drag feedback draws its own accent outline (data-drop). */
+  background: transparent;
 }
-.sess-project-tree-row:hover,
+@media (prefers-reduced-motion: no-preference) {
+  .sess-project-tree-row {
+    transition:
+      background-color 150ms ease-out,
+      box-shadow 150ms ease-out;
+  }
+}
+.sess-project-tree-row:has(.sess-project-tree-name:is(:hover, :focus-visible)) {
+  background: color-mix(in srgb, var(--keeco-color-primary) 7%, transparent);
+}
 .sess-project-tree-row[data-selected='true'] {
-  background: color-mix(in srgb, var(--sess-accent) 10%, transparent);
+  background: var(--keeco-color-primary-soft);
+  box-shadow: inset 3px 0 0 var(--keeco-color-primary);
+}
+.sess-project-tree-row[data-selected='true']:dir(rtl) {
+  box-shadow: inset -3px 0 0 var(--keeco-color-primary);
 }
 .sess-project-tree-row[data-selected='true'] {
   color: var(--sess-text);
+}
+.sess-project-tree-row .sess-project-title {
+  font-weight: var(--keeco-weight-medium);
+  color: var(--keeco-color-text-body);
+}
+.sess-project-tree-row[data-selected='true'] .sess-project-title {
+  color: var(--keeco-color-primary-on-soft);
+}
+/* Drop indicators sit after the resting styles so the投放态 keeps priority
+   over the block, the bar (including its :dir(rtl) mirror) and the hover mix. */
+.sess-project-tree-row[data-drop='session'] {
+  background: color-mix(in srgb, var(--sess-accent) 18%, transparent);
+  outline: 2px solid var(--sess-accent);
+  outline-offset: -2px;
+}
+.sess-project-tree-row[data-drop='before'] {
+  box-shadow: inset 0 2px var(--sess-accent);
+}
+.sess-project-tree-row[data-drop='after'] {
+  box-shadow: inset 0 -2px var(--sess-accent);
 }
 .sess-project-tree-name {
   flex: 1;
@@ -382,19 +417,15 @@
   opacity: 1;
   pointer-events: auto;
 }
-/* Keep sidebar commands available on hover and keyboard focus. */
+/* Keep sidebar commands available on hover and keyboard focus. Section
+   chevrons stay visible at rest: they are the collapse affordance, not a
+   hover-only command. */
 @media (hover: hover) and (pointer: fine) {
-  .sess-history .sess-project-heading .sess-section-toggle[aria-expanded='true'] > svg,
   .sess-history .sess-project-row-actions {
     opacity: 0;
     pointer-events: none;
   }
-  .sess-history .sess-project-heading:is(:hover, :focus-within) .sess-section-toggle > svg,
   .sess-history .sess-project-heading:is(:hover, :focus-within) .sess-project-row-actions,
-  .sess-history
-    .sess-project-heading:has(.sess-project-row-actions [aria-expanded='true'])
-    .sess-section-toggle
-    > svg,
   .sess-history
     .sess-project-heading:has(.sess-project-row-actions [aria-expanded='true'])
     .sess-project-row-actions {
@@ -406,7 +437,7 @@
       :has(.sess-project-menu-trigger[aria-expanded='true'])
     )
     .sess-project-tree-name
-    > :is(.native-agent-badge, svg:not(.sess-project-disclosure)) {
+    > :is(.native-agent-badge, svg:not(.sess-project-tree-chevron)) {
     display: none;
   }
 }
@@ -421,14 +452,60 @@
   }
 }
 
+/* Tree children hang from a guide line under the disclosure chevron; the line
+   plus the shared indent carries the project→session hierarchy. The wrapper is
+   a grid track so folding eases both ways (0fr↔1fr); the clip hides the tail
+   margin and keeps the children inert while collapsed. */
 .sess-project-children {
-  padding-left: 22px;
-  margin-bottom: 8px;
+  display: grid;
+  grid-template-rows: 0fr;
+  margin-inline-start: 15px;
+  padding-inline-start: 7px;
+  border-inline-start: 1px solid var(--keeco-color-split);
 }
-.sess-project-children > ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+.sess-project-children[data-open] {
+  grid-template-rows: 1fr;
+}
+.sess-project-children-clip {
+  overflow: hidden;
+  min-height: 0;
+  margin-block-end: 8px;
+}
+/* The chevron is the fold affordance: it rotates to 90° when the row is open. */
+.sess-project-tree-chevron {
+  flex-shrink: 0;
+  color: var(--keeco-color-text-tertiary, var(--sess-muted));
+}
+.sess-project-tree-row:has(.sess-project-tree-name:is(:hover, :focus-visible))
+  .sess-project-tree-chevron {
+  color: var(--keeco-color-primary);
+}
+.sess-project-tree-name[aria-expanded='true'] .sess-project-tree-chevron {
+  rotate: 90deg;
+}
+/* Collapsible section groups fade in on expand (and once on first render).
+   Collapse stays instant for the sections; Electron 44+/Chromium 117+ honors
+   @starting-style, older web browsers simply skip the fade. */
+@media (prefers-reduced-motion: no-preference) {
+  .sess-project-children {
+    transition: grid-template-rows 180ms ease-out;
+  }
+  .sess-project-tree-chevron {
+    transition: rotate 150ms ease-out;
+  }
+  #session-history-list,
+  #scheduled-session-list {
+    transition:
+      opacity 150ms ease-out,
+      translate 150ms ease-out;
+  }
+}
+@starting-style {
+  #session-history-list:not([hidden]),
+  #scheduled-session-list:not([hidden]) {
+    opacity: 0;
+    translate: 0 -3px;
+  }
 }
 .sess-project-empty {
   font-size: 12px;
@@ -849,6 +926,63 @@
 }
 .sess-project-overview > header {
   flex-shrink: 0;
+}
+/* The session window's tool panel never loads ProjectsPage.css, so the
+   embedded project details header lays out here: a title row (back, mark,
+   name, menu), the meta line, then the view tabs spread horizontally on
+   their own line under the title. */
+.sess-tab-panel .sess-project-overview > .project-detail-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-2) var(--keeco-space-3);
+  padding-block-end: var(--keeco-space-3);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.sess-tab-panel .sess-project-overview > .project-detail-heading .project-section-title {
+  display: none;
+}
+.sess-tab-panel .sess-project-overview .project-detail-identity {
+  display: contents;
+}
+.sess-tab-panel .sess-project-overview .project-detail-identity > .sess-project-mark {
+  flex: none;
+}
+.sess-tab-panel .sess-project-overview .project-detail-identity .sess-project-title {
+  /* Grow on the title row so a long name shrinks in place (ellipsis) instead
+     of wrapping onto its own flex line. */
+  flex: 1 1 0%;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--keeco-font-title);
+  line-height: var(--keeco-leading-title);
+}
+.sess-tab-panel .sess-project-overview .project-detail-meta {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-1) var(--keeco-space-2);
+  color: var(--sess-muted, var(--keeco-color-text-secondary));
+  font-size: var(--keeco-font-caption);
+}
+.sess-tab-panel .sess-project-overview .project-detail-menu {
+  flex: none;
+}
+.sess-tab-panel .sess-project-overview .project-detail-heading > [role='tablist'] {
+  flex: 1 1 100%;
+  margin-inline-start: 0;
+}
+.sess-tab-panel .project-detail-toolbar {
+  margin-block-start: var(--keeco-space-4);
+}
+.sess-tab-panel .project-detail-search {
+  flex: 1 1 12em;
+  min-width: 0;
+  max-width: 17em;
 }
 .sess-project-panel-content {
   display: flex;

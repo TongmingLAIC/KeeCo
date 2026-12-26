@@ -165,6 +165,7 @@ export function CreateProjectDialog({
   const [name, setName] = useState('');
   const [appearance, setAppearance] = useState<ProjectAppearance>(defaultProjectAppearance);
   const [operation, setOperation] = useState<'choose' | 'auxiliary' | 'save' | null>(null);
+  const [suppressFocusRestore, setSuppressFocusRestore] = useState(false);
   const [error, setError] = useState('');
   const [folderError, setFolderError] = useState('');
   const [folder, setFolder] = useState<LocalFolderSelection>();
@@ -230,6 +231,7 @@ export function CreateProjectDialog({
     setAuxiliaryFolders([]);
     setOperation(null);
     working.current = false;
+    setSuppressFocusRestore(false);
     autoName.current = '';
     setWorkspace(null);
     setWorkspaceTouched(false);
@@ -343,6 +345,7 @@ export function CreateProjectDialog({
         : workspace
           ? await createWorkspaceProject({ ...body, folderName })
           : await createProject(body);
+      setSuppressFocusRestore(true);
       announceProjectsChanged();
       if (requestGeneration === generation.current) onCreated(project);
     } catch (cause) {
@@ -370,13 +373,14 @@ export function CreateProjectDialog({
       title={interfaceCopy('创建项目')}
       overlaySize="compact"
       open={open}
-      afterClose={onAfterClose}
+      afterClose={suppressFocusRestore ? undefined : onAfterClose}
       onCancel={() => {
         if (!working.current) onClose();
       }}
       afterOpenChange={(visible) => {
         if (visible) nameInput.current?.focus();
       }}
+      focusable={{ focusTriggerAfterClose: !suppressFocusRestore }}
       mask={{ closable: !busy && !name && !folder && defaultMark }}
       closable={!busy}
       keyboard={!busy}

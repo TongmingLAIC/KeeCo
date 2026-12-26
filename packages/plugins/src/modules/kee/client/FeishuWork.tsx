@@ -9,13 +9,13 @@ import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { KeeLoadFailure } from './KeeCard';
 import { FeishuWorkSettingsPanel } from './FeishuWorkSettings';
 import { FeishuWorkResults } from './FeishuWorkResults';
-import type { KeeBinding, KeeView } from './workspace';
+import type { KeeBinding, KeePanelView } from './workspace';
 import './FeishuWork.css';
 
 type Props = {
   scope: (string | undefined)[];
   resident: KeeBinding | undefined;
-  view: KeeView;
+  view: KeePanelView;
   defaultModel?: string | null;
 };
 
@@ -58,7 +58,7 @@ function visibility() {
 export function useFeishuWork({ scope, resident, view, defaultModel }: Props) {
   const state = useSyncExternalStore(observe, visibility);
   const client = useQueryClient();
-  const page = resident && (view === 'settings' || view === 'session' || view === 'follow-up');
+  const page = resident && (view === 'settings' || view === 'follow-up');
   const enabled = page && state === 'active';
   const key = ['kee-feishu-work', ...scope, resident?.homeSessionId];
   const work = useQuery({
@@ -103,7 +103,6 @@ export function useFeishuWork({ scope, resident, view, defaultModel }: Props) {
   if (!work.data || !work.isFetchedAfterMount)
     return { panel: view === 'settings' ? <p role="status">{copy('正在检查飞书工作')}</p> : null };
   const data = work.data;
-  if (view === 'session' && !data.settings) return {};
   const paused = resident.status === 'paused';
   const issue = change.isError && (
     <StatusNotice role="alert" tone="error">
@@ -125,7 +124,7 @@ export function useFeishuWork({ scope, resident, view, defaultModel }: Props) {
         ) : data.settings ? (
           <FeishuWorkResults
             {...props}
-            compact={view === 'session'}
+            compact={false}
             response={change.isSuccess ? change.variables : undefined}
           />
         ) : (

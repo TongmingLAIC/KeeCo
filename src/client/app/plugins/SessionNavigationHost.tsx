@@ -24,7 +24,7 @@ import { useSharedSessionLayout } from '../session/SessionLayoutContext';
 import { homeExcerpt } from '../desktop/homeOverviewData';
 import { mobileSessionTitle } from '../desktop/mobileSessionTitle';
 
-const host: SessionNavigationHost = {
+export const sessionNavigationHost: SessionNavigationHost = {
   directory: sessionDirectory,
   Indicators: SessionActivityIndicators,
   ActivityRow: SessionActivityRow,
@@ -52,7 +52,7 @@ const host: SessionNavigationHost = {
 export function withNavigationHost<Props extends object>(View: ComponentType<Props>) {
   return function NavigationView(props: Props) {
     return (
-      <SessionNavigationContext.Provider value={host}>
+      <SessionNavigationContext.Provider value={sessionNavigationHost}>
         <View {...props} />
       </SessionNavigationContext.Provider>
     );

@@ -64,7 +64,7 @@ export const applicationCatalog = {
   },
   files: {
     get name() {
-      return interfaceCopy('文件（导航）');
+      return interfaceCopy('资料');
     },
     get description() {
       return interfaceCopy('浏览、整理和使用工作资料');

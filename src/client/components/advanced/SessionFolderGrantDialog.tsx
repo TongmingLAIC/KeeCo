@@ -10,20 +10,23 @@ type Access = 'read' | 'write';
 export function SessionFolderGrantDialog({
   path,
   currentAccess,
-  scope,
+  scope = 'session',
+  retryDisabled,
   onConfirm,
   onClose,
   onSelectAgain
 }: {
   path: string;
   currentAccess?: Access;
-  scope: 'project' | 'draft';
+  scope?: 'session' | 'project' | 'draft';
+  retryDisabled?: boolean;
   onConfirm: (access: Access) => Promise<void>;
   onClose: () => void;
   onSelectAgain?: () => void;
 }) {
   useInterfaceLanguage();
-  const [access, setAccess] = useState<Access>(currentAccess ?? 'read');
+  const project = scope !== 'session';
+  const [access, setAccess] = useState<Access>((project && currentAccess) || 'read');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const submitted = useRef(false);
@@ -50,7 +53,7 @@ export function SessionFolderGrantDialog({
   return (
     <Modal
       open
-      title={interfaceCopy('文件夹权限')}
+      title={project ? interfaceCopy('文件夹权限') : interfaceCopy('授权文件夹')}
       overlaySize="compact"
       confirmLoading={busy}
       closable={!busy}
@@ -63,7 +66,7 @@ export function SessionFolderGrantDialog({
       cancelText={interfaceCopy('取消')}
       okButtonProps={{
         'aria-label': okText,
-        disabled: busy || access === currentAccess
+        disabled: busy || (!!reselect && retryDisabled) || (project && access === currentAccess)
       }}
       okText={okText}
       onOk={reselect ?? (() => void confirm())}
@@ -82,7 +85,9 @@ export function SessionFolderGrantDialog({
         <p>
           {scope === 'draft'
             ? interfaceCopy('创建项目后，使用主文件夹的会话命令将获得此权限。')
-            : interfaceCopy('此权限仅适用于以项目主文件夹为工作目录的会话命令。')}
+            : project
+              ? interfaceCopy('此权限仅适用于以项目主文件夹为工作目录的会话命令。')
+              : interfaceCopy('仅本会话中的命令可使用此次授权。')}
         </p>
         <Radio.Group
           className="sess-folder-grant-options"
@@ -112,7 +117,9 @@ export function SessionFolderGrantDialog({
             aria-describedby={descriptionId + '-write'}
             description={
               <span id={descriptionId + '-write'}>
-                {interfaceCopy('允许读取、新建、修改和删除此文件夹中的文件。')}
+                {project
+                  ? interfaceCopy('允许读取、新建、修改和删除此文件夹中的文件。')
+                  : interfaceCopy('本会话中的命令可以读取、新建、修改和删除文件。')}
               </span>
             }
           />

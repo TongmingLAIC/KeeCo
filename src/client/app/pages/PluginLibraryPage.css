@@ -86,27 +86,10 @@
 .plugin-setting-section .plugin-online-configuration {
   margin-top: var(--keeco-space-5);
 }
-.plugin-shortcuts {
-  margin-block-start: var(--keeco-space-6);
-}
-.plugin-shortcuts h3 {
-  font-size: var(--keeco-font-label);
-  color: var(--keeco-color-text-secondary);
-  margin: 0 var(--keeco-space-2) var(--keeco-space-2);
-}
-.plugin-shortcuts .capability-mark,
 .plugin-scenario-product .capability-mark {
   width: var(--keeco-space-4);
   height: var(--keeco-space-4);
   flex: none;
-}
-.plugin-shortcuts .keeco-sidebar-link span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.plugin-shortcuts .plugin-catalog-status {
-  margin-inline-start: auto;
 }
 .capability-mark.github-mark {
   color: var(--keeco-color-text-heading);
@@ -183,15 +166,120 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-@media (max-width: 767px) {
-  .plugin-shortcuts {
-    display: none;
-  }
-}
 
 .plugin-directory {
   min-width: 0;
   container: plugin-directory / inline-size;
+}
+/* The catalog heading scrolls with the content; only the anchor bar below it
+ * stays. The sentinel before the bar flips data-pinned through an observer,
+ * and the bar tightens with a CSS transition — never a layout jump. */
+.capabilities-main .catalog-page-header.plugin-catalog-heading,
+.plugin-catalog-heading {
+  margin-inline: 0;
+}
+/* The bar must pin flush against the scroller top: kill the scroll padding
+ * above it and let the heading own the opening space instead. The gutter is
+ * also pinned to a viewport clamp here: the original gutter carries cqi units,
+ * which resolve against different containers for the scroller's padding and
+ * for the bar inside .plugin-directory — that mismatch leaked content at both
+ * sides of the pinned bar. One cqi-free clamp keeps both sides identical. */
+.capabilities-main .capabilities-content:has(.catalog-anchor-bar) {
+  padding-block-start: 0;
+  --catalog-gutter: clamp(16px, 4vw, 48px);
+}
+.plugin-catalog-heading {
+  margin-block-start: var(--keeco-space-4);
+}
+.catalog-anchor-sentinel {
+  height: 1px;
+}
+.catalog-anchor-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-4, 16px);
+  min-width: 0;
+  /* Full bleed: the bar covers the whole scroller row (gutters included) so
+   * scrolling content never shows at either side; the inner padding keeps
+   * the tabs and the search on the content grid. */
+  margin-inline: calc(var(--catalog-gutter, var(--keeco-space-3)) * -1);
+  padding-inline: var(--catalog-gutter, var(--keeco-space-3));
+  padding-block: var(--keeco-space-2);
+  background: var(--keeco-color-bg-container);
+  border-bottom: 1px solid transparent;
+  transition:
+    padding-block 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+.catalog-anchor-bar[data-pinned] {
+  padding-block: var(--keeco-space-1);
+  border-bottom-color: var(--keeco-color-split);
+  box-shadow: var(--keeco-shadow-catalog);
+}
+.catalog-anchor-bar .keeco-view-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-block-end: 0;
+  border-bottom: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.catalog-anchor-bar .keeco-view-tabs::-webkit-scrollbar {
+  display: none;
+}
+.catalog-anchor-bar .keeco-view-tab {
+  flex: none;
+  min-height: 32px;
+  padding-block: var(--keeco-space-1);
+  white-space: nowrap;
+}
+.plugin-catalog-sticky-search {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  flex: none;
+  width: 240px;
+}
+.plugin-catalog-sticky-search .application-search {
+  width: 100%;
+}
+@container plugin-directory (max-width: 48rem) {
+  .catalog-anchor-bar {
+    flex-wrap: wrap;
+    row-gap: var(--keeco-space-2);
+  }
+  .catalog-anchor-bar .keeco-view-tabs {
+    flex: 1 0 100%;
+    width: 100%;
+    gap: var(--keeco-space-2);
+  }
+  .catalog-anchor-bar .plugin-catalog-sticky-search {
+    flex: 1 1 100%;
+    width: auto;
+  }
+}
+@container (max-width: 36rem) {
+  .capabilities-main:has(.catalog-anchor-bar) .capabilities-content {
+    --catalog-gutter: var(--keeco-space-4);
+  }
+}
+.installed-tab-count {
+  min-width: 18px;
+  margin-inline-start: var(--keeco-space-2);
+  padding-inline: 5px;
+  border-radius: var(--keeco-radius-round);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: 18px;
+  text-align: center;
+}
+.plugin-card-use {
+  flex: none;
 }
 .plugin-catalog-tags {
   display: flex;
@@ -554,4 +642,11 @@
   .plugin-detail-section:is([data-kind='skills'], [data-kind='workflows'], [data-kind='agents'])
   .capability-list[data-width='parent'] {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+}
+
+/* The community hub header keeps the account chip beside its title. */
+.community-account-chip-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-1);
 }

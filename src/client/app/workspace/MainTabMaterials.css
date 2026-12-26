@@ -1,0 +1,121 @@
+/* The session window's materials main tab: the retired /files surface's
+   category navigation folded into an in-tab strip (the second sidebar is
+   gone), with the section content filling the rest of the tab panel. */
+
+.materials-main-tab {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+/* The one persistent row: section chips, and — for the section that owns them
+   (memory today) — its secondary tabs in the trailing slot. The row is a single
+   horizontal strip that scrolls instead of wrapping (edge fades mark the
+   hidden chips), so the heading inside the scroller below can scroll away
+   (market anchor-bar hierarchy). */
+.materials-main-tab-strip {
+  position: relative;
+  flex: 0 0 auto;
+}
+.materials-main-tab-strip::before,
+.materials-main-tab-strip::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 1px;
+  width: 20px;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.materials-main-tab-strip::before {
+  left: 0;
+  background: linear-gradient(to right, var(--keeco-color-bg-container) 30%, transparent);
+}
+.materials-main-tab-strip::after {
+  right: 0;
+  background: linear-gradient(to left, var(--keeco-color-bg-container) 30%, transparent);
+}
+.materials-main-tab-strip[data-fade-start]::before,
+.materials-main-tab-strip[data-fade-end]::after {
+  opacity: 1;
+}
+.materials-main-tab-sections {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 2px 4px;
+  align-items: center;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--keeco-color-border);
+  background: var(--keeco-color-bg-container);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.materials-main-tab-sections::-webkit-scrollbar {
+  display: none;
+}
+
+.materials-main-tab-sections a {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--keeco-color-text-body);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+/* The section's own secondary tabs: right-pinned segment of the strip, same
+   compact pills the section body painted before the tabs moved up here. */
+.materials-main-tab-subtabs {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  flex: none;
+  min-width: 0;
+  align-items: center;
+  padding-inline-start: var(--keeco-space-2);
+  border-inline-start: 1px solid var(--keeco-color-split);
+  background: var(--keeco-color-bg-container);
+}
+
+.materials-main-tab-subtabs .tm-option-pills {
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.materials-main-tab-subtabs .tm-option-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.materials-main-tab-sections a:hover {
+  background: var(--keeco-color-fill-tertiary);
+}
+
+.materials-main-tab-sections a[aria-current='page'] {
+  font-weight: 600;
+  color: var(--keeco-color-primary);
+  background: color-mix(in srgb, var(--keeco-color-primary) 10%, transparent);
+}
+
+.materials-main-tab-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.materials-main-tab-content .files-page,
+.materials-main-tab-content .workspace-app-page {
+  height: 100%;
+  min-height: 0;
+}

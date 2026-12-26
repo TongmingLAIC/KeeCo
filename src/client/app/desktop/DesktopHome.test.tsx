@@ -239,7 +239,9 @@ it.each([false, true])(
     expect(screen.queryByRole('region', { name: '最近会话' })).toBeNull();
     expect(screen.queryByRole('region', { name: '本机待办' })).toBeNull();
     expect(mocks.overview).not.toHaveBeenCalled();
-    expect(mocks.query).not.toHaveBeenCalled();
+    expect(
+      mocks.query.mock.calls.some(([options]) => options?.queryKey?.[0] === 'home-dashboard')
+    ).toBe(false);
     expect(container.querySelector('.os-topbar')).toBeNull();
     expect(screen.getAllByLabelText('共享会话输入区')).toHaveLength(1);
   }
@@ -649,7 +651,9 @@ it.each([true, false])(
     expect(screen.getByRole('heading', { name: '一念起尘埃，众念筑经纬' })).toBeTruthy();
     expect(screen.getByLabelText('共享会话输入区')).toBeTruthy();
     expect(mocks.view).toHaveBeenCalledWith(null);
-    expect(mocks.query).not.toHaveBeenCalled();
+    expect(
+      mocks.query.mock.calls.some(([options]) => options?.queryKey?.[0] === 'home-dashboard')
+    ).toBe(false);
   }
 );
 

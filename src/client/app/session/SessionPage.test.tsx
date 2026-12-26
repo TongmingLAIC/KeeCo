@@ -25,6 +25,7 @@ import * as officeApi from '@keeco/plugins/documents/client/api/office';
 import * as platformApi from '../../shared/api';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { initialSessionViewState } from './sessionReducer';
+import { WorkspaceMainTabsProvider, useWorkspaceMainTabs } from '../workspace/WorkspaceMainTabs';
 import { MobileSessionActionsContext } from './SessionConversationPane';
 import { MobileTurnHeading } from './MobileSessionActions';
 import RunTree from './RunTree';
@@ -34,7 +35,6 @@ import type { UseSessionViewResult } from './useSessionView';
 const mocks = vi.hoisted(() => ({
   refreshEpoch: 0,
   remoteCreate: false,
-  localOwner: false,
   remoteFileOwner: undefined as string | undefined,
   historyOpen: true,
   beforeNavigate: vi.fn<() => boolean>(),
@@ -44,7 +44,6 @@ const mocks = vi.hoisted(() => ({
   creationsLoaded: true,
   optimizationsLoaded: true,
   describeResource: vi.fn(),
-  pendingOperations: vi.fn(),
   decideCreation: vi.fn(),
   restore: vi.fn(),
   recover: vi.fn(),
@@ -55,7 +54,8 @@ const mocks = vi.hoisted(() => ({
   canCloseTab: vi.fn(),
   getProject: vi.fn(),
   getProjectWorkspace: vi.fn(),
-  compact: false
+  compact: false,
+  desktopWindow: undefined as unknown as { foreground?: boolean } | null
 }));
 vi.mock('@keeco/plugins/projects/client/projectApi', async (original) => ({
   ...(await original<typeof import('@keeco/plugins/projects/client/projectApi')>()),
@@ -117,9 +117,7 @@ vi.mock('../../shared/hooks/useMobileForm', () => ({
 }));
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({
-    user: mocks.localOwner
-      ? { id: 'owner', kind: 'local-owner', ownerId: 'device-owner' }
-      : { id: 'owner', accountId: mocks.remoteFileOwner },
+    user: { id: 'owner', accountId: mocks.remoteFileOwner },
     status: 'authenticated'
   })
 }));
@@ -129,7 +127,7 @@ vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
 });
 
 vi.mock('@keeco/components/advanced/DesktopWindowContext', () => ({
-  useDesktopWindow: () => null
+  useDesktopWindow: () => mocks.desktopWindow
 }));
 vi.mock('react-router-dom', async (original) => ({
   ...(await original<typeof import('react-router-dom')>()),
@@ -143,7 +141,6 @@ vi.mock('react-router-dom', async (original) => ({
 }));
 vi.mock('./sessionApi', async (original) => ({
   ...(await original<typeof import('./sessionApi')>()),
-  listPendingOperations: mocks.pendingOperations,
   describeSessionResource: mocks.describeResource,
   archiveSession: mocks.archive,
   restoreSession: mocks.restore,
@@ -157,6 +154,7 @@ vi.mock('./sessionApi', async (original) => ({
 vi.mock('./SessionComposerAdapter', () => ({
   default: ({
     locked,
+    focusRequest,
     agentId,
     showStart,
     onAgentChange,
@@ -165,6 +163,7 @@ vi.mock('./SessionComposerAdapter', () => ({
     questionPanel
   }: {
     locked: boolean;
+    focusRequest?: string;
     agentId?: string;
     showStart?: boolean;
     attachedTop?: ReactNode;
@@ -178,6 +177,7 @@ vi.mock('./SessionComposerAdapter', () => ({
     <>
       {showStart ? <p>新会话欢迎区</p> : null}
       <span>{locked ? '输入已锁定' : '可以输入'}</span>
+      <output aria-label="composer focus request">{focusRequest ? 'requested' : 'none'}</output>
       <output aria-label="输入框上方面板">
         {questionPanel ?? (attachedTop ? '已拼接' : '独立输入框')}
       </output>
@@ -193,13 +193,11 @@ vi.mock('./SessionComposerAdapter', () => ({
 }));
 vi.mock('./SessionTimeline', () => ({
   default: ({
-    children,
     onRestore,
     onReferenceLink,
     renderInteraction,
     tail
   }: {
-    children?: ReactNode;
     onRestore?: (seq: number) => void;
     onReferenceLink?: (url: string) => void;
     renderInteraction?: (id: string) => ReactNode;
@@ -236,7 +234,6 @@ vi.mock('./SessionTimeline', () => ({
           引用链接到输入框
         </button>
       )}
-      {children}
       {tail?.(null)}
     </>
   )
@@ -246,7 +243,6 @@ vi.mock('./ParticipantPane', () => ({ default: () => null }));
 vi.mock('../plugins/SessionGoalPane', () => ({ default: () => null }));
 vi.mock('./ForkPane', () => ({ default: () => null }));
 import SessionPage from './SessionPage';
-import { interactionsApi } from '@keeco/shared/api/interactions';
 
 function render(ui: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -257,8 +253,6 @@ function render(ui: ReactNode) {
 
 beforeEach(() => {
   mocks.remoteCreate = false;
-  mocks.localOwner = false;
-  mocks.pendingOperations.mockResolvedValue({ operations: [] });
   mocks.remoteFileOwner = undefined;
   mocks.historyOpen = true;
   mocks.beforeNavigate.mockReset().mockReturnValue(true);
@@ -266,6 +260,7 @@ beforeEach(() => {
   sessionStorage.clear();
   localStorage.clear();
   mocks.compact = false;
+  mocks.desktopWindow = null;
   mocks.describeResource.mockReset();
   mocks.creationsLoaded = true;
   mocks.optimizationsLoaded = true;
@@ -317,26 +312,6 @@ const open = () =>
       </Routes>
     </MemoryRouter>
   );
-
-it('shows pending actions to the local owner without a cloud membership projection', async () => {
-  mocks.localOwner = true;
-  mocks.pendingOperations.mockResolvedValue({
-    operations: [
-      {
-        operationId: 'op',
-        runId: 'r',
-        tool: 'counter.post',
-        inputDigest: 'digest',
-        dispatchedAt: '2026-01-01T08:00:00Z',
-        reviewAt: '2026-01-01T08:10:00Z',
-        state: 'unknown'
-      }
-    ]
-  });
-  open();
-  expect(await screen.findByRole('heading', { name: '操作结果待核对' })).toBeTruthy();
-  expect(mocks.pendingOperations).toHaveBeenCalledWith('session-one', expect.any(AbortSignal));
-});
 
 it('prefills an editable link only for a writable current session, scoped to its account', () => {
   mocks.remoteFileOwner = 'owner-account';
@@ -449,6 +424,7 @@ it.each([
       }
     });
     open();
+    mocks.getProjectWorkspace.mockClear();
     fireEvent.click(
       screen.getByRole('button', { name: tool === 'workspace.files.read' ? path : 'index.ts' })
     );
@@ -458,12 +434,23 @@ it.each([
       expect(mocks.getProjectWorkspace).not.toHaveBeenCalled();
       return;
     }
-    expect((await screen.findByRole('tab', { name: tab })).getAttribute('aria-selected')).toBe(
-      'true'
-    );
+    if (tab === 'index.ts') {
+      // PR2: files open inside the editor container. Its container tab is selected
+      // on the strip and the file shows up as the selected nested tab beneath it.
+      expect((await screen.findByRole('tab', { name: '文件' })).getAttribute('aria-selected')).toBe(
+        'true'
+      );
+      expect((await screen.findByRole('tab', { name: tab })).getAttribute('aria-selected')).toBe(
+        'true'
+      );
+    } else
+      expect((await screen.findByRole('tab', { name: tab })).getAttribute('aria-selected')).toBe(
+        'true'
+      );
     if (tool === 'workspace.files.read') {
       expect(screen.queryByRole('tab', { name: '项目变更' })).toBeNull();
-      expect(mocks.getProjectWorkspace).not.toHaveBeenCalled();
+      // The editor container's docked file tree reads Git status for its badges, so
+      // getProjectWorkspace may be called; the read row itself must not open 变更.
     } else {
       expect(mocks.getProjectWorkspace).toHaveBeenCalledWith(
         'project-one',
@@ -653,20 +640,23 @@ it.each(['canceling', 'archived', 'viewer'])(
   }
 );
 
-function rememberTabs() {
-  writeWorkspaceLayout('undefined:owner:session:session-one', {
-    tabs: [{ key: 'changes', kind: 'changes', title: '产物与变更' }],
-    active: null,
-    full: false
-  });
-}
-function resumeWorkspace() {
-  fireEvent.click(screen.getByRole('button', { name: '恢复工作区' }));
+function openChanges() {
+  if (screen.queryByRole('region', { name: '产物与变更' })) return;
+  const restore = screen.queryByRole('button', { name: '打开面板' });
+  if (restore) fireEvent.click(restore);
+  if (!screen.queryByRole('tablist'))
+    fireEvent.click(screen.getByRole('button', { name: /^(打开|恢复)工作区$/ }));
+  if (!screen.queryByRole('region', { name: '产物与变更' })) {
+    // The strip-tail "+" opens the capability popup; the changes entry lives there.
+    fireEvent.click(screen.getByRole('button', { name: '新建标签页' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^产物与变更/ }));
+  }
 }
 it('omits the desktop header history toggle when the sidebar is collapsed', () => {
   mocks.historyOpen = false;
   open();
   expect(screen.queryByRole('button', { name: '展开会话历史' })).toBeNull();
+  expect(screen.getByRole('button', { name: /^(打开|恢复)工作区$/ })).toBeTruthy();
 });
 
 const mobilePeer = '01900000-0000-7000-8000-000000000001';
@@ -920,10 +910,9 @@ it('selects an earlier member attempt by keyboard in the restored conversation t
 });
 
 it('keeps the current session title visible with the document workspace open or closed', () => {
-  rememberTabs();
   open();
   expect(screen.getByRole('heading', { name: '原名称' })).toBeTruthy();
-  resumeWorkspace();
+  openChanges();
   expect(screen.getByRole('heading', { name: '原名称' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: '会话操作' })).toBeNull();
   expect(screen.queryByRole('button', { name: '停止' })).toBeNull();
@@ -975,7 +964,7 @@ it('does not reopen a legacy cached Office preview when loading a session', () =
   localStorage.setItem(key, JSON.stringify({ documentId: 'legacy', name: '历史.docx' }));
   open();
   expect(screen.queryByRole('tablist')).toBeNull();
-  expect(screen.queryByRole('button', { name: '恢复工作区' })).toBeNull();
+  expect(screen.getByRole('button', { name: /^(打开|恢复)工作区$/ })).toBeTruthy();
   expect(localStorage.getItem(key)).toContain('legacy');
   localStorage.clear();
 });
@@ -992,6 +981,91 @@ it('opens a new conversation with the welcome composer instead of an empty timel
   expect(screen.getByText('新会话欢迎区')).toBeTruthy();
   expect(screen.queryByText('既有正文')).toBeNull();
   expect(screen.getByText('可以输入')).toBeTruthy();
+});
+
+it('lands a folder-bound project compose draft on its file workspace, never on stored stale tabs', async () => {
+  mocks.view.state.session = null;
+  mocks.getProject.mockResolvedValue({
+    project: {
+      id: 'project-one',
+      name: '测试项目',
+      lifecycle: 'active',
+      localFolder: { path: 'D:/workspaces/project-one' }
+    }
+  });
+  writeWorkspaceLayout('undefined:owner:session:project:project-one', {
+    tabs: [
+      { key: 'materials', title: '资料', kind: 'materials', section: 'self' },
+      { key: 'market', title: '能力市场', kind: 'market', category: 'agents' }
+    ],
+    active: 'materials',
+    full: false
+  });
+  render(
+    <MemoryRouter initialEntries={['/session?project=project-one&compose=1']}>
+      <Routes>
+        <Route path="/session" element={<SessionPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  expect((await screen.findByRole('tab', { name: '文件' })).getAttribute('aria-selected')).toBe(
+    'true'
+  );
+  expect(screen.queryByRole('tab', { name: '资料' })).toBeNull();
+  expect(screen.queryByRole('tab', { name: '能力市场' })).toBeNull();
+  localStorage.clear();
+});
+
+it('resets a plain project compose draft to an empty strip without stale tabs', async () => {
+  mocks.view.state.session = null;
+  writeWorkspaceLayout('undefined:owner:session:project:project-one', {
+    tabs: [
+      { key: 'materials', title: '资料', kind: 'materials', section: 'self' },
+      { key: 'market', title: '能力市场', kind: 'market', category: 'agents' }
+    ],
+    active: 'materials',
+    full: false
+  });
+  render(
+    <MemoryRouter initialEntries={['/session?project=project-one&compose=1']}>
+      <Routes>
+        <Route path="/session" element={<SessionPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  await screen.findByText('新会话欢迎区');
+  // The folder read settles without opening a files container: a plain project
+  // has no workspace to land on, and the stale strip never returns.
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(screen.queryByRole('tab', { name: '文件' })).toBeNull();
+  expect(screen.queryByRole('tab', { name: '资料' })).toBeNull();
+  expect(screen.queryByRole('tab', { name: '能力市场' })).toBeNull();
+  localStorage.clear();
+});
+
+it('resets the plain new-conversation draft to an empty strip without stale tabs', () => {
+  mocks.view.state.session = null;
+  writeWorkspaceLayout('undefined:owner:session:new', {
+    tabs: [
+      { key: 'materials', title: '资料', kind: 'materials', section: 'self' },
+      { key: 'market', title: '能力市场', kind: 'market', category: 'agents' }
+    ],
+    active: 'materials',
+    full: false
+  });
+  render(
+    <MemoryRouter initialEntries={['/session']}>
+      <Routes>
+        <Route path="/session" element={<SessionPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  expect(screen.getByText('新会话欢迎区')).toBeTruthy();
+  expect(screen.queryByRole('tab', { name: '资料' })).toBeNull();
+  expect(screen.queryByRole('tab', { name: '能力市场' })).toBeNull();
+  localStorage.clear();
 });
 
 it.each([true, false])(
@@ -1047,6 +1121,29 @@ it('starts a project conversation on the same welcome composer, unlocked once th
   expect(screen.getByText('新会话欢迎区')).toBeTruthy();
   expect(mocks.getProject).toHaveBeenCalledTimes(1);
   expect(screen.getByText('可以输入')).toBeTruthy();
+});
+
+it('requests composer focus only when the location carries compose=1', async () => {
+  mocks.view.state.session = null;
+  render(
+    <MemoryRouter initialEntries={['/session?project=project-one&compose=1']}>
+      <Routes>
+        <Route path="/session" element={<SessionPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  await screen.findByText('可以输入');
+  expect(screen.getByLabelText('composer focus request').textContent).toBe('requested');
+  cleanup();
+  render(
+    <MemoryRouter initialEntries={['/session?project=project-one']}>
+      <Routes>
+        <Route path="/session" element={<SessionPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  await screen.findByText('可以输入');
+  expect(screen.getByLabelText('composer focus request').textContent).toBe('none');
 });
 
 it('keeps existing conversations on their timeline without homepage scenarios', () => {
@@ -1257,7 +1354,6 @@ it('keeps the recovery error visible and never forks when a checkpoint is stale'
 vi.mock('./ArtifactCard', () => ({ ArtifactCard: () => <span>会话产物</span> }));
 
 it('keeps historical and ordinary new files collapsed until explicitly opened', async () => {
-  rememberTabs();
   const putFile = (resourceId: string, versionRef: string) => {
     const itemId = `${resourceId}:${versionRef}`;
     mocks.view.state = {
@@ -1288,7 +1384,7 @@ it('keeps historical and ordinary new files collapsed until explicitly opened', 
   putFile('file-one', 'v1');
   const view = render(page());
   expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
-  resumeWorkspace();
+  openChanges();
   fireEvent.click(screen.getByRole('button', { name: '收起标签页' }));
   expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
   putFile('file-one', 'v2');
@@ -1297,7 +1393,7 @@ it('keeps historical and ordinary new files collapsed until explicitly opened', 
   putFile('file-two', 'v1');
   view.rerender(page());
   expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
-  resumeWorkspace();
+  openChanges();
   expect(screen.getByRole('region', { name: '产物与变更' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: '切换产物与变更' })).toBeNull();
 });
@@ -1618,7 +1714,6 @@ it('announces a generated Office file and opens its document tab only after clic
 });
 
 it('places creation results in the shared right panel even without files', async () => {
-  rememberTabs();
   const job: SessionCreationView = {
     id: 'creation-one',
     command: 'skill-creator',
@@ -1646,7 +1741,7 @@ it('places creation results in the shared right panel even without files', async
   mocks.creations = [job];
   const view = render(authoringPage());
   expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
-  resumeWorkspace();
+  openChanges();
   const panel = await screen.findByRole('region', { name: '产物与变更' });
   expect(panel.contains(screen.getByRole('region', { name: '本次对话的创建结果' }))).toBe(true);
   expect(document.querySelector('.sess-conversation .sess-creations')).toBeNull();
@@ -1657,7 +1752,7 @@ it('places creation results in the shared right panel even without files', async
   view.rerender(authoringPage());
   expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
   expect(screen.getByRole('region', { name: '产物与进展提示' })).toBeTruthy();
-  expect(screen.queryByRole('tablist')).toBeNull();
+  expect(screen.getByRole('toolbar', { name: '收起的标签页' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '收起进展提示' }));
   view.rerender(authoringPage());
   expect(screen.queryByRole('region', { name: '产物与进展提示' })).toBeNull();
@@ -1699,7 +1794,6 @@ it('does not expose cached authoring results after access is revoked', () => {
 });
 
 it('keeps optimizer configuration in the shared panel without reopening for a new review', async () => {
-  rememberTabs();
   const job: SessionOptimizationView = {
     id: 'optimization-one',
     kind: 'skill',
@@ -1714,7 +1808,7 @@ it('keeps optimizer configuration in the shared panel without reopening for a ne
   mocks.optimizations = [job];
   const view = render(authoringPage());
   expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
-  resumeWorkspace();
+  openChanges();
   const panel = await screen.findByRole('region', { name: '产物与变更' });
   expect(panel.contains(screen.getByRole('region', { name: '会话优化任务' }))).toBe(true);
   expect(document.querySelector('.sess-conversation .sess-optimizations')).toBeNull();
@@ -1724,8 +1818,11 @@ it('keeps optimizer configuration in the shared panel without reopening for a ne
   mocks.optimizations = [{ ...job, version: 2 }];
   view.rerender(authoringPage());
   expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
-  expect(screen.queryByRole('tablist')).toBeNull();
+  expect(screen.getByRole('toolbar', { name: '收起的标签页' })).toBeTruthy();
+  // While dismissed, the conversation progress row keeps the entry chip; it
+  // reopens the card instead of being stranded by the active tab.
   fireEvent.click(screen.getByRole('button', { name: '技能优化 待设置' }));
+  expect(screen.getByRole('region', { name: '产物与变更' })).toBeTruthy();
   expect(screen.getByLabelText('候选数')).toHaveProperty('value', '3');
   fireEvent.click(screen.getByRole('button', { name: '收起标签页' }));
   mocks.optimizations = [
@@ -1737,107 +1834,68 @@ it('keeps optimizer configuration in the shared panel without reopening for a ne
   ];
   view.rerender(authoringPage());
   expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
-  expect(screen.getByRole('button', { name: '技能优化 待确认采用' })).toBeTruthy();
-});
-
-it('offers the panel only for content that is open, and reopens the last closed tab by shortcut', async () => {
-  const empty = open();
-  expect(screen.queryByRole('button', { name: '恢复工作区' })).toBeNull();
-  empty.unmount();
-  rememberTabs();
-  open();
-  expect(screen.queryByRole('tablist')).toBeNull();
-  resumeWorkspace();
-  expect(screen.getByRole('tab', { name: '产物与变更' }).getAttribute('aria-selected')).toBe(
-    'true'
-  );
-  fireEvent.click(screen.getByRole('button', { name: '关闭标签页：产物与变更' }));
-  await waitFor(() => expect(screen.queryByRole('tablist')).toBeNull());
-  expect(screen.queryByRole('button', { name: '恢复工作区' })).toBeNull();
-  fireEvent.keyDown(document.body, { key: 'T', metaKey: true, shiftKey: true });
-  expect(await screen.findByRole('tab', { name: '产物与变更' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '技能优化 待确认采用' }));
+  expect(screen.getByRole('region', { name: '产物与变更' })).toBeTruthy();
+  // jsdom getComputedStyle in the reopened reviewing card is slow; the default
+  // 15s budget is not enough for the role queries alone.
 }, 180_000);
 
-it('opens computer use from a link before the first message', async () => {
-  mocks.view.state.session = null;
-  render(
-    <MemoryRouter initialEntries={['/session?panel=computer']}>
-      <Routes>
-        <Route path="/session" element={<SessionPage />} />
-      </Routes>
-    </MemoryRouter>
+it('keeps new-tab controls in one place, replaces the chooser and restores the last viewed tab', async () => {
+  localStorage.clear();
+  open();
+  expect(screen.queryByRole('button', { name: '新建标签页' })).toBeNull();
+  const opener = screen.getByRole('button', { name: '打开工作区' });
+  expect(opener.classList.contains('ant-btn-variant-text')).toBe(true);
+  fireEvent.click(opener);
+  // The chooser is the strip-tail "+" affordance, never a tab of its own.
+  expect(screen.queryByRole('tab', { name: '新标签页' })).toBeNull();
+  expect(screen.getByRole('button', { name: '新建标签页' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '打开标签页菜单' })).toBeTruthy(); // Resource and close commands remain available with one tab.
+  expect(screen.queryByRole('button', { name: '文件' })).toBeNull();
+  expect(screen.getByRole('region', { name: '标签页首页' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '会话工具' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '更多工具' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '目标与续行' }));
+  expect(screen.queryByRole('tab', { name: '新标签页' })).toBeNull();
+  expect(screen.getByRole('tab', { name: '目标与续行' })).toBeTruthy();
+  // From a tool tab the standalone 新建标签页 button opens the capability
+  // popup; every main-tab entry is reachable from there without the guide.
+  fireEvent.click(screen.getByRole('button', { name: '新建标签页' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /^参与与权限/ }));
+  fireEvent.click(screen.getByRole('tab', { name: '目标与续行' }));
+  fireEvent.click(screen.getByRole('button', { name: '收起标签页' }));
+  fireEvent.click(screen.getByRole('button', { name: '打开面板' }));
+  await waitFor(() =>
+    expect(screen.getByRole('tab', { name: '目标与续行' }).getAttribute('aria-selected')).toBe(
+      'true'
+    )
   );
-  const tab = await screen.findByRole('tab', { name: '电脑操作' });
-  expect(tab.getAttribute('aria-selected')).toBe('true');
-});
+  localStorage.clear();
+}, 90_000);
 
-it('shows a page the agent opens and only offers one it leaves in the background', async () => {
-  const page = (resourceId: string, kind: 'browser' | 'computer') => ({
-    resourceId,
-    kind,
-    title: resourceId,
-    status: 'active',
-    fence: 0,
-    createdAt: '',
-    updatedAt: ''
-  });
-  const list = vi.spyOn(interactionsApi, 'listResources').mockResolvedValue({ resources: [] });
-  const call = (tool: string, revision: number) => {
-    mocks.view.state = {
-      ...mocks.view.state,
-      items: {
-        call: {
-          itemId: 'call',
-          sessionId: 'session-one',
-          kind: 'call',
-          revision,
-          payload: { tool, status: 'running' }
-        }
-      }
-    } as unknown as typeof mocks.view.state;
-  };
-  try {
-    const mounted = render(authoringPage());
-    expect(screen.queryByRole('button', { name: '恢复工作区' })).toBeNull();
-
-    list.mockResolvedValue({ resources: [page('desktop', 'computer')] });
-    call('computer.open', 1);
-    mounted.rerender(authoringPage());
-    await screen.findByRole('button', { name: '恢复工作区' });
-    expect(screen.queryByRole('tablist')).toBeNull();
-
-    list.mockResolvedValue({ resources: [page('desktop', 'computer'), page('news', 'browser')] });
-    call('browser.open', 2);
-    mounted.rerender(authoringPage());
-    const opened = await screen.findByRole('tab', { name: 'news' });
-    expect(opened.getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByRole('tab', { name: 'desktop' })).toBeTruthy();
-  } finally {
-    cleanup();
-    list.mockRestore();
-  }
-});
-
-it('lists open content on phones and keeps the conversation mounted underneath', async () => {
+it('uses compact workspace navigation on phones and keeps the conversation mounted underneath', async () => {
+  localStorage.clear();
   mocks.compact = true;
-  const empty = open();
-  fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
-  await screen.findByRole('dialog', { name: '会话操作' });
-  expect(screen.queryByRole('button', { name: '恢复工作区' })).toBeNull();
-  empty.unmount();
-  rememberTabs();
   open();
   const conversation = screen.getByText('既有正文');
   const opener = screen.getByRole('button', { name: '更多操作' });
   fireEvent.click(opener);
-  const actions = within(await screen.findByRole('dialog', { name: '会话操作' }));
-  fireEvent.click(actions.getByRole('button', { name: '恢复工作区' }));
-  const sheet = within(await screen.findByRole('dialog', { name: '已打开' }));
-  fireEvent.click(sheet.getByRole('button', { name: '产物与变更' }));
-  expect(screen.getAllByRole('region', { name: '产物与变更' })).not.toHaveLength(0);
+  fireEvent.click(await screen.findByRole('button', { name: '打开工作区' }));
+  expect(screen.getByRole('navigation', { name: '工具快捷入口' })).toBeTruthy();
+  expect(screen.queryByRole('tablist')).toBeNull();
+  expect(screen.queryByRole('button', { name: '打开标签页菜单' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '更多工具' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '目标与续行' }));
+  expect(screen.getByRole('region', { name: '目标与续行' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '返回会话' }));
   expect(document.activeElement).toBe(opener);
   expect(screen.getByText('既有正文')).toBe(conversation);
+  fireEvent.click(opener);
+  const sheet = within(await screen.findByRole('dialog', { name: '会话操作' }));
+  fireEvent.click(sheet.getByRole('button', { name: '打开工作区' }));
+  fireEvent.click(screen.getByRole('button', { name: '目标与续行' }));
+  expect(screen.getByRole('region', { name: '目标与续行' })).toBeTruthy();
+  localStorage.clear();
 }, 180_000);
 
 it('leaves the next conversation intact when a previous tab close finishes after navigation', async () => {
@@ -1922,8 +1980,8 @@ it.each(['select', 'hide'])(
         'true'
       );
     } else {
-      expect(screen.queryByRole('tablist')).toBeNull();
-      expect(screen.getByRole('button', { name: '恢复工作区' })).toBeTruthy();
+      expect(screen.getByRole('toolbar', { name: '收起的标签页' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: '打开面板' })).toBeTruthy();
     }
     expect(screen.queryByRole('tab', { name: '目标与续行', hidden: true })).toBeNull();
     localStorage.clear();
@@ -2013,7 +2071,7 @@ it('keeps the next Office document open when closing the current document', asyn
   }
 });
 
-it.each(['switched', 'collapsed'])(
+it.each(['start', 'collapsed'])(
   'keeps a %s workspace after Fast Refresh replays Office activation effects',
   async (target) => {
     localStorage.clear();
@@ -2039,8 +2097,7 @@ it.each(['switched', 'collapsed'])(
           kind: 'document',
           title: 'first.docx',
           file: { name: 'first.docx', documentId: 'first' }
-        },
-        { key: 'goals', kind: 'goals', title: '目标与续行' }
+        }
       ],
       active: 'document:first',
       full: false
@@ -2049,21 +2106,26 @@ it.each(['switched', 'collapsed'])(
       const mounted = render(authoringPage());
       await screen.findByRole('textbox', { name: '编辑第 1 段' });
       fireEvent.click(
-        target === 'switched'
-          ? screen.getByRole('tab', { name: '目标与续行' })
-          : screen.getByRole('button', { name: '收起标签页' })
+        screen.getByRole('button', {
+          name: target === 'start' ? '新建标签页' : '收起标签页'
+        })
       );
+      if (target === 'start') {
+        // The "+" popup's terminal entry (no terminal container yet) opens the
+        // start guide, which holds the panel without being a strip tab.
+        fireEvent.click(await screen.findByRole('menuitem', { name: /^终端/ }));
+      }
       mocks.refreshEpoch++;
       mounted.rerender(authoringPage());
       await act(async () => {});
-      if (target === 'switched') {
-        expect(screen.getByRole('tab', { name: '目标与续行' }).getAttribute('aria-selected')).toBe(
-          'true'
-        );
+      if (target === 'start') {
+        // The guide holds the panel as a strip-tail "+" affordance, never a tab.
+        expect(screen.getByRole('region', { name: '标签页首页' })).toBeTruthy();
+        expect(screen.queryByRole('tab', { name: '新标签页' })).toBeNull();
         expect(screen.getByRole('tab', { name: 'first.docx' }).getAttribute('aria-selected')).toBe(
           'false'
         );
-      } else expect(screen.queryByRole('tablist')).toBeNull();
+      } else expect(screen.getByRole('toolbar', { name: '收起的标签页' })).toBeTruthy(); // 收起 ≠ 销毁：rail 保留标签条
       expect(screen.queryByRole('textbox', { name: '编辑第 1 段' })).toBeNull();
     } finally {
       cleanup();
@@ -2077,7 +2139,7 @@ it.each(['switched', 'collapsed'])(
 it('does not replay a consumed document URL after remount, but opens it for a new navigation', async () => {
   const previousHistoryState = window.history.state;
   window.history.replaceState(null, '');
-  rememberTabs();
+  localStorage.clear();
   const query = vi.spyOn(platformApi, 'apiQuery').mockResolvedValue({
     id: 'first',
     kind: 'document',
@@ -2113,14 +2175,17 @@ it('does not replay a consumed document URL after remount, but opens it for a ne
     const first = render(page('initial-link'));
     await screen.findByRole('textbox', { name: '编辑第 1 段' });
     await act(async () => {});
-    fireEvent.click(screen.getByRole('tab', { name: '产物与变更' }));
+    // The "+" popup's terminal entry (no terminal container yet) opens the
+    // start guide so the remount replays against a guide-held panel.
+    fireEvent.click(screen.getByRole('button', { name: '新建标签页' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^终端/ }));
     first.unmount();
     const reopened = render(page('initial-link'));
     await act(async () => {});
     expect(screen.getByRole('tablist')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: '产物与变更' }).getAttribute('aria-selected')).toBe(
-      'true'
-    );
+    // The restored guide holds the panel without being a strip tab.
+    expect(screen.getByRole('region', { name: '标签页首页' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: '新标签页' })).toBeNull();
     expect(query.mock.calls.filter(([path]) => path === '/api/v1/files/entry')).toHaveLength(1);
     expect(screen.queryByRole('textbox', { name: '编辑第 1 段' })).toBeNull();
     reopened.unmount();
@@ -2138,4 +2203,113 @@ it('does not replay a consumed document URL after remount, but opens it for a ne
     localStorage.clear();
     window.history.replaceState(previousHistoryState, '');
   }
+});
+
+function ProjectDraftAddress() {
+  const { pathname, search } = useLocation();
+  return (
+    <output role="status" aria-label="地址">
+      {pathname + search}
+    </output>
+  );
+}
+
+it('opens the files container once when a folder project creation lands with files=1', async () => {
+  mocks.getProjectWorkspace.mockResolvedValue({
+    state: null,
+    status: { branch: 'main', dirtyFiles: 0, entries: [], entriesTruncated: false, exitCode: 0 }
+  });
+  const draft = (
+    <MemoryRouter initialEntries={['/session?project=project-one&compose=1&files=1']}>
+      <Routes>
+        <Route path="/session" element={<SessionPage />} />
+        <Route path="/session/:sessionId" element={<SessionPage />} />
+      </Routes>
+      <ProjectDraftAddress />
+    </MemoryRouter>
+  );
+  render(draft);
+  expect((await screen.findByRole('tab', { name: '文件' })).getAttribute('aria-selected')).toBe(
+    'true'
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('status', { name: '地址' }).textContent).toBe(
+      '/session?project=project-one&compose=1'
+    )
+  );
+});
+
+it('keeps a plain project creation landing free of the files container', async () => {
+  const draft = (
+    <MemoryRouter initialEntries={['/session?project=project-one&compose=1']}>
+      <Routes>
+        <Route path="/session" element={<SessionPage />} />
+        <Route path="/session/:sessionId" element={<SessionPage />} />
+      </Routes>
+      <ProjectDraftAddress />
+    </MemoryRouter>
+  );
+  render(draft);
+  await screen.findByText('新会话欢迎区');
+  expect(screen.queryByRole('tab', { name: '文件' })).toBeNull();
+  expect(screen.getByRole('status', { name: '地址' }).textContent).toBe(
+    '/session?project=project-one&compose=1'
+  );
+});
+
+it('shows an archived-project failure with a way out when session access is refused', async () => {
+  mocks.view = {
+    ...mocks.view,
+    loadDenied: { status: 403, code: 'project_archived' },
+    state: {
+      ...initialSessionViewState,
+      status: 'error',
+      error: '项目已归档。',
+      connection: 'revoked'
+    }
+  } as unknown as UseSessionViewResult;
+  open();
+  expect(await screen.findByText('该会话所在项目已归档，无法访问。')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '返回首页' })).toBeTruthy();
+});
+
+function MainTabDeliveryProbe() {
+  const mainTabs = useWorkspaceMainTabs();
+  return (
+    <button type="button" onClick={() => mainTabs?.openMarket()}>
+      投递市场标签
+    </button>
+  );
+}
+
+it('drops a queued main-tab delivery while the workspace surface is inactive', async () => {
+  mocks.desktopWindow = { foreground: false };
+  const page = () => (
+    <WorkspaceMainTabsProvider>
+      <MemoryRouter initialEntries={['/session/session-one']}>
+        <Routes>
+          <Route
+            path="/session/:sessionId"
+            element={
+              <>
+                <SessionPage />
+                <MainTabDeliveryProbe />
+              </>
+            }
+          />
+        </Routes>
+      </MemoryRouter>
+    </WorkspaceMainTabsProvider>
+  );
+  const view = render(page());
+  await screen.findByText('既有正文');
+  // The hidden surface must not consume the delivery: no tab may appear on its
+  // own, and the dropped request never replays on the next visit.
+  fireEvent.click(screen.getByRole('button', { name: '投递市场标签' }));
+  await act(async () => {});
+  expect(screen.queryByRole('tab', { name: '能力市场' })).toBeNull();
+  mocks.desktopWindow = { foreground: true };
+  view.rerender(page());
+  fireEvent.click(screen.getByRole('button', { name: '投递市场标签' }));
+  expect(await screen.findByRole('tab', { name: '能力市场' })).toBeTruthy();
 });

@@ -239,6 +239,36 @@ function useSections(
   return { sections, selected };
 }
 
+/** Flat section chips for the session window's materials main tab. */
+const visibleSection = (item: { key: string }) =>
+  item.key !== 'local' || Boolean(readHostBridge()?.localFiles);
+
+export function MaterialCategories({
+  current,
+  onClick
+}: {
+  current: string;
+  onClick?: (href: string) => void;
+}) {
+  return (
+    <>
+      {[...fileSections, ...knowledgeSections]
+        .filter(visibleSection)
+        .map(({ key, label, href, icon: Icon }) => (
+          <Link
+            key={key}
+            to={href}
+            aria-current={key === current ? 'page' : undefined}
+            onClick={() => onClick?.(href)}
+          >
+            <Icon size={20} />
+            {interfaceCopy(label)}
+          </Link>
+        ))}
+    </>
+  );
+}
+
 export function MaterialsMobileHead({
   area,
   current,

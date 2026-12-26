@@ -5,8 +5,10 @@ import type { WorkspaceRail } from '@keeco/shared/pluginUI/routes';
 import { workspaceApplications } from '../plugins/workspaceApplications';
 import { uniqueEntries } from '@keeco/shared/pluginUI/discovery';
 import { marketPluginsPath } from '@keeco/shared/menu/marketRoutes';
-import { applicationCatalog } from '@keeco/shared/applications/catalog';
-import { materialArea } from './materialSections';
+import { applicationCatalog } from '../../shared/applications/catalog';
+import { keePanelRequest } from './keePanel';
+import { materialsPanelRequest } from './materialsPanel';
+import { marketPanelRequest } from './marketPanel';
 
 export interface WorkspaceNavEntry extends WorkspaceRail {
   key: string;
@@ -38,68 +40,99 @@ export const workspaceHomeEntry: WorkspaceNavEntry = {
 const coreEntries: WorkspaceNavEntry[] = [
   workspaceHomeEntry,
   {
+    key: 'kee',
+    get label() {
+      return applicationCatalog.kee.name;
+    },
+    get title() {
+      return applicationCatalog.kee.name;
+    },
+    href: applicationCatalog.kee.href,
+    icon: 'agents',
     order: 30,
-    mobileIcon: 'folder',
-    key: 'files',
-    get label() {
-      return applicationCatalog.files.name;
-    },
-    get title() {
-      return applicationCatalog.files.name;
-    },
-    href: applicationCatalog.files.href,
-    icon: 'files',
-    matches: (path, search) => materialArea(path, search) === 'files'
+    // The KeeBot main tab lives in the session window's tab strip (the /kee
+    // surface retired the same way the market and materials did).
+    matches: (path, search) =>
+      path === applicationCatalog.kee.href ||
+      (path === '/session' && keePanelRequest(search) !== null)
   },
+  // 'projects' retired: projects enter through the session sidebar and the
+  // session surface's dock tool panel (2026-12 三栏布局二期).
   {
-    key: 'knowledge',
-    order: 40,
-    mobileIcon: 'knowledge',
+    key: 'resources',
     get label() {
-      return applicationCatalog.knowledge.name;
+      return interfaceCopy('资料');
     },
     get title() {
-      return applicationCatalog.knowledge.name;
+      return interfaceCopy('资料');
     },
-    href: applicationCatalog.knowledge.href,
+    href: '/files',
     icon: 'resources',
-    matches: (path, search) => materialArea(path, search) === 'knowledge'
+    order: 40,
+    // The materials surface retired into the session window's ?materials=
+    // main tab; the retired route families stay for legacy addresses.
+    matches: (path: string, search: string) =>
+      /^\/(files|highlights|memory|knowledge)(\/|$)/.test(path) ||
+      (path === '/session' && materialsPanelRequest(search) !== null)
   },
   {
     key: 'capabilities',
     order: 50,
     mobileIcon: 'agent',
     get label() {
-      return interfaceCopy('能力');
+      return interfaceCopy('能力市场');
     },
     get title() {
-      return interfaceCopy('能力');
+      return interfaceCopy('能力市场');
     },
     href: marketPluginsPath,
     icon: 'capabilities',
-    matches: (path: string) =>
-      /^\/(market|plugins|skills|maas)(\/|$)/.test(path) || path === '/profile/model-access'
+    // Same retirement for the market: its main tab lives on /session?market=.
+    matches: (path: string, search: string) =>
+      /^\/(market|plugins|skills|maas)(\/|$)/.test(path) ||
+      path === '/profile/model-access' ||
+      (path === '/session' && marketPanelRequest(search) !== null)
+  },
+  {
+    key: 'automation',
+    order: 60,
+    get label() {
+      return interfaceCopy('自动化');
+    },
+    get title() {
+      return interfaceCopy('自动化任务');
+    },
+    href: '/automations',
+    icon: 'automation',
+    matches: (path: string) => path.startsWith('/automations')
   }
 ];
 
-const links = workspaceApplications.flatMap<WorkspaceNavEntry>(({ id, identity, rail, matches }) =>
-  rail
-    ? [
-        {
-          ...rail,
-          key: id,
-          href: identity.href,
-          matches,
-          get label() {
-            return rail.label ? interfaceCopy(rail.label) : identity.name;
-          },
-          get title() {
-            return identity.name;
+const coreKeys = new Set(coreEntries.map(({ key }) => key));
+// Rail slots claimed by the core entries (kee, automation) and retired slots
+// (projects enters through the session sidebar) never come back from plugin
+// rail contributions; the core entry keeps its own matches and visibility.
+const overriddenRailKeys = new Set([...coreKeys, 'projects']);
+const links = workspaceApplications
+  .flatMap<WorkspaceNavEntry>(({ id, identity, rail, matches }) =>
+    rail
+      ? [
+          {
+            ...rail,
+            key: id,
+            href: identity.href,
+            matches,
+            get label() {
+              return rail.label ? interfaceCopy(rail.label) : identity.name;
+            },
+            get title() {
+              return identity.name;
+            }
           }
-        }
-      ]
-    : []
-);
+        ]
+      : []
+  )
+  .filter(({ key }) => !overriddenRailKeys.has(key));
 export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
   ...uniqueEntries(
     'route.application.rail',

@@ -267,6 +267,33 @@
 .settings-layout-content .resource-document .markdown :is(h2, h3) {
   font-weight: var(--keeco-weight-strong);
 }
+/* Inside the tool panel the settings nav yields room to the content:
+   a proportional narrow column with plain whitespace for a separator. */
+.settings-layout-workspace,
+.settings-panel-host {
+  --settings-panel-nav-width: clamp(160px, 22%, 200px);
+}
+.settings-panel-host {
+  display: flex;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+.settings-layout-workspace .settings-layout,
+.settings-panel-host .settings-layout {
+  grid-template-columns: var(--settings-panel-nav-width) minmax(0, 1fr);
+}
+.settings-layout-workspace .settings-layout-sidebar,
+.settings-panel-host .settings-layout-sidebar {
+  border-inline-end: 0;
+}
+.settings-layout-workspace .settings-layout-nav-label,
+.settings-panel-host .settings-layout-nav-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .settings-layout-workspace .settings-layout-panel {
   overflow: hidden;
 }

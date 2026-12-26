@@ -27,11 +27,10 @@ import SessionLayout from '../session/SessionLayout';
 import { HomeSessionOpeningContext } from '../session/HomeSessionOpening';
 import { desktopHomeRoute } from '../session/preloadSessionRoute';
 import { applicationForLocation, type DesktopApplication } from './applications';
+import { WorkspaceMainTabsProvider } from './WorkspaceMainTabs';
 import { WorkspaceNavigation } from './WorkspaceNavigation';
-import { WorkspaceSidebarProvider, useWorkspaceSidebar } from './WorkspaceSidebarContext';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
-import { MaterialsMobileHead, MaterialsNavigation, MaterialHistory } from './MaterialsNavigation';
-import { filePanel, fileSections, materialSection } from './materialSections';
+import { WorkspaceSidebarProvider } from './WorkspaceSidebarContext';
 import { LocalFoldersProvider } from './LocalFolders';
 import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import './UnifiedWorkspace.css';
@@ -169,48 +168,53 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
 
   return (
     <LocalFoldersProvider host={readHostBridge()?.localFiles}>
-      <SessionLayout
-        historyAvailable={homeActive}
-        historyVisited={surfaces.some(({ id }) => id === 'home' || id === 'session')}
-        homeSearch={surfaces.find(({ id }) => id === 'home')?.location.search}
-        routeBackRefusal={routeBackRefusal}
-        navigation={
-          <WorkspaceNavigation
-            surfaces={surfaces}
-            surfaceId={current.id}
-            homeActive={homeActive}
-            activateApplication={activateApplication}
-          />
-        }
-      >
-        <HomeSessionOpeningContext.Provider value={homeSessionOpening}>
-          {surfaces.map((surface) => (
-            <SurfacePanel
-              key={surface.id}
-              surface={surface}
-              registry={registry}
-              active={surface.id === current.id}
-              visible={openingDestination ? surface.id === 'home' : surface.id === current.id}
-              openingText={
-                surface.id === 'home' && (openingFromHome || openingDestination)
-                  ? opening?.text
-                  : undefined
-              }
-              onOpenFailed={
-                surface.id === 'session' && openingDestination
-                  ? () => completeOpening(openingDestination.sessionId)
-                  : undefined
-              }
-              routes={routes}
+      <WorkspaceMainTabsProvider>
+        {/* The dock tool panel is retired: the session window's tab strip is the
+            one tool panel (complementary 工具面板), so SessionLayout mounts no
+            second right-hand dock. */}
+        <SessionLayout
+          historyAvailable={homeActive}
+          historyVisited={surfaces.some(({ id }) => id === 'home' || id === 'session')}
+          homeSearch={surfaces.find(({ id }) => id === 'home')?.location.search}
+          historyPersistent
+          routeBackRefusal={routeBackRefusal}
+          navigation={
+            <WorkspaceNavigation
+              surfaces={surfaces}
+              homeActive={homeActive}
               activateApplication={activateApplication}
-              onWarning={(warning) => {
-                if (warning) warnings.current.set(surface.id, warning);
-                else warnings.current.delete(surface.id);
-              }}
             />
-          ))}
-        </HomeSessionOpeningContext.Provider>
-      </SessionLayout>
+          }
+        >
+          <HomeSessionOpeningContext.Provider value={homeSessionOpening}>
+            {surfaces.map((surface) => (
+              <SurfacePanel
+                key={surface.id}
+                registry={registry}
+                surface={surface}
+                active={surface.id === current.id}
+                visible={openingDestination ? surface.id === 'home' : surface.id === current.id}
+                openingText={
+                  surface.id === 'home' && (openingFromHome || openingDestination)
+                    ? opening?.text
+                    : undefined
+                }
+                onOpenFailed={
+                  surface.id === 'session' && openingDestination
+                    ? () => completeOpening(openingDestination.sessionId)
+                    : undefined
+                }
+                routes={routes}
+                activateApplication={activateApplication}
+                onWarning={(warning) => {
+                  if (warning) warnings.current.set(surface.id, warning);
+                  else warnings.current.delete(surface.id);
+                }}
+              />
+            ))}
+          </HomeSessionOpeningContext.Provider>
+        </SessionLayout>
+      </WorkspaceMainTabsProvider>
     </LocalFoldersProvider>
   );
 }
@@ -238,28 +242,14 @@ function SurfacePanel({
 }) {
   useInterfaceLanguage();
   const [titlebarElement, setTitlebarElement] = useState<HTMLDivElement | null>(null);
-  const { status } = useAuth();
   const compactViewport = useMobileForm();
-  const area = surface.id === 'files' || surface.id === 'knowledge' ? surface.id : undefined;
-  const materialsSidebar = useWorkspaceSidebar(area);
   const home = surface.id === 'home';
-  const section = area && materialSection(surface.location.pathname, surface.location.search);
-  const fileChrome =
-    area === 'files' &&
-    !compactViewport &&
-    fileSections.some((item) => item.key === section && !filePanel(item.key)?.navigationGroups);
   const showing = active || visible;
   const [overlay, setOverlay] = useState({ showing, generation: 0 });
   if (overlay.showing !== showing) {
     setOverlay({ showing, generation: overlay.generation + 1 });
   }
-  const titlebar = !home && (
-    <div
-      className="unified-page-toolbar"
-      data-file-chrome={(fileChrome && status === 'authenticated') || undefined}
-      ref={setTitlebarElement}
-    />
-  );
+  const titlebar = !home && <div className="unified-page-toolbar" ref={setTitlebarElement} />;
   const content = (
     <>
       {titlebar}
@@ -268,14 +258,12 @@ function SurfacePanel({
           resetKey={surface.location.key}
           onError={onOpenFailed}
           collectLoadFailures={!home && surface.id !== 'session'}
-          loadingScope={home || surface.id === 'session' ? 'module' : 'initial'}
+          loadingScope="module"
           pageLabel={
             home ? interfaceCopy('会话') : (surface.application?.name ?? interfaceCopy('当前页面'))
           }
         >
-          {status === 'loading' ? (
-            <ContentState layout="fill" busy title={interfaceCopy('加载中')} />
-          ) : home ? (
+          {home ? (
             <DesktopHome unified background={!visible} openingText={openingText} />
           ) : (
             <RouteContent routes={routes} location={surface.location} />
@@ -284,19 +272,6 @@ function SurfacePanel({
       </div>
     </>
   );
-  const panel =
-    area && section ? (
-      <div className="materials-shell">
-        {compactViewport ? (
-          <MaterialsMobileHead area={area} current={section} />
-        ) : (
-          <MaterialsNavigation area={area} current={section} sidebar={materialsSidebar} />
-        )}
-        <div className="materials-shell-main">{content}</div>
-      </div>
-    ) : (
-      content
-    );
   return (
     <section
       className="unified-surface"
@@ -320,7 +295,10 @@ function SurfacePanel({
                   applicationForLocation({ pathname, search }, registry).id !== surface.id)
             }}
           >
-            {area === 'files' ? <MaterialHistory>{panel}</MaterialHistory> : panel}
+            {/* The materials surfaces retired into the session window's
+                materials main tab: no second sidebar is mounted around their
+                (transient) route content here anymore. */}
+            {content}
           </DesktopWindowProvider>
         </Activity>
       </OverlayLifecycleContext.Provider>

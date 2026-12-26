@@ -5162,7 +5162,87 @@
       "keeco-source": "./src/libraries/memory-methods.ts",
       "import": "./dist/libraries/memory-methods.js"
     },
-    "./directory/package.json": "./dist/releases/directory/package.json"
+    "./directory/package.json": "./dist/releases/directory/package.json",
+    "./agents/client/AgentCardPage": {
+      "types": "./src/modules/agents/client/AgentCardPage.tsx",
+      "browser": "./src/modules/agents/client/AgentCardPage.tsx",
+      "import": "./src/modules/agents/client/AgentCardPage.tsx"
+    },
+    "./authoring/client/session/AgentDraftSessionActions": {
+      "types": "./src/modules/authoring/client/session/AgentDraftSessionActions.tsx",
+      "browser": "./src/modules/authoring/client/session/AgentDraftSessionActions.tsx",
+      "import": "./src/modules/authoring/client/session/AgentDraftSessionActions.tsx"
+    },
+    "./automation/client/AutomationPage": {
+      "types": "./src/modules/automation/client/AutomationPage.tsx",
+      "browser": "./src/modules/automation/client/AutomationPage.tsx",
+      "import": "./src/modules/automation/client/AutomationPage.tsx"
+    },
+    "./connections/client/ConnectionsResultPage": {
+      "types": "./src/modules/connections/client/ConnectionsResultPage.tsx",
+      "browser": "./src/modules/connections/client/ConnectionsResultPage.tsx",
+      "import": "./src/modules/connections/client/ConnectionsResultPage.tsx"
+    },
+    "./kee/client/KeePanel": {
+      "types": "./src/modules/kee/client/KeePanel.tsx",
+      "browser": "./src/modules/kee/client/KeePanel.tsx",
+      "default": "./src/modules/kee/client/KeePanel.tsx"
+    },
+    "./kee/client/KeeRunningTasks": {
+      "types": "./src/modules/kee/client/KeeRunningTasks.tsx",
+      "browser": "./src/modules/kee/client/KeeRunningTasks.tsx",
+      "import": "./src/modules/kee/client/KeeRunningTasks.tsx"
+    },
+    "./kee/client/KeeWorkspace": {
+      "types": "./src/modules/kee/client/KeeWorkspace.tsx",
+      "browser": "./src/modules/kee/client/KeeWorkspace.tsx",
+      "import": "./src/modules/kee/client/KeeWorkspace.tsx"
+    },
+    "./kee/client/workspace": {
+      "types": "./src/modules/kee/client/workspace.ts",
+      "browser": "./src/modules/kee/client/workspace.ts",
+      "default": "./src/modules/kee/client/workspace.ts"
+    },
+    "./knowledge/client/KnowledgeWorkspacePage": {
+      "types": "./src/modules/knowledge/client/KnowledgeWorkspacePage.tsx",
+      "browser": "./src/modules/knowledge/client/KnowledgeWorkspacePage.tsx",
+      "import": "./src/modules/knowledge/client/KnowledgeWorkspacePage.tsx"
+    },
+    "./notifications/client/NotificationsPage": {
+      "types": "./src/modules/notifications/client/NotificationsPage.tsx",
+      "browser": "./src/modules/notifications/client/NotificationsPage.tsx",
+      "import": "./src/modules/notifications/client/NotificationsPage.tsx"
+    },
+    "./projects/client/navigation/ProjectNavigation": {
+      "types": "./src/modules/projects/client/navigation/ProjectNavigation.tsx",
+      "browser": "./src/modules/projects/client/navigation/ProjectNavigation.tsx",
+      "import": "./src/modules/projects/client/navigation/ProjectNavigation.tsx"
+    },
+    "./projects/client/pages/ProjectViews": {
+      "types": "./src/modules/projects/client/pages/ProjectViews.tsx",
+      "browser": "./src/modules/projects/client/pages/ProjectViews.tsx",
+      "import": "./src/modules/projects/client/pages/ProjectViews.tsx"
+    },
+    "./projects/client/pages/ProjectsPage": {
+      "types": "./src/modules/projects/client/pages/ProjectsPage.tsx",
+      "browser": "./src/modules/projects/client/pages/ProjectsPage.tsx",
+      "import": "./src/modules/projects/client/pages/ProjectsPage.tsx"
+    },
+    "./projects/client/session/SessionProjectMenu": {
+      "types": "./src/modules/projects/client/pages/SessionProjectMenu.tsx",
+      "browser": "./src/modules/projects/client/pages/SessionProjectMenu.tsx",
+      "import": "./src/modules/projects/client/pages/SessionProjectMenu.tsx"
+    },
+    "./projects/client/session/SessionProjectTitle": {
+      "types": "./src/modules/projects/client/session/SessionProjectTitle.tsx",
+      "browser": "./src/modules/projects/client/session/SessionProjectTitle.tsx",
+      "import": "./src/modules/projects/client/session/SessionProjectTitle.tsx"
+    },
+    "./projects/client/session/residentHomeSession": {
+      "types": "./src/modules/projects/client/session/residentHomeSession.ts",
+      "browser": "./src/modules/projects/client/session/residentHomeSession.ts",
+      "import": "./src/modules/projects/client/session/residentHomeSession.ts"
+    }
   },
   "files": [
     "dist",

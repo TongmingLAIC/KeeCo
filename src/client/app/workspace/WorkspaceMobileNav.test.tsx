@@ -173,9 +173,9 @@ it('keeps project and conversation switching distinct from the home shortcuts', 
   show();
   expect(screen.getByRole('link', { name: '主页' })).toBeTruthy();
   expect(screen.getByRole('link', { name: '设置' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: '工作项目' })).toBeTruthy();
-  expect(screen.getByPlaceholderText('搜索项目或会话')).toBeTruthy();
-  for (const name of ['文件', '知识', '能力中心', '自动化', '应用商店', '考拉', '授权']) {
+  // The phone switcher keeps home shortcuts out of the conversation switcher:
+  // entry links live in the app menu, not next to the session list.
+  for (const name of ['资料', '能力市场', '自动化', '应用商店', '考拉', '授权']) {
     expect(screen.queryByRole('link', { name })).toBeNull();
   }
 });
@@ -235,7 +235,7 @@ it('opens the requested destination when no matching surface is retained', () =>
 
 it('opens the capabilities overview even when a plugin surface is retained', () => {
   show('/files', undefined, true);
-  fireEvent.click(screen.getByRole('link', { name: '能力中心' }));
+  fireEvent.click(screen.getByRole('link', { name: '能力市场' }));
   expect(state.activate).not.toHaveBeenCalled();
   expect(screen.getByLabelText('地址').textContent).toBe('/market');
 });
@@ -330,33 +330,22 @@ it('opens native settings directly and gives guests the real login action', () =
   expect(state.login).toHaveBeenCalledWith('manual');
 });
 
-it('searches and switches within the selected device without opening a local session or project', () => {
-  show('/session/remote?device=computer&pairing=pc&grant=read', '/?homeDevice=another');
-  const current = screen.getByRole('link', { name: /电脑上的会话.*只读/, current: 'page' });
-  expect(current.getAttribute('href')).toBe(
-    '/session/remote?device=computer&pairing=pc&grant=read'
-  );
-  expect(screen.queryByRole('link', { name: /打开项目/ })).toBeNull();
-  const search = screen.getByPlaceholderText('搜索项目或会话');
-  fireEvent.change(search, { target: { value: '工作项目' } });
-  expect(screen.getByText('没有匹配结果')).toBeTruthy();
-  fireEvent.change(search, { target: { value: '稍后' } });
-  expect(screen.queryByText('电脑上的会话')).toBeNull();
-  const later = screen.getByRole('link', { name: /稍后跟进.*等你确认/ });
+it('keeps search and home on the selected device even with a retained local session', () => {
+  show('/session/current?device=computer', '/?homeDevice=another');
+  // Projects enter through the session sidebar; the phone menu carries no 项目 entry.
+  expect(screen.queryByRole('link', { name: '项目' })).toBeNull();
+  const homeLink = screen.getByRole('link', { name: '主页' });
+  expect(homeLink.getAttribute('href')).toBe('/?homeDevice=computer');
+  expect(homeLink.getAttribute('aria-current')).toBe('page');
+  const search = screen.getByRole('button', { name: '搜索' });
   state.guard.mockReturnValueOnce(false);
-  fireEvent.click(later);
-  expect(screen.getByLabelText('地址').textContent).toBe(current.getAttribute('href'));
-  fireEvent.click(later);
-  expect(screen.getByLabelText('地址').textContent).toBe(
-    '/session/later?device=computer&pairing=second&grant=write'
-  );
-  fireEvent.change(search, { target: { value: '' } });
-  const previous = screen.getByRole('link', { name: /电脑上的会话.*切回/ });
-  expect(previous.getAttribute('href')).toBe(current.getAttribute('href'));
-  fireEvent.click(screen.getByRole('link', { name: '主页' }));
+  fireEvent.click(search);
+  expect(homeLink.getAttribute('aria-current')).toBe('page');
+  fireEvent.click(search);
+  expect(screen.getByLabelText('地址').textContent).toBe('/?homeDevice=computer&homeView=search');
+  fireEvent.click(homeLink);
   expect(screen.getByLabelText('地址').textContent).toBe('/?homeDevice=computer');
   expect(state.activate).not.toHaveBeenCalled();
-  expect(state.detail).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'computer' }));
   expect(screen.getByLabelText('地址').textContent).toBe('/');
   expect(screen.queryByText('电脑项目')).toBeNull();

@@ -11,6 +11,7 @@ import { externalAgentProviderSchema, type ExternalAgentAvailability } from '@ke
 import { Button, ContentState, Dropdown, IconButton } from '@keeco/components/basic';
 import { BookOpen, ExternalLink, MessageCircle, MoreHorizontal, Settings } from 'lucide-react';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import { hostNavigate } from '@keeco/shared/pluginUI/hostNavigate';
 import { externalAgentIcon } from '@keeco/shared/assets/logos/coding-agents';
 import { PluginCatalogStatus } from '../PluginCatalogStatus';
 import { ExternalAgentDetail, ExternalAgentListSwitch } from './ExternalAgentDetail';
@@ -106,13 +107,13 @@ export function ExternalAgentsCatalog({
   }
   function start(agent: ExternalAgentAvailability) {
     if (!checked || !agent.available || catalog.loading || !catalog.settled) return;
-    navigate('/session', {
-      state: agentMentionNavigationState({
-        id: `external:${agent.provider}`,
-        name: agent.name,
-        avatarUrl: externalAgentIcon(agent)
-      })
+    const state = agentMentionNavigationState({
+      id: `external:${agent.provider}`,
+      name: agent.name,
+      avatarUrl: externalAgentIcon(agent)
     });
+    // Inside the market main tab the private router owns no /session route.
+    if (!hostNavigate('/session', state)) navigate('/session', { state });
   }
   function history(agent: ExternalAgentAvailability) {
     const next = new URLSearchParams(params);

@@ -322,3 +322,11 @@
   .community-authorization:has(.community-account-body > .community-actions:only-child:empty) {
   display: none;
 }
+
+/* The account chip hugs the section title instead of floating to the far
+   right edge (2026-12 用户裁决: 只留一个账号入口，贴标题行)。 */
+.application-catalog-groups[aria-label='灵玑社区'] > .capability-list-section > header h2,
+.capability-list-section.community-section > header h2 {
+  flex: 0 1 auto;
+  margin-inline-end: var(--keeco-space-2);
+}

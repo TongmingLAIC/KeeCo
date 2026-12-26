@@ -1,9 +1,11 @@
 import type { SessionPanelBinding } from '@keeco/shared/pluginUI/sessionPanels';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
-import { parseLeadingSessionCommand } from '@keeco/contracts';
+import { parseLeadingSessionCommand, externalAgentSelectionSchema } from '@keeco/contracts';
 import { useSessionLocalFolder } from './useSessionLocalFolder';
-import { useSessionGrantedFolders } from './useSessionGrantedFolders';
+import { useSessionGrantedFolders, type FolderGrantSelection } from './useSessionGrantedFolders';
+import { FolderAccessBadge } from '@keeco/components/advanced/FolderAccessBadge';
+import { SessionFolderGrantDialog } from '@keeco/components/advanced/SessionFolderGrantDialog';
 import { SessionFolderDetails } from './SessionFolderDetails';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
@@ -24,6 +26,7 @@ import { createClientIdempotencyKey } from '../../shared/api';
 import { SessionPlanReview } from './SessionPlanReview';
 import { SessionTaskHandoff } from './SessionTaskHandoff';
 import { pendingTaskHandoff, type TaskHandoffView } from './taskHandoff';
+import { useKeeHomeSession } from './residentHomeSession';
 import { useComposerCommandCatalog } from '@keeco/components/advanced/ComposerCommandCatalog';
 import type { SessionPlanReference, SessionTaskMode } from '@keeco/contracts';
 import { DefaultModelSetup } from '../onboarding/DefaultModelSetup';
@@ -54,8 +57,9 @@ import {
 import type { JSX, ReactNode } from 'react';
 import { Modal } from '@keeco/components/basic';
 import type { ProjectView } from '@keeco/contracts';
-import { sessionProjects } from '../plugins/sessionProjects';
+import { sessionProjects, type LocalFolderSelection } from '../plugins/sessionProjects';
 import { sessionComposer } from '../plugins/sessionComposer';
+import { composerAgentToken, composerTokenIndex } from '@keeco/components/advanced/composerTags';
 import {
   captureSessionDraft,
   sessionComposerStorage,
@@ -68,7 +72,7 @@ import {
   type SessionDraftSnapshot
 } from './sessionDraft';
 import type { SessionExecutionOptions } from '@keeco/contracts';
-import { Crosshair, FolderOpen, Pencil, X } from 'lucide-react';
+import { Crosshair, FolderLock, FolderOpen, Pencil, X } from 'lucide-react';
 import type { SessionComposerContribution } from '@keeco/shared/pluginUI/composer';
 
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -171,6 +175,11 @@ function goalControlTargets(
     .map((goal) => ({ goal, status: to }));
 }
 
+/** The resident KeeBot handoff: an explicit @KeeBot mention (or a selected
+ * agent carrying that name) moves the message to the KeeBot home session
+ * instead of submitting here. */
+const KEE_BOT_NAME = 'KeeBot';
+
 export interface SessionComposerSurface {
   projectPicker?: JSX.Element | null;
   composer: JSX.Element;
@@ -187,6 +196,7 @@ export interface SessionComposerAdapterProps {
   modelSelectionActive?: boolean;
   workspaceCommands?: readonly import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerCommand[];
   workspaceCommandError?: string;
+  workspaceAction?: AgentInputComposerExtensionAction | undefined;
   workspaceActions?: readonly AgentInputComposerExtensionAction[];
   /** Hosts may arrange introductory content around the same complete composer. */
   renderSurface?: (surface: SessionComposerSurface) => JSX.Element;
@@ -199,6 +209,8 @@ export interface SessionComposerAdapterProps {
   showStart?: boolean;
   /** Background or remote home surfaces leave local setup to the active composer. */
   promptForModelSetup?: boolean;
+  /** The conversation header's project slot: the project control portals there. */
+  projectHeaderSlot?: HTMLElement | null;
   focusRequest?: string;
   /** Router intent key; keeps fresh-draft preparation ahead of user editing. */
   freshStartKey?: string;
@@ -298,6 +310,7 @@ function SessionComposerContent({
   remoteComposer,
   workspaceCommands = [],
   workspaceCommandError,
+  workspaceAction,
   workspaceActions = [],
   scope,
   contributions = [],
@@ -313,6 +326,7 @@ function SessionComposerContent({
   prefill,
   showStart,
   promptForModelSetup = true,
+  projectHeaderSlot,
   modelSelectionActive = true,
   focusRequest,
   freshStartKey,
@@ -384,6 +398,8 @@ function SessionComposerContent({
     changeRunApprovalMode,
     changeRunRetryModel,
     createEmptySession,
+    createSessionDraft,
+    keeBotHandoff,
     listSessionGoals,
     controlSessionGoal
   } = useSessionApi();
@@ -509,6 +525,7 @@ function SessionComposerContent({
   const { prepareLaunch } = capabilities;
   const [appendMode] = useMessageAppendMode(userId);
   const [stopPending, setStopPending] = useState(false);
+  const [keeHandoffPending, setKeeHandoffPending] = useState(false);
   const wantsCommands = showingCommands || value.trimStart().startsWith('/');
   useEffect(() => {
     if (wantsCommands && signedIn) onRequestCommands?.();
@@ -605,7 +622,11 @@ function SessionComposerContent({
     if (modeSwitch && liveRunId !== modeSwitch.runId) setModeSwitch(undefined);
   }, [liveRunId, modeSwitch]);
   const [submitFailure, setSubmitFailure] = useState<string>();
-  const [folderDetailsOpen, setFolderDetailsOpen] = useState(false);
+  const [pickingFolder, setPickingFolder] = useState(false);
+  const folderAction = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+  const [folderDialog, setFolderDialog] = useState<{
+    selection?: LocalFolderSelection;
+  }>();
   const [contributionCreating, setContributionCreating] = useState(false);
   const contributionCreation = useRef<
     | {
@@ -626,7 +647,8 @@ function SessionComposerContent({
     currentContributionScope.current = contributionScope;
     contributionCreation.current = undefined;
     setContributionCreating(false);
-    setFolderDetailsOpen(false);
+    setPickingFolder(false);
+    setFolderDialog(undefined);
     return () => {
       currentContributionScope.current = {};
     };
@@ -698,10 +720,30 @@ function SessionComposerContent({
 
   const handledFocusRequest = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (focusRequest && !locked && handledFocusRequest.current !== focusRequest) {
-      handledFocusRequest.current = focusRequest;
-      composerInput.current?.focus();
-    }
+    const input = composerInput.current;
+    if (!focusRequest || locked || !input || handledFocusRequest.current === focusRequest) return;
+    let frames = 0;
+    let cancelled = false;
+    // The unified workspace keeps an offscreen twin composer mounted, and a
+    // surface/Activity transition can make a single focus() a silent no-op on
+    // a not-yet-focusable subtree. Retry until the focus actually lands; a
+    // hidden twin never lands and stays pending without consuming the request.
+    const attempt = () => {
+      if (cancelled || handledFocusRequest.current === focusRequest) return;
+      if (typeof input.checkVisibility === 'function' && !input.checkVisibility()) {
+        if (++frames > 120) return;
+        requestAnimationFrame(attempt);
+        return;
+      }
+      input.focus();
+      if (document.activeElement === input || ++frames > 120)
+        handledFocusRequest.current = focusRequest;
+      else requestAnimationFrame(attempt);
+    };
+    attempt();
+    return () => {
+      cancelled = true;
+    };
   }, [focusRequest, locked]);
   const models = useSelfExecutionModels({
     enabled: readLocalModels,
@@ -766,17 +808,31 @@ function SessionComposerContent({
   const fixedModelExpired =
     readLocalModels && !agentId && modelId !== 'auto' && models.selectedModelUnavailable;
   const nativeHistory = session.state.session?.externalAgent;
+  const agentMention = catalogView === 'mention' || /^\s*@/u.test(value);
+  const browsingAgents = signedIn && !remoteSession && (showingCommands || agentMention);
+  const externalProvider = agentId?.startsWith('external:')
+    ? externalAgentSelectionSchema.safeParse(agentId.slice('external:'.length)).data
+    : undefined;
+  const needsAgents = browsingAgents || (signedIn && !!agentId && !externalProvider);
+  // @KeeBot 转交需要常驻主会话与来源会话同时在场；两者缺一就在发送时明示不可用。
+  const keeHome = useKeeHomeSession(signedIn && !remoteSession && needsAgents);
 
   const directory = sessionComposer.useDirectory({
     signedIn,
     local: !remoteSession,
     showingCommands,
-    mention: catalogView === 'mention' || /^\s*@/u.test(value),
+    mention: agentMention,
     agentId,
     nativeHistory,
     sessionId: session.state.session?.id
   });
   const selectableAgents = directory.choices;
+  // The resident KeeBot surfaces through its published catalog agent (the only
+  // catalog entry named KeeBot); a synthetic twin entry would trip the
+  // duplicate-name guard and block the send entirely.
+  const selectedAgentName =
+    agentName ??
+    (agentId ? selectableAgents.find((agent) => agent.id === agentId)?.name : undefined);
   const userIdRef = useRef<string | undefined>(userId);
   userIdRef.current = userId;
 
@@ -1199,6 +1255,7 @@ function SessionComposerContent({
     mobileMedia.busy ||
     mobileMedia.unfinished ||
     contributionCreating ||
+    pickingFolder ||
     draftPreparing ||
     Boolean(contributionNavigationReason) ||
     session.submitting ||
@@ -1355,7 +1412,6 @@ function SessionComposerContent({
         />
         {projectContext && hasPreviousSessionDraft(userId, scope) ? (
           <ControlButton
-            type="text"
             htmlType="button"
             className="sess-text-button"
             disabled={projectSwitchBlocked}
@@ -1404,6 +1460,46 @@ function SessionComposerContent({
     if (localFolder.error && localFolder.error !== grantedFolders.error)
       setNotice(localFolder.error.message);
   }, [localFolder.error, grantedFolders.error]);
+  const canGrant = grantedFolders.available && !grantedFolders.error && !restrictedInput;
+  const grantBlocked =
+    pickingFolder || !!locked || grantedFolders.loading || !!grantedFolders.revoking;
+  const grantScope = useMemo(
+    () => ({}),
+    [contributionScope, grantOwner, existingSession?.id, canGrant, locked]
+  );
+  const [grantPrompt, setGrantPrompt] = useState<{
+    scope: object;
+    selection: FolderGrantSelection;
+  }>();
+  const [folderDetailsOpen, setFolderDetailsOpen] = useState(false);
+  const grantChooser = useRef<object | null>(null);
+  useEffect(() => {
+    setGrantPrompt(undefined);
+    setFolderDetailsOpen(false);
+    if (grantChooser.current) {
+      grantChooser.current = null;
+      setPickingFolder(false);
+    }
+  }, [grantScope]);
+  async function chooseGrantFolder() {
+    if (!canGrant || grantBlocked || grantChooser.current) return;
+    grantChooser.current = grantScope;
+    setGrantPrompt(undefined);
+    setPickingFolder(true);
+    try {
+      const { selection } = await grantedFolders.choose();
+      if (selection && grantChooser.current === grantScope)
+        setGrantPrompt({ scope: grantScope, selection });
+    } catch (cause) {
+      if (grantChooser.current === grantScope)
+        setNotice(sessionProjects?.message(cause) ?? interfaceCopy('当前入口不可用。'));
+    } finally {
+      if (grantChooser.current === grantScope) {
+        grantChooser.current = null;
+        setPickingFolder(false);
+      }
+    }
+  }
   const mainPath = localFolder.folder?.path;
   const folderMentions = [
     ...new Set([
@@ -1412,6 +1508,43 @@ function SessionComposerContent({
       ...grantedFolders.folders.map(({ path }) => path)
     ])
   ];
+
+  async function chooseLocalFolder(selection?: LocalFolderSelection) {
+    if (!localFolder.canChoose || currentProjectId || projectAssignmentBlocked) return;
+    setPickingFolder(true);
+    try {
+      if (!selection) {
+        const result = await localFolder.choose();
+        if (result.selection && currentContributionScope.current === contributionScope) {
+          setFolderDialog({ selection: result.selection });
+        }
+        return;
+      }
+      const target =
+        existingSession?.id ??
+        (
+          await createEmptySession({
+            commandKey: createClientIdempotencyKey('folder-session'),
+            title: selection.name.slice(0, 120)
+          })
+        ).sessionId;
+      if (currentContributionScope.current !== contributionScope) return;
+      await localFolder.bind(target, selection.token);
+      if (currentContributionScope.current !== contributionScope) return;
+      setFolderDialog(undefined);
+      if (!existingSession && userId) {
+        saveSessionDraftSnapshot(userId, `session:${target}`, currentSnapshotRef.current());
+        navigate('/session/' + target);
+      }
+    } catch (cause) {
+      if (currentContributionScope.current === contributionScope) {
+        setFolderDialog(undefined);
+        setNotice(sessionProjects?.message(cause) ?? interfaceCopy('当前入口不可用。'));
+      }
+    } finally {
+      if (currentContributionScope.current === contributionScope) setPickingFolder(false);
+    }
+  }
 
   const compactModelId =
     modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId;
@@ -1529,6 +1662,7 @@ function SessionComposerContent({
         settleQueueEdit(valueRef.current === value ? editingQueued.stash : undefined);
         return;
       }
+      if (pickingFolder) return false;
       if (
         !reviewedPlan &&
         (leading?.type === 'goal' || (goalMode && !leading)) &&
@@ -1641,8 +1775,84 @@ function SessionComposerContent({
         (mode !== 'steer' && submitRefs.length ? capabilities.attachmentPrompt : '') ||
         (mode !== 'steer' ? sessionPlugins.control.selectionPrompt : '');
       const annotationsAttached = mode === 'steer' && (pendingAnnotations?.length ?? 0) > 0;
-      if ((!text && !annotationsAttached) || session.submitting || pluginDeciding || launchBlocked)
+      if (
+        (!text && !annotationsAttached) ||
+        session.submitting ||
+        launchBlocked ||
+        keeHandoffPending
+      )
         return;
+      // 显式 @ 点名 KeeBot（或选中转交入口）的消息不进本会话：改送常驻主会话，
+      // 成功后跳转独立 KeeBot 窗；失败时草稿原地保留，可修改后重试。
+      // 与 composer 的 leading-mention 语义一致：只有整个草稿以 @ 开头才算点名。
+      const keeMentionText = value.trimStart().toLocaleLowerCase();
+      const keeHandoffTargeted =
+        selectedAgentName === KEE_BOT_NAME ||
+        (keeMentionText.startsWith('@') &&
+          composerTokenIndex(
+            keeMentionText,
+            composerAgentToken(KEE_BOT_NAME).toLocaleLowerCase()
+          ) === 0);
+      if (keeHandoffTargeted) {
+        const sourceSessionId = session.state.session?.id;
+        if (!sourceSessionId || !keeHome.homeSessionId) {
+          setNotice(interfaceCopy('KeeBot 暂时不可用，请稍后重试。草稿已保留。'));
+          return;
+        }
+        if (
+          attachments.length ||
+          capabilities.skills.length ||
+          currentPlugins.length ||
+          knowledgeBaseIds.length ||
+          resourceReferences.length ||
+          documentReferences.length
+        ) {
+          setNotice(
+            interfaceCopy('转交仅支持纯文本消息，请先移除附件、插件与各类引用后重试。草稿已保留。')
+          );
+          return;
+        }
+        setNotice(undefined);
+        setKeeHandoffPending(true);
+        try {
+          // 先取一次性提交凭据再转交：网络重试复用同一 token，服务端按原回执幂等重放。
+          const { submissionToken } = await createSessionDraft();
+          const receipt = await keeBotHandoff({
+            sessionId: sourceSessionId,
+            text,
+            submissionToken
+          });
+          if (activeScope.current !== operationScope) return;
+          if (agentId) onAgentChange?.(undefined);
+          valueRef.current = '';
+          setValue('');
+          persist('');
+          onSubmitted?.();
+          navigate(`/session/${receipt.homeSessionId}`, {
+            ...(receipt.disposition === 'queued' ? { state: { keeHandoffQueued: true } } : {})
+          });
+        } catch (cause) {
+          if (activeScope.current === operationScope)
+            setNotice(
+              cause instanceof Error ? cause.message : interfaceCopy('转交失败，草稿已保留。')
+            );
+        } finally {
+          if (activeScope.current === operationScope) setKeeHandoffPending(false);
+        }
+        return;
+      }
+      if (nativeHistory && !nativeHistory.resumeSupported) {
+        setNotice(
+          interfaceCopy(
+            '此智能体的原有会话暂不支持在 KeeCo 中继续发送，请在原应用中继续或新建会话。'
+          )
+        );
+        return;
+      }
+      if (nativeHistory && externalProvider !== nativeHistory.provider) {
+        setNotice(interfaceCopy('继续这段会话需要选择原智能体；使用其他智能体请新建会话。'));
+        return;
+      }
       if (attachments.some((item) => item.state !== 'ready')) {
         setNotice(interfaceCopy('请先处理未就绪的附件。'));
         return;
@@ -1943,6 +2153,7 @@ function SessionComposerContent({
       locked,
       stopPending,
       editingQueued,
+      pickingFolder,
       preparingFresh,
       requiredModelUnavailable,
       pluginDraft,
@@ -2559,6 +2770,81 @@ function SessionComposerContent({
               onClose={() => setFolderDetailsOpen(false)}
             />
           )}
+          {grantPrompt?.scope === grantScope && (
+            <SessionFolderGrantDialog
+              path={grantPrompt.selection.path}
+              currentAccess={
+                grantedFolders.folders.find((folder) => folder.path === grantPrompt.selection.path)
+                  ?.access
+              }
+              onClose={() => setGrantPrompt((prior) => (prior === grantPrompt ? undefined : prior))}
+              retryDisabled={grantBlocked}
+              onSelectAgain={() => void chooseGrantFolder()}
+              onConfirm={(access) => grantedFolders.grant(grantPrompt.selection.token, access)}
+            />
+          )}
+          <Modal
+            title={interfaceCopy(folderDialog?.selection ? '已选择本地文件夹' : '选择本地文件夹')}
+            open={!!folderDialog && localFolder.canChoose && !currentProjectId}
+            overlaySize="compact"
+            confirmLoading={pickingFolder}
+            cancelText={interfaceCopy('取消')}
+            onCancel={() => {
+              if (!pickingFolder) setFolderDialog(undefined);
+            }}
+            afterOpenChange={(open) => {
+              if (open) folderAction.current?.focus();
+              else composerInput.current?.focus();
+            }}
+            footer={(_, { CancelBtn }) => (
+              <>
+                <CancelBtn />
+                <ControlButton
+                  ref={folderAction}
+                  type="primary"
+                  loading={pickingFolder}
+                  disabled={projectAssignmentBlocked}
+                  onClick={() => void chooseLocalFolder(folderDialog?.selection)}
+                >
+                  {interfaceCopy(folderDialog?.selection ? '确认关联' : '选择文件夹')}
+                </ControlButton>
+              </>
+            )}
+          >
+            <dl className="sess-project-folder-selection">
+              {folderDialog?.selection ? (
+                <>
+                  <dt>{interfaceCopy('文件夹')}</dt>
+                  <dd>
+                    <strong>{folderDialog.selection.path}</strong>
+                    <ControlButton
+                      type="text"
+                      disabled={projectAssignmentBlocked}
+                      onClick={() => void chooseLocalFolder()}
+                    >
+                      {interfaceCopy('重新选择')}
+                    </ControlButton>
+                  </dd>
+                </>
+              ) : (
+                <>
+                  <dt>{interfaceCopy('当前设备')}</dt>
+                  <dd>{user?.deviceName || interfaceCopy('本机')}</dd>
+                </>
+              )}
+              <dt>{interfaceCopy('使用范围')}</dt>
+              <dd>{interfaceCopy('本会话')}</dd>
+              <dt>{interfaceCopy('访问权限')}</dt>
+              <dd>
+                <FolderAccessBadge access="write" />
+              </dd>
+            </dl>
+            <StatusNotice tone="info">
+              {interfaceCopy(
+                '此文件夹将成为本会话的工作目录。会话可在其中读取、新建、修改和删除文件。'
+              )}
+            </StatusNotice>
+          </Modal>
           <Modal
             title={interfaceCopy('目标项目已有草稿')}
             open={!!projectConflict}
@@ -2566,7 +2852,6 @@ function SessionComposerContent({
             footer={[
               <ControlButton
                 key="cancel"
-                type="text"
                 htmlType="button"
                 className="sess-text-button"
                 onClick={() => setProjectConflict(undefined)}
@@ -2575,7 +2860,6 @@ function SessionComposerContent({
               </ControlButton>,
               <ControlButton
                 key="target"
-                type="text"
                 htmlType="button"
                 className="sess-text-button"
                 onClick={() => resolveProjectConflict(false)}
@@ -2584,7 +2868,6 @@ function SessionComposerContent({
               </ControlButton>,
               <ControlButton
                 key="current"
-                type="primary"
                 htmlType="button"
                 className="sess-project-primary"
                 onClick={() => resolveProjectConflict(true)}
@@ -2664,8 +2947,10 @@ function SessionComposerContent({
               contributions.length === 1 ? contributions[0].action?.menuLabel : undefined
             }
             folderMentions={folderMentions}
-            contextControls={
-              attachedTop ? undefined : existingSession && mainPath ? (
+            projectHeaderSlot={projectHeaderSlot}
+            contextControls={attachedTop ? undefined : null}
+            projectHeaderControl={
+              attachedTop || compactViewport ? null : existingSession && mainPath ? (
                 <ControlButton
                   type="text"
                   size="small"
@@ -2677,9 +2962,9 @@ function SessionComposerContent({
                 >
                   {mainPath.split(/[/\\]/).pop() || mainPath}
                 </ControlButton>
-              ) : (
-                !mobileHomePicker && !mobileProjectStart && projectChrome
-              )
+              ) : projectChrome ? (
+                projectChrome
+              ) : null
             }
             attachedTop={
               attachedTop || contributions.some((entry) => entry.controls) ? (
@@ -2778,7 +3063,32 @@ function SessionComposerContent({
               </>
             }
             extensionActions={[
+              ...(workspaceAction ? [workspaceAction] : []),
               ...workspaceActions,
+              ...(localFolder.canChoose && !currentProjectId
+                ? [
+                    {
+                      id: 'local-folder',
+                      label: interfaceCopy('访问本地文件夹'),
+                      description: interfaceCopy('设为本会话可读写的工作目录'),
+                      icon: FolderOpen,
+                      disabled: projectAssignmentBlocked,
+                      onSelect: () => setFolderDialog({})
+                    }
+                  ]
+                : []),
+              ...(canGrant
+                ? [
+                    {
+                      id: 'grant-folder',
+                      label: interfaceCopy('授权文件夹'),
+                      description: interfaceCopy('选择文件夹并设置本会话的访问权限'),
+                      icon: FolderLock,
+                      disabled: grantBlocked,
+                      onSelect: () => void chooseGrantFolder()
+                    }
+                  ]
+                : []),
               ...(!mainPath && grantedFolders.folders.length
                 ? [
                     {
@@ -2934,13 +3244,15 @@ function SessionComposerContent({
               }
             }}
             submitPending={
-              session.submitting || queueEditSubmitting || draftPreparing || pluginDeciding
+              session.submitting || queueEditSubmitting || draftPreparing || keeHandoffPending
             }
             submitDisabled={
               editingQueued
                 ? !value.trim() || session.submitting || queueEditSubmitting || submitBlocked
                 : !hasSendableContent ||
                   stopPending ||
+                  keeHandoffPending ||
+                  pickingFolder ||
                   requiredModelUnavailable ||
                   (sendMode === 'advance' && fixedModelExpired) ||
                   launchBlocked ||

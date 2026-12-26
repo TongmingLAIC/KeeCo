@@ -7,7 +7,7 @@ import { type UseQueryResult, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@keeco/components/basic';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
-import type { MemoryScopeView, SaveProjectMemory } from '@keeco/contracts';
+import type { MemoryScope, MemoryScopeView, SaveProjectMemory } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
 import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
@@ -72,6 +72,10 @@ function ScopedDocument<Draft extends { remove?: boolean }>({
       write={write}
     />
   );
+}
+
+function isMemoryScope(value: string): value is MemoryScope {
+  return scopedMemorySections.some((item) => item.value === value);
 }
 
 export default function MemoryPage<Draft extends { remove?: boolean }>({
@@ -152,6 +156,32 @@ export default function MemoryPage<Draft extends { remove?: boolean }>({
         )
       ) : (
         <div className="memory-catalog">
+          {/* Scope selector (全部/个人/项目…) for the list state only; detail
+              views carry their scope in the context row instead. */}
+          {kinds.length > 0 && (
+            <div
+              className="tm-option-pills keeco-toolbar-options"
+              role="group"
+              aria-label={interfaceCopy('记忆范围')}
+            >
+              {[
+                { value: '', label: interfaceCopy('全部记忆') },
+                ...kinds.map((item) => ({ value: item.value, label: item.label }))
+              ].map(({ value, label }) => (
+                <Button
+                  key={value || 'all'}
+                  aria-pressed={(section?.value ?? '') === value}
+                  onClick={() =>
+                    navigate(scopeHref(isMemoryScope(value) ? value : undefined), {
+                      state: location.state
+                    })
+                  }
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+          )}
           {cards.length === 0 ? (
             section?.value === 'team' ? (
               <MaterialsState

@@ -9,6 +9,40 @@
   color: var(--keeco-color-text-body);
   background: var(--keeco-color-bg-container);
 }
+/* Dock-panel mode: no sidebar column, the categories run as a tab row. */
+.capabilities-workspace[data-embedded] {
+  display: flex;
+  flex-direction: column;
+}
+/* Panel top bar sits on the keeco-editor-tab-header baseline; the nav
+   owns the rule line, so the tabs' own margin-bottom and underline are off.
+   The market page renders its own anchor bar, so the nav yields to it. */
+.capabilities-workspace[data-embedded] .capabilities-panel-nav {
+  flex: 0 0 36px;
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2, 8px);
+  padding: 0 var(--keeco-space-3);
+  overflow-x: auto;
+}
+.capabilities-workspace[data-embedded]:has(.catalog-anchor-bar) .capabilities-panel-nav {
+  display: none;
+}
+.capabilities-workspace[data-embedded] .capabilities-panel-nav .keeco-view-tabs {
+  min-width: 0;
+  height: 100%;
+  margin-block-end: 0;
+  border-bottom: 0;
+}
+.capabilities-workspace[data-embedded] .capabilities-panel-nav .keeco-view-tab {
+  flex: none;
+  align-self: stretch;
+  min-height: 0;
+  white-space: nowrap;
+}
+.capabilities-workspace[data-embedded] .capabilities-content {
+  padding: var(--keeco-space-3) var(--keeco-space-3) var(--keeco-space-8);
+}
 .capabilities-workspace[data-sidebar-collapsed] {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -76,33 +110,6 @@
 }
 .capability-installed {
   margin-block-start: auto;
-}
-.capability-installed:not(:empty) + .capability-manage {
-  display: none;
-}
-.capabilities-sidebar .capability-manage:is(.keeco-button, .keeco-sidebar-link) {
-  justify-content: flex-start;
-  width: 100%;
-  min-height: 49px;
-  height: auto;
-  gap: 10px;
-  text-align: start;
-  white-space: normal;
-}
-.capability-manage .capability-nav-icon {
-  width: 17px;
-  height: 17px;
-}
-.capability-manage > span:last-child {
-  white-space: normal;
-}
-.capability-shortcuts {
-  max-height: min(40dvh, 26rem);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.capability-shortcuts .plugin-shortcuts {
-  margin-block-start: var(--keeco-space-3);
 }
 .catalog-runtime-sidebar:not(:empty) ~ *,
 .capabilities-workspace:has(.catalog-runtime-view) > .catalog-mobile-navigation {

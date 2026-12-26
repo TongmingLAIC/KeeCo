@@ -80,7 +80,10 @@ export { default as mcpLogoUrl } from './capabilities/mcp.svg';
 export { default as skillsLogoUrl } from './capabilities/skills.svg';
 
 export { default as googleWordmarkUrl } from './google-wordmark.png';
+export { default as keeBotSparklesLogoUrl } from './keeBotSparkles.svg';
 export { default as keeBotLogoUrl } from './keebot.svg';
 export { default as keeCoSessionLogoUrl } from './keeco-session.svg';
+export { default as meetingRecordsDarkLogoUrl } from './meeting-records-dark.svg';
+export { default as meetingRecordsLogoUrl } from './meeting-records.svg';
 export { default as officeDocumentLogoUrl } from './office-document.svg';
 export { default as windowsLogoUrl } from './windows.svg';

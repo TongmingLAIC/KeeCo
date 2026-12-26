@@ -5,7 +5,8 @@ import {
   render,
   renderHook,
   screen,
-  waitFor
+  waitFor,
+  within
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useState } from 'react';
@@ -64,6 +65,12 @@ it.each(['add', 'slash'] as const)(
     }
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    // 指令在 `+` 面板是级联文件夹，展开后才能看到白板命令。
+    fireEvent.click(
+      within(screen.getByRole('listbox', { name: '添加内容' })).getByRole('button', {
+        name: /^指令/
+      })
+    );
     await screen.findByRole('option', { name: /^白板/ });
     expect(api.get).not.toHaveBeenCalled();
     if (entry === 'slash') {

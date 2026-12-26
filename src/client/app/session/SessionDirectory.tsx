@@ -159,6 +159,7 @@ export function SessionDirectory({
         entries={sections}
         activeId={sections.find((s) => s.active)?.id}
         renderEntry={renderSession}
+        defaultExpanded
       />
       {(ungrouped.length > 0 || (recentsOnly && actions)) && (
         <HistorySection
