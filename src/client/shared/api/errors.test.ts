@@ -1817,6 +1817,63 @@ describe('tag, branding, artifact and provider error code translations', () => {
   );
 });
 
+describe('mobile transport, plugin lifecycle and session error code translations', () => {
+  it.each([
+    ['mobile_native_runtime_not_ready', '手机运行服务暂不可用'],
+    ['mobile_native_transport_failed', '暂时无法完成操作'],
+    ['mobile_session_prepare_failed', '未能连接本机服务'],
+    ['mobile_session_input_invalid', '请检查消息内容和所选项'],
+    ['mobile_session_input_too_large', '消息过长，请分段发送'],
+    ['control_unavailable', '暂时无法读取或更新'],
+    ['personal_native_unavailable', '本机应用暂不可用'],
+    ['plugin_operation_unavailable', '当前设备尚不支持此插件操作'],
+    ['cas_conflict', '安装状态已变化'],
+    ['invalid_self_gateway_path', '会话级 MaaS 网关路径'],
+    ['method_not_allowed', '请求方法不受支持'],
+    ['event_identity_conflict', '会话事件身份冲突'],
+    ['goal_not_found', '目标不存在'],
+    ['goal_revision_conflict', '目标已更新'],
+    ['question_not_found', '问题不存在'],
+    ['run_not_bound', '运行任务未绑定'],
+    ['run_already_bound', '已绑定到其他会话'],
+    ['fork_identity_conflict', '分支凭据冲突'],
+    ['delegation_identity_conflict', '委托凭据已用于其他内容'],
+    ['question_identity_conflict', '同一问题凭据不能提交不同内容'],
+    ['question_authorization_required', '无权向该会话提出问题'],
+    ['goal_authorization_required', '目标需要重新授权'],
+    ['retired_alias_source', '旧产品来源只能读取'],
+    ['recovery_busy', '请先停止正在执行的任务'],
+    ['outbound_enrollment_tenant_mismatch', '配对到了其他租户'],
+    ['outbound_enrollment_missing', '尚无出站注册记录'],
+    ['outbound_credential_unavailable', '出站凭据暂不可用']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(409, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it.each([
+    ['mobile_native_runtime_not_ready', 503, 'Service Unavailable', '手机运行服务暂不可用'],
+    ['cas_conflict', 409, 'Conflict', '安装状态已变化'],
+    ['goal_revision_conflict', 409, 'Conflict', '目标已更新'],
+    ['run_not_bound', 409, 'Conflict', '运行任务未绑定'],
+    ['outbound_enrollment_missing', 404, 'Not Found', '尚无出站注册记录'],
+    ['method_not_allowed', 405, 'Method Not Allowed', '请求方法不受支持']
+  ])(
+    'falls back to the translation for %s without a server message',
+    async (code, status, statusText, phrase) => {
+      const i18n = setupI18n('zh-CN');
+      await i18n.changeLanguage('zh-CN');
+      const error = new ApiError(status, statusText, { code });
+      expect(error.message).toContain(phrase);
+      expect(error.message).not.toContain(statusText);
+    }
+  );
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
