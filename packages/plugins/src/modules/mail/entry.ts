@@ -6,8 +6,7 @@ import {
   ConnectorInvokeError,
   createPublicHttpsTransport
 } from '@keeco/connections';
-import { invokeCloud } from './cloud.js';
-import { runMailbox, type MailLogin, type MailRequest } from './imap.js';
+import type { MailLogin, MailRequest } from './imap.js';
 import { inputs, loginSchema } from './inputs.js';
 import { canonicalGraphScopes, mailOAuthHooks } from './oauth.js';
 
@@ -70,6 +69,7 @@ async function invokeMailbox(
     if (!isDeepStrictEqual(login, await readSecret()))
       throw new ConnectorInvokeError('mail_connection_changed', '邮箱连接已更新，请重新选择邮箱。');
   };
+  const { runMailbox } = await import('./imap.js');
   const result = await runMailbox(login, request, exec.signal, revalidate, exec.markEffectStarted);
   if (request.kind !== 'draft') await revalidate();
   return { mailbox: label(login), ...result };
@@ -104,9 +104,9 @@ export function createMailPlugin(
             tools.bind(permission, async (input, call) => {
               const account = await connections.open(call, { permission });
               const exec = { ...account, signal: call.signal };
-              return provider === 'mail'
-                ? invokeMailbox(id, input, exec)
-                : invokeCloud(provider, id, input, exec);
+              if (provider === 'mail') return invokeMailbox(id, input, exec);
+              const { invokeCloud } = await import('./cloud.js');
+              return invokeCloud(provider, id, input, exec);
             });
           }
           if (provider === 'mail')
@@ -127,6 +127,7 @@ export function createMailPlugin(
                 },
                 async buildCredential(value, { signal }) {
                   const login = loginSchema.parse(value);
+                  const { runMailbox } = await import('./imap.js');
                   await runMailbox(
                     login,
                     { kind: 'verify' },

@@ -34,6 +34,8 @@ export interface BackendSupervisorOptions {
   platform?: NodeJS.Platform;
   nodeBinary: string;
   entry: string;
+  /** Node CLI options placed before the entry script (for example `--import`). */
+  nodeArgs?: readonly string[];
   args: string[];
   cwd: string;
   /** Complete child environment; the supervisor never inherits the parent's. */
@@ -204,12 +206,16 @@ export class BackendSupervisor {
     this.logStream = logStream;
     const epoch = ++this.launchEpoch.value;
 
-    const child = spawn(this.options.nodeBinary, [this.options.entry, ...this.options.args], {
-      cwd: this.options.cwd,
-      env: this.options.env,
-      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-      windowsHide: true
-    });
+    const child = spawn(
+      this.options.nodeBinary,
+      [...(this.options.nodeArgs ?? []), this.options.entry, ...this.options.args],
+      {
+        cwd: this.options.cwd,
+        env: this.options.env,
+        stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+        windowsHide: true
+      }
+    );
     this.child = child;
     this.audioEnabled = false;
     const setAudio = (enabled: boolean) => {

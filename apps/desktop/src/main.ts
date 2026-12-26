@@ -52,8 +52,8 @@ import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, stat } from 'node:fs/promises';
-import { basename, extname, isAbsolute, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { basename, dirname, extname, isAbsolute, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const hostPlatform = process.platform;
 
@@ -967,10 +967,15 @@ class DesktopHost {
       ...(platform === 'win32' ? { systemRoot: this.windowsSystemRoot() } : {})
     });
 
+    // Preloads the backend's module-resolution cache; custom test entries may not ship it.
+    const preload = join(dirname(backendEntry), 'backend-preload.js');
+    const nodeArgs = existsSync(preload) ? ['--import', pathToFileURL(preload).href] : [];
+
     const attempt = this.startupAttempt;
     this.supervisor = new BackendSupervisor({
       nodeBinary,
       entry: backendEntry,
+      nodeArgs,
       // Startup protocol (frozen with A01): the config file is the only
       // source of the data root and port — `personal.dataRoot` / `server.port`
       // are rendered into it before launch, so nothing is passed twice. Host
