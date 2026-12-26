@@ -197,6 +197,25 @@ it('adds a browser window from the plus control on the sub strip', () => {
   fireEvent.click(screen.getByRole('button', { name: '新建浏览器标签页' }));
   expect(onNewBrowserTab).toHaveBeenCalledTimes(1);
 });
+it('hides the browser sub strip when only one page is open', () => {
+  render(
+    <BrowserContainerView
+      container={browserContainer({
+        subTabs: [browserContainer().subTabs[1]!],
+        activeSub: 'interaction:web'
+      })}
+      renderTab={(tab) => <p>{tab.key}</p>}
+      compact={false}
+      onSelectSub={() => {}}
+      onCloseSub={() => {}}
+      onReorderSub={() => {}}
+      onNewBrowserTab={() => {}}
+    />
+  );
+  expect(screen.queryByRole('tablist', { name: '浏览器标签页' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '新建浏览器标签页' })).toBeNull();
+  expect(screen.getByText('interaction:web')).toBeTruthy();
+});
 const terminalContainer = (
   overrides?: Partial<TerminalContainerLayout>
 ): TerminalContainerLayout => ({
@@ -239,6 +258,30 @@ it('opens the terminal launcher from the plus control and forwards the created r
     />
   );
   fireEvent.click(screen.getByRole('button', { name: '新建终端标签页' }));
+  fireEvent.click(await screen.findByRole('button', { name: '新建终端' }));
+  expect(onOpenResource).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: 'resource', provider: 'terminal' })
+  );
+});
+it('hides the terminal sub strip for one terminal and keeps the outer launcher entry working', async () => {
+  const onOpenResource = vi.fn(() => true);
+  render(
+    <TerminalContainerView
+      container={terminalContainer({
+        subTabs: [terminal('t1')],
+        activeSub: 'resource:terminal:t1'
+      })}
+      renderTab={(tab) => <p>{tab.key}</p>}
+      onSelectSub={() => {}}
+      onCloseSub={() => {}}
+      onReorderSub={() => {}}
+      onOpenResource={onOpenResource}
+    />
+  );
+  expect(screen.queryByRole('tablist', { name: '终端标签页' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '新建终端标签页' })).toBeNull();
+  expect(screen.getByText('resource:terminal:t1')).toBeTruthy();
+  fireEvent(window, new Event('keeco:terminal-create'));
   fireEvent.click(await screen.findByRole('button', { name: '新建终端' }));
   expect(onOpenResource).toHaveBeenCalledWith(
     expect.objectContaining({ kind: 'resource', provider: 'terminal' })

@@ -440,3 +440,23 @@
     display: none;
   }
 }
+@container plugin-directory (max-width: 48rem) {
+  .capabilities-main .plugin-directory[data-catalog] .keeco-feature-action.ant-btn {
+    min-height: 0;
+    padding: var(--keeco-space-4);
+  }
+  .capabilities-main .plugin-directory[data-catalog] .keeco-feature-action.ant-btn > img {
+    display: none;
+  }
+  .capabilities-main .plugin-directory[data-catalog] .keeco-feature-action.ant-btn > strong {
+    font-size: var(--keeco-font-title);
+    line-height: var(--keeco-leading-title);
+  }
+  .capabilities-main
+    .plugin-directory[data-catalog]
+    .keeco-feature-action.ant-btn
+    > span:last-of-type {
+    font-size: calc(var(--keeco-font-body) - 1px);
+    line-height: var(--keeco-leading-control);
+  }
+}

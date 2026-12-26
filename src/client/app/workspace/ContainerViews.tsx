@@ -21,7 +21,14 @@ import {
   PanelRightOpen,
   Plus
 } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+  type RefObject
+} from 'react';
 import type { SessionTab } from './useWorkspaceTabs';
 import type {
   BrowserContainerLayout,
@@ -47,6 +54,17 @@ const TREE_DEFAULT_WIDTH = 240;
 const PANEL_MIN_HEIGHT = 120;
 const PANEL_MAX_HEIGHT = 600;
 const PANEL_DEFAULT_HEIGHT = 220;
+
+// A single sub tab needs no strip; when the strip unmounts after a close, keep
+// keyboard focus inside the surviving panel instead of dropping it to <body>.
+function useRestoreSingleSubTabFocus(count: number, ref: RefObject<HTMLDivElement | null>) {
+  const previous = useRef(count);
+  useEffect(() => {
+    if (previous.current > 1 && count === 1 && document.activeElement === document.body)
+      ref.current?.querySelector<HTMLElement>('.sess-tab-panel:not([hidden])')?.focus();
+    previous.current = count;
+  }, [count, ref]);
+}
 
 /** Subordinate strip below the top bar: drag and close stay inside one container list. */
 function ContainerSubTabs({
@@ -460,28 +478,33 @@ export function BrowserContainerView({
   onNewBrowserTab: () => void;
 }) {
   const activeSub = container.activeSub ?? container.subTabs[0]?.key ?? null;
+  const contentRef = useRef<HTMLDivElement>(null);
+  const showSubTabs = container.subTabs.length !== 1;
+  useRestoreSingleSubTabFocus(container.subTabs.length, contentRef);
   return (
     <div className="workspace-container-view" data-container="browser">
-      <ContainerSubTabs
-        tabs={container.subTabs}
-        activeKey={activeSub}
-        label={interfaceCopy('浏览器标签页')}
-        scopeToken={scopeToken}
-        onSelect={onSelectSub}
-        onClose={onCloseSub}
-        onReorder={onReorderSub}
-        extra={
-          <EditorTabAction
-            htmlType="button"
-            aria-label={interfaceCopy('新建浏览器标签页')}
-            title={interfaceCopy('新建浏览器标签页')}
-            onClick={onNewBrowserTab}
-          >
-            <Plus size={18} />
-          </EditorTabAction>
-        }
-      />
-      <div className="workspace-container-content">
+      {showSubTabs ? (
+        <ContainerSubTabs
+          tabs={container.subTabs}
+          activeKey={activeSub}
+          label={interfaceCopy('浏览器标签页')}
+          scopeToken={scopeToken}
+          onSelect={onSelectSub}
+          onClose={onCloseSub}
+          onReorder={onReorderSub}
+          extra={
+            <EditorTabAction
+              htmlType="button"
+              aria-label={interfaceCopy('新建浏览器标签页')}
+              title={interfaceCopy('新建浏览器标签页')}
+              onClick={onNewBrowserTab}
+            >
+              <Plus size={18} />
+            </EditorTabAction>
+          }
+        />
+      ) : null}
+      <div className="workspace-container-content" ref={contentRef}>
         {keepAlivePanels(
           container.subTabs,
           activeSub,
@@ -525,39 +548,50 @@ export function TerminalContainerView({
     return () => window.removeEventListener('keeco:terminal-create', openLauncher);
   }, []);
   const activeSub = container.activeSub ?? container.subTabs[0]?.key ?? null;
+  const contentRef = useRef<HTMLDivElement>(null);
+  const showSubTabs = container.subTabs.length !== 1;
+  useRestoreSingleSubTabFocus(container.subTabs.length, contentRef);
   const target = {
     ...(sessionId ? { sessionId } : {}),
     ...(projectId ? { projectId } : {})
   };
+  // The launcher popup is also reached from the strip's "+"; with a single sub
+  // tab the strip is hidden, so the popup anchors to an invisible content-corner
+  // point instead (the outer "新建标签页" menu still opens it via the event).
+  const launcher = (trigger: ReactElement) => (
+    <Dropdown
+      trigger={['click']}
+      placement="bottomRight"
+      open={launcherOpen}
+      onOpenChange={setLauncherOpen}
+      popupRender={() => (
+        <div className="workspace-container-launcher">
+          <WorkspaceResourceLaunchers
+            target={target}
+            onOpen={(tab) => {
+              const accepted = onOpenResource(tab);
+              if (accepted) setLauncherOpen(false);
+              return accepted;
+            }}
+          />
+        </div>
+      )}
+    >
+      {trigger}
+    </Dropdown>
+  );
   return (
     <div className="workspace-container-view" data-container="terminal">
-      <ContainerSubTabs
-        tabs={container.subTabs}
-        activeKey={activeSub}
-        label={interfaceCopy('终端标签页')}
-        scopeToken={scopeToken}
-        onSelect={onSelectSub}
-        onClose={onCloseSub}
-        onReorder={onReorderSub}
-        extra={
-          <Dropdown
-            trigger={['click']}
-            placement="bottomRight"
-            open={launcherOpen}
-            onOpenChange={setLauncherOpen}
-            popupRender={() => (
-              <div className="workspace-container-launcher">
-                <WorkspaceResourceLaunchers
-                  target={target}
-                  onOpen={(tab) => {
-                    const accepted = onOpenResource(tab);
-                    if (accepted) setLauncherOpen(false);
-                    return accepted;
-                  }}
-                />
-              </div>
-            )}
-          >
+      {showSubTabs ? (
+        <ContainerSubTabs
+          tabs={container.subTabs}
+          activeKey={activeSub}
+          label={interfaceCopy('终端标签页')}
+          scopeToken={scopeToken}
+          onSelect={onSelectSub}
+          onClose={onCloseSub}
+          onReorder={onReorderSub}
+          extra={launcher(
             <EditorTabAction
               htmlType="button"
               aria-label={interfaceCopy('新建终端标签页')}
@@ -565,10 +599,12 @@ export function TerminalContainerView({
             >
               <Plus size={18} />
             </EditorTabAction>
-          </Dropdown>
-        }
-      />
-      <div className="workspace-container-content">
+          )}
+        />
+      ) : null}
+      <div className="workspace-container-content" ref={contentRef}>
+        {!showSubTabs &&
+          launcher(<span className="workspace-container-launcher-anchor" aria-hidden />)}
         {keepAlivePanels(
           container.subTabs,
           activeSub,

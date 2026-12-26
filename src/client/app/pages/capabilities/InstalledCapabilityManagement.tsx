@@ -88,6 +88,7 @@ export function InstalledCapabilityTabs({
  */
 export function CatalogAnchorBar({ bar }: { bar: ReactNode }) {
   const sentinel = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
   const [pinned, setPinned] = useState(false);
   useLayoutEffect(() => {
     const node = sentinel.current;
@@ -108,10 +109,27 @@ export function CatalogAnchorBar({ bar }: { bar: ReactNode }) {
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
+  useLayoutEffect(() => {
+    const tabs = barRef.current?.querySelector<HTMLElement>('.keeco-view-tabs');
+    if (!tabs) return;
+    const reveal = () => {
+      const active = tabs.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+      if (!active) return;
+      const view = tabs.getBoundingClientRect();
+      const tab = active.getBoundingClientRect();
+      if (tab.left < view.left) tabs.scrollLeft -= view.left - tab.left;
+      else if (tab.right > view.right) tabs.scrollLeft += tab.right - view.right;
+    };
+    reveal();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(tabs);
+    return () => observer.disconnect();
+  });
   return (
     <>
       <div className="catalog-anchor-sentinel" ref={sentinel} aria-hidden />
-      <div className="catalog-anchor-bar" data-pinned={pinned || undefined}>
+      <div className="catalog-anchor-bar" ref={barRef} data-pinned={pinned || undefined}>
         {bar}
       </div>
     </>

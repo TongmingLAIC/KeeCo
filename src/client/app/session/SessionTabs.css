@@ -298,6 +298,16 @@
   min-height: 44px;
 }
 
+/* The new-tab menu adapts to the viewport instead of a fixed cap, and its
+   scroll container keeps bottom breathing room so the last capability row can
+   scroll fully into view. */
+.keeco-editor-tab-menu.workspace-new-tab-menu .ant-dropdown-menu {
+  max-height: calc(100dvh - 96px);
+  padding-block-end: var(--keeco-space-2);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 /* Nested container close confirmation (PR2). */
 .sess-container-close-list {
   margin: 0 0 12px;

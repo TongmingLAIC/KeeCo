@@ -228,7 +228,11 @@
   overflow-x: auto;
   scrollbar-width: none;
 }
+.catalog-anchor-bar .keeco-view-tabs::-webkit-scrollbar {
+  display: none;
+}
 .catalog-anchor-bar .keeco-view-tab {
+  flex: none;
   min-height: 32px;
   padding-block: var(--keeco-space-1);
   white-space: nowrap;
@@ -242,6 +246,26 @@
 }
 .plugin-catalog-sticky-search .application-search {
   width: 100%;
+}
+@container plugin-directory (max-width: 48rem) {
+  .catalog-anchor-bar {
+    flex-wrap: wrap;
+    row-gap: var(--keeco-space-2);
+  }
+  .catalog-anchor-bar .keeco-view-tabs {
+    flex: 1 0 100%;
+    width: 100%;
+    gap: var(--keeco-space-2);
+  }
+  .catalog-anchor-bar .plugin-catalog-sticky-search {
+    flex: 1 1 100%;
+    width: auto;
+  }
+}
+@container (max-width: 36rem) {
+  .capabilities-main:has(.catalog-anchor-bar) .capabilities-content {
+    --catalog-gutter: var(--keeco-space-4);
+  }
 }
 .installed-tab-count {
   min-width: 18px;

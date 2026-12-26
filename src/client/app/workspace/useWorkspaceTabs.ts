@@ -66,6 +66,8 @@ export interface PersonalFilesView {
 }
 /** The panel's resident main surfaces; the collapsed pill shows only these. */
 export const mainPanelTabKinds = ['kee', 'materials', 'market', 'settings'] as const;
+/** Wider default split for the content-heavy main panel tabs; a dragged ratio still wins. */
+const mainPanelDefaultRatio = 0.6;
 
 export type SessionTab =
   | WorkspaceResourceTab
@@ -1038,11 +1040,17 @@ export function useWorkspaceTabs(
       projectWorkspaceView(current.tabs, current.active, current.lastActive, current.containers),
     [current.tabs, current.active, current.lastActive, current.containers]
   );
+  const activeTab = view.tabs.find((tab) => tab.key === view.active);
+  const defaultRatio =
+    activeTab && (mainPanelTabKinds as readonly string[]).includes(activeTab.kind)
+      ? mainPanelDefaultRatio
+      : undefined;
   return {
     ...current,
     tabs: view.tabs,
     active: view.active,
     lastActive: view.lastActive,
+    ratio: current.ratio ?? defaultRatio,
     containers: current.containers,
     isCurrent,
     captureTarget,

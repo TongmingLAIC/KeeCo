@@ -56,6 +56,7 @@ export function WorkspaceNewTabButton({
     <EditorTabMenu
       trigger={['click']}
       placement="bottomRight"
+      rootClassName="workspace-new-tab-menu"
       menu={{
         items: [...new Set(capabilities.map((item) => item.group))].flatMap((group) => [
           {
@@ -105,6 +106,7 @@ export function WorkspaceNewTabButton({
         <EditorTabMenu
           trigger={['click']}
           placement="bottomRight"
+          rootClassName="workspace-new-tab-menu"
           menu={{
             items: [
               ...(onNewResource

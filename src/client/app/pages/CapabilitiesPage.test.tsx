@@ -3177,6 +3177,72 @@ it('uses the same switches in the catalog and detail to control the host plugins
   expect(screen.queryByRole('button', { name: '安装插件' })).toBeNull();
 });
 
+it('offers one install action before a market plugin is installed and none once it is enabled', async () => {
+  const memory = {
+    key: 'memory',
+    packageKey: 'linkeemem',
+    name: '灵玑众忆',
+    digest: 'memory-release',
+    version: '0.1.0'
+  };
+  const fresh = {
+    packageKey: '@example/fresh',
+    packageId: id(426),
+    name: '新插件',
+    digest: 'fresh-release',
+    originalVersion: '0.1.0',
+    components: []
+  };
+  const installed = {
+    packageKey: '@example/installed',
+    packageId: id(427),
+    name: '已启插件',
+    digest: 'installed-release',
+    originalVersion: '0.1.0',
+    components: []
+  };
+  const fallback = vi.mocked(pluginApiGet).getMockImplementation()!;
+  vi.mocked(pluginApiGet).mockImplementation(async (path, options) => {
+    if (path.endsWith('/packages'))
+      return {
+        packages: [fresh, installed],
+        builtins: [
+          {
+            ...memory,
+            runtimeControl: {
+              key: 'keeco.memory',
+              active: true,
+              revision: 0,
+              status: 'enabled'
+            }
+          }
+        ]
+      } as never;
+    if (path === '/api/v1/standard-plugins/installations')
+      return [
+        {
+          revision: installed,
+          installation: { id: id(428), observedState: 'active', controlVersion: 1 },
+          control: { phase: 'idle', acquisitions: [] }
+        }
+      ] as never;
+    return fallback(path, options);
+  });
+  mount('/market/plugins');
+  const library = within(await screen.findByLabelText('插件库'));
+  const memoryCard = (
+    await library.findByRole('switch', { name: '启用 灵玑众忆', checked: true })
+  ).closest('li')!;
+  expect(within(memoryCard).queryByRole('button', { name: /^安装/ })).toBeNull();
+  const installedCard = (
+    await library.findByRole('switch', { name: '启用 已启插件', checked: true })
+  ).closest('li')!;
+  expect(within(installedCard).queryByRole('button', { name: /^安装/ })).toBeNull();
+  const freshCard = (await library.findByRole('link', { name: /^新插件/ })).closest('li')!;
+  expect(within(freshCard).getByRole('button', { name: '安装' })).toBeTruthy();
+  expect(within(freshCard).queryByRole('button', { name: '安装新插件' })).toBeNull();
+});
+
 it('starts the full local engine and opens its graph from the workspace link', async () => {
   const pkg = {
     packageKey: 'linkeemem',

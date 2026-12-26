@@ -926,3 +926,26 @@ it('resets the strip to a fresh layout carrying only the given tabs', () => {
   act(() => result.current.open(file('b')));
   expect(result.current.tabs.map((tab) => tab.key)).toEqual(['kee', 'b']);
 });
+
+it('widens the default split for main panel tabs while a dragged ratio keeps priority', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('main-panel-ratio'));
+  act(() =>
+    result.current.open({
+      key: 'market',
+      kind: 'market',
+      title: '能力市场',
+      category: 'plugins'
+    })
+  );
+  expect(result.current.ratio).toBe(0.6);
+  act(() => result.current.setRatio(0.5));
+  expect(result.current.ratio).toBe(0.5);
+  act(() => result.current.openTool('changes'));
+  expect(result.current.ratio).toBe(0.5);
+  act(() => result.current.setRatio(undefined));
+  expect(result.current.ratio).toBeUndefined();
+  act(() =>
+    result.current.open({ key: 'materials', kind: 'materials', title: '资料', section: 'self' })
+  );
+  expect(result.current.ratio).toBe(0.6);
+});

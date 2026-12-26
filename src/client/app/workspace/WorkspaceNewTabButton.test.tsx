@@ -61,6 +61,10 @@ it('lists the declared capabilities in the popup instead of opening the guide', 
   // activated silently on click, so no state suffix is announced anywhere.
   const terminal = await screen.findByRole('menuitem', { name: '终端' });
   expect(terminal.textContent).toBe('终端');
+  // The viewport-adaptive scroll rule targets this paired root class.
+  expect(
+    document.querySelector('.keeco-editor-tab-menu.workspace-new-tab-menu .ant-dropdown-menu')
+  ).toBeTruthy();
   expect(screen.getByRole('menuitem', { name: '能力市场' }).textContent).toBe('能力市场');
   expect(screen.queryByText(/已打开|新建/)).toBeNull();
   fireEvent.click(terminal);

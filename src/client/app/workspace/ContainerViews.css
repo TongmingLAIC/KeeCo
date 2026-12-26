@@ -26,6 +26,16 @@
   box-shadow: var(--keeco-shadow-popup);
 }
 
+/* Single-sub-tab strip is hidden; the launcher popup still needs a corner anchor. */
+.workspace-container-launcher-anchor {
+  position: absolute;
+  top: 0;
+  right: var(--keeco-space-2);
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
 .workspace-container-body {
   display: flex;
   flex: 1;

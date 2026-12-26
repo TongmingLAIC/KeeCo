@@ -2435,6 +2435,9 @@ export function PluginLibraryPage({
                           : packageKeywords(pkg, category, language);
                       const installations = installs(pkg);
                       const hasInstall = installations.length > 0;
+                      const cardInstalled = Boolean(
+                        pkg.platformState || pkg.runtimeControl || hasInstall
+                      );
                       const grantRequired = needsSessionGrant(pkg);
                       const enablement = builtinEnablement(pkg, name);
                       const summary = cardSummary(pkg);
@@ -2554,16 +2557,21 @@ export function PluginLibraryPage({
                                 </span>
                               )}
                               {/* Market cards carry three states only: a light
-                                  install button, `use`, or the installed marker;
-                                  uninstall stays on the management page. */}
-                              {desktopPlugins && !pluginRows && !grantRequired && (
+                                  install button before installation, `use`, or the
+                                  installed switch/marker; uninstall stays on the
+                                  management page. */}
+                              {desktopPlugins && !pluginRows && !grantRequired && !cardInstalled && (
                                 <Button
                                   variant="outlined"
                                   className="plugin-card-install"
-                                  disabled={busy || query.isError || Boolean(pkg.platformState)}
-                                  onClick={() => installPackage(pkg)}
+                                  disabled={busy || query.isError}
+                                  onClick={() => {
+                                    if (pkg.resource)
+                                      go(href(pkg.packageKey, false), { state: location.state });
+                                    else installPackage(pkg);
+                                  }}
                                 >
-                                  {pkg.platformState ? copy('已安装') : copy('安装')}
+                                  {copy('安装')}
                                 </Button>
                               )}
                               {desktopPlugins && !pluginRows && catalogExample && !pkg.platformState && (
@@ -2631,7 +2639,7 @@ export function PluginLibraryPage({
                                     label={scoped?.status}
                                   />
                                 )}
-                              {!pkg.platformState && !hasInstall && !enablement && (
+                              {!desktopPlugins && !cardInstalled && !enablement && (
                                 <IconButton
                                   presentation="catalog-install"
                                   label={copy('安装{{v0}}', { v0: name })}
