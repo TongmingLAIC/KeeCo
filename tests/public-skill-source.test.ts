@@ -60,4 +60,74 @@ describe('public Skill sources', () => {
     ).rejects.toMatchObject({ code: 'hub_invalid_request' });
     expect(read).not.toHaveBeenCalled();
   });
+
+  it('rejects GitHub repository URLs whose repo segment resolves to a dot-segment or bare .git before fetching', async () => {
+    const read = vi.fn(async () => encode('unexpected'));
+    const source = new PublicSkillSource(read);
+    for (const malformed of [
+      'https://github.com/owner/...git',
+      'https://github.com/owner/..git',
+      'https://github.com/owner/.git',
+      'https://github.com/owner/.git/'
+    ]) {
+      await expect(source.discover(malformed)).rejects.toMatchObject({
+        code: 'hub_invalid_request'
+      });
+    }
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('rewrites only the third path segment on GitHub blob URLs even when owner or repo is named blob', async () => {
+    const requested: string[] = [];
+    const read = vi.fn(async (url: URL) => {
+      requested.push(url.href);
+      return entry('blob-owner');
+    });
+    const source = new PublicSkillSource(read);
+    const ownerNamedBlob = await source.discover(
+      'https://github.com/blob/myrepo/blob/main/SKILL.md'
+    );
+    expect(ownerNamedBlob.packageFor('SKILL.md').download.finalUrl).toBe(
+      'https://raw.githubusercontent.com/blob/myrepo/main/SKILL.md'
+    );
+    const repoNamedBlob = await source.discover(
+      'https://github.com/myowner/blob/blob/main/nested/SKILL.md'
+    );
+    expect(repoNamedBlob.packageFor('SKILL.md').download.finalUrl).toBe(
+      'https://raw.githubusercontent.com/myowner/blob/main/nested/SKILL.md'
+    );
+    expect(requested).toEqual([
+      'https://raw.githubusercontent.com/blob/myrepo/main/SKILL.md',
+      'https://raw.githubusercontent.com/myowner/blob/main/nested/SKILL.md'
+    ]);
+  });
+
+  it('evicts failed discovery promises in packageReader and normalizes malformed remoteAssetId errors', async () => {
+    const validBytes = entry('retryable');
+    let shouldFail = false;
+    const read = vi.fn(async () => {
+      if (shouldFail) {
+        shouldFail = false;
+        throw new Error('transient network failure');
+      }
+      return validBytes;
+    });
+    const source = new PublicSkillSource(read);
+    const { version, candidates } = await source.discover(
+      'https://publisher.example/releases/SKILL.md'
+    );
+    const load = source.packageReader();
+
+    shouldFail = true;
+    await expect(load(candidates[0]!.remoteAssetId, version)).rejects.toThrow(
+      'transient network failure'
+    );
+    const recovered = await load(candidates[0]!.remoteAssetId, version);
+    expect(recovered.download.version).toBe(version);
+
+    await expect(load('not-a-valid-url')).rejects.toMatchObject({ code: 'hub_invalid_request' });
+    await expect(load('https://publisher.example/SKILL.md#%E0%A4%A')).rejects.toMatchObject({
+      code: 'hub_invalid_request'
+    });
+  });
 });
