@@ -18,18 +18,23 @@ export interface EncodedTraceArchive {
   readonly bytes: number;
 }
 
+const MAX_TRACE_BYTES = 8 * 1024 * 1024;
+
 export function encodeTraceArchive<TTrace>(trace: TTrace, now = new Date()): EncodedTraceArchive {
   const envelope: TraceArchiveEnvelope<TTrace> = {
     schema: TRACE_ARCHIVE_SCHEMA,
     archivedAt: now.toISOString(),
     trace
   };
-  const body = gzipSync(Buffer.from(JSON.stringify(envelope), 'utf8'));
+  const json = JSON.stringify(envelope);
+  if (Buffer.byteLength(json) > MAX_TRACE_BYTES) throw new Error('trace_archive_size_exceeded');
+  const body = gzipSync(Buffer.from(json, 'utf8'));
   return { body, sha256: createHash('sha256').update(body).digest('hex'), bytes: body.length };
 }
 
 export function decodeTraceArchive<TTrace>(body: Buffer): TTrace {
-  return traceFromEnvelope<TTrace>(gunzipSync(body));
+  if (body.length > MAX_TRACE_BYTES) throw new Error('trace_archive_size_exceeded');
+  return traceFromEnvelope<TTrace>(gunzipSync(body, { maxOutputLength: MAX_TRACE_BYTES }));
 }
 
 function traceFromEnvelope<TTrace>(plain: Buffer): TTrace {
@@ -54,7 +59,6 @@ function traceFromEnvelope<TTrace>(plain: Buffer): TTrace {
 // Request paths use asynchronous zlib work with admission before allocating a
 // compression job. Legacy synchronous exports remain for offline compatibility.
 let activeCodecs = 0;
-const MAX_TRACE_BYTES = 8 * 1024 * 1024;
 async function codecSlot<T>(work: () => Promise<T>): Promise<T> {
   if (activeCodecs >= 4) throw new Error('trace_codec_capacity_exceeded');
   activeCodecs++;
