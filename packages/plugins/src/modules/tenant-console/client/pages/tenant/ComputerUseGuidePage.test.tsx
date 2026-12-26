@@ -152,7 +152,9 @@ describe('Computer Use authorization', () => {
     expect(screen.getByText('驱动所在的 Mac')).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: '返回电脑操作' }));
     fireEvent.click(screen.getByText('驱动详情'));
-    expect(screen.getByText(/cua-driver TCC gate/)).toBeDefined();
+    expect(screen.getByText(/授予辅助功能和屏幕录制权限/)).toBeDefined();
+    expect(document.body.textContent).not.toContain('cua-driver TCC gate');
+    expect(document.body.textContent).not.toContain('Screen Recording');
   });
 
   it('names every surface kind and semantic action instead of leaking raw codes', async () => {
@@ -223,9 +225,27 @@ describe('Computer Use authorization', () => {
     });
     mount();
     await screen.findByText('驱动未通过校验');
-    expect(screen.getByText('digest_mismatch')).toBeDefined();
+    expect(screen.getByText(/SHA-256 不一致/)).toBeDefined();
+    expect(document.body.textContent).not.toContain('digest_mismatch');
     expect(screen.queryByText('已授予')).toBeNull();
     expect(screen.queryByRole('link', { name: /权限设置/ })).toBeNull();
+  });
+
+  it('explains a failed pin with server detail in Chinese without leaking the diagnostic or path', async () => {
+    statusApi.status.mockResolvedValue({
+      ...grantedStatus,
+      driver: {
+        ...DRIVER,
+        verified: false,
+        failure: 'digest_mismatch: driver binary digest mismatch at /private/driver/other'
+      },
+      composed: false
+    });
+    mount();
+    await screen.findByText('驱动未通过校验');
+    expect(screen.getByText(/SHA-256 不一致/)).toBeDefined();
+    expect(document.body.textContent).not.toContain('digest mismatch');
+    expect(document.body.textContent).not.toContain('/private/driver/other');
   });
 
   it('shows the recovery for an unconfigured driver without fabricating a probe', async () => {
@@ -262,7 +282,8 @@ describe('Computer Use authorization', () => {
       .mockResolvedValueOnce({ ...grantedStatus, capabilities: null });
     mount();
     await screen.findByText('能力探测失败');
-    expect(screen.getByText('driver transport failure')).toBeDefined();
+    expect(screen.getByText(/无法连接电脑操作驱动/)).toBeDefined();
+    expect(document.body.textContent).not.toContain('driver transport failure');
     expect(screen.queryByText('已授予')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '刷新复检' }));
     await screen.findByText(/尚未取得有效权限状态/);
@@ -286,7 +307,8 @@ describe('Computer Use authorization', () => {
     expect(screen.queryByText('已授予')).toBeNull();
     expect(screen.getByText(/检查权限设置，然后刷新复检/)).toBeDefined();
     fireEvent.click(screen.getByText('驱动详情'));
-    expect(screen.getByText('driver transport failure')).toBeDefined();
+    expect(screen.getByText(/无法连接电脑操作驱动/)).toBeDefined();
+    expect(document.body.textContent).not.toContain('driver transport failure');
   });
 
   it('does not link to an arbitrary helper URL from the status endpoint', async () => {
