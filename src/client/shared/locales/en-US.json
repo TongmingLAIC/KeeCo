@@ -2387,7 +2387,18 @@
     "E100404": "The request trace does not exist.",
     "E100409": "Request trace archiving is not configured.",
     "creation_invalid": "The creation request is invalid. Check it and try again.",
-    "creation_failed": "The creation operation did not complete. Try again."
+    "creation_failed": "The creation operation did not complete. Try again.",
+    "already_human_controlled": "The resource is already under human control. Try again shortly.",
+    "not_controller": "Control has changed. Take over again.",
+    "handoff_pending": "Waiting for the previous operation to finish. Try again shortly.",
+    "observer_missing": "The live page cannot be read right now. Try again shortly.",
+    "view_not_negotiable": "This resource is unavailable right now. Try again shortly.",
+    "observation_stale": "The screen has changed. Try again.",
+    "annotation_invalid": "The annotation is invalid. Select the target again and retry.",
+    "delivery_not_found": "No delivered files were found for this delivery.",
+    "resource_use_forbidden": "This account cannot use this resource. Check the authorization and try again.",
+    "not_implemented": "This operation is not supported in the current environment.",
+    "transport_error": "The connection was interrupted. Try again shortly."
   },
   "skillHub": {
     "findings": {

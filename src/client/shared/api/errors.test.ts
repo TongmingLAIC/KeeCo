@@ -2068,6 +2068,29 @@ describe('plugin management error code translations', () => {
   });
 });
 
+describe('interaction error code translations', () => {
+  it.each([
+    ['already_human_controlled', '资源已被人工接管'],
+    ['not_controller', '控制权已改变，请重新接管。'],
+    ['handoff_pending', '正在等待先前操作结束，请稍后重试。'],
+    ['observer_missing', '当前无法读取实时页面，请稍后重试。'],
+    ['view_not_negotiable', '当前无法使用此资源，请稍后重试。'],
+    ['observation_stale', '画面已发生变化，请重试。'],
+    ['annotation_invalid', '标注内容无效，请重新选择后重试。'],
+    ['delivery_not_found', '未找到此次交付的文件。'],
+    ['resource_use_forbidden', '当前账号无权使用此资源，请检查授权后重试。'],
+    ['not_implemented', '当前环境暂不支持此操作。'],
+    ['transport_error', '连接暂时中断，请稍后重试。']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(409, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+});
+
 describe('structured API failure messages', () => {
   it('shows a top-level debug refusal instead of only the HTTP status', () => {
     expect(

@@ -1783,6 +1783,55 @@ it('recovers the same account’s existing takeover if another window acquired i
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
+it('names a view negotiation refusal in the UI language instead of the English server message', async () => {
+  installFetchRoutes({ transport: 'cdp-screencast', mode: 'agent', waitingOn: 'nothing' });
+  const route = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) =>
+    String(input).endsWith('/view')
+      ? Promise.resolve(
+          jsonResponse(
+            {
+              error: {
+                code: 'view_not_negotiable',
+                message: 'view negotiation refused: provider_unavailable'
+              }
+            },
+            409
+          )
+        )
+      : route(input, init)
+  );
+  render(<InteractionView resourceId="r1" />);
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toBe('当前无法使用此资源，请稍后重试。');
+  expect(alert.textContent).not.toMatch(/view negotiation refused|provider_unavailable/);
+});
+
+it('names a takeover refusal in the UI language instead of the English server message', async () => {
+  installFetchRoutes({ transport: 'cdp-screencast', mode: 'agent', waitingOn: 'nothing' });
+  const route = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) =>
+    String(input).endsWith('/takeover')
+      ? Promise.resolve(
+          jsonResponse(
+            {
+              error: {
+                code: 'not_controller',
+                message: 'no controller lease to hand back'
+              }
+            },
+            409
+          )
+        )
+      : route(input, init)
+  );
+  render(<InteractionView resourceId="r1" />);
+  fireEvent.click(await screen.findByRole('button', { name: '人工接管' }));
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toBe('控制权已改变，请重新接管。');
+  expect(alert.textContent).not.toContain('no controller lease to hand back');
+});
+
 it('sends the first wheel immediately and combines queued deltas only for the same direction and position', async () => {
   installFetchRoutes({ transport: 'cdp-screencast', mode: 'human', waitingOn: 'human_input' });
   const route = fetchMock.getMockImplementation()!;
