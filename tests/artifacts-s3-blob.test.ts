@@ -790,6 +790,180 @@ describe('S3ArtifactBlobStore', () => {
       fake.uploads.delete('up-fail');
     }
   });
+
+  it('refuses HTTP redirects without following to the redirect target', async () => {
+    let targetHits = 0;
+    const targetServer = createServer((_req, res) => {
+      targetHits += 1;
+      res.writeHead(200).end('should-not-be-fetched');
+    });
+    await new Promise<void>((r) => targetServer.listen(0, '127.0.0.1', r));
+    const targetPort = (targetServer.address() as AddressInfo).port;
+
+    const redirectServer = createServer((_req, res) => {
+      res.writeHead(302, { location: `http://127.0.0.1:${targetPort}/redirected` }).end();
+    });
+    await new Promise<void>((r) => redirectServer.listen(0, '127.0.0.1', r));
+    const redirectPort = (redirectServer.address() as AddressInfo).port;
+
+    const redirectStore = new S3ArtifactBlobStore({
+      endpoint: `http://127.0.0.1:${redirectPort}`,
+      region: 'us-east-1',
+      bucket: 'blob-bucket',
+      prefix: 'pfx',
+      forcePathStyle: true,
+      accessKeyId: 'test-ak',
+      secretAccessKey: 'test-sk',
+      timeoutMs: 5_000,
+      partSizeBytes: 16
+    });
+    try {
+      await expect(redirectStore.openRead('objects/ab/cd/item')).rejects.toThrow(/redirect/i);
+      await expect(redirectStore.blobInfo('objects/ab/cd/item')).rejects.toThrow(/redirect/i);
+      await expect(
+        redirectStore.putStaging('st-redir', chunksOf(Buffer.from('hi')))
+      ).rejects.toThrow(/redirect/i);
+      expect(targetHits).toBe(0);
+    } finally {
+      await new Promise<void>((r) => redirectServer.close(() => r()));
+      await new Promise<void>((r) => targetServer.close(() => r()));
+    }
+  });
+
+  it('XML-escapes part ETags containing XML metacharacters in CompleteMultipartUpload', async () => {
+    let capturedCompleteXml = '';
+    const xmlServer = createServer(async (req, res) => {
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      const chunks: Buffer[] = [];
+      for await (const c of req) chunks.push(Buffer.from(c));
+      const body = Buffer.concat(chunks).toString('utf8');
+      if (req.method === 'POST' && url.searchParams.has('uploads')) {
+        res
+          .writeHead(200, { 'content-type': 'application/xml' })
+          .end(
+            '<InitiateMultipartUploadResult><UploadId>up-xml</UploadId></InitiateMultipartUploadResult>'
+          );
+        return;
+      }
+      if (req.method === 'PUT' && url.searchParams.get('uploadId') === 'up-xml') {
+        res.writeHead(200, { etag: '"etag&<tag>1"' }).end();
+        return;
+      }
+      if (req.method === 'POST' && url.searchParams.get('uploadId') === 'up-xml') {
+        capturedCompleteXml = body;
+        res
+          .writeHead(200, { 'content-type': 'application/xml' })
+          .end(
+            '<CompleteMultipartUploadResult><ETag>"done"</ETag></CompleteMultipartUploadResult>'
+          );
+        return;
+      }
+      res.writeHead(404).end();
+    });
+    await new Promise<void>((r) => xmlServer.listen(0, '127.0.0.1', r));
+    const xmlPort = (xmlServer.address() as AddressInfo).port;
+    const xmlStore = new S3ArtifactBlobStore({
+      endpoint: `http://127.0.0.1:${xmlPort}`,
+      region: 'us-east-1',
+      bucket: 'blob-bucket',
+      prefix: 'pfx',
+      forcePathStyle: true,
+      accessKeyId: 'test-ak',
+      secretAccessKey: 'test-sk',
+      timeoutMs: 5_000,
+      partSizeBytes: 8
+    });
+    try {
+      await xmlStore.putStaging('st-xml-etag', chunksOf(Buffer.from('0123456789abcdef')));
+      expect(capturedCompleteXml).not.toContain('<tag>');
+      expect(capturedCompleteXml).toContain('"etag&amp;&lt;tag&gt;1"');
+    } finally {
+      await new Promise<void>((r) => xmlServer.close(() => r()));
+    }
+  });
+
+  it('rejects unsafe endpoint, bucket, and timeoutMs values in constructor', () => {
+    const valid: S3BlobStoreConfig = {
+      endpoint,
+      region: 'us-east-1',
+      bucket: 'blob-bucket',
+      prefix: 'pfx',
+      forcePathStyle: true,
+      accessKeyId: 'test-ak',
+      secretAccessKey: 'test-sk',
+      timeoutMs: 5_000,
+      partSizeBytes: 16
+    };
+    expect(() => new S3ArtifactBlobStore({ ...valid, endpoint: 'ftp://127.0.0.1:9000' })).toThrow(
+      /endpoint/i
+    );
+    expect(
+      () => new S3ArtifactBlobStore({ ...valid, endpoint: 'http://user:pass@127.0.0.1:9000' })
+    ).toThrow(/endpoint/i);
+    expect(
+      () => new S3ArtifactBlobStore({ ...valid, endpoint: 'http://127.0.0.1:9000/?a=1' })
+    ).toThrow(/endpoint/i);
+    expect(() => new S3ArtifactBlobStore({ ...valid, bucket: 'evil.com@' })).toThrow(/bucket/i);
+    expect(() => new S3ArtifactBlobStore({ ...valid, bucket: 'bad/bucket' })).toThrow(/bucket/i);
+    expect(() => new S3ArtifactBlobStore({ ...valid, timeoutMs: 0 })).toThrow(/timeoutMs/i);
+    expect(() => new S3ArtifactBlobStore({ ...valid, timeoutMs: Number.NaN })).toThrow(
+      /timeoutMs/i
+    );
+  });
+
+  it('fails closed on repeated ListObjectsV2 continuation tokens and ListMultipartUploads markers', async () => {
+    let listObjectsCalls = 0;
+    let listUploadsCalls = 0;
+    const stuckServer = createServer((req, res) => {
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      if (url.searchParams.get('list-type') === '2') {
+        listObjectsCalls += 1;
+        res
+          .writeHead(200, { 'content-type': 'application/xml' })
+          .end(
+            '<ListBucketResult><IsTruncated>true</IsTruncated>' +
+              '<NextContinuationToken>same-tok</NextContinuationToken>' +
+              '<Contents><Key>pfx/objects/aa/bb/k1</Key></Contents></ListBucketResult>'
+          );
+        return;
+      }
+      if (url.searchParams.has('uploads')) {
+        listUploadsCalls += 1;
+        res
+          .writeHead(200, { 'content-type': 'application/xml' })
+          .end(
+            '<ListMultipartUploadsResult><IsTruncated>true</IsTruncated>' +
+              '<NextKeyMarker>pfx/staging/a.part</NextKeyMarker>' +
+              '<NextUploadIdMarker>up-same</NextUploadIdMarker>' +
+              '<Upload><Key>pfx/staging/a.part</Key><UploadId>up-same</UploadId></Upload>' +
+              '</ListMultipartUploadsResult>'
+          );
+        return;
+      }
+      res.writeHead(404).end();
+    });
+    await new Promise<void>((r) => stuckServer.listen(0, '127.0.0.1', r));
+    const stuckPort = (stuckServer.address() as AddressInfo).port;
+    const stuckStore = new S3ArtifactBlobStore({
+      endpoint: `http://127.0.0.1:${stuckPort}`,
+      region: 'us-east-1',
+      bucket: 'blob-bucket',
+      prefix: 'pfx',
+      forcePathStyle: true,
+      accessKeyId: 'test-ak',
+      secretAccessKey: 'test-sk',
+      timeoutMs: 5_000,
+      partSizeBytes: 16
+    });
+    try {
+      await expect(stuckStore.listBlobs()).rejects.toThrow(/repeated continuation token/i);
+      expect(listObjectsCalls).toBe(2);
+      await expect(stuckStore.discardStaging('a')).rejects.toThrow(/repeated.*marker/i);
+      expect(listUploadsCalls).toBe(2);
+    } finally {
+      await new Promise<void>((r) => stuckServer.close(() => r()));
+    }
+  });
 });
 
 /**

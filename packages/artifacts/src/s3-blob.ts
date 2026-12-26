@@ -77,8 +77,23 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
 
   constructor(private readonly config: S3BlobStoreConfig) {
     this.endpointUrl = new URL(config.endpoint);
+    if (this.endpointUrl.protocol !== 'http:' && this.endpointUrl.protocol !== 'https:') {
+      throw new Error('S3 endpoint must use http or https');
+    }
+    if (this.endpointUrl.username || this.endpointUrl.password) {
+      throw new Error('S3 endpoint must not embed credentials');
+    }
+    if (this.endpointUrl.search || this.endpointUrl.hash) {
+      throw new Error('S3 endpoint must not carry query parameters or fragments');
+    }
     if (this.endpointUrl.pathname !== '/' && this.endpointUrl.pathname !== '') {
       throw new Error('S3 endpoint must not carry a path');
+    }
+    if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(config.bucket) || config.bucket.includes('..')) {
+      throw new Error('S3 bucket must be a valid DNS-safe bucket name');
+    }
+    if (!Number.isSafeInteger(config.timeoutMs) || config.timeoutMs < 1) {
+      throw new Error('S3 timeoutMs must be a positive integer');
     }
     this.partSizeBytes = config.partSizeBytes ?? DEFAULT_PART_SIZE_BYTES;
     if (!Number.isInteger(this.partSizeBytes) || this.partSizeBytes < 1) {
@@ -344,7 +359,7 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
       parts
         .map(
           (part) =>
-            `<Part><ETag>${part.etag}</ETag><PartNumber>${part.partNumber}</PartNumber></Part>`
+            `<Part><ETag>${escapeXml(part.etag)}</ETag><PartNumber>${part.partNumber}</PartNumber></Part>`
         )
         .join('') +
       '</CompleteMultipartUpload>';
@@ -405,6 +420,7 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
     const storePrefix = this.normalizedPrefix();
     const strip = storePrefix ? `${storePrefix}/` : '';
     let continuationToken: string | undefined;
+    const seenTokens = new Set<string>();
     for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
       const query: Record<string, string> = {
         'list-type': '2',
@@ -423,7 +439,12 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
       const token = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(text)?.[1];
       if (!truncated) return;
       if (!token) throw new Error('S3 list truncated without a continuation token');
-      continuationToken = decodeXmlEntities(token);
+      const nextToken = decodeXmlEntities(token);
+      if (seenTokens.has(nextToken)) {
+        throw new Error('S3 list returned a repeated continuation token');
+      }
+      seenTokens.add(nextToken);
+      continuationToken = nextToken;
     }
     throw new Error(`S3 list exceeded ${MAX_LIST_PAGES} pages`);
   }
@@ -439,6 +460,7 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
     const strip = storePrefix ? `${storePrefix}/` : '';
     let keyMarker: string | undefined;
     let uploadIdMarker: string | undefined;
+    const seenMarkers = new Set<string>();
     for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
       const query: Record<string, string> = {
         uploads: '',
@@ -471,8 +493,15 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
       if (!nextKeyMarker || !nextUploadIdMarker) {
         throw new Error('S3 multipart-upload list truncated without markers');
       }
-      keyMarker = decodeXmlEntities(nextKeyMarker);
-      uploadIdMarker = decodeXmlEntities(nextUploadIdMarker);
+      const decodedKeyMarker = decodeXmlEntities(nextKeyMarker);
+      const decodedUploadIdMarker = decodeXmlEntities(nextUploadIdMarker);
+      const markerKey = `${decodedKeyMarker}\0${decodedUploadIdMarker}`;
+      if (seenMarkers.has(markerKey)) {
+        throw new Error('S3 multipart-upload list returned repeated pagination markers');
+      }
+      seenMarkers.add(markerKey);
+      keyMarker = decodedKeyMarker;
+      uploadIdMarker = decodedUploadIdMarker;
     }
     throw new Error(`S3 multipart-upload list exceeded ${MAX_LIST_PAGES} pages`);
   }
@@ -567,7 +596,8 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
     );
     const init: RequestInit = {
       method,
-      headers: { ...extraHeaders, ...signed.headers, authorization: signed.authorization }
+      headers: { ...extraHeaders, ...signed.headers, authorization: signed.authorization },
+      redirect: 'manual'
     };
     if (method !== 'GET' && method !== 'HEAD') init.body = new Uint8Array(payload);
     const target = url + (query ? `?${this.canonicalQueryString(query)}` : '');
@@ -597,6 +627,10 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
   }
 
   private async error(op: string, key: string, response: Response): Promise<Error> {
+    if (isRedirectResponse(response)) {
+      await response.body?.cancel().catch(() => {});
+      return new Error(`S3 ${op} refused redirect (HTTP ${response.status}) for ${key}`);
+    }
     const body = await response.text().catch(() => '');
     return new Error(
       `S3 ${op} failed: ${parseS3ErrorCode(body)} (HTTP ${response.status}) for ${key}`
@@ -604,11 +638,19 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
   }
 }
 
+function isRedirectResponse(response: Response): boolean {
+  return response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400);
+}
+
 // These operations can send HTTP 200 and whitespace before S3 knows the outcome.
 async function confirmS3Result(
   response: Response,
   operation: 'CopyObject' | 'CompleteMultipartUpload'
 ): Promise<void> {
+  if (isRedirectResponse(response)) {
+    await response.body?.cancel().catch(() => {});
+    throw new Error(`S3 ${operation} refused redirect (HTTP ${response.status})`);
+  }
   const expectedRoot = `${operation}Result`;
   const text = await response.text();
   if (!response.ok)
@@ -633,6 +675,10 @@ async function confirmS3Result(
 function parseS3ErrorCode(body: string): string {
   const match = /<Code>([^<]+)<\/Code>/.exec(body);
   return match ? (match[1] ?? 'unknown') : 'unknown';
+}
+
+function escapeXml(text: string): string {
+  return text.replace(/[&<>]/g, (ch) => (ch === '&' ? '&amp;' : ch === '<' ? '&lt;' : '&gt;'));
 }
 
 const XML_NAMED_ENTITIES: Record<string, string> = {
