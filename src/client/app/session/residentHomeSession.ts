@@ -1,13 +1,15 @@
-import { useKeeBinding } from '@keeco/plugins/kee/client/KeePanel';
-import { useAuth } from '@keeco/shared/auth';
-import { authSubjectId } from '@keeco/shared/auth/subject';
+import { optionalContribution } from '@keeco/shared/pluginUI/discovery';
+import type { KeeHomeSession, SessionKeeHome } from '@keeco/shared/pluginUI/keePanel';
 
-export interface KeeHomeSession {
-  /** The resident agent's one protected conversation. */
-  homeSessionId?: string;
-  /** Binding lifecycle: 'active' | 'paused'. */
-  residentStatus?: string;
-}
+export type { KeeHomeSession };
+
+const keeHome = optionalContribution<SessionKeeHome>(
+  'session.keeHome',
+  import.meta.glob(
+    '../../../../packages/plugins/src/modules/**/client/contributions/session.keeHome.ts',
+    { eager: true, import: 'default' }
+  )
+);
 
 /**
  * The resident KeeBot agent's home session: the one protected conversation
@@ -15,11 +17,5 @@ export interface KeeHomeSession {
  * sidebar filtering, @-handoff) instead of ever creating a second one.
  */
 export function useKeeHomeSession(enabled = true): KeeHomeSession {
-  const { user, status } = useAuth();
-  const scope = [user?.tenantId, authSubjectId(user)];
-  const binding = useKeeBinding(scope, ['kee', ...scope], enabled && status === 'authenticated');
-  return {
-    homeSessionId: binding.data?.homeSessionId,
-    residentStatus: binding.data?.status
-  };
+  return keeHome?.useKeeHomeSession(enabled) ?? {};
 }

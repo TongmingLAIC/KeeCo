@@ -10,7 +10,8 @@ import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { Dropdown, SplitHandle } from '@keeco/components/basic';
 import { FileEditingTab } from '@keeco/components/advanced/FileEditingState';
-import { ProjectFilesNavigation } from '@keeco/plugins/projects/client/workspace/ProjectFilesNavigation';
+import { optionalContribution } from '@keeco/shared/pluginUI/discovery';
+import type { WorkspaceFileTreeContribution } from '@keeco/shared/pluginUI/workspaceFileTree';
 import { parseBrowserUrl } from '@keeco/shared/browserAddress';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import {
@@ -45,6 +46,15 @@ import { workspaceTabFileName, workspaceTabFileType } from './workspaceTabFileTy
 import { workspaceTabLabel } from './workspaceTabLabel';
 import { WorkspaceTabVisibility } from './WorkspaceTabVisibility';
 import './ContainerViews.css';
+
+const fileTree = optionalContribution<WorkspaceFileTreeContribution>(
+  'workspace.fileTree',
+  import.meta.glob(
+    '../../../../packages/plugins/src/modules/**/client/contributions/workspace.fileTree.ts',
+    { eager: true, import: 'default' }
+  )
+);
+const FileTreeNavigation = fileTree?.Navigation;
 
 const TREE_MIN_WIDTH = 180;
 const TREE_MAX_WIDTH = 520;
@@ -376,7 +386,7 @@ export function EditorContainerView({
               >
                 <PanelRightClose size={15} />
               </EditorTabAction>
-              <ProjectFilesNavigation projectId={projectId} />
+              {FileTreeNavigation ? <FileTreeNavigation projectId={projectId} /> : null}
             </aside>
           </div>
         ) : null}

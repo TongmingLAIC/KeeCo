@@ -4,6 +4,8 @@ import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailu
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { bundledCatalogOwnsLifecycle } from '../plugins/catalog/bundledDetail';
 import { catalogRedirect } from '@keeco/shared/pluginUI/catalogDisplay';
+import { optionalContribution } from '@keeco/shared/pluginUI/discovery';
+import type { CatalogCommunity } from '@keeco/shared/pluginUI/catalogCommunity';
 import { catalogRefreshKeys } from '../plugins/catalog/managementContributions';
 import { refreshUIPlugins } from '../plugins/uiPluginRefresh';
 import {
@@ -46,11 +48,6 @@ import {
   CommunityPluginDirectory,
   useCommunityConnection
 } from '../plugins/catalog/communityContributions';
-import {
-  CommunityAccount,
-  CommunityPluginDirectory as LinkeeCommunityDirectory,
-  useCommunityConnection as useLinkeeCommunityConnection
-} from '@keeco/plugins/linkee-community/client';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { ApiError } from '@keeco/shared/api/errors';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
@@ -223,6 +220,18 @@ function agentMatchesProtocol(
   );
 }
 
+const communityDetails = optionalContribution<CatalogCommunity>(
+  'catalog.community',
+  import.meta.glob(
+    '../../../../packages/plugins/src/modules/**/client/contributions/catalog.community.ts',
+    { eager: true, import: 'default' }
+  )
+);
+const CommunityAccount = communityDetails?.Account;
+const CommunitySectionDirectory = communityDetails?.Directory;
+const useCommunityStatus =
+  communityDetails?.useStatus ?? (() => ({ data: undefined, refetch: async () => undefined }));
+
 /** An empty source names what is missing, in the words of the directory it sits in. */
 const sourceEmptyTitles: Record<CapabilityOrigin, Partial<Record<CatalogCategory, string>>> = {
   builtin: {
@@ -318,15 +327,15 @@ export function PluginLibraryPage({
     community || requestedPackage === communityPackage ? 'use' : 'installed'
   );
   // The skills community strip reads the raw connection status (account chip
-  // needs settingsUrl and account), which the catalog contract's adapter keeps
-  // to itself; the query key matches the adapter's, so both share one fetch.
-  const communityStatus = useLinkeeCommunityConnection(
+  // needs settingsUrl and account); the contribution shares the adapter's fetch.
+  const communityStatus = useCommunityStatus(
     !management &&
       !showGuide &&
       category !== 'mcp' &&
       (!requestedPackage || requestedPackage === communityPackage),
     community || requestedPackage === communityPackage ? 'use' : 'installed'
   );
+  const communityStatusData = communityStatus.data?.enabled ? communityStatus.data : undefined;
   const canBrowseCommunity = !!connection?.canBrowse;
   const scopedCatalog = useScopedPluginCatalog(category === 'plugins' && !management && !community);
   const needsSessionGrant = useSessionGrantRequired(
@@ -2718,7 +2727,9 @@ export function PluginLibraryPage({
                 {skillsThreeSection &&
                   (canBrowseCommunity &&
                   connection?.enabled &&
-                  communityStatus.data?.enabled ? (
+                  communityStatusData &&
+                  CommunityAccount &&
+                  CommunitySectionDirectory ? (
                     <section className="capability-list-section" aria-label={copy('社区')}>
                       <header>
                         <h2>{copy('社区')}</h2>
@@ -2728,15 +2739,15 @@ export function PluginLibraryPage({
                             category,
                             authSubjectId(user),
                             user?.tenantId,
-                            communityStatus.data.settingsUrl,
-                            communityStatus.data.account?.id
+                            communityStatusData.settingsUrl,
+                            communityStatusData.account?.id
                           ])}
                           category="skills"
-                          status={communityStatus.data}
+                          status={communityStatusData}
                           reload={() => communityStatus.refetch()}
                         />
                       </header>
-                      <LinkeeCommunityDirectory
+                      <CommunitySectionDirectory
                         category="skills"
                         search={search}
                         clear={clearFilters}

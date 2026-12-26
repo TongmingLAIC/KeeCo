@@ -51,10 +51,7 @@ import {
   type ReactNode
 } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import {
-  SessionNavigationContext,
-  type SessionProjectCatalog
-} from '@keeco/shared/pluginUI/sessionNavigation';
+import { SessionNavigationContext } from '@keeco/shared/pluginUI/sessionNavigation';
 import { ChevronDown, ChevronRight, MessageSquare, PanelLeft, Plus, X } from 'lucide-react';
 import {
   MobileShellActionBar,
@@ -76,9 +73,6 @@ import './session.css';
 import type { SessionSummary } from './types';
 import { NativeAgentBadge } from '@keeco/components/advanced/NativeAgentBadge';
 import { PinnedSessions } from './PinnedSessions';
-// The raw sidebar (not the management-surface wrapper): the layout's own
-// LoadFailureScope aggregates project failures into the one workspace notice.
-import { SidebarProjects } from '@keeco/plugins/projects/client/navigation/ProjectNavigation';
 import { SidebarLoading, SidebarLoadingScope } from './SidebarLoading';
 import { useKeeHomeSession } from './residentHomeSession';
 import {
@@ -123,18 +117,6 @@ function storedHistoryWidth() {
     return null;
   }
 }
-
-/** Catalog placeholder for the unauthenticated render where no host history exists. */
-const EMPTY_PROJECT_CATALOG: SessionProjectCatalog = {
-  projects: [],
-  loading: false,
-  revision: 0,
-  error: '',
-  retry: () => {},
-  available: false,
-  localFoldersAvailable: false,
-  unavailableReason: undefined
-};
 
 interface SessionLayoutProps {
   children?: ReactNode;
@@ -803,12 +785,11 @@ function SessionLayoutHost({
                   }}
                 />
               ) : null}
-              {status === 'authenticated' ? (
-                <SidebarProjects
+              {status === 'authenticated' && historyNavigation && sessionNavigation.Sidebar ? (
+                <sessionNavigation.Sidebar
                   key={identity}
                   compactEmpty={Boolean(navigation)}
-                  {...historyNavigation?.sidebar}
-                  catalog={historyNavigation?.sidebar.catalog ?? EMPTY_PROJECT_CATALOG}
+                  {...historyNavigation.sidebar}
                   refreshingHistory={loadingPage === 'first' && historyPages.current > 0}
                   reload={reload}
                   beforeNavigate={() => navigationGuard.current?.() ?? true}

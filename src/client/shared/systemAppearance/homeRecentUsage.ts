@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { z } from 'zod';
-import { linkeeMemConnection } from '@keeco/plugins/memory/public';
+import { memoryConnectionServerName } from '../pluginUI/memoryConnection';
 import type { AuthUser } from '../auth/AuthContext';
 import { authSubjectId } from '../auth/subject';
 
@@ -30,7 +30,7 @@ const storedEntrySchema = entrySchema.or(
     .object({ kind: z.literal('application'), id: z.literal('memory') })
     .transform((): HomeRecentEntry => ({
       kind: 'plugin',
-      packageKey: linkeeMemConnection.serverName,
+      packageKey: memoryConnectionServerName,
       entry: 'workspace'
     }))
 );

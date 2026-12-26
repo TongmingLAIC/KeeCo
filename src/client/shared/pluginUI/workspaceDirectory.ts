@@ -6,11 +6,28 @@ import type {
   MemoryScopeView
 } from '@keeco/contracts';
 
+export interface InstalledSessionAgent {
+  id: string;
+  installationId: string;
+  installationRevisionId?: string | undefined;
+  name: string;
+  description?: string | undefined;
+  badge: string;
+  enterpriseProvided: boolean;
+}
+
+export interface InstalledSessionAgentDirectory {
+  isSuccess: boolean;
+  isLoading: boolean;
+  data?: readonly InstalledSessionAgent[] | undefined;
+}
+
 export interface AgentDirectory {
   useAgentCatalog(
     search?: string,
     options?: { enabled?: boolean; retry?: false }
   ): UseQueryResult<AgentCatalogView[]>;
+  useInstalledSessionAgents(enabled: boolean): InstalledSessionAgentDirectory;
 }
 
 export interface ProjectDirectory {

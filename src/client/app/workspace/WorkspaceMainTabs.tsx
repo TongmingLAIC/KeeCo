@@ -2,8 +2,11 @@ import { ContentState } from '@keeco/components/basic';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useAuth } from '@keeco/shared/auth';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { useMeetingAgendaProject } from '@keeco/plugins/agenda/client';
-import { keeViews } from '@keeco/plugins/kee/client/workspace';
+import { optionalContribution } from '@keeco/shared/pluginUI/discovery';
+import { keePanelViews } from '@keeco/shared/pluginUI/keePanel';
+import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
+import type { WorkspaceProjectAgendaContribution } from '@keeco/shared/pluginUI/workspaceProjectAgenda';
+import type { WorkspaceProjectDetailsContribution } from '@keeco/shared/pluginUI/workspaceProjectDetails';
 import {
   useContext,
   useEffect,
@@ -14,7 +17,6 @@ import {
   type ReactNode
 } from 'react';
 import { MemoryRouter, UNSAFE_LocationContext, useLocation, useNavigate } from 'react-router-dom';
-import { ProjectDetails } from '@keeco/plugins/projects/client/pages/ProjectViews';
 import CapabilitiesPage from '../pages/CapabilitiesPage';
 import { MainTabSettings } from '../settings/settingsTabContent';
 import { capabilitySection, capabilitySections } from './capabilitySections';
@@ -32,9 +34,25 @@ import {
   type WorkspaceMainTabsApi
 } from '@keeco/shared/pluginUI/workspaceMainTabs';
 
+const projectDetails = optionalContribution<WorkspaceProjectDetailsContribution>(
+  'workspace.projectDetails',
+  import.meta.glob(
+    '../../../../packages/plugins/src/modules/**/client/contributions/workspace.projectDetails.ts',
+    { eager: true, import: 'default' }
+  )
+);
+const projectAgenda = optionalContribution<WorkspaceProjectAgendaContribution>(
+  'workspace.projectAgenda',
+  import.meta.glob(
+    '../../../../packages/plugins/src/modules/**/client/contributions/workspace.projectAgenda.ts',
+    { eager: true, import: 'default' }
+  )
+);
+const useProjectContribution = projectAgenda?.useProjectContribution ?? (() => undefined);
+
 const KEE_VIEW_DEFAULT = 'overview';
 function isKeePanelView(value: string): boolean {
-  return (keeViews as readonly string[]).includes(value);
+  return (keePanelViews as readonly string[]).includes(value);
 }
 
 /** The session window's main tabs carry the retired dock panel's surfaces. */
@@ -295,7 +313,9 @@ export function MainTabProjectDetails({
   onUnavailable: () => void;
 }) {
   const { user } = useAuth();
-  const contribution = useMeetingAgendaProject(projectId, authSubjectId(user));
+  const contribution = useProjectContribution(projectId, authSubjectId(user));
+  const ProjectDetails = projectDetails?.ProjectDetails;
+  if (!ProjectDetails) return <UnavailableSurface />;
   return (
     <ProjectDetails
       projectId={projectId}

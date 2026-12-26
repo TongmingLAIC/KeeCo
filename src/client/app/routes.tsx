@@ -1,4 +1,3 @@
-import { applicationCatalog } from '../shared/applications/catalog';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { PageErrorBoundary, RouteErrorBoundary } from '@keeco/components/basic/errors';
 import { useAuth } from '@keeco/shared/auth/core';
@@ -429,25 +428,20 @@ function LegacyManagementSurfaceRedirect() {
 // 不再出现整面加载遮罩（SurfacePanel 的 loadingScope 已固定为 'module'）。
 // Warm handles for surfaces mounted through route.pages contributions: the
 // handle only preloads the module, the plugin contribution owns the route.
-const automationPage = workspacePage(() =>
-  import('../../../packages/plugins/src/modules/automation/client/AutomationPage')
-);
-const projectsRoute = workspacePage(() =>
-  import('../../../packages/plugins/src/modules/projects/client/pages/ProjectsPage')
-);
-const knowledgeRoute = workspacePage(() =>
-  import('../../../packages/plugins/src/modules/knowledge/client/KnowledgeHubPage')
-);
-const keeRoute = workspacePage(() =>
-  import('../../../packages/plugins/src/modules/kee/client/KeeWorkspace')
-);
+const pluginPageWarmers: Array<[string, () => void]> = pages.flat().flatMap((page) => {
+  if (!('load' in page)) return [];
+  const warm = () => {
+    void page.load().catch(() => {});
+  };
+  const paths = typeof page.path === 'string' ? [page.path] : page.path;
+  return paths
+    .filter((path) => path.startsWith('/') && !/[:*]/.test(path))
+    .map((path): [string, () => void] => [path.toLowerCase(), warm]);
+});
 const warmEntryModules: Array<[string, () => void]> = [
   ['/market', () => capabilitiesRoute.warm()],
-  ['/automations', () => automationPage.warm()],
-  ['/projects', () => projectsRoute.warm()],
-  ['/knowledge', () => knowledgeRoute.warm()],
   ['/files', () => filesRoute.warm()],
-  [applicationCatalog.kee.href, () => keeRoute.warm()]
+  ...pluginPageWarmers
 ];
 
 export function warmWorkspaceRoute(href: string): void {

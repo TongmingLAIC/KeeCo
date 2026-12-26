@@ -3,7 +3,7 @@ import { readResourceTab, type WorkspaceResourceTab } from './workspaceResourceR
 import { readPluginWorkspaceTab } from '@keeco/shared/pluginUI/workspace';
 import { fileEntryKey } from '@keeco/shared/pluginUI/fileNavigation';
 import { coreTools, workspaceTabProvider } from './workspaceTabRegistry';
-import { keeViews } from '@keeco/plugins/kee/client/workspace';
+import { keePanelViews } from '@keeco/shared/pluginUI/keePanel';
 
 /** Container placeholders sit in the top-level tab list; their content lives in containers. */
 export const editorContainerKey = 'editor-container';
@@ -459,7 +459,7 @@ function descriptor(value: unknown): SessionTab | undefined {
   // the sub-tab, never the tab.
   if (kind === 'kee' && key === 'kee') {
     const view = typeof value.view === 'string' ? value.view : undefined;
-    const known = view !== undefined && keeViews.includes(view as never);
+    const known = view !== undefined && (keePanelViews as readonly string[]).includes(view);
     return {
       key,
       title,

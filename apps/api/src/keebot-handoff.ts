@@ -1,11 +1,11 @@
-import { keePackageKey } from '@keeco/plugins/kee';
 import {
   SessionError,
   effectiveRole,
   roleAllows,
   type SessionService,
   type SessionStore
-} from '@keeco/plugins/sessions';
+} from '@keeco/session';
+import { primaryResidentKey } from './bundled-resident-agents.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { ResidentAgentOwner } from './resident-agent-store.js';
@@ -60,7 +60,9 @@ export function registerKeeBotHandoffRoute(app: FastifyInstance, options: KeeBot
     if (!role || !roleAllows(role, 'input.submit'))
       return sendError(request, reply, 403, 'permission_denied', '无权向该会话发送内容。');
     try {
-      const resident = await options.agents.ensure(owner, keePackageKey);
+      if (!primaryResidentKey)
+        return sendError(request, reply, 404, 'keebot_not_found', 'KeeBot 不存在。');
+      const resident = await options.agents.ensure(owner, primaryResidentKey);
       if (!resident) return sendError(request, reply, 404, 'keebot_not_found', 'KeeBot 不存在。');
       if (resident.status !== 'active')
         return sendError(

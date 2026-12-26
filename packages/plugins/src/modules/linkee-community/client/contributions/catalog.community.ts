@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { canAccessCommunityMarkets } from '@keeco/contracts';
 import type { CatalogCommunity } from '@keeco/shared/pluginUI/catalogCommunity';
 import { CommunityAuthorization } from '../CommunityAuthorization';
+import { CommunityAccount } from '../CommunityAccount';
 import { CommunityPluginDirectory } from '../CommunityDirectory';
 import { useCommunityConnection, useCommunityTime } from '../connection';
 
@@ -10,6 +11,11 @@ export default {
     packageKey: '@keeco/plugins/linkee-community',
     queryKey: ['linkee-community'],
     Directory: CommunityPluginDirectory,
+    Account: CommunityAccount,
+    useStatus(enabled, mode) {
+      const query = useCommunityConnection(enabled, mode);
+      return { data: query.data, refetch: query.refetch };
+    },
     useConnection(enabled, mode) {
       const { data, isError, isLoading, refetch } = useCommunityConnection(enabled, mode);
       const now = useCommunityTime();

@@ -8,7 +8,8 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { FileEditingTab, useDirtyFileTabs } from '@keeco/components/advanced/FileEditingState';
 import {
   DocumentViewActive,
-  DocumentViewRestoreFocus
+  DocumentViewRestoreFocus,
+  type DocumentPaneResize
 } from '@keeco/shared/pluginUI/sessionDocuments';
 import { useTabReorder } from './useTabReorder';
 import {
@@ -57,11 +58,6 @@ import {
   LibraryBig,
   Bot
 } from 'lucide-react';
-import {
-  OfficeViewActive,
-  OfficeViewRestoreFocus
-} from '@keeco/plugins/documents/client/officeViewState';
-import type { OfficePreviewResize } from '@keeco/plugins/documents/client/OfficePreview';
 import { mainPanelTabKinds, type SessionTab } from './useWorkspaceTabs';
 import '../session/SessionTabs.css';
 import { WorkspaceNewTabButton, type WorkspaceCapabilityItem } from './WorkspaceNewTabButton';
@@ -156,7 +152,7 @@ export function WorkspaceTabs({
   tabs: SessionTab[];
   active: string | null;
   full: boolean;
-  resize?: OfficePreviewResize;
+  resize?: DocumentPaneResize;
   /** Nested container tabs; only their dirty preview pinning rides on the strip. */
   subTabs?: SessionTab[];
   onSelect: (key: string) => void | boolean | Promise<void | boolean>;
@@ -844,13 +840,13 @@ export function WorkspaceTabs({
                     : `${id}-tab-${stripIndex.get(documentTabKey ?? '')}`
               }
             >
-              <OfficeViewActive.Provider value={documentActive}>
-                <OfficeViewRestoreFocus.Provider value={keyboardTarget !== documentTabKey}>
+              <DocumentViewActive.Provider value={documentActive}>
+                <DocumentViewRestoreFocus.Provider value={keyboardTarget !== documentTabKey}>
                   {typeof documentPane === 'function'
                     ? documentPane(documentActions)
                     : documentPane}
-                </OfficeViewRestoreFocus.Provider>
-              </OfficeViewActive.Provider>
+                </DocumentViewRestoreFocus.Provider>
+              </DocumentViewActive.Provider>
             </div>
           </div>
         </div>

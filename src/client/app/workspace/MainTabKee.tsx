@@ -1,13 +1,28 @@
 import { useCallback, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { keeViews, type KeePanelView, type Count } from '@keeco/plugins/kee/client/workspace';
-import { KeePanel, useKeeBinding } from '@keeco/plugins/kee/client/KeePanel';
+import { optionalContribution } from '@keeco/shared/pluginUI/discovery';
+import { keePanelViews, type KeePanelSinkView } from '@keeco/shared/pluginUI/keePanel';
+import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
+import type {
+  WorkspaceKeeBinding,
+  WorkspaceKeeCount,
+  WorkspaceKeePanelContribution
+} from '@keeco/shared/pluginUI/workspaceKeePanel';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import KeeRunningTasks from '@keeco/plugins/kee/client/KeeRunningTasks';
-import { useRunningAgents } from '../desktop/useRunningAgents';
+import { useRunningAgents } from '@keeco/shared/hooks/useRunningAgents';
 import { useHomeRefresh } from '../desktop/useHomeRefresh';
+
+const kee = optionalContribution<WorkspaceKeePanelContribution>(
+  'workspace.keePanel',
+  import.meta.glob(
+    '../../../../packages/plugins/src/modules/**/client/contributions/workspace.keePanel.ts',
+    { eager: true, import: 'default' }
+  )
+);
+const useKeeBinding: WorkspaceKeePanelContribution['useBinding'] =
+  kee?.useBinding ?? (() => ({} as WorkspaceKeeBinding));
 
 /**
  * The session window's KeeBot main tab: the retired /kee auxiliary views
@@ -32,21 +47,31 @@ export function MainTabKee({
   // Shared binding query with the panel: the conversation entry needs the
   // resident home session id.
   const binding = useKeeBinding(scope, ['kee', ...scope], enabled);
-  const count: Count = !running.isError
+  const count: WorkspaceKeeCount = !running.isError
     ? { value: running.data?.agents.reduce((total, agent) => total + agent.taskCount, 0) }
     : { failed: true };
-  const changeView = useCallback((next: KeePanelView) => onViewChange(next), [onViewChange]);
+  const changeView = useCallback(
+    (next: KeePanelSinkView) => onViewChange(next),
+    [onViewChange]
+  );
   const openConversation = useCallback(() => {
     const homeSessionId = binding.data?.homeSessionId;
     if (homeSessionId) navigate('/session/' + homeSessionId);
   }, [binding.data?.homeSessionId, navigate]);
+  const Panel = kee?.Panel;
+  const RunningTasks = kee?.RunningTasks;
   let runningTasks: ReactNode | undefined;
-  if (enabled) runningTasks = <KeeRunningTasks running={running} count={count.value ?? 0} />;
+  if (enabled && RunningTasks)
+    runningTasks = <RunningTasks running={running} count={count.value ?? 0} />;
+  if (!Panel) return <UnavailableSurface />;
+  const panelView = (keePanelViews as readonly string[]).includes(view)
+    ? (view as KeePanelSinkView)
+    : undefined;
   return (
-    <KeePanel
+    <Panel
       running={count}
       runningTasks={runningTasks}
-      view={(keeViews as readonly string[]).includes(view) ? (view as KeePanelView) : undefined}
+      view={panelView}
       onViewChange={changeView}
       embedded
       onOpenConversation={binding.data?.homeSessionId ? openConversation : undefined}

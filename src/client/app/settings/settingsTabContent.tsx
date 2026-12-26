@@ -1,6 +1,8 @@
 import { ContentState } from '@keeco/components/basic';
 import { lazy, Suspense, type ComponentProps, type ReactNode } from 'react';
 import { MemoryRouter, UNSAFE_LocationContext, Navigate, useLocation } from 'react-router-dom';
+import { pluginPageLoader } from '@keeco/shared/pluginUI/pluginPages';
+import { UnavailableSurface } from '@keeco/shared/pluginUI/optionalSurface';
 import CapabilitiesPage from '../pages/CapabilitiesPage';
 import { migratedSettingsHref } from '../pages/SettingsPage';
 import { SettingsCenter } from './SettingsCenter';
@@ -8,7 +10,8 @@ import { SettingsCenter } from './SettingsCenter';
 const SettingsPage = lazy(() => import('../pages/SettingsPage'));
 const ModelSettingsPage = lazy(() => import('./ModelSettingsPage'));
 const MobileDeviceData = lazy(() => import('./MobileDeviceData'));
-const NotificationsPage = lazy(() => import('@keeco/plugins/notifications/client/NotificationsPage'));
+const notificationsLoad = pluginPageLoader('/notifications');
+const NotificationsPage = notificationsLoad ? lazy(notificationsLoad) : undefined;
 const ProfilePage = lazy(() => import('../pages/ProfilePage'));
 
 /**
@@ -48,7 +51,8 @@ const OUTSIDE_ROUTER = null as unknown as ComponentProps<
 
 function SettingsTabPage(): ReactNode {
   const location = useLocation();
-  if (location.pathname === '/notifications') return <NotificationsPage />;
+  if (location.pathname === '/notifications')
+    return NotificationsPage ? <NotificationsPage /> : <UnavailableSurface />;
   if (location.pathname === '/settings/models') return <ModelSettingsPage />;
   if (location.pathname === '/settings/device-data') return <MobileDeviceData />;
   if (location.pathname.startsWith('/settings/capabilities/'))

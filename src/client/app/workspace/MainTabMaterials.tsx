@@ -5,7 +5,9 @@ import {
   useEffect,
   useRef,
   useState,
-  type ComponentProps
+  type ComponentProps,
+  type ComponentType,
+  type LazyExoticComponent
 } from 'react';
 import {
   MemoryRouter,
@@ -15,23 +17,23 @@ import {
 } from 'react-router-dom';
 import { ContentState } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { MaterialsSubtabSlot } from '@keeco/shared/pluginUI/materialSources';
+import { pluginPageLoader } from '@keeco/shared/pluginUI/pluginPages';
 import { MaterialCategories, MaterialHistory } from './MaterialsNavigation';
 import { materialSection } from './materialSections';
-import { MaterialsSubtabSlot } from '@keeco/plugins/memory/client/marketRoute';
 import { FilesSectionContent } from '../pages/FilesPage';
 import './MainTabMaterials.css';
 
-const KnowledgeWorkspacePage = lazy(() =>
-  import('@keeco/plugins/knowledge/client/KnowledgeWorkspacePage')
-);
+function lazyPage(path: string): LazyExoticComponent<ComponentType> | undefined {
+  const load = pluginPageLoader(path);
+  return load ? lazy(load) : undefined;
+}
+
+const KnowledgeWorkspacePage = lazyPage('/knowledge');
 const HighlightsPage = lazy(() => import('../pages/highlights/HighlightsPage'));
-const MemoryWorkspaceSurface = lazy(() =>
-  import('@keeco/plugins/memory/client/marketRoute').then((module) => ({
-    default: module.MemoryWorkspaceSurface
-  }))
-);
-const ConnectedDataPage = lazy(() => import('@keeco/plugins/data/client/ConnectedDataPage'));
-const MeetingRecordsPage = lazy(() => import('@keeco/plugins/meeting/client/MeetingRecordsPage'));
+const MemoryWorkspaceSurface = lazyPage('/memory/personal');
+const ConnectedDataPage = lazyPage('/files/sources');
+const MeetingRecordsPage = lazyPage('/files/meetings');
 
 /** The router guard only tests context presence (`!= null`), not its value. */
 const OUTSIDE_ROUTER = null as unknown as ComponentProps<
@@ -56,11 +58,11 @@ function sectionHref(section: string): string {
 }
 
 function MaterialsSectionBody({ section }: { section: string }) {
-  if (section === 'knowledge') return <KnowledgeWorkspacePage />;
-  if (section === 'memory') return <MemoryWorkspaceSurface />;
+  if (section === 'knowledge' && KnowledgeWorkspacePage) return <KnowledgeWorkspacePage />;
+  if (section === 'memory' && MemoryWorkspaceSurface) return <MemoryWorkspaceSurface />;
   if (section === 'highlights') return <HighlightsPage />;
-  if (section === 'meetings') return <MeetingRecordsPage />;
-  if (section === 'sources') return <ConnectedDataPage />;
+  if (section === 'meetings' && MeetingRecordsPage) return <MeetingRecordsPage />;
+  if (section === 'sources' && ConnectedDataPage) return <ConnectedDataPage />;
   return <FilesSectionContent />;
 }
 

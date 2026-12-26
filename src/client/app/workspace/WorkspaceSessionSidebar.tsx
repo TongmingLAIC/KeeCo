@@ -16,12 +16,12 @@ import { sessionTitle } from '@keeco/shared/sessionTitle';
 import { SessionHistoryLabel } from '../session/SessionHistoryLabel';
 import { sessionPeers } from '../plugins/sessionPeers';
 import { sessionNavigation } from '../plugins/sessionNavigation';
+import { SessionActivityRow } from '../plugins/sessionActivity';
 import { MobileHomeDevices } from '../desktop/MobileHomeDevices';
-import { SidebarProjects } from '@keeco/plugins/projects/client/navigation/ProjectNavigation';
-import { projectNavigationGroups } from '@keeco/plugins/projects/client/session/projectNavigationGroups';
-import { useProjectsCatalog } from '@keeco/plugins/projects/client/session/ProjectControls';
+import { optionalContribution } from '@keeco/shared/pluginUI/discovery';
+import type { SessionProjectCatalog } from '@keeco/shared/pluginUI/sessionNavigation';
+import type { WorkspaceSessionSidebarContribution } from '@keeco/shared/pluginUI/workspaceSessionSidebar';
 import { listSessions } from '../session/sessionApi';
-import { BrowserActivityRow } from '@keeco/plugins/interactions/client/session/BrowserActivityIndicator';
 import { PinnedSessions } from '../session/PinnedSessions';
 import { SidebarLoading, SidebarLoadingScope } from '../session/SidebarLoading';
 import { NativeAgentBadge } from '@keeco/components/advanced/NativeAgentBadge';
@@ -29,6 +29,30 @@ import { SessionActivityIndicator } from '../session/SessionActivityIndicator';
 import { useSharedSessionLayout } from '../session/SessionLayoutContext';
 import { useKeeHomeSession } from '../session/residentHomeSession';
 import type { SessionSummary } from '../session/types';
+
+const sidebar = optionalContribution<WorkspaceSessionSidebarContribution>(
+  'workspace.sessionSidebar',
+  import.meta.glob(
+    '../../../../packages/plugins/src/modules/**/client/contributions/workspace.sessionSidebar.ts',
+    { eager: true, import: 'default' }
+  )
+);
+const ProjectSidebar = sidebar?.Sidebar;
+const EMPTY_PROJECT_CATALOG: SessionProjectCatalog = {
+  projects: [],
+  loading: false,
+  revision: 0,
+  error: '',
+  retry: () => {},
+  available: false,
+  localFoldersAvailable: false,
+  unavailableReason: undefined
+};
+const useProjectsCatalog = sidebar?.useProjectsCatalog ?? (() => EMPTY_PROJECT_CATALOG);
+const projectNavigationGroups =
+  sidebar?.projectNavigationGroups ??
+  ((projects: SessionProjectCatalog['projects']) =>
+    projects.map((project) => ({ ...project, members: [project] })));
 
 const HISTORY_PREFERENCES_PREFIX = 'keeco.session.navigation.';
 interface HistoryPreferences {
@@ -257,7 +281,7 @@ export function WorkspaceSidebarHistory({
   const historyEntry = (entry: SessionSummary) => (
     <li key={entry.id}>
       <sessionNavigation.Menu session={entry}>
-        <BrowserActivityRow sessionId={entry.id}>
+        <SessionActivityRow sessionId={entry.id}>
           <SidebarLink
             draggable={false}
             to={`/session/${encodeURIComponent(entry.id)}`}
@@ -281,7 +305,7 @@ export function WorkspaceSidebarHistory({
             <SessionActivityIndicator sessionId={entry.id} />
             {entry.lifecycle === 'archived' ? <small>{interfaceCopy('归档')}</small> : null}
           </SidebarLink>
-        </BrowserActivityRow>
+        </SessionActivityRow>
       </sessionNavigation.Menu>
     </li>
   );
@@ -465,24 +489,26 @@ export function WorkspaceSidebarHistory({
             ) : null}
             {status === 'authenticated' ? (
               <div className="sess-partition sess-partition-projects">
-                <SidebarProjects
-                  catalog={catalog}
-                  key={identity}
-                  compactEmpty={unified}
-                  sectionLabel={interfaceCopy('项目会话')}
-                  activeId={activeId}
-                  activeProjectId={
-                    layout?.activeSession?.id === activeId
-                      ? layout.activeSession.projectId
-                      : sessions.find((session) => session.id === activeId)?.projectId
-                  }
-                  knownSessions={sessions}
-                  reload={reload}
-                  beforeNavigate={() => beforeNavigate?.() ?? true}
-                  onOpen={() => {
-                    if (mobile) onClose?.();
-                  }}
-                />
+                {ProjectSidebar ? (
+                  <ProjectSidebar
+                    catalog={catalog}
+                    key={identity}
+                    compactEmpty={unified}
+                    sectionLabel={interfaceCopy('项目会话')}
+                    activeId={activeId}
+                    activeProjectId={
+                      layout?.activeSession?.id === activeId
+                        ? layout.activeSession.projectId
+                        : sessions.find((session) => session.id === activeId)?.projectId
+                    }
+                    knownSessions={sessions}
+                    reload={reload}
+                    beforeNavigate={() => beforeNavigate?.() ?? true}
+                    onOpen={() => {
+                      if (mobile) onClose?.();
+                    }}
+                  />
+                ) : null}
               </div>
             ) : null}
           </SidebarLoadingScope>

@@ -1,5 +1,4 @@
 import { useSessionNavigationHost } from '@keeco/shared/pluginUI/sessionNavigation';
-import { BrowserActivityIndicator } from '@keeco/plugins/interactions/client/session/BrowserActivityIndicator';
 import { SessionProjectMenu } from '../pages/SessionProjectMenu';
 import { moveSessionToProject, PROJECT_DRAG_TYPE } from '../pages/sessionOrganization';
 import type { SessionSummary } from '@keeco/shared/pluginUI/sessionHistory';
@@ -335,7 +334,7 @@ export function SidebarProjects({
                 <Plus size={16} />
               </SidebarIconButton>
               {refreshStatus}
-              <BrowserActivityIndicator />
+              <Indicators />
             </div>
           </div>
         ) : (

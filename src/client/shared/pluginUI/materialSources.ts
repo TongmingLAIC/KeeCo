@@ -1,5 +1,8 @@
-import type { ReactNode } from 'react';
+import { createContext, type ReactNode } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
+
+/** The materials tab's persistent row accepts secondary tabs from the active section. */
+export const MaterialsSubtabSlot = createContext<HTMLDivElement | null>(null);
 
 export interface MaterialEntry {
   id: string;

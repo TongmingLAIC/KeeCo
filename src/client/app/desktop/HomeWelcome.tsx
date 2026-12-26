@@ -2,13 +2,8 @@ import { useId, type CSSProperties, type ReactElement, type ReactNode } from 're
 import { useQuery } from '@tanstack/react-query';
 import { localizedAssetTags, storedBuiltinPackageName } from '@keeco/contracts';
 import { AtSign } from 'lucide-react';
-import appweaveIcon from '@keeco/plugins/appweave/icon.svg';
-import dataIcon from '@keeco/plugins/data/icon.svg';
-import communityIcon from '@keeco/plugins/linkee-community/icon.svg';
-import memoryIcon from '@keeco/plugins/memory/icon.svg';
-import { linkeeMemConnection } from '@keeco/plugins/memory/public';
-import { useLinkeeMemWorkspaceStatus } from '@keeco/plugins/memory/client/marketRoute';
-import { pluginMemoryScopeHref } from '@keeco/plugins/memory/client/sections';
+import { contributionEntries } from '@keeco/shared/pluginUI/discovery';
+import type { HomeShortcut } from '@keeco/shared/pluginUI/homeShortcut';
 import { Button, Dropdown, GlobalTagList } from '@keeco/components/basic';
 import { ApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
 import { CapabilityListSkeleton, CapabilityListItem } from '@keeco/components/advanced/market/CapabilityList';
@@ -53,8 +48,9 @@ import {
 } from '../../shared/pluginUI/agentLaunchNavigation';
 import { useSessionPluginCatalog } from '../plugins/catalog/useSessionPlugins';
 import { useSharedSessionLayout } from '../session/SessionLayoutContext';
-import { useInstalledSessionAgents } from '@keeco/plugins/agents/client/useInstalledSessionAgents';
-import { useAgentCatalog } from '@keeco/plugins/agents/client/hooks/catalog';
+import { useOptionalAgentCatalog } from '../plugins/agentCatalog';
+import { optionalWorkspaceService } from '../../shared/pluginUI/workspaceServices';
+import type { AgentDirectory } from '../../shared/pluginUI/workspaceDirectory';
 import { HomePanels } from './HomePanels';
 import './HomeWelcome.css';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
@@ -85,22 +81,35 @@ const meetingMarkStyle = {
   '--meeting-mark-dark': `url("${meetingRecordsDarkLogoUrl}")`
 } as CSSProperties;
 
-const recommendedPlugins = [
-  { packageKey: '@keeco/plugins/linkee-community', icon: communityIcon },
-  { packageKey: '@keeco/plugins/data', icon: dataIcon },
-  { packageKey: '@keeco/plugins/appweave', icon: appweaveIcon },
-  { packageKey: linkeeMemConnection.serverName, icon: memoryIcon }
-] as const;
+const shortcutEntries = contributionEntries<HomeShortcut>(
+  'home.shortcut',
+  import.meta.glob(
+    '../../../../packages/plugins/src/modules/**/client/contributions/home.shortcut.ts',
+    { eager: true, import: 'default' }
+  )
+);
+const recommendedPlugins = shortcutEntries
+  .filter(({ value }) => value.recommended)
+  .map(({ value }) => value);
+const workspaceShortcut = shortcutEntries.find(({ value }) => value.workspace)?.value;
+const useWorkspaceShortcutStatus =
+  workspaceShortcut?.workspace?.useStatus ?? (() => 'unavailable' as const);
+const installedAgentsHook =
+  optionalWorkspaceService<AgentDirectory>('agent.catalog')?.useInstalledSessionAgents;
+const useInstalledSessionAgents = installedAgentsHook ?? (() => undefined);
 
 function isSessionAgent(entry: HomeRecentEntry) {
   return entry.kind === 'agent' && !entry.entry && !entry.id.startsWith('external:');
 }
 
 function isMemoryWorkspace(entry: HomeRecentEntry) {
+  const workspace = workspaceShortcut?.workspace;
   return (
     entry.kind === 'plugin' &&
-    entry.packageKey === linkeeMemConnection.serverName &&
-    entry.entry === 'workspace'
+    !!workspace &&
+    !!workspaceShortcut &&
+    entry.packageKey === workspaceShortcut.packageKey &&
+    entry.entry === workspace.entry
   );
 }
 
@@ -129,10 +138,12 @@ export function HomeWelcome({
     (item) => item.kind === 'plugin' && !isMemoryWorkspace(item)
   );
   const hasRecentMemory = recent.some(isMemoryWorkspace);
-  const memoryWorkspaceStatus = useLinkeeMemWorkspaceStatus();
+  const memoryWorkspaceStatus = useWorkspaceShortcutStatus();
   const executionCatalog = useSessionPluginCatalog(active && hasRecentSessionPlugins);
   const hasRecentSessionAgents = recent.some(isSessionAgent);
-  const agentCatalog = useAgentCatalog(undefined, { enabled: active && hasRecentSessionAgents });
+  const agentCatalog = useOptionalAgentCatalog(undefined, {
+    enabled: active && hasRecentSessionAgents
+  });
   const installedAgents = useInstalledSessionAgents(
     active && hasRecentSessionAgents && hostCapability('hostProcesses')
   );
@@ -162,7 +173,8 @@ export function HomeWelcome({
     (status === 'loading' ||
       (hasRecentPlugins && directory.isLoading) ||
       (hasRecentSessionPlugins && executionCatalog.isLoading) ||
-      (hasRecentSessionAgents && (agentCatalog.isLoading || installedAgents.isLoading)) ||
+      (hasRecentSessionAgents &&
+        ((agentCatalog?.isLoading ?? false) || (installedAgents?.isLoading ?? false))) ||
       (hasRecentMemory && memoryWorkspaceStatus === 'loading'));
   function mentionsFor(packageKey: string, installationId?: string) {
     const options = pluginMentions?.options ?? [];
@@ -177,13 +189,13 @@ export function HomeWelcome({
   function liveAgent(entry: Extract<HomeRecentEntry, { kind: 'agent' }>) {
     if (!isSessionAgent(entry)) return undefined;
     if (entry.installationId) {
-      if (!installedAgents.isSuccess) return undefined;
-      const agent = installedAgents.data.find(
+      if (!installedAgents?.isSuccess) return undefined;
+      const agent = installedAgents.data?.find(
         (item) => item.id === entry.id && item.installationId === entry.installationId
       );
       return agent ? { name: agent.name, description: agent.description, tags: [] } : null;
     }
-    if (!agentCatalog.isSuccess) return undefined;
+    if (!agentCatalog?.isSuccess) return undefined;
     const agent = agentCatalog.data.find((item) => item.id === entry.id);
     return agent
       ? {
@@ -282,13 +294,13 @@ export function HomeWelcome({
       case 'plugin': {
         const pkg = packages.get(entry.packageKey);
         if (isMemoryWorkspace(entry)) {
-          if (memoryWorkspaceStatus !== 'ready') return null;
+          if (memoryWorkspaceStatus !== 'ready' || !workspaceShortcut?.workspace) return null;
           return (
             <HomeCapabilityCard
               key={key}
-              href={pluginMemoryScopeHref()}
+              href={workspaceShortcut.workspace.scopeHref()}
               name={pkg ? pluginName(pkg, language) : interfaceCopy('灵玑众忆')}
-              icon={pkg?.icon ?? memoryIcon}
+              icon={pkg?.icon ?? workspaceShortcut.icon}
               {...pluginCardCopy(pkg, language)}
             />
           );
@@ -326,21 +338,21 @@ export function HomeWelcome({
   const shortcuts = loadingRecent ? [] : recent.map(recentShortcut).filter((card) => card !== null);
   const recommended = usePluginDirectory && !loadingRecent && shortcuts.length === 0;
   const cards = recommended
-    ? recommendedPlugins.flatMap(({ packageKey, icon }) => {
-        const pkg = packages.get(packageKey);
+    ? recommendedPlugins.flatMap((shortcut) => {
+        const pkg = packages.get(shortcut.packageKey);
         if (!pkg) return [];
         return [
           <HomeCapabilityCard
-            key={packageKey}
+            key={shortcut.packageKey}
             name={pluginName(pkg, language)}
             href={capabilityHref(
               new URLSearchParams(),
               { plugin: pkg.packageKey },
               '/market/plugins'
             )}
-            icon={pkg.icon ?? icon}
+            icon={pkg.icon ?? shortcut.icon}
             {...pluginCardCopy(pkg, language)}
-            mentions={packageKey === linkeeMemConnection.serverName ? [] : mentionsFor(packageKey)}
+            mentions={shortcut.acceptsMentions === false ? [] : mentionsFor(shortcut.packageKey)}
             loading={pluginMentions?.loading}
           />
         ];

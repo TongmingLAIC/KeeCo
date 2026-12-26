@@ -1,4 +1,4 @@
-const keePanelViews = [
+export const keePanelViews = [
   'overview',
   'items',
   'activity',
@@ -8,6 +8,17 @@ const keePanelViews = [
 ] as const;
 
 export type KeePanelSinkView = (typeof keePanelViews)[number];
+
+export interface KeeHomeSession {
+  /** The resident agent's one protected conversation. */
+  homeSessionId?: string;
+  /** Binding lifecycle: 'active' | 'paused'. */
+  residentStatus?: string;
+}
+
+export interface SessionKeeHome {
+  useKeeHomeSession(enabled?: boolean): KeeHomeSession;
+}
 
 /**
  * The KeeBot auxiliary views retired into the session window's KeeBot main

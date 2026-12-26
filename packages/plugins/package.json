@@ -5183,11 +5183,6 @@
       "browser": "./src/modules/connections/client/ConnectionsResultPage.tsx",
       "import": "./src/modules/connections/client/ConnectionsResultPage.tsx"
     },
-    "./kee/client/KeeChip": {
-      "types": "./src/modules/kee/client/KeeChip.tsx",
-      "browser": "./src/modules/kee/client/KeeChip.tsx",
-      "default": "./src/modules/kee/client/KeeChip.tsx"
-    },
     "./kee/client/KeePanel": {
       "types": "./src/modules/kee/client/KeePanel.tsx",
       "browser": "./src/modules/kee/client/KeePanel.tsx",
