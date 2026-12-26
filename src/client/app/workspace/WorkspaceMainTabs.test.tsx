@@ -74,7 +74,13 @@ function Address() {
 }
 
 /** The session side of the host: real tab strip plus the request consumer. */
-function SessionHost({ persist = false, sessionId = 'one' }: { persist?: boolean; sessionId?: string }) {
+function SessionHost({
+  persist = false,
+  sessionId = 'one'
+}: {
+  persist?: boolean;
+  sessionId?: string;
+}) {
   const tabs = useWorkspaceTabs('test:main-tabs', persist);
   // Mirrors SessionPage's derived read for the rail highlight channel.
   const selected = tabs.tabs.find((tab) => tab.key === tabs.active);
@@ -243,7 +249,7 @@ it('keeps main tabs side by side and closes each through the strip', async () =>
   mount('/session/one');
   fireEvent.click(screen.getByRole('button', { name: '打开项目标签' }));
   await screen.findByRole('heading', { name: '个人产品' });
-  fireEvent.click(screen.getByRole('button', { name: '打开市场标签' }));  // The market tab renders the real catalog with its horizontal category row.
+  fireEvent.click(screen.getByRole('button', { name: '打开市场标签' })); // The market tab renders the real catalog with its horizontal category row.
   expect(await screen.findByText('插件目录面板')).toBeTruthy();
   expect(screen.getByRole('tab', { name: '能力市场' }).getAttribute('aria-selected')).toBe('true');
   expect(screen.getByRole('tab', { name: '插件' })).toBeTruthy();

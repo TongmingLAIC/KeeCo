@@ -50,7 +50,13 @@ it('lists the declared capabilities in the popup instead of opening the guide', 
       onNew={onNew}
       onOpenCapability={onOpenCapability}
       capabilities={[
-        { key: 'terminal', label: '终端', icon: TerminalSquare, group: 'workspace', state: 'append' },
+        {
+          key: 'terminal',
+          label: '终端',
+          icon: TerminalSquare,
+          group: 'workspace',
+          state: 'append'
+        },
         { key: 'market', label: '能力市场', icon: Store, group: 'surfaces', state: 'open' }
       ]}
     />

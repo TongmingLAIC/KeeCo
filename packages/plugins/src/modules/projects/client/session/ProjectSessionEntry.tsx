@@ -16,9 +16,7 @@ export function projectManagementRedirect(search: string): string | null {
 }
 
 /** A project deep link the session window's project details tab honors in place (compose excluded). */
-export function projectPanelRequest(
-  search: string
-): { projectId: string; tab?: string } | null {
+export function projectPanelRequest(search: string): { projectId: string; tab?: string } | null {
   const params = new URLSearchParams(search);
   const project = params.get('project');
   if (!project || params.get('compose') === '1') return null;

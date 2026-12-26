@@ -256,5 +256,9 @@ function CapabilityPageContent({ embedded = false }: { embedded?: boolean }) {
       management={management}
     />
   );
-  return management ? page : <CapabilitiesWorkspace embedded={embedded}>{page}</CapabilitiesWorkspace>;
+  return management ? (
+    page
+  ) : (
+    <CapabilitiesWorkspace embedded={embedded}>{page}</CapabilitiesWorkspace>
+  );
 }

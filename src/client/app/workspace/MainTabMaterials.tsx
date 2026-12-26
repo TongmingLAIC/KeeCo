@@ -9,12 +9,7 @@ import {
   type ComponentType,
   type LazyExoticComponent
 } from 'react';
-import {
-  MemoryRouter,
-  UNSAFE_LocationContext,
-  useLocation,
-  useNavigate
-} from 'react-router-dom';
+import { MemoryRouter, UNSAFE_LocationContext, useLocation, useNavigate } from 'react-router-dom';
 import { ContentState } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { MaterialsSubtabSlot } from '@keeco/shared/pluginUI/materialSources';
@@ -36,9 +31,7 @@ const ConnectedDataPage = lazyPage('/files/sources');
 const MeetingRecordsPage = lazyPage('/files/meetings');
 
 /** The router guard only tests context presence (`!= null`), not its value. */
-const OUTSIDE_ROUTER = null as unknown as ComponentProps<
-  typeof UNSAFE_LocationContext
->['value'];
+const OUTSIDE_ROUTER = null as unknown as ComponentProps<typeof UNSAFE_LocationContext>['value'];
 
 /** The materials tab's private router seeds from the tab's section. */
 function sectionHref(section: string): string {
@@ -164,11 +157,13 @@ function MaterialsTabSurface({
         data-fade-start={fades.start || undefined}
         data-fade-end={fades.end || undefined}
       >
-        <nav className="materials-main-tab-sections" aria-label={interfaceCopy('资料分类')} ref={strip}>
+        <nav
+          className="materials-main-tab-sections"
+          aria-label={interfaceCopy('资料分类')}
+          ref={strip}
+        >
           <MaterialCategories current={current} />
-          {current === 'memory' && (
-            <div className="materials-main-tab-subtabs" ref={setSubtabs} />
-          )}
+          {current === 'memory' && <div className="materials-main-tab-subtabs" ref={setSubtabs} />}
         </nav>
       </div>
       <div className="materials-main-tab-content">

@@ -3244,10 +3244,7 @@ function SessionComposerContent({
               }
             }}
             submitPending={
-              session.submitting ||
-              queueEditSubmitting ||
-              draftPreparing ||
-              keeHandoffPending
+              session.submitting || queueEditSubmitting || draftPreparing || keeHandoffPending
             }
             submitDisabled={
               editingQueued

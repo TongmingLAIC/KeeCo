@@ -1,11 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { EditorSubTab } from './workspaceTabStorage';
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  BrowserContainerView,
-  EditorContainerView,
-  TerminalContainerView
-} from './ContainerViews';
+import { BrowserContainerView, EditorContainerView, TerminalContainerView } from './ContainerViews';
 import type { SessionTab } from './useWorkspaceTabs';
 import type {
   BrowserContainerLayout,
@@ -52,9 +48,7 @@ const terminal = (id: string): TerminalSubTab => ({
   version: 1,
   title: 'zsh'
 });
-const editorContainer = (
-  overrides?: Partial<EditorContainerLayout>
-): EditorContainerLayout => ({
+const editorContainer = (overrides?: Partial<EditorContainerLayout>): EditorContainerLayout => ({
   subTabs: [file('a', 'main.ts'), file('b', 'util.ts')],
   activeSub: 'a',
   tree: {},
@@ -153,9 +147,7 @@ it('drives the terminal panel visibility from the stored open state and sub page
   expect(screen.queryByRole('tablist', { name: '终端标签页' })).toBeNull();
   expect(screen.getByRole('button', { name: '展开终端面板' })).toBeTruthy();
   view.unmount();
-  renderEditor(
-    editorContainer({ terminalPanel: { open: true, subTabs: [], activeSub: null } })
-  );
+  renderEditor(editorContainer({ terminalPanel: { open: true, subTabs: [], activeSub: null } }));
   expect(screen.queryByRole('tablist', { name: '终端标签页' })).toBeNull();
 });
 it('renders the browser sub strip with selection and forwards nested pages', () => {
@@ -289,5 +281,7 @@ it('hides the terminal sub strip for one terminal and keeps the outer launcher e
 });
 it('uses the measured default dock width when no width is persisted', () => {
   renderEditor(editorContainer());
-  expect(document.querySelector('.workspace-container-tree-dock')!.getAttribute('style')).toBe('width: 240px;');
+  expect(document.querySelector('.workspace-container-tree-dock')!.getAttribute('style')).toBe(
+    'width: 240px;'
+  );
 });

@@ -84,10 +84,7 @@ function isMaterialSection(value: unknown): value is string {
   return typeof value === 'string' && (MATERIAL_TAB_SECTIONS as readonly string[]).includes(value);
 }
 
-export type WorkspaceMainTab = Extract<
-  SessionTab,
-  { kind: WorkspaceMainTabKind }
->;
+export type WorkspaceMainTab = Extract<SessionTab, { kind: WorkspaceMainTabKind }>;
 
 /** Re-exported for host callers; plugin modules import the shared sink directly. */
 export {
@@ -339,9 +336,7 @@ export function MainTabProjectDetails({
  * react-router upgrades (pinned 7.18.2).
  */
 /** The router guard only tests context presence (`!= null`), not its value. */
-const OUTSIDE_ROUTER = null as unknown as ComponentProps<
-  typeof UNSAFE_LocationContext
->['value'];
+const OUTSIDE_ROUTER = null as unknown as ComponentProps<typeof UNSAFE_LocationContext>['value'];
 
 function MainTabMarket({
   category,
@@ -356,7 +351,10 @@ function MainTabMarket({
 }) {
   return (
     <UNSAFE_LocationContext.Provider value={OUTSIDE_ROUTER}>
-      <MemoryRouter key={seed ?? ''} initialEntries={[`/market/${category}${seed ? '?' + seed : ''}`]}>
+      <MemoryRouter
+        key={seed ?? ''}
+        initialEntries={[`/market/${category}${seed ? '?' + seed : ''}`]}
+      >
         <CapabilitiesPage embedded />
         <MarketCategorySync
           category={category}
@@ -422,9 +420,7 @@ export function WorkspaceMainTabView({
 }) {
   if (tab.kind === 'settings') return <MainTabSettings address={tab.address} />;
   if (tab.kind === 'kee')
-    return (
-      <MainTabKee view={tab.view ?? KEE_VIEW_DEFAULT} onViewChange={onKeeViewChange} />
-    );
+    return <MainTabKee view={tab.view ?? KEE_VIEW_DEFAULT} onViewChange={onKeeViewChange} />;
   if (tab.kind === 'market')
     return (
       <MainTabMarket

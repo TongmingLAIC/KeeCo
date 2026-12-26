@@ -806,9 +806,7 @@ export function WorkspaceTabs({
                   loadingLabel={tab.kind === 'file' ? interfaceCopy('正在读取文件…') : undefined}
                   resetKey={tab.key}
                   collectLoadFailures={
-                    compact ||
-                    tab.kind !== 'interaction-resource' ||
-                    tab.resourceKind !== 'browser'
+                    compact || tab.kind !== 'interaction-resource' || tab.resourceKind !== 'browser'
                   }
                   // Container panes own their inner sub-panel loading surfaces; the nested
                   // strip must stay reachable (not aria-hidden) while content settles.
@@ -845,9 +843,7 @@ export function WorkspaceTabs({
           >
             <DocumentViewActive.Provider value={documentActive}>
               <DocumentViewRestoreFocus.Provider value={keyboardTarget !== documentTabKey}>
-                {typeof documentPane === 'function'
-                  ? documentPane(documentActions)
-                  : documentPane}
+                {typeof documentPane === 'function' ? documentPane(documentActions) : documentPane}
               </DocumentViewRestoreFocus.Provider>
             </DocumentViewActive.Provider>
           </div>

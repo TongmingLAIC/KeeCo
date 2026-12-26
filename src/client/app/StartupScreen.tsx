@@ -39,7 +39,11 @@ export function StartupScreen() {
       </div>
     );
   return (
-    <div className="keeco-workspace-pending" role="status" aria-label={interfaceCopy('正在打开工作区')}>
+    <div
+      className="keeco-workspace-pending"
+      role="status"
+      aria-label={interfaceCopy('正在打开工作区')}
+    >
       <div className="keeco-pending-navigation" aria-hidden="true" />
       <div className="keeco-pending-content" aria-hidden="true">
         <span className="keeco-pending-mark" />

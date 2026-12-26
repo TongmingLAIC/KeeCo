@@ -97,9 +97,7 @@ export default function ModelServiceCatalogPage() {
   const savedProviders = (providerList.data ?? []).filter((provider) => savedService(provider));
   const searchMatchLower = search.trim().toLowerCase();
   const managedProviders = savedProviders.filter((provider) => {
-    const service = services.find(
-      ({ definition }) => definition.id === savedService(provider)?.id
-    );
+    const service = services.find(({ definition }) => definition.id === savedService(provider)?.id);
     return [
       provider.alias,
       provider.name,
@@ -231,8 +229,7 @@ export default function ModelServiceCatalogPage() {
               {managedProviders.map((provider) => {
                 const recorded = savedService(provider)!;
                 const offerings =
-                  services.find(({ definition }) => definition.id === recorded.id)?.offerings ??
-                  [];
+                  services.find(({ definition }) => definition.id === recorded.id)?.offerings ?? [];
                 const offering = offerings.find((item) => item.endpoint === recorded.endpoint);
                 const addDirect =
                   offering?.route &&
@@ -256,9 +253,7 @@ export default function ModelServiceCatalogPage() {
                         <Button
                           disabled={models.data === undefined}
                           onClick={() =>
-                            addDirect
-                              ? setAddingTo(provider)
-                              : setDialog({ offering, provider })
+                            addDirect ? setAddingTo(provider) : setDialog({ offering, provider })
                           }
                         >
                           {copy(addDirect ? '添加模型' : '管理模型')}

@@ -323,9 +323,9 @@ export function useSessionView(
   const [hasOlder, setHasOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderHistoryFailed, setOlderHistoryFailed] = useState(false);
-  const [loadDenied, setLoadDenied] = useState<
-    { status: number; code?: string } | undefined
-  >(undefined);
+  const [loadDenied, setLoadDenied] = useState<{ status: number; code?: string } | undefined>(
+    undefined
+  );
   const olderLoad = useRef<AbortController | null>(null);
   const itemsLoad = useRef<AbortController | null>(null);
   const itemHead = useRef(-1);

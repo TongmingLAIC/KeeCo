@@ -1814,7 +1814,11 @@ describe('AgentInputComposer', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
     const panel = screen.getByRole('listbox', { name: '添加内容' });
     fireEvent.click(within(panel).getByRole('button', { name: /^插件/ }));
-    fireEvent.click(within(screen.getByRole('listbox', { name: '插件' })).getByRole('option', { name: /网页阅读/ }));
+    fireEvent.click(
+      within(screen.getByRole('listbox', { name: '插件' })).getByRole('option', {
+        name: /网页阅读/
+      })
+    );
     expect(onSelect).toHaveBeenCalledOnce();
     expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
   });
@@ -1841,7 +1845,9 @@ describe('AgentInputComposer', () => {
     const node = within(panel).getByRole('button', { name: /^插件/ });
     expect(within(node).queryByLabelText(/项/)).toBeNull();
     fireEvent.click(node);
-    expect(within(screen.getByRole('listbox', { name: '插件' })).getByText('正在读取插件…')).toBeTruthy();
+    expect(
+      within(screen.getByRole('listbox', { name: '插件' })).getByText('正在读取插件…')
+    ).toBeTruthy();
 
     cleanup();
     render(

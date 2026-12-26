@@ -113,8 +113,7 @@ export function ExternalAgentsCatalog({
       avatarUrl: externalAgentIcon(agent)
     });
     // Inside the market main tab the private router owns no /session route.
-    if (!hostNavigate('/session', state))
-      navigate('/session', { state });
+    if (!hostNavigate('/session', state)) navigate('/session', { state });
   }
   function history(agent: ExternalAgentAvailability) {
     const next = new URLSearchParams(params);

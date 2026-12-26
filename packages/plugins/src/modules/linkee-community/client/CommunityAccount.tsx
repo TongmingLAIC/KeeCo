@@ -48,7 +48,10 @@ export function CommunityAccount({
         />
       )}
       {allowed && (category === 'plugins' || category === 'agents') && (
-        <Button className="community-account-chip" onClick={() => setPublisherId(status.account?.id)}>
+        <Button
+          className="community-account-chip"
+          onClick={() => setPublisherId(status.account?.id)}
+        >
           {copy('向社区投稿')}
         </Button>
       )}

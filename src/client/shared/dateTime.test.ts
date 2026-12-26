@@ -7,7 +7,8 @@ const DAY = 24 * HOUR;
 
 describe('relativeTimeLabel', () => {
   const now = new Date(2026, 11, 25, 12, 0, 0);
-  const label = (offsetMs: number) => relativeTimeLabel(new Date(now.getTime() - offsetMs).toISOString(), now);
+  const label = (offsetMs: number) =>
+    relativeTimeLabel(new Date(now.getTime() - offsetMs).toISOString(), now);
 
   it('floors minutes below an hour', () => {
     expect(label(59 * MINUTE)).toBe('59 分钟前');

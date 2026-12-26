@@ -40,7 +40,8 @@ export function relativeTimeLabel(value: string, now: Date = new Date()): string
   const day = 24 * hour;
   if (elapsed < hour)
     return interfaceCopy('{{count}} 分钟前', { count: Math.max(1, Math.floor(elapsed / minute)) });
-  if (elapsed < day) return interfaceCopy('{{count}} 小时前', { count: Math.floor(elapsed / hour) });
+  if (elapsed < day)
+    return interfaceCopy('{{count}} 小时前', { count: Math.floor(elapsed / hour) });
   if (elapsed < 7 * day)
     return interfaceCopy('{{count}} 天前', { count: Math.floor(elapsed / day) });
   const year = instant.getFullYear();

@@ -340,7 +340,9 @@ button.sess-tool-file-link {
   justify-content: flex-start;
   padding-inline: var(--keeco-space-2);
 }
-.workspace-sidebar[data-expanded] .workspace-rail-utilities .keeco-sidebar-rail-button.keeco-button {
+.workspace-sidebar[data-expanded]
+  .workspace-rail-utilities
+  .keeco-sidebar-rail-button.keeco-button {
   flex: none;
   width: 40px;
   height: 44px;
@@ -370,10 +372,11 @@ button.sess-tool-file-link {
   white-space: nowrap;
 }
 
-.materials-main-tab-subtabs .tm-option-pills > .keeco-button:is([aria-pressed='false'], [aria-selected='false']):not(:hover) {
+.materials-main-tab-subtabs
+  .tm-option-pills
+  > .keeco-button:is([aria-pressed='false'], [aria-selected='false']):not(:hover) {
   background: transparent;
 }
-
 
 /* Card actions stay light: outlined install, quiet use, no heavy fill. */
 .plugin-directory[data-catalog] .plugin-card-install {
@@ -394,7 +397,6 @@ button.sess-tool-file-link {
   padding: 0 var(--keeco-space-2);
   font-size: var(--keeco-font-caption);
 }
-
 
 .plugin-catalog-sticky-search .tm-search-input {
   height: 32px;

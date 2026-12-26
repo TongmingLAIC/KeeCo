@@ -11,7 +11,10 @@ import type { ToolPanelCapability } from './toolPanelCapabilities';
     itself renders plain icon+label rows — an already-open entry is activated
     silently instead of announcing its state. */
 export type CapabilityItemState = 'new' | 'append' | 'open';
-export interface WorkspaceCapabilityItem extends Pick<ToolPanelCapability, 'key' | 'label' | 'icon' | 'group'> {
+export interface WorkspaceCapabilityItem extends Pick<
+  ToolPanelCapability,
+  'key' | 'label' | 'icon' | 'group'
+> {
   state: CapabilityItemState;
 }
 

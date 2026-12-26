@@ -249,12 +249,7 @@ function SurfacePanel({
   if (overlay.showing !== showing) {
     setOverlay({ showing, generation: overlay.generation + 1 });
   }
-  const titlebar = !home && (
-    <div
-      className="unified-page-toolbar"
-      ref={setTitlebarElement}
-    />
-  );
+  const titlebar = !home && <div className="unified-page-toolbar" ref={setTitlebarElement} />;
   const content = (
     <>
       {titlebar}
@@ -263,7 +258,7 @@ function SurfacePanel({
           resetKey={surface.location.key}
           onError={onOpenFailed}
           collectLoadFailures={!home && surface.id !== 'session'}
-          loadingScope='module'
+          loadingScope="module"
           pageLabel={
             home ? interfaceCopy('会话') : (surface.application?.name ?? interfaceCopy('当前页面'))
           }

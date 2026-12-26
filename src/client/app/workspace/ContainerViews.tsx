@@ -14,14 +14,7 @@ import { optionalContribution } from '@keeco/shared/pluginUI/discovery';
 import type { WorkspaceFileTreeContribution } from '@keeco/shared/pluginUI/workspaceFileTree';
 import { parseBrowserUrl } from '@keeco/shared/browserAddress';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import {
-  AppWindow,
-  Globe,
-  PanelBottom,
-  PanelRightClose,
-  PanelRightOpen,
-  Plus
-} from 'lucide-react';
+import { AppWindow, Globe, PanelBottom, PanelRightClose, PanelRightOpen, Plus } from 'lucide-react';
 import {
   useEffect,
   useRef,
@@ -136,9 +129,7 @@ function ContainerSubTabs({
               icon={
                 fileType ? (
                   <FileTypeIcon name={workspaceTabFileName(tab)} />
-                ) : site ? (
-                  undefined
-                ) : (
+                ) : site ? undefined : (
                   <Icon size={15} />
                 )
               }
@@ -271,9 +262,7 @@ export function EditorContainerView({
                 aria-label={
                   panelVisible ? interfaceCopy('收起终端面板') : interfaceCopy('展开终端面板')
                 }
-                title={
-                  panelVisible ? interfaceCopy('收起终端面板') : interfaceCopy('展开终端面板')
-                }
+                title={panelVisible ? interfaceCopy('收起终端面板') : interfaceCopy('展开终端面板')}
                 onClick={() => setTerminalPanel({ open: !panelVisible })}
               >
                 <PanelBottom size={15} />

@@ -2106,10 +2106,7 @@ export function PluginLibraryPage({
                   />
                 ) : (
                   mcpPageTitle && (
-                    <MarketDetailBack
-                      placement="heading"
-                      onBack={() => returnTo(viewHref(null))}
-                    />
+                    <MarketDetailBack placement="heading" onBack={() => returnTo(viewHref(null))} />
                   )
                 )
               }
@@ -2196,10 +2193,7 @@ export function PluginLibraryPage({
                 {mcpDirectory && recentCalls}
               </ListToolbar>
             ) : (
-              <ListToolbar
-                divided={!desktopPlugins}
-                className="plugin-catalog-tag-bar"
-              >
+              <ListToolbar divided={!desktopPlugins} className="plugin-catalog-tag-bar">
                 {searchInToolbar && searchField}
                 <MarketplaceTagFilter
                   presentation={desktopPlugins ? 'catalog' : undefined}
@@ -2395,334 +2389,351 @@ export function PluginLibraryPage({
                       }
                     />
                   )}
-                {installedSkillRows.length > 0 && (
-                  <InstalledSkillSection
-                    rows={installedSkillRows}
-                    href={installedSkillHref}
-                    context={context}
-                    busy={busy}
-                    onEnable={toggleInstalledSkill}
-                  />
-                )}
-                {mcpServiceList && group !== 'frameworks' && (
-                  <McpDiscoveryServices
-                    rows={inventoryRows}
-                    href={inventoryHref}
-                    context={context}
-                    heading={copy(installedOnly ? '已安装' : 'MCP 服务')}
-                    filter={management && statusFilter}
-                    busy={busy}
-                    installationFor={(row) => installationControl(row.installationId)}
-                    onEnable={enableInventory}
-                  />
-                )}
-                {!mcpServiceList && inventoryCategory && inventoryRows.length > 0 && (
-                  <CapabilityMemberSection
-                    rows={inventoryRows}
-                    category={inventoryCategory}
-                    href={inventoryHref}
-                    context={context}
-                    busy={busy}
-                    installationFor={(row) => installationControl(row.installationId)}
-                    onEnable={enableInventory}
-                    heading={copy(skillRegistry ? '已登记技能' : '已安装')}
-                  />
-                )}
-                {sections.map(({ key, label, rows }) => (
-                  <CapabilityList
-                    key={key}
-                    title={copy(label)}
-                    heading={sections.length > 1}
-                    controls={
-                      desktopPlugins && <span className="plugin-group-count">{rows.length}</span>
-                    }
-                  >
-                    {rows.map(({ name, pkg }) => {
-                      const keywords =
-                        isPluginDirectory && !pkg.localizedTags
-                          ? []
-                          : packageKeywords(pkg, category, language);
-                      const installations = installs(pkg);
-                      const hasInstall = installations.length > 0;
-                      const cardInstalled = Boolean(
-                        pkg.platformState || pkg.runtimeControl || hasInstall
-                      );
-                      const grantRequired = needsSessionGrant(pkg);
-                      const enablement = builtinEnablement(pkg, name);
-                      const summary = cardSummary(pkg);
-                      const needsAccount =
-                        desktopPlugins &&
-                        pkg.packageKey === communityPackage &&
-                        connection?.needsAccount;
-                      const scoped = scopedCatalog.presentation.get(pkg.packageKey);
-                      const updateAvailable = scoped?.update || updateKeys.has(pkg.packageKey);
-                      const cardHref = href(
-                        pkg.packageKey,
-                        management,
-                        null,
-                        null,
-                        desktopPlugins && packageOrigin(pkg) === 'builtin'
-                          ? packageDisplay(pkg)?.detailParams
-                          : undefined
-                      );
-                      const framedIcon =
-                        desktopPlugins &&
-                        (pkg.packageKey === communityPackage || !!pkg.declaredConnections?.length);
-                      const mark = <PluginMark pkg={pkg} />;
-                      const availability = (
-                        <>
-                          {grantRequired && (
-                            <PluginCatalogStatus state="enterprise-grant-required" />
-                          )}
-                          {updateAvailable && <PluginCatalogStatus state="update-available" />}
-                          {desktopPlugins &&
-                            !pluginRows &&
-                            !pkg.platformState &&
-                            hasInstall &&
-                            !grantRequired &&
-                            !updateAvailable && (
-                              // A visual marker only: the card link's name stays the name.
-                              <span aria-hidden="true">
-                                <PluginCatalogStatus state="installed" />
-                              </span>
+                  {installedSkillRows.length > 0 && (
+                    <InstalledSkillSection
+                      rows={installedSkillRows}
+                      href={installedSkillHref}
+                      context={context}
+                      busy={busy}
+                      onEnable={toggleInstalledSkill}
+                    />
+                  )}
+                  {mcpServiceList && group !== 'frameworks' && (
+                    <McpDiscoveryServices
+                      rows={inventoryRows}
+                      href={inventoryHref}
+                      context={context}
+                      heading={copy(installedOnly ? '已安装' : 'MCP 服务')}
+                      filter={management && statusFilter}
+                      busy={busy}
+                      installationFor={(row) => installationControl(row.installationId)}
+                      onEnable={enableInventory}
+                    />
+                  )}
+                  {!mcpServiceList && inventoryCategory && inventoryRows.length > 0 && (
+                    <CapabilityMemberSection
+                      rows={inventoryRows}
+                      category={inventoryCategory}
+                      href={inventoryHref}
+                      context={context}
+                      busy={busy}
+                      installationFor={(row) => installationControl(row.installationId)}
+                      onEnable={enableInventory}
+                      heading={copy(skillRegistry ? '已登记技能' : '已安装')}
+                    />
+                  )}
+                  {sections.map(({ key, label, rows }) => (
+                    <CapabilityList
+                      key={key}
+                      title={copy(label)}
+                      heading={sections.length > 1}
+                      controls={
+                        desktopPlugins && <span className="plugin-group-count">{rows.length}</span>
+                      }
+                    >
+                      {rows.map(({ name, pkg }) => {
+                        const keywords =
+                          isPluginDirectory && !pkg.localizedTags
+                            ? []
+                            : packageKeywords(pkg, category, language);
+                        const installations = installs(pkg);
+                        const hasInstall = installations.length > 0;
+                        const cardInstalled = Boolean(
+                          pkg.platformState || pkg.runtimeControl || hasInstall
+                        );
+                        const grantRequired = needsSessionGrant(pkg);
+                        const enablement = builtinEnablement(pkg, name);
+                        const summary = cardSummary(pkg);
+                        const needsAccount =
+                          desktopPlugins &&
+                          pkg.packageKey === communityPackage &&
+                          connection?.needsAccount;
+                        const scoped = scopedCatalog.presentation.get(pkg.packageKey);
+                        const updateAvailable = scoped?.update || updateKeys.has(pkg.packageKey);
+                        const cardHref = href(
+                          pkg.packageKey,
+                          management,
+                          null,
+                          null,
+                          desktopPlugins && packageOrigin(pkg) === 'builtin'
+                            ? packageDisplay(pkg)?.detailParams
+                            : undefined
+                        );
+                        const framedIcon =
+                          desktopPlugins &&
+                          (pkg.packageKey === communityPackage ||
+                            !!pkg.declaredConnections?.length);
+                        const mark = <PluginMark pkg={pkg} />;
+                        const availability = (
+                          <>
+                            {grantRequired && (
+                              <PluginCatalogStatus state="enterprise-grant-required" />
                             )}
-                        </>
-                      );
-                      // The card's session reference: the same launch prompt the detail menu's trial uses.
-                      const catalogExample =
-                        !grantRequired &&
-                        !pkg.platformState &&
-                        hasInstall &&
-                        activePackageInstall(pkg, installations)
-                          ? packageExamples(pkg)[0]
-                          : undefined;
-                      const panelPlugin = {
-                        packageKey: pkg.packageKey,
-                        hostKey: pkg.hostKey ?? pkg.builtin,
-                        installationIds: installations.map((row) => row.installation.id)
-                      };
-                      return (
-                        <CapabilityListItem
-                          key={pkg.packageKey}
-                          name={name}
-                          icon={
-                            framedIcon ? <span className="plugin-account-mark">{mark}</span> : mark
-                          }
-                          focusKey={pkg.packageKey}
-                          link={{
-                            to: cardHref,
-                            onClick: (event) => {
-                              if (
-                                event.button ||
-                                event.metaKey ||
-                                event.ctrlKey ||
-                                event.shiftKey ||
-                                event.altKey
-                              )
-                                return;
-                              event.preventDefault();
-                              go(cardHref, { state: context(pkg.packageKey) });
-                            }
-                          }}
-                          description={desktopPlugins ? pluginSummary(summary, language) : summary}
-                          status={
-                            <>
-                              {needsAccount && !pluginRows && (
-                                <span className="plugin-needs-account">{copy('待配置')}</span>
-                              )}
-                              {desktopPlugins && availability}
-                            </>
-                          }
-                          interactiveMeta={desktopPlugins && keywords.length > 3}
-                          meta={
-                            (!desktopPlugins && (grantRequired || updateAvailable)) ||
-                            keywords.length ? (
-                              <>
-                                {!desktopPlugins && availability}
-                                {keywords.length > 0 &&
-                                  (desktopPlugins ? (
-                                    <PluginTags keywords={keywords} />
-                                  ) : (
-                                    <GlobalTagList
-                                      labels={keywords}
-                                      max={isPluginDirectory ? 3 : 2}
-                                      size="small"
-                                    />
-                                  ))}
-                              </>
-                            ) : undefined
-                          }
-                          actions={
-                            <>
-                              {pluginRows && (
-                                <span className="plugin-row-source">
-                                  {scoped?.source ??
-                                    (key === 'linkee'
-                                      ? copy('灵玑')
-                                      : packageOrigin(pkg) === 'builtin'
-                                        ? copy('KeeCo 内置')
-                                        : capabilityOriginLabel(packageOrigin(pkg)))}
-                                  {needsAccount && <> · {copy('待配置')}</>}
+                            {updateAvailable && <PluginCatalogStatus state="update-available" />}
+                            {desktopPlugins &&
+                              !pluginRows &&
+                              !pkg.platformState &&
+                              hasInstall &&
+                              !grantRequired &&
+                              !updateAvailable && (
+                                // A visual marker only: the card link's name stays the name.
+                                <span aria-hidden="true">
+                                  <PluginCatalogStatus state="installed" />
                                 </span>
                               )}
-                              {/* Market cards carry three states only: a light
+                          </>
+                        );
+                        // The card's session reference: the same launch prompt the detail menu's trial uses.
+                        const catalogExample =
+                          !grantRequired &&
+                          !pkg.platformState &&
+                          hasInstall &&
+                          activePackageInstall(pkg, installations)
+                            ? packageExamples(pkg)[0]
+                            : undefined;
+                        const panelPlugin = {
+                          packageKey: pkg.packageKey,
+                          hostKey: pkg.hostKey ?? pkg.builtin,
+                          installationIds: installations.map((row) => row.installation.id)
+                        };
+                        return (
+                          <CapabilityListItem
+                            key={pkg.packageKey}
+                            name={name}
+                            icon={
+                              framedIcon ? (
+                                <span className="plugin-account-mark">{mark}</span>
+                              ) : (
+                                mark
+                              )
+                            }
+                            focusKey={pkg.packageKey}
+                            link={{
+                              to: cardHref,
+                              onClick: (event) => {
+                                if (
+                                  event.button ||
+                                  event.metaKey ||
+                                  event.ctrlKey ||
+                                  event.shiftKey ||
+                                  event.altKey
+                                )
+                                  return;
+                                event.preventDefault();
+                                go(cardHref, { state: context(pkg.packageKey) });
+                              }
+                            }}
+                            description={
+                              desktopPlugins ? pluginSummary(summary, language) : summary
+                            }
+                            status={
+                              <>
+                                {needsAccount && !pluginRows && (
+                                  <span className="plugin-needs-account">{copy('待配置')}</span>
+                                )}
+                                {desktopPlugins && availability}
+                              </>
+                            }
+                            interactiveMeta={desktopPlugins && keywords.length > 3}
+                            meta={
+                              (!desktopPlugins && (grantRequired || updateAvailable)) ||
+                              keywords.length ? (
+                                <>
+                                  {!desktopPlugins && availability}
+                                  {keywords.length > 0 &&
+                                    (desktopPlugins ? (
+                                      <PluginTags keywords={keywords} />
+                                    ) : (
+                                      <GlobalTagList
+                                        labels={keywords}
+                                        max={isPluginDirectory ? 3 : 2}
+                                        size="small"
+                                      />
+                                    ))}
+                                </>
+                              ) : undefined
+                            }
+                            actions={
+                              <>
+                                {pluginRows && (
+                                  <span className="plugin-row-source">
+                                    {scoped?.source ??
+                                      (key === 'linkee'
+                                        ? copy('灵玑')
+                                        : packageOrigin(pkg) === 'builtin'
+                                          ? copy('KeeCo 内置')
+                                          : capabilityOriginLabel(packageOrigin(pkg)))}
+                                    {needsAccount && <> · {copy('待配置')}</>}
+                                  </span>
+                                )}
+                                {/* Market cards carry three states only: a light
                                   install button before installation, `use`, or the
                                   installed switch/marker; uninstall stays on the
                                   management page. */}
-                              {desktopPlugins && !pluginRows && !grantRequired && !cardInstalled && (
-                                <Button
-                                  variant="outlined"
-                                  className="plugin-card-install"
-                                  disabled={busy || query.isError}
-                                  onClick={() => {
-                                    if (pkg.resource)
-                                      go(href(pkg.packageKey, false), { state: location.state });
-                                    else installPackage(pkg);
-                                  }}
-                                >
-                                  {copy('安装')}
-                                </Button>
-                              )}
-                              {desktopPlugins && !pluginRows && catalogExample && !pkg.platformState && (
-                                <Button
-                                  type="text"
-                                  className="plugin-card-use"
-                                  disabled={busy || query.isError}
-                                  onClick={() => {
-                                    // Inside the market main tab the private
-                                    // router owns no /session route; hand the
-                                    // launch to the host router.
-                                    if (
-                                      !hostNavigate('/session', {
-                                        launchPrompt: catalogExample
-                                      })
-                                    )
-                                      go('/session', { state: { launchPrompt: catalogExample } });
-                                  }}
-                                >
-                                  {copy('使用')}
-                                </Button>
-                              )}
-                              {!(desktopPlugins && !pluginRows && !grantRequired) &&
-                                !pkg.platformState &&
-                                hasInstall && (
-                                <PluginMarketActions
-                                  needsSessionGrant={grantRequired}
-                                  name={name}
-                                  pkg={pkg}
-                                  hideTrial={desktopPlugins && !pluginRows && !!catalogExample}
-                                  installations={
-                                    isPluginDirectory && !management && !pkg.resource
-                                      ? installations
-                                      : undefined
-                                  }
-                                  busy={busy || query.isError}
-                                  onDetail={() =>
-                                    go(href(pkg.packageKey, false), {
-                                      state: context(pkg.packageKey)
-                                    })
-                                  }
-                                  onManage={() => manage(pkg)}
-                                  manageLabel={copy(isPluginDirectory ? '管理插件' : '管理')}
-                                />
-                              )}
-                              {isPluginDirectory &&
-                                homePanels.some((panel) =>
-                                  favoriteOwnsPanel(panelPlugin, panel)
-                                ) && (
-                                  <PluginHomeFavoriteButton
-                                    {...panelPlugin}
-                                    name={name}
-                                    nameZh={pluginName(pkg, 'zh-CN')}
-                                    nameEn={pluginName(pkg, 'en-US')}
-                                    icon={pkg.icon}
-                                  />
-                                )}
-                              {pkg.platformState &&
-                                (!enablement ||
-                                  !['active', 'installed_disabled'].includes(
-                                    pkg.platformState
-                                  )) && (
-                                  <PluginCatalogStatus
-                                    state={pkg.platformState}
-                                    label={scoped?.status}
-                                  />
-                                )}
-                              {!desktopPlugins && !cardInstalled && !enablement && (
-                                <IconButton
-                                  presentation="catalog-install"
-                                  label={copy('安装{{v0}}', { v0: name })}
-                                  icon={<Plus size={18} />}
-                                  disabled={busy || query.isError}
-                                  onClick={() =>
-                                    pkg.resource
-                                      ? go(href(pkg.packageKey, false), { state: location.state })
-                                      : void installPackage(pkg)
-                                  }
-                                />
-                              )}
-                              {enablement}
-                              {!pkg.resource &&
-                                !enablement &&
-                                !bundledCatalogOwnsLifecycle(pkg) &&
-                                preferredInstall(installations) && (
-                                  <PluginEnableSwitch
-                                    catalog={desktopPlugins}
-                                    row={describeInstall(
-                                      preferredInstall(installations)!,
-                                      pkg.hostRequirement
-                                    )}
-                                    name={name}
-                                    busy={busy}
-                                    onChange={(enabled) => {
-                                      const row = preferredInstall(installs(pkg));
-                                      if (row)
-                                        void operate(
-                                          () =>
-                                            setPluginEnabled(
-                                              describeInstall(row, pkg.hostRequirement),
-                                              enabled
-                                            ),
-                                          pkg
-                                        );
-                                    }}
-                                  />
-                                )}
-                              {pkg.resource &&
-                                resourceInstalls(pkg).some(canTogglePublishedResource) && (
-                                  <PluginActivationSwitch
-                                    confirmDisable={desktopPlugins && 'catalog'}
-                                    name={name}
-                                    checked={resourceInstalls(pkg).some(
-                                      (row) => row.desiredState === 'enabled'
-                                    )}
-                                    busy={busy}
-                                    onChange={(enabled) => {
-                                      const row = resourceInstalls(pkg).find((item) =>
-                                        enabled
-                                          ? item.desiredState !== 'enabled'
-                                          : item.desiredState === 'enabled'
-                                      );
-                                      if (row)
-                                        void operate(async () => {
-                                          await setPublishedResourceEnabled(row, enabled);
-                                          await client.invalidateQueries({
-                                            queryKey: resourceScope
+                                {desktopPlugins &&
+                                  !pluginRows &&
+                                  !grantRequired &&
+                                  !cardInstalled && (
+                                    <Button
+                                      variant="outlined"
+                                      className="plugin-card-install"
+                                      disabled={busy || query.isError}
+                                      onClick={() => {
+                                        if (pkg.resource)
+                                          go(href(pkg.packageKey, false), {
+                                            state: location.state
                                           });
-                                        }, pkg);
-                                    }}
+                                        else installPackage(pkg);
+                                      }}
+                                    >
+                                      {copy('安装')}
+                                    </Button>
+                                  )}
+                                {desktopPlugins &&
+                                  !pluginRows &&
+                                  catalogExample &&
+                                  !pkg.platformState && (
+                                    <Button
+                                      type="text"
+                                      className="plugin-card-use"
+                                      disabled={busy || query.isError}
+                                      onClick={() => {
+                                        // Inside the market main tab the private
+                                        // router owns no /session route; hand the
+                                        // launch to the host router.
+                                        if (
+                                          !hostNavigate('/session', {
+                                            launchPrompt: catalogExample
+                                          })
+                                        )
+                                          go('/session', {
+                                            state: { launchPrompt: catalogExample }
+                                          });
+                                      }}
+                                    >
+                                      {copy('使用')}
+                                    </Button>
+                                  )}
+                                {!(desktopPlugins && !pluginRows && !grantRequired) &&
+                                  !pkg.platformState &&
+                                  hasInstall && (
+                                    <PluginMarketActions
+                                      needsSessionGrant={grantRequired}
+                                      name={name}
+                                      pkg={pkg}
+                                      hideTrial={desktopPlugins && !pluginRows && !!catalogExample}
+                                      installations={
+                                        isPluginDirectory && !management && !pkg.resource
+                                          ? installations
+                                          : undefined
+                                      }
+                                      busy={busy || query.isError}
+                                      onDetail={() =>
+                                        go(href(pkg.packageKey, false), {
+                                          state: context(pkg.packageKey)
+                                        })
+                                      }
+                                      onManage={() => manage(pkg)}
+                                      manageLabel={copy(isPluginDirectory ? '管理插件' : '管理')}
+                                    />
+                                  )}
+                                {isPluginDirectory &&
+                                  homePanels.some((panel) =>
+                                    favoriteOwnsPanel(panelPlugin, panel)
+                                  ) && (
+                                    <PluginHomeFavoriteButton
+                                      {...panelPlugin}
+                                      name={name}
+                                      nameZh={pluginName(pkg, 'zh-CN')}
+                                      nameEn={pluginName(pkg, 'en-US')}
+                                      icon={pkg.icon}
+                                    />
+                                  )}
+                                {pkg.platformState &&
+                                  (!enablement ||
+                                    !['active', 'installed_disabled'].includes(
+                                      pkg.platformState
+                                    )) && (
+                                    <PluginCatalogStatus
+                                      state={pkg.platformState}
+                                      label={scoped?.status}
+                                    />
+                                  )}
+                                {!desktopPlugins && !cardInstalled && !enablement && (
+                                  <IconButton
+                                    presentation="catalog-install"
+                                    label={copy('安装{{v0}}', { v0: name })}
+                                    icon={<Plus size={18} />}
+                                    disabled={busy || query.isError}
+                                    onClick={() =>
+                                      pkg.resource
+                                        ? go(href(pkg.packageKey, false), { state: location.state })
+                                        : void installPackage(pkg)
+                                    }
                                   />
                                 )}
-                              {pluginRows && (
-                                <img className="plugin-row-chevron" src={chevron} alt="" />
-                              )}
-                            </>
-                          }
-                        />
-                      );
-                    })}
-                  </CapabilityList>
-                ))}
+                                {enablement}
+                                {!pkg.resource &&
+                                  !enablement &&
+                                  !bundledCatalogOwnsLifecycle(pkg) &&
+                                  preferredInstall(installations) && (
+                                    <PluginEnableSwitch
+                                      catalog={desktopPlugins}
+                                      row={describeInstall(
+                                        preferredInstall(installations)!,
+                                        pkg.hostRequirement
+                                      )}
+                                      name={name}
+                                      busy={busy}
+                                      onChange={(enabled) => {
+                                        const row = preferredInstall(installs(pkg));
+                                        if (row)
+                                          void operate(
+                                            () =>
+                                              setPluginEnabled(
+                                                describeInstall(row, pkg.hostRequirement),
+                                                enabled
+                                              ),
+                                            pkg
+                                          );
+                                      }}
+                                    />
+                                  )}
+                                {pkg.resource &&
+                                  resourceInstalls(pkg).some(canTogglePublishedResource) && (
+                                    <PluginActivationSwitch
+                                      confirmDisable={desktopPlugins && 'catalog'}
+                                      name={name}
+                                      checked={resourceInstalls(pkg).some(
+                                        (row) => row.desiredState === 'enabled'
+                                      )}
+                                      busy={busy}
+                                      onChange={(enabled) => {
+                                        const row = resourceInstalls(pkg).find((item) =>
+                                          enabled
+                                            ? item.desiredState !== 'enabled'
+                                            : item.desiredState === 'enabled'
+                                        );
+                                        if (row)
+                                          void operate(async () => {
+                                            await setPublishedResourceEnabled(row, enabled);
+                                            await client.invalidateQueries({
+                                              queryKey: resourceScope
+                                            });
+                                          }, pkg);
+                                      }}
+                                    />
+                                  )}
+                                {pluginRows && (
+                                  <img className="plugin-row-chevron" src={chevron} alt="" />
+                                )}
+                              </>
+                            }
+                          />
+                        );
+                      })}
+                    </CapabilityList>
+                  ))}
                 </CatalogGroup>
                 {skillsThreeSection &&
                   (canBrowseCommunity &&

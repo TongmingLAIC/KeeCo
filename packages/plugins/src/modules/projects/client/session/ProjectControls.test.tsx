@@ -549,7 +549,9 @@ it('suppresses the dialog focus restore only for a created close, keeping it for
   // The dialog prefills the default workspace folder; clear it to take the plain-create path.
   fireEvent.change(screen.getByLabelText('工作区文件夹名'), { target: { value: '' } });
   fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
-  await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ id: 'plain-project', name: '项目' }));
+  await waitFor(() =>
+    expect(onCreated).toHaveBeenCalledWith({ id: 'plain-project', name: '项目' })
+  );
   // The parent closes in the created batch; that close must not refocus a trigger.
   rerender(<CreateProjectDialog open={false} {...props} />);
   expect(lastCapture()?.focusable).toMatchObject({ focusTriggerAfterClose: false });

@@ -788,14 +788,20 @@
   .workspace-leftbar:has(.workspace-rail) > .sess-history .sess-project-tree-mark {
     inline-size: var(--keeco-space-4);
   }
-  .workspace-leftbar:has(.workspace-rail) > .sess-history .sess-project-tree-row .sess-project-hover-actions {
+  .workspace-leftbar:has(.workspace-rail)
+    > .sess-history
+    .sess-project-tree-row
+    .sess-project-hover-actions {
     inset-inline-end: 0;
   }
   .workspace-leftbar:has(.workspace-rail) > .sess-history .sess-project-children {
     padding-inline: 0;
     margin-block: 0;
   }
-  .workspace-leftbar:has(.workspace-rail) > .sess-history .sess-project-nav .sess-history-pagination {
+  .workspace-leftbar:has(.workspace-rail)
+    > .sess-history
+    .sess-project-nav
+    .sess-history-pagination {
     margin-inline-start: calc(var(--keeco-sidebar-entry-indent) - var(--keeco-space-2));
   }
 }

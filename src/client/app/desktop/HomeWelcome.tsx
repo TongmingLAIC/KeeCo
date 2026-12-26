@@ -6,7 +6,10 @@ import { contributionEntries } from '@keeco/shared/pluginUI/discovery';
 import type { HomeShortcut } from '@keeco/shared/pluginUI/homeShortcut';
 import { Button, Dropdown, GlobalTagList } from '@keeco/components/basic';
 import { ApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
-import { CapabilityListSkeleton, CapabilityListItem } from '@keeco/components/advanced/market/CapabilityList';
+import {
+  CapabilityListSkeleton,
+  CapabilityListItem
+} from '@keeco/components/advanced/market/CapabilityList';
 import { LoadingLogo } from '@keeco/components/basic/LoadingLogo';
 import { applicationCatalog } from '@keeco/shared/applications/catalog';
 import {
@@ -404,17 +407,19 @@ export function HomeWelcome({
               />
             </nav>
           </section>
-        ) : cards.length > 0 && (
-          <section className="home-apps" aria-labelledby={heading}>
-            <h2 id={heading}>{interfaceCopy(recommended ? '推荐应用' : '最近常用')}</h2>
-            <nav aria-label={interfaceCopy('首页快捷入口')}>
-              <div className="capability-list-section">
-                <ul className="capability-list" data-layout={mode === 'list' ? 'list' : 'grid'}>
-                  {cards}
-                </ul>
-              </div>
-            </nav>
-          </section>
+        ) : (
+          cards.length > 0 && (
+            <section className="home-apps" aria-labelledby={heading}>
+              <h2 id={heading}>{interfaceCopy(recommended ? '推荐应用' : '最近常用')}</h2>
+              <nav aria-label={interfaceCopy('首页快捷入口')}>
+                <div className="capability-list-section">
+                  <ul className="capability-list" data-layout={mode === 'list' ? 'list' : 'grid'}>
+                    {cards}
+                  </ul>
+                </div>
+              </nav>
+            </section>
+          )
         )}
         {favorites.length > 0 && (
           <ContentLoadingIsolation quiet={!active || !!historyPending}>

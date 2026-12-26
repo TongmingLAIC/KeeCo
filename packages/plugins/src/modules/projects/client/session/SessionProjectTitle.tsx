@@ -80,18 +80,18 @@ function SessionProjectTitle({
     <>
       <Link
         className="sess-project-title"
-      to={projectManagementHref(projectId)}
-      title={name}
-      onClick={(event) => {
-        // The unified workspace opens the project details main tab in place;
-        // other hosts keep the projects window deep link in the href.
-        if (!panel) return;
-        event.preventDefault();
-        panel.openProject(projectId);
-      }}
-    >
-      <ProjectMark appearance={project?.appearance} size={16} />
-      <span>{name}</span>
+        to={projectManagementHref(projectId)}
+        title={name}
+        onClick={(event) => {
+          // The unified workspace opens the project details main tab in place;
+          // other hosts keep the projects window deep link in the href.
+          if (!panel) return;
+          event.preventDefault();
+          panel.openProject(projectId);
+        }}
+      >
+        <ProjectMark appearance={project?.appearance} size={16} />
+        <span>{name}</span>
       </Link>
       {showFolders && project && <ProjectFolderSummary project={project} compact />}
     </>

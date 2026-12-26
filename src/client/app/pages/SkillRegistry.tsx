@@ -222,7 +222,11 @@ export function InstalledSkillSection({
                       onClick={(event) => {
                         // Inside the market main tab the private router owns no
                         // /session route; hand the launch to the host router.
-                        if (hostNavigate('/session', { launchInstalledSkill: { ...row.nativeSelection, name: row.name } }))
+                        if (
+                          hostNavigate('/session', {
+                            launchInstalledSkill: { ...row.nativeSelection, name: row.name }
+                          })
+                        )
                           event.preventDefault();
                       }}
                     >

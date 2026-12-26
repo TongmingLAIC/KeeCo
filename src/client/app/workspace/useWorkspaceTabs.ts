@@ -86,7 +86,13 @@ export type SessionTab =
       categoryVersion?: number;
       seed?: string;
     }
-  | { key: 'project-details'; kind: 'project-details'; title: string; projectId?: string; tab?: string }
+  | {
+      key: 'project-details';
+      kind: 'project-details';
+      title: string;
+      projectId?: string;
+      tab?: string;
+    }
   | { key: 'materials'; kind: 'materials'; title: string; section?: string }
   // The KeeBot main tab: the retired /kee auxiliary views live here as its sub-tabs.
   | { key: 'kee'; kind: 'kee'; title: string; view?: string }
@@ -133,7 +139,10 @@ function sameDocumentTab(left: SessionTab, right: SessionTab): boolean {
     return left.file.documentId === right.file.documentId;
   return Boolean(left.file.attachmentId && left.file.attachmentId === right.file.attachmentId);
 }
-function closedAttribution(tab: SessionTab): { container?: WorkspaceContainerKey; panel?: 'terminal' } {
+function closedAttribution(tab: SessionTab): {
+  container?: WorkspaceContainerKey;
+  panel?: 'terminal';
+} {
   const route = workspaceSubRoute(tab);
   if (!route) return {};
   return { container: route.container, ...(route.panel ? { panel: route.panel } : {}) };
@@ -286,7 +295,12 @@ export function useWorkspaceTabs(
           previous.lastActive,
           previous.containers
         );
-        const base = { ...previous, tabs: view.tabs, active: view.active, lastActive: view.lastActive };
+        const base = {
+          ...previous,
+          tabs: view.tabs,
+          active: view.active,
+          lastActive: view.lastActive
+        };
         const draft = updater(base);
         if (draft === base) return previous;
         const next = normalizeWorkspaceView(
@@ -937,7 +951,9 @@ export function useWorkspaceTabs(
   }, [ensureContainer, update]);
   /** Query for the PR2 confirm dialog: the nested tabs a container close would dismiss. */
   const closeContainer = useCallback(
-    (key: string): { container: WorkspaceContainerKey; subTabs: SessionTab[]; keys: string[] } | undefined => {
+    (
+      key: string
+    ): { container: WorkspaceContainerKey; subTabs: SessionTab[]; keys: string[] } | undefined => {
       const containers = liveState.current.containers;
       if (key === 'editor-container') {
         const editor = containers.editor;
@@ -981,9 +997,7 @@ export function useWorkspaceTabs(
               ...editor,
               tree: {
                 ...editor.tree,
-                ...(patch.width !== undefined &&
-                Number.isFinite(patch.width) &&
-                patch.width > 0
+                ...(patch.width !== undefined && Number.isFinite(patch.width) && patch.width > 0
                   ? { width: patch.width }
                   : {}),
                 ...(patch.collapsed === undefined ? {} : { collapsed: patch.collapsed })
@@ -1009,7 +1023,8 @@ export function useWorkspaceTabs(
               terminalPanel: {
                 ...editor.terminalPanel,
                 ...patch,
-                ...(patch.height === undefined || (Number.isFinite(patch.height) && patch.height > 0)
+                ...(patch.height === undefined ||
+                (Number.isFinite(patch.height) && patch.height > 0)
                   ? {}
                   : { height: undefined })
               }

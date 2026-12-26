@@ -101,7 +101,8 @@ const positive = (value: unknown): value is number =>
 export function workspaceSubRoute(
   tab: Pick<SessionTab, 'kind'> & { provider?: string; resourceKind?: string }
 ): SubRoute | undefined {
-  if (tab.kind === 'project-file' || tab.kind === 'project-reference') return { container: 'editor' };
+  if (tab.kind === 'project-file' || tab.kind === 'project-reference')
+    return { container: 'editor' };
   if (tab.kind === 'resource' && tab.provider === 'terminal') return { container: 'terminal' };
   if (tab.kind === 'interaction-resource' && tab.resourceKind === 'browser')
     return { container: 'browser' };
@@ -347,12 +348,8 @@ export function normalizeWorkspaceView(
       editor !== undefined &&
       (editor.subTabs.some((tab) => tab.key === projectedActive) ||
         editor.terminalPanel.subTabs.some((tab) => tab.key === projectedActive));
-    const inBrowser = nextContainers.browser?.subTabs.some(
-      (tab) => tab.key === projectedActive
-    );
-    const inTerminal = nextContainers.terminal?.subTabs.some(
-      (tab) => tab.key === projectedActive
-    );
+    const inBrowser = nextContainers.browser?.subTabs.some((tab) => tab.key === projectedActive);
+    const inTerminal = nextContainers.terminal?.subTabs.some((tab) => tab.key === projectedActive);
     if (inEditor && editor) {
       topActive = editorContainerKey;
       editor.activeSub = projectedActive;
@@ -447,7 +444,8 @@ function descriptor(value: unknown): SessionTab | undefined {
     kind === 'settings' &&
     key === 'settings' &&
     (value.address === undefined ||
-      (text(value.address, 512) && /^\/(settings|notifications|profile)(\/|$|\?|#)/.test(value.address)))
+      (text(value.address, 512) &&
+        /^\/(settings|notifications|profile)(\/|$|\?|#)/.test(value.address)))
   )
     return {
       key,
@@ -468,9 +466,12 @@ function descriptor(value: unknown): SessionTab | undefined {
     };
   }
   try {
-    const restored = workspaceTabProvider(kind as string)?.descriptor(
-      { ...value, key, title, kind } as never
-    );
+    const restored = workspaceTabProvider(kind as string)?.descriptor({
+      ...value,
+      key,
+      title,
+      kind
+    } as never);
     if (restored && restored.kind === kind && text(restored.key) && text(restored.title, 1024))
       return restored;
   } catch {
@@ -575,9 +576,7 @@ function readEditorContainer(value: unknown): EditorContainerLayout | undefined 
       ...(panel && positive(panel.height) ? { height: panel.height } : {}),
       subTabs: panelSubs,
       activeSub:
-        panel && text(panel.activeSub) && panelKeys.has(panel.activeSub)
-          ? panel.activeSub
-          : null
+        panel && text(panel.activeSub) && panelKeys.has(panel.activeSub) ? panel.activeSub : null
     }
   };
 }
@@ -608,9 +607,7 @@ function closedEntryDescriptor(entry: unknown): ClosedEntry | undefined {
   if (!tab) return;
   const order = entry.order.slice(0, 512).filter((key): key is string => text(key, 512));
   const container =
-    entry.container === 'editor' ||
-    entry.container === 'browser' ||
-    entry.container === 'terminal'
+    entry.container === 'editor' || entry.container === 'browser' || entry.container === 'terminal'
       ? entry.container
       : undefined;
   const panel = entry.panel === 'terminal' && container === 'editor' ? 'terminal' : undefined;
@@ -677,7 +674,9 @@ function validateV2Layout(value: unknown): WorkspaceLayout | undefined {
       hasContainers = true;
     }
   }
-  const subKeys = new Set(containerSubTabs(hasContainers ? containers : undefined).map((tab) => tab.key));
+  const subKeys = new Set(
+    containerSubTabs(hasContainers ? containers : undefined).map((tab) => tab.key)
+  );
   const knownKey = (key: unknown): key is string =>
     text(key) &&
     (tabs.some((tab) => tab.key === key) ||
@@ -911,9 +910,7 @@ export function writeWorkspaceLayout(scope: string, layout: WorkspaceLayoutDraft
         version: 2,
         tabs: normalized.tabs,
         active: normalized.active,
-        ...(Object.keys(normalized.containers).length
-          ? { containers: normalized.containers }
-          : {}),
+        ...(Object.keys(normalized.containers).length ? { containers: normalized.containers } : {}),
         ...(normalized.lastActive !== undefined ? { lastActive: normalized.lastActive } : {}),
         full: layout.full === true,
         ...(layout.ratio !== undefined ? { ratio: layout.ratio } : {}),

@@ -80,13 +80,19 @@ export function WorkspaceCapabilityMenu({
     return expanded ? (
       button
     ) : (
-      <Tooltip {...workspaceRailTooltipProps} title={updatesLabel ? `${label} · ${updatesLabel}` : label}>
+      <Tooltip
+        {...workspaceRailTooltipProps}
+        title={updatesLabel ? `${label} · ${updatesLabel}` : label}
+      >
         {button}
       </Tooltip>
     );
   }
   return (
-    <Tooltip {...workspaceRailTooltipProps} title={updatesLabel ? `${label} · ${updatesLabel}` : label}>
+    <Tooltip
+      {...workspaceRailTooltipProps}
+      title={updatesLabel ? `${label} · ${updatesLabel}` : label}
+    >
       <SidebarLink
         kind="rail"
         to={to}

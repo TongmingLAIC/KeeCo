@@ -428,10 +428,7 @@
     font-size: var(--keeco-font-title);
     line-height: var(--keeco-leading-title);
   }
-  .capabilities-main
-    .plugin-directory[data-catalog]
-    .keeco-feature-action
-    > span:last-of-type {
+  .capabilities-main .plugin-directory[data-catalog] .keeco-feature-action > span:last-of-type {
     font-size: calc(var(--keeco-font-body) - 1px);
     line-height: var(--keeco-leading-control);
   }

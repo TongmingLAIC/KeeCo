@@ -34,7 +34,7 @@ export function MainTabSettings({ address }: { address?: string }) {
       <MemoryRouter key={address ?? ''} initialEntries={[address || '/settings']}>
         <div className="settings-panel-host">
           <SettingsCenter>
-            <Suspense fallback={<ContentState layout="fill" busy title='正在读取…' />}>
+            <Suspense fallback={<ContentState layout="fill" busy title="正在读取…" />}>
               <SettingsTabPage />
             </Suspense>
           </SettingsCenter>
@@ -45,9 +45,7 @@ export function MainTabSettings({ address }: { address?: string }) {
 }
 
 /** The router guard only tests context presence (`!= null`), not its value. */
-const OUTSIDE_ROUTER = null as unknown as ComponentProps<
-  typeof UNSAFE_LocationContext
->['value'];
+const OUTSIDE_ROUTER = null as unknown as ComponentProps<typeof UNSAFE_LocationContext>['value'];
 
 function SettingsTabPage(): ReactNode {
   const location = useLocation();
@@ -55,8 +53,7 @@ function SettingsTabPage(): ReactNode {
     return NotificationsPage ? <NotificationsPage /> : <UnavailableSurface />;
   if (location.pathname === '/settings/models') return <ModelSettingsPage />;
   if (location.pathname === '/settings/device-data') return <MobileDeviceData />;
-  if (location.pathname.startsWith('/settings/capabilities/'))
-    return <CapabilitiesPage embedded />;
+  if (location.pathname.startsWith('/settings/capabilities/')) return <CapabilitiesPage embedded />;
   if (location.pathname.startsWith('/profile')) return <ProfilePage />;
   // Legacy ?section= destinations keep redirecting inside the tab.
   const migrated = migratedSettingsHref(location.search);

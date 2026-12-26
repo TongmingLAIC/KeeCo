@@ -1,4 +1,12 @@
-import { act, cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor
+} from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { OfficeSheetEditor } from './OfficeStructuredEditors';
 import { OfficeViewActive } from './officeViewState';

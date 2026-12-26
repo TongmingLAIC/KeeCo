@@ -22,10 +22,7 @@ function modelLabel(row: UsageBreakdown) {
 export function ModelUsageSummary() {
   useInterfaceLanguage();
   const [days, setDays] = useState<(typeof windows)[number]>(30);
-  const usage = useSelfUsage(
-    { days, sections: 'totals,by_model' },
-    { staleTime: 60_000 }
-  );
+  const usage = useSelfUsage({ days, sections: 'totals,by_model' }, { staleTime: 60_000 });
   const locale = interfaceLocale();
   const amount = (value: number) => value.toLocaleString(locale);
   const models = [...(usage.data?.byModel ?? [])].sort(

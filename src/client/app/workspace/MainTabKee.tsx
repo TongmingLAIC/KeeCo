@@ -22,7 +22,7 @@ const kee = optionalContribution<WorkspaceKeePanelContribution>(
   )
 );
 const useKeeBinding: WorkspaceKeePanelContribution['useBinding'] =
-  kee?.useBinding ?? (() => ({} as WorkspaceKeeBinding));
+  kee?.useBinding ?? (() => ({}) as WorkspaceKeeBinding);
 
 /**
  * The session window's KeeBot main tab: the retired /kee auxiliary views
@@ -50,10 +50,7 @@ export function MainTabKee({
   const count: WorkspaceKeeCount = !running.isError
     ? { value: running.data?.agents.reduce((total, agent) => total + agent.taskCount, 0) }
     : { failed: true };
-  const changeView = useCallback(
-    (next: KeePanelSinkView) => onViewChange(next),
-    [onViewChange]
-  );
+  const changeView = useCallback((next: KeePanelSinkView) => onViewChange(next), [onViewChange]);
   const openConversation = useCallback(() => {
     const homeSessionId = binding.data?.homeSessionId;
     if (homeSessionId) navigate('/session/' + homeSessionId);

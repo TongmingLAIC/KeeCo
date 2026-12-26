@@ -135,7 +135,10 @@ export function WorkspaceSidebarHistory({
   const setHistoryDevice = onDeviceChange ?? setLocalDevice;
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [sidebarPending] = useState(false);
-  useEffect(() => onSidebarPendingChange?.(sidebarPending), [onSidebarPendingChange, sidebarPending]);
+  useEffect(
+    () => onSidebarPendingChange?.(sidebarPending),
+    [onSidebarPendingChange, sidebarPending]
+  );
   const catalog = useProjectsCatalog();
   const [cursor, setCursor] = useState<string>();
   const [loading, setLoading] = useState(false);
@@ -253,10 +256,7 @@ export function WorkspaceSidebarHistory({
     () =>
       loadedIdentity === identity
         ? sessions.filter(
-            (entry) =>
-              !entry.projectId &&
-              !entry.scheduledTask &&
-              entry.id !== keeHomeSessionId
+            (entry) => !entry.projectId && !entry.scheduledTask && entry.id !== keeHomeSessionId
           )
         : [],
     [sessions, identity, loadedIdentity, keeHomeSessionId]
@@ -425,7 +425,11 @@ export function WorkspaceSidebarHistory({
       <MobileHomeDevices variant="sidebar" selected={historyDevice} onSelect={setHistoryDevice} />
     ) : null;
   return (
-    <div className="sess-history-content" aria-hidden={hidden || undefined} inert={hidden || undefined}>
+    <div
+      className="sess-history-content"
+      aria-hidden={hidden || undefined}
+      inert={hidden || undefined}
+    >
       {mobile ? deviceSwitcher : null}
       {(mobile || showTools) && !historyDevice ? (
         <div className="sess-history-tools">

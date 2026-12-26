@@ -29,21 +29,23 @@ export function useInstalledCapabilityCounts(enabled: boolean) {
     enabled,
     queryKey: ['self-maas-providers'],
     queryFn: ({ signal }) =>
-      apiGet<unknown>('/api/self/v1/maas/providers', { signal }).then((rows) => {
-        const list = Array.isArray(rows)
-          ? rows
-          : rows && typeof rows === 'object'
-            ? ((rows as { data?: unknown[] }).data ?? [])
-            : [];
-        return list;
-      }, () => []),
+      apiGet<unknown>('/api/self/v1/maas/providers', { signal }).then(
+        (rows) => {
+          const list = Array.isArray(rows)
+            ? rows
+            : rows && typeof rows === 'object'
+              ? ((rows as { data?: unknown[] }).data ?? [])
+              : [];
+          return list;
+        },
+        () => []
+      ),
     retry: false
   });
   return {
     counts: {
-      plugins: new Set(
-        (plugins.data?.installations ?? []).map((row) => row.revision.packageKey)
-      ).size,
+      plugins: new Set((plugins.data?.installations ?? []).map((row) => row.revision.packageKey))
+        .size,
       skills: skills.data ? skills.data.data.length : 0,
       mcp: (mcp.data?.entries ?? []).filter((entry) => entry.kind !== 'discovered').length,
       models: (providers.data ?? []).filter((provider) => savedService(provider as never)).length

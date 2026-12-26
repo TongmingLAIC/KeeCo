@@ -27,7 +27,10 @@ it('keeps new conversations and resource handoffs inside Session', () => {
 });
 
 it('maps project references into dock panel requests and drops the retired overview tab', () => {
-  expect(projectPanelRequest('?project=owned-id')).toEqual({ projectId: 'owned-id', tab: undefined });
+  expect(projectPanelRequest('?project=owned-id')).toEqual({
+    projectId: 'owned-id',
+    tab: undefined
+  });
   expect(projectPanelRequest('?project=owned-id&tab=memory')).toEqual({
     projectId: 'owned-id',
     tab: 'memory'

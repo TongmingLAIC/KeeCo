@@ -252,17 +252,19 @@ export function MaterialCategories({
 }) {
   return (
     <>
-      {[...fileSections, ...knowledgeSections].filter(visibleSection).map(({ key, label, href, icon: Icon }) => (
-        <Link
-          key={key}
-          to={href}
-          aria-current={key === current ? 'page' : undefined}
-          onClick={() => onClick?.(href)}
-        >
-          <Icon size={20} />
-          {interfaceCopy(label)}
-        </Link>
-      ))}
+      {[...fileSections, ...knowledgeSections]
+        .filter(visibleSection)
+        .map(({ key, label, href, icon: Icon }) => (
+          <Link
+            key={key}
+            to={href}
+            aria-current={key === current ? 'page' : undefined}
+            onClick={() => onClick?.(href)}
+          >
+            <Icon size={20} />
+            {interfaceCopy(label)}
+          </Link>
+        ))}
     </>
   );
 }
