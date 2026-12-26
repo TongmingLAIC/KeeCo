@@ -1480,6 +1480,67 @@ describe('workflow runtime error code translations', () => {
   });
 });
 
+describe('agenda, collaboration and platform error code translations', () => {
+  it.each([
+    ['agenda_command_conflict', '原请求已创建日程'],
+    ['agenda_meeting_launch_unconfirmed', '会议打开结果尚未确认'],
+    ['agenda_write_conflict', '日程或来源已变化'],
+    ['agenda_write_unconfirmed', '日程操作结果尚未确认'],
+    ['collaboration_input_invalid', '追加消息参数无效'],
+    ['collaboration_runtime_cancelled', '已停止等待任务运行结果'],
+    ['collaboration_runtime_reconnecting', '会话更新连接已断开'],
+    ['collaboration_runtime_send_interrupted', '任务请求结果尚未确认'],
+    ['collaboration_runtime_timeout', '任务运行请求超时'],
+    ['collaboration_subscription_unavailable', '会话实时更新暂不可用'],
+    ['connector_registry_conflict', '连接器标识已注册'],
+    ['context_policy_unavailable', '记忆预览暂不可用'],
+    ['data_plugin_unavailable', '数据插件当前不可用'],
+    ['data_source_unavailable', '资料已移除或发生变化'],
+    ['duplicate_node', '该节点已是生效企业设备'],
+    ['local_owner_inactive', '本机所有者当前不可用'],
+    ['local_session_unavailable', '本机访问会话不可用'],
+    ['matter_retired', '事项已保留为只读历史'],
+    ['mobile_native_unavailable', '此功能暂不支持在手机上使用'],
+    ['model_not_configured', '尚未连接可用模型'],
+    ['not_queued', '消息已开始处理'],
+    ['office_key_required', '请重新打开文件后重试'],
+    ['office_read_only', '手机端只支持阅读'],
+    ['permission_escalation', '子任务权限不能超过委托者权限'],
+    ['plugin_unavailable', '插件暂不可用'],
+    ['policy_changed', '会话权限已变化'],
+    ['request_timeout', '读取超时'],
+    ['unsupported_major', '协议主版本不兼容'],
+    ['user_abandoned', '用户放弃了等待中的委托'],
+    ['whiteboard_lifecycle_unavailable', '白板插件暂不可用']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(409, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it.each([
+    ['request_timeout', 408, 'Request Timeout', '读取超时'],
+    ['local_session_unavailable', 401, 'Unauthorized', '本机访问会话不可用'],
+    ['duplicate_node', 409, 'Conflict', '该节点已是生效企业设备'],
+    ['matter_retired', 410, 'Gone', '事项已保留为只读历史'],
+    ['office_read_only', 403, 'Forbidden', '手机端只支持阅读'],
+    ['agenda_write_conflict', 409, 'Conflict', '日程或来源已变化'],
+    ['unsupported_major', 400, 'Bad Request', '协议主版本不兼容']
+  ])(
+    'falls back to the translation for %s without a server message',
+    async (code, status, statusText, phrase) => {
+      const i18n = setupI18n('zh-CN');
+      await i18n.changeLanguage('zh-CN');
+      const error = new ApiError(status, statusText, { code });
+      expect(error.message).toContain(phrase);
+      expect(error.message).not.toContain(statusText);
+    }
+  );
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
