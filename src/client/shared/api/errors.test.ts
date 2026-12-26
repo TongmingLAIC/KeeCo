@@ -89,6 +89,28 @@ describe('enterprise and identity error code translations', () => {
   });
 });
 
+describe('account participation error code translations', () => {
+  it.each([
+    ['context_unavailable', '当前工作空间不可用'],
+    ['context_pending', '邀请尚未接受'],
+    ['enterprise_authentication_required', '需要完成企业身份验证'],
+    ['context_selection_required', '请选择要进入的工作空间'],
+    ['context_switching_removed', '所选工作空间已切换或移除'],
+    ['personal_context_requires_deletion', '个人空间不能退出'],
+    ['last_administrator', '最后一位管理员']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'Account or resource authorization is not available.';
+    const nested = new ApiError(403, message, { error: { code, message } });
+    expect(nested.message).toContain(phrase);
+    expect(nested.message).not.toContain(message);
+    const flat = new ApiError(403, code, { error: code, code });
+    expect(flat.message).toContain(phrase);
+    expect(flat.message).not.toContain(code);
+  });
+});
+
 describe('availability and gateway key error code translations', () => {
   it.each([
     ['email_otp_unavailable', '当前部署未启用邮箱验证码登录'],
