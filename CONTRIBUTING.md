@@ -61,7 +61,9 @@ Add each new project skill only under `.agents/skills/<skill-name>/`. To make it
 
 ## Branches and pull requests
 
-In the upstream repository, `main` is the integration branch and the default target for pull requests (PRs). Keep `dev` for historical references only. Use `release` for release preparation and `master` for published code. All changes to `main`, `dev`, `release` and `master`, including version bumps and urgent fixes, must go through a PR. Direct pushes, force pushes and branch deletion are prohibited for all four.
+In the upstream repository, `main` is the integration branch and the default target for pull requests (PRs). Use `release` for release preparation and `master` for published code. All changes to these three branches, including version bumps and urgent fixes, must go through a PR. Direct pushes, force pushes and branch deletion are prohibited for all three.
+
+`dev` is retired and read-only. Move outstanding work to `main` by December 30, 2026. On December 31 (UTC+8), the retirement task may delete the remote `dev` branch only after verifying that `main` contains its entire history, no open PRs (including drafts) use it as their source or target, and the archive tag `archive/dev-20261231` points to its exact tip. If a check fails, keep the branch read-only. See the [migration notice](https://github.com/TongmingLAIC/KeeCo/issues/2297).
 
 When submitting a PR, name its source branch `<type>/<short-description>`. Choose the type that describes the main change. Write the description in lowercase letters and digits, with hyphens between words.
 
