@@ -1731,6 +1731,92 @@ describe('gateway, model policy and video task error code translations', () => {
   );
 });
 
+describe('tag, branding, artifact and provider error code translations', () => {
+  it.each([
+    ['invalid_tag_input', '标签输入内容无效'],
+    ['platform_catalog_permission_required', '需要平台目录管理权限'],
+    ['tags_permission_unavailable', '无法校验标签权限'],
+    ['tag_not_found', '标签不存在'],
+    ['tags_unavailable', '标签服务暂不可用'],
+    ['branding_forbidden', '管理网站外观的权限'],
+    ['branding_profile_invalid', '网站外观设置不符合要求'],
+    ['branding_asset_slot_invalid', '品牌图片位置无效'],
+    ['branding_asset_too_large', '超过该位置的体积上限'],
+    ['branding_upload_rate_limited', '上传过于频繁'],
+    ['branding_asset_not_found', '品牌图片不存在'],
+    ['branding_profile_not_found', '网站外观配置不存在'],
+    ['branding_host_unavailable', '站点不存在'],
+    ['branding_unavailable', '网站外观服务暂不可用'],
+    ['skill_read_canceled', '读取技能内容已取消'],
+    ['skill_read_timeout', '读取技能内容超时'],
+    ['community_authorization_required', '通过灵玑社区授权'],
+    ['community_not_connected', '启用灵玑社区并关联账号'],
+    ['artifact_gone', '文件已不可用'],
+    ['artifact_digest_mismatch', '文件内容校验不一致'],
+    ['artifact_write_failed', '文件写入失败'],
+    ['artifact_metadata_commit_failed', '文件记录保存失败'],
+    ['terminal_request_refused', '终端操作未完成'],
+    ['model_native_protocol_missing', '未配置原生协议'],
+    ['outbound_target_refused', '目标设备拒绝'],
+    ['outbound_target_unreachable', '无法连接目标设备'],
+    ['outbound_pairing_protocol_invalid', '配对响应不符合协议要求'],
+    ['outbound_enrollment_scope_unsupported', '仅支持通过配对注册'],
+    ['project_folder_unavailable', '在项目中关联可用的文件夹'],
+    ['project_directory_missing', '目录已移动或删除'],
+    ['project_directory_inaccessible', '无法读取这个目录'],
+    ['project_directory_denied', '不能作为项目目录'],
+    ['native_session_directory_unavailable', '未找到此会话的原项目目录'],
+    ['project_grant_expired', '本次确认已过期'],
+    ['project_directory_changed', '目录已发生变化'],
+    ['project_grant_unavailable', '目录授权已失效'],
+    ['project_access_unavailable', '暂时无法读取目录授权'],
+    ['provider_authentication_failed', '模型服务认证失败'],
+    ['provider_permission_denied', '无权调用此模型'],
+    ['provider_rate_limited', '模型服务限制了本次请求'],
+    ['provider_service_unavailable', '模型服务暂时不可用'],
+    ['provider_quota_exceeded', '模型服务额度不足'],
+    ['provider_context_exceeded', '超出模型的上下文容量'],
+    ['provider_subscription_invalid', '订阅或额度不可用'],
+    ['provider_redirect', '返回了重定向'],
+    ['provider_response_too_large', '响应过大'],
+    ['provider_invalid_tool_history', '工具调用历史无效'],
+    ['provider_empty_completion', '没有返回回复或工具调用'],
+    ['provider_stream_interrupted', '在完成前中断'],
+    ['provider_truncated', '达到长度上限'],
+    ['provider_refused', '模型拒绝了这次请求'],
+    ['provider_cancelled', '模型调用已取消'],
+    ['provider_native_required', '需要原生协议调用'],
+    ['provider_output_limit_exceeded', '输出长度超过模型服务允许的上限'],
+    ['provider_output_capacity_unknown', '无法确认模型服务的最大输出容量']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(409, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it.each([
+    ['tag_not_found', 404, 'Not Found', '标签不存在'],
+    ['branding_asset_too_large', 413, 'Payload Too Large', '超过该位置的体积上限'],
+    ['artifact_gone', 410, 'Gone', '文件已不可用'],
+    ['outbound_target_refused', 502, 'Bad Gateway', '目标设备拒绝'],
+    ['provider_authentication_failed', 401, 'Unauthorized', '模型服务认证失败'],
+    ['provider_rate_limited', 429, 'Too Many Requests', '模型服务限制了本次请求'],
+    ['terminal_request_refused', 403, 'Forbidden', '终端操作未完成']
+  ])(
+    'falls back to the translation for %s without a server message',
+    async (code, status, statusText, phrase) => {
+      const i18n = setupI18n('zh-CN');
+      await i18n.changeLanguage('zh-CN');
+      const error = new ApiError(status, statusText, { code });
+      expect(error.message).toContain(phrase);
+      expect(error.message).not.toContain(statusText);
+    }
+  );
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
