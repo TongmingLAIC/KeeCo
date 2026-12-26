@@ -2398,7 +2398,20 @@
     "delivery_not_found": "No delivered files were found for this delivery.",
     "resource_use_forbidden": "This account cannot use this resource. Check the authorization and try again.",
     "not_implemented": "This operation is not supported in the current environment.",
-    "transport_error": "The connection was interrupted. Try again shortly."
+    "transport_error": "The connection was interrupted. Try again shortly.",
+    "component_kind": "This connection configuration does not support this component type.",
+    "mcp_asset_missing": "The plugin package is missing its MCP configuration file.",
+    "size_limit": "The connection configuration exceeds the size limit.",
+    "artifact_unavailable": "The plugin files could not be read.",
+    "artifact_binding_changed": "The plugin files have changed. Refresh and try again.",
+    "artifact_bytes_changed": "The plugin file content has changed. Refresh and try again.",
+    "invalid_mcp_artifact": "The MCP configuration file is invalid. Check it and try again.",
+    "component_config_changed": "The connection configuration no longer matches this version. Refresh and try again.",
+    "transport_not_enabled": "This connection type is not supported yet.",
+    "package_path_denied": "The plugin package contains an invalid path.",
+    "package_resource_limit": "The plugin package resources exceed the limit.",
+    "package_bytes_changed": "The plugin package files have changed. Refresh and try again.",
+    "canceled": "The operation was canceled. Try again."
   },
   "skillHub": {
     "findings": {
