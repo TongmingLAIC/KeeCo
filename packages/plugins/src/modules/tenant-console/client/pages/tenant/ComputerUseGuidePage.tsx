@@ -82,6 +82,37 @@ const labels = (values: string[]) =>
   values.map((value) => capabilityNames[value] ?? '其他能力').join('、') || '无';
 const permissionName = (key: string) => permissionNames[key] ?? '其他权限';
 
+const driverFailureNames: Record<string, string> = {
+  not_a_regular_file: '驱动文件不可用，请核对驱动文件路径。',
+  not_executable: '驱动文件没有执行权限，请核对驱动文件权限。',
+  unreadable: '无法读取驱动文件，请核对驱动文件权限。',
+  digest_mismatch: '驱动文件的 SHA-256 不一致，请核对驱动版本后重启服务。',
+  computer_provider_unavailable: '电脑操作组件不可用，请检查服务配置后重启。'
+};
+
+function driverFailureText(failure: string | null | undefined): string {
+  if (!failure) return '请核对驱动文件、版本和 SHA-256 后重启服务。';
+  const reason = failure.split(':', 1)[0]?.trim() ?? '';
+  return driverFailureNames[reason] ?? '请核对驱动文件、版本和 SHA-256 后重启服务。';
+}
+
+function probeErrorText(probeError: string | null | undefined): string {
+  if (!probeError) return '尚未取得有效权限状态，请刷新复检。';
+  if (probeError === 'driver transport failure')
+    return '无法连接电脑操作驱动，请检查服务后刷新复检。';
+  return '能力探测失败，请检查电脑操作服务后刷新复检。';
+}
+
+function availabilityText(reason: string | null | undefined): string | undefined {
+  if (!reason) return undefined;
+  if (reason.startsWith('cua-driver TCC gate:'))
+    return '请在系统设置的「隐私与安全性」中为 KeeComputerUse 授予辅助功能和屏幕录制权限。';
+  if (reason === 'driver transport failure') return '无法连接电脑操作驱动，请检查服务后刷新复检。';
+  if (reason === 'no interaction provider composed in this profile')
+    return '当前部署尚未加载电脑操作能力，请检查服务配置。';
+  return '电脑操作暂不可用，请检查系统权限后刷新复检。';
+}
+
 function systemPermissions(status: ComputerUseStatus) {
   const { driver, composed, probeError } = status;
   const caps = driver?.verified && composed && !probeError ? status.capabilities : null;
@@ -171,13 +202,13 @@ function ComputerStatus({
     detail = '请在服务端配置驱动路径、版本和 SHA-256 后重启服务。';
   } else if (!driver?.verified) {
     message = '驱动未通过校验';
-    detail = driver?.failure || '请核对驱动文件、版本和 SHA-256 后重启服务。';
+    detail = driverFailureText(driver?.failure);
   } else if (!composed) {
     message = '电脑操作能力尚未加载';
     detail = status.composeBlockers?.join('；') || '请检查服务配置后重启。';
   } else if (probeError || !caps) {
     message = '能力探测失败';
-    detail = probeError || '尚未取得有效权限状态，请刷新复检。';
+    detail = probeErrorText(probeError);
   } else if (keeco === 'denied') {
     message = 'KeeCo 授权已拒绝';
     detail = '电脑操作已停止。';
@@ -503,7 +534,9 @@ function ComputerStatus({
                 <dt>当前可用性</dt>
                 <dd>
                   {caps.available ? '可用' : '不可用'}
-                  {!caps.available && caps.availabilityReason && <p>{caps.availabilityReason}</p>}
+                  {!caps.available && availabilityText(caps.availabilityReason) && (
+                    <p>{availabilityText(caps.availabilityReason)}</p>
+                  )}
                 </dd>
               </>
             )}
