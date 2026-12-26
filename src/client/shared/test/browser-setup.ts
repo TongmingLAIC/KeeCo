@@ -1,6 +1,11 @@
+import { configure } from '@testing-library/react';
 import { vi } from 'vitest';
 import { createRequire } from 'node:module';
 import { useId } from 'react';
+
+// Heavy jsdom/AntD mounts can take >1s on slower CI hosts while passing waits
+// still resolve on the first matching poll.
+configure({ asyncUtilTimeout: 5_000 });
 
 // rc-util hardcodes every generated ID to "test-id" in test mode. A Select
 // and Modal on the same page then share aria-labelledby and get the wrong

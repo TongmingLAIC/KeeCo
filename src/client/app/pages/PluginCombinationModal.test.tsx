@@ -414,7 +414,7 @@ describe('PluginCombinationModal market', () => {
     await waitFor(() => expect(screen.getByText('没有找到匹配的插件')).toBeTruthy());
     expect(screen.queryByText('没有更多了')).toBeNull();
     expect(screen.queryByRole('navigation', { name: '插件市场分页' })).toBeNull();
-  }, 15_000);
+  });
 
   it('filters to selected plugins and removes one without changing other selections', () => {
     const onChange = vi.fn();
