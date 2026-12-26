@@ -238,12 +238,60 @@ export async function inspectMcpHttpEndpoint(endpoint: string) {
   }
 }
 
+async function readBoundedRequestBody(
+  stream: ReadableStream<Uint8Array>,
+  maxBytes: number,
+  combinedSignal: AbortSignal,
+  isClosed: () => boolean
+): Promise<Uint8Array> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let done = false;
+  try {
+    for (;;) {
+      if (isClosed()) throw new McpBoundaryError('closed');
+      if (combinedSignal.aborted) throw new McpBoundaryError('http_transport_failure');
+      let onAbort: (() => void) | undefined;
+      let next: ReadableStreamReadResult<Uint8Array>;
+      try {
+        next = await Promise.race([
+          reader.read(),
+          new Promise<never>((_resolve, reject) => {
+            onAbort = () =>
+              reject(new McpBoundaryError(isClosed() ? 'closed' : 'http_transport_failure'));
+            combinedSignal.addEventListener('abort', onAbort, { once: true });
+          })
+        ]);
+      } finally {
+        if (onAbort) combinedSignal.removeEventListener('abort', onAbort);
+      }
+      if (next.done) {
+        done = true;
+        break;
+      }
+      const chunk = next.value;
+      if (total + chunk.byteLength > maxBytes) throw new McpBoundaryError('frame_limit');
+      total += chunk.byteLength;
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks, total);
+  } catch (error) {
+    if (error instanceof McpBoundaryError) throw error;
+    throw new McpBoundaryError(isClosed() ? 'closed' : 'http_transport_failure');
+  } finally {
+    if (!done) await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
+
 /** DNS checked then socket pinned to the verified address, preventing lookup/use rebinding. */
 export class McpPinnedHttp {
   readonly fetch: FetchLike;
   private readonly requests = new Map<ClientRequest, Promise<void>>();
   private readonly sockets = new Map<Socket, Promise<void>>();
   private readonly agent?: HttpAgent;
+  private readonly closeController = new AbortController();
   private closed = false;
   constructor(
     private readonly approved: Extract<ApprovedMcpConnection['transport'], { kind: 'http' }>,
@@ -284,7 +332,7 @@ export class McpPinnedHttp {
       } else {
         if (this.closed || signal.aborted) throw new McpBoundaryError('closed');
         if (req.signal.aborted) throw new McpBoundaryError('http_transport_failure');
-        const lookupSignal = AbortSignal.any([signal, req.signal]);
+        const lookupSignal = AbortSignal.any([signal, req.signal, this.closeController.signal]);
         let lookupTimer: ReturnType<typeof setTimeout> | undefined;
         let onLookupAbort: (() => void) | undefined;
         try {
@@ -333,8 +381,15 @@ export class McpPinnedHttp {
       const headers = new Headers(req.headers);
       for (const [name, value] of Object.entries(leaseHeaders)) headers.set(name, value);
       headers.set('host', url.host);
-      const body = req.body ? new Uint8Array(await req.arrayBuffer()) : undefined;
-      if (body && body.length > limits.maxFrameBytes) throw new McpBoundaryError('frame_limit');
+      const combined = AbortSignal.any([signal, req.signal, this.closeController.signal]);
+      const body = req.body
+        ? await readBoundedRequestBody(
+            req.body,
+            limits.maxFrameBytes,
+            combined,
+            () => this.closed || signal.aborted
+          )
+        : undefined;
       // The complete bounded body is already buffered. Match fetch's fixed-length
       // framing; some remote MCP gateways reset chunked JSON POST requests.
       if (body) {
@@ -343,7 +398,6 @@ export class McpPinnedHttp {
       }
       if (this.closed || signal.aborted) throw new McpBoundaryError('closed');
       return new Promise<Response>((resolve, reject) => {
-        const combined = AbortSignal.any([signal, req.signal]);
         const request = (url.protocol === 'https:' ? httpsRequest : httpRequest)(
           {
             hostname: address,
@@ -352,7 +406,7 @@ export class McpPinnedHttp {
             method: req.method,
             headers: Object.fromEntries(headers),
             signal: combined,
-            ...(url.protocol === 'https:' ? { servername: hostname } : {}),
+            ...(url.protocol === 'https:' && !isIP(hostname) ? { servername: hostname } : {}),
             agent: this.agent ?? false
           },
           (response) => {
@@ -424,6 +478,7 @@ export class McpPinnedHttp {
   }
   async close() {
     this.closed = true;
+    this.closeController.abort();
     const pending = [...this.requests];
     for (const [request] of pending) request.destroy();
     this.agent?.destroy();
