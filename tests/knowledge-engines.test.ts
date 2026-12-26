@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -388,5 +390,135 @@ describePg('embedded engine (PostgreSQL)', () => {
       code: 'resource_not_found'
     });
     await engine.deleteDataset(dataset);
+  });
+});
+
+describe('ragflow client transport hardening (real HTTP)', () => {
+  async function startServer(
+    handler: (req: IncomingMessage, res: ServerResponse) => void
+  ): Promise<{ url: string }> {
+    const server = createServer(handler);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const { port } = server.address() as AddressInfo;
+    cleanup.push(
+      () =>
+        new Promise<void>((resolve) => {
+          server.closeAllConnections?.();
+          server.close(() => resolve());
+        })
+    );
+    return { url: `http://127.0.0.1:${port}` };
+  }
+
+  it('refuses HTTP 307 cross-origin redirects without forwarding uploaded documents', async () => {
+    let sinkHits = 0;
+    const sink = await startServer((req, res) => {
+      sinkHits += 1;
+      req.resume();
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ code: 0, data: [{ id: 'hijacked-doc' }] }));
+    });
+    const redirector = await startServer((_req, res) => {
+      res.writeHead(307, { location: `${sink.url}/steal` });
+      res.end();
+    });
+
+    const engine = new RagflowKnowledgeEngine({
+      baseUrl: redirector.url,
+      apiKey: 'secret-key',
+      timeoutMs: 5000
+    });
+
+    await expect(
+      engine.uploadDocument(
+        { id: 'ds-1' },
+        { name: 'secret.txt', mimeType: 'text/plain', data: Buffer.from('PRIVATE_DOC') }
+      )
+    ).rejects.toThrow('redirect refused');
+    expect(sinkHits).toBe(0);
+  });
+
+  it('rejects oversized 2xx responses for both Content-Length and chunked transfer encoding', async () => {
+    const bigJson = JSON.stringify({ code: 0, data: { chunks: [{ content: 'A'.repeat(4096) }] } });
+    const smallJson = JSON.stringify({ code: 0, data: { chunks: [{ content: 'ok' }] } });
+
+    const server = await startServer((req, res) => {
+      const bodyChunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => bodyChunks.push(c));
+      req.on('end', () => {
+        const parsed = JSON.parse(Buffer.concat(bodyChunks).toString('utf8')) as {
+          question?: string;
+        };
+        if (parsed.question === 'cl-big') {
+          res.writeHead(200, {
+            'content-type': 'application/json',
+            'content-length': String(Buffer.byteLength(bigJson))
+          });
+          res.end(bigJson);
+          return;
+        }
+        if (parsed.question === 'chunked-big') {
+          res.writeHead(200, {
+            'content-type': 'application/json',
+            'transfer-encoding': 'chunked'
+          });
+          res.write(bigJson.slice(0, 512));
+          res.write(bigJson.slice(512, 2048));
+          res.end(bigJson.slice(2048));
+          return;
+        }
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(smallJson);
+      });
+    });
+
+    const engine = new RagflowKnowledgeEngine({
+      baseUrl: server.url,
+      apiKey: 'k',
+      timeoutMs: 5000,
+      maxResponseBytes: 1024
+    });
+
+    await expect(
+      engine.retrieve({ id: 'ds-1' }, { query: 'cl-big', topK: 5, filter: {} })
+    ).rejects.toThrow('response exceeded size limit');
+    await expect(
+      engine.retrieve({ id: 'ds-1' }, { query: 'chunked-big', topK: 5, filter: {} })
+    ).rejects.toThrow('response exceeded size limit');
+
+    const okHits = await engine.retrieve({ id: 'ds-1' }, { query: 'small', topK: 5, filter: {} });
+    expect(okHits).toHaveLength(1);
+    expect(okHits[0]!.text).toBe('ok');
+  });
+
+  it('encodes path segments and rejects dot-segment or empty identifiers', async () => {
+    const seenPaths: string[] = [];
+    const server = await startServer((req, res) => {
+      seenPaths.push(req.url ?? '');
+      req.resume();
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ code: 0, data: {} }));
+    });
+
+    const engine = new RagflowKnowledgeEngine({
+      baseUrl: server.url,
+      apiKey: 'k',
+      timeoutMs: 5000
+    });
+
+    await engine.updateChunk(
+      { id: '../admin' },
+      { id: 'doc/1' },
+      { id: 'c#1' },
+      { content: 'safe' }
+    );
+    expect(seenPaths).toEqual(['/api/v1/datasets/..%2Fadmin/documents/doc%2F1/chunks/c%231']);
+
+    await expect(
+      engine.updateDataset({ id: '..' }, { name: 'd', description: '', engineConfig: {} })
+    ).rejects.toThrow('invalid dataset id');
+    await expect(
+      engine.updateDataset({ id: '' }, { name: 'd', description: '', engineConfig: {} })
+    ).rejects.toThrow('invalid dataset id');
   });
 });
