@@ -38,5 +38,5 @@ export {
   splitContent
 } from './embedded-engine.js';
 export { FakeKnowledgeEngine } from './fake-engine.js';
-export { RagflowKnowledgeEngine } from './ragflow-engine.js';
+export { DEFAULT_RAGFLOW_MAX_RESPONSE_BYTES, RagflowKnowledgeEngine } from './ragflow-engine.js';
 export type { RagflowConfig } from './ragflow-engine.js';
