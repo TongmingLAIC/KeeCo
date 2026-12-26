@@ -598,10 +598,12 @@ export class LinkeeCommunity {
 
   async status(actor: CommunityActor, verify = true): Promise<CommunityStatus> {
     let saved = await this.readConnection(actor);
+    let unreachableRequest: string | undefined;
     if (verify && saved?.attempt) {
       try {
         await this.exchangeToken(actor, { authorize: true });
       } catch (error) {
+        unreachableRequest = saved.attempt.requestId;
         if (!(error instanceof CommunityError) || error.status !== 502) throw error;
       }
       saved = await this.readConnection(actor);
@@ -671,7 +673,10 @@ export class LinkeeCommunity {
               expiresAt: saved.attempt.expiresAt
             }
           : null,
-      authorizationNotice: saved?.notice ?? null,
+      authorizationNotice:
+        saved?.attempt && saved.attempt.requestId === unreachableRequest
+          ? 'unreachable'
+          : (saved?.notice ?? null),
       reconnectRequired: !!saved?.session && (!bound || saved.invalid),
       account: bound && !saved?.invalid ? (verifiedAccount ?? saved?.session?.user ?? null) : null,
       ...(bound && saved?.session?.team ? { team: saved.session.team } : {}),
@@ -799,9 +804,7 @@ export class LinkeeCommunity {
       if (
         authorize &&
         !attach &&
-        (!attempt ||
-          Date.parse(attempt.expiresAt) <= Date.now() ||
-          !this.sites.some((s) => s.publishOrigin === attempt.origin))
+        (!attempt || !this.sites.some((s) => s.publishOrigin === attempt.origin))
       ) {
         return attempt ? { ...saved, attempt: null, notice: 'expired' } : undefined;
       }
