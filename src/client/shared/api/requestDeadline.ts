@@ -1,3 +1,5 @@
+import { interfaceCopy } from '../interfaceCopy';
+
 /** Bound a complete operation, including body reads and transports that ignore abort. */
 export async function withRequestDeadline<T>(
   signal: AbortSignal | null | undefined,
@@ -15,7 +17,7 @@ export async function withRequestDeadline<T>(
   const onAbort = () => rejectAbort(controller.signal.reason);
   controller.signal.addEventListener('abort', onAbort, { once: true });
   const timer = setTimeout(
-    () => controller.abort(new DOMException('Request deadline exceeded', 'TimeoutError')),
+    () => controller.abort(new DOMException(interfaceCopy('请求超时，请重试。'), 'TimeoutError')),
     timeoutMs
   );
   try {

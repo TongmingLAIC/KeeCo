@@ -112,6 +112,8 @@ const inactivePage = (status?: string) =>
   !!status && ['closed', 'unavailable', 'quarantined', 'draining'].includes(status);
 const lostAccess = (cause: unknown) =>
   cause instanceof ApiError && [401, 403, 404].includes(cause.status);
+const failureText = (cause: unknown) =>
+  cause instanceof Error || cause instanceof DOMException ? cause.message : String(cause);
 
 type WheelInput = {
   axis: 'x' | 'y';
@@ -774,7 +776,7 @@ export function InteractionView({
           [0, 408, 429].includes(cause.status) ||
           cause.status >= 500;
         setLaneStatus(retryable ? 'idle' : 'unavailable');
-        setError(cause instanceof Error ? cause.message : String(cause));
+        setError(failureText(cause));
         if (
           layout === 'workspace' &&
           !stopRequested.current &&
@@ -1158,8 +1160,7 @@ export function InteractionView({
         deferredRefreshRef.current = true;
         return;
       }
-      if (generation === viewGeneration.current)
-        setError(cause instanceof Error ? cause.message : String(cause));
+      if (generation === viewGeneration.current) setError(failureText(cause));
     }
   }, [probeState, abortStateProbe]);
   refreshStateRef.current = refreshState;
@@ -1189,8 +1190,7 @@ export function InteractionView({
         deferredObservationRef.current = true;
         return;
       }
-      if (generation === viewGeneration.current)
-        setError(cause instanceof Error ? cause.message : String(cause));
+      if (generation === viewGeneration.current) setError(failureText(cause));
     }
   }, [resourceId, layout, resourceKind, acceptObservation]);
   refreshObservationRef.current = refreshObservation;
@@ -1263,7 +1263,7 @@ export function InteractionView({
         if (generation === viewGeneration.current && !browserWorkspace) await refreshObservation();
       })
       .catch((cause) => {
-        if (isTakeoverOwner()) setError(cause instanceof Error ? cause.message : String(cause));
+        if (isTakeoverOwner()) setError(failureText(cause));
       })
       .finally(() => {
         if (transferInFlight.current?.promise === promise) transferInFlight.current = null;
@@ -1375,7 +1375,7 @@ export function InteractionView({
             setControllerToken(null);
             setLeaseKeepalive(false);
           }
-          setError(cause instanceof Error ? cause.message : String(cause));
+          setError(failureText(cause));
           if (generation === viewGeneration.current) await refreshState();
         })
         .finally(() => {
@@ -1420,7 +1420,7 @@ export function InteractionView({
       onStopped?.();
       await refreshState();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(failureText(cause));
     } finally {
       setBusy(false);
     }
@@ -1502,7 +1502,7 @@ export function InteractionView({
       } catch (cause) {
         if (epoch !== inputEpoch.current) return;
         inputEpoch.current++;
-        setError(cause instanceof Error ? cause.message : String(cause));
+        setError(failureText(cause));
       } finally {
         setBusy(false);
       }
@@ -1560,7 +1560,7 @@ export function InteractionView({
           await refreshObservation();
           setLastOutcome('页面已变化，标注未记录——已重新观察，请重新选择目标。');
         } else {
-          setError(cause instanceof Error ? cause.message : String(cause));
+          setError(failureText(cause));
         }
         return false;
       } finally {
@@ -1723,7 +1723,7 @@ export function InteractionView({
         .catch((cause) => {
           if (inputEpoch.current === epoch) {
             inputEpoch.current++;
-            setError(cause instanceof Error ? cause.message : String(cause));
+            setError(failureText(cause));
           }
         });
       return inputQueue.current;
@@ -1959,7 +1959,7 @@ export function InteractionView({
       .catch((cause) => {
         if (inputEpoch.current === epoch) {
           inputEpoch.current++;
-          setError(cause instanceof Error ? cause.message : String(cause));
+          setError(failureText(cause));
         }
       });
   };
@@ -2090,7 +2090,7 @@ export function InteractionView({
       } catch (cause) {
         if (epoch === inputEpoch.current) {
           inputEpoch.current++;
-          setError(cause instanceof Error ? cause.message : String(cause));
+          setError(failureText(cause));
         }
       } finally {
         setBusy(false);
@@ -2289,8 +2289,7 @@ export function InteractionView({
             return !failure;
           })
           .catch((cause) => {
-            if (phase !== 'cancel' && epoch === inputEpoch.current)
-              setError(cause instanceof Error ? cause.message : String(cause));
+            if (phase !== 'cancel' && epoch === inputEpoch.current) setError(failureText(cause));
             return false;
           });
         if (phase === 'end' || phase === 'cancel') return work.finally(finish);
@@ -2749,9 +2748,7 @@ export function InteractionView({
                     onClick={() => {
                       setBusy(true);
                       void onReopen(address)
-                        .catch((cause) =>
-                          setError(cause instanceof Error ? cause.message : String(cause))
-                        )
+                        .catch((cause) => setError(failureText(cause)))
                         .finally(() => setBusy(false));
                     }}
                   >

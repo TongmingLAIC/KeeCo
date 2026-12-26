@@ -1783,6 +1783,25 @@ it('recovers the same account’s existing takeover if another window acquired i
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
+it('names a view negotiation deadline in the UI language instead of the English abort message', async () => {
+  vi.useFakeTimers();
+  installFetchRoutes({ transport: 'cdp-screencast', mode: 'agent', waitingOn: 'nothing' });
+  const route = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((input: unknown, init?: RequestInit) =>
+    String(input).endsWith('/view') ? new Promise(() => {}) : route(input, init)
+  );
+  try {
+    render(<InteractionView resourceId="r1" />);
+    await act(async () => {});
+    await act(async () => vi.advanceTimersByTimeAsync(15000));
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toBe('请求超时，请重试。');
+    expect(alert.textContent).not.toContain('Request deadline exceeded');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('names a view negotiation refusal in the UI language instead of the English server message', async () => {
   installFetchRoutes({ transport: 'cdp-screencast', mode: 'agent', waitingOn: 'nothing' });
   const route = fetchMock.getMockImplementation()!;

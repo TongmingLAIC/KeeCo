@@ -449,6 +449,31 @@ describe('native observation presentation', () => {
   });
 });
 
+it('names a stalled view negotiation in the UI language after its deadline', async () => {
+  vi.useFakeTimers();
+  try {
+    fetchMock.mockImplementationOnce(() => new Promise(() => {}));
+    const pending = interactionsApi.view('r1', {
+      clientKind: 'web',
+      presentation: {
+        pointer: true,
+        keyboard: true,
+        touch: false,
+        viewport: { width: 800, height: 600 },
+        rendersImages: true
+      }
+    });
+    const rejected = pending.catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(15000);
+    const error = await rejected;
+    expect(error).toBeInstanceOf(DOMException);
+    expect((error as DOMException).message).toBe('请求超时，请重试。');
+    expect((error as DOMException).message).not.toContain('Request deadline exceeded');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('bounds a stalled watch handshake and closes the old socket before retry', async () => {
   vi.useFakeTimers();
   try {
