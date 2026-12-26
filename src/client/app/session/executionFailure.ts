@@ -122,6 +122,8 @@ function browserFailureText(message: string, failureCode?: string): string | und
   if (json.startsWith('{')) {
     try {
       const refusal = JSON.parse(json) as { code?: string; message?: string; recovery?: string };
+      if (refusal.code === 'capacity_exceeded' || refusal.code === 'resource_busy')
+        code = refusal.code;
       if (refusal.code === 'resource_busy') {
         if (
           refusal.recovery === 'restore_browser_connection' ||
@@ -147,6 +149,12 @@ function browserFailureText(message: string, failureCode?: string): string | und
       return interfaceCopy('当前标签页的连接已失效。请重新连接该标签页后继续。');
     case 'browser_control_held':
       return interfaceCopy('浏览器正在由人工控制。请在浏览器面板选择「交还给智能体」后继续。');
+    case 'capacity_exceeded':
+      return interfaceCopy(
+        '当前节点可同时打开的页面已达上限。请关闭不需要的页面或停止一个资源后重试。'
+      );
+    case 'resource_busy':
+      return interfaceCopy('资源正被占用，请稍后重试。');
     default:
       return undefined;
   }
