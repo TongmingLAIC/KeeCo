@@ -1,4 +1,5 @@
 import type { DesktopLocalFiles } from '@keeco/contracts';
+import { interfaceCopy } from '../interfaceCopy';
 /**
  * Structural view of the desktop host bridge (`window.keecoHost`).
  *
@@ -144,6 +145,44 @@ export function readHostBridge(target: unknown = globalThis): HostBridge | null 
 
 export type HostTone = 'ready' | 'pending' | 'warning' | 'offline';
 
+// Mirrors the desktop startup guidance titles; an unknown code never becomes UI copy.
+const startupFailureTitles: Readonly<Record<string, string>> = {
+  desktop_data_root_unwritable: '无法写入数据文件夹',
+  desktop_data_root_not_absolute: '找不到指定的数据文件夹',
+  desktop_template_missing: '安装文件不完整',
+  desktop_backend_missing: '安装文件不完整',
+  desktop_node_binary_required: '安装文件不完整',
+  desktop_renderer_missing: '缺少工作区界面文件',
+  desktop_node_runtime_missing: '缺少本地运行组件',
+  backend_spawn_failed: '本地服务无法启动',
+  backend_stop_pending: '上一次启动仍在结束',
+  backend_start_timeout: '打开工作区超时',
+  backend_exited: '工作区未能打开',
+  backend_crash_loop: '本地服务多次中断',
+  desktop_config_invalid: '无法读取启动配置',
+  desktop_config_missing: '无法读取启动配置',
+  desktop_config_mismatch: '启动配置中的地址不一致',
+  desktop_port_unavailable: '无法建立本机连接',
+  desktop_arg_invalid: '启动选项无效',
+  renderer_load_failed: '无法显示工作区',
+  host_key_unavailable: '无法使用系统钥匙库',
+  local_key_locked: '无法使用系统钥匙库',
+  local_key_unavailable: '工作区密钥暂不可用',
+  local_disk_full: '可用磁盘空间不足',
+  local_data_in_use: '工作区正被占用',
+  local_data_readonly: '工作区资料只读',
+  local_data_newer: '这份资料需要更新版本的 KeeCo',
+  local_data_check_failed: '工作区资料未通过检查',
+  local_data_upgrade_failed: '工作区资料升级中断',
+  local_port_in_use: '本地连接已被占用',
+  desktop_start_failed: '工作区未能打开'
+};
+
+function startupFailureTitle(code: string | undefined): string {
+  const title = code ? startupFailureTitles[code] : undefined;
+  return interfaceCopy(title ?? '启动未完成，原因未知');
+}
+
 /**
  * One display line for the desktop header chip. `null` means "no host here";
  * the caller then renders nothing at all rather than implying a local backend.
@@ -179,7 +218,7 @@ export function hostSummary(
       ...base,
       label: '本机服务启动失败',
       tone: 'warning',
-      title: `${base.title}；${status.backend.lastError?.code ?? '未知错误'}`
+      title: `${base.title}；${startupFailureTitle(status.backend.lastError?.code)}`
     };
   }
   if (phase === 'stopped' || phase === 'stopping') {
