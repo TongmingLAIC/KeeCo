@@ -1337,6 +1337,149 @@ describe('session, genui, peer and community error code translations', () => {
   );
 });
 
+describe('session, identity and management error code translations', () => {
+  it.each([
+    ['account_id_unavailable', '无法读取成员的统一账号 ID'],
+    ['account_provider_unavailable', '该登录方式尚未接入账号认证'],
+    ['account_resource_unavailable', '账号使用身份暂不可用'],
+    ['credential_owner_required', '统一账号密码由账号本人管理'],
+    ['credential_delivery_unavailable', '没有可交付的成员临时密码'],
+    ['member_invitation_required', '企业成员请通过邀请码或目录同步加入'],
+    ['member_state_changed', '成员不存在或状态已变更'],
+    ['member_not_found', '成员不存在'],
+    ['enterprise_access_retired', '企业资源权限由管理员分配'],
+    ['external_agent_setup_failed', '操作未完成'],
+    ['grant_exists', '此智能体已有授权'],
+    ['invalid_grant', '请确认授权范围和企业成员'],
+    ['execution_changed', '任务状态已变化'],
+    ['execution_not_found', '未找到此任务'],
+    ['fork_not_found', '分支不存在'],
+    ['fork_origin_not_found', '该会话不是分支'],
+    ['not_a_fork_of_this_session', '该会话不是此来源的分支'],
+    ['reply_not_found', '回复不存在或无权访问'],
+    ['resident_agent_unavailable', '常驻智能体暂时不可用'],
+    ['resident_session_protected', '常驻智能体的主会话'],
+    ['node_not_found', '该账号下没有此节点'],
+    ['node_revoke_conflict', '撤销未生效'],
+    ['workflow_catalog_query_invalid', '工作流目录分页参数无效'],
+    ['plugin_configuration_unavailable', '配置存储或加密服务不可用'],
+    ['plugin_control_unsettled', '操作未确认，请刷新状态后重试'],
+    ['plugin_management_denied', '当前身份没有此宿主的插件管理权限'],
+    ['plugin_read_denied', '需要当前企业的插件读取权限'],
+    ['personal_space_exists', '个人空间已存在'],
+    ['personal_provision_unavailable', '账号服务暂不可用'],
+    ['source_identity_changed', '账号身份已变化'],
+    ['control_conflict', '该请求已变化，请刷新后重试'],
+    ['cursor_invalid', '会话列表已变化，请刷新后重试'],
+    ['queue_capacity_exceeded', '待处理输入已达资源上限'],
+    ['execution_service_conflict', '此会话仍有其他服务负责的任务'],
+    ['debug_quota_exceeded', '调试任务并发已达上限'],
+    ['goal_state_changed', '目标状态、授权或有效期已变化'],
+    ['session_not_writable', '会话不可写入'],
+    ['last_owner', '最后一个所有者'],
+    ['submission_conflict', '同一提交凭据已受理过不同内容'],
+    ['submission_not_found', '该提交凭据不存在'],
+    ['draft_expired', '提交凭据不存在或已过期'],
+    ['target_settled', '目标运行已结束'],
+    ['plan_review_invalid', '请在同一会话中以执行方式确认方案'],
+    ['plan_review_stale', '方案或会话已变化'],
+    ['invalid_discussion', '参与方发言需要已打开的共同会话'],
+    ['invalid_discussion_review', '请选择一条成员发言和一个智能体'],
+    ['discussion_audience_changed', '参与方已变'],
+    ['discussion_reference_changed', '原发言无法引用或已有更正'],
+    ['discussion_review_origin_required', '请从受托核对的原发言重新委托'],
+    ['discussion_review_unavailable', '当前宿主无法核验这条发言的执行权限'],
+    ['document_context_unsupported', '文档修改引用请作为下一轮发送'],
+    ['model_budget_unsupported', '只能为新发起的原生任务设置模型预算'],
+    ['session_command_argument_required', '请在命令后写下要处理的内容'],
+    ['session_command_client_required', '此命令需要在输入框中发送才能执行'],
+    ['session_command_incompatible_selection', '目标请使用原生助手或智能体'],
+    ['steer_annotations_invalid', '目标标注格式不正确'],
+    ['steer_content_invalid', '运行中补充内容需要文本或目标标注'],
+    ['steer_execution_options_unsupported', '更改执行选项的内容请作为下一轮发送'],
+    ['steer_requires_next_turn', '请保留在队列中处理'],
+    ['goal_launch_failed', '任务内容已保存，但目标没有启动'],
+    ['goal_launch_refused', '会话已暂停，请先继续会话再设置目标'],
+    ['invalid_title', '标题不能为空'],
+    ['compaction_unavailable', '模型压缩服务暂不可用'],
+    ['genui_invalid_protocol', '协议不可用或参数不符合协议'],
+    ['interaction_unavailable', '交互服务暂时不可用'],
+    ['model_assets_managed_in_community', '统一模型资产已迁移至社区 Model Hub'],
+    ['manifest_not_found', '交付清单不存在'],
+    ['no_channel', '该交付目标尚无已接入的真实通道'],
+    ['not_approved', '清单尚未获批，不能执行'],
+    ['gateway_key_transfer_unavailable', '二维码已失效'],
+    ['invalid_key_scopes', '请填写名称、至少一个模型和有效期'],
+    ['audit_query_invalid', '审计查询条件无效'],
+    ['audit_unavailable', '审计记录暂不可用'],
+    ['corp_id_required', '企业标识不能为空'],
+    ['device_blocked', '此设备已被禁止访问'],
+    ['highlight_invalid', '请检查重点内容'],
+    ['intent_invalid', '请检查建议内容'],
+    ['invalid_alias', '历史入口不合法'],
+    ['invalid_management_request', '请选择有效的管理范围'],
+    ['invalid_management_tab', '管理请求无效'],
+    ['invalid_preview_cursor', '预览游标无效'],
+    ['invalid_session_filter', '一次最多查询 200 个会话'],
+    ['management_denied', '管理权限'],
+    ['management_scope_mismatch', '管理范围'],
+    ['invalid_console_installation', '请选择有效的管理范围和安装操作'],
+    ['connected_model_inference_budget_exhausted', '推理次数已达上限'],
+    ['tenant_not_eligible', '个人或平台空间']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(409, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it.each([
+    ['personal_space_exists', 409, 'Conflict', '个人空间已存在'],
+    ['source_identity_changed', 403, 'Forbidden', '账号身份已变化'],
+    ['submission_not_found', 404, 'Not Found', '该提交凭据不存在'],
+    ['connected_model_inference_budget_exhausted', 429, 'Too Many Requests', '推理次数已达上限']
+  ])(
+    'falls back to the translation for %s without a server message',
+    async (code, status, statusText, phrase) => {
+      const i18n = setupI18n('zh-CN');
+      await i18n.changeLanguage('zh-CN');
+      const error = new ApiError(status, statusText, { code });
+      expect(error.message).toContain(phrase);
+      expect(error.message).not.toContain(statusText);
+    }
+  );
+});
+
+describe('workflow runtime error code translations', () => {
+  it.each([
+    ['debug_history_unavailable', '调试历史服务不可用'],
+    ['graph_deadline', '执行超时'],
+    ['graph_receipt_invalid', '工作流结果无法确认'],
+    ['graph_state_invalid', '工作流状态无效'],
+    ['graph_context_unavailable', '工作流上下文暂不可用'],
+    ['graph_steer_context_unavailable', '补充内容未保留'],
+    ['graph_tool_not_allowed', '未声明此工具操作'],
+    ['binding_version_revoked', '插件版本已撤销'],
+    ['publication_not_found', '发布版本不存在'],
+    ['publication_not_approved', '发布版本尚未获批'],
+    ['plugin_operation_canceled', '操作已停止'],
+    ['execution_target_unavailable', '执行目标不可用'],
+    ['workflow_authorization_refused', '授权校验未通过'],
+    ['workflow_storage_unavailable', '工作流存储暂不可用'],
+    ['workflow_task_canceled', '子任务已停止'],
+    ['workflow_task_failed', '子任务执行失败']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(409, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');
