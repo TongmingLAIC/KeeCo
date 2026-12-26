@@ -113,9 +113,23 @@ export function createZipCodec(
     return normalized;
   }
 
+  function dataDescriptorMatches(
+    data: Uint8Array,
+    offset: number,
+    entry: { crc32: number; compressedSize: number; uncompressedSize: number }
+  ): boolean {
+    return (
+      readU32(data, offset) === entry.crc32 &&
+      readU32(data, offset + 4) === entry.compressedSize &&
+      readU32(data, offset + 8) === entry.uncompressedSize
+    );
+  }
+
   function readLocalRecord(
     data: Uint8Array,
     offset: number,
+    cdOffset: number,
+    cdEnd: number,
     entry: {
       name: string;
       nameBytes: Uint8Array;
@@ -188,6 +202,11 @@ export function createZipCodec(
       );
     }
     const headerEnd = offset + 30 + nameLength + extraLength;
+    if (headerEnd > data.length) {
+      throw new PackageError('packageInvalid', 'ZIP local header is truncated.', {
+        name: entry.name
+      });
+    }
     let dataEnd = headerEnd + entry.compressedSize;
     if (entry.flagBits & FLAG_DATA_DESCRIPTOR) {
       if (dataEnd + 12 > data.length) {
@@ -196,10 +215,33 @@ export function createZipCodec(
         });
       }
       const hasSignature = readU32(data, dataEnd) === DATA_DESC_SIG;
-      dataEnd += hasSignature ? 16 : 12;
+      if (
+        hasSignature &&
+        dataEnd + 16 <= data.length &&
+        dataDescriptorMatches(data, dataEnd + 4, entry)
+      ) {
+        dataEnd += 16;
+      } else if (dataDescriptorMatches(data, dataEnd, entry)) {
+        dataEnd += 12;
+      } else if (hasSignature && dataEnd + 16 > data.length) {
+        throw new PackageError('packageInvalid', 'ZIP data descriptor is truncated.', {
+          name: entry.name
+        });
+      } else {
+        throw new PackageError(
+          'packageRejected',
+          'ZIP data descriptor does not match the central directory.',
+          { name: entry.name }
+        );
+      }
     }
     if (dataEnd > data.length) {
       throw new PackageError('packageInvalid', 'ZIP local data exceeds the archive.', {
+        name: entry.name
+      });
+    }
+    if (offset < cdEnd && dataEnd > cdOffset) {
+      throw new PackageError('packageInvalid', 'ZIP local record overlaps the central directory.', {
         name: entry.name
       });
     }
@@ -217,10 +259,17 @@ export function createZipCodec(
     if (readU16(data, eocd + 4) !== 0 || readU16(data, eocd + 6) !== 0) {
       throw new PackageError('packageRejected', 'Multi-disk ZIP archives are rejected.');
     }
+    const diskEntryCount = readU16(data, eocd + 8);
     const entryCount = readU16(data, eocd + 10);
     const cdSize = readU32(data, eocd + 12);
     const cdOffset = readU32(data, eocd + 16);
     const commentLength = readU16(data, eocd + 20);
+    if (diskEntryCount !== entryCount) {
+      throw new PackageError(
+        'packageInvalid',
+        'ZIP central directory entry count is inconsistent.'
+      );
+    }
     if (entryCount > MAX_ZIP_ENTRIES) {
       throw new PackageError('packageRejected', `Package has too many parts (${entryCount}).`);
     }
@@ -230,12 +279,16 @@ export function createZipCodec(
         'ZIP64 packages are not accepted in this kernel profile.'
       );
     }
+    const cdEnd = cdOffset + cdSize;
+    if (cdOffset > eocd || cdEnd > eocd) {
+      throw new PackageError('packageInvalid', 'ZIP central directory bounds are invalid.');
+    }
     const entries: ZipEntry[] = [];
     const seen = new Set<string>();
     let cursor = cdOffset;
     let uncompressedTotal = 0;
     for (let index = 0; index < entryCount; index += 1) {
-      if (cursor + 46 > data.length || readU32(data, cursor) !== CENTRAL_SIG) {
+      if (cursor + 46 > cdEnd || readU32(data, cursor) !== CENTRAL_SIG) {
         throw new PackageError('packageInvalid', 'ZIP central directory is corrupt.');
       }
       const versionMadeBy = readU16(data, cursor + 4);
@@ -253,13 +306,14 @@ export function createZipCodec(
       const internalAttr = readU16(data, cursor + 36);
       const externalAttr = readU32(data, cursor + 38);
       const localOffset = readU32(data, cursor + 42);
+      const nextCursor = cursor + 46 + nameLength + extraLength + commentLen;
+      if (nextCursor > cdEnd) {
+        throw new PackageError('packageInvalid', 'ZIP central directory entry is truncated.');
+      }
       const nameBytes = data.subarray(cursor + 46, cursor + 46 + nameLength);
       const extra = data.subarray(cursor + 46 + nameLength, cursor + 46 + nameLength + extraLength);
-      const comment = data.subarray(
-        cursor + 46 + nameLength + extraLength,
-        cursor + 46 + nameLength + extraLength + commentLen
-      );
-      cursor += 46 + nameLength + extraLength + commentLen;
+      const comment = data.subarray(cursor + 46 + nameLength + extraLength, nextCursor);
+      cursor = nextCursor;
       const rawName = decodeName(nameBytes, Boolean(flagBits & FLAG_UTF8));
       if (rawName.endsWith('/')) {
         continue;
@@ -283,10 +337,15 @@ export function createZipCodec(
       if (uncompressedSize > MAX_PART_BYTES) {
         throw new PackageError('packageRejected', `Part ${name} exceeds the size limit.`);
       }
+      if (compressionMethod === METHOD_STORE && compressedSize !== uncompressedSize) {
+        throw new PackageError(
+          'packageInvalid',
+          `Stored part ${name} has mismatched compressed and uncompressed sizes.`
+        );
+      }
       if (
         uncompressedSize > 0 &&
-        compressedSize > 0 &&
-        uncompressedSize / compressedSize > MAX_COMPRESSION_RATIO
+        (compressedSize === 0 || uncompressedSize / compressedSize > MAX_COMPRESSION_RATIO)
       ) {
         throw new PackageError(
           'packageRejected',
@@ -297,7 +356,7 @@ export function createZipCodec(
       if (uncompressedTotal > MAX_UNCOMPRESSED_BYTES) {
         throw new PackageError('packageRejected', 'Package uncompressed size exceeds the limit.');
       }
-      const local = readLocalRecord(data, localOffset, {
+      const local = readLocalRecord(data, localOffset, cdOffset, cdEnd, {
         name,
         nameBytes,
         crc32: checksum,
@@ -331,10 +390,31 @@ export function createZipCodec(
   }
 
   function readPartBytes(entry: ZipEntry, host: ZipHost): Uint8Array {
-    const inflated =
-      entry.compressionMethod === METHOD_STORE
-        ? entry.compressedData
-        : host.inflate(entry.compressedData, entry.compressionMethod, entry.uncompressedSize);
+    let inflated: Uint8Array;
+    if (entry.compressionMethod === METHOD_STORE) {
+      inflated = entry.compressedData;
+    } else {
+      try {
+        inflated = host.inflate(
+          entry.compressedData,
+          entry.compressionMethod,
+          entry.uncompressedSize
+        );
+      } catch (error) {
+        if (
+          typeof error === 'object' &&
+          error !== null &&
+          'code' in error &&
+          error.code === 'ERR_BUFFER_TOO_LARGE'
+        ) {
+          throw new PackageError(
+            'packageInvalid',
+            `Part ${entry.name} inflated to an unexpected size.`
+          );
+        }
+        throw error;
+      }
+    }
     if (inflated.length !== entry.uncompressedSize) {
       throw new PackageError(
         'packageInvalid',
