@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { MobileNativeRequestEnvelope } from '@keeco/contracts/mobile-native-bridge';
 import {
+  describeMobileDevice,
   deviceErrorMessage,
   importMobileFileCopy,
   performMobileDeviceAction,
@@ -69,6 +70,61 @@ it('distinguishes plugin failures from generic device and permission errors', ()
   expect(deviceErrorMessage('permission_denied', 'access.select')).toContain('授权已变化');
   expect(deviceErrorMessage('permission_denied', 'camera.capture')).toContain('所需系统权限');
   expect(deviceErrorMessage('__proto__', 'file.pick')).toBe('手机操作未完成，请重试。');
+});
+
+it('names a native bridge failure in the UI language instead of its English detail', async () => {
+  vi.stubGlobal('__keecoNativeBridge', {
+    async request({ protocol, key }: MobileNativeRequestEnvelope) {
+      return {
+        kind: 'failure',
+        protocol,
+        key,
+        failure: {
+          code: 'mobile_bridge_transport_failed',
+          detail: 'the native carrier failed to answer the request'
+        }
+      };
+    }
+  });
+  const error = await performMobileDeviceAction('file.pick', {}).catch((cause: unknown) => cause);
+  expect(error).toBeInstanceOf(Error);
+  expect((error as Error).message).not.toContain('native carrier');
+  expect((error as Error).message).not.toContain('mobile_bridge_');
+  expect((error as Error).message).toContain('暂时无法完成操作');
+});
+
+it('names an account change during a passive read in the UI language', async () => {
+  const id = '019a0000-0000-7000-8000-000000000001';
+  vi.stubGlobal('__keecoNativeBridge', {
+    async request({ protocol, key, operation }: MobileNativeRequestEnvelope) {
+      if (operation === 'device.start') {
+        markSessionAbsent();
+        return { kind: 'result', protocol, key, result: { id } };
+      }
+      if (operation === 'device.poll')
+        return { kind: 'result', protocol, key, result: { status: 'completed', data: {} } };
+      return { kind: 'result', protocol, key, result: {} };
+    }
+  });
+  const error = await performMobileDeviceAction('access.read', {}).catch((cause: unknown) => cause);
+  expect((error as Error).message).toBe('账号已切换，请重新操作。');
+  expect((error as Error).message).not.toContain('device_account_changed');
+});
+
+it('names a failed host handshake in the UI language', async () => {
+  vi.stubGlobal('__keecoNativeBridge', {
+    async request({ protocol, key }: MobileNativeRequestEnvelope) {
+      return {
+        kind: 'failure',
+        protocol,
+        key,
+        failure: { code: 'mobile_bridge_transport_failed', detail: 'the native carrier failed' }
+      };
+    }
+  });
+  const error = await describeMobileDevice().catch((cause: unknown) => cause);
+  expect((error as Error).message).not.toContain('native carrier');
+  expect((error as Error).message).not.toContain('mobile_bridge_');
 });
 
 it('reports a partial export only for the batch whose count was verified', () => {

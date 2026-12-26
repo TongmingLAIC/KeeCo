@@ -8,6 +8,7 @@ import { useAuth } from '@keeco/shared/auth';
 import { isLocalOwner } from '@keeco/shared/auth/subject';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { DeviceRuntimeProps } from '@keeco/shared/pluginUI/deviceRuntime';
 import { SelectionPublisherContext } from '../homeSelection';
 import type { CatalogInstall } from '../pages/capabilityInventory';
@@ -20,9 +21,9 @@ export function checkDeviceBinding(
 ) {
   signal.throwIfAborted();
   lifetime?.throwIfAborted();
-  if (!lifetime) throw new Error('device_plugin_unavailable');
+  if (!lifetime) throw new Error(interfaceCopy('插件已停用或暂不可用'));
   if (isSessionAttemptPending() || getSessionGeneration() !== generation)
-    throw new Error('device_account_changed');
+    throw new Error(interfaceCopy('账号已切换，请重新操作。'));
 }
 
 const runtimes = import.meta.glob<{ default: ComponentType<DeviceRuntimeProps> }>(

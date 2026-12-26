@@ -16,6 +16,7 @@ import { useAuth } from '@keeco/shared/auth';
 import { isLocalOwner } from '@keeco/shared/auth/subject';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { DeviceSettingsProps } from '@keeco/shared/pluginUI/deviceControls';
 import { checkDeviceBinding, loadDeviceRuntime } from './deviceRuntime';
 import type { CatalogInstall } from '../pages/capabilityInventory';
@@ -42,7 +43,7 @@ function BoundSettings({
   }));
   const invoke = useCallback<DeviceSettingsProps['invoke']>(
     async (action, input, signal) => {
-      if (!allowed.has(action)) throw new Error('device_plugin_unavailable');
+      if (!allowed.has(action)) throw new Error(interfaceCopy('插件已停用或暂不可用'));
       const check = () => checkDeviceBinding(generation, signal, lifetime);
       check();
       const result = await performMobileDeviceAction(action, input, signal, target);

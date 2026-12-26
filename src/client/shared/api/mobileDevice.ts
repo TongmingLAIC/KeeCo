@@ -25,7 +25,28 @@ import {
 import { getSessionGeneration, isSessionAttemptPending } from './session';
 
 const readinessRefusal = (error: unknown) =>
-  error instanceof MobileNativeBridgeError && error.code === 'mobile_bridge_operation_unavailable';
+  (error instanceof MobileNativeBridgeError &&
+    error.code === 'mobile_bridge_operation_unavailable') ||
+  (error instanceof Error &&
+    error.cause instanceof MobileNativeBridgeError &&
+    error.cause.code === 'mobile_bridge_operation_unavailable');
+
+const bridgeFailureMessages: Record<string, string> = {
+  mobile_bridge_cancelled: '操作已取消。',
+  mobile_bridge_deadline_exceeded: '操作等待超时，请重试。',
+  mobile_bridge_operation_unavailable: '手机功能暂不可用，请返回应用后重试。',
+  mobile_bridge_unavailable: '手机功能暂不可用，请返回应用后重试。',
+  mobile_bridge_protocol_incompatible: '手机应用版本与当前页面不兼容，请更新后重试。'
+};
+
+/** Bridge detail text is English diagnostics; only fixed codes become UI copy. */
+function localizeBridgeFailure(error: unknown): unknown {
+  if (!(error instanceof Error)) return error;
+  const code = 'code' in error && typeof error.code === 'string' ? error.code : undefined;
+  if (!code || !code.startsWith('mobile_bridge_')) return error;
+  const source = bridgeFailureMessages[code] ?? '暂时无法完成操作，请稍后重试。';
+  return new Error(interfaceCopy(source), { cause: error });
+}
 
 function pauseRead(signal?: AbortSignal) {
   signal?.throwIfAborted();
@@ -76,7 +97,7 @@ export async function describeMobileDevice(signal?: AbortSignal): Promise<{
         if (result?.status !== 503) break;
       }
     } catch (error) {
-      if (!readinessRefusal(error)) throw error;
+      if (!readinessRefusal(error)) throw localizeBridgeFailure(error);
     }
     if (Date.now() >= until) return { actions: [], shared: false };
     await pauseRead(signal);
@@ -128,7 +149,7 @@ export async function performMobileDeviceAction(
   const check = () => {
     signal?.throwIfAborted();
     if (isSessionAttemptPending() || generation !== getSessionGeneration())
-      throw new Error('device_account_changed');
+      throw new Error(interfaceCopy('账号已切换，请重新操作。'));
   };
   for (;;) {
     await waitForMobileForeground(signal);
@@ -313,18 +334,23 @@ async function performOnce(
   const carrier = readNativeBridgeCarrier(globalThis);
   if (!carrier) throw new Error('手机功能不可用。');
   const bridge = createMobileNativeBridge({ carrier });
-  const started = (await bridge.request(
-    'device.start',
-    {
-      action,
-      input,
-      ...(importCopy ? { importCopy: true } : {}),
-      ...(target ? { target } : {}),
-      ...(original?.file ? { file: original.file } : original ? { preview: true } : {})
-    },
-    // A late start still needs its job ID for cancellation.
-    signal && !original ? { signal } : {}
-  )) as { id?: string; status?: number; code?: string };
+  let started: { id?: string; status?: number; code?: string };
+  try {
+    started = (await bridge.request(
+      'device.start',
+      {
+        action,
+        input,
+        ...(importCopy ? { importCopy: true } : {}),
+        ...(target ? { target } : {}),
+        ...(original?.file ? { file: original.file } : original ? { preview: true } : {})
+      },
+      // A late start still needs its job ID for cancellation.
+      signal && !original ? { signal } : {}
+    )) as { id?: string; status?: number; code?: string };
+  } catch (error) {
+    throw localizeBridgeFailure(error);
+  }
   if (
     !started?.id &&
     (started?.status === 503 || (started?.status === 409 && started.code === 'device_unavailable'))
@@ -359,7 +385,7 @@ async function performOnce(
       } catch (error) {
         // A system picker can return before the host has revalidated the account.
         // Poll the existing, owner-bound job only. Never repeat the initiating command.
-        if (!readinessRefusal(error)) throw error;
+        if (!readinessRefusal(error)) throw localizeBridgeFailure(error);
         resumeUntil ??= Date.now() + 10000;
         if (Date.now() >= resumeUntil)
           throw new Error(interfaceCopy('手机账户尚未就绪，请返回 KeeCo 检查登录状态。'), {

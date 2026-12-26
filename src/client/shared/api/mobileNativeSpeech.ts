@@ -6,7 +6,24 @@ import {
   type MobileNativeOperation
 } from '@keeco/contracts/mobile-native-bridge';
 import { encodeBase64Text } from '@keeco/contracts/base64';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { ASRStreamEvent } from '@keeco/shared/api/types/asrStream';
+
+/** Bridge detail text is English diagnostics; only fixed codes become UI copy. */
+function localizeBridgeFailure(error: unknown): unknown {
+  if (!(error instanceof Error)) return error;
+  const code = 'code' in error && typeof error.code === 'string' ? error.code : undefined;
+  if (!code || !code.startsWith('mobile_bridge_')) return error;
+  const source =
+    code === 'mobile_bridge_cancelled'
+      ? '语音识别连接已取消'
+      : code === 'mobile_bridge_deadline_exceeded'
+        ? '语音服务响应超时，请重新开始录音。'
+        : code === 'mobile_bridge_protocol_incompatible'
+          ? '手机应用版本与当前页面不兼容，请更新后重试。'
+          : '语音服务暂不可用，请稍后重试。';
+  return new Error(interfaceCopy(source), { cause: error });
+}
 
 /** Only PCM and selected resource references cross this renderer boundary. */
 export class MobileNativeSpeechClient {
@@ -30,7 +47,12 @@ export class MobileNativeSpeechClient {
   private async request(operation: MobileNativeOperation, payload: Record<string, unknown>) {
     if (readNativeBridgeCarrier(globalThis) !== this.carrier)
       throw new Error('语音连接已变化，请重新开始录音。');
-    const result = await this.bridge.request(operation, payload);
+    let result: unknown;
+    try {
+      result = await this.bridge.request(operation, payload);
+    } catch (error) {
+      throw localizeBridgeFailure(error);
+    }
     if (result && typeof result === 'object' && 'ok' in result && result.ok === false) {
       const message =
         'message' in result && typeof result.message === 'string'
@@ -49,7 +71,12 @@ export class MobileNativeSpeechClient {
     return new Promise((resolve, reject) => {
       this.rejectOpen = reject;
       void (async () => {
-        const handshake = await this.bridge.describe();
+        let handshake: Awaited<ReturnType<MobileNativeBridge['describe']>>;
+        try {
+          handshake = await this.bridge.describe();
+        } catch (error) {
+          throw localizeBridgeFailure(error);
+        }
         if (handshake.description.capabilities.verified_mobile_runtime !== true)
           throw new Error('语音服务尚未就绪，请稍后重试。');
         if (this.closed) throw new Error('语音识别连接已取消');

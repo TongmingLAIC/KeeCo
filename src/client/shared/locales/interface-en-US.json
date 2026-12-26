@@ -17029,5 +17029,12 @@
   "取值必须是 {{v0}}": "Must be {{v0}}",
   "不能包含重复项": "Must not contain duplicates",
   "「{{v0}}」还需要「{{v1}}」": "\"{{v0}}\" also requires \"{{v1}}\"",
-  "属性名称不符合要求": "Property name does not match the required format"
+  "属性名称不符合要求": "Property name does not match the required format",
+  "账号已切换，请重新操作。": "The account has changed. Try again.",
+  "手机功能暂不可用，请返回应用后重试。": "Phone features are temporarily unavailable. Return to the app and try again.",
+  "手机应用版本与当前页面不兼容，请更新后重试。": "The phone app version is not compatible with this page. Update and try again.",
+  "暂时无法完成操作，请稍后重试。": "Could not complete the action. Try again later.",
+  "语音识别连接已取消": "Speech recognition connection cancelled",
+  "语音服务响应超时，请重新开始录音。": "Speech service timed out. Start recording again.",
+  "语音服务暂不可用，请稍后重试。": "Speech service is temporarily unavailable. Try again later."
 }
