@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { ApiError } from '../../../shared/api/errors';
 import { PluginOnlineConfiguration } from './PluginOnlineConfiguration';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), command: vi.fn() }));
@@ -77,6 +78,21 @@ it('shows denied or unavailable configuration without an editable form', async (
   mount();
   expect(await screen.findByText('没有平台配置权限')).toBeTruthy();
   expect(screen.queryByRole('button', { name: '保存配置' })).toBeNull();
+});
+it('names a plugin management problem code in the UI language instead of the English detail', async () => {
+  api.get.mockRejectedValue(
+    new ApiError(
+      403,
+      'Plugin management permission is required. [plugin_management_permission_denied]',
+      {
+        code: 'plugin_management_permission_denied',
+        error: 'Plugin management permission is required. [plugin_management_permission_denied]'
+      }
+    )
+  );
+  mount();
+  expect(await screen.findByText(/需要插件管理权限/)).toBeTruthy();
+  expect(screen.queryByText(/Plugin management permission is required/)).toBeNull();
 });
 
 it('shows the tenant callback URL from the application configuration without revealing secrets', async () => {

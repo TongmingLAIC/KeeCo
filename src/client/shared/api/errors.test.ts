@@ -2050,6 +2050,24 @@ describe('localizedApiErrorMessage', () => {
   });
 });
 
+describe('plugin management error code translations', () => {
+  it.each([
+    ['plugin_management_invalid_request', '插件管理请求无效'],
+    ['plugin_management_not_configured', '当前部署未配置插件管理服务'],
+    ['plugin_management_not_found', '未找到此插件管理资源'],
+    ['plugin_management_conflict', '插件状态已变化或操作未完成'],
+    ['plugin_management_permission_denied', '需要插件管理权限'],
+    ['idempotency_key_required', '请求缺少幂等键']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const detail = `Plugin management permission is required. [${code}]`;
+    const error = new ApiError(403, detail, { code, error: detail });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain('Plugin management');
+  });
+});
+
 describe('structured API failure messages', () => {
   it('shows a top-level debug refusal instead of only the HTTP status', () => {
     expect(
