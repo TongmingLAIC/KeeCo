@@ -14,6 +14,9 @@ export const PUBLIC_SKILL_SOURCE = 'public.https';
 type ReadBytes = (url: URL, limit: number) => Promise<Uint8Array>;
 const commitPattern = /^[a-f0-9]{40}$/;
 const githubRepo = /^\/([A-Za-z0-9-]+)\/([\w.-]+?)(?:\.git)?\/?$/;
+const githubBlob = /^\/([\w.-]+)\/([\w.-]+)\/blob\/([\w.-]+\/(?:[\w.-]+\/)*SKILL\.md)$/;
+const isInvalidGithubSegment = (segment: string): boolean =>
+  segment === '.' || segment === '..' || segment.toLowerCase() === '.git';
 const json = (bytes: Uint8Array): unknown => JSON.parse(new TextDecoder().decode(bytes));
 const invalid = (message: string): never => {
   throw new SkillHubError('hub_invalid_request', message);
@@ -70,6 +73,7 @@ export class PublicSkillSource {
     if (source.hostname === 'github.com') {
       const match = githubRepo.exec(source.pathname);
       if (match) {
+        if (isInvalidGithubSegment(match[2]!)) return invalid('Invalid GitHub repository URL.');
         const repo = (match[1] + '/' + match[2]).toLowerCase();
         source = new URL('https://github.com/' + repo);
         revision =
@@ -87,13 +91,16 @@ export class PublicSkillSource {
         if (!commitPattern.test(revision)) return invalid('Invalid GitHub commit.');
         download = new URL('https://codeload.github.com/' + repo + '/zip/' + revision);
         repoArchive = true;
-      } else if (
-        /^\/[\w.-]+\/[\w.-]+\/blob\/[\w.-]+\/(?:[\w.-]+\/)*SKILL\.md$/.test(source.pathname)
-      ) {
-        download = new URL(
-          source.pathname.replace('/blob/', '/'),
-          'https://raw.githubusercontent.com'
-        );
+      } else {
+        const blobMatch = githubBlob.exec(source.pathname);
+        if (blobMatch) {
+          if (isInvalidGithubSegment(blobMatch[1]!) || isInvalidGithubSegment(blobMatch[2]!))
+            return invalid('Invalid GitHub repository URL.');
+          download = new URL(
+            `/${blobMatch[1]!}/${blobMatch[2]!}/${blobMatch[3]!}`,
+            'https://raw.githubusercontent.com'
+          );
+        }
       }
     }
     const bytes = await this.read(download, HUB_COMMUNITY_PACKAGE_MAX_BYTES);
@@ -225,12 +232,25 @@ export class PublicSkillSource {
         }
       | undefined;
     return async (remoteAssetId: string, version?: string) => {
-      const ref = new URL(remoteAssetId);
-      const entry = decodeURIComponent(ref.hash.slice(1));
+      let ref: URL;
+      let entry: string;
+      try {
+        ref = new URL(remoteAssetId);
+        entry = decodeURIComponent(ref.hash.slice(1));
+      } catch {
+        return invalid('Noncanonical skill source.');
+      }
       ref.hash = '';
       if (!previous || previous.url !== ref.href || previous.version !== version)
         previous = { url: ref.href, version, source: this.discover(ref.href, version) };
-      const source = await previous.source;
+      const current = previous;
+      let source: Awaited<ReturnType<PublicSkillSource['discover']>>;
+      try {
+        source = await current.source;
+      } catch (error) {
+        if (previous === current) previous = undefined;
+        throw error;
+      }
       const pkg = source.packageFor(entry);
       if (pkg.filesystem.remoteAssetId !== remoteAssetId)
         return invalid('Noncanonical skill source.');
