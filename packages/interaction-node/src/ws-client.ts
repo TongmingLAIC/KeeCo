@@ -19,6 +19,12 @@ import type { NodeRemoteLink } from './remote.js';
 
 export const INTERACTION_NODE_SUBPROTOCOL = 'keeco.interaction-node.v1';
 
+/**
+ * Default inbound WebSocket frame cap (1 MiB). Command envelopes carry digests
+ * rather than bulk payloads, which travel over the HTTP broker channel.
+ */
+export const DEFAULT_WS_MAX_PAYLOAD_BYTES = 1 << 20;
+
 export type NodeClientConnectionRefusal =
   | { kind: 'socket'; detail: string }
   | { kind: 'closed_before_hello' }
@@ -35,6 +41,8 @@ export interface NodeWsClientOptions {
   readonly link: NodeRemoteLink;
   readonly subprotocol?: string;
   readonly helloTimeoutMs?: number;
+  /** Maximum inbound WebSocket payload size in bytes (default 1 MiB). */
+  readonly maxPayloadBytes?: number;
   readonly now?: () => number;
   /** Test seam for the nonce source; production uses random bytes. */
   readonly nonce?: () => string;
@@ -46,18 +54,26 @@ function proofsEqual(a: string, b: string): boolean {
 
 export class NodeWsClient {
   private readonly options: Required<
-    Pick<NodeWsClientOptions, 'subprotocol' | 'helloTimeoutMs' | 'now' | 'nonce'>
+    Pick<
+      NodeWsClientOptions,
+      'subprotocol' | 'helloTimeoutMs' | 'maxPayloadBytes' | 'now' | 'nonce'
+    >
   > &
     NodeWsClientOptions;
   private socket: WebSocket | null = null;
 
   constructor(options: NodeWsClientOptions) {
+    const maxPayloadBytes = options.maxPayloadBytes ?? DEFAULT_WS_MAX_PAYLOAD_BYTES;
+    if (!Number.isSafeInteger(maxPayloadBytes) || maxPayloadBytes <= 0) {
+      throw new RangeError('maxPayloadBytes must be a positive safe integer');
+    }
     this.options = {
       subprotocol: INTERACTION_NODE_SUBPROTOCOL,
       helloTimeoutMs: 10_000,
       now: () => Date.now(),
       nonce: () => randomBytes(16).toString('hex'),
-      ...options
+      ...options,
+      maxPayloadBytes
     };
   }
 
@@ -83,9 +99,13 @@ export class NodeWsClient {
         settled = true;
         clearTimeout(timer);
         if (result.status !== 'connected' && this.socket !== null) {
-          cleanup();
-          this.socket.terminate();
+          const closing = this.socket;
           this.socket = null;
+          cleanup();
+          // Retain a no-op error handler across terminate() so an asynchronous
+          // abort error on a CONNECTING socket cannot surface as uncaught.
+          closing.on('error', () => {});
+          closing.terminate();
         }
         resolve(result);
       };
@@ -93,7 +113,10 @@ export class NodeWsClient {
       let socket: WebSocket;
       try {
         socket = new WebSocket(this.options.url.toString(), this.options.subprotocol, {
-          handshakeTimeout: this.options.helloTimeoutMs
+          handshakeTimeout: this.options.helloTimeoutMs,
+          followRedirects: false,
+          perMessageDeflate: false,
+          maxPayload: this.options.maxPayloadBytes
         });
       } catch (error) {
         finish({
@@ -106,6 +129,7 @@ export class NodeWsClient {
       const timer = setTimeout(() => {
         finish({ status: 'refused', refusal: { kind: 'timeout' } });
       }, this.options.helloTimeoutMs + 5_000);
+      timer.unref?.();
 
       const nonce = this.options.nonce();
       const hello: NodeMessage = {
