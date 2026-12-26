@@ -277,17 +277,31 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   const page = await context.newPage();
   inspectedPage = page;
   page.setDefaultTimeout(15000);
+  // The unified desktop workspace opens settings as a session-window panel; the
+  // standalone settings pages (and their device-local preferences) are the
+  // compact-viewport surface, so the preferences are set there.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const chooseSpeechModel = async () => {
+    await page.getByRole('button', { name: /默认语音模型/ }).click();
+    await page.getByRole('combobox', { name: '默认语音模型' }).click();
+    await page.getByText('会议转写 · 会议语音服务', { exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '完成', exact: true }).click();
+  };
   await page.goto(`${origin}/settings/models?tab=voice`);
+  await page.getByText('默认语音模型').first().waitFor();
   expect(await page.evaluate(() => typeof (globalThis as { keecoHost?: unknown }).keecoHost)).toBe(
     'undefined'
   );
-  await page.getByRole('combobox', { name: '默认语音模型' }).click();
-  await page.getByText('会议转写 · 会议语音服务', { exact: true }).click();
+  await chooseSpeechModel();
   await page.reload();
-  await page.getByText('会议转写 · 会议语音服务', { exact: true }).waitFor();
-  await page.goto(`${origin}/settings`);
+  await page.getByText('默认语音模型').first().waitFor();
+  await page.getByRole('button', { name: /默认语音模型/ }).click();
+  await page.getByRole('dialog').getByText('会议转写 · 会议语音服务', { exact: true }).waitFor();
+  await page.getByRole('dialog').getByRole('button', { name: '完成', exact: true }).click();
+  await page.goto(`${origin}/settings?section=general`);
   await page.getByRole('combobox', { name: '消息追加方式', exact: true }).click();
   await page.getByRole('option', { name: '立即追加', exact: true }).click();
+  await page.setViewportSize({ width: 1487, height: 1058 });
   const created = await post('/api/v1/sessions', {
     title: '隔离 Web 会议',
     commandKey: 'web-meeting-acceptance'
@@ -485,11 +499,16 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   expect(saved.task.inputId).toBeTruthy();
   expect(saved.revision).toBeGreaterThan(0);
   report.checks.push('ordinary_task_keeps_meeting_revisions_without_separate_model_jobs');
+  // The workspace opens the account's resident KeeBot home conversation; the
+  // audit counts the ordinary sessions the model work itself created.
   expect(
     (
-      await world.pool.query('SELECT count(*)::int AS n FROM sessions WHERE tenant_id=$1', [
-        me.tenantId
-      ])
+      await world.pool.query(
+        `SELECT count(*)::int AS n FROM sessions s WHERE s.tenant_id=$1
+         AND NOT EXISTS (SELECT 1 FROM resident_agents r
+                         WHERE r.home_session_id=s.id AND r.tenant_id=s.tenant_id)`,
+        [me.tenantId]
+      )
     ).rows[0].n
   ).toBe(1);
   await post('/api/v1/auth/logout', {});

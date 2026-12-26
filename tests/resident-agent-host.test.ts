@@ -175,7 +175,7 @@ it('adopts a private Session, protects it and exposes the same installed Agent a
       }
     );
     expect(found).toMatchObject({ matches: [{ path: file, kind: 'file' }], partial: false });
-    expect((await history()).json().sessions).toContainEqual(
+    expect((await history()).json().sessions).not.toContainEqual(
       expect.objectContaining({ id: sessionId })
     );
     const residentRun = (await host.runs!.store.getRun(searchRunId))!;

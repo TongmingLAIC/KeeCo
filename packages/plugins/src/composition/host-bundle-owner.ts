@@ -63,6 +63,7 @@ export class HostBundleOwner implements StandardResourceOwner {
       runtime?: StandardResourceOwner;
       /** Account installations own admission to a host-managed multi-tenant service. */
       ownership?: 'exclusive' | 'shared' | ((bundle: HostBundle) => 'exclusive' | 'shared');
+      availableOnHost?: (bundle: HostBundle) => boolean;
       service(): StandardPluginService;
     }
   ) {}
@@ -91,13 +92,19 @@ export class HostBundleOwner implements StandardResourceOwner {
 
   available(digest: string): boolean {
     const bundle = this.options.bundles.find((row) => row.supply.digest === digest);
-    if (!bundle || !supportsHostPlatform(bundle, this.options.platform)) return false;
+    if (!bundle || !this.availableOnHost(bundle)) return false;
     const entries = this.options.composition.snapshot();
     return bundle.entries.every((entry) =>
       entries.some(
         (row) =>
           row.id === entry.id && row.name === entry.name && row.registered !== false && row.active
       )
+    );
+  }
+
+  private availableOnHost(bundle: HostBundle) {
+    return (
+      this.options.availableOnHost?.(bundle) ?? supportsHostPlatform(bundle, this.options.platform)
     );
   }
 
@@ -130,7 +137,7 @@ export class HostBundleOwner implements StandardResourceOwner {
         throw new StandardPluginError('owner_unavailable', 'No compatible package runtime');
       return this.options.runtime.acquire(context);
     }
-    if (context.component.id !== 'host' || !supportsHostPlatform(bundle, this.options.platform))
+    if (context.component.id !== 'host' || !this.availableOnHost(bundle))
       throw new StandardPluginError('owner_unavailable', 'Bundle is unavailable on this host');
     const existing = this.resources.get(context.acquisitionKey);
     if (existing) {

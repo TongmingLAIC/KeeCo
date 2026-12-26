@@ -65,9 +65,12 @@ it('composes plugin resources over the host database, authenticates its owner an
     const native = await browseNative();
     expect(native.statusCode, native.body).toBe(200);
     expect(native.json()).toEqual([]);
-    const agendaBundle = await hostPluginBinding(host, 'agenda');
+    const meetingBundle = await hostPluginBinding(host, 'meeting');
     expect(
-      host.pluginPlatform!.hostBundles!.ready(agendaBundle.installationId, agendaBundle.resourceId)
+      host.pluginPlatform!.hostBundles!.ready(
+        meetingBundle.installationId,
+        meetingBundle.resourceId
+      )
     ).toBe(true);
     expect(
       (
@@ -143,8 +146,8 @@ it('composes plugin resources over the host database, authenticates its owner an
     ).toBe(404);
     await host.close();
     host = await startPersonalLocal(config, options);
-    expect((await hostPluginBinding(host, 'agenda')).installationId).toBe(
-      agendaBundle.installationId
+    expect((await hostPluginBinding(host, 'meeting')).installationId).toBe(
+      meetingBundle.installationId
     );
     expect((await browseNative()).json()).toEqual([]);
     expect(

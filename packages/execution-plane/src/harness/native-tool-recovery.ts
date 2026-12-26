@@ -88,6 +88,33 @@ export function isNativeAvailabilityRefusal(call: CallCorrelationRecord | undefi
   );
 }
 
+/** A tool/result that claims a tool never ran must carry the proof of the model call that
+ * requested it. A proof that does not reproduce from the durable model call is untrusted. */
+export function hasUntrustedNotDispatchedProof(
+  events: readonly SessionEvent[],
+  calls: readonly CallCorrelationRecord[]
+): boolean {
+  const models = new Map(
+    calls.filter((call) => call.kind === 'model').map((call) => [call.callId, call])
+  );
+  return events.some((event) => {
+    if (event.type !== 'tool/result') return false;
+    const proof = event.data.notDispatched;
+    if (!proof || proof.version !== 'native-unstarted-tool-v1') return false;
+    const model = models.get(proof.modelCallId);
+    return (
+      !model ||
+      !validNativeModelEntry(model.modelInput) ||
+      digest(proof) !==
+        digest({
+          version: proof.version,
+          modelCallId: model.callId,
+          requestDigest: model.modelInput.requestDigest
+        })
+    );
+  });
+}
+
 /** Read-side proof only. Runtime replay must still pass the current tool
  * contract/policy and the ledger's live-fence, exact-intent replay check. */
 export function nativeToolRecoveryPlan(

@@ -59,6 +59,29 @@ const parseEvidence = (text: string): unknown => {
     throw new Error('core_memory_input_evidence_invalid');
   }
 };
+/** The harness writes this exact receipt when a disposal stops a batch before a call dispatches.
+ * It carries no tool output, so it needs no ledger evidence; any other result still does. */
+const isAbortedBeforeDispatch = (content: string) => {
+  if (content === 'Error: tool call aborted before dispatch') return true;
+  try {
+    const value: unknown = JSON.parse(content);
+    if (!object(value) || value.isError !== true || !object(value.error)) return false;
+    const info = value.error.info;
+    return (
+      value.error.message === 'tool call aborted before dispatch' &&
+      object(info) &&
+      info.name === 'AbortError' &&
+      info.code === 'ABORTED_BEFORE_DISPATCH' &&
+      Array.isArray(value.content) &&
+      value.content.length === 1 &&
+      object(value.content[0]) &&
+      value.content[0].type === 'text' &&
+      value.content[0].text === 'Error: tool call aborted before dispatch'
+    );
+  } catch {
+    return false;
+  }
+};
 
 /** Recorded memory is judged by the memory's own history rule, or by still being what it reads now. */
 export function coreMemoryHistoryAuthority(
@@ -450,7 +473,14 @@ export function coreMemoryInputGuard(
             const text = `tool failed: ${entry.error?.code ?? entry.status}${entry.error?.message && entry.error.message !== entry.error.code ? `\n${entry.error.message}` : ''}`;
             if (result.content === text) continue;
           }
-          throw new Error('core_memory_input_evidence_unavailable');
+          // A call the harness aborted before dispatch has no ledger evidence.
+          // Only its exact canonical abort receipt may stand in for that evidence.
+          if (
+            (!failed.length || failed[0]!.input['notDispatched'] === true) &&
+            isAbortedBeforeDispatch(result.content)
+          )
+            continue;
+          throw new Error(`core_memory_input_evidence_unavailable:${call.id}:${call.name}`);
         }
         const recordedArgs = verifyPair(call, result, evidence);
         if (evidence.tool === 'memory.read') await authorizeCurrent(evidence);

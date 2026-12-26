@@ -3,11 +3,12 @@ import localBundles, {
 } from '@keeco/plugins/composition/bindings/personal.bundle';
 import { creationPackage } from '../keeco-creation-materials.js';
 import { desktopSystemBundles } from '../desktop-system-factories.generated.js';
+import { systemRecordDomain } from '@keeco/contracts/system-records';
 import { verifyConnectionInstance } from '@keeco/execution-plane';
 import type { FastifyRequest } from 'fastify';
 import type { StandardActor } from '@keeco/plugin-platform';
 import { mountDesktopFilePlugins } from '../desktop-file-plugins.js';
-import { desktopSearchPredecessor } from '@keeco/plugins/composition';
+import { desktopSearchPredecessor, systemRecordPackageDomains } from '@keeco/plugins/composition';
 import { memoryHost } from '@keeco/plugins/composition/libraries/memory-host';
 
 import { hostedLinkeeMem } from '../local-hosted-linkeemem.js';
@@ -577,6 +578,11 @@ export async function composeApplications(d: SessionResourcesScope) {
   const startup: readonly PersonalBundle[] = localBundles;
   const firstStart = new Set<string>();
   const everyStart = new Set<string>();
+  const systemRecordDomains = new Set(
+    options.hostProfile === 'mobile'
+      ? []
+      : ((await options.hostKey?.systemRecordActions?.()) ?? []).map(systemRecordDomain)
+  );
   for (const policy of startup) {
     if (
       policy.initiallyDisabled ||
@@ -597,8 +603,10 @@ export async function composeApplications(d: SessionResourcesScope) {
     if (pending) return pending;
     const operation = (async () => {
       const available = d.runtime.composition.snapshot();
+      const systemRecordDomain = systemRecordPackageDomains.get(packageKey);
       const acquirable =
-        supportsHostPlatform(bundle, hostPlatform) &&
+        (supportsHostPlatform(bundle, hostPlatform) ||
+          (systemRecordDomain !== undefined && systemRecordDomains.has(systemRecordDomain))) &&
         bundle.entries.every((entry) =>
           available.some((row) => row.id === entry.id && row.name === entry.name && row.registered)
         );
@@ -858,6 +866,13 @@ export async function composeApplications(d: SessionResourcesScope) {
         bundles: hostBundles,
         composition: d.runtime.composition,
         platform: hostPlatform,
+        availableOnHost(bundle) {
+          const domain = systemRecordPackageDomains.get(bundle.supply.packageKey);
+          return (
+            supportsHostPlatform(bundle, hostPlatform) ||
+            (domain !== undefined && systemRecordDomains.has(domain))
+          );
+        },
         offerProbe(domain) {
           if (!d.runtime.kernel.serves(`@keeco/plugins/${domain}`)) return async () => false;
           if (

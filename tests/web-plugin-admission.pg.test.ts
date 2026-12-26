@@ -58,7 +58,17 @@ it
         await pool.query(await readFile(resolve(`migrations/${path}.sql`), 'utf8'));
       await composition.mountAll([
         { name: feishu.entries[0]!.name!, plugin: { name: 'feishu-features', apply() {} } },
-        { name: bundle.entries[0]!.name!, plugin: { name: 'shared-session-store', apply() {} } }
+        {
+          name: bundle.entries[0]!.name!,
+          plugin: {
+            name: 'shared-session-store',
+            session: {
+              capabilities: ['tools.script'],
+              plugin: { name: 'shared-session-store', inject: [], apply() {} }
+            },
+            apply() {}
+          }
+        }
       ]);
       const actors = [0, 1].map(() => ({
         tenantId: newEntityId(),
