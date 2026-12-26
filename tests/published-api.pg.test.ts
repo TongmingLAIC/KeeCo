@@ -257,5 +257,5 @@ it.skipIf(!existsSync(resolve('.local/test-database.yaml')))(
       await rm(directory, { recursive: true, force: true });
     }
   },
-  180_000
+  420_000
 );

@@ -880,7 +880,9 @@ test('workflow matrices and final needs cover the registered suites', () => {
         ? ['self-hosted', 'linux', 'x64', 'keeco-prod', 'isolated-docker']
         : routed.includes(name)
           ? "${{ needs.scope.outputs.build-runner || 'ubuntu-latest' }}"
-          : 'ubuntu-latest';
+          : name === 'backend-tests'
+            ? "${{ needs.scope.outputs.backend-runner || 'ubuntu-latest' }}"
+            : 'ubuntu-latest';
     if (Array.isArray(expected)) assert.deepEqual(jobs[name]['runs-on'], expected, name);
     else assert.equal(jobs[name]['runs-on'], expected, name);
   }
@@ -928,8 +930,23 @@ test('workflow matrices and final needs cover the registered suites', () => {
     );
   }
   assert.equal(jobs.scope['timeout-minutes'], 10);
-  for (const [name, job] of Object.entries(jobs))
+  assert.equal(
+    jobs['backend-tests']['timeout-minutes'],
+    "${{ needs.scope.outputs.backend-runner == 'keeco-hygon-backend' && 180 || 90 }}"
+  );
+  const projectRuntimeBuild = jobs['backend-tests'].steps.find(
+    (step) => step.name === 'Build sandbox image for project workspace tests'
+  );
+  assert(projectRuntimeBuild);
+  assert.equal(
+    projectRuntimeBuild.env?.CI_DEBIAN_MIRROR,
+    "${{ needs.scope.outputs.backend-runner == 'keeco-hygon-backend' && vars.CI_DEBIAN_MIRROR || '' }}"
+  );
+  assert.match(projectRuntimeBuild.run, /\$\{mirror%\/\}/);
+  for (const [name, job] of Object.entries(jobs)) {
+    if (name === 'backend-tests') continue;
     assert(job['timeout-minutes'] > 0, `${name} must end at a timeout instead of holding a runner`);
+  }
   assert.equal(workflow.concurrency['cancel-in-progress'], "${{ github.event_name != 'push' }}");
   assert.equal(jobs.scope['continue-on-error'], undefined);
   for (const step of jobs.verify.steps.filter(

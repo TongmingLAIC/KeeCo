@@ -912,5 +912,5 @@ describePg('personal and shared Document execution through production assemblies
       await pool.end();
       await rm(directory, { recursive: true, force: true });
     }
-  }, 120000);
+  }, 240000);
 });

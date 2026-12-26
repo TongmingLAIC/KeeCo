@@ -104,11 +104,7 @@ export function suiteDefinitions(
     suites[`backend-${project}`] = {
       group: `backend-${project}`,
       cwd: '.',
-      args: [
-        `--project=${project}`,
-        ...(project === 'unit' ? ['--testTimeout=60000', '--hookTimeout=60000'] : []),
-        ...selectedBackend
-      ],
+      args: [`--project=${project}`, '--testTimeout=180000', ...selectedBackend],
       excludeFiles: dedicatedFiles
     };
   }
@@ -142,7 +138,9 @@ export function vitestCommand(directory, suite) {
 export function suiteEnvironment(suite, systemOnly = true) {
   const env = { ...process.env };
   delete env.KEECO_CI_DEDICATED_TEST_EXCLUDES;
+  delete env.KEECO_CI_HOOK_TIMEOUT;
   delete env.KEECO_CI_PLUGIN_TESTS_ONLY;
+  if (suite.group?.startsWith('backend-')) env.KEECO_CI_HOOK_TIMEOUT = '120000';
   if (suite.pluginOnly) {
     delete env.KEECO_CI_PLUGIN_TEST_EXCLUDES;
     env.KEECO_CI_PLUGIN_TESTS_ONLY = '1';

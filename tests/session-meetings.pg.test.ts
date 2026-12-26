@@ -496,4 +496,4 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   expect((await get(path)).statusCode).toBe(401);
   report.checks.push('model_audit_single_session_and_logout_revocation');
   report.passed = true;
-}, 150000);
+}, 300000);

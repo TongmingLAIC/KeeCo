@@ -107,3 +107,41 @@ test('plugin-only preparation schedules backend plugin-unit tests without system
     )
   );
 });
+
+test('backend Vitest projects apply CI testTimeout and KEECO_CI_HOOK_TIMEOUT overrides', async () => {
+  const { createVitest } = await import('vitest/node');
+  const prev = process.env.KEECO_CI_HOOK_TIMEOUT;
+  const projectTimeouts = async (hookTimeoutEnv) => {
+    if (hookTimeoutEnv === undefined) delete process.env.KEECO_CI_HOOK_TIMEOUT;
+    else process.env.KEECO_CI_HOOK_TIMEOUT = hookTimeoutEnv;
+    const vitest = await createVitest('test', {
+      root,
+      watch: false,
+      maxWorkers: 1,
+      testTimeout: 180000
+    });
+    try {
+      return Object.fromEntries(
+        vitest.projects.map((p) => [
+          p.name,
+          { testTimeout: p.config.testTimeout, hookTimeout: p.config.hookTimeout }
+        ])
+      );
+    } finally {
+      await vitest.close();
+    }
+  };
+  try {
+    assert.deepEqual(await projectTimeouts(undefined), {
+      unit: { testTimeout: 180000, hookTimeout: 30000 },
+      serial: { testTimeout: 180000, hookTimeout: 60000 }
+    });
+    assert.deepEqual(await projectTimeouts('120000'), {
+      unit: { testTimeout: 180000, hookTimeout: 120000 },
+      serial: { testTimeout: 180000, hookTimeout: 120000 }
+    });
+  } finally {
+    if (prev === undefined) delete process.env.KEECO_CI_HOOK_TIMEOUT;
+    else process.env.KEECO_CI_HOOK_TIMEOUT = prev;
+  }
+});

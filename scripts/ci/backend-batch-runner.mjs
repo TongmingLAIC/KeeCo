@@ -23,14 +23,22 @@ export async function openBatchRunner(
 ) {
   const output = join(reports, '..', 'batch-vitest.json');
   const reporter = new BatchReporter({ outputFile: output });
-  const runner = await createVitest('test', {
-    root: checkout,
-    watch: false,
-    maxWorkers: 1,
-    testTimeout: 60000,
-    hookTimeout: 60000,
-    reporters: [new FailureReporter(), reporter]
-  });
+  const prevHookTimeout = process.env.KEECO_CI_HOOK_TIMEOUT;
+  process.env.KEECO_CI_HOOK_TIMEOUT = prevHookTimeout || '120000';
+  let runner;
+  try {
+    runner = await createVitest('test', {
+      root: checkout,
+      watch: false,
+      maxWorkers: 1,
+      testTimeout: 180000,
+      hookTimeout: 120000,
+      reporters: [new FailureReporter(), reporter]
+    });
+  } finally {
+    if (prevHookTimeout === undefined) delete process.env.KEECO_CI_HOOK_TIMEOUT;
+    else process.env.KEECO_CI_HOOK_TIMEOUT = prevHookTimeout;
+  }
   try {
     await runner.standalone();
     const specs = new Map(
