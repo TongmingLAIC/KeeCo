@@ -27,7 +27,7 @@ import {
   openSqliteArtifactReferenceIndex,
   type ArtifactReferenceRetainer
 } from '@keeco/artifacts';
-import type { LocalRuntimeStatus } from '@keeco/contracts';
+import { systemRecordDomain, type LocalRuntimeStatus } from '@keeco/contracts';
 import {
   CapabilityPermissions,
   NativeAgentTools,
@@ -144,6 +144,10 @@ export async function composeRuntime(d: BootScope) {
     }
   };
   const runtime = await createLocalPlatformRuntime({
+    enabledSystemRecordDomains:
+      options.hostProfile === 'mobile' || !options.hostKey?.systemRecordActions
+        ? []
+        : [...new Set((await options.hostKey.systemRecordActions()).map(systemRecordDomain))],
     patches: config.composition.api.filter((entry) =>
       profileEntries('local.search').some((search) => search.id === entry.id)
     ),

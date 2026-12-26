@@ -680,6 +680,140 @@ describe('P11 BridgeApprovalService — cards nobody waits on', () => {
     expect(decided).toHaveLength(1);
   });
 
+  it('refuses an already-rejected callId even when the live policy has relaxed to allow', async () => {
+    const policy = vi.fn(async () => ({ kind: 'allow' as const, approvalRevision: 9 }));
+    const decided: unknown[] = [];
+    const rejected: BridgedToolApprovalRecord = {
+      ...recordOf('rejected'),
+      argumentsDigest: sha256Hex(JSON.stringify({ path: '/tmp/p11', force: true })),
+      argumentsJson: JSON.stringify({ path: '/tmp/p11', force: true })
+    };
+    const port: RunToolApprovalPort = {
+      recordPendingApproval: async () => ({ outcome: 'replay', record: rejected }),
+      awaitApproval: async () => 'rejected',
+      decideApproval: async (input) => {
+        decided.push(input);
+        return { outcome: 'decided', record: recordOf('approved') };
+      },
+      listApprovals: async () => [rejected],
+      cancelPendingApprovals: async () => 0
+    };
+    const service = new BridgeApprovalService(holds, { port, policy });
+
+    const decision = await service.check(execFor(), facts);
+    expect(decision).toMatchObject({
+      kind: 'deny',
+      info: { name: 'ToolApprovalError', code: 'TOOL_APPROVAL_REJECTED' }
+    });
+    expect(policy).not.toHaveBeenCalled();
+    expect(decided).toEqual([]);
+  });
+
+  it('denies when a human rejects a pending card during policy evaluation or after a revision race', async () => {
+    const argsDigest = sha256Hex(JSON.stringify({ path: '/tmp/p11', force: true }));
+    let currentRecord: BridgedToolApprovalRecord = {
+      ...recordOf('pending'),
+      argumentsDigest: argsDigest,
+      argumentsJson: JSON.stringify({ path: '/tmp/p11', force: true })
+    };
+    let liveRevision = 2;
+    let checks = 0;
+    const port: RunToolApprovalPort = {
+      recordPendingApproval: async () => ({ outcome: 'resumed', record: currentRecord }),
+      awaitApproval: async () => (currentRecord.status === 'rejected' ? 'rejected' : 'approved'),
+      decideApproval: async (input) => {
+        if (currentRecord.status !== 'pending')
+          return { outcome: 'refused', reason: 'not-pending' };
+        if (input.decidedBy !== `policy:recheck:${liveRevision}`)
+          return { outcome: 'refused', reason: 'digest-mismatch' };
+        currentRecord = {
+          ...currentRecord,
+          status: input.decision,
+          decidedAt: input.now.toISOString(),
+          decidedBy: input.decidedBy
+        };
+        return { outcome: 'decided', record: currentRecord };
+      },
+      listApprovals: async () => [currentRecord],
+      cancelPendingApprovals: async () => 0
+    };
+    const service = new BridgeApprovalService(holds, {
+      port,
+      policy: async () => {
+        checks++;
+        if (checks === 1) {
+          // Simulate policy advancing to revision 3 before decideApproval(revision 2) commits.
+          liveRevision = 3;
+          return { kind: 'allow', approvalRevision: 2 };
+        }
+        // During the second check, a human commits a rejection before policy returns allow.
+        currentRecord = {
+          ...currentRecord,
+          status: 'rejected',
+          decidedAt: new Date().toISOString(),
+          decidedBy: 'user-p11'
+        };
+        return { kind: 'allow', approvalRevision: 3 };
+      }
+    });
+
+    // Attempt 1 loses the revision race and must not allow while the card stays pending.
+    expect(await service.check(execFor(), facts)).toMatchObject({ kind: 'ask' });
+    // Attempt 2 must still reconcile against the port and observe the concurrent rejection.
+    expect(await service.check(execFor(), facts)).toMatchObject({
+      kind: 'deny',
+      info: { name: 'ToolApprovalError', code: 'TOOL_APPROVAL_REJECTED' }
+    });
+  });
+
+  it('blocks expired/cancelled cards, unversioned allow over pending mandatory confirmations, and digest-mismatched approvals', async () => {
+    const argsDigest = sha256Hex(JSON.stringify({ path: '/tmp/p11', force: true }));
+    let currentRecord: BridgedToolApprovalRecord = {
+      ...recordOf('cancelled'),
+      argumentsDigest: argsDigest,
+      decidedBy: 'expired'
+    };
+    const policy = vi.fn(async () => ({ kind: 'allow' as const }));
+    const port: RunToolApprovalPort = {
+      recordPendingApproval: async () => ({ outcome: 'replay', record: currentRecord }),
+      awaitApproval: async () => 'cancelled',
+      decideApproval: async () => ({ outcome: 'refused', reason: 'not-pending' }),
+      listApprovals: async () => [currentRecord],
+      cancelPendingApprovals: async () => 0
+    };
+    const service = new BridgeApprovalService(holds, { port, policy });
+
+    // 1. Expired/cancelled card is denied before policy runs.
+    expect(await service.check(execFor(), facts)).toEqual({
+      kind: 'deny',
+      reason: '工具审批已超时，本次未执行。'
+    });
+    expect(policy).not.toHaveBeenCalled();
+
+    // 2. Unversioned policy allow cannot bypass a pending mandatory-confirmation card.
+    currentRecord = {
+      ...recordOf('pending'),
+      argumentsDigest: argsDigest,
+      approvalReason: 'mandatory-confirmation',
+      explanation: 'Confirm destructive action'
+    };
+    expect(await service.check(execFor(), facts)).toEqual({
+      kind: 'ask',
+      reason: 'Confirm destructive action',
+      approvalReason: 'mandatory-confirmation'
+    });
+
+    // 3. Approved card whose prepared arguments digest no longer matches must deny.
+    currentRecord = {
+      ...recordOf('approved'),
+      argumentsDigest: sha256Hex(JSON.stringify({ path: '/tmp/other', force: false }))
+    };
+    expect(await service.check(execFor(), facts)).toEqual({
+      kind: 'deny',
+      reason: 'tool "p11.tool" requires approval, but no approval channel is available'
+    });
+  });
+
   it('leaves the card to a person while the policy still asks, and without a policy', async () => {
     const { port, decided } = decidingPort();
     const asking = new BridgeApprovalService(holds, {

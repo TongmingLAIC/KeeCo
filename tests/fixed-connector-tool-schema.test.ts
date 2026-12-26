@@ -267,7 +267,7 @@ async function fixture() {
   const bridge = new AgentRunBridge(
     generation,
     ledger,
-    { port: {} as never, policy: async () => ({ kind: 'allow' }) },
+    { port: { listApprovals: async () => [] } as never, policy: async () => ({ kind: 'allow' }) },
     undefined,
     undefined,
     new ConnectorToolPreparation({

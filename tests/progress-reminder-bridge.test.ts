@@ -42,7 +42,7 @@ async function fixture(parentRunId?: string) {
   });
   (generation.internalContext().get('tools') as ToolRuntime).register(definition);
   const bridge = new AgentRunBridge(generation, ledger, {
-    port: {} as never,
+    port: { listApprovals: async () => [] } as never,
     policy: async () => ({ kind: 'allow' })
   });
   const run = await bridge.start({

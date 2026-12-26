@@ -1065,10 +1065,12 @@ describe('P25b production A2A adapter: real identity → published agent → E01
         reasonCode: 'production-chain-test',
         actor: 'operator-1'
       });
-      // Card: gone (the chain refuses; no cached publication survives).
-      expect(
-        (await fetch(`${h.base}/${h.agentId}/card.json`, { headers: { cookie } })).status
-      ).toBe(404);
+      // Card: refused by the authorization gate before lookup (no cached publication survives).
+      const revokedCard = await fetch(`${h.base}/${h.agentId}/card.json`, { headers: { cookie } });
+      expect(revokedCard.status).toBe(403);
+      expect(((await revokedCard.json()) as { error?: { message?: string } }).error?.message).toBe(
+        'card read forbidden'
+      );
       // Submit: refused by the port BEFORE any intent or run exists.
       const res = await rawRpc(
         h.base,

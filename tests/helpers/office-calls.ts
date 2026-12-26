@@ -49,10 +49,11 @@ export async function officeCalls(
     };
     const outcome = call.outcome ?? 'succeeded';
     if (run.kind === 'legacy') {
+      const legacyInput = { ...args, toolCallId: id, rawArguments: JSON.stringify(args) };
       await engine.query(
         `INSERT INTO agent_calls(id,run_id,task_id,kind,status,capability_id,capability_version,input,idempotency_key,generation,attempt_count,side_effect,created_at,updated_at)
          VALUES(?,?,'task','tool','dispatched',?,'1.0.0',?,?,1,1,'idempotent',?,?)`,
-        [id, run.id, tool, JSON.stringify(args), id, now, now]
+        [id, run.id, tool, JSON.stringify(legacyInput), id, now, now]
       );
       await engine.query(
         `INSERT INTO agent_attempts(id,call_id,run_id,generation,target_id,status,lease_expires_at,dispatched_at)

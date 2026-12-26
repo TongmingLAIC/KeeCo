@@ -2030,7 +2030,7 @@ export class SqlRunStore {
           runId: attempt.runId,
           callId: call.id,
           tool: call.capabilityId,
-          args: call.input,
+          args: toolUserArguments(call.input),
           result: callResult,
           at: iso(input.now)
         });
@@ -4226,7 +4226,7 @@ export class SqlRunStore {
     const { rows } = await this.engine.query(
       `SELECT c.call_id, c.provider_or_tool, c.intent, c.receipt FROM agent_call_correlations c
        JOIN agent_runs r ON r.id = c.run_id WHERE r.id = ? AND r.execution_kind = 'harness'
-       AND c.kind = 'tool' AND c.dispatch_state = 'completed' AND c.receipt_outcome = 'failed'
+       AND c.kind = 'tool' AND c.dispatch_state = 'completed' AND c.receipt_outcome IN ('failed', 'cancelled')
        AND (c.call_id = ? OR (c.call_id = 'tool:' || CAST(? AS TEXT) AND NOT EXISTS (
          SELECT 1 FROM agent_call_correlations exact WHERE exact.run_id = ? AND exact.call_id = ?)))`,
       [runId, callId, callId, runId, callId]

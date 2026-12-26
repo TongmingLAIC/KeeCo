@@ -9,6 +9,7 @@ import { sha256Hex } from '@keeco/contracts/sha256';
 import {
   reviewToolExecution,
   sealModelDispatchInput,
+  type BridgedToolApprovalRecord,
   type CallCorrelationRecord,
   type RunToolApprovalPort,
   type RunLedgerPort,
@@ -51,6 +52,9 @@ interface ApprovalHold {
   >;
   readonly abort: Pick<AbortController, 'signal'>;
   readonly lost: { readonly reason: string } | null;
+  readonly cancelled?: boolean;
+  readonly disposing?: boolean;
+  readonly resumableApprovals?: Set<string>;
   readonly singleApprovalCapability?: string;
   readonly steerChanged?: AbortController;
   readonly steerPending?: boolean;
@@ -82,7 +86,7 @@ export function hasLaterSteer(inputs: readonly RunInputRecord[], seq: number) {
 export class BridgeApprovalService implements ApprovalService {
   private readonly pendingDelegations = new Map<string, Promise<ApprovalOutcome>>();
 
-  private readonly pendingCards = new WeakMap<ApprovalHold, Promise<Set<string>>>();
+  private readonly releasedCards = new WeakMap<ApprovalHold, Map<string, number>>();
 
   constructor(
     private readonly holds: Pick<ReadonlyMap<string, ApprovalHold>, 'get'>,
@@ -121,6 +125,16 @@ export class BridgeApprovalService implements ApprovalService {
       );
       if (invalid) return invalid;
     }
+    const callId = String(exec.callId);
+    const argumentsDigest = sha256Hex(JSON.stringify(args));
+    const existingApprovals = await this.approvals.port.listApprovals(hold.ownership.runId);
+    if (exec.signal.aborted || hold.abort.signal.aborted || hold.lost) return { kind: 'cancel' };
+    const existingApproval = existingApprovals.find((record) => record.callId === callId);
+    const existingDecision =
+      existingApproval && existingApproval.status !== 'approved'
+        ? existingApprovalDecision(exec.name, argumentsDigest, existingApproval)
+        : undefined;
+    if (existingDecision) return existingDecision;
     const operation =
       (facts.businessOperation || (facts.sideEffect === 'external-unknown' && !facts.effects)) &&
       facts.executionPin &&
@@ -145,10 +159,7 @@ export class BridgeApprovalService implements ApprovalService {
         cancellation ?? 'succeeded'
       );
       if (prior === 'match' || (!cancellation && prior === 'unreadable')) {
-        const existing = await this.approvals.port.listApprovals(hold.ownership.runId);
-        if (exec.signal.aborted || hold.abort.signal.aborted || hold.lost)
-          return { kind: 'cancel' };
-        if (!existing.some((record) => record.callId === String(exec.callId))) {
+        if (!existingApprovals.some((record) => record.callId === String(exec.callId))) {
           if (cancellation) return cancellation.deny();
           if (preventRepeat) return preventRepeat(prior);
         }
@@ -247,57 +258,119 @@ export class BridgeApprovalService implements ApprovalService {
       };
     }
     const decision = await this.approvals.policy(policyInput);
+    if (exec.signal.aborted || hold.abort.signal.aborted || hold.lost) return { kind: 'cancel' };
     if (changed?.aborted) return toolInputChanged();
     const declaration = preparation && applicationDeclarationOf(preparation);
     if (declaration) rememberApplicationDeclaration(exec, declaration);
-    if (decision.kind === 'allow' && decision.approvalRevision !== undefined)
-      await this.releaseSupersededAsk(
-        hold,
-        String(exec.callId),
-        sha256Hex(JSON.stringify(args)),
-        decision.approvalRevision
+    if (decision.kind === 'allow' && existingApproval?.status === 'approved') {
+      const approvedMismatch = existingApprovalDecision(
+        exec.name,
+        argumentsDigest,
+        existingApproval
       );
+      if (approvedMismatch) return approvedMismatch;
+    }
+    if (
+      decision.kind === 'allow' &&
+      existingApproval?.status === 'pending' &&
+      (decision.approvalRevision === undefined ||
+        this.releasedCards.get(hold)?.get(callId) !== decision.approvalRevision)
+    ) {
+      const reconciled = await this.releaseSupersededAsk(
+        hold,
+        exec.name,
+        callId,
+        argumentsDigest,
+        decision.approvalRevision,
+        exec.signal
+      );
+      if (reconciled) return reconciled;
+    }
     if (operation && decision.kind === 'ask')
       return { ...decision, reason: (decision.reason ?? '') + ' · 操作 ' + operation.operationId };
     return decision;
   }
 
+  private markCardReleased(hold: ApprovalHold, callId: string, revision: number): void {
+    let released = this.releasedCards.get(hold);
+    if (!released) {
+      released = new Map<string, number>();
+      this.releasedCards.set(hold, released);
+    }
+    released.set(callId, revision);
+  }
+
   /**
    * A pending card that only a former decision raised is closed when the live policy allows
-   * the same call again. The waiting loop does this every 500 ms while someone waits; this
-   * also covers cards nobody is waiting on, such as after a restart.
+   * the same call again. Only a durable `decided` transition (or an already-approved row)
+   * may proceed; a concurrent human rejection denies immediately, and an unsettled pending
+   * row (e.g. a policy revision race or mandatory confirmation) remains on the ask path.
    */
   private async releaseSupersededAsk(
     hold: ApprovalHold,
+    toolName: string,
     callId: string,
     requestDigest: string,
-    revision: number
-  ) {
+    revision: number | undefined,
+    signal: AbortSignal
+  ): Promise<PreToolDecision | undefined> {
     const runId = hold.ownership.runId;
-    try {
-      let pending = this.pendingCards.get(hold);
-      if (!pending) {
-        pending = this.approvals.port
-          .listApprovals(runId)
-          .then(
-            (rows) =>
-              new Set(rows.filter((row) => row.status === 'pending').map((row) => row.callId))
-          );
-        this.pendingCards.set(hold, pending);
+    if (revision !== undefined) {
+      let settled: Awaited<ReturnType<RunToolApprovalPort['decideApproval']>>;
+      try {
+        settled = await this.approvals.port.decideApproval({
+          runId,
+          callId,
+          decision: 'approved',
+          requestDigest,
+          decidedBy: `policy:recheck:${revision}`,
+          now: new Date()
+        });
+      } catch {
+        if (signal.aborted || hold.abort.signal.aborted || hold.lost) return { kind: 'cancel' };
+        return {
+          kind: 'deny',
+          reason: `tool "${toolName}" requires approval, but no approval channel is available`
+        };
       }
-      // One attempt per card and holder: a refusal or a failure leaves it to a person.
-      if (!(await pending).delete(callId)) return;
-      await this.approvals.port.decideApproval({
-        runId,
-        callId,
-        decision: 'approved',
-        requestDigest,
-        decidedBy: `policy:recheck:${revision}`,
-        now: new Date()
-      });
-    } catch {
-      // The live verdict stands either way.
+      if (signal.aborted || hold.abort.signal.aborted || hold.lost) return { kind: 'cancel' };
+      if (settled.outcome === 'decided') {
+        this.markCardReleased(hold, callId, revision);
+        return undefined;
+      }
     }
+    let latest: BridgedToolApprovalRecord | undefined;
+    try {
+      latest = (await this.approvals.port.listApprovals(runId)).find(
+        (record) => record.callId === callId
+      );
+    } catch {
+      if (signal.aborted || hold.abort.signal.aborted || hold.lost) return { kind: 'cancel' };
+      return {
+        kind: 'deny',
+        reason: `tool "${toolName}" requires approval, but no approval channel is available`
+      };
+    }
+    if (signal.aborted || hold.abort.signal.aborted || hold.lost) return { kind: 'cancel' };
+    if (!latest) return undefined;
+    if (latest.status !== 'pending') {
+      const terminal = existingApprovalDecision(toolName, requestDigest, latest);
+      if (terminal) return terminal;
+      if (latest.status === 'approved' && revision !== undefined)
+        this.markCardReleased(hold, callId, revision);
+      return undefined;
+    }
+    if (latest.toolName !== toolName || latest.argumentsDigest !== requestDigest)
+      return {
+        kind: 'deny',
+        reason: `tool "${toolName}" requires approval, but no approval channel is available`
+      };
+    return {
+      kind: 'ask',
+      ...(latest.explanation ? { reason: latest.explanation } : {}),
+      ...(latest.approvalReason ? { approvalReason: latest.approvalReason } : {}),
+      ...(revision !== undefined ? { approvalRevision: revision } : {})
+    };
   }
 
   async request(input: Parameters<ApprovalService['request']>[0]): Promise<ApprovalOutcome> {
@@ -405,7 +478,15 @@ export class BridgeApprovalService implements ApprovalService {
       writerFence: hold.ownership.writerFence,
       expiresAt: new Date(Date.now() + (this.approvals.timeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS))
     });
-    if (input.signal.aborted || hold.abort.signal.aborted || hold.lost) return 'cancelled';
+    if (input.signal.aborted || hold.abort.signal.aborted || hold.lost) {
+      if (
+        (recorded.outcome === 'recorded' || recorded.outcome === 'resumed') &&
+        !hold.cancelled &&
+        (hold.lost || hold.disposing)
+      )
+        hold.resumableApprovals?.add(String(input.callId));
+      return 'cancelled';
+    }
     if (recorded.outcome === 'refused') {
       return recorded.reason === 'selection-already-used' ? 'rejected' : 'unavailable';
     }
@@ -484,7 +565,11 @@ export class BridgeApprovalService implements ApprovalService {
     } finally {
       if (refreshTimer) clearInterval(refreshTimer);
     }
-    if (input.signal.aborted || hold.abort.signal.aborted || hold.lost) return 'cancelled';
+    if (input.signal.aborted || hold.abort.signal.aborted || hold.lost) {
+      if (!hold.cancelled && (hold.lost || hold.disposing))
+        hold.resumableApprovals?.add(String(input.callId));
+      return 'cancelled';
+    }
     if (changed?.aborted) {
       await this.approvals.port.decideApproval({
         runId: hold.ownership.runId,
@@ -503,6 +588,50 @@ export class BridgeApprovalService implements ApprovalService {
     // Cancellation and expiry both deny, but keep their distinct recovery guidance.
     return 'cancelled';
   }
+}
+
+function existingApprovalDecision(
+  toolName: string,
+  argumentsDigest: string,
+  record: Pick<
+    BridgedToolApprovalRecord,
+    'status' | 'toolName' | 'argumentsDigest' | 'decidedBy' | 'expiresAt'
+  >
+): PreToolDecision | undefined {
+  if (record.status === 'pending') return undefined;
+  if (record.status === 'approved') {
+    if (record.toolName !== toolName || record.argumentsDigest !== argumentsDigest)
+      return {
+        kind: 'deny',
+        reason: `tool "${toolName}" requires approval, but no approval channel is available`
+      };
+    return undefined;
+  }
+  if (record.status === 'rejected') {
+    if (
+      record.toolName === toolName &&
+      record.argumentsDigest === argumentsDigest &&
+      !record.decidedBy?.startsWith('policy:denied:')
+    )
+      return {
+        kind: 'deny',
+        reason: `工具“${toolName}”未获批准，本次未执行。请保留已完成的工作，勿重复申请或绕过审批。`,
+        info: { name: 'ToolApprovalError', code: 'TOOL_APPROVAL_REJECTED' }
+      };
+    return {
+      kind: 'deny',
+      reason: `tool "${toolName}" requires approval, but no approval channel is available`
+    };
+  }
+  if (record.decidedBy === 'expired' || Date.parse(record.expiresAt) <= Date.now())
+    return {
+      kind: 'deny',
+      reason: '工具审批已超时，本次未执行。'
+    };
+  return {
+    kind: 'deny',
+    reason: `tool "${toolName}" requires approval, but no approval channel is available`
+  };
 }
 
 function approvalIdentity(tool: string, args: unknown): string | null {

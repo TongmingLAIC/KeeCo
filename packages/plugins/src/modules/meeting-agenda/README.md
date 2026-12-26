@@ -30,9 +30,8 @@ Google、Outlook、钉钉、企业微信及系统日历已从产品入口、HTTP
 
 ## 验证
 
-- 服务及 HTTP：`tests/meeting-agenda*.test.ts`、`tests/local-meeting-agenda.test.ts`。
+- 服务与连接器：`tests/meeting-agenda*.test.ts`、`tests/agenda-store-write-fences.test.ts`。
 - 前端：`MeetingAgendaText`、`MeetingAgendaFocus`、`MeetingCaldavCalendar`、`MeetingFeishuCalendar`、`MeetingSystemCalendar`、`MeetingAgendaPlugin`。
-- 隔离浏览器：`scripts/acceptance/meeting-agenda-text.mjs`。解析结果使用明确协议替身，持久化为真实隔离 API；不等于真实模型或提供方授权通过。
 
 ### Repeating KeeCo events
 

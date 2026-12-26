@@ -1,5 +1,6 @@
 import {
   nativeModelBoundary,
+  sealModelDispatchInput,
   validNativeModelEntry,
   type CallCorrelationRecord,
   type SessionOwnershipRecord
@@ -120,4 +121,88 @@ export function nativeRecoveryCallsSettled(
     }
     return nativeCallSettled(call);
   });
+}
+
+const evidenceDigest = (value: unknown) =>
+  sealModelDispatchInput({ value: value ?? null }).requestDigest;
+
+/** Every recorded non-dispatch proof must bind to the exact assistant turn and
+ * originating model call that declared the tool call — never an unrelated step
+ * or a call that already has a recorded dispatch correlation. */
+export function validNotDispatchedProofs(
+  ownership: SessionOwnershipRecord,
+  events: readonly SessionEvent[],
+  recorded: readonly CallCorrelationRecord[]
+): boolean {
+  for (const event of events) {
+    if (event.type !== 'tool/result' || !event.data.notDispatched) continue;
+    const proof = event.data.notDispatched;
+    if (
+      proof.version !== 'native-unstarted-tool-v1' ||
+      !event.data.message.isError ||
+      event.data.error?.code !== 'TOOL_NOT_STARTED' ||
+      event.data.continuation?.version !== 'native-tool-consumption-v1' ||
+      event.data.continuation.concludesTurn ||
+      event.data.continuation.contextIds.length
+    )
+      return false;
+    const assistants = events.filter(
+      (entry): entry is Extract<SessionEvent, { type: 'assistant/message' }> =>
+        entry.type === 'assistant/message' &&
+        entry.seq < event.seq &&
+        entry.data.turn === event.data.turn &&
+        entry.data.step === event.data.step &&
+        !entry.data.interrupted
+    );
+    if (assistants.length !== 1) return false;
+    const assistant = assistants[0]!;
+    const blocks = assistant.data.message.content.filter((block) => block.type === 'tool-call');
+    if (!blocks.length || new Set(blocks.map((block) => block.id)).size !== blocks.length)
+      return false;
+    const block = blocks.find((item) => item.id === event.data.message.source.callId);
+    if (!block) return false;
+    if (recorded.some((call) => call.callId === `tool:${block.id}`)) return false;
+    const callSeq = event.sourceEventSeqs?.length === 1 ? event.sourceEventSeqs[0] : undefined;
+    const callEvent =
+      callSeq !== undefined ? events.find((entry) => entry.seq === callSeq) : undefined;
+    if (
+      !callEvent ||
+      callEvent.type !== 'tool/call' ||
+      callEvent.seq <= assistant.seq ||
+      callEvent.seq >= event.seq ||
+      callEvent.data.turn !== event.data.turn ||
+      callEvent.data.step !== event.data.step ||
+      callEvent.data.callId !== block.id ||
+      callEvent.data.name !== block.name ||
+      callEvent.data.arguments !== block.arguments
+    )
+      return false;
+    const boundary = nativeAssistantBoundary(ownership, events, recorded, assistant);
+    if (!boundary) return false;
+    const model = recorded.find(
+      (call) =>
+        call.kind === 'model' &&
+        validNativeModelEntry(call.modelInput) &&
+        call.modelInput.entry.phase === 'entered' &&
+        call.modelInput.request.sessionId === ownership.runtimeSessionId &&
+        call.callId === `dsh:${ownership.runtimeSessionId}:boundary:${boundary.seq}` &&
+        evidenceDigest(call.modelInput.request.boundary) === evidenceDigest(boundary) &&
+        nativeResponseRoute(call, assistant.data.message.source) &&
+        Number((call.modelInput.request.boundary as { seq?: number } | undefined)?.seq) <
+          assistant.seq &&
+        call.receipt?.outcome === 'succeeded' &&
+        evidenceDigest((call.receipt.result as { toolCalls?: unknown } | undefined)?.toolCalls) ===
+          evidenceDigest(
+            blocks.map(({ id, name, arguments: args }) => ({ id, name, arguments: args }))
+          )
+    );
+    if (
+      !model ||
+      !validNativeModelEntry(model.modelInput) ||
+      proof.modelCallId !== model.callId ||
+      proof.requestDigest !== model.modelInput.requestDigest
+    )
+      return false;
+  }
+  return true;
 }

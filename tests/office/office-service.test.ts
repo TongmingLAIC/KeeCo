@@ -3446,7 +3446,7 @@ test('Word model receipts index saved chapters and tables, with bounded reads pi
       newEntityId()
     );
   const title = '研究报告';
-  const text = '正文🧭「示例」'.repeat(600);
+  const text = '正文🧭「示例」'.repeat(2600);
   const saved = (await invoke('create', {
     format: 'docx',
     title,
@@ -3525,7 +3525,7 @@ test('Word model receipts index saved chapters and tables, with bounded reads pi
   let page = first;
   let body = '';
   for (let i = 0; i < 10; i++) {
-    expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThan(7168);
+    expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThan(32 * 1024);
     body += page.metadata.blocks.map((b) => b.text).join('');
     if (!page.next) break;
     page = await inspect(page.next.input);

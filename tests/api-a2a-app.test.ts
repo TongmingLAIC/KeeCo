@@ -76,8 +76,8 @@ describePg('a2a wiring (PostgreSQL + session identity)', () => {
       url: '/a2a/agent-x/card.json',
       headers: { cookie }
     });
-    expect(unknownCard.statusCode).toBe(404);
-    expect(unknownCard.json().error.message).toBe('unknown agent');
+    expect(unknownCard.statusCode).toBe(403);
+    expect(unknownCard.json().error.message).toBe('card read forbidden');
 
     const submit = await built.app.inject({
       method: 'POST',
