@@ -2,8 +2,8 @@ import { act, renderHook } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { useWorkspaceTabs, type SessionTab } from './useWorkspaceTabs';
 import type { EditorSubTab, BrowserSubTab, TerminalSubTab } from './workspaceTabStorage';
-import type { EditorScopeContinuation } from '@keeco/shared/pluginUI/editorDraftStorage';
-import { editorContainerKey, writeWorkspaceLayout } from './workspaceTabStorage';
+import type { EditorScopeContinuation } from '@keeco/plugins/documents/client/editorDraftStorage';
+import { writeWorkspaceLayout } from './workspaceTabStorage';
 const file = (key: string): EditorSubTab => ({
   key,
   kind: 'project-file',

@@ -1244,11 +1244,9 @@ export function AgentInputComposer({
     ? folderMentions.filter((path) => matchesComposerQuery(normalizedTriggerQuery, path))
     : [];
   const pluginPalette = pluginControl?.palette;
-  // `$` only picks skills, so the plugin operations stay with `@` and `/`.
-  const showsPluginPalette = composerPaletteKind === 'mention' || composerPaletteKind === 'slash';
   const pluginPaletteRef = useRef(pluginPalette);
   pluginPaletteRef.current = pluginPalette;
-  const browsingPlugins = Boolean(showsPluginPalette && pluginPalette);
+  const browsingPlugins = composerPaletteKind === 'mention' && !!pluginPalette;
   useEffect(() => {
     const onBrowse = pluginPaletteRef.current?.onBrowse;
     onBrowse?.(browsingPlugins);
@@ -1257,15 +1255,16 @@ export function AgentInputComposer({
   useEffect(() => {
     if (!plusMenuOpen) setCascadeFolder(null);
   }, [plusMenuOpen]);
-  const pluginOptions = (
-    !showsPluginPalette
-      ? []
-      : composerPaletteKind === 'mention'
-        ? (pluginPalette?.plugins ?? [])
-        : (pluginPalette?.operations ?? [])
-  ).filter((option) =>
-    matchesComposerQuery(normalizedTriggerQuery, option.name, option.description, option.searchText)
-  );
+  const pluginOptions = browsingPlugins
+    ? pluginPalette.plugins.filter((option) =>
+        matchesComposerQuery(
+          normalizedTriggerQuery,
+          option.name,
+          option.description,
+          option.searchText
+        )
+      )
+    : [];
   const showPluginSection =
     browsingPlugins &&
     pluginPalette !== undefined &&
@@ -1879,24 +1878,7 @@ export function AgentInputComposer({
       </div>
     </section>
   ) : null;
-  // `$` names one skill on its own, so it leaves out what only serves a plugin or a person cannot invoke.
-  const skillGroups = (composerPaletteKind === 'skill' ? capabilities : [])
-    .filter((group) => group.id === 'skill')
-    .flatMap((group) => {
-      const items = group.items.filter((item) => item.userInvocable !== false);
-      return items.length ||
-        !group.items.length ||
-        group.loading ||
-        group.error ||
-        group.disabledReason
-        ? [{ ...group, items }]
-        : [];
-    });
-  const skillSections = [...skillGroups.map(capabilitySection), quickSkillSection].filter(
-    (section) => section !== null
-  );
-  // `+` 技能文件夹用未过滤的技能组：userInvocable:false 的插件内技能仍可勾选，
-  // 只在 `$` 独立面板里被 skillGroups 过滤。
+  // `+` 技能文件夹用未过滤的技能组：userInvocable:false 的插件内技能仍可勾选。
   const skillCapabilityGroups = capabilities.filter((group) => group.id === 'skill');
   // `+` 面板级联文件夹（仅 addMenu 分支消费）：插件/技能/指令/智能体各占一行，
   // 子项浮层复用各面板现成的行结构与状态文案。mention/slash/skill 面板不受影响。

@@ -14,9 +14,9 @@ describe('files workbench tab panel height', () => {
     expect(styles).not.toMatch(/\.workspace-tabs-slot\s*>\s*\.sess-tabs\s*[,{]/);
   });
 
-  it('docks the personal file directory right of the file list', () => {
-    expect(styles).toMatch(
-      /\.files-workbench-with-navigation\s*\{[^}]*flex-direction:\s*row-reverse/s
-    );
+  it('keeps the browser in the workbench column without a side directory rail', () => {
+    expect(styles).not.toMatch(/\.files-workbench-with-navigation/);
+    expect(styles).toMatch(/\.files-workbench-content\s*\{[^}]*flex:\s*1/s);
+    expect(styles).toMatch(/\.files-workbench-browser\[hidden\]\s*\{[^}]*display:\s*none/s);
   });
 });

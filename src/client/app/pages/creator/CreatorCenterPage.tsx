@@ -1,3 +1,4 @@
+import type { CapabilityProjectSeed } from '@keeco/shared/pluginUI/sessionWorkspace';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { ListRow } from '@keeco/components/advanced/PageSkeletons';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
@@ -16,6 +17,8 @@ import { useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { creatorReviews, type EmployeeReviews } from '@keeco/shared/api/enterpriseCreatorReviews';
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
+import { sessionProjects } from '../../plugins/sessionProjects';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { useAuth } from '@keeco/shared/auth';
 import { hasPermission } from '@keeco/shared/auth/rbac';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -87,6 +90,7 @@ type Work = {
   summary: string;
   detail: string;
   open?: () => void;
+  convert?: () => void;
   export?: () => void;
   publish?: PublishTarget;
   review?: CreatorEnterpriseTarget;
@@ -162,6 +166,7 @@ function CreateMenu({
   onConversation,
   onCreateSkill,
   onCreatePlugin,
+  onProject,
   onPrompt
 }: {
   conversation: boolean;
@@ -170,6 +175,7 @@ function CreateMenu({
   onConversation(open: boolean): void;
   onCreateSkill(): void;
   onCreatePlugin(): void;
+  onProject?: () => void;
   onPrompt(kind: WorkKind): void;
 }) {
   const { user } = useAuth();
@@ -187,7 +193,10 @@ function CreateMenu({
   };
   const icons = { agents: Bot, skills: Sparkles, plugins: Puzzle };
   const choices: CapabilityChoice[] = (Object.keys(workKinds) as WorkKind[])
-    .filter((kind) => conversation || kind !== 'agents' || canEditAgent)
+    .filter(
+      (kind) =>
+        (!onProject || kind === 'agents') && (conversation || kind !== 'agents' || canEditAgent)
+    )
     .map((kind) => {
       const Icon = icons[kind];
       return {
@@ -201,6 +210,14 @@ function CreateMenu({
           : copy(kind === 'plugins' ? '手工编写' : '手工创建'),
         onClick: conversation ? () => onPrompt(kind) : manual[kind]
       };
+    });
+  if (onProject)
+    choices.unshift({
+      key: 'capability',
+      label: copy('能力项目'),
+      icon: <Puzzle size={16} aria-hidden />,
+      note: copy('在项目文件夹里开发和调试工具、技能'),
+      onClick: onProject
     });
   if (!conversation && canAuthor)
     choices.push({
@@ -253,6 +270,13 @@ export function CreatorCenterPage() {
   // Undefined closes the editor; null opens it on a new skill.
   const [editing, setEditing] = useState<CreatorSkillTarget | null | undefined>(undefined);
   const [writingPlugin, setWritingPlugin] = useState(false);
+  const [creatingProject, setCreatingProject] = useState<CapabilityProjectSeed | 'empty' | null>(
+    null
+  );
+  const ProjectDialog =
+    !mobile && hostCapability('localIdentity', user)
+      ? sessionProjects?.CapabilityProjectDialog
+      : undefined;
   // Null closes the publish drawer.
   const [publishing, setPublishing] = useState<PublishTarget | null>(null);
   const [reviewing, setReviewing] = useState<{
@@ -418,6 +442,15 @@ export function CreatorCenterPage() {
         detail: copy('版本') + ' ' + skill.latestRevisionNumber,
         open: () => setEditing(target),
         export: () => void exportSkill(target),
+        ...(ProjectDialog && skill.latestRevisionId
+          ? {
+              convert: () =>
+                setCreatingProject({
+                  title: name,
+                  source: { kind: 'skill', id: skill.id, revisionId: skill.latestRevisionId! }
+                })
+            }
+          : {}),
         ...(target.latestRevisionId
           ? {
               review: { kind: 'skill' as const, workId: skill.id, sourceId: skill.id, name },
@@ -437,6 +470,15 @@ export function CreatorCenterPage() {
         return {
           key: 'plugin:' + pkg.packageKey,
           kind: 'plugins' as const,
+          ...(ProjectDialog && pkg.packageId
+            ? {
+                convert: () =>
+                  setCreatingProject({
+                    title: name,
+                    source: { kind: 'plugin', id: pkg.packageId! }
+                  })
+              }
+            : {}),
           name,
           summary,
           detail: pkg.originalVersion ? copy('版本') + ' ' + pkg.originalVersion : '',
@@ -639,6 +681,13 @@ export function CreatorCenterPage() {
           />
         )}
       </div>
+      {creatingProject && ProjectDialog && (
+        <ProjectDialog
+          canAuthor={canAuthor}
+          seed={creatingProject === 'empty' ? undefined : creatingProject}
+          onClose={() => setCreatingProject(null)}
+        />
+      )}
       {chooser && (
         <CreateMenu
           conversation={chooser === 'session' && canAuthor}
@@ -647,6 +696,7 @@ export function CreatorCenterPage() {
           onConversation={(open) => setChooser(open ? 'session' : 'create')}
           onCreateSkill={() => setEditing(null)}
           onCreatePlugin={() => setWritingPlugin(true)}
+          onProject={ProjectDialog ? () => setCreatingProject('empty') : undefined}
           onPrompt={(kind) => change({ create: kind })}
         />
       )}
@@ -696,8 +746,13 @@ function WorkRow({
         aria-label={work.name}
         {...(work.open ? { onOpen: work.open } : {})}
         actions={
-          (work.export || menu.length > 0) && (
+          (work.convert || work.export || menu.length > 0) && (
             <>
+              {work.convert && (
+                <Button variant="outlined" aria-haspopup="dialog" onClick={work.convert}>
+                  {copy('转为项目')}
+                </Button>
+              )}
               {work.export && (
                 <Button
                   variant="outlined"

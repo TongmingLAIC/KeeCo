@@ -1,11 +1,15 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { filePanel, materialSection } from '../workspace/materialSections';
+import { filePanel, fileSections, materialSection } from '../workspace/materialSections';
 import { useAuth } from '@keeco/shared/auth';
+import { authSubjectId, authSubjectKind } from '@keeco/shared/auth/subject';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { useWorkspaceMainTabs } from '../workspace/WorkspaceMainTabs';
 import { materialsPanelHref } from '../workspace/materialsPanel';
 import { LocalFilesBrowser } from '../workspace/LocalFilesBrowser';
+import { MobileLocalFilesBrowser } from '../workspace/MobileLocalFilesBrowser';
 import { Navigate, useLocation, useSearchParams } from 'react-router-dom';
-import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
+import { PluginUnavailable, SlotOutlet } from '@keeco/components/advanced/PluginSurface';
+import { filePanelOwner } from '@keeco/shared/pluginUI/filePanels';
 import { ContentState } from '@keeco/components/basic';
 import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import { PersonalFilesBrowser } from '../workspace/PersonalFilesBrowser';
@@ -20,47 +24,75 @@ import './FilesPage.css';
  * private router, so location/search reads resolve to the tab's own address.
  */
 export function FilesSectionContent() {
-  const { status } = useAuth();
+  const { status, user } = useAuth();
   const location = useLocation();
   const folders = useLocalFolders();
   const [params] = useSearchParams();
   const section = materialSection('/files', params.toString());
-  const TenantFilesView = section === 'tenant' ? filePanel(section)?.View : undefined;
+  const directory = fileSections.find((item) => item.key === section);
+  const mobileFiles = section === 'local' && hostCapability('deviceActions');
+  const panel = filePanel(section);
+  const grouped = Boolean(panel?.navigationGroups?.length);
+  const panelKey = JSON.stringify([
+    section,
+    user?.tenantId,
+    authSubjectKind(user),
+    authSubjectId(user)
+  ]);
+  const view = panel?.View ? (
+    <panel.View key={panelKey} />
+  ) : panel?.pluginKey ? (
+    <SlotOutlet
+      key={panelKey}
+      name="files.section"
+      owner={filePanelOwner(panel.key)}
+      entryKey={panel.key}
+      bundledPluginKey={panel.pluginKey}
+      fallback={<PluginUnavailable unavailableTitle={interfaceCopy(panel.label)} />}
+    />
+  ) : null;
   const signedIn = status === 'authenticated';
-  return !signedIn ? (
-    <GuestAccessEmpty description={interfaceCopy('\u767b\u5f55\u540e\u67e5\u770b\u4f60\u7684\u6587\u4ef6\u4e0e\u8d44\u6599')} />
-  ) : section === 'local' ? (
-    <section className="files-main files-directory-content">
-      {folders?.host ? (
-        <LocalFilesBrowser />
-      ) : (
-        <ContentState
-          layout="fill"
-          title={interfaceCopy('\u672c\u673a\u6587\u4ef6')}
-          description={interfaceCopy('\u8bf7\u5728 Mac \u6216 Windows \u684c\u9762\u7248\u4e2d\u6253\u5f00\u672c\u673a\u6587\u4ef6\u3002')}
-        />
-      )}
-    </section>
-  ) : section === 'templates' ? (
-    <section className="files-main files-directory-content files-templates">
-      <PluginSurface
-        slot="market.section"
-        id="templates"
-        unavailableTitle={interfaceCopy('\u6a21\u677f')}
-        loadingScope="module"
-      />
-    </section>
-  ) : section === 'tenant' ? (
-    <section className="files-main files-directory-content">
-      {TenantFilesView ? <TenantFilesView key={section} /> : null}
-    </section>
-  ) : (
-    <FilesWorkbench>
-      <section className="files-main files-directory-content">
-        {section === 'all' ? (
-          <MaterialsLibrary />
-        ) : (
+  if (!signedIn)
+    return <GuestAccessEmpty description={interfaceCopy('登录后查看你的文件与资料')} />;
+  if (view && !directory)
+    return <section className="files-main files-directory-content">{view}</section>;
+  return (
+    <FilesWorkbench
+      directoryTab={
+        directory && {
+          id: directory.key,
+          navigationKey: grouped ? location.key : undefined,
+          title: interfaceCopy(directory.label)
+        }
+      }
+    >
+      <section
+        className="files-main files-directory-content"
+        data-grouped={grouped || undefined}
+      >
+        {section === 'self' ? (
           <PersonalFilesBrowser catalog />
+        ) : section === 'all' ? (
+          <MaterialsLibrary />
+        ) : mobileFiles ? (
+          <MobileLocalFilesBrowser
+            key={JSON.stringify([
+              authSubjectId(user),
+              location.state?.deviceFile && location.key
+            ])}
+          />
+        ) : section === 'local' ? (
+          folders?.host ? (
+            <LocalFilesBrowser />
+          ) : (
+            <ContentState
+              layout="fill"
+              title={interfaceCopy('本机文件')}
+              description={interfaceCopy('请在 Mac 或 Windows 桌面版中打开本机文件。')}
+            />
+          )
+        ) : (
+          view
         )}
       </section>
     </FilesWorkbench>

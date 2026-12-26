@@ -1,3 +1,4 @@
+import type { CapabilityProjectSeed } from '@keeco/shared/pluginUI/sessionWorkspace';
 import { optionalContribution } from '@keeco/shared/pluginUI/discovery';
 import type { ProjectAppearance, ProjectView, ProjectCatalogView } from '@keeco/contracts';
 import type { ComponentType, MouseEvent } from 'react';
@@ -27,6 +28,11 @@ interface SessionProjects {
     names: Map<string, string>;
     waitingForProject: boolean;
   };
+  CapabilityProjectDialog: ComponentType<{
+    onClose(): void;
+    canAuthor: boolean;
+    seed?: CapabilityProjectSeed;
+  }>;
   CreateDialog: ComponentType<{
     open: boolean;
     onClose: () => void;

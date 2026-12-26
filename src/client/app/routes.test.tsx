@@ -21,6 +21,18 @@ import { SettingsCenter } from './settings/SettingsCenter';
 import { SettingsPanelGate } from './settings/settingsPanelRoute';
 import { resolveManagementRoute } from './workspace/menu/resolve';
 
+function findSurfaceRoute(
+  routes: RouteObject[] | undefined,
+  surface: string
+): RouteObject | undefined {
+  for (const route of routes ?? []) {
+    if ((route.handle as { surface?: string } | undefined)?.surface === surface) return route;
+    const nested = findSurfaceRoute(route.children, surface);
+    if (nested) return nested;
+  }
+  return undefined;
+}
+
 describe('application routes', () => {
   it.each([
     '/automations?tab=runs',
@@ -263,9 +275,7 @@ describe('application routes', () => {
   });
 
   it('shares one settings layout across every category', () => {
-    const host = router.routes[0].children?.find(
-      (route) => (route.handle as { surface?: string } | undefined)?.surface === 'app'
-    );
+    const host = findSurfaceRoute(router.routes, 'app');
     const routes = (host?.element as { props: { routes: RouteObject[] } }).props.routes;
     const layoutFor = (path: string) =>
       matchRoutes(routes, path)?.find(
@@ -318,9 +328,7 @@ describe('application routes', () => {
 it.each(['agents', 'plugins', 'skills', 'mcp', 'applications'])(
   'registers capability settings %s inside SettingsCenter',
   (category) => {
-    const host = router.routes[0].children?.find(
-      (route) => (route.handle as { surface?: string } | undefined)?.surface === 'app'
-    );
+    const host = findSurfaceRoute(router.routes, 'app');
     const routes = (host?.element as { props: { routes: RouteObject[] } }).props.routes;
     const matches = matchRoutes(routes, `/settings/capabilities/${category}`);
     expect(matches?.at(-1)?.route.path).toBe('/settings/capabilities/:category');

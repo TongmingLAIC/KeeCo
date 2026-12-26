@@ -722,8 +722,10 @@ it.each([
       expect.objectContaining({ source })
     )
   );
-  expect(screen.getByLabelText('location').textContent).toBe(
-    '/session?project=' + id(947) + '&capability=1'
+  await waitFor(() =>
+    expect(screen.getByLabelText('location').textContent).toBe(
+      '/session?project=' + id(947) + '&capability=1'
+    )
   );
 });
 

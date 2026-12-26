@@ -9,7 +9,7 @@ import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
-import { SpectrumIcon, type SpectrumIconName } from '@keeco/shared/icons/SpectrumIcon';
+import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { marketRootPath } from '@keeco/shared/menu/marketRoutes';
 import './TabletNavigation.css';
@@ -22,13 +22,8 @@ import { MobileSessionListContext, useMobileSessionList } from '../session/Mobil
 import { useSharedSessionLayout } from '../session/SessionLayoutContext';
 import { mobileNavigationDevice, sessionReturnPath } from '../session/sessionReturnPath';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
-import type { WorkspaceNavEntry } from './workspaceNavEntries';
+import { isWorkspaceHomePath, type WorkspaceNavEntry } from './workspaceNavEntries';
 
-const mobileIcons: Partial<Record<string, SpectrumIconName>> = {
-  home: 'home',
-  capabilities: 'agent',
-  automation: 'workflow'
-};
 import { materialsPanelHref } from './materialsPanel';
 import { keePanelHref } from './keePanel';
 
@@ -110,10 +105,27 @@ export function WorkspaceMobileNav({
               list.footer
             ) : (
               <footer className="mobile-switcher-footer">
-                <Link to={device ? peerHomePath(device) : '/'} onClick={guardLink}>
+                <Link
+                  to={device ? peerHomePath(device) : '/'}
+                  onClick={guardLink}
+                  aria-current={
+                    isWorkspaceHomePath(location.pathname, location.search) ? 'page' : undefined
+                  }
+                >
                   <House size={20} strokeWidth={1.8} aria-hidden />
                   {interfaceCopy('主页')}
                 </Link>
+                {device && (
+                  <Button
+                    type="text"
+                    icon={<Search size={20} strokeWidth={1.8} aria-hidden />}
+                    onClick={() => {
+                      if (beforeNavigate()) navigate(peerHomePath(device, 'search'));
+                    }}
+                  >
+                    {interfaceCopy('搜索')}
+                  </Button>
+                )}
                 {!hostCapability('deviceActions') && (
                   <nav className="mobile-switcher-apps" aria-label={interfaceCopy('应用')}>
                     {entries

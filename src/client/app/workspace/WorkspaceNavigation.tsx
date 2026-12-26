@@ -22,6 +22,7 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { warmWorkspaceRoute } from '../routes';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
+import { DesktopUpdateButton } from '../components/DesktopUpdateButton';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
 import { useSharedSessionLayout } from '../session/SessionLayoutContext';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
@@ -593,6 +594,7 @@ export function WorkspaceNavigation({
           ) : null}
         </div>
         <div className="workspace-rail-utilities">
+          <DesktopUpdateButton collapsed={!expanded} />
           {/* In a conversation the top bar carries the search and application
               menu; other surfaces keep them here beside the device switcher. */}
           {expanded && deviceSwitcher}

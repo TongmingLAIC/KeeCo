@@ -88,8 +88,7 @@ function fillConnection() {
   fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'not-a-real-key' } });
 }
 const load = () => fireEvent.click(screen.getByRole('button', { name: '加载模型' }));
-const discoveryHint =
-  'model discovery failed: endpoint_missing (404). Check the base URL does not include extra path segments such as /chat/completions.';
+const discoveryError = '模型目录服务暂不可用，请稍后重试。';
 
 it('keeps the full directory and custom setup reachable beside the desktop welcome shortcuts', () => {
   const onChange = vi.fn();
@@ -345,9 +344,9 @@ it('preserves manual input and the saved provider after discovery fails, then re
   expect(selfMaasProvidersApi.create).toHaveBeenCalledTimes(1);
 });
 
-it('shows the gateway hint when loading models from an invalid base URL', async () => {
+it('shows the localized catalog failure when loading models from an invalid base URL', async () => {
   vi.mocked(selfMaasProvidersApi.discoverModels).mockRejectedValueOnce(
-    new ApiError(502, discoveryHint, { code: 'modelhub_unavailable' })
+    new ApiError(502, 'model discovery failed: endpoint_missing (404)', { code: 'modelhub_unavailable' })
   );
   mount('custom');
   fillConnection();
@@ -355,7 +354,7 @@ it('shows the gateway hint when loading models from an invalid base URL', async 
     target: { value: 'https://example.test/v9' }
   });
   load();
-  expect((await screen.findByRole('alert')).textContent).toContain(discoveryHint);
+  expect((await screen.findByRole('alert')).textContent).toContain(discoveryError);
   expect(screen.getByLabelText<HTMLInputElement>('API 地址').value).toBe('https://example.test/v9');
 });
 
@@ -871,7 +870,7 @@ it('updates switch state on a saved connection without creating another provider
 
 it('refreshes the model list from the provider and leaves new rows switched off', async () => {
   vi.mocked(selfMaasProvidersApi.discoverModels)
-    .mockRejectedValueOnce(new ApiError(502, discoveryHint, { code: 'modelhub_unavailable' }))
+    .mockRejectedValueOnce(new ApiError(502, 'model discovery failed: endpoint_missing (404)', { code: 'modelhub_unavailable' }))
     .mockResolvedValue({
       data: [
         { id: 'kimi-k2.6', contextLength: 262144, providerCapabilities: ['image-input'] },
@@ -911,7 +910,7 @@ it('refreshes the model list from the provider and leaves new rows switched off'
       </MemoryRouter>
     </QueryClientProvider>
   );
-  expect((await screen.findByRole('alert')).textContent).toContain(discoveryHint);
+  expect((await screen.findByRole('alert')).textContent).toContain(discoveryError);
   expect(selfMaasProvidersApi.discoverModels).toHaveBeenCalledWith(
     'moonshot-provider',
     'openai.chat'
