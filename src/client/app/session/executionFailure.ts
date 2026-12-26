@@ -99,6 +99,8 @@ export function toolFailureText(error: unknown, failureCode?: string): string | 
       return interfaceCopy('读取会话历史超时。');
     case 'project_session_required':
       return interfaceCopy('这项操作需要访问项目资源。请将会话关联到对应的项目后重试。');
+    case 'computer_resource_required':
+      return interfaceCopy('当前会话还未连接电脑。请先打开「电脑操作」并连接桌面后继续。');
     case 'memory_history_envelope_unsupported':
       return interfaceCopy('读取历史工具记录时中断。');
     case 'project_file_tools_unavailable':
@@ -117,13 +119,19 @@ export function toolFailureText(error: unknown, failureCode?: string): string | 
 
 function browserFailureText(message: string, failureCode?: string): string | undefined {
   let code = failureCode ?? message.split(':', 1)[0]?.trim();
+  let localizedMessage: string | undefined;
+  let structured = false;
   // Previous browser receipts already carried a structured recovery object.
   const json = message.replace(/^Error: /, '');
   if (json.startsWith('{')) {
     try {
       const refusal = JSON.parse(json) as { code?: string; message?: string; recovery?: string };
-      if (refusal.code === 'capacity_exceeded' || refusal.code === 'resource_busy')
+      if (typeof refusal.code === 'string') {
         code = refusal.code;
+        structured = true;
+      }
+      if (typeof refusal.message === 'string' && /[\u4e00-\u9fff]/.test(refusal.message))
+        localizedMessage = refusal.message;
       if (refusal.code === 'resource_busy') {
         if (
           refusal.recovery === 'restore_browser_connection' ||
@@ -142,6 +150,21 @@ function browserFailureText(message: string, failureCode?: string): string | und
       // Unrecognized tool output is never displayed as a public error message.
     }
   }
+  // Non-structured codes belong to the generic tool failure vocabulary.
+  if (!structured && !browserConnectionCodes.has(code ?? '')) return undefined;
+  const copy = refusalCopy(code);
+  return copy ? (localizedMessage ?? copy) : undefined;
+}
+
+const browserConnectionCodes = new Set([
+  'browser_resource_required',
+  'browser_lease_unavailable',
+  'browser_control_held',
+  'capacity_exceeded',
+  'resource_busy'
+]);
+
+function refusalCopy(code: string | undefined): string | undefined {
   switch (code) {
     case 'browser_resource_required':
       return interfaceCopy('当前会话还未连接浏览器标签页。请连接要使用的标签页后继续。');
@@ -155,6 +178,38 @@ function browserFailureText(message: string, failureCode?: string): string | und
       );
     case 'resource_busy':
       return interfaceCopy('资源正被占用，请稍后重试。');
+    case 'target_changed':
+      return interfaceCopy('操作目标已变化，请重新观察后再试。');
+    case 'observation_stale':
+      return interfaceCopy('画面已发生变化，请重试。');
+    case 'capability_unavailable':
+      return interfaceCopy('当前资源不支持这个操作。');
+    case 'authorization_revoked':
+      return interfaceCopy('此资源的使用权限已撤销，请重新授权后继续。');
+    case 'permission_required':
+      return interfaceCopy('需要先授予所需的系统权限。');
+    case 'model_vision_required':
+      return interfaceCopy('当前模型不支持读取画面，请切换支持图像的模型。');
+    case 'node_offline':
+      return interfaceCopy('设备已断开，请等待重新连接。');
+    case 'lease_expired':
+      return interfaceCopy('控制权已过期，请重新接管。');
+    case 'fence_rejected':
+      return interfaceCopy('控制权已改变，请重新接管。');
+    case 'operation_unknown':
+      return interfaceCopy('操作结果无法确认，请重新观察后再试。');
+    case 'result_too_large':
+      return interfaceCopy('画面或结果超出大小限制。');
+    case 'invalid_request':
+      return interfaceCopy('操作参数无效，请重新操作。');
+    case 'cleanup_failed':
+      return interfaceCopy('资源清理未完成，请联系管理员。');
+    case 'precondition_node_offline':
+      return interfaceCopy('设备节点离线，请等待重新连接。');
+    case 'precondition_authorization_revoked':
+      return interfaceCopy('运行授权已失效。');
+    case 'precondition_budget_exhausted':
+      return interfaceCopy('任务调用次数已用尽。');
     default:
       return undefined;
   }
