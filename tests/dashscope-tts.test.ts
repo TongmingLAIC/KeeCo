@@ -393,4 +393,24 @@ describe('DashScope Qwen-TTS synthesis', () => {
   it('is registered under its own protocol id', () => {
     expect(DASHSCOPE_TTS_PROTOCOL).toBe('dashscope.tts.http');
   });
+
+  it('uses the host-supplied fetchImpl and disables redirect following', async () => {
+    const globalFetch = vi.fn(async () => {
+      throw new Error('global fetch must not be called when fetchImpl is provided');
+    });
+    vi.stubGlobal('fetch', globalFetch);
+    const customFetch = vi.fn(
+      async () =>
+        new Response(answer({ audio: { data: Buffer.from([1, 2, 3]).toString('base64') } }), {
+          status: 200
+        })
+    );
+    const result = await synthesizeDashscopeTts(input(), { ...options, fetchImpl: customFetch });
+    expect([...result.audio]).toEqual([1, 2, 3]);
+    expect(globalFetch).not.toHaveBeenCalled();
+    expect(customFetch).toHaveBeenCalledTimes(1);
+    const init = (customFetch.mock.calls[0] as unknown[] | undefined)?.[1] as
+      RequestInit | undefined;
+    expect(init?.redirect).toBe('error');
+  });
 });

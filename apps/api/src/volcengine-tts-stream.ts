@@ -19,6 +19,8 @@ import type { TimedWord } from './speech-cues.js';
 export const MAX_AUDIO_BYTES = 8_000_000;
 /** One base64 audio frame is a few hundred KB; anything larger is not a frame. */
 const MAX_FRAME_BYTES = 12 * 1024 * 1024;
+/** Total raw stream ceiling: covers 8 MB base64 audio plus alignment/SSE framing without allowing endless non-audio floods. */
+const MAX_STREAM_BYTES = 24 * 1024 * 1024;
 const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/;
 /** A version segment the person named: `v` plus digits, such as `/api/v3`. */
 const VERSION_SEGMENT = /\/v\d+(?:[a-z]+\d*)?$/i;
@@ -194,6 +196,7 @@ export async function readVolcengineStream(input: {
     method: 'POST',
     headers: input.headers,
     body: input.body,
+    redirect: 'error',
     signal: options.signal
   }).catch((cause: unknown) => {
     // The transport failed before any status line existed; changing the voice cannot fix it.
@@ -224,6 +227,7 @@ export async function readVolcengineStream(input: {
   }
   const state: VolcengineStreamState = { audio: [], words: [] };
   let audioBytes = 0;
+  let streamBytes = 0;
   let pending = '';
   let finished = false;
   const decoder = new TextDecoder();
@@ -240,6 +244,8 @@ export async function readVolcengineStream(input: {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
+      streamBytes += value.byteLength;
+      if (streamBytes > MAX_STREAM_BYTES) throw new Error('app_host_speech_upstream_invalid');
       // A frame ends at a newline; a partial line waits for the next network chunk.
       pending += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
       let newline = pending.indexOf('\n');
