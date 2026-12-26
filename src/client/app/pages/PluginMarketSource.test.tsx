@@ -49,3 +49,34 @@ it('searches the chosen DSH index and imports only the explicitly selected plugi
     idempotencyKey: expect.any(String)
   });
 });
+
+it('names a DSH compatibility finding in the UI language instead of the server message', async () => {
+  const indexUrl = 'https://example.com/index.json';
+  vi.mocked(apiCommand)
+    .mockResolvedValueOnce({
+      title: 'Example',
+      plugins: [{ name: 'notes', versions: [{ version: '1.0' }] }]
+    })
+    .mockResolvedValueOnce({
+      status: 'unsupported',
+      findings: [
+        {
+          path: 'package.json/engines/dsh',
+          code: 'host-version-incompatible',
+          message: 'The declared DSH version range does not include the tested adapter contract'
+        }
+      ]
+    });
+  const install = vi.fn();
+  render(
+    <PluginMarketSource busy={false} operate={(run) => run()} install={install} onBack={vi.fn()} />
+  );
+  fireEvent.change(screen.getByLabelText('市场索引地址'), { target: { value: indexUrl } });
+  fireEvent.click(screen.getByRole('button', { name: '读取市场' }));
+  await screen.findByText('notes', { selector: 'strong' });
+  fireEvent.click(screen.getByRole('button', { name: '查看插件' }));
+  fireEvent.click(screen.getByRole('button', { name: '安装插件' }));
+  expect(await screen.findByText(/插件要求的宿主版本与当前宿主不兼容。/)).toBeTruthy();
+  expect(screen.queryByText(/does not include the tested adapter contract/)).toBeNull();
+  expect(install).not.toHaveBeenCalled();
+});

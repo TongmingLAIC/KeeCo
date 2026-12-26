@@ -20,6 +20,30 @@ type MarketPlugin = {
 };
 type Market = { title: Localized; plugins: MarketPlugin[] };
 
+const DSH_FINDING_MESSAGES: Record<string, string> = {
+  'host-version-incompatible': '插件要求的宿主版本与当前宿主不兼容。',
+  'host-api-unsupported': '插件使用了当前宿主不支持的接口。',
+  'host-service-needs-port': '插件依赖尚未适配的宿主服务。',
+  'host-platform-needs-port': '插件声明的运行平台需要显式适配。',
+  'host-dependency-needs-port': '插件依赖的宿主模块尚未适配。',
+  'client-platform-unsupported': '插件的客户端界面不支持当前平台。',
+  'client-contract-needs-port': '插件的客户端界面需要显式适配。',
+  'client-target-required': '插件需要同时适配宿主端与客户端。',
+  'client-dependency-needs-port': '插件的客户端依赖尚未适配。',
+  'client-build-required': '插件的客户端代码需要先构建。',
+  'client-module-unsupported': '插件的客户端模块不受当前宿主支持。',
+  'missing-client-entry': '插件缺少声明的客户端入口文件。',
+  'profile-target-required': '插件需要先导出目标后再导入。',
+  'dynamic-host-resolution': '插件使用了不受支持的动态模块解析。',
+  'tool-contract-needs-port': '插件工具声明需要显式适配。',
+  'tool-service-method-unsupported': '插件调用了尚未适配的工具服务方法。',
+  'tool-registration-options': '插件使用了不受支持的工具注册方式。',
+  'build-required': '插件源码需要先构建再发布。',
+  'missing-patch': '插件缺少声明的补丁文件。',
+  'patch-needs-port': '插件的补丁文件需要显式适配。'
+};
+const DSH_FINDING_FALLBACK = '此插件依赖尚未适配的宿主功能，当前无法安装。';
+
 export function PluginMarketSource({
   busy,
   operate,
@@ -66,14 +90,13 @@ export function PluginMarketSource({
     });
     if (result.status !== 'imported' || !result.revision) {
       const reason = result.findings?.[0];
-      setError(
-        [
-          copy('此插件依赖尚未适配的宿主功能，当前无法安装。'),
-          reason && [reason.path, reason.message].join(' — ')
-        ]
-          .filter(Boolean)
-          .join(' ')
-      );
+      const detail = reason
+        ? [reason.path, reason.code && DSH_FINDING_MESSAGES[reason.code]]
+            .filter(Boolean)
+            .map((part) => copy(part))
+            .join(' — ')
+        : '';
+      setError([copy(DSH_FINDING_FALLBACK), detail].filter(Boolean).join(' '));
       return;
     }
     await install(result.revision);
