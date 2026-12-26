@@ -3,12 +3,12 @@ import localBundles, {
 } from '@keeco/plugins/composition/bindings/personal.bundle';
 import { creationPackage } from '../keeco-creation-materials.js';
 import { desktopSystemBundles } from '../desktop-system-factories.generated.js';
-import { systemRecordDomain, type SystemRecordDomain } from '@keeco/contracts/system-records';
+import { systemRecordDomain } from '@keeco/contracts/system-records';
 import { verifyConnectionInstance } from '@keeco/execution-plane';
 import type { FastifyRequest } from 'fastify';
 import type { StandardActor } from '@keeco/plugin-platform';
 import { mountDesktopFilePlugins } from '../desktop-file-plugins.js';
-import { desktopSearchPredecessor } from '@keeco/plugins/composition';
+import { desktopSearchPredecessor, systemRecordPackageDomains } from '@keeco/plugins/composition';
 import { memoryHost } from '@keeco/plugins/composition/libraries/memory-host';
 
 import { hostedLinkeeMem } from '../local-hosted-linkeemem.js';
@@ -583,11 +583,6 @@ export async function composeApplications(d: SessionResourcesScope) {
       ? []
       : ((await options.hostKey?.systemRecordActions?.()) ?? []).map(systemRecordDomain)
   );
-  const systemRecordPackageDomains = new Map<string, SystemRecordDomain>([
-    ['@keeco/plugins/calendar', 'calendar'],
-    ['@keeco/plugins/desktop-reminders', 'reminders'],
-    ['@keeco/plugins/desktop-contacts', 'contacts']
-  ]);
   for (const policy of startup) {
     if (
       policy.initiallyDisabled ||

@@ -3,7 +3,7 @@ import platformServices, {
   type PlatformService
 } from '@keeco/plugins/composition/bindings/platform.service';
 import shippedPlugins from '@keeco/plugins/composition/bindings/kernel.plugin';
-import { profileEntries } from '@keeco/plugins/composition';
+import { profileEntries, systemRecordPackageDomains } from '@keeco/plugins/composition';
 import { Context, Logger, createConsoleExporter, type Exporter, type Fiber } from '@keeco/cordis';
 import type { Plugin } from '@keeco/plugin-metadata';
 import cordisManifest from '@keeco/cordis/package.json' with { type: 'json' };
@@ -312,14 +312,6 @@ export async function createLocalPlatformRuntime(
   options: LocalPlatformRuntimeOptions
 ): Promise<PlatformRuntime> {
   const registrations = personalLocalRegistrations(options.sqliteFilename, options);
-  const systemRecordPackages = new Map<
-    string,
-    import('@keeco/contracts/system-records').SystemRecordDomain
-  >([
-    ['@keeco/plugins/calendar', 'calendar'],
-    ['@keeco/plugins/desktop-reminders', 'reminders'],
-    ['@keeco/plugins/desktop-contacts', 'contacts']
-  ] as const);
   const enabledSystemRecordDomains = new Set(options.enabledSystemRecordDomains ?? []);
   return startPlatformRuntime({
     bundles: [
@@ -329,7 +321,7 @@ export async function createLocalPlatformRuntime(
         entries: [
           ...(options.workspaceEntries ?? []),
           ...personalLocalBundle.entries.flatMap((entry) => {
-            const systemRecordDomain = systemRecordPackages.get(entry.name);
+            const systemRecordDomain = systemRecordPackageDomains.get(entry.name);
             const configured =
               systemRecordDomain && enabledSystemRecordDomains.has(systemRecordDomain)
                 ? { ...entry, disabled: false }
