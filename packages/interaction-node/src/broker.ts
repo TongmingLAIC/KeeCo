@@ -293,6 +293,13 @@ export type BrokerClientOutcome<T> =
   | { status: 'refused'; detail: string }
   | { status: 'error'; detail: string };
 
+/**
+ * Default upper bound for JSON responses buffered by `NodeBrokerClient`
+ * (16 MiB — comfortably above server-side broker result/attachment payloads
+ * while preventing unbounded memory allocation from a hostile or faulty peer).
+ */
+export const DEFAULT_BROKER_MAX_RESPONSE_BYTES = 16 << 20;
+
 export interface NodeBrokerClientOptions {
   /** http(s)://…/api/v1/interactions/node-broker — the control-plane broker base. */
   readonly baseUrl: string | URL;
@@ -302,6 +309,8 @@ export interface NodeBrokerClientOptions {
   readonly now?: () => number;
   readonly nonce?: () => string;
   readonly timeoutMs?: number;
+  /** Maximum response body size in bytes before refusing (default 16 MiB). */
+  readonly maxResponseBytes?: number;
 }
 
 /**
@@ -311,14 +320,21 @@ export interface NodeBrokerClientOptions {
  * uses — losing one channel never forges the other.
  */
 export class NodeBrokerClient {
-  private readonly options: Required<Pick<NodeBrokerClientOptions, 'timeoutMs'>> &
+  private readonly options: Required<
+    Pick<NodeBrokerClientOptions, 'timeoutMs' | 'maxResponseBytes'>
+  > &
     NodeBrokerClientOptions;
   private readonly baseUrl: URL;
 
   constructor(options: NodeBrokerClientOptions) {
+    const maxResponseBytes = options.maxResponseBytes ?? DEFAULT_BROKER_MAX_RESPONSE_BYTES;
+    if (!Number.isSafeInteger(maxResponseBytes) || maxResponseBytes <= 0) {
+      throw new RangeError('maxResponseBytes must be a positive safe integer');
+    }
     this.options = {
       timeoutMs: 30_000,
       ...options,
+      maxResponseBytes,
       now: options.now ?? (() => Date.now()),
       nonce: options.nonce ?? (() => randomBytes(16).toString('hex')),
       fetchImpl: options.fetchImpl ?? fetch
@@ -341,10 +357,12 @@ export class NodeBrokerClient {
       path
     );
     if (outcome.status !== 'ok') return outcome;
-    const body = await bodyOf(outcome.value);
-    if (typeof body !== 'object' || body === null)
+    const parsed = await readLimitedJsonBody(outcome.value, this.options.maxResponseBytes);
+    if (parsed.status === 'too_large')
+      return { status: 'refused', detail: 'broker response exceeded size limit' };
+    if (parsed.status !== 'ok' || typeof parsed.value !== 'object' || parsed.value === null)
       return { status: 'refused', detail: 'args payload malformed' };
-    const staged = (body as { args?: unknown }).args;
+    const staged = (parsed.value as { args?: unknown }).args;
     if (staged === undefined) return { status: 'refused', detail: 'args payload malformed' };
     if (sha256Hex(JSON.stringify(staged)) !== input.argsDigest)
       return { status: 'refused', detail: 'staged args digest mismatch' };
@@ -364,6 +382,7 @@ export class NodeBrokerClient {
     });
     const outcome = await this.request('PUT', path, body);
     if (outcome.status !== 'ok') return outcome;
+    await cancelResponseBody(outcome.value);
     return { status: 'ok', value: null };
   }
 
@@ -375,6 +394,7 @@ export class NodeBrokerClient {
     const body = JSON.stringify({ providers: input.providers });
     const outcome = await this.request('PUT', path, body);
     if (outcome.status !== 'ok') return outcome;
+    await cancelResponseBody(outcome.value);
     return { status: 'ok', value: null };
   }
 
@@ -385,7 +405,10 @@ export class NodeBrokerClient {
     const path = this.pathOf('attachments', input.invocationId);
     const outcome = await this.request('PUT', path, JSON.stringify(input.request));
     if (outcome.status !== 'ok') return outcome;
-    return { status: 'ok', value: await bodyOf(outcome.value) };
+    const parsed = await readLimitedJsonBody(outcome.value, this.options.maxResponseBytes);
+    if (parsed.status === 'too_large')
+      return { status: 'refused', detail: 'broker response exceeded size limit' };
+    return { status: 'ok', value: parsed.status === 'ok' ? parsed.value : null };
   }
 
   private pathOf(kind: 'args' | 'results' | 'capabilities' | 'attachments', id: string): string {
@@ -413,6 +436,9 @@ export class NodeBrokerClient {
     try {
       response = await this.options.fetchImpl!(this.baseUrl.origin + urlPath, {
         method,
+        // Never follow redirects: Fetch preserves custom x-keeco-* HMAC headers
+        // and PUT bodies across 307/308 cross-origin redirects.
+        redirect: 'manual',
         headers: {
           ...(method === 'PUT' ? { 'content-type': 'application/json' } : {}),
           'x-keeco-node': this.options.nodeId,
@@ -426,16 +452,96 @@ export class NodeBrokerClient {
     } catch (error) {
       return { status: 'error', detail: (error as Error).message };
     }
-    if (response.status === 404) return { status: 'miss' };
-    if (response.status === 401 || response.status === 403)
+    if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
+      await cancelResponseBody(response);
+      return { status: 'refused', detail: `broker redirect refused (${response.status})` };
+    }
+    if (response.status === 404) {
+      await cancelResponseBody(response);
+      return { status: 'miss' };
+    }
+    if (response.status === 401 || response.status === 403) {
+      await cancelResponseBody(response);
       return { status: 'refused', detail: `broker auth refused (${response.status})` };
-    if (response.status === 409) return { status: 'refused', detail: 'broker conflict' };
-    if (!response.ok) return { status: 'error', detail: `broker http ${response.status}` };
+    }
+    if (response.status === 409) {
+      await cancelResponseBody(response);
+      return { status: 'refused', detail: 'broker conflict' };
+    }
+    if (!response.ok) {
+      await cancelResponseBody(response);
+      return { status: 'error', detail: `broker http ${response.status}` };
+    }
     return { status: 'ok', value: response };
   }
 }
 
-function bodyOf(response: Response): unknown {
-  // Only called on 2xx; a non-JSON body is treated as malformed by callers.
-  return response.json().catch(() => null);
+async function cancelResponseBody(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel();
+  } catch {
+    // Ignore cancellation errors on already-closed or synthetic streams.
+  }
+}
+
+type LimitedJsonBodyResult =
+  { status: 'ok'; value: unknown } | { status: 'too_large' } | { status: 'malformed' };
+
+async function readLimitedJsonBody(
+  response: Response,
+  maxBytes: number
+): Promise<LimitedJsonBodyResult> {
+  const rawLength = response.headers?.get('content-length');
+  if (rawLength !== null && rawLength !== undefined && rawLength.trim() !== '') {
+    const declared = Number(rawLength);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      await cancelResponseBody(response);
+      return { status: 'too_large' };
+    }
+  }
+  if (response.body !== null && response.body !== undefined) {
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value === undefined) continue;
+        totalBytes += value.byteLength;
+        if (totalBytes > maxBytes) {
+          await reader.cancel().catch(() => {});
+          return { status: 'too_large' };
+        }
+        chunks.push(value);
+      }
+    } catch {
+      return { status: 'malformed' };
+    } finally {
+      reader.releaseLock();
+    }
+    try {
+      return {
+        status: 'ok',
+        value: JSON.parse(Buffer.concat(chunks, totalBytes).toString('utf8'))
+      };
+    } catch {
+      return { status: 'malformed' };
+    }
+  }
+  // Fallback for synthetic test Response objects without a ReadableStream body.
+  if (typeof response.text === 'function') {
+    try {
+      const text = await response.text();
+      if (Buffer.byteLength(text, 'utf8') > maxBytes) return { status: 'too_large' };
+      return { status: 'ok', value: JSON.parse(text) };
+    } catch {
+      return { status: 'malformed' };
+    }
+  }
+  try {
+    return { status: 'ok', value: await response.json() };
+  } catch {
+    return { status: 'malformed' };
+  }
 }
