@@ -1921,6 +1921,50 @@ describe('generic and account error code translations', () => {
   );
 });
 
+describe('platform error code translations', () => {
+  it.each([
+    ['NOT_FOUND', '请求的页面或资源不存在'],
+    ['INTERNAL_ERROR', '服务暂时异常'],
+    ['INVALID_REQUEST', '请求内容无效'],
+    ['SERVICE_UNAVAILABLE', '服务暂时不可用'],
+    ['AUTHENTICATION_REQUIRED', '请先登录后再继续操作'],
+    ['RUN_NOT_FOUND', '任务不存在或无权访问'],
+    ['RUN_REFUSED', '任务提交被拒绝'],
+    ['RUN_TERMINAL', '任务已结束'],
+    ['INVALID_SUBMISSION', '任务提交内容无效'],
+    ['IDEMPOTENCY_CONFLICT', '该请求已被使用'],
+    ['INVALID_REWIND', '回退请求无效'],
+    ['STREAM_LIMIT', '实时连接数量已达上限'],
+    ['IMPORT_NOT_FOUND', '导入记录不存在'],
+    ['INVALID_APPROVAL', '授权请求无效'],
+    ['SESSION_AUTHORIZATION_REVOKED', '会话授权已撤销'],
+    ['E100400', '请求标识'],
+    ['E100404', '请求追踪记录不存在'],
+    ['E100409', '请求追踪归档尚未配置'],
+    ['creation_invalid', '创作请求无效'],
+    ['creation_failed', '创作操作未完成']
+  ])('translates %s instead of leaking the English server message', async (code, phrase) => {
+    const i18n = setupI18n('zh-CN');
+    await i18n.changeLanguage('zh-CN');
+    const message = 'English server message';
+    const error = new ApiError(409, message, { error: { code, message } });
+    expect(error.message).toContain(phrase);
+    expect(error.message).not.toContain(message);
+  });
+
+  it('translates platform error codes for English readers too', async () => {
+    const i18n = setupI18n('en-US');
+    await i18n.changeLanguage('en-US');
+    const error = new ApiError(404, 'Route not found', {
+      error: { code: 'NOT_FOUND', message: 'Route not found' }
+    });
+    expect(error.message).toBe(
+      'The requested page or resource does not exist. Check the address and try again.'
+    );
+    await i18n.changeLanguage('zh-CN');
+  });
+});
+
 describe('localizedApiErrorMessage', () => {
   it('explains Feishu registration, identity conflict and expired authorization errors', async () => {
     const i18n = setupI18n('zh-CN');

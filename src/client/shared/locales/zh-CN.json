@@ -2373,7 +2373,27 @@
     "local_account_binding_forbidden": "本地默认账号需要通过数据认领流程连接云账号。",
     "password_login_disabled": "此域名未启用密码登录。",
     "login_config_unavailable": "暂时无法读取登录方式，请稍后重试。",
-    "invalid_registration": "注册信息不符合要求。"
+    "invalid_registration": "注册信息不符合要求。",
+    "NOT_FOUND": "请求的页面或资源不存在，请检查地址后重试。",
+    "INTERNAL_ERROR": "服务暂时异常，请稍后重试。",
+    "INVALID_REQUEST": "请求内容无效，请检查后重试。",
+    "SERVICE_UNAVAILABLE": "服务暂时不可用，请稍后重试。",
+    "AUTHENTICATION_REQUIRED": "请先登录后再继续操作。",
+    "RUN_NOT_FOUND": "任务不存在或无权访问。",
+    "RUN_REFUSED": "任务提交被拒绝，请检查配置后重试。",
+    "RUN_TERMINAL": "任务已结束，无法继续操作。",
+    "INVALID_SUBMISSION": "任务提交内容无效，请检查后重试。",
+    "IDEMPOTENCY_CONFLICT": "该请求已被使用，请刷新后重试。",
+    "INVALID_REWIND": "回退请求无效，请重新选择检查点。",
+    "STREAM_LIMIT": "实时连接数量已达上限，请稍后重试。",
+    "IMPORT_NOT_FOUND": "导入记录不存在。",
+    "INVALID_APPROVAL": "授权请求无效，请刷新后重试。",
+    "SESSION_AUTHORIZATION_REVOKED": "会话授权已撤销，请刷新后重试。",
+    "E100400": "请求标识不能为空。",
+    "E100404": "请求追踪记录不存在。",
+    "E100409": "请求追踪归档尚未配置。",
+    "creation_invalid": "创作请求无效，请检查内容后重试。",
+    "creation_failed": "创作操作未完成，请重试。"
   },
   "skillHub": {
     "findings": {

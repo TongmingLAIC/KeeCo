@@ -2361,7 +2361,27 @@
     "local_account_binding_forbidden": "A local default account must link a cloud account through the data claim flow.",
     "password_login_disabled": "Password sign-in is not enabled for this domain.",
     "login_config_unavailable": "The sign-in methods cannot be read right now. Try again later.",
-    "invalid_registration": "The registration information is invalid."
+    "invalid_registration": "The registration information is invalid.",
+    "NOT_FOUND": "The requested page or resource does not exist. Check the address and try again.",
+    "INTERNAL_ERROR": "The service encountered an error. Try again later.",
+    "INVALID_REQUEST": "The request is invalid. Check it and try again.",
+    "SERVICE_UNAVAILABLE": "The service is temporarily unavailable. Try again later.",
+    "AUTHENTICATION_REQUIRED": "Sign in before continuing.",
+    "RUN_NOT_FOUND": "The task does not exist or you cannot access it.",
+    "RUN_REFUSED": "The task submission was refused. Check the configuration and try again.",
+    "RUN_TERMINAL": "The task has ended and cannot be changed.",
+    "INVALID_SUBMISSION": "The task submission is invalid. Check it and try again.",
+    "IDEMPOTENCY_CONFLICT": "This request was already used. Refresh and try again.",
+    "INVALID_REWIND": "The rewind request is invalid. Select a checkpoint and try again.",
+    "STREAM_LIMIT": "Too many live connections. Try again later.",
+    "IMPORT_NOT_FOUND": "The import record does not exist.",
+    "INVALID_APPROVAL": "The approval request is invalid. Refresh and try again.",
+    "SESSION_AUTHORIZATION_REVOKED": "The session authorization was revoked. Refresh and try again.",
+    "E100400": "A request identifier is required.",
+    "E100404": "The request trace does not exist.",
+    "E100409": "Request trace archiving is not configured.",
+    "creation_invalid": "The creation request is invalid. Check it and try again.",
+    "creation_failed": "The creation operation did not complete. Try again."
   },
   "skillHub": {
     "findings": {
