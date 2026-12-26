@@ -16962,5 +16962,22 @@
   "JSON 内容格式无效": "The JSON content is invalid.",
   "请求超时，请重试。": "The request timed out. Try again.",
   "当前节点可同时打开的页面已达上限。请关闭不需要的页面或停止一个资源后重试。": "This node is already using its limit of live pages. Close pages you no longer need or stop one resource, then try again.",
-  "资源正被占用，请稍后重试。": "The resource is busy. Try again shortly."
+  "资源正被占用，请稍后重试。": "The resource is busy. Try again shortly.",
+  "当前会话还未连接电脑。请先打开「电脑操作」并连接桌面后继续。": "This conversation has no connected computer yet. Open Computer Use and connect the desktop to continue.",
+  "操作目标已变化，请重新观察后再试。": "The target changed. Observe again before retrying.",
+  "画面已发生变化，请重试。": "The view changed. Try again.",
+  "当前资源不支持这个操作。": "This resource does not support this action.",
+  "此资源的使用权限已撤销，请重新授权后继续。": "Access to this resource was revoked. Authorize again to continue.",
+  "需要先授予所需的系统权限。": "Grant the required system permission first.",
+  "当前模型不支持读取画面，请切换支持图像的模型。": "The current model cannot read images. Switch to a model that supports images.",
+  "设备已断开，请等待重新连接。": "The device disconnected. Wait for it to reconnect.",
+  "控制权已过期，请重新接管。": "Control expired. Take control again.",
+  "控制权已改变，请重新接管。": "Control changed. Take control again.",
+  "操作结果无法确认，请重新观察后再试。": "The operation result could not be confirmed. Observe again before retrying.",
+  "画面或结果超出大小限制。": "The view or result exceeds the size limit.",
+  "操作参数无效，请重新操作。": "The action parameters are invalid. Try the action again.",
+  "资源清理未完成，请联系管理员。": "Resource cleanup did not finish. Contact an administrator.",
+  "设备节点离线，请等待重新连接。": "The device node is offline. Wait for it to reconnect.",
+  "运行授权已失效。": "The run authorization is no longer valid.",
+  "任务调用次数已用尽。": "The task has used all its calls."
 }

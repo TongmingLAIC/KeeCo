@@ -136,6 +136,50 @@ it('names browser capacity and busy refusals in the UI language instead of the E
   expect(toolFailureText(busy, 'DISPATCH_REFUSED')).not.toContain('lease refused');
 });
 
+it.each([
+  ['target_changed', '操作目标已变化，请重新观察后再试。'],
+  ['observation_stale', '画面已发生变化，请重试。'],
+  ['capability_unavailable', '当前资源不支持这个操作。'],
+  ['authorization_revoked', '此资源的使用权限已撤销，请重新授权后继续。'],
+  ['permission_required', '需要先授予所需的系统权限。'],
+  ['model_vision_required', '当前模型不支持读取画面，请切换支持图像的模型。'],
+  ['node_offline', '设备已断开，请等待重新连接。'],
+  ['lease_expired', '控制权已过期，请重新接管。'],
+  ['fence_rejected', '控制权已改变，请重新接管。'],
+  ['operation_unknown', '操作结果无法确认，请重新观察后再试。'],
+  ['result_too_large', '画面或结果超出大小限制。'],
+  ['invalid_request', '操作参数无效，请重新操作。'],
+  ['cleanup_failed', '资源清理未完成，请联系管理员。'],
+  ['precondition_node_offline', '设备节点离线，请等待重新连接。'],
+  ['precondition_authorization_revoked', '运行授权已失效。'],
+  ['precondition_budget_exhausted', '任务调用次数已用尽。']
+])(
+  'names the structured refusal %s in the UI language instead of its English JSON',
+  (code, expected) => {
+    const refusal = JSON.stringify({
+      code,
+      message: 'private provider detail',
+      recovery: 'reconfigure',
+      retryable: false
+    });
+    expect(toolFailureText(refusal, 'DISPATCH_REFUSED')).toBe(expected);
+    expect(toolFailureText(refusal)).toBe(expected);
+  }
+);
+
+it('keeps a localized interaction refusal message and explains a missing computer resource', () => {
+  const localized = JSON.stringify({
+    code: 'permission_required',
+    message: '请解锁电脑并返回普通桌面。',
+    recovery: 'takeover',
+    retryable: false
+  });
+  expect(toolFailureText(localized, 'permission_required')).toBe('请解锁电脑并返回普通桌面。');
+  expect(toolFailureText('Error: computer_resource_required: open a computer resource first')).toBe(
+    '当前会话还未连接电脑。请先打开「电脑操作」并连接桌面后继续。'
+  );
+});
+
 it('uses the typed Office receipt even if the model-facing wording changes', () => {
   expect(toolFailureText('another provider message', 'office.not_found')).toContain('未找到文档');
   expect(
