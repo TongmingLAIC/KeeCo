@@ -2,7 +2,7 @@ import { mkdir, open, readFile, rename, rm, readdir } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { syncDirectory } from './durable-fs.js';
-import { assertStoreKey, type ObjectStore } from './object-store.js';
+import { assertStoreKey, ObjectStoreError, type ObjectStore } from './object-store.js';
 
 const STAGING_SUFFIX = /\.[0-9a-f]{32}\.tmp$/;
 
@@ -14,7 +14,9 @@ export class FsObjectStore implements ObjectStore {
   }
   private path(key: string): string {
     assertStoreKey(key);
-    if (key.includes('\\')) throw new Error('invalid_object_key');
+    if (key.endsWith('/') || key.includes('\\')) {
+      throw new ObjectStoreError(`Invalid object key: ${JSON.stringify(key)}`, 'invalid_key');
+    }
     return join(this.root, key);
   }
   async put(key: string, body: Buffer): Promise<void> {
@@ -39,12 +41,19 @@ export class FsObjectStore implements ObjectStore {
     try {
       return await readFile(this.path(key));
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || code === 'EISDIR' || code === 'ENOTDIR') return null;
       throw error;
     }
   }
   async delete(key: string): Promise<void> {
-    await rm(this.path(key), { force: true });
+    try {
+      await rm(this.path(key), { force: true });
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'EISDIR' || code === 'ERR_FS_EISDIR' || code === 'ENOTDIR') return;
+      throw error;
+    }
   }
   async list(prefix: string): Promise<string[]> {
     if (prefix !== '') {
