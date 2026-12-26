@@ -10,6 +10,7 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '@keeco/shared/api/errors';
 import InteractionDock from './InteractionDock';
 import androidDownloads from '@keeco/plugins/system-android-downloads/icon.svg';
 import androidPrint from '@keeco/plugins/system-android-print/icon.svg';
@@ -199,6 +200,25 @@ describe('InteractionDock', () => {
     await waitFor(() => expect(screen.queryByText('正在读取授权选项…')).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: '仅本次允许' }));
     expect((await screen.findByRole('alert')).textContent).toContain('这项确认已失效');
+  });
+  it('explains a refused approval in the user language instead of showing the refusal reason code', async () => {
+    render(
+      <InteractionDock
+        questions={[]}
+        approvals={[request]}
+        onAnswer={vi.fn()}
+        onDecideApproval={async () => {
+          throw new ApiError(409, 'stale', {
+            error: { code: 'APPROVAL_REFUSED', message: 'stale' }
+          });
+        }}
+      />
+    );
+    await waitFor(() => expect(screen.queryByText('正在读取授权选项…')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: '仅本次允许' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('授权请求或策略已变化，请刷新后重试。');
+    expect(alert.textContent).not.toContain('stale');
   });
   it('renders nothing when nothing waits on the user', () => {
     const { container } = render(
