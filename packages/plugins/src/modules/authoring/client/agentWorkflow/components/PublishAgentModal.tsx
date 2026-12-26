@@ -281,7 +281,7 @@ function presentPublishError(error: unknown) {
     // Every other failure carries a server-readable reason; show it verbatim
     // instead of collapsing it into a generic retry hint.
     const detail = error.message.trim();
-    if (detail) return detail;
+    if (detail && /[\u4e00-\u9fff]/u.test(detail)) return detail;
   }
   return interfaceCopy('请稍后重试；当前已发布版本不会受到影响。');
 }

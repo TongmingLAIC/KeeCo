@@ -88,6 +88,7 @@ import {
   type WorkflowRuntimeSnapshot
 } from '../model/workflowExecutionPresentation';
 import { presentWorkflowIssue } from '../model/workflowIssuePresentation';
+import { workflowFailureText } from '../model/workflowParseFailure';
 import type { WorkflowValidationIssue } from '../model/workflowValidation';
 import {
   controlInputPorts,
@@ -1387,9 +1388,11 @@ export function WorkflowCanvas({
       }
     } catch (error) {
       console.error('FlowGram → WorkflowSpec 对齐失败', error);
-      const reason = error instanceof Error ? error.message : '配置不符合工作流规则';
+      const reason = workflowFailureText(error, '配置不符合工作流规则');
       latestRef.current.message.error(
-        connectionChange ? `连线未能写入工作流：${reason}` : `修改未能保存：${reason}`
+        connectionChange
+          ? interfaceCopy('连线未能写入工作流：{{v0}}', { v0: reason })
+          : interfaceCopy('修改未能保存：{{v0}}', { v0: reason })
       );
       applyingRef.current = true;
       context.operation.fromJSON(
@@ -1639,7 +1642,7 @@ export function WorkflowCanvas({
       window.setTimeout(() => {
         applyingRef.current = false;
       }, 50);
-      message.error?.((error as Error).message || '节点未能添加到画布');
+      message.error?.(workflowFailureText(error, '节点未能添加到画布'));
     }
   }
 
@@ -1730,7 +1733,7 @@ export function WorkflowCanvas({
       );
     } catch (error) {
       applyingRef.current = false;
-      message.error((error as Error).message || '复制节点失败');
+      message.error(workflowFailureText(error, '复制节点失败'));
     }
   }
 
@@ -1795,7 +1798,7 @@ export function WorkflowCanvas({
       message.success?.('授权 SDK 子流程已整体复制。');
     } catch (error) {
       applyingRef.current = false;
-      message.error?.((error as Error).message || '复制授权 SDK 失败');
+      message.error?.(workflowFailureText(error, '复制授权 SDK 失败'));
     }
   }
 
@@ -1868,7 +1871,7 @@ export function WorkflowCanvas({
       message.success?.(edgeIndexes.length === 1 ? '连线已断开，可使用撤销恢复' : '所选连线已断开');
     } catch (error) {
       applyingRef.current = false;
-      message.error?.((error as Error).message || '断开连线失败');
+      message.error?.(workflowFailureText(error, '断开连线失败'));
     }
   }
 
@@ -1931,7 +1934,7 @@ export function WorkflowCanvas({
           : `已复制 ${nodeCount} 个节点`
       );
     } catch (error) {
-      message.error((error as Error).message || '复制节点失败');
+      message.error(workflowFailureText(error, '复制节点失败'));
     }
   }
 
@@ -1939,7 +1942,7 @@ export function WorkflowCanvas({
     try {
       pasteSubgraphWithinCanvas(captureSubgraphClipboard(nodeIds));
     } catch (error) {
-      message.error((error as Error).message || '复制节点组失败');
+      message.error(workflowFailureText(error, '复制节点组失败'));
     }
   }
 
@@ -2041,7 +2044,7 @@ export function WorkflowCanvas({
       );
     } catch (error) {
       applyingRef.current = false;
-      message.error((error as Error).message || '粘贴节点失败');
+      message.error(workflowFailureText(error, '粘贴节点失败'));
     }
   }
 

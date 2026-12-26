@@ -38,8 +38,11 @@ export function runtimeActionErrorMessage(error: unknown): string {
     if (error.status === 400 || error.status === 422) return '提交内容未通过校验，请刷新待办后重试';
     if (error.status >= 500) return '服务暂时无法处理这项任务，请稍后重试';
   }
-  if (error instanceof Error && error.message.trim()) return error.message;
-  return '操作未完成，请稍后重试';
+  if (error instanceof Error && error.message.trim()) {
+    if (/[\u4e00-\u9fff]/u.test(error.message)) return error.message;
+    return interfaceCopy('操作未完成，请稍后重试');
+  }
+  return interfaceCopy('操作未完成，请稍后重试');
 }
 
 function hasPassed(value: string): boolean {

@@ -1,6 +1,7 @@
 import type { WorkflowSpec, NamedSchema } from '@keeco/contracts/graph-definition';
 import { parseWorkflowSpec } from '@keeco/contracts/graph-definition-parser';
 import { isProtectedWorkflowSchemaName } from './agentDraftFactory';
+import { workflowFailureText } from './workflowParseFailure';
 
 const SCHEMA_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,127}$/;
 
@@ -45,7 +46,7 @@ export function upsertWorkflowSchema(
   const nextRef = schemaRef(name);
   const replaceRef = (value: string) => (previousRef && value === previousRef ? nextRef : value);
 
-  return parseWorkflowSpec({
+  return parseWorkflowSpecOrThrow({
     ...spec,
     interface: {
       inputSchemaRef: replaceRef(spec.interface.inputSchemaRef),
@@ -92,7 +93,7 @@ export function deleteWorkflowSchema(spec: WorkflowSpec, name: string): Workflow
   if (usage.length > 0) {
     throw new Error(`数据结构 “${name}” 仍被 ${usage.length} 处配置引用，请先更换这些引用。`);
   }
-  return parseWorkflowSpec({
+  return parseWorkflowSpecOrThrow({
     ...spec,
     graph: {
       ...spec.graph,
@@ -121,6 +122,16 @@ export function workflowSchemaUsage(spec: WorkflowSpec, name: string): string[] 
     });
   });
   return usage;
+}
+
+function parseWorkflowSpecOrThrow(spec: WorkflowSpec): WorkflowSpec {
+  try {
+    return parseWorkflowSpec(spec);
+  } catch (error) {
+    throw new Error(workflowFailureText(error, '数据结构配置不符合工作流规则'), {
+      cause: error
+    });
+  }
 }
 
 function schemaRef(name: string) {

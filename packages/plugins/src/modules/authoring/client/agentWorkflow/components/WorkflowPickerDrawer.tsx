@@ -11,6 +11,7 @@ import {
 } from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
 import { buildWorkflowKey } from '../authoringIdentity';
 import { createInitialWorkflowSpec, createRunnableWorkflowSpec } from '../model/agentDraftFactory';
+import { workflowFailureText } from '../model/workflowParseFailure';
 import {
   STUDIO_PENDING_MODEL_CATALOG_ID,
   STUDIO_PENDING_MODEL_ID
@@ -115,7 +116,7 @@ export function WorkflowPickerDrawer({
       await onSelect(workflow.id);
     } catch (error) {
       if (fromTemplate) setTab('owned');
-      void message.error(error instanceof Error ? error.message : '绑定工作流失败');
+      void message.error(workflowFailureText(error, '绑定工作流失败'));
       return;
     }
     void message.success(
@@ -136,9 +137,7 @@ export function WorkflowPickerDrawer({
       });
       await selectWorkflow(workflow, true);
     } catch (error) {
-      void message.error(
-        error instanceof Error && error.message ? error.message : '从模板创建失败'
-      );
+      void message.error(workflowFailureText(error, '从模板创建失败'));
     } finally {
       setCreatingTemplate(undefined);
     }

@@ -1,4 +1,5 @@
 import { parseAgentSpec, parseWorkflowSpec } from '@keeco/contracts/graph-definition-parser';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 export {
   SpecificationParseError,
   parseValueSchema,
@@ -332,7 +333,7 @@ function canonicalValue(
   }
   if (typeof value === 'number') {
     if (!Number.isSafeInteger(value)) {
-      throw new TypeError(`Canonical AgentSpec forbids non-integer number ${value}`);
+      throw new TypeError(interfaceCopy('规范配置不允许非整数数字 {{v0}}', { v0: String(value) }));
     }
     return !preserveDefaults && value === 0 ? omitted : value;
   }
@@ -359,7 +360,7 @@ function canonicalValue(
     return result;
   }
   if (value === null && preserveDefaults) return null;
-  throw new TypeError(`Canonical AgentSpec forbids ${String(value)}`);
+  throw new TypeError(interfaceCopy('规范配置不支持该值：{{v0}}', { v0: String(value) }));
 }
 
 function stringifyCanonicalValue(value: unknown): string {
@@ -369,7 +370,7 @@ function stringifyCanonicalValue(value: unknown): string {
 export function stableCanonicalJSON(spec: AgentSpec): string {
   const canonical = canonicalValue(normalizeAgentSpec(spec));
   if (canonical === omitted) {
-    throw new TypeError('Canonical AgentSpec unexpectedly empty');
+    throw new TypeError(interfaceCopy('规范配置为空'));
   }
   return stringifyCanonicalValue(canonical);
 }
@@ -377,7 +378,7 @@ export function stableCanonicalJSON(spec: AgentSpec): string {
 export function stableCanonicalWorkflowJSON(spec: WorkflowSpec): string {
   const canonical = canonicalValue(normalizeWorkflowSpec(spec));
   if (canonical === omitted) {
-    throw new TypeError('Canonical WorkflowSpec unexpectedly empty');
+    throw new TypeError(interfaceCopy('规范配置为空'));
   }
   return stringifyCanonicalValue(canonical);
 }

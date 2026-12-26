@@ -7,6 +7,7 @@ import type {
   WorkflowGraphSpec
 } from '@keeco/contracts/graph-definition';
 import { parseWorkflowSpec } from '@keeco/contracts/graph-definition-parser';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { EditorDocument } from '@keeco/shared/api/types/agentLifecycle';
 import {
   createMemoryAppendRequestExpression,
@@ -21,6 +22,7 @@ import {
   createDefaultExpressionForSchema,
   reconcileWorkflowResourceReferences
 } from '../model/workflowResourceBinding';
+import { workflowFailureText } from '../model/workflowParseFailure';
 import {
   FLOWGRAM_NODE_COLUMN_GAP,
   FLOWGRAM_NODE_ROW_GAP,
@@ -260,14 +262,18 @@ export const WorkflowCanvasAdapter = {
     const baseNodeIDs = new Set(base.graph.nodes.map(({ id }) => id));
     const projectedNodes = json.nodes.map(({ data, id, type }) => {
       if (!data || typeof data !== 'object') {
-        throw new Error(`FlowGram node ${id} missing NodeSpec data`);
+        throw new Error(interfaceCopy('画布节点 {{v0}} 缺少节点数据', { v0: id }));
       }
       const node = structuredClone(data) as WorkflowNodeSpec;
       if (node.id !== id) {
-        throw new Error(`FlowGram node id/data.id mismatch: ${id} vs ${node.id}`);
+        throw new Error(
+          interfaceCopy('画布节点标识不一致：{{v0}} 与 {{v1}}', { v0: id, v1: node.id })
+        );
       }
       if (node.kind !== type) {
-        throw new Error(`FlowGram node type/data.kind mismatch: ${type} vs ${node.kind}`);
+        throw new Error(
+          interfaceCopy('画布节点类型不一致：{{v0}} 与 {{v1}}', { v0: type, v1: node.kind })
+        );
       }
       return baseNodeIDs.has(node.id) ? node : alignNodeToWorkflowInterface(base, node);
     });
@@ -340,7 +346,7 @@ export const WorkflowCanvasAdapter = {
       }
     }
     const spec = ensureEndNodesBindWorkflowOutput(
-      parseWorkflowSpec(ensureRequiredRuntimeSchemas(normalizeAuthoringDraft(candidate)))
+      parseWorkflowSpecOrThrow(ensureRequiredRuntimeSchemas(normalizeAuthoringDraft(candidate)))
     );
     const previousViews = new Map(editorBase.nodeViews.map((view) => [view.nodeId, view]));
     const projectedJSONByID = new Map(json.nodes.map((node) => [node.id, node]));
@@ -426,7 +432,7 @@ export const WorkflowCanvasAdapter = {
       }
     };
     return ensureEndNodesBindWorkflowOutput(
-      parseWorkflowSpec(ensureRequiredRuntimeSchemas(normalizeAuthoringDraft(candidate)))
+      parseWorkflowSpecOrThrow(ensureRequiredRuntimeSchemas(normalizeAuthoringDraft(candidate)))
     );
   },
 
@@ -493,7 +499,7 @@ export const WorkflowCanvasAdapter = {
     }
     return reconcileWorkflowResourceReferences(
       ensureEndNodesBindWorkflowOutput(
-        parseWorkflowSpec(ensureRequiredRuntimeSchemas(normalizeAuthoringDraft(next)))
+        parseWorkflowSpecOrThrow(ensureRequiredRuntimeSchemas(normalizeAuthoringDraft(next)))
       )
     );
   },
@@ -679,6 +685,14 @@ function ensureRequiredRuntimeSchemas(spec: WorkflowSpec) {
   )
     ? ensureWorkflowRuntimeSchemas(spec)
     : spec;
+}
+
+function parseWorkflowSpecOrThrow(spec: WorkflowSpec): WorkflowSpec {
+  try {
+    return parseWorkflowSpec(spec);
+  } catch (error) {
+    throw new Error(workflowFailureText(error, '配置不符合工作流规则'), { cause: error });
+  }
 }
 
 /** Keep legacy authoring drafts parseable without weakening the strict schema. */

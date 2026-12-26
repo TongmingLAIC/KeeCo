@@ -27,6 +27,7 @@ import {
   validAuthoringKey
 } from '@keeco/plugins/authoring/client/agentWorkflow/authoringIdentity';
 import { createInitialWorkflowSpec } from '@keeco/plugins/authoring/client/agentWorkflow/model/agentDraftFactory';
+import { workflowFailureText } from '@keeco/plugins/authoring/client/agentWorkflow/model/workflowParseFailure';
 import './workflowImport.css';
 
 const { Paragraph, Text } = Typography;
@@ -128,7 +129,7 @@ export function ExternalWorkflowImportForm({
       }
       resetResult();
     } catch (error) {
-      void message.error((error as Error).message || '导出文件不是有效的 JSON');
+      void message.error(workflowFailureText(error, '导出文件不是有效的 JSON'));
     }
     return Upload.LIST_IGNORE;
   }
@@ -163,7 +164,7 @@ export function ExternalWorkflowImportForm({
       void message.warning('导出内容中有无法自动转换的部分');
     } catch (error) {
       if (!isFormValidationError(error)) {
-        void message.error((error as Error).message || '工作流导入失败');
+        void message.error(workflowFailureText(error, '工作流导入失败'));
       }
     }
   }

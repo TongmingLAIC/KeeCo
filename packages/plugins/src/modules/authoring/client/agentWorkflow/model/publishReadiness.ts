@@ -5,6 +5,7 @@ import { parseAgentSpec } from '@keeco/contracts/graph-definition-parser';
 import type { AuthorizedModelAuthoringView } from '@keeco/shared/api';
 import { hasEmployeeCallableTrigger } from './agentDraftFactory';
 import { isUnresolvedStudioModelDependency, readModelDependencyId } from './conversationalTemplate';
+import { workflowFailureText } from './workflowParseFailure';
 
 export interface PublishBlocker {
   code: string;
@@ -97,12 +98,10 @@ export function collectPublishBlockers(input: {
   try {
     parseAgentSpec(input.spec);
   } catch (error) {
+    const detail = workflowFailureText(error, '');
     blockers.push({
       code: 'agent_spec_invalid',
-      message:
-        error instanceof Error
-          ? `${beforeAction}配置未通过校验：${error.message}`
-          : `${beforeAction}配置未通过校验`
+      message: detail ? `${beforeAction}配置未通过校验：${detail}` : `${beforeAction}配置未通过校验`
     });
   }
 

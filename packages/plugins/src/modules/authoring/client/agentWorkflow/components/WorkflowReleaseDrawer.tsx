@@ -196,7 +196,12 @@ export function WorkflowReleaseDrawer({
       message.success('该工作流发布已撤销，后续运行将不再接纳');
       await Promise.all([loadReleases(), onReleaseChanged?.()]);
     } catch (error) {
-      message.error((error as Error).message || '撤销失败，请确认发布仍处于生效状态');
+      const raw = error instanceof Error ? error.message.trim() : '';
+      message.error(
+        raw && /[\u4e00-\u9fff]/u.test(raw)
+          ? raw
+          : interfaceCopy('撤销失败，请确认发布仍处于生效状态')
+      );
       throw error;
     } finally {
       setRevokingId(undefined);

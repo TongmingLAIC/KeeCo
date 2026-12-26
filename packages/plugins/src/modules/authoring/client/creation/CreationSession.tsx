@@ -172,9 +172,10 @@ export function CreationCandidateCard({
       setReviewing(false);
       await client.invalidateQueries({ queryKey: ['creation-candidate', scopeKey, sessionId] });
     } catch (cause) {
+      const raw = cause instanceof Error ? cause.message.trim() : '';
       setError(
-        cause instanceof Error
-          ? cause.message
+        raw && /[\u4e00-\u9fff]/u.test(raw)
+          ? raw
           : t('发布未完成，请重试。', 'Publication failed. Please retry.')
       );
     } finally {

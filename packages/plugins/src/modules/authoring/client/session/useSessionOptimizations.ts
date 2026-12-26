@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { SessionOptimizationView, SessionOptimizationCatalog } from '@keeco/contracts';
 import { apiGet, apiCommand } from '@keeco/shared/api';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useSessionEventRefresh } from './useSessionEventRefresh';
 import { useAuthoringActivity, type AuthoringSession } from './activity';
 
@@ -56,8 +57,10 @@ export function useSessionOptimizations(input: AuthoringSession) {
         await apiCommand(`${base}/${encodeURIComponent(job.id)}/${operation}`, body);
         if (scopeRef.current === scope) await refetch();
       } catch (cause) {
-        if (scopeRef.current === scope)
-          setError(cause instanceof Error ? cause.message : '优化操作未完成');
+        if (scopeRef.current === scope) {
+          const raw = cause instanceof Error ? cause.message.trim() : '';
+          setError(raw && /[\u4e00-\u9fff]/u.test(raw) ? raw : interfaceCopy('优化操作未完成'));
+        }
         throw cause;
       } finally {
         if (scopeRef.current === scope) setBusy(undefined);

@@ -2,9 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { SessionCreationView, SessionCreatorCommand } from '@keeco/contracts';
 import { apiGet, apiCommand } from '@keeco/shared/api';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useSessionEventRefresh } from './useSessionEventRefresh';
 
 import { useAuthoringActivity, type AuthoringSession } from './activity';
+
+function sessionActionFailure(cause: unknown, fallback: string) {
+  const raw = cause instanceof Error ? cause.message.trim() : '';
+  return raw && /[\u4e00-\u9fff]/u.test(raw) ? raw : interfaceCopy(fallback);
+}
 
 export function useSessionCreators(input: AuthoringSession) {
   const activity = useAuthoringActivity(input, 'creator');
@@ -80,7 +86,7 @@ export function useSessionCreators(input: AuthoringSession) {
         if (currentScope.current === scope) await refetch();
       } catch (cause) {
         if (currentScope.current === scope) {
-          setError(cause instanceof Error ? cause.message : '操作未完成，请重试。');
+          setError(sessionActionFailure(cause, '操作未完成，请重试。'));
           await refetch();
         }
         throw cause;
@@ -106,7 +112,7 @@ export function useSessionCreators(input: AuthoringSession) {
         if (currentScope.current === scope) await refetch();
       } catch (cause) {
         if (currentScope.current === scope)
-          setError(cause instanceof Error ? cause.message : '取消未完成，请重试。');
+          setError(sessionActionFailure(cause, '取消未完成，请重试。'));
         throw cause;
       } finally {
         cancelling.current.delete(creation.id);
@@ -129,7 +135,7 @@ export function useSessionCreators(input: AuthoringSession) {
         if (currentScope.current === scope) await refetch();
       } catch (cause) {
         if (currentScope.current === scope) {
-          setError(cause instanceof Error ? cause.message : '继续创建未完成，请重试。');
+          setError(sessionActionFailure(cause, '继续创建未完成，请重试。'));
           await refetch();
         }
         throw cause;
@@ -193,7 +199,7 @@ export function useSessionCreators(input: AuthoringSession) {
         if (currentScope.current === scope) await refetch();
       } catch (cause) {
         if (currentScope.current === scope) {
-          setError(cause instanceof Error ? cause.message : '准备发布未完成，请重试。');
+          setError(sessionActionFailure(cause, '准备发布未完成，请重试。'));
           await refetch();
         }
       } finally {
@@ -229,7 +235,7 @@ export function useSessionCreators(input: AuthoringSession) {
       })
         .catch((cause) => {
           if (currentScope.current === scope)
-            setError(cause instanceof Error ? cause.message : '运行方式未保存，请重试。');
+            setError(sessionActionFailure(cause, '运行方式未保存，请重试。'));
         })
         .finally(async () => {
           inFlight.current = false;

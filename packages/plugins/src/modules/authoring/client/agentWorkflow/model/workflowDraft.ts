@@ -17,6 +17,7 @@ import { createCatalogNode } from './agentDraftFactory';
 import { WORKFLOW_AUTHORABLE_NODE_KIND_SET } from './workflowAuthoringRules';
 import { WORKFLOW_NODE_CATALOG_DEFINITIONS, workflowNodeKindLabel } from './workflowNodeCatalog';
 import { controlInputPorts, controlOutputPorts } from './workflowPorts';
+import { workflowFailureText } from './workflowParseFailure';
 
 const MAX_INSTRUCTION_LENGTH = 4_000;
 const MAX_SUMMARY_LENGTH = 500;
@@ -96,9 +97,12 @@ export async function requestWorkflowDraftProposal(
   try {
     WorkflowCanvasAdapter.applySemanticCommands(input.spec, proposal.commands);
   } catch (error) {
-    throw new Error(`模型建议无法应用到当前工作流：${(error as Error).message}`, {
-      cause: error
-    });
+    throw new Error(
+      `模型建议无法应用到当前工作流：${workflowFailureText(error, '配置不符合工作流规则')}`,
+      {
+        cause: error
+      }
+    );
   }
   return proposal;
 }

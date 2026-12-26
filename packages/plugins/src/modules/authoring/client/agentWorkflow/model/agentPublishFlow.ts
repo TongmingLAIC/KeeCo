@@ -1,4 +1,5 @@
 import { createClientIdempotencyKey, type TenantSkillView } from '@keeco/shared/api';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import {
   type AgentAdmissionResult,
   type AgentPersonalUseActivation,
@@ -243,9 +244,12 @@ async function admitDraftRevision({
       .filter(({ result }) => result !== 'passed')
       .flatMap(({ findings }) => findings)
       .find(({ message }) => message.trim());
+    const findingMessage = finding?.message.trim();
     throw new AgentPublishFlowError(
       'admission_denied',
-      finding?.message || '当前配置未通过发布检查，请根据检查结果调整后重试。'
+      findingMessage && /[\u4e00-\u9fff]/u.test(findingMessage)
+        ? findingMessage
+        : interfaceCopy('当前配置未通过发布检查，请根据检查结果调整后重试。')
     );
   }
   return { admission: admission as AgentAdmissionResult & { revision: { id: string } } };

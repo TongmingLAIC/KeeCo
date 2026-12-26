@@ -536,7 +536,10 @@ export function ConversationalConfigPanel({
           return false;
         }
       } catch (error) {
-        void message.error(error instanceof Error ? error.message : '头像上传失败');
+        const raw = error instanceof Error ? error.message.trim() : '';
+        void message.error(
+          raw && /[\u4e00-\u9fff]/u.test(raw) ? raw : interfaceCopy('头像上传失败')
+        );
         return false;
       }
     }
