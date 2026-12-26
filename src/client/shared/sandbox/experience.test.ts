@@ -110,7 +110,7 @@ describe('experience presentation contract', () => {
 
   it('rejects product SPA constants as employee navigation targets', () => {
     expect(appWorkspacePath('abc')).toBe('/workspace?installation=abc');
-    expect(() => appWorkspacePath('')).toThrow(/installationId/);
+    expect(() => appWorkspacePath('')).toThrow(/安装标识/);
   });
 
   it('keeps succeeded as a completion observation status', () => {
@@ -230,6 +230,92 @@ describe('experience presentation contract', () => {
       'metrics'
     ] as const) {
       expect(presentationContractFor(kind)).not.toMatch(/websocket/i);
+    }
+  });
+});
+
+describe('experience resolution messages', () => {
+  it('localizes ExperienceSpec resolution failures', () => {
+    const empty = tryResolveExperienceSurfaces('install-1', []);
+    expect(empty.ok).toBe(false);
+    if (!empty.ok) {
+      expect(empty.message).toContain('没有可展示的页面');
+      expect(empty.message).not.toContain('ExperienceSpec');
+    }
+    const malformed = tryResolveExperienceSurfaces('install-1', [
+      {
+        id: 'ui',
+        kind: 'workspace',
+        title: '工作区',
+        serviceName: 'webui',
+        path: 'https://evil.example/embed'
+      }
+    ]);
+    expect(malformed.ok).toBe(false);
+    if (!malformed.ok) {
+      expect(malformed.message).toContain('站内相对路径');
+      expect(malformed.message).not.toContain('ExperienceSpec');
+    }
+    const missing = tryResolveExperienceSurfaces(
+      'install-1',
+      [
+        {
+          id: 'ui',
+          kind: 'workspace',
+          title: '工作区',
+          serviceName: 'webui',
+          path: '/app'
+        },
+        {
+          id: 'logs',
+          kind: 'logs',
+          title: '日志',
+          serviceName: 'logs',
+          path: '/logs'
+        }
+      ],
+      'missing-surface'
+    );
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) {
+      expect(missing.message).toContain('所选页面');
+      expect(missing.message).not.toContain('Preferred surface');
+    }
+  });
+
+  it('localizes ServiceRoute target failures', () => {
+    const surface = resolveExperienceSurfaces('install-1', [
+      {
+        id: 'ui',
+        kind: 'workspace',
+        title: '工作区',
+        serviceName: 'webui',
+        path: '/app'
+      }
+    ]).primary;
+    const missing = tryResolveServiceRouteTarget({ launchTargetUrl: '', surface });
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) {
+      expect(missing.message).toContain('缺少工作区服务地址');
+      expect(missing.message).not.toContain('Launch ServiceRoute');
+    }
+    const absolute = tryResolveServiceRouteTarget({
+      launchTargetUrl: 'https://evil.example/instances/x/',
+      surface
+    });
+    expect(absolute.ok).toBe(false);
+    if (!absolute.ok) {
+      expect(absolute.message).toContain('同源相对路径');
+      expect(absolute.message).not.toContain('same-origin');
+    }
+    const escaped = tryResolveServiceRouteTarget({
+      launchTargetUrl: '/instances/x/?q=1',
+      surface
+    });
+    expect(escaped.ok).toBe(false);
+    if (!escaped.ok) {
+      expect(escaped.message).toContain('工作区服务地址');
+      expect(escaped.message).not.toContain('Launch ServiceRoute');
     }
   });
 });

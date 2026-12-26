@@ -113,4 +113,20 @@ describe('WorkspaceAuthorizedStream', () => {
     socket.emit('close');
     expect(await screen.findByRole('alert')).toBeTruthy();
   });
+
+  it('shows a localized reason when the stream target is rejected', async () => {
+    vi.stubGlobal('WebSocket', ScriptedSocket);
+    render(
+      <WorkspaceAuthorizedStream
+        title="终端"
+        surface={terminalSurface}
+        launchTargetUrl="https://evil.example/instances/rt-1/"
+        desiredRunning
+        onActivity={vi.fn()}
+      />
+    );
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('同源相对路径');
+    expect(alert.textContent).not.toContain('Launch ServiceRoute target');
+  });
 });

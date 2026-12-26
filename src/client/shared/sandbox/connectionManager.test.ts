@@ -225,6 +225,43 @@ describe('ConnectionManager', () => {
     manager.dispose();
   });
 
+  it('localizes stream connection failures instead of leaking English diagnostics', () => {
+    const manager = new ConnectionManager({
+      maxAttempts: 3,
+      baseDelayMs: 10,
+      maxDelayMs: 100,
+      random: () => 0
+    });
+    const denied = manager.connectAuthorizedStream({
+      launchTargetUrl: '/instances/rt-1/',
+      surface: terminalSurface,
+      pageOrigin: 'https://app.example',
+      accountActive: true,
+      sessionAuthenticated: true,
+      desiredRunning: false
+    });
+    expect(denied.ok).toBe(false);
+    if (!denied.ok) {
+      expect(denied.message).toContain('流连接当前不可用');
+      expect(denied.message).not.toContain('reconnect denied');
+    }
+    const invalid = manager.connectAuthorizedStream({
+      launchTargetUrl: '/instances/rt-1/',
+      surface: terminalSurface,
+      pageOrigin: 'not-a-url',
+      accountActive: true,
+      sessionAuthenticated: true,
+      desiredRunning: true
+    });
+    expect(invalid.ok).toBe(false);
+    if (!invalid.ok) {
+      expect(invalid.code).toBe('socket_url_invalid');
+      expect(invalid.message).toContain('无法从工作区服务路径建立连接地址');
+      expect(invalid.message).not.toContain('WebSocket');
+    }
+    manager.dispose();
+  });
+
   it('records failure then allows reconnect after authorized circuit reset', () => {
     let now = 1_000;
     const manager = new ConnectionManager({
