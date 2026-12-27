@@ -65,7 +65,7 @@ export function registerAgentConvRoutes(
     const offset = Number(raw);
     if (!/^\d+$/.test(raw) || !Number.isSafeInteger(offset)) {
       reply.code(400).send({
-        error: { code: 'invalid_request', message: 'A nonnegative integer offset is required.' }
+        error: { code: 'invalid_request', message: '分页参数无效。' }
       });
       return null;
     }

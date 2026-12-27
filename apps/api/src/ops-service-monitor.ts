@@ -850,7 +850,7 @@ export function registerServiceMonitorRoutes(
     const serviceId = typeof query.service === 'string' ? query.service.trim() : '';
     if (!serviceId || serviceId.length > 128) {
       return reply.code(400).send({
-        error: { code: 'invalid_request', message: 'A service id is required.' }
+        error: { code: 'invalid_request', message: '缺少服务标识。' }
       });
     }
     const now = Math.floor(Date.now() / 1000);
@@ -867,7 +867,7 @@ export function registerServiceMonitorRoutes(
       return reply.code(400).send({
         error: {
           code: 'invalid_request',
-          message: 'A bounded time range no longer than 48 hours is required.'
+          message: '时间范围不能超过 48 小时。'
         }
       });
     }

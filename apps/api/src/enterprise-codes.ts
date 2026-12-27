@@ -87,7 +87,7 @@ export function registerEnterpriseCodeRoutes(
     if (!code.trim()) {
       return reply
         .code(400)
-        .send({ error: { code: 'invalid_request', message: 'code is required' } });
+        .send({ error: { code: 'invalid_request', message: '请输入企业邀请码。' } });
     }
     const resolved = await codes.resolve(code);
     if (!resolved) {
@@ -111,7 +111,7 @@ export function registerEnterpriseCodeRoutes(
     if (typeof body.code !== 'string' || !body.code.trim()) {
       return reply
         .code(400)
-        .send({ error: { code: 'invalid_request', message: 'code is required' } });
+        .send({ error: { code: 'invalid_request', message: '请输入企业邀请码。' } });
     }
     try {
       const result = await codes.redeem({
@@ -183,7 +183,7 @@ export function registerEnterpriseCodeRoutes(
     if (!id) {
       return reply
         .code(400)
-        .send({ error: { code: 'invalid_request', message: 'id is required' } });
+        .send({ error: { code: 'invalid_request', message: '缺少企业邀请码标识。' } });
     }
     try {
       await codes.revoke({

@@ -177,7 +177,7 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
     ) {
       return reply
         .code(400)
-        .send({ error: { code: 'invalid_request', message: 'Invalid enterprise query.' } });
+        .send({ error: { code: 'invalid_request', message: '企业查询参数无效。' } });
     }
     const count = paged ? await store.count(query) : undefined;
     const pagination = paged
@@ -223,7 +223,7 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
     if (name === '') {
       return reply
         .code(400)
-        .send({ error: { code: 'invalid_request', message: 'name is required.' } });
+        .send({ error: { code: 'invalid_request', message: '请输入企业名称。' } });
     }
     const id = newEntityId();
     const inserted = await store.create(id, name, actor.userId);
@@ -237,7 +237,7 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
     if (id === '') {
       return reply
         .code(400)
-        .send({ error: { code: 'invalid_request', message: 'id is required.' } });
+        .send({ error: { code: 'invalid_request', message: '缺少企业标识。' } });
     }
     const body = (request.body ?? {}) as Record<string, unknown>;
     const existing = await store.get(id);
@@ -285,7 +285,7 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
     if (id === '') {
       return reply
         .code(400)
-        .send({ error: { code: 'invalid_request', message: 'id is required.' } });
+        .send({ error: { code: 'invalid_request', message: '缺少企业标识。' } });
     }
     const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
     if (!reason || reason.length > 1000 || body.acknowledged !== true)
@@ -306,7 +306,7 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
     if (id === '') {
       return reply
         .code(400)
-        .send({ error: { code: 'invalid_request', message: 'id is required.' } });
+        .send({ error: { code: 'invalid_request', message: '缺少企业标识。' } });
     }
     const row = await store.get(id);
     if (!row) {
@@ -322,7 +322,7 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
     if (id === '') {
       return reply
         .code(400)
-        .send({ error: { code: 'invalid_request', message: 'id is required.' } });
+        .send({ error: { code: 'invalid_request', message: '缺少企业标识。' } });
     }
     const body = (request.body ?? {}) as Record<string, unknown>;
     const existing = await store.get(id);
@@ -367,7 +367,7 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
     if (id === '') {
       return reply
         .code(400)
-        .send({ error: { code: 'invalid_request', message: 'id is required.' } });
+        .send({ error: { code: 'invalid_request', message: '缺少企业标识。' } });
     }
     try {
       const row = await store.quota(id);

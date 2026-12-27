@@ -222,7 +222,7 @@ export function registerWorkflowExecutionRoutes(
     if (!parsed.success)
       return reply
         .code(400)
-        .send({ error: { code: 'invalid_request', message: 'Invalid execution list query.' } });
+        .send({ error: { code: 'invalid_request', message: '执行列表查询参数无效。' } });
     const { limit, cursor, ...filter } = parsed.data;
     if (cursor && !(await ownedExecution(actor, cursor, reply))) return reply;
     const rows = await executions.listOwned(actor.tenantId, actor.userId, limit + 1, {
@@ -269,8 +269,7 @@ export function registerWorkflowExecutionRoutes(
       return reply.code(400).send({
         error: {
           code: 'invalid_request',
-          message:
-            'Provide a workflow or runtime revision, or an installation with its version, and a payload.'
+          message: '请提供工作流或运行时修订（或安装标识及版本）和运行内容。'
         }
       });
     const body = parsed.data;

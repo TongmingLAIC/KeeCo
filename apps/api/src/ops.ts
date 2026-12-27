@@ -115,7 +115,7 @@ export function registerOpsRoutes(app: FastifyInstance, options: OpsRouteOptions
       return reply.code(400).send({
         error: {
           code: 'invalid_request',
-          message: 'A bounded action, resourceId and reason are required.'
+          message: '请提供有效的操作、资源标识和原因。'
         }
       });
     }

@@ -73,7 +73,7 @@ export function registerAdminRoutes<Tx>(
       reply.code(404).send({
         error: {
           code: kind === 'team' ? 'team_space' : 'personal_space',
-          message: 'This organization administration surface is not available in this work context.'
+          message: '当前工作空间不提供此组织管理功能。'
         }
       });
       return null;

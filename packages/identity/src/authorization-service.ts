@@ -234,7 +234,7 @@ export class IdentityAuthorizationService {
       throw new RoleAdministrationError(
         'forbidden',
         'operation_not_available',
-        'Operation is not available in this runtime'
+        '当前运行环境不提供此操作。'
       );
   }
 
@@ -281,7 +281,7 @@ export class IdentityAuthorizationService {
           error: new RoleAdministrationError(
             'forbidden',
             'scope_mismatch',
-            'Tenant scope must name a real tenant'
+            '租户范围必须指定真实企业。'
           )
         };
       }
@@ -292,14 +292,14 @@ export class IdentityAuthorizationService {
       return {
         ok: false,
         deny: deny('unknown_tenant'),
-        error: new RoleAdministrationError('forbidden', 'unknown_tenant', 'Tenant not found')
+        error: new RoleAdministrationError('forbidden', 'unknown_tenant', '未找到所属企业。')
       };
     }
     if (tenantStatus === 'suspended') {
       return {
         ok: false,
         deny: deny('tenant_suspended'),
-        error: new RoleAdministrationError('forbidden', 'tenant_suspended', 'Tenant is suspended')
+        error: new RoleAdministrationError('forbidden', 'tenant_suspended', '所属企业已冻结。')
       };
     }
     if (scope.kind === 'platform') {
@@ -309,14 +309,14 @@ export class IdentityAuthorizationService {
       return {
         ok: false,
         deny: deny('scope_mismatch'),
-        error: new RoleAdministrationError('forbidden', 'scope_mismatch', 'Cross-scope access')
+        error: new RoleAdministrationError('forbidden', 'scope_mismatch', '不能跨范围访问。')
       };
     }
     if (scope.tenantId !== subjectTenantId) {
       return {
         ok: false,
         deny: deny('scope_mismatch'),
-        error: new RoleAdministrationError('forbidden', 'scope_mismatch', 'Cross-tenant access')
+        error: new RoleAdministrationError('forbidden', 'scope_mismatch', '不能跨企业访问。')
       };
     }
     return { ok: true, anchor: subjectTenantId };
@@ -451,9 +451,9 @@ export class IdentityAuthorizationService {
       if (!this.users) throw new AuthorizationUnavailableError();
       const subject = await this.users.getUser(subjectId);
       if (!subject)
-        throw new RoleAdministrationError('not_found', 'user_not_found', 'User not found');
+        throw new RoleAdministrationError('not_found', 'user_not_found', '未找到该成员。');
       if (subject.status !== 'active' || !(await this.users.isAccountSubjectActive(subject.id))) {
-        throw new RoleAdministrationError('forbidden', 'subject_inactive', 'Subject is not active');
+        throw new RoleAdministrationError('forbidden', 'subject_inactive', '该成员已停用。');
       }
       const resolved = await this.resolveAnchor(subject.tenantId, scope);
       if (!resolved.ok) throw resolved.error;
@@ -527,7 +527,7 @@ export class IdentityAuthorizationService {
             throw new RoleAdministrationError(
               'invalid',
               'invalid_roles',
-              `invalid permission template: ${input.permissionTemplate}`
+              `无效的权限模板：${input.permissionTemplate}`
             );
           }
           await directory.defineTenantRole(
@@ -586,7 +586,7 @@ export class IdentityAuthorizationService {
           }
           const target = await directory.governanceSubject(input.userId, tx);
           if (!target || target.tenantId !== actor.tenantId) {
-            throw new RoleAdministrationError('not_found', 'user_not_found', 'User not found');
+            throw new RoleAdministrationError('not_found', 'user_not_found', '未找到该成员。');
           }
           await directory.assignTenantRole(
             {
@@ -623,7 +623,7 @@ export class IdentityAuthorizationService {
       throw new RoleAdministrationError(
         'forbidden',
         'custom_roles_disabled',
-        'Custom roles are an expert mode; enable identity.customRoles.enabled to use them'
+        '自定义角色属于专家模式，请先启用 identity.customRoles.enabled。'
       );
     }
   }
@@ -673,7 +673,7 @@ export class IdentityAuthorizationService {
         throw new RoleAdministrationError(
           'not_found',
           kind === 'team' ? 'team_space' : 'personal_space',
-          'Organization role administration is not available in this work context'
+          '当前工作空间不提供组织角色管理功能。'
         );
       }
       const authority = await this.governanceAuthority(actor, tx);
@@ -761,18 +761,22 @@ export class IdentityAuthorizationService {
           throw new RoleAdministrationError('unauthenticated', 'unauthenticated', 'Unknown actor');
         }
         if (!subject.active) {
-          throw new RoleAdministrationError('forbidden', 'subject_inactive', 'Actor is not active');
+          throw new RoleAdministrationError('forbidden', 'subject_inactive', '操作者已停用。');
         }
         // The actor's anchor is a membership fact from the store, not a claim.
         if (subject.tenantId !== actor.tenantId) {
-          throw new RoleAdministrationError('forbidden', 'scope_mismatch', 'Actor anchor mismatch');
+          throw new RoleAdministrationError(
+            'forbidden',
+            'scope_mismatch',
+            '操作者所属企业与请求范围不一致。'
+          );
         }
         const tenantStatus = await directory.getTenantStatus(subject.tenantId, tx);
         if (tenantStatus === null) {
-          throw new RoleAdministrationError('forbidden', 'unknown_tenant', 'Tenant not found');
+          throw new RoleAdministrationError('forbidden', 'unknown_tenant', '未找到所属企业。');
         }
         if (tenantStatus === 'suspended') {
-          throw new RoleAdministrationError('forbidden', 'tenant_suspended', 'Tenant is suspended');
+          throw new RoleAdministrationError('forbidden', 'tenant_suspended', '所属企业已冻结。');
         }
         // D7: role administration does not exist in a personal space — the
         // sole member already holds tenant_admin and can never be demoted or
@@ -782,7 +786,7 @@ export class IdentityAuthorizationService {
           throw new RoleAdministrationError(
             'not_found',
             tenantKind === 'team' ? 'team_space' : 'personal_space',
-            'Organization role administration is not available in this work context'
+            '当前工作空间不提供组织角色管理功能。'
           );
         }
         const actorAccess = await directory.effectiveAccess(actor.tenantId, actor.userId, tx);
@@ -790,16 +794,16 @@ export class IdentityAuthorizationService {
           throw new RoleAdministrationError(
             'forbidden',
             'role_escalation',
-            'Role assignment would escalate privileges'
+            '该角色分配会提升权限。'
           );
         }
         const target = await this.subjectFacts(userId, tx);
         if (!target || target.tenantId !== tenantId) {
-          throw new RoleAdministrationError('not_found', 'user_not_found', 'User not found');
+          throw new RoleAdministrationError('not_found', 'user_not_found', '未找到该成员。');
         }
         const roleEntries = await directory.getRolesByCodes(input.roles, tx);
         if (roleEntries.length !== input.roles.length) {
-          throw new RoleAdministrationError('invalid', 'invalid_roles', 'Unknown role codes');
+          throw new RoleAdministrationError('invalid', 'invalid_roles', '包含未知的角色编码。');
         }
         const roleIds = roleEntries.map((entry) => entry.id);
         const authority = await this.governanceAuthority(actor, tx);
@@ -851,7 +855,7 @@ export class IdentityAuthorizationService {
       throw new RoleAdministrationError(
         'forbidden',
         'governance_authority_changed',
-        'Governance authority changed'
+        '治理权限已变化，请刷新后重试。'
       );
   }
 
@@ -871,7 +875,7 @@ export class IdentityAuthorizationService {
       throw new RoleAdministrationError(
         'unavailable',
         'governance_evidence_mismatch',
-        'Governance evidence does not match the command'
+        '治理证据与当前操作不一致。'
       );
     const receipt = await this.audit!.record(structuredClone(entry), tx);
     // Legacy writers have no stable evidence ID; never fabricate an approval reference.
@@ -880,7 +884,7 @@ export class IdentityAuthorizationService {
       throw new RoleAdministrationError(
         'unavailable',
         'governance_evidence_mismatch',
-        'Governance evidence does not match the command'
+        '治理证据与当前操作不一致。'
       );
     return structuredClone(receipt);
   }
@@ -898,10 +902,14 @@ export class IdentityAuthorizationService {
       throw new RoleAdministrationError('unauthenticated', 'unauthenticated', 'Unknown actor');
     }
     if (!subject.active) {
-      throw new RoleAdministrationError('forbidden', 'subject_inactive', 'Actor is not active');
+      throw new RoleAdministrationError('forbidden', 'subject_inactive', '操作者已停用。');
     }
     if (subject.tenantId !== actor.tenantId) {
-      throw new RoleAdministrationError('forbidden', 'scope_mismatch', 'Actor anchor mismatch');
+      throw new RoleAdministrationError(
+        'forbidden',
+        'scope_mismatch',
+        '操作者所属企业与请求范围不一致。'
+      );
     }
     // Reading the actor's OWN anchor is not a resource-scoped decision: a
     // platform principal resolves through the platform anchor (legacy
