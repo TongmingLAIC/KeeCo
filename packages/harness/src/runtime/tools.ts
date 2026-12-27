@@ -2781,7 +2781,8 @@ export class ToolRuntime extends Service {
    * @returns the materialized final result.
    */
   async execute(exec: ToolExecutionInput): Promise<ToolExecutionResult> {
-    return this.prepareExecution(exec, (prepared) => this.completeScheduledExecution(prepared));
+    const prepared = await this.prepareExecution(exec, (value) => value);
+    return this.completeScheduledExecution(prepared);
   }
 
   /**
@@ -2807,11 +2808,8 @@ export class ToolRuntime extends Service {
     exec: ToolExecutionInput
   ): Promise<ToolExecutionResult> {
     if (definition.name !== exec.name) throw new ToolNotFoundError(exec.name);
-    return this.prepareExecution(
-      exec,
-      (prepared) => this.completeScheduledExecution(prepared),
-      definition
-    );
+    const prepared = await this.prepareExecution(exec, (value) => value, definition);
+    return this.completeScheduledExecution(prepared);
   }
 
   private async completeScheduledExecution(

@@ -14,7 +14,8 @@ import type { UserMessage } from '@keeco/harness/runtime/types';
 import {
   nativeCallSettled,
   nativeRecoveryCallsSettled,
-  nativeResponseRoute
+  nativeResponseRoute,
+  validNotDispatchedProofs
 } from './native-recovery-evidence.js';
 import { reducedContextRecoveryInput } from './context-overflow.js';
 
@@ -90,6 +91,7 @@ export function nativeInputRecoveryPlan(
   } = {}
 ): NativeInputRecoveryPlan {
   const none: NativeInputRecoveryPlan = { restored: new Set<string>() };
+  if (!validNotDispatchedProofs(ownership, events, calls)) return none;
   const processing = foldInputProcessing(events);
   // A correction accepted during inference was absent from that request.
   // Keep its original seq in the complete log used to prove input processing.

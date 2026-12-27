@@ -3199,7 +3199,7 @@ export class AgentLoop extends Service implements AgentFactory {
           );
           setupCommit?.commit();
           if (recover) {
-            await raceAbort(
+            const recovered = await raceAbort(
               this.runtime.ctx.sessions.withRecoveryCheckpoint(
                 session,
                 async () => {
@@ -3212,14 +3212,16 @@ export class AgentLoop extends Service implements AgentFactory {
               id
             );
             prepared.signal.throwIfAborted();
-            for (const event of interruptedTurnClosers(session.workingEvents())) {
-              if (event.type === 'tool/result')
-                session.append(event.type, event.data, {
-                  surfaceOp: 'append',
-                  ...(event.sourceEventSeqs ? { sourceEventSeqs: event.sourceEventSeqs } : {})
-                });
-              else if (event.type === 'step/end' || event.type === 'turn/end')
-                session.append(event.type, event.data);
+            if (!recovered?.deferTurnClose) {
+              for (const event of interruptedTurnClosers(session.workingEvents())) {
+                if (event.type === 'tool/result')
+                  session.append(event.type, event.data, {
+                    surfaceOp: 'append',
+                    ...(event.sourceEventSeqs ? { sourceEventSeqs: event.sourceEventSeqs } : {})
+                  });
+                else if (event.type === 'step/end' || event.type === 'turn/end')
+                  session.append(event.type, event.data);
+              }
             }
           }
           if (source === 'resume') discardLegacyOutputContinuations(prepared.agent);

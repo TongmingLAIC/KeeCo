@@ -115,6 +115,10 @@ import { newEntityId } from '@keeco/ids';
 import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
 const isDeepStrictEqual = (left: unknown, right: unknown) =>
   requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
+import {
+  nativeRecoveryCallsSettled,
+  validNotDispatchedProofs
+} from './native-recovery-evidence.js';
 import { nativeTurnRecoveryPlan, finishRecoveredTurn } from './native-turn-recovery.js';
 import {
   InputReconciliationError,
@@ -126,9 +130,10 @@ import {
 } from './native-run-recovery.js';
 import {
   nativeToolRecoveryPlan,
-  hasUntrustedNotDispatchedProof,
   consumeNativeToolReceipts,
-  isNativeAvailabilityRefusal
+  isNativeAvailabilityRefusal,
+  type NativeToolRecoveryPlan,
+  type ResumableToolApproval
 } from './native-tool-recovery.js';
 import {
   nativeReferenceInstructions,
@@ -146,6 +151,7 @@ import type { Context } from '@keeco/cordis';
 import { fixToolList } from '@keeco/harness/runtime/agent';
 import type { Agent, AgentHandle, AgentOptions, AgentRegistry } from '@keeco/harness/runtime/agent';
 import {
+  interruptedTurnClosers,
   SessionFormatUnsupportedError,
   SessionId,
   SessionPersistenceCorruptionError,
@@ -550,6 +556,8 @@ interface LiveHold {
     readonly at: Date;
   } | null;
   cancelled: boolean;
+  disposing: boolean;
+  readonly resumableApprovals: Set<string>;
   readonly abort: AbortController;
   /** Late/fenced-out durable writes, oldest first, bounded (F03.2). */
   readonly lateWrites: { readonly callId: string; readonly cause: string; readonly at: Date }[];
@@ -915,6 +923,8 @@ export class AgentRunBridge {
       recoveringInput: false,
       lost: null,
       cancelled: false,
+      disposing: false,
+      resumableApprovals: new Set(),
       abort: new AbortController(),
       lateWrites: []
     };
@@ -1840,6 +1850,62 @@ export class AgentRunBridge {
           ? await persistence.stat(SessionId(input.ownership.runtimeSessionId))
           : undefined;
       const resume = input.resume || (prior !== null && storedSession !== undefined);
+      let deferredApprovalPlan: NativeToolRecoveryPlan | undefined;
+      const consumePlan = async (
+        agent: Agent,
+        signal: AbortSignal,
+        plan: NativeToolRecoveryPlan
+      ) => {
+        hold.toolRecovery = {};
+        try {
+          await consumeNativeToolReceipts(
+            agent,
+            AbortSignal.any([signal, hold.abort.signal]),
+            plan,
+            this.ledger,
+            async (call, execute) => {
+              if (typeof call === 'object' && 'kind' in call && call.kind === 'approval-resume') {
+                const rawCallId = call.callId.startsWith('tool:')
+                  ? call.callId.slice('tool:'.length)
+                  : call.callId;
+                hold.toolRecovery = undefined;
+                hold.resumableApprovals.add(rawCallId);
+                try {
+                  return await execute();
+                } finally {
+                  if (!hold.disposing) hold.resumableApprovals.delete(rawCallId);
+                  hold.toolRecovery = {};
+                }
+              }
+              if (
+                typeof call !== 'string' &&
+                isNativeAvailabilityRefusal(call) &&
+                (!input.executionBinding ||
+                  hold.executionSeal?.bindingDigest !== input.executionBinding.closureDigest ||
+                  !isBindingIntact(input.executionBinding))
+              )
+                throw new Error('native_tool_receipt_consumption_blocked');
+              const recovery: NonNullable<LiveHold['toolRecovery']> =
+                typeof call === 'string'
+                  ? { finish: call }
+                  : {
+                      call,
+                      ...(!call.receipt ? { reviewedResourceInputIds: [...plan.restored] } : {})
+                    };
+              hold.toolRecovery = recovery;
+              try {
+                const result = await execute();
+                if (!recovery.consumed) throw new Error('native_tool_receipt_consumption_blocked');
+                return result;
+              } finally {
+                hold.toolRecovery = {};
+              }
+            }
+          );
+        } finally {
+          hold.toolRecovery = undefined;
+        }
+      };
       /** Consume what the previous holder already recorded, at the exact position it stopped. */
       const recoverExactly = async (
         agent: Agent,
@@ -1888,6 +1954,9 @@ export class AgentRunBridge {
           )
             ? await this.ledger.listRecoverableResourceCalls(ownership, hold.executionSeal)
             : [];
+        const approvals = this.approvals
+          ? await this.approvals.port.listApprovals(ownership.runId)
+          : undefined;
         const plan = nativeToolRecoveryPlan(
           ownership,
           events,
@@ -1900,46 +1969,18 @@ export class AgentRunBridge {
               this.ledger.commitResourceResult &&
               hold.executionSeal
             ),
-            diskCalls: new Set(diskCalls)
+            diskCalls: new Set(diskCalls),
+            ...(approvals?.length ? { approvals } : {})
           }
         );
         if (!plan) return;
-        hold.toolRecovery = {};
-        try {
-          await consumeNativeToolReceipts(
-            agent,
-            AbortSignal.any([signal, hold.abort.signal]),
-            plan,
-            this.ledger,
-            async (call, execute) => {
-              if (
-                typeof call !== 'string' &&
-                isNativeAvailabilityRefusal(call) &&
-                (!input.executionBinding ||
-                  hold.executionSeal?.bindingDigest !== input.executionBinding.closureDigest ||
-                  !isBindingIntact(input.executionBinding))
-              )
-                throw new Error('native_tool_receipt_consumption_blocked');
-              const recovery: NonNullable<LiveHold['toolRecovery']> =
-                typeof call === 'string'
-                  ? { finish: call }
-                  : {
-                      call,
-                      ...(!call.receipt ? { reviewedResourceInputIds: [...plan.restored] } : {})
-                    };
-              hold.toolRecovery = recovery;
-              try {
-                const result = await execute();
-                if (!recovery.consumed) throw new Error('native_tool_receipt_consumption_blocked');
-                return result;
-              } finally {
-                hold.toolRecovery = {};
-              }
-            }
-          );
-        } finally {
-          hold.toolRecovery = undefined;
+        // Resuming a pending approval may wait for a human decision; run it in
+        // maintenance after resume returns so adoption never blocks on human input.
+        if (plan.pending.some((item) => item.kind === 'approval-resume')) {
+          deferredApprovalPlan = plan;
+          return;
         }
+        await consumePlan(agent, signal, plan);
       };
       handle = resume
         ? await registry.resume({
@@ -1955,15 +1996,27 @@ export class AgentRunBridge {
                 );
               const inputs = await this.ledger.loadRunInputs(ownership.runId);
               let calls = await this.ledger.loadCorrelations(ownership.runId);
-              const interrupted = async () => {
+              const interrupted = async (loadedApprovals?: readonly ResumableToolApproval[]) => {
                 // A tampered not-dispatched proof cannot authorize a generic host recovery:
                 // the durable answer it claims is not the answer the model call sealed.
                 const history = await agent.session.readHistory();
-                if (hasUntrustedNotDispatchedProof(history, calls))
+                if (!validNotDispatchedProofs(ownership, history, calls))
                   throw new InputReconciliationError(
                     `input_reconciliation_required: run ${ownership.runId} has an untrusted not-dispatched tool proof`
                   );
-                return resumeInterruptedRun(agent, this.ledger, ownership, inputs, calls);
+                const approvals =
+                  loadedApprovals ??
+                  (this.approvals
+                    ? await this.approvals.port.listApprovals(ownership.runId)
+                    : undefined);
+                return resumeInterruptedRun(
+                  agent,
+                  this.ledger,
+                  ownership,
+                  inputs,
+                  calls,
+                  approvals
+                );
               };
               if (!foldInputProcessing(events).unresolved.size) {
                 await settleInterruptedCalls(this.ledger, ownership, calls);
@@ -1972,6 +2025,7 @@ export class AgentRunBridge {
               if (hostCancelledModel(calls) && (hostRecovery = await interrupted())) return;
               if (this.ledger.toolReceiptRecoveryProtocol === 'native-tool-receipt-v1') {
                 await recoverExactly(agent, signal, inputs, calls);
+                if (deferredApprovalPlan) return { deferTurnClose: true };
                 calls = await this.ledger.loadCorrelations(ownership.runId);
               }
               const recovered = await agent.session.readHistory();
@@ -1982,8 +2036,68 @@ export class AgentRunBridge {
                 inputs,
                 calls
               );
-              if ([...foldInputProcessing(recovered).unresolved].some((id) => !restored.has(id)))
-                hostRecovery = await interrupted();
+              if ([...foldInputProcessing(recovered).unresolved].some((id) => !restored.has(id))) {
+                const approvals = this.approvals
+                  ? await this.approvals.port.listApprovals(ownership.runId)
+                  : undefined;
+                const unresolvedApprovalIds = new Set<string>(
+                  interruptedTurnClosers(recovered)
+                    .filter(
+                      (closer): closer is Extract<SessionEvent, { type: 'tool/result' }> =>
+                        closer.type === 'tool/result'
+                    )
+                    .map((closer) => closer.data.message.source.callId)
+                    .filter((callId) => !calls.some((call) => call.callId === `tool:${callId}`))
+                );
+                const hasUnresolvedBatchApproval =
+                  unresolvedApprovalIds.size > 0 &&
+                  approvals?.some(
+                    (row) =>
+                      row.runId === ownership.runId &&
+                      row.runtimeSessionId === ownership.runtimeSessionId &&
+                      unresolvedApprovalIds.has(row.callId) &&
+                      (row.status === 'pending' ||
+                        row.status === 'approved' ||
+                        row.status === 'rejected' ||
+                        row.status === 'cancelled')
+                  );
+                const unsettledCalls = calls.filter(
+                  (call) =>
+                    !call.receipt && !call.receiptRecordedAt && call.dispatchState !== 'superseded'
+                );
+                if (
+                  hasUnresolvedBatchApproval &&
+                  this.ledger.toolReceiptRecoveryProtocol === 'native-tool-receipt-v1' &&
+                  !nativeRecoveryCallsSettled(ownership.runId, calls) &&
+                  unsettledCalls.length > 0 &&
+                  unsettledCalls.every((call) => call.kind === 'tool') &&
+                  this.ledger.settleInterruptedCalls
+                ) {
+                  if (!validNotDispatchedProofs(ownership, recovered, calls))
+                    throw new InputReconciliationError(
+                      `input_reconciliation_required: run ${ownership.runId} has an untrusted not-dispatched tool proof`
+                    );
+                  calls = await settleInterruptedCalls(this.ledger, ownership, calls);
+                  await recoverExactly(agent, signal, inputs, calls);
+                  if (deferredApprovalPlan) return { deferTurnClose: true };
+                  calls = await this.ledger.loadCorrelations(ownership.runId);
+                  const afterSettle = await agent.session.readHistory();
+                  const { restored: restoredAfterSettle } = nativeRecoveryProof(
+                    this.ledger,
+                    ownership,
+                    afterSettle,
+                    inputs,
+                    calls
+                  );
+                  if (
+                    ![...foldInputProcessing(afterSettle).unresolved].some(
+                      (id) => !restoredAfterSettle.has(id)
+                    )
+                  )
+                    return;
+                }
+                hostRecovery = await interrupted(approvals);
+              }
             }
           })
         : await registry.create({
@@ -2020,12 +2134,13 @@ export class AgentRunBridge {
         ? await this.ledger.loadCorrelations(ownership.runId)
         : [];
       const proven =
-        proof.unresolved.size && !hostRecovery
+        proof.unresolved.size && !hostRecovery && !deferredApprovalPlan
           ? nativeRecoveryProof(this.ledger, ownership, recoveryEvents, persisted, recoveryCalls)
           : undefined;
       const recovery = proven?.input;
-      const toolRecovery = proven?.tool;
-      const recoverable = hostRecovery ?? proven?.restored ?? new Set<string>();
+      const toolRecovery = deferredApprovalPlan ?? proven?.tool;
+      const recoverable =
+        deferredApprovalPlan?.restored ?? hostRecovery ?? proven?.restored ?? new Set<string>();
       hold.inputSuccessor = recovery?.continuedFrom;
       hold.receiptReplay = recovery?.receiptReplay;
       hold.recoveringInput = recoverable.size > 0;
@@ -2081,6 +2196,41 @@ export class AgentRunBridge {
           );
       }
       if (this.closing) throw new Error('run_bridge_closed');
+      if (deferredApprovalPlan) {
+        const plan = deferredApprovalPlan;
+        const closeAndFlush = async () => {
+          const sessions = this.generation.internalContext().get('sessions') as
+            SessionStore | undefined;
+          const session = sessions?.get(ownedHandle.agent.id);
+          if (session !== ownedHandle.agent.session || session.writesBlocked) return;
+          for (const event of interruptedTurnClosers(session.workingEvents())) {
+            if (event.type === 'tool/result')
+              session.append(event.type, event.data, {
+                surfaceOp: 'append',
+                ...(event.sourceEventSeqs ? { sourceEventSeqs: event.sourceEventSeqs } : {})
+              });
+            else if (event.type === 'step/end' || event.type === 'turn/end')
+              session.append(event.type, event.data);
+          }
+          await sessions!.flush(session);
+        };
+        void ownedHandle.agent
+          .runMaintenance(async (maintenanceSignal) => {
+            const signal = AbortSignal.any([maintenanceSignal, hold.abort.signal]);
+            try {
+              await consumePlan(ownedHandle.agent, signal, plan);
+              await closeAndFlush();
+            } catch (error) {
+              if (hold.cancelled) {
+                await closeAndFlush().catch(() => undefined);
+              } else if (!signal.aborted && !hold.lost && !hold.disposing) {
+                quarantineUnconfirmedCommit(hold, ownedHandle.agent, error);
+              }
+              throw error;
+            }
+          })
+          .catch(() => undefined);
+      }
       ownedHandle.agent.resumePending({
         recoveringInputs: resume && persisted.some((row) => !isRunInputProcessed(row)),
         nextStepOnly: Boolean(recovery?.deferredInputIds?.size)
@@ -2115,6 +2265,7 @@ export class AgentRunBridge {
         dispose: () => {
           if (fullyDisposed) return Promise.resolve();
           return (disposal ??= (async () => {
+            hold.disposing = true;
             // Reverse acquisition order: the agent (its drain first, while the
             // writer lease still covers the checkpoint write), then the renewal
             // timer, then the registry entries, then the writer release. A
@@ -2569,6 +2720,7 @@ export class AgentRunBridge {
   /** Dispose every agent this bridge created, including preparing runs. */
   dispose(): Promise<void> {
     this.closing = true;
+    for (const hold of this.holds.values()) hold.disposing = true;
     for (const handle of this.handles) handle.agent.cancel({ kind: 'disposed' });
     for (const hold of this.holds.values()) hold.abort.abort(new Error('run_bridge_closed'));
     return (this.disposal ??= this.disposePass().finally(() => {
@@ -3095,6 +3247,20 @@ function attachDurableToolDispatch(
     if ((state.dispatched && !refusedBeforeDispatch.has(exec)) || !exec.agent) return;
     const hold = holds.get(exec.agent.id);
     if (!hold || hold.lost) throw new Error('native_tool_writer_required');
+    // Host disposal interrupted a pending human approval before dispatch: flush
+    // the call event, prevent synthetic refusal/turn-end writes, and hand the
+    // still-pending approval row to the next holder.
+    if (
+      hold.disposing &&
+      !hold.cancelled &&
+      result.isError &&
+      result.error.info?.code === TOOL_ABORTED_BEFORE_DISPATCH &&
+      hold.resumableApprovals.has(String(exec.callId))
+    ) {
+      await flushCall(hold, exec.agent);
+      exec.agent.session.blockWrites(new Error('run_bridge_disposing_pending_approval'));
+      throw new Error('run_bridge_disposing_pending_approval');
+    }
     // Only failures may bypass execution. Persist their exact model-facing
     // representation without invoking the tool or treating refusal as a grant.
     if (!result.isError) throw new Error('native_unexecuted_success_refused');

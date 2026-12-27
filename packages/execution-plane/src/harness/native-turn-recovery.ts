@@ -14,7 +14,8 @@ import type { MessageId, UserMessage } from '@keeco/harness/runtime/types';
 import {
   nativeAssistantBoundary,
   nativeRecoveryCallsSettled,
-  nativeResponseRoute
+  nativeResponseRoute,
+  validNotDispatchedProofs
 } from './native-recovery-evidence.js';
 
 export interface NativeTurnRecoveryPlan {
@@ -36,7 +37,11 @@ export function nativeTurnRecoveryPlan(
   inputs: readonly RunInputRecord[],
   calls: readonly CallCorrelationRecord[]
 ): NativeTurnRecoveryPlan | undefined {
-  if (!nativeRecoveryCallsSettled(ownership.runId, calls)) return;
+  if (
+    !nativeRecoveryCallsSettled(ownership.runId, calls) ||
+    !validNotDispatchedProofs(ownership, events, calls)
+  )
+    return;
   const processing = foldInputProcessing(events);
   const claimed = inputs.filter((row) => processing.unresolved.has(row.inputId));
   if (

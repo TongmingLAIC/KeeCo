@@ -6,7 +6,9 @@ import { toolResultContext } from '@keeco/harness/runtime/tools';
 import {
   nativeAssistantBoundary,
   nativeRecoveryCallsSettled,
-  nativeResponseRoute
+  nativeResponseRoute,
+  UNSTARTED_TOOL_RESULT_TEXT,
+  validNotDispatchedProofs
 } from './native-recovery-evidence.js';
 import { finishConditionOf } from './conditional-finish.js';
 import { finishRecoveredTurn } from './native-turn-recovery.js';
@@ -35,6 +37,14 @@ export function hasAtomicResourceCommit(call: CallCorrelationRecord): boolean {
   );
 }
 
+export interface ResumableToolApproval {
+  readonly runId: string;
+  readonly runtimeSessionId: string;
+  readonly callId: string;
+  readonly toolName: string;
+  readonly status: string;
+}
+
 type UnstartedTool = {
   readonly kind: 'unstarted';
   readonly data: ToolCallEvent['data'];
@@ -57,6 +67,12 @@ type PendingTool =
   | {
       /** A finish whose write is already recorded. Only its condition is still to be judged. */
       readonly kind: 'finish';
+      readonly data: ToolCallEvent['data'];
+      readonly event?: ToolCallEvent;
+    }
+  | {
+      /** A tool call interrupted before dispatch while holding a durable approval row. */
+      readonly kind: 'approval-resume';
       readonly data: ToolCallEvent['data'];
       readonly event?: ToolCallEvent;
     }
@@ -88,33 +104,6 @@ export function isNativeAvailabilityRefusal(call: CallCorrelationRecord | undefi
   );
 }
 
-/** A tool/result that claims a tool never ran must carry the proof of the model call that
- * requested it. A proof that does not reproduce from the durable model call is untrusted. */
-export function hasUntrustedNotDispatchedProof(
-  events: readonly SessionEvent[],
-  calls: readonly CallCorrelationRecord[]
-): boolean {
-  const models = new Map(
-    calls.filter((call) => call.kind === 'model').map((call) => [call.callId, call])
-  );
-  return events.some((event) => {
-    if (event.type !== 'tool/result') return false;
-    const proof = event.data.notDispatched;
-    if (!proof || proof.version !== 'native-unstarted-tool-v1') return false;
-    const model = models.get(proof.modelCallId);
-    return (
-      !model ||
-      !validNativeModelEntry(model.modelInput) ||
-      digest(proof) !==
-        digest({
-          version: proof.version,
-          modelCallId: model.callId,
-          requestDigest: model.modelInput.requestDigest
-        })
-    );
-  });
-}
-
 /** Read-side proof only. Runtime replay must still pass the current tool
  * contract/policy and the ledger's live-fence, exact-intent replay check. */
 export function nativeToolRecoveryPlan(
@@ -126,8 +115,10 @@ export function nativeToolRecoveryPlan(
   resources?: {
     readonly pgAtomic?: boolean;
     readonly diskCalls?: ReadonlySet<string>;
+    readonly approvals?: readonly ResumableToolApproval[];
   }
 ): NativeToolRecoveryPlan | undefined {
+  if (!validNotDispatchedProofs(ownership, events, calls)) return;
   const processing = foldInputProcessing(events);
   const claimed = inputs.filter((row) => processing.unresolved.has(row.inputId));
   if (
@@ -294,7 +285,6 @@ export function nativeToolRecoveryPlan(
     const committed = results[0];
     if (!call) {
       if (
-        !allowUnstarted ||
         matches.length > 1 ||
         (event && (event.data.name !== block.name || event.data.arguments !== block.arguments)) ||
         events.some(
@@ -305,6 +295,54 @@ export function nativeToolRecoveryPlan(
         )
       )
         return;
+      if (!committed) {
+        if (
+          events.some(
+            (entry) =>
+              entry.seq > assistant.seq &&
+              ((entry.type === 'turn/end' && entry.data.turn === assistant.data.turn) ||
+                (entry.type === 'step/end' &&
+                  entry.data.turn === assistant.data.turn &&
+                  entry.data.step === assistant.data.step))
+          )
+        )
+          return;
+        let parsedArgs: unknown;
+        let validArgs = true;
+        try {
+          parsedArgs = block.arguments ? JSON.parse(block.arguments) : {};
+        } catch {
+          validArgs = false;
+        }
+        const approval =
+          validArgs &&
+          parsedArgs &&
+          typeof parsedArgs === 'object' &&
+          !Array.isArray(parsedArgs) &&
+          resources?.approvals?.find(
+            (row) =>
+              row.runId === ownership.runId &&
+              row.runtimeSessionId === ownership.runtimeSessionId &&
+              row.callId === block.id &&
+              row.toolName === block.name &&
+              (row.status === 'pending' ||
+                row.status === 'approved' ||
+                row.status === 'rejected' ||
+                row.status === 'cancelled')
+          );
+        if (approval) {
+          const data = {
+            turn: assistant.data.turn,
+            step: assistant.data.step,
+            callId: block.id,
+            name: block.name,
+            arguments: block.arguments
+          };
+          pending.push({ kind: 'approval-resume', data, ...(event ? { event } : {}) });
+          continue;
+        }
+      }
+      if (!allowUnstarted) return;
       const proof = {
         version: 'native-unstarted-tool-v1' as const,
         modelCallId: model.callId,
@@ -329,17 +367,6 @@ export function nativeToolRecoveryPlan(
         )
           return;
       } else {
-        if (
-          events.some(
-            (entry) =>
-              entry.seq > assistant.seq &&
-              ((entry.type === 'turn/end' && entry.data.turn === assistant.data.turn) ||
-                (entry.type === 'step/end' &&
-                  entry.data.turn === assistant.data.turn &&
-                  entry.data.step === assistant.data.step))
-          )
-        )
-          return;
         const data = {
           turn: assistant.data.turn,
           step: assistant.data.step,
@@ -576,8 +603,11 @@ export async function consumeNativeToolReceipts(
   plan: NativeToolRecoveryPlan,
   ledger: RunLedgerPort,
   executeCall: (
-    /** The recorded call, or the id of a finish that has yet to run. */
-    call: CallCorrelationRecord | string,
+    /** The recorded call, a finish id, or a resumable approval call. */
+    call:
+      | CallCorrelationRecord
+      | string
+      | { readonly kind: 'approval-resume'; readonly callId: string },
     execute: () => Promise<ToolExecutionResult>
   ) => Promise<ToolExecutionResult>
 ): Promise<void> {
@@ -599,7 +629,7 @@ export async function consumeNativeToolReceipts(
             content: [
               {
                 type: 'text',
-                text: 'Tool was not dispatched before the agent process stopped. No result or effect exists for this call.'
+                text: UNSTARTED_TOOL_RESULT_TEXT
               }
             ],
             isError: true
@@ -619,10 +649,15 @@ export async function consumeNativeToolReceipts(
     const event =
       pending.kind === 'cancelled-read'
         ? agent.session.append('tool/call', pending.data)
-        : pending.kind === 'finish'
+        : pending.kind === 'finish' || pending.kind === 'approval-resume'
           ? (pending.event ?? agent.session.append('tool/call', pending.data))
           : pending.event;
-    const call = pending.kind === 'finish' ? `tool:${event.data.callId}` : pending.call;
+    const call =
+      pending.kind === 'finish'
+        ? `tool:${event.data.callId}`
+        : pending.kind === 'approval-resume'
+          ? { kind: 'approval-resume' as const, callId: `tool:${event.data.callId}` }
+          : pending.call;
     const result = await executeCall(call, () =>
       tools.execute({
         agent,
@@ -637,6 +672,7 @@ export async function consumeNativeToolReceipts(
     if (
       result.isError &&
       pending.kind !== 'finish' &&
+      pending.kind !== 'approval-resume' &&
       (pending.kind !== 'resource-retry' && pending.kind !== 'child-wait'
         ? ['UNKNOWN_TOOL', 'DISPATCH_REFUSED', 'EXTERNAL_UNKNOWN']
         : ['DISPATCH_REFUSED', 'EXTERNAL_UNKNOWN']
@@ -679,7 +715,9 @@ export async function consumeNativeToolReceipts(
     const position =
       plan.concluded ??
       (last && last.kind !== 'unstarted'
-        ? last.kind === 'cancelled-read' || last.kind === 'finish'
+        ? last.kind === 'cancelled-read' ||
+          last.kind === 'finish' ||
+          last.kind === 'approval-resume'
           ? last.data
           : last.event.data
         : undefined);

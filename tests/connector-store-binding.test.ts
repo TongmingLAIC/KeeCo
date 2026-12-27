@@ -513,7 +513,7 @@ it.each([true, false])(
     const bridge = new AgentRunBridge(
       generation,
       f.ledger,
-      { port: {} as never, policy: async () => ({ kind: 'allow' }) },
+      { port: { listApprovals: async () => [] } as never, policy: async () => ({ kind: 'allow' }) },
       undefined,
       undefined,
       preparation

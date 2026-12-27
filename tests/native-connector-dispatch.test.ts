@@ -324,7 +324,7 @@ it('carries the SQLite bridge claim into a separately loaded tool definition', a
     })[0]!
   );
   const bridge = new DistAgentRunBridge(generation, f.ledger, {
-    port: {} as never,
+    port: { listApprovals: async () => [] } as never,
     policy: async () => ({ kind: 'allow' })
   });
   cleanup.push(() => bridge.dispose());
@@ -1137,7 +1137,7 @@ it.each([
       generation,
       f.ledger,
       {
-        port: {} as never,
+        port: { listApprovals: async () => [] } as never,
         policy: async () =>
           mode === 'denied' ? { kind: 'deny', reason: 'isolated-policy-denial' } : { kind: 'allow' }
       },

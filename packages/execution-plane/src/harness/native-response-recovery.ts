@@ -12,7 +12,11 @@ import { AssistantStreamAccumulator, assembleAssistantStream } from '@keeco/harn
 import type { SessionEvent } from '@keeco/harness/runtime/session';
 import { createAssistantMessage } from '@keeco/harness/runtime/types';
 import { nativeInputRecoveryPlan } from './native-model-recovery.js';
-import { nativeRecoveryCallsSettled, nativeResponseRoute } from './native-recovery-evidence.js';
+import {
+  nativeRecoveryCallsSettled,
+  nativeResponseRoute,
+  validNotDispatchedProofs
+} from './native-recovery-evidence.js';
 import { receiptUsageToRuntime, replayBlocks, type StreamResult } from './native-model-receipt.js';
 
 type AssistantData = Extract<SessionEvent, { type: 'assistant/message' }>['data'];
@@ -26,7 +30,11 @@ export function nativeResponseRecoveryPlan(
   inputs: readonly RunInputRecord[],
   calls: readonly CallCorrelationRecord[]
 ): AssistantData | undefined {
-  if (!nativeRecoveryCallsSettled(ownership.runId, calls)) return;
+  if (
+    !nativeRecoveryCallsSettled(ownership.runId, calls) ||
+    !validNotDispatchedProofs(ownership, events, calls)
+  )
+    return;
   const processing = foldInputProcessing(events);
   const fresh = inputs.filter(
     (row) =>
