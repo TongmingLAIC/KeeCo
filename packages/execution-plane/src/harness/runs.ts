@@ -126,6 +126,7 @@ import {
 } from './native-run-recovery.js';
 import {
   nativeToolRecoveryPlan,
+  hasUntrustedNotDispatchedProof,
   consumeNativeToolReceipts,
   isNativeAvailabilityRefusal
 } from './native-tool-recovery.js';
@@ -1954,8 +1955,16 @@ export class AgentRunBridge {
                 );
               const inputs = await this.ledger.loadRunInputs(ownership.runId);
               let calls = await this.ledger.loadCorrelations(ownership.runId);
-              const interrupted = () =>
-                resumeInterruptedRun(agent, this.ledger, ownership, inputs, calls);
+              const interrupted = async () => {
+                // A tampered not-dispatched proof cannot authorize a generic host recovery:
+                // the durable answer it claims is not the answer the model call sealed.
+                const history = await agent.session.readHistory();
+                if (hasUntrustedNotDispatchedProof(history, calls))
+                  throw new InputReconciliationError(
+                    `input_reconciliation_required: run ${ownership.runId} has an untrusted not-dispatched tool proof`
+                  );
+                return resumeInterruptedRun(agent, this.ledger, ownership, inputs, calls);
+              };
               if (!foldInputProcessing(events).unresolved.size) {
                 await settleInterruptedCalls(this.ledger, ownership, calls);
                 return;

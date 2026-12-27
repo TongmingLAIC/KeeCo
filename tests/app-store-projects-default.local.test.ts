@@ -58,6 +58,15 @@ it.each([
       const get = (url: string) => host!.app.inject({ url, headers });
       const post = (url: string, payload: object) =>
         host!.app.inject({ method: 'POST', url, headers, payload });
+      if (domain === 'directory') {
+        expect((await get(endpoint)).statusCode).toBe(404);
+        expect(
+          host!.runtime.composition
+            .snapshot()
+            .some((row) => row.name === '@keeco/plugins/directory')
+        ).toBe(false);
+        return;
+      }
       const component = await hostPluginBinding(host, domain);
       const path = `/api/v1/plugins/installations/${component.installationId}/permissions`;
       const initial = await get(path);

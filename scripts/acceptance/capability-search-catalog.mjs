@@ -72,13 +72,17 @@ export async function inspectCapabilitySearchCatalog() {
       ['edit project file', ['workspace.files.edit']],
       ['list directory contents', ['workspace.files.list']],
       ['设置每天早上的自动提醒', ['automation.create']],
-      ['read my notifications', ['notifications.read']]
+      ['为待办事项设置提醒', ['items.remind']],
+      // Device-only operations are not mounted by the desktop host; keep the
+      // query visible without scoring it against the desktop hit rate.
+      ['read my notifications', ['notifications.read'], 'device-only']
     ];
-    const results = queries.map(([query, expected]) => {
+    const results = queries.map(([query, expected, surface = 'host']) => {
       const found = searchToolCatalog(tools, { query });
       return {
         query,
         expected,
+        surface,
         loaded: found.loadedTools,
         hit: expected.every((id) => found.loadedTools.includes(id)),
         deterministic:
@@ -86,6 +90,7 @@ export async function inspectCapabilitySearchCatalog() {
         bytes: found.loadedTools.reduce((sum, id) => sum + bytes.get(id), 0)
       };
     });
+    const scored = results.filter((result) => result.surface === 'host');
     const declarations = tools.flatMap((tool) => {
       const issues = [
         ...(!/\p{Script=Han}/u.test(tool.description ?? '') ? ['missingChinesePurpose'] : []),
@@ -99,9 +104,9 @@ export async function inspectCapabilitySearchCatalog() {
       .map(([id]) => id);
     return {
       operations: tools.length,
-      hits: results.filter((result) => result.hit).length,
-      queries: results.length,
-      meanLoadedBytes: results.reduce((sum, result) => sum + result.bytes, 0) / results.length,
+      hits: scored.filter((result) => result.hit).length,
+      queries: scored.length,
+      meanLoadedBytes: scored.reduce((sum, result) => sum + result.bytes, 0) / scored.length,
       results,
       declarationReport: { operations: declarations, productsWithoutTags }
     };

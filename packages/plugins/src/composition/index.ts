@@ -3,6 +3,7 @@ export * from '@keeco/plugin-platform/composition';
 export { pluginKeyEnabled } from './control.js';
 export { prepareOwnedPublishedComposition, preparePublishedComposition } from './published.js';
 export { profileEntries } from './profiles/contributions.js';
+export { systemRecordPackageDomains } from './system-record-policy.js';
 export { openNotificationDelivery } from './notification-delivery.js';
 export { coreSessionToolIds } from './local-host.js';
 export { matchesNativeBinding } from './native-binding.js';

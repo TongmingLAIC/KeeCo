@@ -70,7 +70,7 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
           content: message.content?.slice(0, 800)
         }))
     });
-    const tool = body.tools?.find(
+    const directTool = body.tools?.find(
       (t: {
         function: { description?: string; parameters?: { properties?: { value?: unknown } } };
       }) =>
@@ -79,6 +79,14 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
             t.function.parameters?.properties?.value
           : (t.function as { name?: string }).name?.endsWith('confirm')
     );
+    const targetName = `mcp.local-echo.mcp:remote.${nextOperation}`;
+    const loadedTarget = body.messages?.some(
+      (m: { role: string; content?: string }) =>
+        m.role === 'tool' && m.content?.includes(targetName)
+    );
+    const callTool = body.tools?.find(
+      (t: { function: { name?: string } }) => t.function.name === 'tools_call'
+    );
     const hasResult = body.messages?.some(
       (m: { role: string; tool_call_id?: string }) =>
         m.role === 'tool' && m.tool_call_id === `fixture-mcp-${nextOperation}`
@@ -86,30 +94,48 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
     const discovery = body.tools?.find(
       (t: { function: { name: string } }) => t.function.name === 'tools_load'
     );
-    const chosen = !hasResult && (tool ?? discovery);
+    const chosen = !hasResult && (directTool ?? (loadedTarget ? callTool : undefined) ?? discovery);
     const toolCalls = chosen
       ? [
           {
             index: 0,
-            id: tool ? `fixture-mcp-${nextOperation}` : `fixture-discovery-${nextOperation}`,
+            id:
+              directTool || chosen === callTool
+                ? `fixture-mcp-${nextOperation}`
+                : `fixture-discovery-${nextOperation}`,
             type: 'function',
             function: {
               name: chosen.function.name,
               arguments: JSON.stringify(
-                tool
+                directTool
                   ? nextOperation === 'echo'
                     ? { value: 'isolated echo result' }
                     : {}
-                  : { query: nextOperation === 'echo' ? 'Echo the value' : 'confirm' }
+                  : chosen === callTool
+                    ? {
+                        name: targetName,
+                        arguments: nextOperation === 'echo' ? { value: 'isolated echo result' } : {}
+                      }
+                    : { query: nextOperation === 'echo' ? 'Echo the value' : 'confirm' }
               )
             }
           }
         ]
       : undefined;
     const call = toolCalls?.[0]?.function;
-    const expectedName = call && wireApprovalNames.get(call.name);
+    const targetWireName = targetName.replace(/[^A-Za-z0-9_-]/g, '_');
+    const callArguments = call ? (JSON.parse(call.arguments) as Record<string, unknown>) : null;
+    const expectedName =
+      call?.name === 'tools_call'
+        ? wireApprovalNames.get(targetWireName)
+        : call && wireApprovalNames.get(call.name);
     if (call && expectedName)
-      executionApprovals.observe({ name: expectedName, arguments: call.arguments });
+      executionApprovals.observe({
+        name: expectedName,
+        arguments: JSON.stringify(
+          call.name === 'tools_call' ? (callArguments?.arguments ?? {}) : callArguments
+        )
+      });
     if (!body.stream) {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(
@@ -222,7 +248,7 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   expect(await registry()).not.toContainEqual(
     expect.objectContaining({ packageKey: '@keeco/plugins/todos' })
   );
-  await call('GET', '/api/v1/personal-todos');
+  await call('GET', '/api/v1/personal-todos', undefined, 409);
   expect(await registry()).toEqual(
     expect.arrayContaining([
       { kind: 'discovered', role: 'client', name: 'Independent echo', url: peer.url },
@@ -231,11 +257,6 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
         role: 'server-and-client',
         name: 'LinkeeMem',
         tools: ['memory.read', 'memory.write']
-      }),
-      expect.objectContaining({
-        kind: 'publication',
-        role: 'server',
-        packageKey: '@keeco/plugins/todos'
       })
     ])
   );
@@ -499,10 +520,6 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   await page.getByRole('heading', { name: 'Codex 已获授权' }).waitFor();
   await page.getByRole('button', { name: '完成', exact: true }).click();
   await page.waitForURL((url) => url.searchParams.get('panel') === null);
-  await page.goto(origin + '/market/plugins?plugin=' + encodeURIComponent('@keeco/plugins/todos'));
-  await page.getByRole('link', { name: '管理共享', exact: true }).click();
-  await page.getByRole('button', { name: '仅授权' }).waitFor();
-
   // Resolve the expiring MCP input while it is still fresh; unrelated plugin
   // management above can take long enough to outlive the input request.
   nextOperation = 'confirm';

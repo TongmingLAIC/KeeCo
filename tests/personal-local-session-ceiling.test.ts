@@ -77,7 +77,7 @@ describe('data: personal-local session ceiling (E-CEIL wiring)', () => {
       items: [],
       unavailable: [],
       hasMore: false,
-      categories: ['capabilities', 'sessions', 'projects', 'matters', 'other']
+      categories: ['capabilities', 'sessions', 'projects', 'other']
     });
   });
 

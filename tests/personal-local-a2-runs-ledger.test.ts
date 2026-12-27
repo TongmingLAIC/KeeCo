@@ -512,7 +512,7 @@ describe('A2 runs-ledger boot (real entry)', () => {
       ).rows;
       expect(refused).toHaveLength(1);
       expect(JSON.parse(String(refused[0]!.intent))).toMatchObject({ notDispatched: true });
-      expect(JSON.parse(String(refused[0]!.receipt))).toMatchObject({ outcome: 'failed' });
+      expect(JSON.parse(String(refused[0]!.receipt))).toMatchObject({ outcome: 'cancelled' });
     } finally {
       abort.abort();
       await pending;

@@ -70,6 +70,7 @@ const classes: Readonly<Record<string, ToolClass>> = {
   'memory.write': 'personal',
   'model.read': 'session',
   'model.search': 'session',
+  'notifications.markRead': 'session',
   'notifications.read': 'observe',
   'office.capabilities': 'session',
   'os.calendars.list': 'observe',

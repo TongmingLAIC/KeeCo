@@ -26,10 +26,12 @@ import { WORKING_DOCUMENTS } from '@keeco/plugins/composition/libraries/document
 import { officeCalls, type OfficeCall } from './helpers/office-calls.js';
 import { dropTestSchema, migrateTestSchema, queryText } from './helpers/bounded-test-database.js';
 
-it.skipIf(!existsSync('.local/test-database.yaml'))(
+const databaseConfig = process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-database.yaml';
+
+it.skipIf(!existsSync(databaseConfig))(
   'reconstructs bounded current Office resources from both real ledgers, with fresh domain and Session authority',
   async () => {
-    const config = await loadConfig('.local/test-database.yaml');
+    const config = await loadConfig(databaseConfig);
     if (!config.database) throw new Error('Missing database');
     const schema = `office_working_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...config.database, schema }, () => {});
@@ -262,6 +264,11 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         // still-visible source from the prior legacy/native ledger.
         const resumeId = `resume-${kind}`;
         const callId = `${kind}-receipt-9`;
+        if (kind === 'legacy')
+          await pool.query(
+            `UPDATE agent_calls SET input=input || jsonb_build_object('toolCallId',$2::text,'rawArguments',input::text) WHERE id=$1`,
+            [callId, callId]
+          );
         const messages = new SessionModelMessages(
           new SqlSessionMessageEvidenceSource(postgresEngine(pool)),
           new PgRunLedgerPort(pool, { leaseMs: 30000 }),

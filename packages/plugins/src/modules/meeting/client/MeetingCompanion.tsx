@@ -29,11 +29,14 @@ export function MeetingCompanionView({
   model,
   intents,
   mobile = false,
+  dockedTop,
   action
 }: {
   mobile?: boolean;
   model: CompanionModel;
   intents: CompanionIntents;
+  /** Pixel offset that keeps the floating capsule clear of the record pane's controls. */
+  dockedTop?: number;
   /** Host-owned control beside one recap action, by its position in the digest. */
   action?: (index: number) => ReactNode;
 }) {
@@ -202,7 +205,10 @@ export function MeetingCompanionView({
     );
   if (!open)
     return (
-      <div className="ys-companion ys-collapsed">
+      <div
+        className="ys-companion ys-collapsed"
+        style={dockedTop === undefined ? undefined : { top: dockedTop }}
+      >
         <ListItemButton
           variant="row"
           className="ys-capsule-trigger"
@@ -468,6 +474,35 @@ export function MobileMeetingCompanion({ meeting }: { meeting: UnifiedMeeting })
   ) : null;
 }
 
+/** The unified workspace docks the record pane under the window's top-right corner,
+ * where the capsule floats; while that pane is open the capsule sits below its strip. */
+function usePaneDock(open: boolean): number | undefined {
+  const [top, setTop] = useState<number>();
+  useEffect(() => {
+    if (!open) {
+      setTop(undefined);
+      return;
+    }
+    const strip = document.querySelector(
+      '.unified-workspace .sess-meeting-pane .sess-meeting-strip'
+    );
+    if (!strip) {
+      setTop(undefined);
+      return;
+    }
+    const measure = () => setTop(Math.round(strip.getBoundingClientRect().bottom + 8));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(strip);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [open]);
+  return top;
+}
+
 export function MeetingCompanion({ meeting: m }: { meeting: UnifiedMeeting }) {
   const record = m.record;
   const reminders = useSystemReminders(
@@ -475,6 +510,7 @@ export function MeetingCompanion({ meeting: m }: { meeting: UnifiedMeeting }) {
   );
   const mobile = useMobileForm();
   const { model, intents } = companionProps(m);
+  const dockedTop = usePaneDock(m.open && !mobile);
   const latest = useRef(intents);
   latest.current = intents;
   // The desktop host shows the same companion above other applications while this window is behind them.
@@ -506,6 +542,7 @@ export function MeetingCompanion({ meeting: m }: { meeting: UnifiedMeeting }) {
       key={record.id}
       model={model}
       intents={intents}
+      dockedTop={dockedTop}
       action={(index) => (
         <MeetingActionTodo
           key={`${record.id}:${record.revision}:${index}`}

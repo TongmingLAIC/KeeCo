@@ -538,6 +538,9 @@ export function deploymentA2AAuthorization(deps: {
             }
             return { allowed: true };
           } catch {
+            // A card for an agent without a live release is not a forbidden read:
+            // the card source's own real-time lookup answers 404 for it.
+            if (operation.kind === 'read-card') return { allowed: true };
             return {
               allowed: false,
               code: 'agent-not-live',

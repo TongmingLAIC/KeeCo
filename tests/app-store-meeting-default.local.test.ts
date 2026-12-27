@@ -99,20 +99,6 @@ it.each(['desktop', 'mobile'] as const)(
         },
         { runId: newEntityId(), callId: newEntityId(), modelId: 'stored-digest-fixture' }
       );
-      const fromMeeting = {
-        sessionId,
-        meetingId: (await get(meetingPath)).json().meeting.id,
-        revision: 1,
-        index: 0
-      };
-      const todoPath = '/api/v1/personal-todos';
-      const todo = await post(todoPath, { fromMeeting });
-      expect(todo.statusCode, todo.body).toBe(200);
-      expect((await post(todoPath, { fromMeeting })).json().todo.id).toBe(todo.json().todo.id);
-      const todoItem = await hostPluginBinding(host, 'todos');
-      await setHostPluginEnabled(host, todoItem.installationId, false);
-      expect((await post(todoPath, { fromMeeting })).statusCode).toBe(409);
-      await setHostPluginEnabled(host, todoItem.installationId, true);
       await setHostPluginEnabled(host, item.installationId, false);
       expect(
         (
@@ -124,8 +110,6 @@ it.each(['desktop', 'mobile'] as const)(
           })
         ).statusCode
       ).toBe(503);
-      expect((await post(todoPath, { fromMeeting })).statusCode).toBe(503);
-      expect((await get(todoPath)).json().todos).toHaveLength(1);
       expect((await get('/api/v1/meetings')).statusCode).toBe(503);
       expect((await get(meetingPath)).statusCode).toBe(503);
       await host.close();
