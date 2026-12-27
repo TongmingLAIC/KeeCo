@@ -1633,14 +1633,16 @@ describe('gateway TTS media synthesis for Alibaba Cloud', () => {
           { status: 200 }
         )
     );
-    tts.options.fetchImpl = ttsFetch;
-    const ttsResult = await gatewayTtsMediaSynthesis(tts.options, {
-      protocol: 'dashscope.tts.http',
-      modelIdentifier: '',
-      text: '你好',
-      voice: 'Cherry',
-      signal: new AbortController().signal
-    });
+    const ttsResult = await gatewayTtsMediaSynthesis(
+      { ...tts.options, fetchImpl: ttsFetch },
+      {
+        protocol: 'dashscope.tts.http',
+        modelIdentifier: '',
+        text: '你好',
+        voice: 'Cherry',
+        signal: new AbortController().signal
+      }
+    );
     expect([...ttsResult.audio]).toEqual([1, 2, 3]);
     expect(ttsFetch).toHaveBeenCalledTimes(1);
 
@@ -1665,14 +1667,16 @@ describe('gateway TTS media synthesis for Alibaba Cloud', () => {
       }
     });
     const audioFetch = vi.fn(async () => new Response(audioStream, { status: 200 }));
-    audioTts.options.fetchImpl = audioFetch;
-    const audioResult = await gatewayTtsMediaSynthesis(audioTts.options, {
-      protocol: 'dashscope.audio-tts.http',
-      modelIdentifier: '',
-      text: '你好',
-      voice: 'longanhuan_v3.1',
-      signal: new AbortController().signal
-    });
+    const audioResult = await gatewayTtsMediaSynthesis(
+      { ...audioTts.options, fetchImpl: audioFetch },
+      {
+        protocol: 'dashscope.audio-tts.http',
+        modelIdentifier: '',
+        text: '你好',
+        voice: 'longanhuan_v3.1',
+        signal: new AbortController().signal
+      }
+    );
     expect([...audioResult.audio]).toEqual([4, 5, 6]);
     expect(audioFetch).toHaveBeenCalledTimes(1);
     expect(globalFetch).not.toHaveBeenCalled();

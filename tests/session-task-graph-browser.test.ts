@@ -27,7 +27,9 @@ it.each([1100, 390])('opens task details from the card at %i pixels', async (wid
     if (width === 390) await failed.tap();
     else await failed.click();
     const details = page.getByRole('region', { name: '任务详情' });
-    expect(await details.innerText()).toContain('Missing attachment');
+    const detailText = await details.innerText();
+    expect(detailText).toContain('子任务未能完成。');
+    expect(detailText).not.toContain('Missing attachment');
     const prepared = page.getByRole('button', { name: /prepare/ });
     await prepared.focus();
     await page.keyboard.press('Enter');
