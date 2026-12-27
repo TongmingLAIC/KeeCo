@@ -2450,7 +2450,12 @@
     "agent_attachment_parse_failed": "The attachment could not be parsed or its format is not supported.",
     "CONNECTION_INTERACTIONS_UNAVAILABLE": "Connection interactions are temporarily unavailable.",
     "INVALID_CONNECTION_RESPONSE": "The connection response is invalid.",
-    "CONNECTION_RESPONSE_REFUSED": "The connection request or authorization changed. Refresh and try again."
+    "CONNECTION_RESPONSE_REFUSED": "The connection request or authorization changed. Refresh and try again.",
+    "INVALID_MODEL_RETRY": "The model switch request is invalid.",
+    "gateway_key_forbidden": "The service account is disabled.",
+    "invalid_model_scope": "Choose the available enterprise models.",
+    "artifact_retained": "The file is in use, so original read access was retained.",
+    "agent_validation_policy_mismatch": "The server validation requirements no longer match this request. Try again later."
   },
   "skillHub": {
     "findings": {
