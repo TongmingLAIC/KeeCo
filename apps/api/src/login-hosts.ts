@@ -167,7 +167,7 @@ export function registerLoginHostRoutes(
     if (hostId === '') {
       return reply
         .code(400)
-        .send({ error: { code: 'invalid_request', message: 'hostId is required.' } });
+        .send({ error: { code: 'invalid_request', message: '请输入域名标识。' } });
     }
     const row = await store.get(hostId);
     if (!row) {
@@ -188,7 +188,7 @@ export function registerLoginHostRoutes(
       return reply.code(400).send({
         error: {
           code: 'invalid_request',
-          message: 'A valid hostname and display name are required.'
+          message: '请输入有效的域名和显示名称。'
         }
       });
     }
@@ -241,14 +241,14 @@ export function registerLoginHostRoutes(
     if (hostId === '') {
       return reply
         .code(400)
-        .send({ error: { code: 'invalid_request', message: 'hostId is required.' } });
+        .send({ error: { code: 'invalid_request', message: '请输入域名标识。' } });
     }
     const body = (request.body ?? {}) as Record<string, unknown>;
     const displayName = body['displayName'];
     if (displayName !== undefined && (typeof displayName !== 'string' || !displayName.trim())) {
       return reply
         .code(400)
-        .send({ error: { code: 'invalid_request', message: 'A display name is required.' } });
+        .send({ error: { code: 'invalid_request', message: '请输入显示名称。' } });
     }
     return writeHost(store, reply, async (client) => {
       const existing = await client.get(hostId);
@@ -339,7 +339,7 @@ export function registerLoginHostRoutes(
     if (hostId === '' || provider === '') {
       return reply
         .code(400)
-        .send({ error: { code: 'invalid_request', message: 'hostId and provider are required.' } });
+        .send({ error: { code: 'invalid_request', message: '请输入域名标识和登录方式。' } });
     }
     const row = await store.getOAuth(hostId, provider);
     return reply.send(loginHostOAuthWire(row, hostId, provider));
@@ -354,7 +354,7 @@ export function registerLoginHostRoutes(
     if (hostId === '' || provider === '') {
       return reply
         .code(400)
-        .send({ error: { code: 'invalid_request', message: 'hostId and provider are required.' } });
+        .send({ error: { code: 'invalid_request', message: '请输入域名标识和登录方式。' } });
     }
     const host = await store.get(hostId);
     if (!host) {

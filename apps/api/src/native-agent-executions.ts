@@ -88,7 +88,7 @@ export function registerAgentExecutionRoutes(
     }
     const parsed = query.safeParse(executionId ? { executionID: executionId } : request.query);
     if (!parsed.success) {
-      fail(reply, 400, 'invalid_request', 'executionID is required.');
+      fail(reply, 400, 'invalid_request', '缺少执行标识。');
       return null;
     }
     const row = (
@@ -259,7 +259,7 @@ export function registerAgentExecutionRoutes(
     const body = z
       .strictObject({ expectedVersion: z.number().int().positive() })
       .safeParse(request.body);
-    if (!body.success) return fail(reply, 400, 'invalid_request', 'expectedVersion is required.');
+    if (!body.success) return fail(reply, 400, 'invalid_request', '缺少版本号。');
     if (!options.runs)
       return fail(
         reply,
@@ -269,7 +269,7 @@ export function registerAgentExecutionRoutes(
       );
     const canceled = await options.runs.cancel(execution.run.id, body.data.expectedVersion - 1);
     if (canceled.outcome === 'rejected')
-      return fail(reply, 409, canceled.reason, 'Execution changed or is terminal.');
+      return fail(reply, 409, canceled.reason, '执行已变化或已结束。');
     return reply.send(wire({ ...execution, run: canceled.run }));
   };
   /** Frozen plugin-snapshot projection shared by the plugins read and the derive response. */
@@ -345,7 +345,7 @@ export function registerAgentExecutionRoutes(
   };
   const revise = async (request: FastifyRequest, reply: FastifyReply) => {
     const body = z.object({ executionId: z.string().min(1) }).safeParse(request.body);
-    if (!body.success) return fail(reply, 400, 'invalid_request', 'executionId is required.');
+    if (!body.success) return fail(reply, 400, 'invalid_request', '缺少执行标识。');
     const execution = await read(request, reply, body.data.executionId);
     if (!execution) return reply;
     if (!execution.run)
@@ -382,7 +382,9 @@ export function registerAgentExecutionRoutes(
         reply,
         derived.reason === 'forbidden' ? 403 : 409,
         derived.reason,
-        derived.message
+        derived.reason === 'forbidden'
+          ? '只有执行所有者可以派生下一版发布配置。'
+          : '无法基于当前执行派生新的发布配置，请检查智能体配置与权限后重试。'
       );
     }
     return reply.code(201).send({
@@ -420,7 +422,7 @@ export function registerAgentExecutionRoutes(
     const actor = options.resolveActor(request);
     const body = z.object({ runtimeSessionId: z.string().min(1).max(120) }).safeParse(request.body);
     if (!actor) return fail(reply, 401, 'authentication_required', 'Authentication is required.');
-    if (!body.success) return fail(reply, 400, 'invalid_request', 'Runtime session is required.');
+    if (!body.success) return fail(reply, 400, 'invalid_request', '缺少运行时会话标识。');
     if (!options.runtimeTrigger)
       return fail(reply, 503, 'session_entry_unavailable', '会话暂不可用。');
     try {

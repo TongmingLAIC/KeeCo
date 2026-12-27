@@ -124,7 +124,7 @@ export class IdentityService {
         return {
           ok: false,
           code: ACCOUNT_ERRORS.notPersonalSpace,
-          message: 'Account deletion is available for personal spaces only'
+          message: '仅个人空间支持账号删除。'
         };
       }
       throw error;

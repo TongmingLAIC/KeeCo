@@ -279,7 +279,7 @@ export function registerAgentAttachmentRoutes(
         reply.code(201).header('cache-control', 'no-store');
         return view;
       }
-      return fail(reply, request, 400, 'invalid_request', 'A multipart file body is required.');
+      return fail(reply, request, 400, 'invalid_request', '请上传文件内容。');
     }
     const contentType = String(request.headers['content-type'] ?? '');
     let form: FormData;
@@ -288,11 +288,11 @@ export function registerAgentAttachmentRoutes(
         headers: { 'content-type': contentType }
       }).formData();
     } catch {
-      return fail(reply, request, 400, 'invalid_request', 'The upload body is invalid.');
+      return fail(reply, request, 400, 'invalid_request', '上传内容格式无效。');
     }
     const file = form.get('file');
     if (!(file instanceof File)) {
-      return fail(reply, request, 400, 'invalid_request', 'A file field is required.');
+      return fail(reply, request, 400, 'invalid_request', '请选择要上传的文件。');
     }
     if (file.size === 0) {
       return fail(reply, request, 400, 'invalid_request', '文件内容为空。');
@@ -332,7 +332,7 @@ export function registerAgentAttachmentRoutes(
     if (actor === null) return fail(reply, request, 401, 'unauthorized', 'unauthorized');
     const attachmentId = String((request.query as { attachmentId?: unknown }).attachmentId ?? '');
     if (!validId(attachmentId)) {
-      return fail(reply, request, 400, 'invalid_request', 'attachmentId is required');
+      return fail(reply, request, 400, 'invalid_request', '缺少附件标识。');
     }
     const attachment = await readAttachment(actor, attachmentId);
     if (attachment === null) {
@@ -357,7 +357,7 @@ export function registerAgentAttachmentRoutes(
     const query = request.query as Record<string, string | undefined>;
     const attachmentId = String(query['attachmentId'] ?? '');
     if (!validId(attachmentId)) {
-      return fail(reply, request, 400, 'invalid_request', 'attachmentId is required');
+      return fail(reply, request, 400, 'invalid_request', '缺少附件标识。');
     }
     const attachment = await readAttachment(actor, attachmentId);
     if (attachment === null) {
@@ -426,7 +426,7 @@ export function registerAgentAttachmentRoutes(
     if (actor === null) return fail(reply, request, 401, 'unauthorized', 'unauthorized');
     const attachmentId = String((request.query as { attachmentId?: unknown }).attachmentId ?? '');
     if (!validId(attachmentId)) {
-      return fail(reply, request, 400, 'invalid_request', 'attachmentId is required');
+      return fail(reply, request, 400, 'invalid_request', '缺少附件标识。');
     }
     const attachment = await readAttachment(actor, attachmentId);
     if (attachment === null) {
@@ -453,7 +453,7 @@ export function registerAgentAttachmentRoutes(
     }
     const attachmentId = String((request.query as { attachmentId?: unknown }).attachmentId ?? '');
     if (!validId(attachmentId)) {
-      return fail(reply, request, 400, 'invalid_request', 'attachmentId is required');
+      return fail(reply, request, 400, 'invalid_request', '缺少附件标识。');
     }
     try {
       const file = await attachments.read(actor, attachmentId);
@@ -489,7 +489,7 @@ export function registerAgentAttachmentRoutes(
       if (error instanceof DocumentError) {
         return fail(reply, request, ERROR_STATUS[error.code] ?? 500, error.code, error.message);
       }
-      return fail(reply, request, 500, 'internal_error', 'Attachment download failed.');
+      return fail(reply, request, 500, 'internal_error', '附件下载失败，请稍后重试。');
     }
   };
 

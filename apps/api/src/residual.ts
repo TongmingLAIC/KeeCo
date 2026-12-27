@@ -131,7 +131,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     if (!body || typeof body !== 'object' || Array.isArray(body))
       return reply
         .code(400)
-        .send({ error: { code: 'invalid_request', message: 'Invalid entry.' } });
+        .send({ error: { code: 'invalid_request', message: '入口参数无效。' } });
     const input = body as Record<string, unknown>;
     if (
       typeof input['goal'] !== 'string' ||
@@ -142,7 +142,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     )
       return reply
         .code(400)
-        .send({ error: { code: 'invalid_request', message: 'Invalid entry.' } });
+        .send({ error: { code: 'invalid_request', message: '入口参数无效。' } });
     // Related-Matter ranking has not migrated. Return the frontend's valid
     // no-target decision, explicitly marked as independent, instead of the
     // old placeholder shape that forces an avoidable "invalid result" modal.
@@ -260,7 +260,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     if (id === '' || id.length > 120)
       return reply
         .code(400)
-        .send({ error: { code: 'invalid_request', message: 'Agent id is required.' } });
+        .send({ error: { code: 'invalid_request', message: '缺少智能体标识。' } });
     const result = await launcher.launch(actor, id);
     if (!result.ok)
       return reply

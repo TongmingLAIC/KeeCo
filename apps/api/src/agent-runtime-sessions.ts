@@ -414,7 +414,7 @@ export class AgentRuntimeTrigger {
         ok: false,
         status: 400,
         code: 'invalid_request',
-        message: 'Trigger body is invalid.'
+        message: '启动请求内容无效。'
       };
     const body = parsed.data;
     const session = await this.options.store.get(actor, body.runtimeSessionId);
@@ -564,7 +564,7 @@ export class AgentRuntimeTrigger {
         ok: false,
         status: 409,
         code: resolved.reason,
-        message: 'Execution admission refused.'
+        message: '执行准入被拒绝，请检查智能体配置后重试。'
       };
     }
     const binding = resolved.binding;
@@ -638,7 +638,7 @@ export class AgentRuntimeTrigger {
         ok: false,
         status: 409,
         code: admitted.reason,
-        message: admitted.message
+        message: '执行准入被拒绝，请检查智能体配置后重试。'
       };
     }
     if (admitted.outcome === 'conflict')
@@ -646,7 +646,7 @@ export class AgentRuntimeTrigger {
         ok: false,
         status: 409,
         code: 'execution_conflict',
-        message: 'Native execution identity conflict.'
+        message: '执行标识冲突。'
       };
     this.options.onAdmitted?.();
     // B08/R09: route the durably accepted run through the single decision

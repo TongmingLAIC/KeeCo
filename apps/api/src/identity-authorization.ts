@@ -214,7 +214,7 @@ export function registerIdentityAuthorizationRoutes(
       return problem(
         reply,
         request,
-        new RoleAdministrationError('invalid', 'invalid_roles', 'Roles payload is invalid.')
+        new RoleAdministrationError('invalid', 'invalid_roles', '角色列表格式无效。')
       );
     }
     const userAgent = request.headers['user-agent'];

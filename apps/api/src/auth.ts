@@ -148,12 +148,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
   const enrollCredentials = async (request: FastifyRequest, reply: FastifyReply) => {
     if (request.accountPrincipal && options.accounts) {
       if (!recreatePersonalSpaceSchema.safeParse(request.body ?? {}).success)
-        return flatError(
-          reply,
-          400,
-          'invalid_request',
-          'Personal space creation accepts no account or credential fields'
-        );
+        return flatError(reply, 400, 'invalid_request', '个人空间创建不接受账号或凭据字段。');
       try {
         return reply
           .code(201)
@@ -603,18 +598,18 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
   app.get('/api/v1/account/deletion-status', async (request, reply) => {
     const id = (request.query as { id?: string }).id ?? '';
     if (!isEntityId(id) && !/^del_[a-f0-9]{32}$/.test(id))
-      return reply.code(404).send({ error: 'Deletion receipt not found' });
+      return reply.code(404).send({ error: '未找到删除回执。' });
     const deletion = await options.cleanup?.status(id);
-    if (!deletion) return reply.code(404).send({ error: 'Deletion receipt not found' });
+    if (!deletion) return reply.code(404).send({ error: '未找到删除回执。' });
     return { deletion };
   });
 
   app.get('/api/v1/account/closure-status', async (request, reply) => {
     const id = (request.query as { id?: string }).id ?? '';
     if (!isEntityId(id) && !/^acl_[a-f0-9]{32}$/.test(id))
-      return reply.code(404).send({ error: 'Closure receipt not found' });
+      return reply.code(404).send({ error: '未找到注销回执。' });
     const closure = await options.accounts?.closureStatus(id);
-    if (!closure) return reply.code(404).send({ error: 'Closure receipt not found' });
+    if (!closure) return reply.code(404).send({ error: '未找到注销回执。' });
     return { closure };
   });
   app.get('/api/v1/account/closure-preview', async (request, reply) => {

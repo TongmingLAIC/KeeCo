@@ -76,7 +76,7 @@ export function registerAutomationRoutes(
           return reply.code(400).send({
             error: {
               code: 'invalid_request',
-              message: 'Invalid automation request.',
+              message: '自动化请求内容无效。',
               requestId: request.id
             }
           });

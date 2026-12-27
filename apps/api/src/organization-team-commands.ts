@@ -46,9 +46,9 @@ function target(req: FastifyRequest, bodyKey: string, queryKey: string): string 
     query[queryKey] !== undefined &&
     body[bodyKey] !== query[queryKey]
   )
-    throw invalid('Conflicting identifiers.');
+    throw invalid('标识不一致。');
   const id = body[bodyKey] ?? query[queryKey];
-  if (typeof id !== 'string' || !id) throw invalid('Missing identifier.');
+  if (typeof id !== 'string' || !id) throw invalid('缺少标识。');
   return id;
 }
 
