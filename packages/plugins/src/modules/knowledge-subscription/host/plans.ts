@@ -102,7 +102,7 @@ export class KnowledgeSubscriptionPlans {
     signal: AbortSignal
   ) => Promise<{ ok: true } | { ok: false; reason: string }> = async () => ({
     ok: false,
-    reason: 'app_host_speech_unavailable'
+    reason: '语音模型验证失败，请检查连接或选择其他模型。'
   });
   /**
    * Whether video is available right now. The host assembly injects the live
