@@ -70,10 +70,11 @@ jobs:
             }
             if (context.eventName !== 'pull_request') return false;
             const pr = context.payload.pull_request;
+            if (pr.head.repo?.id !== context.payload.repository.id || pr.head.repo?.fork) return false;
             const author = pr.user.login.toLowerCase();
             const association = pr.author_association;
             if (pr.user.type !== 'User' || ['FIRST_TIMER', 'FIRST_TIME_CONTRIBUTOR'].includes(association)) return false;
-            if (context.actor.toLowerCase() === author && pr.head.repo?.id === context.payload.repository.id) {
+            if (context.actor.toLowerCase() === author) {
               const trusted = (process.env.TRUSTED_MEMBERS || '').toLowerCase().split(/[\s,]+/);
               if (['MEMBER', 'OWNER'].includes(association) && trusted.includes(author)) return true;
               if (await writer(author)) return true;
@@ -81,7 +82,7 @@ jobs:
 
             if (!['CONTRIBUTOR', 'COLLABORATOR', 'MEMBER', 'OWNER'].includes(association)) return false;
 
-            // Only a maintainer's current verdict on this exact head can authorize external code.
+            // Only a maintainer's current verdict on this exact head can authorize other same-repository PRs.
             const params = { ...repo, pull_number: pr.number };
             const { data: live } = await pulls.get(params);
             if (live.head.sha !== pr.head.sha || live.state !== 'open') return false;

@@ -22,6 +22,7 @@ function route({
   association = 'COLLABORATOR',
   actor = 'author',
   fork = false,
+  headRepo = { id: fork ? 2 : 1, fork },
   trusted = '',
   permission = 'write',
   reviewer = 'write',
@@ -48,7 +49,7 @@ function route({
         number: 7,
         author_association: association,
         user: { type: 'User', login: 'author' },
-        head: { sha: 'current', repo: { id: fork ? 2 : 1 } }
+        head: { sha: 'current', repo: headRepo }
       }
     }
   };
@@ -122,20 +123,29 @@ test('trusted branch and membership checks do not extend to arbitrary refs, acto
   assert.equal(await route({ fork: true }), false);
 });
 
-test('returning contributors need an independent current write review on this exact commit', async () => {
-  const external = {
-    fork: true,
+test('same-repo contributors need an independent write review on the current head', async () => {
+  const contributor = {
+    fork: false,
     association: 'CONTRIBUTOR',
     permission: 'read',
     reviews: [approval]
   };
-  assert.equal(await route(external), true);
-  assert.equal(await route({ ...external, reviews: [] }), false);
-  assert.equal(await route({ ...external, reviewer: 'read' }), false);
-  assert.equal(await route({ ...external, head: 'newer' }), false);
-  assert.equal(await route({ ...external, reviews: [{ ...approval, commit_id: 'old' }] }), false);
+  assert.equal(await route({ ...contributor, fork: true }), false);
+  for (const headRepo of [null, { id: 2, fork: false }, { id: 1, fork: true }])
+    assert.equal(await route({ ...contributor, headRepo }), false);
+  assert.equal(await route(contributor), true);
+  assert.equal(await route({ ...contributor, reviews: [] }), false);
+  assert.equal(await route({ ...contributor, reviewer: 'read' }), false);
+  assert.equal(await route({ ...contributor, head: 'newer' }), false);
+  assert.equal(
+    await route({ ...contributor, reviews: [{ ...approval, commit_id: 'old' }] }),
+    false
+  );
   for (const state of ['DISMISSED', 'CHANGES_REQUESTED'])
-    assert.equal(await route({ ...external, reviews: [approval, { ...approval, state }] }), false);
+    assert.equal(
+      await route({ ...contributor, reviews: [approval, { ...approval, state }] }),
+      false
+    );
   for (const association of ['FIRST_TIMER', 'FIRST_TIME_CONTRIBUTOR', 'NONE'])
-    assert.equal(await route({ ...external, association }), false);
+    assert.equal(await route({ ...contributor, association }), false);
 });
