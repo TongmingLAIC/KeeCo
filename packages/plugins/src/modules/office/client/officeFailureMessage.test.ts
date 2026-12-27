@@ -27,3 +27,12 @@ it('passes through unknown errors untouched', () => {
   expect(officeFailureMessage(new Error('boom'))).toBe('boom');
   expect(officeFailureMessage('nope', '文档操作失败')).toBe('文档操作失败');
 });
+
+it('names internal document-change codes in the UI language', () => {
+  const changed = officeFailureMessage(new Error('office_document_changed'));
+  expect(changed).toContain('文档已切换或内容已变化');
+  expect(changed).not.toContain('office_document_changed');
+  const missing = officeFailureMessage(new Error('Missing document identity'));
+  expect(missing).toContain('缺少文档标识');
+  expect(missing).not.toContain('Missing document identity');
+});
