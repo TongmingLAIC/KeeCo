@@ -82,7 +82,7 @@ it('scrolls through a mobile PDF without retaining offscreen canvases or losing 
   expect(screen.queryByRole('toolbar')).toBeNull();
   expect(engine.getPage.mock.calls).toEqual([[1]]);
   const page = slots[0]?.querySelector<HTMLElement>('.pdf-content-page');
-  expect([page?.style.width, page?.style.height]).toEqual(['300px', '400px']);
+  await waitFor(() => expect([page?.style.width, page?.style.height]).toEqual(['300px', '400px']));
   act(() =>
     intersect([
       { target: slots[0], isIntersecting: false },
