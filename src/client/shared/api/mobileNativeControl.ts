@@ -11,7 +11,7 @@ import { mobileNativeReply } from './mobileNativeReply';
 const invalidInput: Partial<Record<string, { code: string; message: string }>> = {
   'run.approval.decide': {
     code: 'INVALID_APPROVAL',
-    message: 'A decision and exact request digest are required'
+    message: '请提供审批决定和准确的请求摘要。'
   },
   'run.approval.mode.set': { code: 'INVALID_APPROVAL_MODE', message: '权限设置不合法' },
 

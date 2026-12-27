@@ -304,7 +304,7 @@ export class GovernedGatewayKeyService {
       subjectId: serviceAccountId
     });
     if (!grant || (!allowDisabled && grant.status === 'disabled')) {
-      throw new GatewayKeyError('gateway_key_not_found', 'Gateway API key was not found.');
+      throw new GatewayKeyError('gateway_key_not_found', '未找到该网关 API 密钥。');
     }
     return grant;
   }
@@ -316,7 +316,7 @@ export class GovernedGatewayKeyService {
     return this.track(async () => {
       const name = (command.name ?? '').trim();
       if (command.serviceAccountId === '' || name === '') {
-        throw new GatewayKeyError('gateway_key_invalid', 'Gateway API key request is invalid.');
+        throw new GatewayKeyError('gateway_key_invalid', '网关 API 密钥请求无效，请检查填写内容。');
       }
       const grant = await this.authorizeManagement(actor, command.serviceAccountId);
       const resolved = {
@@ -397,7 +397,7 @@ export class GovernedGatewayKeyService {
           tx
         );
         if (!key) {
-          throw new GatewayKeyError('gateway_key_not_found', 'Gateway API key was not found.');
+          throw new GatewayKeyError('gateway_key_not_found', '未找到该网关 API 密钥。');
         }
         await this.audit.record(
           {
@@ -424,12 +424,12 @@ export class GovernedGatewayKeyService {
   ): Promise<{ key: GatewayApiKeyView; token: string }> {
     return this.track(async () => {
       if (options.overlapHours !== undefined && !Number.isFinite(options.overlapHours)) {
-        throw new GatewayKeyError('gateway_key_invalid', 'Gateway API key request is invalid.');
+        throw new GatewayKeyError('gateway_key_invalid', '网关 API 密钥请求无效，请检查填写内容。');
       }
       let hours = options.overlapHours ?? 0;
       if (hours <= 0) hours = 24;
       if (hours > 720) {
-        throw new GatewayKeyError('gateway_key_invalid', 'Gateway API key request is invalid.');
+        throw new GatewayKeyError('gateway_key_invalid', '网关 API 密钥请求无效，请检查填写内容。');
       }
       const serviceAccountId = await this.locate(actor.tenantId, keyId);
       const grant = await this.authorizeManagement(actor, serviceAccountId);
@@ -455,7 +455,7 @@ export class GovernedGatewayKeyService {
           (heldExpiresAtMs !== null &&
             (!Number.isFinite(heldExpiresAtMs) || heldExpiresAtMs <= now.getTime()))
         ) {
-          throw new GatewayKeyError('gateway_key_not_found', 'Gateway API key was not found.');
+          throw new GatewayKeyError('gateway_key_not_found', '未找到该网关 API 密钥。');
         }
         // The successor re-issues what the held key actually held, dimension
         // for dimension — non-expansion by construction.
@@ -493,7 +493,7 @@ export class GovernedGatewayKeyService {
           tx
         );
         if (!marked) {
-          throw new GatewayKeyError('gateway_key_not_found', 'Gateway API key was not found.');
+          throw new GatewayKeyError('gateway_key_not_found', '未找到该网关 API 密钥。');
         }
         await this.audit.record(
           {
@@ -518,7 +518,7 @@ export class GovernedGatewayKeyService {
     return this.track(async () => {
       const account = await this.store.locateServiceAccount(tenantId, keyId);
       if (!account) {
-        throw new GatewayKeyError('gateway_key_not_found', 'Gateway API key was not found.');
+        throw new GatewayKeyError('gateway_key_not_found', '未找到该网关 API 密钥。');
       }
       return account;
     });

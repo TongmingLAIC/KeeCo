@@ -16,7 +16,7 @@ export function assertGatewayKeyAddress(
     throw new GatewayAuthError(
       'gateway_scope_denied',
       403,
-      'Gateway API key source address denied.'
+      '网关 API Key 不允许从此来源地址访问。'
     );
 }
 
@@ -53,7 +53,7 @@ export function assertGatewayKeyScope(
     throw new GatewayAuthError(
       'gateway_scope_denied',
       403,
-      'Gateway API key scope denied the request.'
+      '当前网关 API Key 无权访问所选模型或端点。'
     );
   }
 }

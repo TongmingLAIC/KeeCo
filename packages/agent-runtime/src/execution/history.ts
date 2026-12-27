@@ -215,13 +215,13 @@ export function createRunHistoryReader(store: RunStore): RunHistoryReader {
       return {
         ok: false,
         reason: 'history_run_missing',
-        message: `prior run ${reference.runId} does not exist in the ledger`
+        message: `先前运行 ${reference.runId} 在账本中不存在。`
       };
     if (run.tenantId !== context.scope.tenantId || run.workspaceId !== context.scope.workspaceId)
       return {
         ok: false,
         reason: 'history_scope_mismatch',
-        message: `prior run ${run.id} belongs to another scope`
+        message: `先前运行 ${run.id} 属于其他 scope。`
       };
     // Owner: the run's persisted submitting principal must BE the current
     // principal (kind + id). A run whose row carries no persisted principal
@@ -231,38 +231,38 @@ export function createRunHistoryReader(store: RunStore): RunHistoryReader {
       return {
         ok: false,
         reason: 'history_owner_mismatch',
-        message: `prior run ${run.id} was not submitted by the current principal`
+        message: `先前运行 ${run.id} 不是由当前主体提交的。`
       };
     if (!isTerminalRun(run.status))
       return {
         ok: false,
         reason: 'history_not_settled',
-        message: `prior run ${run.id} has not settled (status ${run.status}); unfinished work is not history`
+        message: `先前运行 ${run.id} has not settled（状态 ${run.status}）；未完成的工作不能作为历史。`
       };
     if (run.leaseGeneration !== reference.leaseGeneration)
       return {
         ok: false,
         reason: 'history_generation_drift',
-        message: `prior run ${run.id} moved to lease generation ${run.leaseGeneration}; the reference pinned ${reference.leaseGeneration}`
+        message: `先前运行 ${run.id} 已变更到租约代次 ${run.leaseGeneration}，但引用固定的是 ${reference.leaseGeneration}。`
       };
     if (run.driverVersion !== reference.driverVersion)
       return {
         ok: false,
         reason: 'history_version_drift',
-        message: `prior run ${run.id} advanced to driver version ${run.driverVersion}; the reference pinned ${reference.driverVersion}`
+        message: `先前运行 ${run.id} 已推进到驱动版本 ${run.driverVersion}，但引用固定的是 ${reference.driverVersion}。`
       };
     if (!isDriverState(run.driverState))
       return {
         ok: false,
         reason: 'history_digest_drift',
-        message: `prior run ${run.id} carries no valid driver transcript to digest`
+        message: `先前运行 ${run.id} 没有可计算摘要的有效驱动记录。`
       };
     const digest = driverTranscriptDigest(run.driverState);
     if (digest !== reference.transcriptDigest)
       return {
         ok: false,
         reason: 'history_digest_drift',
-        message: `prior run ${run.id} transcript no longer matches its referenced digest`
+        message: `先前运行 ${run.id} 的记录已不再匹配所引用的摘要。`
       };
     return { ok: true, value: run };
   };
@@ -273,7 +273,7 @@ export function createRunHistoryReader(store: RunStore): RunHistoryReader {
         return {
           ok: false,
           reason: 'history_invalid',
-          message: 'history references must be a list'
+          message: '历史引用必须是列表。'
         };
       const seen = new Set<string>();
       const references: RunHistoryReference[] = [];
@@ -283,13 +283,13 @@ export function createRunHistoryReader(store: RunStore): RunHistoryReader {
             ok: false,
             reason: 'history_invalid',
             message:
-              'history references must be {runId, leaseGeneration, driverVersion, transcriptDigest} pins'
+              '历史引用必须是 {runId, leaseGeneration, driverVersion, transcriptDigest} 固定项。'
           };
         if (seen.has(candidate.runId))
           return {
             ok: false,
             reason: 'history_invalid',
-            message: `prior run ${candidate.runId} is referenced more than once`
+            message: `先前运行 ${candidate.runId} 被引用了多次。`
           };
         seen.add(candidate.runId);
         references.push(candidate);
@@ -324,7 +324,7 @@ export function createRunHistoryReader(store: RunStore): RunHistoryReader {
         return {
           ok: false,
           reason: 'history_invalid',
-          message: 'the accepted history is malformed or was not sealed by the history authority'
+          message: '已接受的历史格式无效或未经历史授权服务封存。'
         };
       const runs: { run: RunRecord; state: DriverState }[] = [];
       for (const reference of history.references) {

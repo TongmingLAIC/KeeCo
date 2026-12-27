@@ -267,7 +267,7 @@ async function adoptTenantKeyedRows(
     const state = JSON.parse(String(row.state)) as StandardState;
     for (const values of [state.packages ?? [], state.installations ?? [], state.revisions ?? []])
       if (values.some((record) => record.tenantId !== tenantId))
-        throw new StandardPluginError('conflict', 'Cross-partition standard state');
+        throw new StandardPluginError('conflict', '插件状态与当前分区不一致。');
     state.packages = (state.packages ?? []).map((record) => ({ ...record, owner }));
     state.installations = (state.installations ?? []).map((record) => ({ ...record, owner }));
     state.revisions = (state.revisions ?? []).map((record) => ({ ...record, owner }));

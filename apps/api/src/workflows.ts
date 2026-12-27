@@ -325,14 +325,14 @@ function toAgentView(agent: AgentRecord) {
 function workflowIdOf(request: FastifyRequest): string {
   const query = request.query as Record<string, string | undefined>;
   const workflowId = query['workflowId']?.trim();
-  if (!workflowId) throw new AgentPlatformError('agent_invalid', 'workflowId query is required');
+  if (!workflowId) throw new AgentPlatformError('agent_invalid', '缺少查询参数 workflowId。');
   return workflowId;
 }
 
 function agentIdOf(request: FastifyRequest): string {
   const query = request.query as Record<string, string | undefined>;
   const agentId = query['agentId']?.trim();
-  if (!agentId) throw new AgentPlatformError('agent_invalid', 'agentId query is required');
+  if (!agentId) throw new AgentPlatformError('agent_invalid', '缺少查询参数 agentId。');
   return agentId;
 }
 
@@ -344,21 +344,9 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
   app.get('/api/v1/workflows/approvers', async (request, reply) => {
     const who = await resolveActor(request);
     if (!(await options.authorize(who, 'agent.manage')))
-      return fail(
-        reply,
-        request,
-        403,
-        'workflow_unauthorized',
-        'Workflow management permission required'
-      );
+      return fail(reply, request, 403, 'workflow_unauthorized', '需要工作流管理权限。');
     if (!options.listApprovers)
-      return fail(
-        reply,
-        request,
-        501,
-        'host_capability_unavailable',
-        'Workflow approver directory is unavailable'
-      );
+      return fail(reply, request, 501, 'host_capability_unavailable', '工作流审批人目录暂不可用。');
     const rows = await options.listApprovers(who);
     const members = [];
     for (const row of rows) {
@@ -389,14 +377,14 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
   app.post('/api/v1/workflows/authorization-mode', async (request, reply) => {
     const who = await resolveActor(request);
     if (!who.admin) {
-      return fail(reply, request, 403, 'workflow_unauthorized', 'Tenant admin scope required');
+      return fail(reply, request, 403, 'workflow_unauthorized', '需要企业管理员权限。');
     }
     const body = (request.body ?? {}) as { mode?: unknown };
     try {
       if (typeof body.mode !== 'string')
         throw new AgentPlatformError(
           'workflow_authorization_mode_invalid',
-          'Workflow authorization mode must be observe or enforce.'
+          '工作流授权模式必须是 observe 或 enforce。'
         );
       authorizationMode.set(body.mode);
       return authorizationModeView();
@@ -468,7 +456,7 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
     };
     try {
       if (typeof body.name !== 'string' || body.source === undefined)
-        throw new AgentPlatformError('agent_invalid', 'name and source are required');
+        throw new AgentPlatformError('agent_invalid', '请提供名称和来源内容。');
       const result = await service.importWorkflow({
         tenantId: who.tenantId,
         name: body.name,
@@ -511,7 +499,7 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
     const body = (request.body ?? {}) as { expectedVersion?: number; name?: string };
     try {
       if (typeof body.expectedVersion !== 'number' || typeof body.name !== 'string')
-        throw new AgentPlatformError('agent_invalid', 'expectedVersion and name are required');
+        throw new AgentPlatformError('agent_invalid', '请提供 expectedVersion 和名称。');
       const workflow = await service.renameWorkflow({
         tenantId: who.tenantId,
         workflowId: workflowIdOf(request),
@@ -550,7 +538,7 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
     const body = (request.body ?? {}) as { expectedVersion?: number; spec?: unknown };
     try {
       if (typeof body.expectedVersion !== 'number')
-        throw new AgentPlatformError('agent_invalid', 'expectedVersion is required');
+        throw new AgentPlatformError('agent_invalid', '请提供 expectedVersion。');
       const draft = await service.saveDraft({
         tenantId: who.tenantId,
         workflowId: workflowIdOf(request),
@@ -580,7 +568,7 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
     const body = (request.body ?? {}) as { expectedVersion?: number; document?: EditorDocument };
     try {
       if (typeof body.expectedVersion !== 'number' || body.document === undefined)
-        throw new AgentPlatformError('agent_invalid', 'expectedVersion and document are required');
+        throw new AgentPlatformError('agent_invalid', '请提供 expectedVersion 和 document。');
       const editor = await service.saveEditorDocument({
         tenantId: who.tenantId,
         workflowId: workflowIdOf(request),
@@ -624,7 +612,7 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
     const query = request.query as Record<string, string | undefined>;
     try {
       const revisionId = query['revisionId']?.trim();
-      if (!revisionId) throw new AgentPlatformError('agent_invalid', 'revisionId is required');
+      if (!revisionId) throw new AgentPlatformError('agent_invalid', '请提供 revisionId。');
       const revision = await service.getRevision(who.tenantId, revisionId);
       return { ...toRevisionView(revision), canonicalSpec: revision.canonicalSpec };
     } catch (error) {
@@ -656,7 +644,7 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
     const body = (request.body ?? {}) as { workflowId?: string };
     try {
       const workflowId = body.workflowId?.trim();
-      if (!workflowId) throw new AgentPlatformError('agent_invalid', 'workflowId is required');
+      if (!workflowId) throw new AgentPlatformError('agent_invalid', '请提供 workflowId。');
       const agent = await service.bindWorkflow({
         tenantId: who.tenantId,
         agentId: agentIdOf(request),
@@ -723,7 +711,7 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
     };
     try {
       const candidateId = query['candidateId']?.trim();
-      if (!candidateId) throw new AgentPlatformError('agent_invalid', 'candidateId is required');
+      if (!candidateId) throw new AgentPlatformError('agent_invalid', '请提供 candidateId。');
       const evidence = await lifecycle.recordValidation({
         tenantId: who.tenantId,
         workflowId: workflowIdOf(request),
@@ -746,7 +734,7 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
     const query = request.query as Record<string, string | undefined>;
     try {
       const candidateId = query['candidateId']?.trim();
-      if (!candidateId) throw new AgentPlatformError('agent_invalid', 'candidateId is required');
+      if (!candidateId) throw new AgentPlatformError('agent_invalid', '请提供 candidateId。');
       const { decision, revision } = await lifecycle.admitCandidate({
         tenantId: who.tenantId,
         workflowId: workflowIdOf(request),
@@ -773,7 +761,7 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
         const candidateId = query['candidateId']?.trim();
         const decisionId = query['decisionId']?.trim();
         if (!candidateId || !decisionId)
-          throw new AgentPlatformError('agent_invalid', 'candidateId and decisionId are required');
+          throw new AgentPlatformError('agent_invalid', '请提供 candidateId 和 decisionId。');
         const decision = await lifecycle.revokeAdmission({
           tenantId: who.tenantId,
           workflowId: workflowIdOf(request),
@@ -811,7 +799,7 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
       )
         throw new AgentPlatformError(
           'agent_invalid',
-          'revisionId, channel and environmentId are required'
+          '请提供 revisionId、channel 和 environmentId。'
         );
       const { release, runtimeRevision, replayed } = await lifecycle.publishRelease({
         tenantId: who.tenantId,
@@ -864,7 +852,7 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
     const body = (request.body ?? {}) as { reasonCode?: string };
     try {
       const releaseId = query['releaseId']?.trim();
-      if (!releaseId) throw new AgentPlatformError('agent_invalid', 'releaseId is required');
+      if (!releaseId) throw new AgentPlatformError('agent_invalid', '请提供 releaseId。');
       const { revocation } = await lifecycle.revokeRelease({
         tenantId: who.tenantId,
         workflowId: workflowIdOf(request),
@@ -890,7 +878,7 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
     try {
       const runtimeRevisionId = query['workflowRuntimeRevisionId']?.trim();
       if (!runtimeRevisionId)
-        throw new AgentPlatformError('agent_invalid', 'workflowRuntimeRevisionId is required');
+        throw new AgentPlatformError('agent_invalid', '请提供 workflowRuntimeRevisionId。');
       const revision = await lifecycle.getRuntimeRevision(who.tenantId, runtimeRevisionId);
       return toRuntimeRevisionView(revision);
     } catch (error) {
@@ -925,7 +913,7 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
     try {
       const snapshotId = query['workflowAuthoringSnapshotId']?.trim();
       if (!snapshotId)
-        throw new AgentPlatformError('agent_invalid', 'workflowAuthoringSnapshotId is required');
+        throw new AgentPlatformError('agent_invalid', '请提供 workflowAuthoringSnapshotId。');
       const { revision, created } = await debug.compileDebugRuntimeRevision({
         tenantId: who.tenantId,
         workflowId: workflowIdOf(request),
@@ -971,27 +959,27 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
       const workflowId = workflowIdOf(request);
       const revisionId = query['workflowDebugRuntimeRevisionId']?.trim();
       if (!revisionId)
-        throw new AgentPlatformError('agent_invalid', 'workflowDebugRuntimeRevisionId is required');
+        throw new AgentPlatformError('agent_invalid', '请提供 workflowDebugRuntimeRevisionId。');
       if (body.payload === undefined)
-        throw new AgentPlatformError('agent_invalid', 'payload is required');
+        throw new AgentPlatformError('agent_invalid', '请提供 payload。');
       if (
         body.deliveryKey !== undefined &&
         (typeof body.deliveryKey !== 'string' || body.deliveryKey.length > 512)
       )
         throw new AgentPlatformError(
           'agent_invalid',
-          'deliveryKey must be a string of at most 512 characters'
+          'deliveryKey 必须是不超过 512 个字符的字符串。'
         );
       const revision = await debug.getDebugRuntimeRevision(who.tenantId, revisionId);
       if (revision.workflowId !== workflowId)
         throw new AgentPlatformError(
           'workflow_debug_revision_not_found',
-          'debug revision not found'
+          '未找到该调试运行时版本。'
         );
       if (isDebugRevisionExpired(revision, new Date()))
         throw new AgentPlatformError(
           'workflow_debug_revision_expired',
-          'debug runtime revision TTL has passed; recompile before triggering'
+          '调试运行时版本已过期，请重新编译后再触发。'
         );
       const requestedTriggerId = body.triggerId?.trim() ?? '';
       const trigger =
@@ -1001,22 +989,16 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
       if (!trigger)
         throw new AgentPlatformError(
           'workflow_debug_trigger_not_admissible',
-          'trigger is not admissible for this debug runtime revision'
+          '该触发器不适用于当前调试版本。'
         );
       if (body.kind !== undefined && body.kind.trim() !== '' && body.kind.trim() !== trigger.kind)
         throw new AgentPlatformError(
           'workflow_debug_trigger_not_admissible',
-          'trigger kind does not match the admissible trigger'
+          '触发器类型与可用触发器不一致。'
         );
 
       if (!options.executions)
-        return fail(
-          reply,
-          request,
-          501,
-          'host_capability_unavailable',
-          'Workflow execution is unavailable'
-        );
+        return fail(reply, request, 501, 'host_capability_unavailable', '工作流执行服务暂不可用。');
       let execution: { executionId: string; created: boolean };
       try {
         execution = await options.executions.create({
@@ -1035,7 +1017,7 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
             request,
             status,
             code,
-            error instanceof Error ? error.message : 'debug execution admission refused'
+            error instanceof Error ? error.message : '调试执行准入被拒绝。'
           );
         throw error;
       }

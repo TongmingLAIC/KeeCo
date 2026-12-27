@@ -87,7 +87,7 @@ export function registerSelfGatewayRoutes(
     const actor = resolveActor(request);
     if (!actor) {
       reply.code(401).send({
-        error: { code: 'authentication_required', message: 'Authentication is required.' }
+        error: { code: 'authentication_required', message: '请先登录。' }
       });
       return null;
     }
@@ -289,7 +289,7 @@ export function registerSelfGatewayRoutes(
         return reply.code(503).send({
           error: {
             code: 'model_dispatch_unavailable',
-            message: 'The session model inference plane is not composed.'
+            message: '会话模型推理服务暂不可用，请稍后重试。'
           }
         });
       }
@@ -302,12 +302,12 @@ export function registerSelfGatewayRoutes(
       if (model === '') {
         return reply
           .status(400)
-          .send({ error: { code: 'invalid_request', message: 'model is required.' } });
+          .send({ error: { code: 'invalid_request', message: '请指定要调用的模型。' } });
       }
       const messages = body['messages'] ?? [];
       if (!Array.isArray(messages) || messages.length === 0) {
         return reply.status(400).send({
-          error: { code: 'invalid_request', message: 'messages must be a non-empty array.' }
+          error: { code: 'invalid_request', message: '请提供非空的对话消息列表。' }
         });
       }
       const policy = await options.securityPolicies?.get(actor.tenantId);
@@ -318,7 +318,7 @@ export function registerSelfGatewayRoutes(
         });
         if (refusal)
           return reply.code(refusal === 'body_too_large' ? 413 : 403).send({
-            error: { code: refusal, message: 'Gateway security policy denied the request.' }
+            error: { code: refusal, message: '网关安全策略拒绝此请求。' }
           });
       }
       if (
@@ -333,7 +333,7 @@ export function registerSelfGatewayRoutes(
         return reply.code(503).send({
           error: {
             code: 'gateway_protocol_unavailable',
-            message: 'This request requires the native model gateway.'
+            message: '此请求需要原生模型网关，请改用非流式请求。'
           }
         });
       // Map the OpenAI wire shape to the runtime's transcript format, execute
@@ -369,7 +369,7 @@ export function registerSelfGatewayRoutes(
           return reply.code(403).send({
             error: {
               code: 'security_rule_denied',
-              message: 'Gateway security policy denied the response.'
+              message: '网关安全策略拒绝此响应。'
             }
           });
         return reply.send({
@@ -394,7 +394,7 @@ export function registerSelfGatewayRoutes(
         return reply.code(502).send({
           error: {
             code: 'model_dispatch_failed',
-            message: `The model dispatch failed: ${error instanceof Error ? error.message : 'unknown'}`
+            message: '模型调用失败，请稍后重试。'
           }
         });
       }
@@ -408,7 +408,7 @@ export function registerSelfGatewayRoutes(
     return reply.code(405).send({
       error: {
         code: 'method_not_allowed',
-        message: 'Use POST for inference on this endpoint.'
+        message: '此端点请使用 POST 发起推理。'
       }
     });
   });
@@ -416,7 +416,7 @@ export function registerSelfGatewayRoutes(
     return reply.code(405).send({
       error: {
         code: 'method_not_allowed',
-        message: 'Use POST for inference on this endpoint.'
+        message: '此端点请使用 POST 发起推理。'
       }
     });
   });
@@ -424,7 +424,7 @@ export function registerSelfGatewayRoutes(
     return reply.code(405).send({
       error: {
         code: 'method_not_allowed',
-        message: 'Use POST for inference on this endpoint.'
+        message: '此端点请使用 POST 发起推理。'
       }
     });
   });
@@ -433,7 +433,7 @@ export function registerSelfGatewayRoutes(
     return reply.code(405).send({
       error: {
         code: 'method_not_allowed',
-        message: 'POST /api/self/v1/gateway/models/{model}:generateContent.'
+        message: '请使用 POST /api/self/v1/gateway/models/{model}:generateContent。'
       }
     });
   });
@@ -449,7 +449,7 @@ export function registerSelfGatewayRoutes(
       if (!match)
         return reply
           .code(400)
-          .send({ error: { code: 'invalid_request', message: 'Unsupported Gemini action.' } });
+          .send({ error: { code: 'invalid_request', message: '不支持的 Gemini 操作。' } });
       return nativeGatewayInference(
         request,
         reply,
@@ -466,8 +466,7 @@ export function registerSelfGatewayRoutes(
     return reply.code(503).send({
       error: {
         code: 'gateway_history_unavailable',
-        message:
-          'Chat completion history reads require the usage tracing projection; not yet composed.'
+        message: '聊天记录读取服务尚未装配。'
       }
     });
   });

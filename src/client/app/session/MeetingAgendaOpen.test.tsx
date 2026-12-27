@@ -340,3 +340,11 @@ it('transfers audio ownership before navigation unmounts the dialog', async () =
     vi.unstubAllGlobals();
   }
 });
+
+it('replaces a localized invalid-request message with the retryable open error', async () => {
+  command.mockRejectedValue(new Error('请求内容无效，请检查后重试。'));
+  render(<OpenMeetingButton eventId="owned-event" disabled={false} assertActive={() => {}} />);
+  await chooseOpen();
+  expect((await screen.findByRole('alert')).textContent).toBe('无法打开会议，请刷新日程后重试。');
+  expect(popup.close).toHaveBeenCalledOnce();
+});

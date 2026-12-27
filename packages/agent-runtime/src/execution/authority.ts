@@ -742,7 +742,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     try {
       requestedParameters = requestedModelParameters(submission);
     } catch {
-      return refuse('model_parameters_invalid', 'model execution preferences are invalid');
+      return refuse('model_parameters_invalid', '模型执行偏好无效。');
     }
     const selected =
       input.model ??
@@ -752,28 +752,25 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       submission.modelPreference &&
       input.model.identifier !== submission.modelPreference
     )
-      return refuse('model_route_drift', 'model choice differs from the server-owned selection');
+      return refuse('model_route_drift', '模型选择与服务端持有的选择不一致。');
     if (!principal)
-      return refuse('principal_missing', 'runs execute only under a server-derived principal');
-    if (principal.tenantId !== scope.tenantId || principal.workspaceId !== scope.workspaceId)
       return refuse(
         'principal_missing',
-        'the authenticated principal does not belong to this run scope'
+        '运行只能在服务端派生（server-derived principal）的主体下执行。'
       );
+    if (principal.tenantId !== scope.tenantId || principal.workspaceId !== scope.workspaceId)
+      return refuse('principal_missing', '已认证主体不属于本次运行的 scope。');
     // Inheritance (retry / waiting_input resume / recovery / branch rebuild):
     // REVALIDATE the sealed binding and cross-check the continuation's
     // principal/agent against the sealed ones — never re-resolve,
     // and never let a different principal or agent adopt an accepted request.
     if (existing) {
       if (stableJSON(existing.agentDebug ?? null) !== stableJSON(input.agentDebug ?? null))
-        return refuse(
-          'agent_pin_drift',
-          'Debug and published execution bindings cannot be interchanged'
-        );
+        return refuse('agent_pin_drift', '调试绑定与已发布执行的绑定不能互换。');
       const inheritance = this.inheritanceRefusal(existing, principal, scope, agent);
       if (inheritance) return inheritance;
       if (selected && !matchesModelSelection(existing.model, selected))
-        return refuse('model_route_drift', 'a continuation cannot change its accepted model');
+        return refuse('model_route_drift', '续跑不能更改已接受的模型。');
       for (const selection of input.skills ?? []) {
         const pinned = existing.skills.find((skill) => skill.skillId === selection.skillId);
         if (
@@ -782,10 +779,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
             ? selection.storeInstallationId !== pinned.storeInstallation?.installationId
             : pinned.revisionId !== selection.revisionId)
         )
-          return refuse(
-            'skill_selection_unauthorized',
-            'a continuation cannot expand or change its sealed skills'
-          );
+          return refuse('skill_selection_unauthorized', '续跑不能扩大或更改已封存的技能。');
       }
       for (const selection of input.connectors ?? []) {
         const matches = selection.operations.every((operation) => {
@@ -804,10 +798,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           );
         });
         if (!matches)
-          return refuse(
-            'connector_unauthorized',
-            'a continuation cannot expand or change its sealed external application selection'
-          );
+          return refuse('connector_unauthorized', '续跑不能扩大或更改已封存的外部应用选择。');
       }
       if (
         requestedParameters &&
@@ -815,10 +806,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           ([key, value]) => existing.model?.parameters?.[key] !== value
         )
       )
-        return refuse(
-          'model_parameters_invalid',
-          'a continuation cannot change its accepted parameters'
-        );
+        return refuse('model_parameters_invalid', '续跑不能更改已接受的参数。');
       if (submission.modelParameterProfileRevision !== undefined) {
         const refreshed = await this.modelFact(
           principal,
@@ -858,7 +846,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
             : {})
         }) !== stableJSON(principal)
       )
-        return refuse('principal_missing', 'the continuation changed its sealed authentication');
+        return refuse('principal_missing', '续跑更改了其封存的认证。');
       const continued = buildExecutionBinding({
         ...existing,
         principal,
@@ -872,7 +860,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     if (!this.deps.model)
       return refuse(
         'missing_service',
-        'model authority unavailable; authenticated runs are refused rather than executing unbound'
+        '模型授权服务不可用（model authority unavailable）；已认证的运行将被拒绝，不会在未绑定模型的情况下执行。'
       );
 
     const account = await this.accountRefusal(principal);
@@ -886,12 +874,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         selected ||
         Object.keys(requestedParameters ?? {}).length
       )
-        return refuse(
-          'agent_pin_drift',
-          'Debug snapshot exclusively owns its execution configuration'
-        );
-      if (!this.deps.agentDebug)
-        return refuse('missing_service', 'Agent debug authority unavailable');
+        return refuse('agent_pin_drift', '调试快照独占其执行配置。');
+      if (!this.deps.agentDebug) return refuse('missing_service', 'Agent 调试授权服务暂不可用。');
       try {
         const view = await this.deps.agentDebug.resolve(principal, input.agentDebug);
         const graph = await this.graphFact(view, principal);
@@ -973,7 +957,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
             (id) => !boundTools.some((tool) => tool.capability === id)
           )
         )
-          return refuse('plugin_operation_revoked', 'Required authoring tool unavailable');
+          return refuse('plugin_operation_revoked', '所需的创作工具暂不可用。');
         return {
           ok: true,
           binding: buildExecutionBinding({
@@ -1017,10 +1001,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       const drift = this.expectedAgentRefusal(release.agent, agent);
       if (drift) return drift;
       if (agent.sessionCapabilities && !release.sessionCapabilities)
-        return refuse(
-          'agent_pin_drift',
-          'The published Agent does not inherit Session capabilities'
-        );
+        return refuse('agent_pin_drift', '已发布的 Agent 不继承会话能力。');
       sessionCapabilities = agent.sessionCapabilities === true;
       boundAgent = sessionCapabilities
         ? { ...release.agent, capabilityPolicy: 'session' }
@@ -1040,7 +1021,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     if (!sessionCapabilities && input.skills?.length)
       return refuse(
         'skill_selection_unauthorized',
-        'an installed agent publication controls its own skills; a request may not add skill pins'
+        '已安装的 Agent 发布版本控制其自身技能，请求不能追加技能固定项。'
       );
 
     // T6: connector authorizations are a free-run consent surface — an
@@ -1049,7 +1030,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     if (!sessionCapabilities && input.connectors?.length)
       return refuse(
         'connector_unauthorized',
-        'an installed agent publication controls its own configuration; a request may not add connector authorizations'
+        '已安装的 Agent 发布版本控制其自身配置，请求不能追加连接器授权。'
       );
 
     // E01 round-5: the SEALED tool facts are the run's entire tool surface —
@@ -1064,7 +1045,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       if (widened.length > 0)
         return refuse(
           'unknown_capability',
-          `requested tool(s) ${widened.join(', ')} are not part of the installed release's authorized configuration; refusing instead of widening the published tool surface`
+          `请求的工具 ${widened.join(', ')} 不在已安装发布版本的授权配置中，已拒绝而不是扩大已发布的工具范围。`
         );
       if (submission.tools !== undefined) {
         const requested = new Set(submission.tools);
@@ -1081,16 +1062,16 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       // the same name dispatch later re-checks.
       if (input.connectors?.length) {
         if (!this.deps.sessionConnectors)
-          return refuse('missing_service', 'Native session connector resolver unavailable');
+          return refuse('missing_service', '原生会话连接器解析器暂不可用。');
         try {
           const connectorTools = await this.deps.sessionConnectors(principal, input.connectors);
           if (new Set(connectorTools.map((t) => t.capability)).size !== connectorTools.length)
-            return refuse('unknown_capability', 'Duplicate connector selections');
+            return refuse('unknown_capability', '连接器选择重复。');
           sealedTools = [...sealedTools, ...connectorTools];
         } catch {
           return refuse(
             'connector_unauthorized',
-            'Selected connector authorization is unknown, revoked, expired, or does not grant the requested operations'
+            '所选连接器授权未知、已撤销、已过期，或不包含所请求的操作。'
           );
         }
       }
@@ -1126,10 +1107,10 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         onDemandPluginContext
       );
     } catch {
-      return refuse('missing_service', 'Application source admission failed');
+      return refuse('missing_service', '应用源准入校验失败。');
     }
     if (requiredAuthoringTools.some((id) => !sealedTools.some((tool) => tool.capability === id)))
-      return refuse('plugin_operation_revoked', 'Required authoring tool unavailable');
+      return refuse('plugin_operation_revoked', '所需的创作工具暂不可用。');
 
     if (releaseSkills.length)
       sealedTools = await this.restrictSkillTools(principal, releaseSkills, sealedTools);
@@ -1142,7 +1123,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       )
         return refuse(
           'model_not_authorized',
-          'Graph model choices are fixed by their node dependencies; a global model override is not applicable'
+          'Graph 模型选择由节点依赖固定，不能应用全局模型覆盖。'
         );
       const graph = await this.graphFact(graphRelease, principal);
       if (!graph.ok) return graph;
@@ -1164,7 +1145,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           })
         };
       } catch {
-        return refuse('missing_service', 'Graph execution binding could not be constructed');
+        return refuse('missing_service', 'Graph 执行绑定构造失败。');
       }
     }
 
@@ -1206,7 +1187,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       selected.identifier !== releaseModel.modelId &&
       selected.identifier !== releaseModel.modelCatalogId
     )
-      return refuse('model_not_authorized', 'model choice is outside the installed publication');
+      return refuse('model_not_authorized', '模型选择超出了已安装发布版本的范围。');
     const model = await this.modelFact(
       principal,
       releaseModel?.modelId ?? selected?.identifier ?? null,
@@ -1229,31 +1210,22 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       submission.modelParameterProfileRevision !== undefined &&
       submission.modelParameterProfileRevision !== model.model.parameterProfileRevision
     )
-      return refuse(
-        'model_parameter_profile_drift',
-        'parameter revision differs from the server-owned selection'
-      );
+      return refuse('model_parameter_profile_drift', '参数版本与服务端持有的选择不一致。');
     if (
       requestedParameters &&
       Object.entries(requestedParameters).some(
         ([key, value]) => model.model.parameters?.[key] !== value
       )
     )
-      return refuse(
-        'model_parameters_invalid',
-        'parameters differ from the server-owned selection'
-      );
+      return refuse('model_parameters_invalid', '参数与服务端持有的选择不一致。');
     if (selected && !matchesModelSelection(model.model, selected))
-      return refuse('model_route_drift', 'model no longer matches the reviewed selection');
+      return refuse('model_route_drift', '模型已不再匹配已审核的选择。');
     if (
       releaseModel &&
       modelDispatchDigest(model.model) !==
         modelDispatchDigest({ ...releaseModel, identifier: releaseModel.modelId })
     ) {
-      return refuse(
-        'model_route_drift',
-        'model identity no longer matches the published configuration'
-      );
+      return refuse('model_route_drift', '模型标识已不再匹配已发布配置。');
     }
 
     try {
@@ -1444,15 +1416,11 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
 
   async revalidateForDispatch(claim: DispatchClaim): Promise<DispatchRevalidation> {
     const binding = claim.run.binding;
-    if (!binding)
-      return refuse(
-        'missing_binding',
-        'claimed run carries no execution binding; dispatch refused'
-      );
+    if (!binding) return refuse('missing_binding', '被领取的运行没有执行绑定，已拒绝派发。');
     try {
       modelForBoundCall(binding, claim.call, claim.command.capabilityId, claim.run.id);
     } catch {
-      return refuse('binding_digest_drift', 'Graph call does not match a sealed model node');
+      return refuse('binding_digest_drift', 'Graph 调用与封存的模型节点不匹配。');
     }
     return this.verifyBindingFacts(binding, claim.command.capabilityId);
   }
@@ -1479,7 +1447,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     )
       return refuse(
         'principal_missing',
-        'the sealed binding belongs to a different principal; cross-principal continuation is refused'
+        '该封存绑定属于其他主体（different principal），已拒绝跨主体继续执行。'
       );
     if (
       binding.principal.tenantId !== scope.tenantId ||
@@ -1487,7 +1455,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     )
       return refuse(
         'principal_missing',
-        'the sealed binding does not belong to this run scope; cross-scope continuation is refused'
+        '该封存绑定不属于当前运行 scope，已拒绝跨 scope 继续执行。'
       );
     const sealed = binding.agent;
     if (agent) {
@@ -1500,13 +1468,9 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       )
         return refuse(
           'agent_pin_drift',
-          'the continuation agent pin does not match the sealed binding; refusing instead of re-binding'
+          '续跑的 Agent 固定项与封存绑定不匹配，已拒绝而不是重新绑定。'
         );
-    } else if (sealed)
-      return refuse(
-        'agent_pin_drift',
-        'the sealed binding pins an agent but the continuation declares none'
-      );
+    } else if (sealed) return refuse('agent_pin_drift', '封存绑定固定了 Agent，但续跑未声明。');
     return null;
   }
 
@@ -1517,10 +1481,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     const expected = selected.expected;
     if (!expected) return null;
     if (!matchesAgentSelection(agent, selected))
-      return refuse(
-        'agent_pin_drift',
-        'The publication changed after selection; confirm a new plan instead of substituting its execution configuration'
-      );
+      return refuse('agent_pin_drift', '选择后发布版本已变化，请确认新计划而不是替换其执行配置。');
     return null;
   }
 
@@ -1539,13 +1500,10 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     if (!isBindingIntact(binding))
       return refuse(
         'binding_digest_drift',
-        'stored binding failed closure-digest verification; refusing instead of re-resolving'
+        '已存储的绑定未通过闭包摘要校验，已拒绝而不是重新解析。'
       );
     if (binding.applicationInstructions?.length || binding.tools.some((tool) => tool.application))
-      return refuse(
-        'unknown_capability',
-        'This task used a retired application. Select an installed plugin for a new task.'
-      );
+      return refuse('unknown_capability', '该任务使用了已下线的应用。新任务请选择已安装的插件。');
     const account = await this.accountRefusal(binding.principal);
     if (account) return account;
     try {
@@ -1555,10 +1513,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           this.deps.account?.toolAvailable &&
           !(await this.deps.account.toolAvailable(binding.principal, tool))
         )
-          return refuse(
-            'plugin_operation_revoked',
-            'This resource is no longer available to this account.'
-          );
+          return refuse('plugin_operation_revoked', '该资源已不再对当前账号可用。');
         if (binding.onDemandPluginContext && tool.capability !== capabilityId) continue;
         if (tool.automaticSessionPlugin && tool.capability !== capabilityId) continue;
         if (tool.component && (capabilityId === null || tool.capability === capabilityId)) {
@@ -1580,20 +1535,14 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         );
       }
     } catch {
-      return refuse(
-        'missing_service',
-        'Sealed application sources are unavailable or no longer authorized'
-      );
+      return refuse('missing_service', '封存的应用源不可用或已不再授权。');
     }
     if (
       capabilityId !== null &&
       capabilityId !== MODEL_CAPABILITY_ID &&
       !binding.tools.some((tool) => tool.capability === capabilityId)
     )
-      return refuse(
-        'unknown_capability',
-        `capability ${capabilityId} is not part of the sealed binding`
-      );
+      return refuse('unknown_capability', `能力 ${capabilityId} 不属于封存绑定。`);
     if (
       capabilityId &&
       capabilityId !== MODEL_CAPABILITY_ID &&
@@ -1602,11 +1551,11 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         (tool) => tool.capability === capabilityId
       )
     )
-      return refuse('unknown_capability', 'This external skill cannot use the selected tool.');
+      return refuse('unknown_capability', '此外部技能不能使用所选工具。');
     let debugConfiguration: ReleaseConfigurationView | null = null;
     if (binding.agentDebug) {
       if (!this.deps.agentDebug || binding.agent)
-        return refuse('agent_pin_drift', 'Debug authority missing');
+        return refuse('agent_pin_drift', '调试授权服务缺失。');
       try {
         // T8: this gate serves ALREADY-admitted runs (inheritance, recovery,
         // dispatch claims) — the execution-lease variant drops the 24h NEW
@@ -1617,13 +1566,13 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           authority.revalidateForExecution?.bind(authority) ?? authority.resolve.bind(authority)
         )(binding.principal, binding.agentDebug);
         if (view.graph?.plan.digest !== binding.graph?.planDigest)
-          return refuse('binding_digest_drift', 'Debug snapshot changed');
+          return refuse('binding_digest_drift', '调试快照已变化。');
         // T2: the snapshot's capability evidence is the dispatch-time grant
         // source for debug runs (resolve() just re-verified provider
         // liveness, digests and operation coverage).
         debugConfiguration = view.configuration;
       } catch {
-        return refuse('agent_pin_drift', 'Debug snapshot no longer authorized');
+        return refuse('agent_pin_drift', '调试快照已不再获得授权。');
       }
     }
     const agent = await this.agentPinRefusal(binding);
@@ -1657,10 +1606,10 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     if (!sealed.workflow)
       return refuse(
         'agent_pin_drift',
-        'the workflow.task capability requires its sealed workflow pin; run refused'
+        'workflow.task 能力需要其封存的工作流固定项，运行已被拒绝。'
       );
     if (!binding.agentDebug && !binding.agent)
-      return refuse('agent_pin_drift', 'workflow tools require an authorized agent configuration');
+      return refuse('agent_pin_drift', '工作流工具需要已授权的 Agent 配置。');
     const pin = sealed.workflow;
     const match = (debugConfiguration?.workflows ?? []).some(
       (candidate) =>
@@ -1670,10 +1619,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         candidate.workflowPlanDigest === pin.workflowPlanDigest
     );
     if (!match)
-      return refuse(
-        'release_revoked',
-        'the sealed workflow revision no longer matches the snapshot authority; run refused'
-      );
+      return refuse('release_revoked', '封存的工作流版本已不再匹配快照授权，运行已被拒绝。');
     return { ok: true };
   }
 
@@ -1698,7 +1644,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       if (!this.deps.services)
         return refuse(
           'missing_service',
-          'service principals require the service-account authority (P25b/P01c); none is wired, refusing instead of treating service subjects as bootstrap-minted users'
+          '服务主体需要服务账号授权（P25b/P01c），当前未接入，已拒绝而不是把服务主体当作引导创建的用户。'
         );
       let service: AuthorityServiceAccountView | null;
       try {
@@ -1707,20 +1653,17 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           subjectId: principal.subject.id
         });
       } catch {
-        return refuse(
-          'missing_service',
-          'service-account authority failed; run refused (fail closed)'
-        );
+        return refuse('missing_service', '服务账号授权校验失败，运行已被拒绝（fail closed）。');
       }
       if (!service || service.status !== 'active')
-        return refuse('account_disabled', 'the service account is no longer active');
+        return refuse('account_disabled', '该服务账号已不再可用（no longer active）。');
       const machine = principal.machine ?? null;
       if (machine === null) return null;
       // Machine-authorized: the credential must still be provable AND live.
       if (typeof this.deps.services.isCredentialActive !== 'function')
         return refuse(
           'missing_service',
-          'machine-authorized service principals require credential-liveness revalidation; the wired authority cannot probe credentials, refusing instead of passing un-revalidated'
+          '机器授权的服务主体需要凭据存活复验，但已接入的授权服务无法探测凭据，因此拒绝而不是放行未复验的主体。'
         );
       let active: boolean;
       try {
@@ -1730,28 +1673,25 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           credentialRef: machine.credentialRef
         });
       } catch {
-        return refuse(
-          'missing_service',
-          'credential-liveness probe failed; run refused (fail closed)'
-        );
+        return refuse('missing_service', '凭据存活探测失败，运行已被拒绝（fail closed）。');
       }
       if (!active)
         return refuse(
           'credential_revoked',
-          `credential ${machine.credentialRef} no longer authorizes this service account; new calls refused while history and settled effects stay in the ledger`
+          `凭据 ${machine.credentialRef} 已不再授权该服务账号；新的调用已被拒绝，历史记录和已结算的影响仍保留在账本中。`
         );
       if (machine.scopeCeiling !== null) {
         const narrowed = uncoveredScopeDimensions(machine.scopeCeiling, service);
         if (narrowed.length > 0)
           return refuse(
             'account_scope_narrowed',
-            `the service account's current scope no longer covers the ceiling accepted at submission (${narrowed.join('/')}); new calls refused instead of executing outside the accepted authorization`
+            `服务账号当前的 scope 已不再覆盖提交时接受的 ceiling（${narrowed.join('/')}），新的调用已被拒绝，不会在已接受授权之外执行。`
           );
       }
       return null;
     }
     if (!this.deps.account)
-      return refuse('missing_service', 'identity authority unavailable; run refused (fail closed)');
+      return refuse('missing_service', '身份授权服务不可用，运行已被拒绝（fail closed）。');
     if (
       principal.source === 'http-device' ||
       principal.accountAuthentication?.kind === 'device-resource'
@@ -1761,25 +1701,22 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           !(principal.source === 'peer-device' && principal.peerAccess)) ||
         principal.accountAuthentication?.kind !== 'device-resource'
       )
-        return refuse('credential_revoked', 'device resource provenance is invalid');
+        return refuse('credential_revoked', '设备资源来源无效。');
       try {
         if (!(await this.deps.account.resourceProofActive?.(principal)))
-          return refuse(
-            'credential_revoked',
-            'device authorization or resource membership has been revoked'
-          );
+          return refuse('credential_revoked', '设备授权或资源成员关系已被撤销。');
       } catch {
-        return refuse('missing_service', 'device resource authority unavailable');
+        return refuse('missing_service', '设备资源授权服务暂不可用。');
       }
     }
     let account: AuthorityAccountView | null;
     try {
       account = await this.deps.account.userById(principal.subject.id);
     } catch {
-      return refuse('missing_service', 'identity authority failed; run refused (fail closed)');
+      return refuse('missing_service', '身份授权校验失败，运行已被拒绝（fail closed）。');
     }
     if (!account || account.status !== 'active')
-      return refuse('account_disabled', 'the submitting account is no longer active');
+      return refuse('account_disabled', '提交该请求的账号已不再可用（no longer active）。');
     return null;
   }
 
@@ -1813,10 +1750,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       }
   > {
     if (!this.deps.agents)
-      return refuse(
-        'missing_service',
-        'agent authority unavailable; installed-agent runs are refused'
-      );
+      return refuse('missing_service', 'Agent 授权服务不可用，已安装 Agent 的运行已被拒绝。');
     let release: InstalledReleaseView;
     try {
       release = await this.deps.agents.resolveInstalledRelease({
@@ -1836,7 +1770,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     if (release.installation.id !== agent.installationId)
       return refuse(
         'agent_pin_drift',
-        `the pinned installation ${agent.installationId} is no longer the installed one; refusing instead of executing a different installation`
+        `固定的安装 ${agent.installationId} 已不再是当前安装，已拒绝而不是执行不同的安装。`
       );
 
     const spec = release.spec;
@@ -1853,7 +1787,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     if (spec.dependencyRequirements.some((dep) => dep.kind === 'agent'))
       return refuse(
         'missing_service',
-        'Agent dependency execution is not implemented; refusing instead of ignoring the declared dependency'
+        'Agent 依赖（Agent dependency）的执行尚未实现，已拒绝而不是忽略声明的依赖。'
       );
     const pluginDeps = spec.dependencyRequirements.filter((dep) => dep.kind === 'plugin');
 
@@ -1864,7 +1798,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       model = resolved.model;
     }
     if (release.storeInstallation && !release.installedSkills)
-      return refuse('missing_service', 'Installed Agent dependency graph is unavailable.');
+      return refuse('missing_service', '已安装的 Agent 依赖图暂不可用。');
     if (
       release.installedSkills?.some(
         (pin) =>
@@ -1874,10 +1808,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
             release.storeInstallation.installationRevisionId
       )
     )
-      return refuse(
-        'agent_pin_drift',
-        'Skill components must belong to the selected Agent installation revision.'
-      );
+      return refuse('agent_pin_drift', '技能组件必须属于所选 Agent 安装版本。');
     const skills = await this.releaseSkills(
       skillDeps,
       release.configuration,
@@ -1961,12 +1892,11 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     principal: ExecutionPrincipal
   ): Promise<FactRefusal | { ok: true; tools: BoundTool[] }> {
     if (!spec.connectorBindings?.length) return { ok: true, tools: [] };
-    if (!this.deps.sessionConnectors)
-      return refuse('missing_service', 'Connector authority unavailable');
+    if (!this.deps.sessionConnectors) return refuse('missing_service', '连接器授权服务暂不可用。');
     try {
       const tools = await this.deps.sessionConnectors(principal, spec.connectorBindings);
       if (new Set(tools.map((tool) => tool.capability)).size !== tools.length)
-        return refuse('connector_unauthorized', 'Duplicate connector operations');
+        return refuse('connector_unauthorized', '连接器操作重复。');
       return { ok: true, tools: [...tools] };
     } catch {
       return refuse('connector_unauthorized', '连接器授权已失效、已撤销或不允许当前账号使用');
@@ -1979,7 +1909,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     pins: ReleaseConfigurationView['models'];
     nodes: BoundGraph['nodes'];
   } {
-    if (!release.graph) throw new Error('Graph artifact unavailable');
+    if (!release.graph) throw new Error('Graph 产物不可用。');
     const plan = verifyGraphPlan(release.graph.plan);
     const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
     const withoutArtifact = (deps: ReleaseSpecView['dependencyRequirements']) =>
@@ -1998,7 +1928,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           : null
       ) !== stableJSON(release.spec.authoringExecution ?? null)
     )
-      throw new Error('Graph plan does not match its publication');
+      throw new Error('Graph 计划与已发布版本不匹配。');
     const dependencies = plan.definition.dependencyRequirements.filter(
       (dep) => dep.kind === 'model'
     );
@@ -2007,12 +1937,12 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       models.length !== dependencies.length ||
       new Set(models.map((pin) => pin.dependencyId)).size !== models.length
     )
-      throw new Error('Graph model configuration is incomplete or ambiguous');
+      throw new Error('Graph 模型配置不完整或存在歧义。');
     const pins = dependencies
       .map((dep) => {
         const pin = models.find((model) => model.dependencyId === dep.id);
         if (!pin || pin.revisionDigest !== dep.revisionDigest)
-          throw new Error('Graph model revision is not resolved');
+          throw new Error('Graph 模型版本尚未解析。');
         return pin;
       })
       .sort((a, b) => order(a.dependencyId, b.dependencyId));
@@ -2056,10 +1986,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     try {
       description = this.graphPins(release);
     } catch {
-      return refuse(
-        'missing_service',
-        'Graph artifact and model dependency closure are not verifiable'
-      );
+      return refuse('missing_service', 'Graph 产物与模型依赖闭包无法验证。');
     }
     const models: BoundGraph['models'][number][] = [];
     for (const pin of description.pins) {
@@ -2076,7 +2003,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         modelDispatchDigest(result.model) !==
         modelDispatchDigest({ ...pin, identifier: pin.modelId })
       )
-        return refuse('model_route_drift', 'Graph model no longer matches its published identity');
+        return refuse('model_route_drift', 'Graph 模型已不再匹配其已发布标识。');
       models.push({
         dependencyId: pin.dependencyId,
         revisionDigest: pin.revisionDigest,
@@ -2126,23 +2053,20 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     if (!configuration)
       return refuse(
         'missing_service',
-        'the release declares model dependencies but has no resolved configuration; run refused instead of using a default model'
+        '发布版本声明了模型依赖但没有已解析配置，已拒绝运行而不是使用默认模型。'
       );
     // This executor has one language-model slot. Never silently ignore other
     // declared model dependencies or accept ambiguous duplicate pins.
     if (modelDeps.length !== 1 || configuration.models.length > 1) {
       return refuse(
         'missing_service',
-        `the published configuration must resolve exactly one model; dependencies: ${modelDeps.map((dep) => dep.id).join(', ') || '(none)'}, resolved entries: ${configuration.models.length}`
+        `已发布配置必须恰好解析出一个模型；依赖：${modelDeps.map((dep) => dep.id).join(', ') || '(none)'}，已解析条目：${configuration.models.length}。`
       );
     }
     const dep = modelDeps[0]!;
     const entry = configuration.models.find((model) => model.dependencyId === dep.id);
     if (!entry || entry.revisionDigest !== dep.revisionDigest)
-      return refuse(
-        'missing_service',
-        `model dependency ${dep.id} has no resolved configuration entry; run refused`
-      );
+      return refuse('missing_service', `模型依赖 ${dep.id} 没有已解析的配置项，运行已被拒绝。`);
     return { ok: true, model: entry };
   }
 
@@ -2160,31 +2084,25 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     const tenantId = principal.tenantId;
     if (skillDeps.length === 0)
       return installedSkills?.length
-        ? refuse('agent_pin_drift', 'Installed Agent contains undeclared Skill components.')
+        ? refuse('agent_pin_drift', '已安装的 Agent 包含未声明的技能组件。')
         : { ok: true, skills: [] };
     if (!configuration)
-      return refuse(
-        'missing_service',
-        'the release declares skill dependencies but has no resolved configuration; run refused'
-      );
+      return refuse('missing_service', '发布版本声明了技能依赖但没有已解析配置，运行已被拒绝。');
     if (!this.deps.skills)
-      return refuse(
-        'missing_service',
-        'skill authority unavailable; pinned-skill runs are refused'
-      );
+      return refuse('missing_service', '技能授权服务不可用，固定技能的运行已被拒绝。');
     const pins: BoundSkill[] = [];
     for (const dep of skillDeps) {
       const entry = configuration.skills.find((skill) => skill.dependencyId === dep.id);
       if (!entry || entry.revisionDigest !== dep.revisionDigest)
         return refuse(
           'missing_service',
-          `skill dependency ${dep.id} has no matching resolved configuration entry; run refused`
+          `技能依赖 ${dep.id} 没有匹配的已解析配置项，运行已被拒绝。`
         );
       let view: SkillRevisionView;
       try {
         view = await this.deps.skills.getRevision(tenantId, entry.revisionId);
       } catch {
-        return refuse('skill_revoked', `skill revision ${entry.revisionId} no longer exists`);
+        return refuse('skill_revoked', `技能版本 ${entry.revisionId} 已不存在。`);
       }
       const refusal = this.skillViewRefusal(view);
       if (refusal) return refusal;
@@ -2201,7 +2119,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       )
         return refuse(
           'skill_revoked',
-          `skill revision ${entry.revisionId} does not match the published dependency identity and content`
+          `技能版本 ${entry.revisionId} 与已发布依赖的标识和内容不一致。`
         );
       // E01 round-5: metadata 'ready' is NOT executed-ready — the entry bytes
       // must actually load and digest-match before the pin is sealed, so a
@@ -2224,10 +2142,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           installed.entryContentDigest !== view.entryContentDigest ||
           installed.storeInstallation.publicationDigest !== view.publicationDigest
         )
-          return refuse(
-            'agent_pin_drift',
-            'Installed Skill differs from the admitted Agent dependency.'
-          );
+          return refuse('agent_pin_drift', '已安装的技能与获准的 Agent 依赖不一致。');
         const refusal = await this.installedSkillRefusal(principal, installed);
         if (refusal) return refusal;
       }
@@ -2246,23 +2161,22 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         (installed) => !pins.some((pin) => pin.revisionId === installed.revisionId)
       )
     )
-      return refuse('agent_pin_drift', 'Installed Agent contains undeclared Skill components.');
+      return refuse('agent_pin_drift', '已安装的 Agent 包含未声明的技能组件。');
     return { ok: true, skills: pins };
   }
 
   /** View-level skill refusal for NEW seals (submission and fresh resolution). */
   private skillViewRefusal(view: SkillRevisionView): FactRefusal | null {
-    if (view.revoked) return refuse('skill_revoked', 'the skill revision was revoked');
-    if (view.status !== 'ready')
-      return refuse('skill_bytes_missing', 'the skill revision is not resolved');
+    if (view.revoked) return refuse('skill_revoked', '技能版本已被撤销。');
+    if (view.status !== 'ready') return refuse('skill_bytes_missing', '技能版本尚未解析。');
     // B07/V92: archiving withdraws the skill from NEW seals — an archived
     // skill contributes nothing to runs that have not sealed yet.
     if (view.skillStatus !== undefined && view.skillStatus !== 'active')
-      return refuse('skill_revoked', 'the owning skill is archived; new pins are refused');
+      return refuse('skill_revoked', '所属技能已归档，新的固定项已被拒绝。');
     if (view.entryContentDigest === null || view.manifestDigest === null)
       return refuse(
         'skill_bytes_missing',
-        'the skill revision has no verifiable entry content digest; refusing instead of executing unverified bytes'
+        '技能版本没有可验证的入口内容摘要，已拒绝而不是执行未验证的字节。'
       );
     return null;
   }
@@ -2272,19 +2186,16 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     const keys = view.pluginKeys ?? [];
     if (keys.length === 0) return null;
     if (!this.deps.pluginEnabled)
-      return refuse('missing_service', 'skill plugin dependency cannot be verified; run refused');
+      return refuse('missing_service', '技能插件依赖无法验证，运行已被拒绝。');
     for (const key of keys) {
       let enabled: boolean;
       try {
         enabled = await this.deps.pluginEnabled(key);
       } catch {
-        return refuse('missing_service', `plugin ${key} enablement could not be read; run refused`);
+        return refuse('missing_service', `无法读取插件 ${key} 的启用状态，运行已被拒绝。`);
       }
       if (!enabled)
-        return refuse(
-          'skill_plugin_unavailable',
-          `plugin ${key} is not enabled; skill binding refused`
-        );
+        return refuse('skill_plugin_unavailable', `插件 ${key} 未启用，技能绑定已被拒绝。`);
     }
     return null;
   }
@@ -2310,16 +2221,13 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     caller: 'user' | 'catalog'
   ): Promise<FactRefusal | { readonly ok: true; readonly skills: BoundSkill[] }> {
     if (!this.deps.skills)
-      return refuse(
-        'missing_service',
-        'skill authority unavailable; pinned-skill runs are refused'
-      );
+      return refuse('missing_service', '技能授权服务不可用，固定技能的运行已被拒绝。');
     const pins: BoundSkill[] = [];
     for (const selection of selections) {
       let installed: BoundSkill | undefined;
       if (selection.storeInstallationId !== undefined) {
         if (!this.deps.skills.resolveInstallation || !this.deps.skills.assertInstallation)
-          return refuse('missing_service', 'Installed skill authority unavailable.');
+          return refuse('missing_service', '已安装技能的授权服务暂不可用。');
         try {
           installed = await this.deps.skills.resolveInstallation(
             principal,
@@ -2328,30 +2236,24 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
             selection.storeInstallationRevisionId
           );
         } catch {
-          return refuse('skill_revoked', 'Skill installation is not currently admitted.');
+          return refuse('skill_revoked', '该技能安装当前未获准使用。');
         }
         if (
           !installed.storeInstallation ||
           installed.storeInstallation.installationId !== selection.storeInstallationId ||
           installed.skillId !== selection.skillId
         )
-          return refuse(
-            'skill_selection_unauthorized',
-            'Skill selection differs from its installation.'
-          );
+          return refuse('skill_selection_unauthorized', '技能选择与其安装不一致。');
       }
       const revisionId = installed?.revisionId ?? selection.revisionId;
       let view: SkillRevisionView;
       try {
         view = await this.deps.skills.getRevision(principal.tenantId, revisionId);
       } catch {
-        return refuse('skill_revoked', `skill revision ${revisionId} no longer exists`);
+        return refuse('skill_revoked', `技能版本 ${revisionId} 已不存在。`);
       }
       if (view.skillId !== selection.skillId)
-        return refuse(
-          'skill_selection_unauthorized',
-          `skill revision ${revisionId} does not belong to the selected skill`
-        );
+        return refuse('skill_selection_unauthorized', `技能版本 ${revisionId} 不属于所选技能。`);
       const refusal = this.skillViewRefusal(view);
       if (refusal) return refusal;
       const sourceRefusal = await this.externalSkillRefusal(
@@ -2368,7 +2270,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           installed.manifestDigest !== view.manifestDigest ||
           installed.entryContentDigest !== view.entryContentDigest)
       )
-        return refuse('skill_revoked', 'Installed skill content differs from its domain revision.');
+        return refuse('skill_revoked', '已安装技能的内容与其领域版本不一致。');
       const pluginRefusal = await this.pluginKeyRefusal(view);
       if (pluginRefusal) return pluginRefusal;
       const loaded = await this.loadInstruction(
@@ -2420,19 +2322,17 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       instruction = await authority.getInstruction(tenantId, revisionId, context);
       const current = await authority.getRevision(tenantId, revisionId);
       if (current.sourceTrust !== instruction.sourceTrust)
-        return refuse('skill_bytes_missing', 'Skill source trust changed during instruction read.');
+        return refuse('skill_bytes_missing', '读取指令期间技能来源信任已变化。');
     } catch (error) {
       const code = (error as { code?: unknown }).code;
       if (code === 'skill_revoked')
         return refuse(
           'skill_revoked',
-          error instanceof Error ? error.message : 'the skill revision was revoked'
+          error instanceof Error ? error.message : '技能版本已被撤销。'
         );
       return refuse(
         'skill_bytes_missing',
-        error instanceof Error
-          ? error.message
-          : `skill revision ${revisionId} has no verifiable entry bytes`
+        error instanceof Error ? error.message : `技能版本 ${revisionId} 没有可验证的入口字节。`
       );
     }
     if (
@@ -2441,7 +2341,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     )
       return refuse(
         'skill_bytes_missing',
-        `skill revision ${revisionId} entry bytes no longer match the sealed digests; refusing instead of assembling unverified content`
+        `技能版本 ${revisionId} 的入口字节已不再匹配封存摘要，已拒绝而不是组装未验证的内容。`
       );
     return { ok: true, instruction };
   }
@@ -2466,22 +2366,16 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
   ): Promise<FactRefusal | { readonly ok: true; readonly tools: BoundTool[] }> {
     if (spec.pluginBindings.length === 0) return { ok: true, tools: [] };
     if (!configuration)
-      return refuse(
-        'missing_service',
-        'the release declares plugin bindings but has no resolved configuration; run refused'
-      );
+      return refuse('missing_service', '发布版本声明了插件绑定但没有已解析配置，运行已被拒绝。');
     if (!this.deps.plugins)
-      return refuse(
-        'missing_service',
-        'plugin authority unavailable; plugin-backed runs are refused'
-      );
+      return refuse('missing_service', '插件授权服务不可用，依赖插件的运行已被拒绝。');
     let installations: PluginInstallationView[];
     let packages: PluginPackageView[];
     try {
       installations = await this.deps.plugins.listInstallations(principal.tenantId);
       packages = await this.deps.plugins.listPackages(principal.tenantId);
     } catch {
-      return refuse('missing_service', 'plugin authority failed; run refused (fail closed)');
+      return refuse('missing_service', '插件授权校验失败，运行已被拒绝（fail closed）。');
     }
     const tools: BoundTool[] = [];
     for (const binding of spec.pluginBindings) {
@@ -2489,7 +2383,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       if (!dep)
         return refuse(
           'missing_service',
-          `plugin binding ${binding.id} has no pinned plugin dependency; run refused`
+          `插件绑定 ${binding.id} 没有固定的插件依赖，运行已被拒绝。`
         );
       const matching = configuration.plugins.filter(
         (entry) =>
@@ -2498,17 +2392,14 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       );
       const resolution = matching.length === 1 ? matching[0] : undefined;
       if (!resolution || resolution.definitionRevisionDigest !== dep.revisionDigest)
-        return refuse(
-          'missing_service',
-          `plugin dependency ${dep.id} has no matching resolved revision; run refused`
-        );
+        return refuse('missing_service', `插件依赖 ${dep.id} 没有匹配的已解析版本，运行已被拒绝。`);
       if (
         resolution.provider &&
         resolution.provider.definitionRevisionDigest !== resolution.definitionRevisionDigest
       )
         return refuse(
           'plugin_operation_revoked',
-          `plugin dependency ${dep.id} carries a provider for a different definition revision; run refused`
+          `插件依赖 ${dep.id} 的提供方对应了不同的定义版本，运行已被拒绝。`
         );
       if (
         binding.packageSource &&
@@ -2516,17 +2407,14 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           resolution.provider.sourceId !== binding.packageSource.installationHandle ||
           resolution.provider.sourceRevisionId !== binding.packageSource.componentKey)
       )
-        return refuse(
-          'plugin_operation_revoked',
-          'Resolved plugin differs from the selected installed component'
-        );
+        return refuse('plugin_operation_revoked', '解析出的插件与已选安装组件不一致。');
       const excess = binding.operations.filter(
         (operation) => !resolution.allowedOperations.includes(operation)
       );
       if (excess.length > 0)
         return refuse(
           'plugin_operation_revoked',
-          `plugin binding ${binding.id} declares operations outside the resolved grant (${excess.join('/')})`
+          `插件绑定 ${binding.id} 声明了超出已解析授权的操作（${excess.join('/')}）。`
         );
       const exactPackageProvider = resolution.provider?.kind === 'package';
       const installation = exactPackageProvider
@@ -2538,7 +2426,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       if (!pkg || pkg.status === 'withdrawn')
         return refuse(
           'plugin_operation_revoked',
-          `plugin ${resolution.pluginKey} has no live package; run refused`
+          `插件 ${resolution.pluginKey} 没有可用的包，运行已被拒绝。`
         );
       const liveInstallation =
         installation ??
@@ -2557,7 +2445,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       )
         return refuse(
           'plugin_operation_revoked',
-          `plugin ${resolution.pluginKey} has no live enabled installation; run refused`
+          `插件 ${resolution.pluginKey} 没有生效且启用的安装，运行已被拒绝。`
         );
       // A required capability with no executing target is a missing capability,
       // never a silently narrowed execution (the configuration is honored or
@@ -2570,7 +2458,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       if (!admissible || !admissible.capability)
         return refuse(
           'unknown_capability',
-          `plugin ${resolution.pluginKey} requires capability ${capability} but no execution target satisfying the binding requirements declares it; run refused`
+          `插件 ${resolution.pluginKey} 需要能力 ${capability}，但没有满足绑定要求并声明该能力的执行目标，运行已被拒绝。`
         );
       const publication = this.deps.pluginPublicationOf
         ? await this.deps.pluginPublicationOf(liveInstallation.id)
@@ -2582,7 +2470,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       if (!declaredOperations || unavailable.length > 0)
         return refuse(
           'plugin_operation_revoked',
-          `plugin ${resolution.pluginKey} no longer exposes the resolved operations ${unavailable.join('/') || '(unknown)'}; run refused`
+          `插件 ${resolution.pluginKey} 已不再提供已解析的操作 ${unavailable.join('/') || '(unknown)'}，运行已被拒绝。`
         );
       const tool: BoundTool = {
         capability,
@@ -2612,9 +2500,9 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       if (this.deps.plugins.validateTool) {
         try {
           if (!(await this.deps.plugins.validateTool(principal, tool)))
-            return refuse('plugin_operation_revoked', 'Plugin provider approval or source changed');
+            return refuse('plugin_operation_revoked', '插件提供方的审批或来源已变化。');
         } catch {
-          return refuse('plugin_operation_revoked', 'Plugin provider authority unavailable');
+          return refuse('plugin_operation_revoked', '插件提供方授权服务暂不可用。');
         }
       }
       tools.push(tool);
@@ -2641,7 +2529,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     if (pins.length > 1)
       return refuse(
         'graph_semantics_unsupported',
-        'at most one workflow may be bound to an agent; the configuration pins more'
+        '每个 Agent 最多绑定一个工作流，当前配置绑定了多个。'
       );
     const admissible = admissibleCapabilityTarget(
       this.deps.targets,
@@ -2651,7 +2539,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     if (!admissible || !admissible.capability)
       return refuse(
         'unknown_capability',
-        'the bound workflow requires the workflow.task capability but no execution target satisfying the binding requirements declares it; run refused'
+        '绑定的工作流需要 workflow.task 能力，但没有满足绑定要求并声明该能力的执行目标，运行已被拒绝。'
       );
     return {
       ok: true,
@@ -2690,18 +2578,15 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       if (!resources.length || (await this.deps.account.resourcesAvailable(principal, resources)))
         return null;
     } catch {
-      return refuse('missing_service', 'Resource authority unavailable.');
+      return refuse('missing_service', '资源授权服务暂不可用。');
     }
-    return refuse(
-      'agent_selection_unauthorized',
-      'Agent or workflow is unavailable to this account.'
-    );
+    return refuse('agent_selection_unauthorized', '该 Agent 或工作流当前账号不可用。');
   }
 
   /** Typed lifecycle failures → lean refusal reasons; anything else fails closed. */
   private mapLifecycleRefusal(error: unknown): FactRefusal {
     const code = (error as { code?: unknown }).code;
-    const message = error instanceof Error ? error.message : 'agent authority failed';
+    const message = error instanceof Error ? error.message : 'Agent 授权校验失败。';
     switch (code) {
       case 'agent_admission_forbidden':
         return refuse('agent_selection_unauthorized', message);
@@ -2719,7 +2604,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       case 'agent_graph_unsupported':
         return refuse('graph_semantics_unsupported', message);
       default:
-        return refuse('missing_service', 'agent authority failed; run refused (fail closed)');
+        return refuse('missing_service', 'Agent 授权校验失败，运行已被拒绝（fail closed）。');
     }
   }
 
@@ -2742,10 +2627,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     if (!pinned) return { refusal: null, release: null };
     if (!this.deps.agents)
       return {
-        refusal: refuse(
-          'missing_service',
-          'agent authority unavailable; pinned-agent run is refused'
-        ),
+        refusal: refuse('missing_service', 'Agent 授权服务不可用，固定 Agent 的运行已被拒绝。'),
         release: null
       };
     let release: InstalledReleaseView;
@@ -2835,7 +2717,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       return {
         refusal: refuse(
           'agent_pin_drift',
-          `the installed agent no longer matches the sealed pin (${mismatches.join('/')}); refusing instead of executing different content`
+          `已安装的 Agent 已不再匹配封存的固定项（${mismatches.join('/')}），已拒绝而不是执行不同内容。`
         ),
         release: null
       };
@@ -2865,7 +2747,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     if (!this.deps.model)
       return refuse(
         'missing_service',
-        'model authority unavailable; authenticated runs are refused rather than executing unbound'
+        '模型授权服务不可用（model authority unavailable）；已认证的运行将被拒绝，不会在未绑定模型的情况下执行。'
       );
     const subject = {
       tenantId: principal.tenantId,
@@ -2879,13 +2761,13 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       try {
         identifier = await this.deps.model.defaultIdentifier(subject);
       } catch {
-        return refuse('missing_service', 'model authority failed; run refused (fail closed)');
+        return refuse('missing_service', '模型授权校验失败，运行已被拒绝（fail closed）。');
       }
     }
     if (!identifier)
       return refuse(
         'model_unavailable',
-        'no enabled default model resolves for this principal; runs are refused rather than unbound'
+        '当前账号没有可用的默认模型（no enabled default model）；运行已被拒绝，不会在未绑定模型的情况下执行。'
       );
     const resolved = await this.resolveModelFact(
       this.deps.model,
@@ -2912,7 +2794,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       if (!this.deps.model)
         return refuse(
           'missing_service',
-          'model authority unavailable; a pinned model run cannot be verified and is refused'
+          '模型授权服务不可用（model authority unavailable）；固定模型的运行无法验证，已被拒绝。'
         );
       const subject = {
         ...(binding.principal.accountAuthentication
@@ -2932,15 +2814,9 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       );
       if (!resolved.ok) return resolved;
       if (modelDispatchDigest(resolved.model) !== modelDispatchDigest(pinned))
-        return refuse(
-          'model_route_drift',
-          `model ${pinned.identifier} no longer matches the sealed model identity`
-        );
+        return refuse('model_route_drift', `模型 ${pinned.identifier} 已不再匹配封存的模型标识。`);
       if (resolved.model.parameterProfileDigest !== pinned.parameterProfileDigest)
-        return refuse(
-          'model_parameter_profile_drift',
-          'model parameter profile changed after admission'
-        );
+        return refuse('model_parameter_profile_drift', '准入后模型参数档案已变化。');
     }
     return null;
   }
@@ -2970,14 +2846,11 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     } catch (error) {
       if (error instanceof ModelAuthorityError) {
         if (error.code === 'model_not_authorized')
-          return refuse(
-            'model_not_authorized',
-            `model ${identifier} is not available to this principal`
-          );
+          return refuse('model_not_authorized', `模型 ${identifier} 当前无权使用。`);
         if (error.code === 'model_unavailable')
-          return refuse('model_unavailable', `model ${identifier} has no usable route`);
+          return refuse('model_unavailable', `模型 ${identifier} 没有可用的路由。`);
       }
-      return refuse('missing_service', 'model authority failed; run refused (fail closed)');
+      return refuse('missing_service', '模型授权校验失败，运行已被拒绝（fail closed）。');
     }
     const fact = {
       ...(view.routing ? { routing: view.routing } : {}),
@@ -3022,7 +2895,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     } catch (error) {
       return refuse(
         error instanceof ModelParameterError ? error.code : 'model_parameters_invalid',
-        'model parameter profile or selections are invalid'
+        '模型参数档案或选择无效。'
       );
     }
   }
@@ -3042,7 +2915,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     const facts: BoundTool[] = [];
     for (const capability of tools) {
       if (capability.startsWith(retiredApplicationPrefix))
-        return refuse('unknown_capability', 'Retired Application capabilities cannot be executed');
+        return refuse('unknown_capability', '已下线的应用能力不能执行。');
       // E01 round-5: registration is not authorization. A plugin-shaped
       // capability on a FREE run has no release configuration to grant
       // operations — sealing it would poison every later dispatch (the
@@ -3051,14 +2924,11 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       if (capability.startsWith(PLUGIN_CAPABILITY_PREFIX))
         return refuse(
           'plugin_operation_revoked',
-          `plugin capability ${capability} cannot be authorized on a free run; plugin operations require an installed release configuration, and registry registration alone grants nothing`
+          `插件能力 ${capability} 不能在 free run 上获得授权；插件操作需要已安装的发布配置，仅注册表注册不授予任何权限。`
         );
       const admissible = admissibleCapabilityTarget(this.deps.targets, capability, requirements);
       if (!admissible)
-        return refuse(
-          'unknown_capability',
-          `no execution target satisfying the binding requirements declares ${capability}`
-        );
+        return refuse('unknown_capability', `没有满足绑定要求并声明 ${capability} 的执行目标。`);
       facts.push({
         capability,
         capabilityVersion: admissible.capability?.version ?? 'unresolved',
@@ -3098,7 +2968,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     caller?: 'user' | 'catalog'
   ): Promise<FactRefusal | null> {
     if (caller === 'user' && view.pluginMember)
-      return refuse('skill_selection_unauthorized', 'Plugin skills cannot be selected directly.');
+      return refuse('skill_selection_unauthorized', '插件技能不能被直接选择。');
     if (this.deps.account?.resourcesAvailable) {
       try {
         if (
@@ -3113,32 +2983,23 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
             }
           ]))
         )
-          return refuse('skill_selection_unauthorized', 'Skill is unavailable to this account.');
+          return refuse('skill_selection_unauthorized', '该技能当前账号不可用。');
       } catch {
-        return refuse('missing_service', 'Resource authority unavailable.');
+        return refuse('missing_service', '资源授权服务暂不可用。');
       }
     }
     if (view.standardPlugin) {
       if (view.sourceTrust !== 'external' || pin?.storeInstallation || view.storePublication)
-        return refuse(
-          'skill_selection_unauthorized',
-          'Skill publication provenance is inconsistent.'
-        );
+        return refuse('skill_selection_unauthorized', '技能发布来源不一致。');
       if (!this.deps.skills?.assertStandardRevision)
-        return refuse('missing_service', 'Standard skill installation authority unavailable.');
+        return refuse('missing_service', '标准技能安装授权服务暂不可用。');
       try {
         const source = await this.deps.skills.assertStandardRevision(principal, revisionId);
         if (caller === 'user' && !source.standalone)
-          return refuse(
-            'skill_selection_unauthorized',
-            'Plugin skills cannot be selected directly.'
-          );
+          return refuse('skill_selection_unauthorized', '插件技能不能被直接选择。');
         return null;
       } catch {
-        return refuse(
-          'skill_selection_unauthorized',
-          'Skill installation is not admitted for this principal.'
-        );
+        return refuse('skill_selection_unauthorized', '该账号未获准使用此技能安装。');
       }
     }
     if (view.sourceTrust !== 'external' && !view.storePublication) return null;
@@ -3153,17 +3014,14 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       installed.artifactDigest !== source.artifactDigest ||
       installed.publicationDigest !== view.publicationDigest
     )
-      return refuse(
-        'skill_selection_unauthorized',
-        'External skill requires its exact admitted installation publication.'
-      );
+      return refuse('skill_selection_unauthorized', '外部技能需要其精确获准的安装发布版本。');
     return null;
   }
   private async installedSkillRefusal(
     principal: ExecutionPrincipal,
     pin: BoundSkill
   ): Promise<FactRefusal | null> {
-    if (!this.deps.skills) return refuse('missing_service', 'Skill authority unavailable.');
+    if (!this.deps.skills) return refuse('missing_service', '技能授权服务暂不可用。');
     try {
       const source = await this.externalSkillRefusal(
         await this.deps.skills.getRevision(principal.tenantId, pin.revisionId),
@@ -3173,26 +3031,23 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       );
       if (source) return source;
     } catch {
-      return refuse('skill_bytes_missing', 'Skill source provenance is unavailable.');
+      return refuse('skill_bytes_missing', '技能来源证明暂不可用。');
     }
     if (!pin.storeInstallation) return null;
     if (!this.deps.skills?.assertInstallation)
-      return refuse('missing_service', 'Installed skill authority unavailable.');
+      return refuse('missing_service', '已安装技能的授权服务暂不可用。');
     try {
       await this.deps.skills.assertInstallation(principal, pin);
       return null;
     } catch {
-      return refuse('skill_revoked', 'Skill installation or source is no longer admitted.');
+      return refuse('skill_revoked', '该技能安装或来源已不再获准使用。');
     }
   }
 
   private async skillsRefusal(binding: ExecutionBinding): Promise<FactRefusal | null> {
     if (binding.skills.length === 0) return null;
     if (!this.deps.skills)
-      return refuse(
-        'missing_service',
-        'skill authority unavailable; pinned-skill runs are refused'
-      );
+      return refuse('missing_service', '技能授权服务不可用，固定技能的运行已被拒绝。');
     for (const pinned of binding.skills) {
       const installed = await this.installedSkillRefusal(binding.principal, pinned);
       if (installed) return installed;
@@ -3204,23 +3059,17 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         // bytes, not an unpinning.
         return refuse(
           'skill_bytes_missing',
-          `skill revision ${pinned.revisionId} no longer exists; the pinned bytes cannot be produced`
+          `技能版本 ${pinned.revisionId} 已不存在，无法生成固定内容字节。`
         );
       }
       if (view.skillId !== pinned.skillId)
-        return refuse(
-          'skill_revoked',
-          `skill revision ${pinned.revisionId} no longer matches the sealed skill identity`
-        );
+        return refuse('skill_revoked', `技能版本 ${pinned.revisionId} 已不再匹配封存的技能标识。`);
       if (
         view.sourceDigest !== pinned.revisionSourceDigest ||
         view.manifestDigest !== pinned.manifestDigest ||
         view.entryContentDigest !== pinned.entryContentDigest
       )
-        return refuse(
-          'skill_revoked',
-          `skill revision ${pinned.revisionId} no longer matches the sealed digests`
-        );
+        return refuse('skill_revoked', `技能版本 ${pinned.revisionId} 已不再匹配封存的摘要。`);
     }
     return null;
   }
@@ -3244,7 +3093,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     if (!selections.length)
       return { ok: true as const, tools: [...defaults], composition: undefined };
     if (!this.deps.sessionPlugins && !this.deps.sessionComposition)
-      return refuse('missing_service', 'Cordis session plugin resolver unavailable');
+      return refuse('missing_service', 'Cordis 会话插件解析器暂不可用。');
     try {
       const compose =
         context && automatic && this.deps.sessionPluginContext
@@ -3255,14 +3104,13 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         : { tools: await this.deps.sessionPlugins!(principal, selections), composition: undefined };
       const tools = resolved.tools;
       const capabilities = new Set(tools.map((tool) => tool.capability));
-      if (capabilities.size !== tools.length)
-        return refuse('unknown_capability', 'Duplicate plugin selections');
+      if (capabilities.size !== tools.length) return refuse('unknown_capability', '插件选择重复。');
       if (automatic) {
         if (defaults.some((tool) => capabilities.has(tool.capability)))
-          return refuse('unknown_capability', 'An automatic plugin overlaps an available tool');
+          return refuse('unknown_capability', '自动插件与可用工具重叠。');
         const modules = resolved.composition?.map((row) => row.entry.name) ?? [];
         if (new Set(modules).size !== modules.length)
-          return refuse('unknown_capability', 'Conflicting Cordis session modules');
+          return refuse('unknown_capability', 'Cordis 会话模块冲突。');
       }
       const composedKeys = new Set(
         resolved.composition?.map((row) => sessionPluginSelectionKey(row.selection))
@@ -3288,7 +3136,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         ]
       };
     } catch {
-      return refuse('plugin_operation_revoked', 'Selected plugin is unavailable');
+      return refuse('plugin_operation_revoked', '所选插件暂不可用。');
     }
   }
 
@@ -3369,16 +3217,15 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     );
     if (composition?.length) {
       try {
-        if (!this.deps.sessionComposition) throw new Error('missing Cordis composition authority');
+        if (!this.deps.sessionComposition) throw new Error('缺少 Cordis 组合授权服务。');
         const current = await this.deps.sessionComposition(binding.principal, [
           ...new Map(
             composition.map((entry) => [JSON.stringify(entry.selection), entry.selection])
           ).values()
         ]);
-        if (!current.composition.length)
-          throw new Error('Cordis composition is no longer available');
+        if (!current.composition.length) throw new Error('Cordis 组合已不再可用。');
       } catch {
-        return refuse('plugin_operation_revoked', 'Cordis session composition unavailable');
+        return refuse('plugin_operation_revoked', 'Cordis 会话组合暂不可用。');
       }
     }
     const selectedAutomatic = binding.tools.find(
@@ -3399,7 +3246,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     });
     if (sessionTools.length) {
       try {
-        if (!this.deps.sessionPlugins) throw new Error('missing session plugin authority');
+        if (!this.deps.sessionPlugins) throw new Error('缺少会话插件授权服务。');
         const selected = new Map(
           sessionTools.map((tool) => {
             const selection = tool.sessionPlugin ?? {
@@ -3443,9 +3290,9 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
               )
           )
         )
-          return refuse('plugin_operation_revoked', 'Cordis session operations revoked');
+          return refuse('plugin_operation_revoked', 'Cordis 会话操作已撤销。');
       } catch {
-        return refuse('plugin_operation_revoked', 'Cordis session plugin unavailable');
+        return refuse('plugin_operation_revoked', 'Cordis 会话插件暂不可用。');
       }
     }
     const pinned = binding.tools.filter(
@@ -3455,21 +3302,18 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     );
     if (pinned.length === 0) return null;
     if (!this.deps.plugins)
-      return refuse(
-        'missing_service',
-        'plugin authority unavailable; plugin-backed runs are refused'
-      );
+      return refuse('missing_service', '插件授权服务不可用，依赖插件的运行已被拒绝。');
     let installations: PluginInstallationView[];
     let packages: PluginPackageView[];
     try {
       installations = await this.deps.plugins.listInstallations(binding.principal.tenantId);
       packages = await this.deps.plugins.listPackages(binding.principal.tenantId);
     } catch {
-      return refuse('missing_service', 'plugin authority failed; call refused (fail closed)');
+      return refuse('missing_service', '插件授权校验失败，调用已被拒绝（fail closed）。');
     }
     if (!release && !debugConfiguration) {
       if (!this.deps.sessionPlugins || pinned.some((t) => !t.plugin))
-        return refuse('plugin_operation_revoked', 'Free-run plugin authority unavailable');
+        return refuse('plugin_operation_revoked', '自由运行的插件授权服务暂不可用。');
       try {
         const live = await this.deps.sessionPlugins(
           binding.principal,
@@ -3480,9 +3324,9 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           }))
         );
         if (stableJSON(live) !== stableJSON(pinned))
-          return refuse('plugin_operation_revoked', 'Native session plugin binding changed');
+          return refuse('plugin_operation_revoked', '原生会话插件绑定已变化。');
       } catch {
-        return refuse('plugin_operation_revoked', 'Native session plugin grant revoked');
+        return refuse('plugin_operation_revoked', '原生会话插件授权已撤销。');
       }
       return null;
     }
@@ -3490,9 +3334,9 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       if (this.deps.plugins.validateTool) {
         try {
           if (!(await this.deps.plugins.validateTool(binding.principal, tool)))
-            return refuse('plugin_operation_revoked', 'Plugin provider approval or source changed');
+            return refuse('plugin_operation_revoked', '插件提供方的审批或来源已变化。');
         } catch {
-          return refuse('plugin_operation_revoked', 'Plugin provider authority unavailable');
+          return refuse('plugin_operation_revoked', '插件提供方授权服务暂不可用。');
         }
       }
       const pin = tool.plugin;
@@ -3512,7 +3356,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         )
           return refuse(
             'plugin_operation_revoked',
-            `plugin installation ${pin.installationId} backing ${tool.capability} is no longer live at the pinned version`
+            `支撑 ${tool.capability} 的插件安装 ${pin.installationId} 在固定版本上已不再生效。`
           );
       }
       // Current operation grant: the live configuration must still authorize
@@ -3541,12 +3385,12 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           return refuse(
             'plugin_operation_revoked',
             !grant
-              ? `plugin ${pluginKey} no longer has a resolved operation grant; call refused`
+              ? `插件 ${pluginKey} 已不再具有已解析的操作授权，调用已被拒绝。`
               : resolutionDrift
-                ? `plugin ${pluginKey} no longer matches the sealed candidate resolution; call refused`
+                ? `插件 ${pluginKey} 已不再匹配封存的候选解析结果，调用已被拒绝。`
                 : providerDrift
-                  ? `plugin ${pluginKey} no longer matches the sealed provider revision; call refused`
-                  : `plugin ${pluginKey} operations ${narrowed.join('/')} are outside the current grant; call refused instead of executing revoked operations`
+                  ? `插件 ${pluginKey} 已不再匹配封存的提供方版本，调用已被拒绝。`
+                  : `插件 ${pluginKey} 的操作 ${narrowed.join('/')} 超出了当前授权，已拒绝调用而不是执行已撤销的操作。`
           );
         const admissible = admissibleCapabilityTarget(
           this.deps.targets,
@@ -3556,7 +3400,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         if (!admissible?.capability || admissible.capability.version !== tool.capabilityVersion)
           return refuse(
             'plugin_operation_revoked',
-            `plugin ${pluginKey} no longer has the execution target version sealed by this run; call refused`
+            `插件 ${pluginKey} 已不再具有本次运行封存的执行目标版本，调用已被拒绝。`
           );
         const declaredOperations = declaredPluginOperations(admissible.capability);
         const unavailable = tool.operations.filter(
@@ -3565,7 +3409,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         if (!declaredOperations || unavailable.length > 0)
           return refuse(
             'plugin_operation_revoked',
-            `plugin ${pluginKey} no longer exposes the sealed operations ${unavailable.join('/') || '(unknown)'}; call refused`
+            `插件 ${pluginKey} 已不再提供封存的操作 ${unavailable.join('/') || '(unknown)'}，调用已被拒绝。`
           );
       }
     }
@@ -3666,15 +3510,12 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       binding.principal.delegatedBy ||
       binding.principal.subject.kind !== 'user'
     )
-      return refuse(
-        'skill_selection_unauthorized',
-        'This skill is outside the current session catalog.'
-      );
+      return refuse('skill_selection_unauthorized', '该技能不在当前会话目录中。');
     signal?.throwIfAborted();
     const selected = await this.selectedSkills(selection.skills, binding.principal, 'catalog');
     if (!selected.ok) return selected;
     if (selected.skills.some((skill, i) => skill.revisionId !== selection.skills[i]?.revisionId))
-      return refuse('skill_revoked', 'The selected installation changed.');
+      return refuse('skill_revoked', '所选安装已变化。');
     return {
       ok: true as const,
       binding: buildExecutionBinding({ ...binding, skills: selected.skills })
@@ -3707,11 +3548,11 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     path: string,
     context?: { signal?: AbortSignal; runId?: string }
   ) {
-    if (!isBindingIntact(binding)) return refuse('binding_digest_drift', 'Skill binding changed.');
+    if (!isBindingIntact(binding)) return refuse('binding_digest_drift', '技能绑定已变化。');
     context?.signal?.throwIfAborted();
     const pin = binding.skills.find((item) => item.revisionId === revisionId);
     if (!pin?.manifestDigest || !pin.entryContentDigest || !this.deps.skills?.getReference)
-      return refuse('skill_bytes_missing', 'Pinned skill reference is unavailable.');
+      return refuse('skill_bytes_missing', '固定的技能引用暂不可用。');
     const installed = await this.installedSkillRefusal(binding.principal, pin);
     if (installed) return installed;
     const { sourceTrust } = await this.deps.skills.getRevision(
@@ -3728,7 +3569,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       }
     );
     if (document.manifestDigest !== pin.manifestDigest)
-      return refuse('skill_bytes_missing', 'Reference manifest differs from the approved pin.');
+      return refuse('skill_bytes_missing', '参考清单与已批准的固定版本不一致（approved pin）。');
     const current = await this.installedSkillRefusal(binding.principal, pin);
     if (current) return current;
     await this.deps.skillUses?.record({
@@ -3771,10 +3612,9 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
   > {
     const instructions: { revisionId: string; text: string; sourceTrust?: 'hub' | 'external' }[] =
       [];
-    if (!isBindingIntact(binding))
-      return refuse('binding_digest_drift', 'Instruction binding changed');
+    if (!isBindingIntact(binding)) return refuse('binding_digest_drift', '指令绑定已变化。');
     if (binding.applicationInstructions?.length)
-      return refuse('skill_revoked', 'This task used a retired application skill.');
+      return refuse('skill_revoked', '该任务使用了已下线的应用技能。');
     if (binding.agent) {
       const checked = await this.agentPinRefusal(binding);
       if (checked.refusal) return checked.refusal;
@@ -3783,8 +3623,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         return {
           ok: false,
           reason: 'missing_service',
-          message:
-            'Published agent instructions unavailable; pinned run cannot assemble instructions'
+          message: '已发布 Agent 的指令暂不可用，固定运行无法组装指令。'
         };
       if (published.system.trim())
         instructions.push({ revisionId: binding.agent.revisionId, text: published.system });
@@ -3794,7 +3633,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       return {
         ok: false,
         reason: 'missing_service',
-        message: 'skill authority unavailable; skill-pinned run cannot assemble instructions'
+        message: '技能授权服务不可用，固定技能运行无法组装指令。'
       };
     for (const pinned of binding.skills) {
       // A seal without content digests cannot PROVE frozen bytes (B07/V92
@@ -3805,7 +3644,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         return {
           ok: false,
           reason: 'skill_bytes_missing',
-          message: `skill revision ${pinned.revisionId} was sealed without content digests; frozen bytes cannot be proven`
+          message: `技能版本 ${pinned.revisionId} 封存时没有内容摘要，无法证明冻结字节。`
         };
       const installed = await this.installedSkillRefusal(binding.principal, pinned);
       if (installed) return installed;

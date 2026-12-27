@@ -85,7 +85,7 @@ async function requireManage(
   reply: FastifyReply
 ): Promise<AuthorizationActor | null> {
   if (!actor) {
-    problem(reply, request, 401, 'authentication_required', 'Authentication required.');
+    problem(reply, request, 401, 'authentication_required', '请先登录。');
     return null;
   }
   let allowed: boolean;
@@ -104,7 +104,7 @@ async function requireManage(
     throw error;
   }
   if (!allowed) {
-    problem(reply, request, 403, 'api_manage_required', 'API management permission is required.');
+    problem(reply, request, 403, 'api_manage_required', '需要 API 管理权限。');
     return null;
   }
   return actor;
@@ -312,7 +312,7 @@ export function registerServiceAccountRoutes(
         request,
         400,
         'invalid_gateway_api_key_request',
-        'Gateway API key request is invalid.'
+        '网关 API 密钥请求无效，请检查填写内容。'
       );
     }
     try {
@@ -343,7 +343,7 @@ export function registerServiceAccountRoutes(
         request,
         400,
         'invalid_gateway_api_key_request',
-        'Gateway API key request is invalid.'
+        '网关 API 密钥请求无效，请检查填写内容。'
       );
     }
     try {
@@ -375,7 +375,7 @@ export function registerServiceAccountRoutes(
         request,
         400,
         'invalid_gateway_api_key_request',
-        'Gateway API key request is invalid.'
+        '网关 API 密钥请求无效，请检查填写内容。'
       );
     }
     try {
@@ -433,7 +433,7 @@ export function registerServiceAccountRoutes(
         request,
         400,
         'invalid_gateway_api_key_request',
-        'Gateway API key request is invalid.'
+        '网关 API 密钥请求无效，请检查填写内容。'
       );
     }
     const hours = parsed.data.overlapHours;
@@ -443,7 +443,7 @@ export function registerServiceAccountRoutes(
         request,
         400,
         'invalid_gateway_api_key_request',
-        'Gateway API key request is invalid.'
+        '网关 API 密钥请求无效，请检查填写内容。'
       );
     }
     try {

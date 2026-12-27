@@ -111,16 +111,10 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
     const registry = options.resolveRegistry ? options.resolveRegistry() : options.registry;
     const decoder = provider === null || registry === null ? null : registry.decoder(provider);
     if (provider === null || decoder === null)
-      return fail(
-        reply,
-        request,
-        404,
-        'channel_not_registered',
-        'Channel provider is not registered.'
-      );
+      return fail(reply, request, 404, 'channel_not_registered', '未注册该渠道提供方。');
     const body = request.body as Buffer;
     if (!Buffer.isBuffer(body) || body.length === 0 || body.length > MAX_CHANNEL_EVENT_BYTES)
-      return fail(reply, request, 400, 'invalid_channel_event', 'Invalid channel event payload.');
+      return fail(reply, request, 400, 'invalid_channel_event', '渠道事件内容无效。');
     let outcome;
     try {
       outcome = await decoder.decode(
@@ -140,25 +134,13 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
       );
     } catch (error) {
       if (error instanceof ChannelError && error.code === 'channel_event_unauthorized')
-        return fail(
-          reply,
-          request,
-          401,
-          'channel_event_unauthorized',
-          'Channel event authentication failed.'
-        );
+        return fail(reply, request, 401, 'channel_event_unauthorized', '渠道事件认证失败。');
       if (
         error instanceof PluginUnavailableError ||
         (error instanceof ChannelError && error.code === 'channel_event_credentials')
       )
-        return fail(
-          reply,
-          request,
-          503,
-          'channel_event_unavailable',
-          'Channel event integration is unavailable.'
-        );
-      return fail(reply, request, 400, 'invalid_channel_event', 'Invalid channel event payload.');
+        return fail(reply, request, 503, 'channel_event_unavailable', '渠道事件集成暂不可用。');
+      return fail(reply, request, 400, 'invalid_channel_event', '渠道事件内容无效。');
     }
     if (outcome.challenge !== undefined && outcome.challenge !== '')
       return reply.send({ challenge: outcome.challenge });
@@ -168,13 +150,7 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
       // The binding plane may still be unwired (P01 profile without the
       // database/Redis stores): the gap is reported bounded, never faked.
       if (options.binder === null || options.binder === undefined)
-        return fail(
-          reply,
-          request,
-          503,
-          'channel_binding_unavailable',
-          'Channel identity binding is unavailable.'
-        );
+        return fail(reply, request, 503, 'channel_binding_unavailable', '渠道身份绑定暂不可用。');
       const binding = outcome.binding;
       // Legacy host flow: the admission limiter bounds binding claims per
       // channel identity before the store's failure lockout is even reached.
@@ -188,13 +164,7 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
               reply.header('retry-after', String(Math.ceil(retryAfterMs / 1000)));
             return fail(reply, request, 429, 'channel_rate_limited', error.message);
           }
-          return fail(
-            reply,
-            request,
-            503,
-            'channel_binding_unavailable',
-            'Channel identity binding is unavailable.'
-          );
+          return fail(reply, request, 503, 'channel_binding_unavailable', '渠道身份绑定暂不可用。');
         }
       }
       try {
@@ -210,18 +180,12 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
         );
       } catch {
         // Legacy host flow: a rejected bind answers 400 binding_rejected.
-        return fail(
-          reply,
-          request,
-          400,
-          'channel_binding_rejected',
-          'Channel identity binding was rejected.'
-        );
+        return fail(reply, request, 400, 'channel_binding_rejected', '渠道身份绑定被拒绝。');
       }
       return reply.send({ accepted: true, provider, status: 'bound' });
     }
     if (!outcome.message && !outcome.interaction)
-      return fail(reply, request, 400, 'invalid_channel_event', 'Invalid channel event payload.');
+      return fail(reply, request, 400, 'invalid_channel_event', '渠道事件内容无效。');
     const inbound = options.resolveInbound ? options.resolveInbound() : options.inbound;
     if (inbound === null)
       return fail(
@@ -229,7 +193,7 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
         request,
         503,
         'channel_admission_unavailable',
-        'Channel message admission is unavailable.'
+        '渠道消息准入服务暂不可用。'
       );
     try {
       if (outcome.interaction) {
@@ -240,7 +204,7 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
           !outcome.credentialRevisionKey ||
           !outcome.authorizationKey
         )
-          throw new ChannelError('channel_unavailable', 'Channel interaction is unavailable.');
+          throw new ChannelError('channel_unavailable', '渠道交互暂不可用。');
         await options.bindingLimiter?.allowChannelInbound(
           provider,
           outcome.interaction.providerUserId
@@ -279,13 +243,7 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
           reason: 'identity_unbound'
         });
       if (error instanceof ChannelError && error.code === 'channel_invalid')
-        return fail(
-          reply,
-          request,
-          400,
-          'invalid_channel_event',
-          'Invalid channel command or message.'
-        );
+        return fail(reply, request, 400, 'invalid_channel_event', '渠道指令或消息无效。');
       if (error instanceof ChannelError && error.code === 'channel_rate_limited') {
         const retryAfterMs = error instanceof ChannelRateLimitError ? error.retryAfterMs : null;
         if (retryAfterMs !== null && retryAfterMs > 0)
@@ -297,7 +255,7 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
         request,
         503,
         'channel_admission_unavailable',
-        'Channel message admission is unavailable.'
+        '渠道消息准入服务暂不可用。'
       );
     }
   };
@@ -336,13 +294,7 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
     const registry = options.resolveRegistry ? options.resolveRegistry() : options.registry;
     const verifier = provider === null || registry === null ? null : registry.verifier(provider);
     if (provider === null || verifier === null)
-      return fail(
-        reply,
-        request,
-        404,
-        'channel_not_registered',
-        'Channel provider is not registered.'
-      );
+      return fail(reply, request, 404, 'channel_not_registered', '未注册该渠道提供方。');
     let verified;
     try {
       verified = await verifier.verify(
@@ -353,23 +305,10 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
           : undefined
       );
     } catch {
-      return fail(
-        reply,
-        request,
-        503,
-        'channel_event_unavailable',
-        'Application verification unavailable.'
-      );
+      return fail(reply, request, 503, 'channel_event_unavailable', '应用验证服务暂不可用。');
     }
     const { echo, ok } = verified;
-    if (!ok)
-      return fail(
-        reply,
-        request,
-        401,
-        'channel_event_unauthorized',
-        'Channel event authentication failed.'
-      );
+    if (!ok) return fail(reply, request, 401, 'channel_event_unauthorized', '渠道事件认证失败。');
     return reply.type('text/plain').send(echo);
   });
 
@@ -377,16 +316,16 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
     // Session guard (PROTECTED_API_PREFIXES) answers anonymous callers first;
     // this branch only fires when identity itself is disabled.
     const principal = request.sessionPrincipal;
-    if (!principal) return fail(reply, request, 401, 'unauthorized', 'Authentication required');
+    if (!principal) return fail(reply, request, 401, 'unauthorized', '请先登录。');
     if (!(await options.requireAdmin(principal.user)))
-      return fail(reply, request, 403, 'channel_unauthorized', 'Tenant admin scope required');
+      return fail(reply, request, 403, 'channel_unauthorized', '需要企业管理员权限。');
     if (botLink === null)
       return fail(
         reply,
         request,
         503,
         'channel_bot_link_unavailable',
-        'Channel bot share link is unavailable.'
+        '渠道机器人分享链接暂不可用。'
       );
     try {
       const link = await botLink.botLink(
@@ -400,7 +339,7 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
         request,
         503,
         'channel_bot_link_unavailable',
-        'Channel bot share link is unavailable.'
+        '渠道机器人分享链接暂不可用。'
       );
     }
   });

@@ -43,7 +43,7 @@ const claimOf = (row: Record<string, EngineValue>): PluginOwnerClaim => ({
 
 function assertTtl(ttlMs: number): void {
   if (!Number.isSafeInteger(ttlMs) || ttlMs < 1_000 || ttlMs > 300_000)
-    throw new Error('Plugin owner lease TTL is invalid');
+    throw new Error('插件所有者租约时长无效。');
 }
 
 const unmet = (error: unknown) =>
@@ -61,7 +61,7 @@ export class SqlPluginOwnerStore implements PluginOwnerStore {
     ttlMs: number
   ): Promise<PluginOwnerClaim> {
     assertTtl(ttlMs);
-    if (!ownerId.trim()) throw new Error('Plugin owner ID is required');
+    if (!ownerId.trim()) throw new Error('需要提供插件所有者标识。');
     return this.engine.transact(async (tx) => {
       // Holding the enabled installation keeps a release from finalizing
       // until this claim is visible to it.
@@ -76,7 +76,7 @@ export class SqlPluginOwnerStore implements PluginOwnerStore {
           }
         ])
         .catch((error: unknown) => {
-          throw unmet(error) ? new Error('Plugin installation is not enabled') : error;
+          throw unmet(error) ? new Error('插件安装未处于启用状态。') : error;
         });
       const row = (
         await tx.query(
@@ -215,7 +215,7 @@ export class SqlPluginOwnerStore implements PluginOwnerStore {
 
   async finalizeReady(limit: number, now: Date): Promise<number> {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500)
-      throw new Error('Plugin owner reconciliation limit is invalid');
+      throw new Error('插件所有者对账数量上限无效。');
     const candidates = await this.engine.query(
       `SELECT i.id FROM plugin_installations i
         WHERE i.observed_state = 'releasing'

@@ -69,7 +69,7 @@ export class CordisNativeManagement {
       idempotencyKey: key
     });
     if (result.installation.packageId !== release.slice(7))
-      throw pluginFail.conflict('The idempotency key belongs to a different package.');
+      throw pluginFail.conflict('该幂等键属于其他插件包。');
     return {
       operationHandle: `native:${result.installation.id}`,
       installationHandle: result.installation.id,
@@ -130,16 +130,16 @@ export class CordisNativeManagement {
   async asset(actor: Actor, id: string, values: unknown): Promise<string> {
     await this.installation(actor, id);
     if (!values || typeof values !== 'object' || Array.isArray(values))
-      throw pluginFail.invalid('Configuration values must be an object.');
+      throw pluginFail.invalid('配置值必须是对象。');
     const fields = values as Record<string, unknown>;
     if (Object.keys(fields).some((key) => key !== 'configurationAsset'))
-      throw pluginFail.invalid('Unknown configuration field.');
+      throw pluginFail.invalid('存在未知的配置字段。');
     const asset = fields['configurationAsset'];
     if (asset === undefined)
       return (await this.options.lifecycle.service.readConfigurationAsset(id, 'desired')) ?? '[]';
     if (asset === null || asset === '') return '[]';
     if (typeof asset !== 'string' || Buffer.byteLength(asset) > 1_000_000)
-      throw pluginFail.invalid('Profile YAML must be a string of at most 1 MB.');
+      throw pluginFail.invalid('Profile YAML 必须是字符串且不超过 1 MB。');
     return asset;
   }
 
@@ -166,7 +166,7 @@ export class CordisNativeManagement {
   ) {
     await this.installation(actor, id);
     if (!Number.isSafeInteger(version) || Number(version) < 1)
-      throw pluginFail.invalid('Current controlVersion is required.');
+      throw pluginFail.invalid('需要提供当前控制版本号。');
     const asset =
       action === 'reset'
         ? '[]'
@@ -186,7 +186,7 @@ export class CordisNativeManagement {
       throw new PluginHttpError(
         409,
         'plugin_management_conflict',
-        `Cordis ${outcome.kind}: ${outcome.fact.code} (${outcome.fact.phase})`
+        `插件操作未完成（${outcome.fact.code} / ${outcome.fact.phase}）。`
       );
     return { ...(await this.configuration(actor, id)), applyOutcome: outcome.kind };
   }
@@ -219,13 +219,11 @@ export class CordisNativeManagement {
       !Number.isSafeInteger(body['expectedControlVersion']) ||
       Number(body['expectedControlVersion']) < 1
     )
-      throw pluginFail.invalid('Current controlVersion is required.');
+      throw pluginFail.invalid('需要提供当前控制版本号。');
     const action = body['action'];
-    if (action !== 'upgrade' && action !== 'rollback')
-      throw pluginFail.invalid('Invalid version action.');
+    if (action !== 'upgrade' && action !== 'rollback') throw pluginFail.invalid('版本操作无效。');
     const target = body[action === 'upgrade' ? 'targetPackageId' : 'rollbackVersionId'];
-    if (typeof target !== 'string' || !target)
-      throw pluginFail.invalid('A target version is required.');
+    if (typeof target !== 'string' || !target) throw pluginFail.invalid('需要指定目标版本。');
     const asset =
       body['values'] === undefined ? undefined : await this.asset(actor, id, body['values']);
     const result = await this.options.lifecycle.service.changeVersion({
@@ -237,7 +235,7 @@ export class CordisNativeManagement {
       ...(action === 'upgrade' ? { targetPackageId: target } : { rollbackVersionId: target })
     });
     if (result.kind === 'failed' || result.kind === 'rejected')
-      throw pluginFail.conflict(`Version change refused: ${result.fact.code}`);
+      throw pluginFail.conflict(`版本切换被拒绝（${result.fact.code}）。`);
     return { data: result };
   }
 
@@ -249,19 +247,14 @@ export class CordisNativeManagement {
       installation.desiredState !== 'disabled' ||
       this.options.bootstrap.installationGeneration(id)
     )
-      throw pluginFail.conflict('Disable and release the plugin before uninstalling.');
+      throw pluginFail.conflict('卸载前请先停用并释放插件。');
     if (!Number.isSafeInteger(version) || Number(version) < 1)
-      throw pluginFail.invalid('Current controlVersion is required.');
+      throw pluginFail.invalid('需要提供当前控制版本号。');
     const associations = await this.options.pool.query(
       "SELECT 1 FROM plugin_instance_associations WHERE installation_id=$1 AND state='active'",
       [id]
     );
-    if (associations.rowCount) throw pluginFail.conflict('Plugin still has a runtime owner.');
-    return this.platform.uninstall(
-      actor.tenantId,
-      id,
-      Number(version),
-      'Cordis administrator uninstall'
-    );
+    if (associations.rowCount) throw pluginFail.conflict('插件仍被运行中的实例占用。');
+    return this.platform.uninstall(actor.tenantId, id, Number(version), '管理员通过 Cordis 卸载');
   }
 }

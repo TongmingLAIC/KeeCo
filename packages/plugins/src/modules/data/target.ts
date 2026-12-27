@@ -102,7 +102,7 @@ export function createDataQueryTarget(options: {
           outcome: signal.aborted ? 'canceled' : 'failed',
           error: {
             code: 'data_query_failed',
-            message: error instanceof Error ? error.message : 'Data query failed'
+            message: `数据查询未完成（${error instanceof Error ? error.message : '未知原因'}）。`
           },
           effectReport: { sideEffect: 'none', completed: false }
         };

@@ -17,7 +17,7 @@ export class NotificationService {
 
   private requireOwner(tenantId: string, userId: string): void {
     if (!validOwner(tenantId, userId))
-      throw new NotificationError('notification_invalid', 'notifications: owner is required');
+      throw new NotificationError('notification_invalid', '缺少通知归属账号。');
   }
 
   async list(tenantId: string, userId: string, limit: number): Promise<ListResult> {
@@ -32,8 +32,7 @@ export class NotificationService {
   async markRead(tenantId: string, userId: string, id: string): Promise<Notification> {
     this.requireOwner(tenantId, userId);
     const trimmed = id.trim();
-    if (trimmed === '')
-      throw new NotificationError('notification_invalid', 'notifications: id is required');
+    if (trimmed === '') throw new NotificationError('notification_invalid', '缺少通知标识。');
     return this.store.markRead(tenantId, userId, trimmed);
   }
 

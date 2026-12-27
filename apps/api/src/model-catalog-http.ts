@@ -27,7 +27,7 @@ export function invalidBody(request: FastifyRequest, reply: FastifyReply): Fasti
   return reply.code(400).send({
     error: {
       code: 'modelhub_invalid_request',
-      message: 'Request body failed validation',
+      message: '模型目录请求无效，请检查填写内容。',
       requestId: request.id
     }
   });
@@ -41,7 +41,7 @@ export function invalidQuery(
   return reply.code(400).send({
     error: {
       code: 'modelhub_invalid_request',
-      message: `Missing required query parameter: ${name}`,
+      message: `缺少必需的查询参数：${name}`,
       requestId: request.id
     }
   });

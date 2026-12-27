@@ -98,8 +98,8 @@ export function pinManifestRelease(
           '.spec.dependencies.' +
           alias +
           (selected.length
-            ? ': ambiguous installed dependency'
-            : ': no compatible installed dependency'),
+            ? '：已安装的依赖不唯一，请只保留一个兼容版本'
+            : '：没有兼容的已安装依赖'),
         'manifest_dependency_unresolved'
       );
     const { row, release, exported } = selected[0]!;
@@ -122,7 +122,7 @@ export function pinManifestRelease(
       if (use.dependency && !available.get(use.dependency)?.members.includes(use.target))
         throw new StandardPluginError(
           'conflict',
-          member.key + '.spec.uses.' + use.alias + ': missing ' + use.target,
+          member.key + '.spec.uses.' + use.alias + '：缺少 ' + use.target,
           'manifest_dependency_unresolved'
         );
       return { member: member.key, ...use };

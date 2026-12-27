@@ -198,7 +198,7 @@ export const listRunApprovalsRoute = {
   path: '/api/v1/runs/:runId/approvals',
   operation: 'run.approvals' as const,
   async handler(ctx, { params }) {
-    const { run } = await ownRun(ctx, params, 'Run not found');
+    const { run } = await ownRun(ctx, params, '任务不存在或无权访问。');
     const calls = await ctx.store.listCalls(run.id);
     const bridged = (await ctx.bridgedApprovals?.listApprovals(run.id)) ?? [];
     const now = Date.now();
@@ -247,14 +247,10 @@ export const decideRunApprovalRoute = {
   path: '/api/v1/runs/:runId/approvals/:callId',
   operation: 'run.approval.decide' as const,
   async handler(ctx, { params, body }) {
-    const { run, principal } = await ownRun(ctx, params, 'Run not found');
+    const { run, principal } = await ownRun(ctx, params, '任务不存在或无权访问。');
     const parsed = toolApprovalDecisionSchema.safeParse(body);
     if (!parsed.success)
-      throw new RouteError(
-        400,
-        'INVALID_APPROVAL',
-        'A decision and exact request digest are required'
-      );
+      throw new RouteError(400, 'INVALID_APPROVAL', '请提供审批决定和准确的请求摘要。');
     const decided = await ctx.decide({
       runId: run.id,
       callId: String((params as { callId?: unknown }).callId ?? ''),

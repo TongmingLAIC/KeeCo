@@ -299,7 +299,7 @@ function validateState(
     const rows: readonly StandardState[keyof StandardState][number][] = state[field];
     if (rows === checked?.[field]) continue;
     if (rows.some((row) => row.tenantId !== tenantId))
-      throw new StandardPluginError('conflict', 'Cross-partition standard state');
+      throw new StandardPluginError('conflict', '插件状态与当前分区不一致。');
     if (
       field !== 'imports' &&
       field !== 'controls' &&
@@ -308,12 +308,12 @@ function validateState(
     )
       throw new StandardPluginError('conflict', 'Cross-owner plugin record');
     if (new Set(rows.map(recordId)).size !== rows.length)
-      throw new StandardPluginError('conflict', 'Duplicate standard identity');
+      throw new StandardPluginError('conflict', '存在重复的插件标识。');
     if (
       (field === 'installations' || field === 'imports') &&
       new Set(state[field].map((row) => row.idempotencyKey)).size !== rows.length
     )
-      throw new StandardPluginError('conflict', 'Duplicate idempotency key');
+      throw new StandardPluginError('conflict', '存在重复的幂等键。');
   }
 }
 
@@ -631,7 +631,7 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
       if (after[field] === before[field]) continue;
       const ids = new Set(after[field].map(recordId));
       if (before[field].some((row) => !ids.has(recordId(row))))
-        throw new StandardPluginError('conflict', 'Standard plugin records are never removed');
+        throw new StandardPluginError('conflict', '插件记录不支持直接删除。');
     }
     let changed = false;
     let admissions = false;
@@ -677,7 +677,7 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
       }
       const old = before.packages.find((value) => value.id === row.id)!;
       if (JSON.stringify({ ...old, status: null }) !== JSON.stringify({ ...row, status: null }))
-        throw new StandardPluginError('conflict', 'Plugin package identity is immutable');
+        throw new StandardPluginError('conflict', '插件包标识不可修改。');
       await tx.query('UPDATE plugin_packages SET status = ? WHERE tenant_id = ? AND id = ?', [
         row.status,
         tenantId,
@@ -740,10 +740,7 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
         ]
       );
       if (updated.changes !== 1)
-        throw new StandardPluginError(
-          'cas_conflict',
-          'Installation changed outside this transaction'
-        );
+        throw new StandardPluginError('cas_conflict', '插件安装已在当前事务外发生变化');
     }
     const companions: Companions = {
       revisions: before.revisions,
@@ -772,7 +769,7 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
           ]
         );
         if (written.changes !== 1)
-          throw new StandardPluginError('conflict', 'Companion row belongs to another tenant');
+          throw new StandardPluginError('conflict', '关联记录属于其他企业。');
       }
       if (!stored.size) continue;
       // What a reader of this commit gets: the stored JSON, in companion order.
@@ -939,7 +936,7 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
         ...(installationId ? [installationId] : [])
       ]
     );
-    if (rows.length > 1) throw new StandardPluginError('conflict', 'Ambiguous plugin contribution');
+    if (rows.length > 1) throw new StandardPluginError('conflict', '插件贡献记录不唯一。');
     const row = rows[0];
     if (!row) return null;
     return {
@@ -972,7 +969,10 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
     if (this.options.transitions === 'wait') return this.coordinator.coordinate(key, run);
     const attempt = await this.coordinator.tryCoordinate(key, run);
     if (!attempt.held)
-      throw new StandardPluginError('operation_pending', 'Transition is owned by another process');
+      throw new StandardPluginError(
+        'operation_pending',
+        '该状态变更正由其他进程处理，请稍后重试。'
+      );
     return attempt.value;
   }
 
@@ -981,7 +981,7 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
     after?: { tenantId: string; installationId: string }
   ): Promise<{ tenantId: string; installationId: string }[]> {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)
-      throw new RangeError('Invalid transition scan limit');
+      throw new RangeError('状态变更扫描上限无效。');
     const read = (cursor?: typeof after) =>
       this.engine.query(
         `SELECT tenant_id, id FROM plugin_standard_controls
@@ -1004,7 +1004,7 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
     packageKeys?: readonly string[]
   ): Promise<{ tenantId: string; installationId: string }[]> {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)
-      throw new RangeError('Invalid scan limit');
+      throw new RangeError('扫描上限无效。');
     if (packageKeys?.length === 0) return [];
     const { rows } = await this.engine.query(
       `SELECT i.tenant_id, i.id FROM plugin_installations i
@@ -1056,7 +1056,7 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
     if (result.changes !== 1)
       throw new PluginPlatformError(
         'plugin_not_found',
-        `plugin package ${packageId} not found for content sealing`
+        `未找到插件包 ${packageId}，无法封存内容。`
       );
   }
 
@@ -1098,7 +1098,7 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
           [record.tenantId, record.packageId]
         )
       ).rows[0];
-      if (!pkg) throw new PluginPlatformError('plugin_not_found', 'package not found');
+      if (!pkg) throw new PluginPlatformError('plugin_not_found', '未找到插件包。');
       // Installs on separate processes serialize per package key through the duplicate check and INSERT.
       await tx.lock(
         `plugin-install/${JSON.stringify([record.tenantId, pkg['source_namespace'], pkg['package_key']])}`
@@ -1116,7 +1116,7 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
       if (existing)
         throw new PluginPlatformError(
           'plugin_conflict',
-          `${String(pkg['source_namespace'])}/${String(pkg['package_key'])} is already installed (${String(existing['id'])})`
+          `插件 ${String(pkg['source_namespace'])}/${String(pkg['package_key'])} 已安装（${String(existing['id'])}）。`
         );
       await tx.query(
         `INSERT INTO plugin_installations (id, tenant_id, package_id, scope_kind, scope_id,
@@ -1249,7 +1249,7 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
         if (!live.rows[0])
           throw new PluginPlatformError(
             'plugin_dependency_missing',
-            `dependency ${entry.sourceNamespace}/${entry.packageKey}@${entry.version} is not active in this scope`
+            `依赖 ${entry.sourceNamespace}/${entry.packageKey}@${entry.version} 在当前范围内未生效。`
           );
       }
       const reserved = await tx.query(
@@ -1324,7 +1324,7 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
         if (pinned || legacy)
           throw new PluginPlatformError(
             'plugin_dependency_conflict',
-            `plugin ${String(candidate['source_namespace'])}/${String(candidate['package_key'])} requires this installation`
+            `插件 ${String(candidate['source_namespace'])}/${String(candidate['package_key'])} 依赖此安装。`
           );
       }
       const reserved = await tx.query(

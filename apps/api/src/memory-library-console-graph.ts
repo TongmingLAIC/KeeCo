@@ -14,7 +14,11 @@ interface ConsoleGraphTarget {
 }
 
 function unavailable() {
-  return new RouteError(409, 'console_graph_unavailable', 'The upstream graph cannot be read.');
+  return new RouteError(
+    409,
+    'console_graph_unavailable',
+    '无法从控制台读取全图，请重试或在连接设置中更换令牌。'
+  );
 }
 
 function graphQuery(profile: string) {

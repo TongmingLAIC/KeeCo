@@ -31,7 +31,7 @@ export function registerUIPluginState(
   mountHostRoutes(app, [uiPluginStateRoute], {
     context(request) {
       if (!options.authenticated(request))
-        throw new RouteError(401, 'authentication_required', 'Authentication required.');
+        throw new RouteError(401, 'authentication_required', '请先登录。');
       const entries = options.snapshot();
       return {
         snapshot: createUIPluginStateReader(incarnation, () => entries),
@@ -73,7 +73,7 @@ export function registerUIPluginState(
         }
       };
     },
-    invalid: () => new RouteError(400, 'invalid_request', 'Invalid request.'),
+    invalid: () => new RouteError(400, 'invalid_request', '请求内容无效，请检查后重试。'),
     failure(error) {
       throw error;
     },

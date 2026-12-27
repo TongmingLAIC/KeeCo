@@ -228,7 +228,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
         level: 'warn',
         component: 'api',
         name: 'run.approval_activity_refresh_failed',
-        message: error instanceof Error ? error.message : 'approval activity refresh failed',
+        message: error instanceof Error ? error.message : '审批活动刷新失败。',
         runId: run.id
       } as Parameters<typeof monitor.record>[0]);
     }
@@ -256,7 +256,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
       return reply.code(400).send({
         error: {
           code: 'INVALID_SUBMISSION',
-          message: 'Run submission failed schema validation',
+          message: '任务提交内容无效，请检查后重试。',
           requestId: request.id
         }
       });
@@ -274,7 +274,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
       return reply.code(refusalStatus(submitted.reason)).send({
         error: {
           code: 'RUN_REFUSED',
-          message: `Run submission refused: ${submitted.reason} (${submitted.message})`,
+          message: `任务提交被拒绝：${submitted.reason}（${submitted.message}）`,
           requestId: request.id
         }
       });
@@ -283,7 +283,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
       return reply.code(409).send({
         error: {
           code: 'IDEMPOTENCY_CONFLICT',
-          message: 'Idempotency key already used with a different request body',
+          message: '该幂等键已用于不同的请求内容，请刷新后重试。',
           requestId: request.id
         }
       });
@@ -323,7 +323,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     const run = await store.getRun(runId);
     if (!run || !visible(request, run)) {
       return reply.code(404).send({
-        error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
+        error: { code: 'RUN_NOT_FOUND', message: '任务不存在或无权访问。', requestId: request.id }
       });
     }
     return { run: toPublic(run) };
@@ -338,7 +338,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     const run = await store.getRun(runId);
     if (!run || !visible(request, run)) {
       return reply.code(404).send({
-        error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
+        error: { code: 'RUN_NOT_FOUND', message: '任务不存在或无权访问。', requestId: request.id }
       });
     }
     // Cursor protocol: on snapshotRequired the client re-reads the run state
@@ -351,7 +351,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     const run = await store.getRun(runId);
     if (!run || !visible(request, run)) {
       return reply.code(404).send({
-        error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
+        error: { code: 'RUN_NOT_FOUND', message: '任务不存在或无权访问。', requestId: request.id }
       });
     }
     const checkpoints = await store.listCheckpoints(runId);
@@ -379,7 +379,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
         : null;
     if (progress == null) {
       return reply.code(404).send({
-        error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
+        error: { code: 'RUN_NOT_FOUND', message: '任务不存在或无权访问。', requestId: request.id }
       });
     }
     return { progress };
@@ -588,7 +588,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
         }
       };
     },
-    invalid: () => new RouteError(400, 'INVALID_APPROVAL', 'The request is not valid'),
+    invalid: () => new RouteError(400, 'INVALID_APPROVAL', '授权请求无效，请刷新后重试。'),
     failure(error) {
       throw error;
     }
@@ -682,7 +682,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     const run = await store.getRun(runId);
     if (!run || !visible(request, run)) {
       return reply.code(404).send({
-        error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
+        error: { code: 'RUN_NOT_FOUND', message: '任务不存在或无权访问。', requestId: request.id }
       });
     }
     const canceled = await service.cancel(runId);
@@ -691,7 +691,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
       return reply.code(code).send({
         error: {
           code: canceled.reason === 'run-missing' ? 'RUN_NOT_FOUND' : 'RUN_TERMINAL',
-          message: `Cancel rejected: ${canceled.reason}`,
+          message: `任务取消失败（${canceled.reason}）。`,
           requestId: request.id
         }
       });
@@ -723,7 +723,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
       return reply.code(400).send({
         error: {
           code: 'INVALID_REWIND',
-          message: 'rewind requires a checkpointId',
+          message: '回退需要提供检查点标识。',
           requestId: request.id
         }
       });
@@ -734,7 +734,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     const scoped = await store.getRun(runId);
     if (!scoped || !visible(request, scoped)) {
       return reply.code(404).send({
-        error: { code: 'RUN_NOT_FOUND', message: 'Run not found', requestId: request.id }
+        error: { code: 'RUN_NOT_FOUND', message: '任务不存在或无权访问。', requestId: request.id }
       });
     }
     monitor.record({

@@ -42,9 +42,12 @@ const updateSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('revoke'), expectedId: z.string().min(1).max(128) })
 ]);
 const unavailable = () =>
-  new RouteError(409, 'console_graph_unavailable', 'The upstream graph cannot be read.');
-const changed = () =>
-  new RouteError(409, 'console_grant_changed', 'The console graph authorization has changed.');
+  new RouteError(
+    409,
+    'console_graph_unavailable',
+    '无法从控制台读取全图，请重试或在连接设置中更换令牌。'
+  );
+const changed = () => new RouteError(409, 'console_grant_changed', '图谱授权已变更，请重新读取。');
 
 interface GraphScope {
   session: StandardMcpSession;

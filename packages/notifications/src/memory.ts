@@ -78,7 +78,7 @@ export class InMemoryNotificationStore implements NotificationStore {
     );
     if (!row)
       return Promise.reject(
-        new NotificationError('notification_not_found', 'notifications: not found')
+        new NotificationError('notification_not_found', '通知不存在或无权访问。')
       );
     const now = this.tick();
     if (row.readAt === null) row.readAt = now;

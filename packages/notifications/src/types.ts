@@ -71,21 +71,21 @@ function runeLength(value: string): number {
  */
 export function validateCreateNotification(input: CreateNotification): CreateNotification {
   if (input.sourceKey !== undefined && (!input.sourceKey.trim() || input.sourceKey.length > 256))
-    throw new NotificationError('notification_invalid', 'notifications: invalid source key');
+    throw new NotificationError('notification_invalid', '通知来源标识无效。');
   const title = input.title.trim();
   if (title === '' || runeLength(title) > 160)
-    throw new NotificationError('notification_invalid', 'notifications: title is required');
+    throw new NotificationError('notification_invalid', '请填写通知标题。');
   let level = input.level.trim();
   if (level === '') level = 'info';
   if (level !== 'info' && level !== 'success' && level !== 'warning' && level !== 'error')
-    throw new NotificationError('notification_invalid', 'notifications: level is invalid');
+    throw new NotificationError('notification_invalid', '通知级别无效。');
   const body = input.body.trim();
   if (runeLength(body) > 2000)
-    throw new NotificationError('notification_invalid', 'notifications: body is too long');
+    throw new NotificationError('notification_invalid', '通知内容过长。');
   const actionLabel = input.actionLabel.trim();
   const actionRoute = input.actionRoute.trim();
   if (runeLength(actionLabel) > 40 || utf8ByteLength(actionRoute) > 512)
-    throw new NotificationError('notification_invalid', 'notifications: action is invalid');
+    throw new NotificationError('notification_invalid', '通知操作配置无效。');
   return { ...input, title, body, level, actionLabel, actionRoute };
 }
 

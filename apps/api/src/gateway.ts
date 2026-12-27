@@ -71,7 +71,7 @@ export function gatewayKeyAdmission(
         : '';
     if (token === '' || !keys) {
       reply.code(401).send({
-        error: { code: 'invalid_api_key', message: 'A valid gateway API key is required.' }
+        error: { code: 'invalid_api_key', message: '需要有效的网关 API Key。' }
       });
       return null;
     }
@@ -83,7 +83,7 @@ export function gatewayKeyAdmission(
       const userId = key.serviceAccountId ?? key.userId ?? '';
       if (userId === '' || (access && !key.recoverable)) {
         reply.code(401).send({
-          error: { code: 'invalid_api_key', message: 'A valid gateway API key is required.' }
+          error: { code: 'invalid_api_key', message: '需要有效的网关 API Key。' }
         });
         return null;
       }
@@ -95,7 +95,11 @@ export function gatewayKeyAdmission(
       const granted = (field: 'modelId' | 'id', value: string) => {
         const model = unique?.find((m) => m[field] === value);
         if (!model)
-          throw new GatewayAuthError('gateway_scope_denied', 403, 'Model is outside the key grant');
+          throw new GatewayAuthError(
+            'gateway_scope_denied',
+            403,
+            '当前 API Key 无权访问所选模型。'
+          );
         return model;
       };
       return {
@@ -115,7 +119,7 @@ export function gatewayKeyAdmission(
         authorizeModel: async (id, protocol) => {
           // Re-read revocation, expiry and scopes immediately before dispatch.
           const current = await keys.verify(token).catch(() => {
-            throw Object.assign(new Error('Gateway key rejected'), {
+            throw Object.assign(new Error('网关 API Key 已失效，请重新创建。'), {
               httpStatus: 401,
               code: 'invalid_api_key'
             });
@@ -127,7 +131,7 @@ export function gatewayKeyAdmission(
             current.tenantId !== key.tenantId ||
             (current.serviceAccountId ?? current.userId ?? '') !== userId
           ) {
-            throw Object.assign(new Error('Gateway key principal changed'), {
+            throw Object.assign(new Error('网关 API Key 的归属已变化，请重新创建。'), {
               httpStatus: 401,
               code: 'invalid_api_key'
             });
@@ -140,7 +144,7 @@ export function gatewayKeyAdmission(
               (m) => m.id === id && m.modelId === granted('id', id).modelId
             )
           )
-            throw new GatewayAuthError('gateway_scope_denied', 403, 'Model access was revoked');
+            throw new GatewayAuthError('gateway_scope_denied', 403, '所选模型的访问权限已撤销。');
         }
       };
     } catch (error) {
@@ -149,7 +153,7 @@ export function gatewayKeyAdmission(
         return null;
       }
       reply.code(401).send({
-        error: { code: 'invalid_api_key', message: 'A valid gateway API key is required.' }
+        error: { code: 'invalid_api_key', message: '需要有效的网关 API Key。' }
       });
       return null;
     }
@@ -193,7 +197,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
         return reply.code(503).send({
           error: {
             code: 'model_dispatch_unavailable',
-            message: 'The gateway inference plane is not composed.'
+            message: '模型推理服务暂不可用，请稍后重试。'
           }
         });
       }
@@ -206,12 +210,12 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
       if (model === '') {
         return reply
           .code(400)
-          .send({ error: { code: 'invalid_request', message: 'model is required.' } });
+          .send({ error: { code: 'invalid_request', message: '请指定要调用的模型。' } });
       }
       const messages = body['messages'] ?? [];
       if (!Array.isArray(messages) || messages.length === 0) {
         return reply.code(400).send({
-          error: { code: 'invalid_request', message: 'messages must be a non-empty array.' }
+          error: { code: 'invalid_request', message: '请提供非空的对话消息列表。' }
         });
       }
       const policy = await options.securityPolicies?.get(actor.tenantId);
@@ -222,7 +226,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
         });
         if (refusal)
           return reply.code(403).send({
-            error: { code: refusal, message: 'Gateway security policy denied the request.' }
+            error: { code: refusal, message: '网关安全策略拒绝此请求。' }
           });
       }
       if (
@@ -237,7 +241,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
         return reply.code(503).send({
           error: {
             code: 'gateway_protocol_unavailable',
-            message: 'This request requires the native model gateway.'
+            message: '此请求需要原生模型网关，请改用非流式请求。'
           }
         });
       // Same mapping as the self gateway: OpenAI wire shape → runtime
@@ -271,7 +275,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
           return reply.code(403).send({
             error: {
               code: 'security_rule_denied',
-              message: 'Gateway security policy denied the response.'
+              message: '网关安全策略拒绝此响应。'
             }
           });
         return reply.send({
@@ -298,13 +302,13 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
           return reply.code(refusal.httpStatus).send({
             error: {
               code: refusal.code,
-              message: 'Gateway API key denied the request.'
+              message: '网关 API Key 拒绝了此请求。'
             }
           });
         return reply.code(502).send({
           error: {
             code: 'model_dispatch_failed',
-            message: `The model dispatch failed: ${error instanceof Error ? error.message : 'unknown'}`
+            message: '模型调用失败，请稍后重试。'
           }
         });
       }
@@ -317,7 +321,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
     return reply.code(405).send({
       error: {
         code: 'method_not_allowed',
-        message: 'POST /api/llm/v1/chat/completions with a gateway API key.'
+        message: '请使用 POST /api/llm/v1/chat/completions 并携带网关 API Key 发起推理。'
       }
     });
   });
@@ -327,7 +331,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
     return reply.code(405).send({
       error: {
         code: 'method_not_allowed',
-        message: 'Use POST for inference on this endpoint.'
+        message: '此端点请使用 POST 发起推理。'
       }
     });
   });
@@ -344,7 +348,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
     return reply.code(405).send({
       error: {
         code: 'method_not_allowed',
-        message: 'Use POST for inference on this endpoint.'
+        message: '此端点请使用 POST 发起推理。'
       }
     });
   });
@@ -361,7 +365,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
     return reply.code(405).send({
       error: {
         code: 'method_not_allowed',
-        message: 'POST /api/llm/v1/models/{model}:generateContent.'
+        message: '请使用 POST /api/llm/v1/models/{model}:generateContent。'
       }
     });
   });
@@ -377,7 +381,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
       if (!match)
         return reply
           .code(400)
-          .send({ error: { code: 'invalid_request', message: 'Unsupported Gemini action.' } });
+          .send({ error: { code: 'invalid_request', message: '不支持的 Gemini 操作。' } });
       return nativeGatewayInference(
         request,
         reply,
@@ -393,7 +397,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
     return reply.code(405).send({
       error: {
         code: 'method_not_allowed',
-        message: 'Use POST for inference on this endpoint.'
+        message: '此端点请使用 POST 发起推理。'
       }
     });
   });
@@ -411,12 +415,12 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
   app.get('/api/llm/anthropic', async (_request, reply) => {
     return reply
       .code(404)
-      .send({ error: { code: 'not_found', message: 'No resource at this BaseURL prefix.' } });
+      .send({ error: { code: 'not_found', message: '此 BaseURL 前缀下没有可用的资源。' } });
   });
   app.get('/api/llm/anthropic/v1', async (_request, reply) => {
     return reply
       .code(404)
-      .send({ error: { code: 'not_found', message: 'No resource at this BaseURL prefix.' } });
+      .send({ error: { code: 'not_found', message: '此 BaseURL 前缀下没有可用的资源。' } });
   });
   registerNativeMediaRoutes(app, '/api/llm/v1', requireKey, options);
   app.post(

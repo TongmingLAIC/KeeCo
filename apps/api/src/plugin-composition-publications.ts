@@ -47,7 +47,7 @@ const entry = z.strictObject({
       } catch {
         ctx.addIssue({
           code: 'custom',
-          message: 'Executable expressions are not allowed in publication JSON'
+          message: '发布配置中不允许使用可执行表达式。'
         });
       }
     })
@@ -94,11 +94,7 @@ export function registerPluginCompositionPublicationRoutes(
     const requireManager = async (request: FastifyRequest) => {
       const actor = options.resolveActor(request);
       if (!actor)
-        throw new PluginHttpError(
-          401,
-          'plugin_management_permission_denied',
-          'Authentication is required.'
-        );
+        throw new PluginHttpError(401, 'plugin_management_permission_denied', '请先登录。');
       assertTenantContext(request, actor.tenantId);
       if (!(await options.authorize(actor, 'tenant.manage'))) throw pluginFail.denied();
       return actor;
@@ -108,7 +104,7 @@ export function registerPluginCompositionPublicationRoutes(
       const actor = await requireManager(request);
       const query = allowedQuery(request, ['tenantId', 'workspaceId']);
       const parsed = workspaceId.safeParse(query['workspaceId']);
-      if (!parsed.success) throw pluginFail.invalid('A workspace ID is required.');
+      if (!parsed.success) throw pluginFail.invalid('需要提供工作区标识。');
       return store.head(executionCompositionScope(actor.tenantId, parsed.data));
     });
 
@@ -116,7 +112,7 @@ export function registerPluginCompositionPublicationRoutes(
       const actor = await requireManager(request);
       if (!verifyArtifact) throw pluginFail.notConfigured();
       const parsed = saveBody.safeParse(request.body);
-      if (!parsed.success) throw pluginFail.invalid('Invalid composition publication.');
+      if (!parsed.success) throw pluginFail.invalid('发布配置内容无效。');
       let locked;
       try {
         const profile = resolveProfile(
@@ -135,18 +131,18 @@ export function registerPluginCompositionPublicationRoutes(
           parsed.data.artifacts.map((pin) => ({ ...pin, tenantId: actor.tenantId }))
         );
       } catch {
-        throw pluginFail.invalid('The composition entries and artifact pins do not match.');
+        throw pluginFail.invalid('组合条目与产物版本不匹配。');
       }
       try {
         for (const pin of locked.artifacts) await verifyArtifact(pin);
       } catch {
-        throw pluginFail.conflict('Executable artifact bytes failed verification.');
+        throw pluginFail.conflict('可执行产物字节校验失败。');
       }
       try {
         await store.save(locked);
       } catch (cause) {
         if (cause instanceof Error && cause.message.includes('Executable artifact'))
-          throw pluginFail.conflict('Executable artifact metadata changed.');
+          throw pluginFail.conflict('可执行产物元数据已变化。');
         throw cause;
       }
       return reply.code(201).send({
@@ -160,7 +156,7 @@ export function registerPluginCompositionPublicationRoutes(
       const actor = await requireManager(request);
       if (!verifyArtifact) throw pluginFail.notConfigured();
       const parsed = publishBody.safeParse(request.body);
-      if (!parsed.success) throw pluginFail.invalid('Invalid composition publication command.');
+      if (!parsed.success) throw pluginFail.invalid('发布指令无效。');
       const profile = await store.get(parsed.data.publicationId);
       if (
         !profile ||
@@ -177,7 +173,7 @@ export function registerPluginCompositionPublicationRoutes(
         apiOwner.publicationId !== profile.publicationId ||
         !(await store.isReady(apiOwner, new Date()))
       )
-        throw pluginFail.conflict('The API admission owner has not prepared this release.');
+        throw pluginFail.conflict('API 准入节点尚未准备好此发布版本。');
       let head;
       try {
         head = await store.publish(
@@ -189,14 +185,14 @@ export function registerPluginCompositionPublicationRoutes(
         );
       } catch (cause) {
         if (cause instanceof Error && cause.message.includes('no ready execution owner'))
-          throw pluginFail.conflict('The release has no ready execution owner.');
+          throw pluginFail.conflict('此发布版本没有就绪的执行节点。');
         if (cause instanceof Error && cause.message.includes('no ready API admission owner'))
-          throw pluginFail.conflict('The API admission owner has not prepared this release.');
+          throw pluginFail.conflict('API 准入节点尚未准备好此发布版本。');
         if (cause instanceof Error && cause.message.includes('Executable artifact'))
-          throw pluginFail.conflict('Executable artifact bytes failed verification.');
+          throw pluginFail.conflict('可执行产物字节校验失败。');
         throw cause;
       }
-      if (!head) throw pluginFail.conflict('The composition pointer changed.');
+      if (!head) throw pluginFail.conflict('组合发布指针已变化。');
       return head;
     });
   });

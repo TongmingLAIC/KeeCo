@@ -3381,3 +3381,79 @@ describe('returning from Android system screens', () => {
     expect(calls).toHaveLength(1);
   });
 });
+
+describe('localized mobile native transport refusals', () => {
+  it('answers the gateway-key import route as unavailable without a carrier', async () => {
+    const response = await handleMobileNativeApiRequest(
+      'POST',
+      '/api/self/v1/maas/providers/import-gateway-key',
+      undefined,
+      {}
+    );
+    expect(response?.status).toBe(503);
+    expect(await response?.json()).toEqual({
+      error: {
+        code: 'mobile_native_unavailable',
+        message: '此功能暂不支持在手机上使用。',
+        path: '/api/self/v1/maas/providers/import-gateway-key'
+      }
+    });
+  });
+
+  it('localizes authorized-model request validation failures', async () => {
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'host.describe'
+        ? describeResult(key, READY_CAPABILITIES, 33)
+        : resultEnvelope(key, {})
+    );
+    const invalidRequests = async (method: string, path: string, body: unknown) => {
+      const response = await handleMobileNativeApiRequest(method, path, undefined, body);
+      expect(response?.status).toBe(400);
+      return (await response?.json()) as { error: { code: string; message: string } };
+    };
+    const expected = {
+      code: 'modelhub_invalid_request',
+      message: '模型目录请求无效，请检查填写内容。'
+    };
+    for (const body of [{ other: 1 }, { modelId: '' }, { modelId: 'a'.repeat(257) }, 'x'])
+      expect((await invalidRequests('POST', '/api/v1/models/check', body)).error).toEqual(expected);
+    expect((await invalidRequests('POST', '/api/self/v1/models/default', {})).error).toEqual(
+      expected
+    );
+    expect((await invalidRequests('POST', '/api/self/v1/maas/providers', 'x')).error).toEqual(
+      expected
+    );
+    expect((await invalidRequests('POST', '/api/self/v1/maas/providers/update', {})).error).toEqual(
+      { code: 'modelhub_invalid_request', message: '缺少必需的查询参数：id' }
+    );
+    expect(
+      (await invalidRequests('POST', '/api/self/v1/maas/providers/update?id=p', 'x')).error
+    ).toEqual(expected);
+    expect(
+      (await invalidRequests('POST', '/api/self/v1/maas/providers/discover-models', {})).error
+    ).toEqual(expected);
+    expect((await invalidRequests('POST', '/api/self/v1/maas/models', 'x')).error).toEqual(
+      expected
+    );
+    expect(
+      (await invalidRequests('POST', '/api/self/v1/maas/models', { status: 'enabled' })).error
+    ).toEqual(expected);
+    expect((await invalidRequests('POST', '/api/self/v1/maas/models/update', {})).error).toEqual({
+      code: 'modelhub_invalid_request',
+      message: '缺少必需的查询参数：id'
+    });
+    expect(
+      (await invalidRequests('POST', '/api/self/v1/maas/models/update?id=m', { status: 'bogus' }))
+        .error
+    ).toEqual(expected);
+    expect(
+      (
+        await invalidRequests('POST', '/api/self/v1/maas/models/update?id=m', {
+          status: 'enabled',
+          extra: 1
+        })
+      ).error
+    ).toEqual(expected);
+    expect(calls.every((call) => call.operation === 'host.describe')).toBe(true);
+  });
+});

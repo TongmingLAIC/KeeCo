@@ -77,7 +77,7 @@ export async function lockDependencies(
     if (visiting.has(coord)) {
       throw new PluginPlatformError(
         'plugin_dependency_cycle',
-        `dependency cycle through ${coord}@${pkg.version}`
+        `存在循环依赖：${coord}@${pkg.version}`
       );
     }
     const priorVersion = locked.get(coord);
@@ -85,7 +85,7 @@ export async function lockDependencies(
       if (priorVersion !== pkg.version) {
         throw new PluginPlatformError(
           'plugin_dependency_conflict',
-          `${coord} required at both ${priorVersion} and ${pkg.version}`
+          `${coord} 同时被要求为 ${priorVersion} 和 ${pkg.version}`
         );
       }
       return; // already locked at the same version
@@ -97,8 +97,8 @@ export async function lockDependencies(
         if (dependency.optional) continue;
         throw new PluginPlatformError(
           'plugin_dependency_missing',
-          `dependency ${dependency.sourceNamespace}/${dependency.packageKey}` +
-            `${dependency.version ? `@${dependency.version}` : ''} is not available`
+          `依赖 ${dependency.sourceNamespace}/${dependency.packageKey}` +
+            `${dependency.version ? `@${dependency.version}` : ''} 不可用`
         );
       }
       await visit(resolved);

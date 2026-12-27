@@ -502,24 +502,18 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
       snapshot.canonicalSpec === null ||
       snapshot.canonicalSpec === undefined
     )
-      throw new WorkflowAuthorityError(
-        'agent_installation_not_found',
-        'The sealed debug snapshot is unavailable'
-      );
+      throw new WorkflowAuthorityError('agent_installation_not_found', '封存的调试快照不可用。');
     if ((this.deps.now?.() ?? new Date()).getTime() >= runtime.expiresAt.getTime())
       throw new WorkflowAuthorityError(
         'agent_release_revoked',
-        'debug runtime revision TTL has passed; recompile before executing'
+        '调试运行时版本已过期，请重新编译后再执行。'
       );
     const parsed = parseExecutableWorkflowSpec(snapshot.canonicalSpec);
     if (
       canonicalizeWorkflowSpec(parsed).digest !== runtime.behaviorDigest ||
       snapshot.behaviorDigest !== runtime.behaviorDigest
     )
-      throw new WorkflowAuthorityError(
-        'agent_pin_drift',
-        'Debug snapshot differs from the sealed behavior'
-      );
+      throw new WorkflowAuthorityError('agent_pin_drift', '调试快照与封存的行为不一致。');
     let candidate = {
       id: snapshot.id,
       candidateDigest: snapshot.viewDigest,
@@ -882,7 +876,7 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
         kind: 'ready',
         outcome: 'failed',
         code: 'workflow_node_input_invalid',
-        message: 'Agent node requires valid model messages'
+        message: 'Agent 节点需要有效的模型消息。'
       };
     const transcript = messages.filter(
       (entry) => entry.role !== 'system'
@@ -986,7 +980,7 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
       )
         prepared.input.admission = {
           code: 'graph_tool_not_allowed',
-          message: 'Tool operation is not declared by this agent node'
+          message: '此 Agent 节点未声明该工具操作。'
         };
       return {
         kind: 'call',
@@ -1006,7 +1000,7 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
         kind: 'ready',
         outcome: 'failed',
         code: 'graph_context_unavailable',
-        message: 'Agent node context assembly is unavailable'
+        message: 'Agent 节点上下文装配暂不可用。'
       };
     const loaded = await this.load(run);
     const definition = loaded?.plan.definition;
@@ -1055,7 +1049,7 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
         kind: 'ready',
         outcome: 'failed',
         code: 'graph_steer_context_unavailable',
-        message: 'Supplementary input was not retained in model context'
+        message: '补充输入未能保留在模型上下文中。'
       };
     return {
       kind: 'call',
@@ -1114,7 +1108,7 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
           if (input.kind !== 'string')
             throw new WorkflowAuthorityError(
               'workflow_node_input_invalid',
-              'JSON parse needs a string'
+              'JSON 解析需要字符串输入。'
             );
           value = parseGraphValue(input.value);
         } else value = { kind: 'string', value: encodeGraphValue(input) };
@@ -1123,7 +1117,7 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
         const input = evaluateGraphExpression(config.input, scope);
         if (config.op === 'join') {
           if (input.kind !== 'array' || input.items.some((item) => item.kind !== 'string'))
-            throw new Error('Text join needs strings');
+            throw new Error('文本拼接需要字符串输入。');
           value = {
             kind: 'string',
             value: input.items
@@ -1131,7 +1125,7 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
               .join(config.separator ?? '')
           };
         } else {
-          if (input.kind !== 'string') throw new Error('Text operation needs a string');
+          if (input.kind !== 'string') throw new Error('文本操作需要字符串输入。');
           const text = input.value;
           if (config.op === 'split')
             value = {
@@ -1174,7 +1168,7 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
         kind: 'ready',
         outcome: 'failed',
         code: 'workflow_node_input_invalid',
-        message: error instanceof Error ? error.message : 'Invalid node input'
+        message: error instanceof Error ? error.message : '节点输入无效。'
       };
     }
   }
@@ -1287,12 +1281,12 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
           )
         )
           input = parseGraphValue(JSON.stringify({ question: run.input.prompt }));
-        else throw new Error('Graph input needs a structured form');
+        else throw new Error('图输入需要结构化形式。');
       } else input = parseGraphValue(run.input.prompt);
     } catch {
       throw new WorkflowAuthorityError(
         'workflow_input_invalid',
-        'graph agent run prompt is not a valid graph input value'
+        '图 Agent 运行提示不是有效的图输入值。'
       );
     }
     return { plan: view.graph.plan, input };
@@ -1737,7 +1731,7 @@ export class WorkflowRuntime {
   }
 
   private requireService(): AgentRunService {
-    if (!this.service) throw new Error('workflow runtime service is not bound');
+    if (!this.service) throw new Error('工作流运行时服务尚未绑定。');
     return this.service;
   }
 

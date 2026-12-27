@@ -80,7 +80,7 @@ export class SqlNotificationStore implements NotificationStore {
         RETURNING ${COLUMNS}`,
       [now, now, id, tenantId, userId]
     );
-    if (!rows[0]) throw new NotificationError('notification_not_found', 'notifications: not found');
+    if (!rows[0]) throw new NotificationError('notification_not_found', '通知不存在或无权访问。');
     return toNotification(rows[0]);
   }
 
@@ -109,8 +109,7 @@ export class SqlNotificationStore implements NotificationStore {
         input.userId
       ]
     );
-    if (!rows[0])
-      throw new NotificationError('notification_not_found', 'notifications: owner not found');
+    if (!rows[0]) throw new NotificationError('notification_not_found', '通知归属账号不可用。');
     return toNotification(rows[0]);
   }
 }

@@ -188,7 +188,7 @@ export function assertRuntimeDependencies(graph: ReturnType<typeof runtimeGraph>
     const { kind, id: name, version } = problem.requires;
     throw new StandardPluginError(
       'conflict',
-      'Required capability ' + kind + '/' + name + '@' + version + ': ' + problem.issue,
+      '缺少所需能力 ' + kind + '/' + name + '@' + version + '：' + problem.issue,
       'manifest_dependency_unresolved'
     );
   }

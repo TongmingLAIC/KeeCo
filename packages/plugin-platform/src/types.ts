@@ -113,7 +113,7 @@ export function assertValidDigest(digest: string): void {
   if (!DIGEST_PATTERN.test(digest)) {
     throw new PluginPlatformError(
       'plugin_conflict',
-      'digest must be sha256:<64 lowercase hex>; content-addressed, never "latest"'
+      'digest 必须是 sha256:<64 位小写十六进制>（content-addressed），禁止使用 "latest"。'
     );
   }
 }

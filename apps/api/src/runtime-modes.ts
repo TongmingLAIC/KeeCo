@@ -25,11 +25,11 @@ export function registerRuntimeModeRoutes(
   mountHostRoutes(app, runtimeModeRoutes, {
     context(request): RuntimeModeRouteContext {
       const principal = requestActor(request);
-      if (!principal) throw new RouteError(401, 'E100002', 'Authentication required');
+      if (!principal) throw new RouteError(401, 'E100002', '请先登录。');
       const { tenantId, userId } = principal;
       return { tenantId, userId, readiness: () => options.resolveReadiness({ tenantId, userId }) };
     },
-    invalid: () => new RouteError(400, 'invalid_request', 'Invalid request'),
+    invalid: () => new RouteError(400, 'invalid_request', '请求内容无效，请检查后重试。'),
     failure(error) {
       throw error;
     }
