@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 import { parse } from 'yaml';
 
 const {
+  on: triggers,
   jobs: { scope }
 } = parse(readFileSync(new URL('../../.github/workflows/verify.yml', import.meta.url), 'utf8'));
 const step = scope.steps[0];
@@ -92,7 +93,7 @@ test('the current hosted gate measures queue time before checkout and defaults t
   );
   assert.equal(
     scope.outputs['backend-runner'],
-    "${{ steps.overflow.outcome == 'success' && steps.overflow.outputs.result == 'true' && vars.HYGON_BACKEND_OVERFLOW == 'true' && 'keeco-hygon-backend' || 'ubuntu-latest' }}"
+    "${{ (steps.backend_canary.outputs.result == 'true' || (steps.overflow.outcome == 'success' && steps.overflow.outputs.result == 'true' && vars.HYGON_BACKEND_OVERFLOW == 'true')) && 'keeco-hygon-backend' || 'ubuntu-latest' }}"
   );
   for (const enabled of ['', 'false', '1']) {
     assert.equal(await route({ enabled, wait: 90, online: false }), false);
@@ -101,6 +102,37 @@ test('the current hosted gate measures queue time before checkout and defaults t
   assert.equal(await route(), true);
   assert.equal(await route({ wait: 61 }), true);
   await assert.rejects(route({ online: false }), /API unavailable/);
+});
+
+test('only a manual main dispatch by a writer can request a backend canary', async () => {
+  const input = triggers.workflow_dispatch.inputs.hygon_backend_canary;
+  assert.equal(input.type, 'boolean');
+  assert.equal(input.default, false);
+  const canary = scope.steps.find((entry) => entry.id === 'backend_canary');
+  assert.equal(
+    canary.if,
+    "github.repository == 'TongmingLAIC/KeeCo' && github.event_name == 'workflow_dispatch' && inputs.hygon_backend_canary"
+  );
+  assert.notEqual(canary['continue-on-error'], true);
+  const invoke = (ref, permission) =>
+    runInNewContext('(async () => {' + canary.with.script + '})()', {
+      context: { ref, actor: 'operator', repo: { owner: 'TongmingLAIC', repo: 'KeeCo' } },
+      github: {
+        rest: {
+          repos: {
+            getCollaboratorPermissionLevel: ({ username }) => {
+              assert.equal(username, 'operator');
+              return { data: { permission } };
+            }
+          }
+        }
+      }
+    });
+  for (const permission of ['write', 'maintain', 'admin'])
+    assert.equal(await invoke('refs/heads/main', permission), true);
+  await assert.rejects(invoke('refs/heads/main', 'read'), /write access/);
+  await assert.rejects(invoke('refs/heads/other', 'admin'), /requires main/);
+  await assert.rejects(invoke('refs/tags/main', 'admin'), /requires main/);
 });
 
 test('trusted branch and membership checks do not extend to arbitrary refs, actors or forks', async () => {

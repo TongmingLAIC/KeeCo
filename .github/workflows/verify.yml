@@ -5,6 +5,11 @@ on:
   pull_request:
   merge_group:
   workflow_dispatch:
+    inputs:
+      hygon_backend_canary:
+        description: Run the backend matrix on 16 GiB Hygon runners for this dispatch (main only)
+        type: boolean
+        default: false
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && github.ref) || github.run_id }}
   # A newer push replaces the waiting run but lets the running one report on its commit.
@@ -21,10 +26,9 @@ jobs:
       pull-requests: read
     outputs:
       build-runner: ${{ steps.overflow.outcome == 'success' && steps.overflow.outputs.result == 'true' && 'keeco-hygon' || 'ubuntu-latest' }}
-      # Opt-in overflow for backend-tests onto the repo-scoped 16 GiB keeco-hygon-backend
-      # runner scale set. Requires HYGON_OVERFLOW=true; unsetting HYGON_BACKEND_OVERFLOW
-      # rolls backend-tests back to ubuntu-latest without affecting build-runner.
-      backend-runner: ${{ steps.overflow.outcome == 'success' && steps.overflow.outputs.result == 'true' && vars.HYGON_BACKEND_OVERFLOW == 'true' && 'keeco-hygon-backend' || 'ubuntu-latest' }}
+      # Only the authorized one-run canary is independent of the normal overflow gates.
+      # Unsetting HYGON_BACKEND_OVERFLOW keeps routine backend jobs on ubuntu-latest.
+      backend-runner: ${{ (steps.backend_canary.outputs.result == 'true' || (steps.overflow.outcome == 'success' && steps.overflow.outputs.result == 'true' && vars.HYGON_BACKEND_OVERFLOW == 'true')) && 'keeco-hygon-backend' || 'ubuntu-latest' }}
       scope: ${{ steps.classify.outputs.scope }}
       prepare: ${{ steps.classify.outputs.prepare }}
       source-checks: ${{ steps.classify.outputs.source-checks }}
@@ -100,6 +104,19 @@ jobs:
               if (review.commit_id === pr.head.sha) approved = true;
             }
             return approved;
+      - id: backend_canary
+        if: github.repository == 'TongmingLAIC/KeeCo' && github.event_name == 'workflow_dispatch' && inputs.hygon_backend_canary
+        timeout-minutes: 1
+        uses: actions/github-script@v8
+        with:
+          script: |
+            if (context.ref !== 'refs/heads/main') throw Error('Backend canary requires main');
+            const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
+              ...context.repo, username: context.actor
+            });
+            if (!['admin', 'maintain', 'write'].includes(data.permission))
+              throw Error('Backend canary requires write access');
+            return true;
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
