@@ -3922,7 +3922,9 @@ it.each(['approved', 'rejected'] as const)(
   'retires native allow and deny settings and resumes one exact always-ask approval after restart (%s)',
   async (decision) => {
     await withFile(async (path) => {
-      let engine = await freshChatHost(path, Date.now());
+      let now = Date.now();
+      const tick = () => ++now;
+      let engine = await freshChatHost(path, tick);
       try {
         await ok(engine.host, 'owner.bootstrap', null);
         await configureModel(engine.host);
@@ -4025,7 +4027,7 @@ it.each(['approved', 'rejected'] as const)(
         }, 'exact tool approval pending');
         expect(pending['capabilityId']).toBe('memory.read');
         await engine.close();
-        engine = await freshChatHost(path, Date.now());
+        engine = await freshChatHost(path, tick);
         engine.http.enqueue({
           kind: 'sse',
           mode: 'auto',
@@ -4038,6 +4040,45 @@ it.each(['approved', 'rejected'] as const)(
             (row) => row['id'] === 'memory.read'
           )
         ).toMatchObject({ mode: 'unset', settingsRevision: 0, canAuthorize: false });
+        // Delay the human decision after restart: recovery must keep waiting on
+        // the pending approval rather than advancing with ABORTED_BEFORE_DISPATCH.
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        expect(engine.http.opened).toHaveLength(0);
+        expect(settledPayloads(await pollEvents(engine.host, sessionId))).toEqual([]);
+        const waitingApprovals = await ok(engine.host, 'run.approvals', { runId });
+        expect(
+          (waitingApprovals['approvals'] as Record<string, unknown>[]).find(
+            (row) => row['callId'] === pending['callId']
+          )
+        ).toMatchObject({ status: 'pending' });
+        // A second restart while the resumed approval is still waiting must also
+        // keep the approval pending without committing a synthetic failed receipt.
+        await engine.close();
+        const midDb = new DatabaseSync(path, { readOnly: true });
+        try {
+          const midRows = midDb
+            .prepare('SELECT call_id FROM agent_call_correlations WHERE run_id = ? AND call_id = ?')
+            .all(runId, 'tool:memory-once');
+          expect(midRows).toEqual([]);
+        } finally {
+          midDb.close();
+        }
+        engine = await freshChatHost(path, tick);
+        engine.http.enqueue({
+          kind: 'sse',
+          mode: 'auto',
+          chunks: [deltaChunk('The memory operation decision was consumed.'), finishChunk()]
+        });
+        await ok(engine.host, 'owner.bootstrap', null);
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        expect(engine.http.opened).toHaveLength(0);
+        expect(settledPayloads(await pollEvents(engine.host, sessionId))).toEqual([]);
+        const stillWaitingApprovals = await ok(engine.host, 'run.approvals', { runId });
+        expect(
+          (stillWaitingApprovals['approvals'] as Record<string, unknown>[]).find(
+            (row) => row['callId'] === pending['callId']
+          )
+        ).toMatchObject({ status: 'pending' });
         expect(
           await ok(engine.host, 'run.approval.decide', {
             runId,
@@ -4060,6 +4101,19 @@ it.each(['approved', 'rejected'] as const)(
             throw new Error(`Approval resume failed: ${JSON.stringify(settled)}`);
           return settled.some((row) => row['status'] === 'succeeded');
         }, 'approved call resumes');
+        expect(engine.http.opened).toHaveLength(1);
+        const body = engine.http.opened[0]!.body;
+        expect(typeof body).toBe('string');
+        const nextMessages = (
+          JSON.parse(body!) as {
+            messages: { role: string; tool_call_id?: string; content?: string }[];
+          }
+        ).messages;
+        const toolMessage = nextMessages.find(
+          (row) => row.role === 'tool' && row.tool_call_id === 'memory-once'
+        );
+        expect(toolMessage?.content).toBeDefined();
+        expect(toolMessage?.content).not.toContain('ABORTED_BEFORE_DISPATCH');
         const approvals = await ok(engine.host, 'run.approvals', { runId });
         expect(
           (approvals['approvals'] as Record<string, unknown>[]).filter(
@@ -4071,6 +4125,39 @@ it.each(['approved', 'rejected'] as const)(
             (row) => row['callId'] === pending['callId']
           )
         ).toMatchObject({ status: decision });
+        const verifyDb = new DatabaseSync(path, { readOnly: true });
+        try {
+          const rows = verifyDb
+            .prepare(
+              'SELECT dispatch_state, receipt_outcome, intent, receipt FROM agent_call_correlations WHERE run_id = ? AND call_id = ?'
+            )
+            .all(runId, 'tool:memory-once') as {
+            dispatch_state: string;
+            receipt_outcome: string;
+            intent: string;
+            receipt: string;
+          }[];
+          expect(rows).toHaveLength(1);
+          const intent = JSON.parse(rows[0]!.intent) as { notDispatched?: boolean };
+          const receipt = JSON.parse(rows[0]!.receipt) as {
+            outcome: string;
+            result?: { isError?: boolean; error?: { info?: { code?: string } } };
+          };
+          if (decision === 'approved') {
+            expect(rows[0]!.dispatch_state).toBe('completed');
+            expect(rows[0]!.receipt_outcome).toBe('succeeded');
+            expect(intent.notDispatched).toBeUndefined();
+            expect(receipt.result?.isError).toBe(false);
+          } else {
+            expect(rows[0]!.dispatch_state).toBe('completed');
+            expect(rows[0]!.receipt_outcome).toBe('failed');
+            expect(intent.notDispatched).toBe(true);
+            expect(receipt.result?.error?.info?.code).toBe('TOOL_APPROVAL_REJECTED');
+            expect(toolMessage?.content).toContain('未获批准');
+          }
+        } finally {
+          verifyDb.close();
+        }
         expect(
           await ok(engine.host, 'capability.mode.set', { ...setting, mode: 'deny' })
         ).toMatchObject({ ok: false, status: 410, code: 'capability_settings_retired' });

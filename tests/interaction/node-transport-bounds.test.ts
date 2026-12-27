@@ -9,8 +9,8 @@ import {
   type NodeMessage
 } from '@keeco/interaction-contracts';
 import {
+  MemoryNodeJournal,
   NodeBrokerClient,
-  NodeJournal,
   NodeRemoteLink,
   NodeWsClient,
   computeHelloOkProof,
@@ -72,22 +72,23 @@ async function startWsServer(options?: {
 function makeClaims(nodeId: string): NodeCredentialClaims {
   return {
     nodeId,
-    credentialId: newEntityId(),
-    workspaceId: newEntityId(),
-    authorityDomain: 'https://control.keeco.test',
-    scope: { kinds: ['browser'], providers: ['browser.local'] },
-    issuedAt: '2026-12-26T00:00:00.000Z',
-    expiresAt: '2027-12-26T00:00:00.000Z'
+    accountId: newEntityId(),
+    deviceId: newEntityId(),
+    kinds: ['browser'],
+    providers: ['playwright'],
+    authorityDomain: 'https://control.keeco.test'
   };
 }
 
-function makeLink(nodeId: string, secret: string): NodeRemoteLink {
+function makeLink(claims: NodeCredentialClaims, secret: string): NodeRemoteLink {
   return new NodeRemoteLink({
-    nodeId,
+    claims,
     secret,
-    authorityDomain: 'https://control.keeco.test',
-    journal: new NodeJournal(),
-    execute: async () => ({ status: 'settled', outcome: { ok: true } })
+    journal: new MemoryNodeJournal(),
+    executor: {
+      execute: async () => ({ execution: 'completed', effect: 'confirmed' })
+    },
+    freshnessMs: 60_000
   });
 }
 
@@ -286,11 +287,12 @@ describe('NodeWsClient transport hardening', () => {
     });
     closers.push(server.close);
 
+    const claims = makeClaims(nodeId);
     const client = new NodeWsClient({
       url: server.url,
-      claims: makeClaims(nodeId),
+      claims,
       secret,
-      link: makeLink(nodeId, secret),
+      link: makeLink(claims, secret),
       maxPayloadBytes: 4096
     });
 
@@ -330,11 +332,12 @@ describe('NodeWsClient transport hardening', () => {
     });
     closers.push(redirector.close);
 
+    const claims = makeClaims(nodeId);
     const client = new NodeWsClient({
       url: redirector.url.replace(/^http:/, 'ws:'),
-      claims: makeClaims(nodeId),
+      claims,
       secret,
-      link: makeLink(nodeId, secret),
+      link: makeLink(claims, secret),
       helloTimeoutMs: 2000
     });
 
@@ -353,11 +356,12 @@ describe('NodeWsClient transport hardening', () => {
     });
     closers.push(stalled.close);
 
+    const claims = makeClaims(nodeId);
     const client = new NodeWsClient({
       url: stalled.url.replace(/^http:/, 'ws:'),
-      claims: makeClaims(nodeId),
+      claims,
       secret,
-      link: makeLink(nodeId, secret),
+      link: makeLink(claims, secret),
       helloTimeoutMs: 120
     });
 

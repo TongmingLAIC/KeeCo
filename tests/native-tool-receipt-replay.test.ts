@@ -77,7 +77,7 @@ async function fixture(
     generation,
     ledger,
     approvals ?? {
-      port: {} as never,
+      port: { listApprovals: async () => [] } as never,
       policy: async () => ({ kind: 'allow' })
     }
   );
@@ -735,7 +735,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
             executionPin: { capability: 'agent_creator_catalog' }
           }
         ],
-        withApproval ? { port: {} as never, policy } : undefined
+        withApproval ? { port: { listApprovals: async () => [] } as never, policy } : undefined
       );
       const execute = (callId: string, name: string) =>
         h.tools.execute({
@@ -1732,7 +1732,10 @@ describe('native tools use durable intent and receipt under the held writer', ()
       seen.push(exec.arguments);
       return { kind: 'allow' as const };
     });
-    const h = await fixture(undefined, [], { port: {} as never, policy });
+    const h = await fixture(undefined, [], {
+      port: { listApprovals: async () => [] } as never,
+      policy
+    });
     const run = vi.fn(async (args: unknown) => args as Record<string, unknown>);
     const prepare = vi.fn(async () => ({ text: `${++hour}:00` }));
     h.tools.register({ ...definition(run), prepare });

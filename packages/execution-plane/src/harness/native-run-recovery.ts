@@ -26,10 +26,12 @@ import {
 } from '@keeco/harness/runtime/types';
 import { supportsFolderWriteRecovery } from '../application-permission-port.js';
 import { nativeInputRecoveryPlan, type NativeInputRecoveryPlan } from './native-model-recovery.js';
+import { validNotDispatchedProofs } from './native-recovery-evidence.js';
 import {
   hasAtomicResourceCommit,
   nativeToolRecoveryPlan,
-  type NativeToolRecoveryPlan
+  type NativeToolRecoveryPlan,
+  type ResumableToolApproval
 } from './native-tool-recovery.js';
 import { nativeTurnRecoveryPlan, type NativeTurnRecoveryPlan } from './native-turn-recovery.js';
 
@@ -72,6 +74,7 @@ export function nativeRecoveryProof(
   readonly tool?: NativeToolRecoveryPlan;
   readonly turn?: NativeTurnRecoveryPlan;
 } {
+  if (!validNotDispatchedProofs(ownership, events, calls)) return { restored: new Set<string>() };
   const input =
     ledger.modelEntryProtocol === 'native-model-entry-v1'
       ? nativeInputRecoveryPlan(ownership, events, inputs, calls, {
@@ -257,7 +260,8 @@ export async function resumeInterruptedRun(
   ledger: RunLedgerPort,
   ownership: SessionOwnershipRecord,
   inputs: readonly RunInputRecord[],
-  recorded: readonly CallCorrelationRecord[]
+  recorded: readonly CallCorrelationRecord[],
+  approvals?: readonly ResumableToolApproval[]
 ): Promise<ReadonlySet<string> | undefined> {
   const events = await agent.session.readHistory();
   const unresolved = foldInputProcessing(events).unresolved;
@@ -274,6 +278,7 @@ export async function resumeInterruptedRun(
   const stopped =
     end?.kind === 'interrupted' || (end?.kind === 'aborted' && end.reason?.kind === 'disposed');
   if (end && !stopped) return;
+  if (!validNotDispatchedProofs(ownership, events, recorded)) return;
   const surfaced = new Set(
     events.flatMap((event) =>
       event.type === 'tool/result' ? [`tool:${event.data.message.source.callId}`] : []
@@ -297,8 +302,31 @@ export async function resumeInterruptedRun(
   if (open.length && !ledger.settleInterruptedCalls) return;
   const calls = await settleInterruptedCalls(ledger, ownership, recorded);
   const byId = new Map(calls.map((call) => [call.callId, call]));
+  const closers = interruptedTurnClosers(events);
+  // Never downgrade an open tool call with a durable approval row into a
+  // generic TOOL_NOT_STARTED prompt that would abandon pending approvals or
+  // invite the model to retry a rejected/expired action under a fresh callId.
+  for (const closer of closers) {
+    if (closer.type !== 'tool/result') continue;
+    const { callId } = closer.data.message.source;
+    if (byId.has(`tool:${callId}`)) continue;
+    const approval = approvals?.find(
+      (row) =>
+        row.runId === ownership.runId &&
+        row.runtimeSessionId === ownership.runtimeSessionId &&
+        row.callId === callId &&
+        (row.status === 'pending' ||
+          row.status === 'approved' ||
+          row.status === 'rejected' ||
+          row.status === 'cancelled')
+    );
+    if (approval)
+      throw new InputReconciliationError(
+        `input_reconciliation_required: run ${ownership.runId} has an unresolved tool approval (${callId}: ${approval.status}) that cannot be closed as not started`
+      );
+  }
   const { session, inbox } = agent;
-  for (const closer of interruptedTurnClosers(events)) {
+  for (const closer of closers) {
     if (closer.type === 'tool/result') {
       const { callId } = closer.data.message.source;
       const call = byId.get(`tool:${callId}`);

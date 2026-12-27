@@ -196,3 +196,16 @@ it.each([
   },
   30000
 );
+
+it('serializes 24 concurrent nested pool reads inside MeetingStore.coordinate without exhausting a tight pool', async () => {
+  const w = await world(2);
+  const nestedReads = await Promise.all(
+    Array.from({ length: 24 }, () =>
+      w.store.coordinate(
+        w.record.sessionId,
+        async () => (await w.pool.query('SELECT 1 AS value')).rows[0].value
+      )
+    )
+  );
+  expect(nestedReads).toEqual(Array(24).fill(1));
+}, 30000);
