@@ -74,7 +74,7 @@ async function legacyPrefs(ownerId: string, modelId: string, voice: string) {
 }
 
 function plansWith(
-  synthesize: KnowledgeSubscriptionPlans['verifyNarration'] = async () => ({ ok: true })
+  synthesize: KnowledgeSubscriptionPlans['verifyNarration'] | null = async () => ({ ok: true })
 ) {
   const admission: LocalPluginAdmission = {
     resolve: async () => ({}) as NonNullable<Awaited<ReturnType<LocalPluginAdmission['resolve']>>>,
@@ -97,7 +97,7 @@ function plansWith(
     { modelId: modelA, name: 'qwen-tts-flash' },
     { modelId: modelB, name: 'glm-voice' }
   ];
-  plans.verifyNarration = synthesize;
+  if (synthesize) plans.verifyNarration = synthesize;
   return plans;
 }
 
@@ -181,6 +181,22 @@ it('leaves a refused voice in the list, marked unproven', async () => {
   expect(voiceList((await savedNarration(plans)).voices)).toEqual([
     { voice: 'Cherry', verified: false }
   ]);
+});
+
+it('answers in the UI language when no host speech route is wired', async () => {
+  const plans = plansWith(null);
+  await plans.initialize();
+  await plans.saveSpeechPrefs(actor, { provider: 'gateway-tts', modelId: modelA, voice: 'Cherry' });
+  const failure = await plans
+    .verifySpeechPrefs(actor, { modelId: modelA, voice: 'Cherry' }, signal())
+    .then(
+      () => undefined,
+      (cause: unknown) => cause
+    );
+  expect(failure).toMatchObject({ statusCode: 422 });
+  const message = (failure as Error).message;
+  expect(message).toContain('语音模型验证失败');
+  expect(message).not.toContain('app_host_speech_unavailable');
 });
 
 it('refuses to prove a voice that was never saved, instead of creating it', async () => {
