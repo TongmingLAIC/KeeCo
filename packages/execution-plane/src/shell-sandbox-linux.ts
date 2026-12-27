@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, opendir, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, opendir, realpath, stat, writeFile } from 'node:fs/promises';
 import { createConnection, createServer, type Server } from 'node:net';
 import { dirname, join } from 'node:path';
 import type { ExecutionGrant } from '@keeco/plugins/composition/libraries/workspace/shell';
@@ -33,11 +33,50 @@ net.createServer((socket) => {
   upstream.on('error', () => socket.destroy());
 }).listen(3128, '127.0.0.1', () => require('node:fs').writeFileSync(process.env.KEECO_PROXY_READY, ''));`;
 
+const withinPath = (target: string, root: string) =>
+  target === root || target.startsWith(root.endsWith('/') ? root : root + '/');
+
+interface MaskedEntry {
+  path: string;
+  directory: boolean;
+}
+
+/** Resolve the bwrap placeholder type for a protected path. Symlinks are resolved to their
+ * target type when that target lies inside a mounted workspace root; dangling or out-of-sandbox
+ * links have no mounted destination to bind over and remain unreachable inside bwrap. */
+async function resolveMaskedEntry(
+  path: string,
+  mountedRoots: readonly string[]
+): Promise<MaskedEntry | null> {
+  let info;
+  try {
+    info = await lstat(path);
+  } catch {
+    return null;
+  }
+  if (!info.isSymbolicLink()) return { path, directory: info.isDirectory() };
+  let target: string;
+  let targetInfo;
+  try {
+    target = await realpath(path);
+    targetInfo = await stat(target);
+  } catch {
+    return null;
+  }
+  if (!mountedRoots.some((root) => withinPath(target, root))) return null;
+  return { path, directory: targetInfo.isDirectory() };
+}
+
 /** Existing entries below a directory whose name is protected. bwrap has no name rules, so
  * each is covered by an inaccessible placeholder. Entries created during the run are the
  * run's own. */
-async function protectedEntries(directory: string, pattern: RegExp, skip: string) {
-  const found: { path: string; directory: boolean }[] = [];
+async function protectedEntries(
+  directory: string,
+  pattern: RegExp,
+  skip: string,
+  mountedRoots: readonly string[]
+) {
+  const found: MaskedEntry[] = [];
   const walk = async (path: string): Promise<void> => {
     let entries;
     try {
@@ -48,8 +87,16 @@ async function protectedEntries(directory: string, pattern: RegExp, skip: string
     for await (const entry of entries) {
       const child = join(path, entry.name);
       if (child === skip) continue;
-      if (pattern.test(entry.name)) found.push({ path: child, directory: entry.isDirectory() });
-      else if (entry.isDirectory()) await walk(child);
+      if (pattern.test(entry.name)) {
+        if (entry.isSymbolicLink()) {
+          const resolved = await resolveMaskedEntry(child, mountedRoots);
+          if (resolved) found.push(resolved);
+        } else {
+          found.push({ path: child, directory: entry.isDirectory() });
+        }
+      } else if (entry.isDirectory()) {
+        await walk(child);
+      }
     }
   };
   await walk(directory);
@@ -104,11 +151,17 @@ export async function bubblewrapArguments(input: {
   await chmod(join(denied, 'directory'), 0);
   const pattern = new RegExp('^(' + grant.protectedNames.join('|') + ')$', 'i');
   const git = join(grant.root, '.git');
-  for (const directory of [grant.root, ...grant.directories.map((d) => d.path)])
-    for (const entry of await protectedEntries(directory, pattern, git))
-      args.push('--ro-bind', join(denied, entry.directory ? 'directory' : 'file'), entry.path);
-  if (grant.repositoryMetadata === 'protected' && existsSync(git))
-    args.push('--ro-bind', join(denied, 'directory'), git);
+  const rawRoots = [grant.root, ...grant.directories.map((d) => d.path)];
+  const mountedRoots = await Promise.all(rawRoots.map((root) => realpath(root).catch(() => root)));
+  const masked = new Set<string>();
+  const mask = (entry: MaskedEntry | null) => {
+    if (!entry || masked.has(entry.path)) return;
+    masked.add(entry.path);
+    args.push('--ro-bind', join(denied, entry.directory ? 'directory' : 'file'), entry.path);
+  };
+  for (const directory of rawRoots)
+    for (const entry of await protectedEntries(directory, pattern, git, mountedRoots)) mask(entry);
+  if (grant.repositoryMetadata === 'protected') mask(await resolveMaskedEntry(git, mountedRoots));
   const env = { ...input.env };
   let argv = input.argv;
   if (input.proxyPort !== undefined) {
