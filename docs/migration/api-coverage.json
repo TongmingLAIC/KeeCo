@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-12-26T12:01:34.578Z",
+  "updatedAt": "2026-12-27T07:49:58.846Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -82,7 +82,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:591",
+        "locator": "apps/api/src/auth.ts:586",
         "route": "POST /api/center/v1/auth/change-password"
       },
       "evidence": [
@@ -513,7 +513,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:535",
+        "locator": "apps/api/src/auth.ts:530",
         "route": "POST /api/center/v1/auth/logout"
       },
       "evidence": [
@@ -849,7 +849,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:564",
+        "locator": "apps/api/src/auth.ts:559",
         "route": "GET /api/center/v1/me"
       },
       "evidence": [
@@ -1273,6 +1273,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tenants-ops.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-invalid-request-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -1382,6 +1386,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tenants-ops.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-invalid-request-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -1809,6 +1817,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/login-host-management.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-invalid-request-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -1850,6 +1862,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/login-host-management.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-invalid-request-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -1887,6 +1903,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-admin-settings.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-invalid-request-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -1924,6 +1944,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-admin-settings.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-invalid-request-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -1961,6 +1985,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-admin-settings.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-invalid-request-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -1998,6 +2026,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-admin-settings.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-invalid-request-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -2149,6 +2181,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tenants-ops.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-invalid-request-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -2190,6 +2226,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/tenant-storage-contract.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-invalid-request-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -2227,6 +2267,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tenants-ops.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-invalid-request-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -2305,6 +2349,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/tenant-storage-contract.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-invalid-request-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -2346,6 +2394,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/tenant-storage-contract.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-invalid-request-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -2967,6 +3019,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/enterprise-codes.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-invalid-request-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -2995,7 +3051,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:348",
+        "locator": "apps/api/src/auth.ts:343",
         "route": "GET /api/public/v1/login-config"
       },
       "evidence": [
@@ -3091,7 +3147,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/native-agent-executions.ts:438",
+        "locator": "apps/api/src/native-agent-executions.ts:440",
         "route": "POST /api/runtime/v1/agent-executions"
       },
       "evidence": [
@@ -3128,7 +3184,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/native-agent-executions.ts:446",
+        "locator": "apps/api/src/native-agent-executions.ts:448",
         "route": "POST /api/runtime/v1/agent-executions/cancel"
       },
       "evidence": [],
@@ -3160,7 +3216,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/native-agent-executions.ts:440",
+        "locator": "apps/api/src/native-agent-executions.ts:442",
         "route": "GET /api/runtime/v1/agent-executions/detail"
       },
       "evidence": [
@@ -3197,7 +3253,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/native-agent-executions.ts:442",
+        "locator": "apps/api/src/native-agent-executions.ts:444",
         "route": "GET /api/runtime/v1/agent-executions/observation"
       },
       "evidence": [],
@@ -3229,7 +3285,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/native-agent-executions.ts:448",
+        "locator": "apps/api/src/native-agent-executions.ts:450",
         "route": "GET /api/runtime/v1/agent-executions/plugins"
       },
       "evidence": [],
@@ -3261,7 +3317,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/native-agent-executions.ts:450",
+        "locator": "apps/api/src/native-agent-executions.ts:452",
         "route": "POST /api/runtime/v1/agent-executions/plugins/revisions"
       },
       "evidence": [],
@@ -3293,7 +3349,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/native-agent-executions.ts:444",
+        "locator": "apps/api/src/native-agent-executions.ts:446",
         "route": "GET /api/runtime/v1/agent-executions/result"
       },
       "evidence": [
@@ -3444,7 +3500,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflow-executions.ts:444",
+        "locator": "apps/api/src/workflow-executions.ts:443",
         "route": "POST /api/runtime/v1/executions/cancel"
       },
       "evidence": [
@@ -3485,7 +3541,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflow-executions.ts:362",
+        "locator": "apps/api/src/workflow-executions.ts:361",
         "route": "GET /api/runtime/v1/executions/delivery"
       },
       "evidence": [
@@ -3520,7 +3576,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflow-executions.ts:379",
+        "locator": "apps/api/src/workflow-executions.ts:378",
         "route": "GET /api/runtime/v1/executions/detail"
       },
       "evidence": [
@@ -3573,7 +3629,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflow-executions.ts:532",
+        "locator": "apps/api/src/workflow-executions.ts:531",
         "route": "GET /api/runtime/v1/executions/effects/resolve"
       },
       "evidence": [
@@ -3614,7 +3670,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflow-executions.ts:541",
+        "locator": "apps/api/src/workflow-executions.ts:540",
         "route": "POST /api/runtime/v1/executions/effects/resolve"
       },
       "evidence": [
@@ -3700,7 +3756,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflow-executions.ts:636",
+        "locator": "apps/api/src/workflow-executions.ts:635",
         "route": "POST /api/runtime/v1/executions/question-answer"
       },
       "evidence": [
@@ -3741,7 +3797,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflow-executions.ts:424",
+        "locator": "apps/api/src/workflow-executions.ts:423",
         "route": "GET /api/runtime/v1/executions/result"
       },
       "evidence": [
@@ -3782,7 +3838,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflow-executions.ts:626",
+        "locator": "apps/api/src/workflow-executions.ts:625",
         "route": "POST /api/runtime/v1/executions/signals"
       },
       "evidence": [
@@ -3823,7 +3879,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflow-executions.ts:647",
+        "locator": "apps/api/src/workflow-executions.ts:646",
         "route": "POST /api/runtime/v1/human-tasks/decisions"
       },
       "evidence": [
@@ -4330,6 +4386,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/cordis-business-acceptance.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-invalid-request-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -9413,7 +9473,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:566",
+        "locator": "apps/api/src/auth.ts:561",
         "route": "GET /api/self/v1/profile"
       },
       "evidence": [
@@ -10553,13 +10613,17 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:176",
+        "locator": "apps/api/src/auth.ts:171",
         "route": "POST /api/v1/account/credentials"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/personal-enrollment.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-invalid-request-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -10588,7 +10652,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:216",
+        "locator": "apps/api/src/auth.ts:211",
         "route": "POST /api/v1/account/credentials/authenticate"
       },
       "evidence": [
@@ -11043,7 +11107,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:259",
+        "locator": "apps/api/src/auth.ts:254",
         "route": "GET /api/v1/account/login-methods"
       },
       "evidence": [
@@ -11078,7 +11142,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:320",
+        "locator": "apps/api/src/auth.ts:315",
         "route": "POST /api/v1/account/login-methods/feishu/unlink"
       },
       "evidence": [
@@ -11139,7 +11203,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:319",
+        "locator": "apps/api/src/auth.ts:314",
         "route": "POST /api/v1/account/password/setup"
       },
       "evidence": [
@@ -11265,7 +11329,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:218",
+        "locator": "apps/api/src/auth.ts:213",
         "route": "GET /api/v1/account/profile"
       },
       "evidence": [
@@ -11896,13 +11960,17 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/native-agent-executions.ts:419",
+        "locator": "apps/api/src/native-agent-executions.ts:421",
         "route": "POST /api/v1/agent-executions/conversation"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/automation-execution.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-invalid-request-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -13044,7 +13112,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/authoring/client/agentWorkflow/components/AgentDraftConversation.tsx",
-          "line": 161,
+          "line": 162,
           "group": "apply",
           "anchor": "/api/v1/agents/draft/conversations/apply"
         }
@@ -13720,7 +13788,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:500",
+        "locator": "apps/api/src/auth.ts:495",
         "route": "POST /api/v1/auth/active"
       },
       "evidence": [
@@ -13987,7 +14055,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:417",
+        "locator": "apps/api/src/auth.ts:412",
         "route": "POST /api/v1/auth/login"
       },
       "evidence": [
@@ -17499,6 +17567,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/personal-enrollment.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-invalid-request-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -22629,7 +22701,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:565",
+        "locator": "apps/api/src/auth.ts:560",
         "route": "GET /api/v1/me"
       },
       "evidence": [
@@ -22717,10 +22789,6 @@
       ],
       "node": null,
       "evidence": [
-        {
-          "kind": "test-locator",
-          "ref": "tests/account-home-isolated.pg.test.ts"
-        },
         {
           "kind": "test-locator",
           "ref": "tests/asset-i18n-roundtrip.test.ts"
@@ -22881,10 +22949,6 @@
       ],
       "node": null,
       "evidence": [
-        {
-          "kind": "test-locator",
-          "ref": "tests/account-home-isolated.pg.test.ts"
-        },
         {
           "kind": "test-locator",
           "ref": "tests/asset-i18n-roundtrip.test.ts"
@@ -25532,7 +25596,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflow-executions.ts:561",
+        "locator": "apps/api/src/workflow-executions.ts:560",
         "route": "GET /api/v1/observability/workflows/attestation"
       },
       "evidence": [],
@@ -25562,7 +25626,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflow-executions.ts:588",
+        "locator": "apps/api/src/workflow-executions.ts:587",
         "route": "POST /api/v1/observability/workflows/attestations"
       },
       "evidence": [],
@@ -25592,7 +25656,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflow-executions.ts:551",
+        "locator": "apps/api/src/workflow-executions.ts:550",
         "route": "GET /api/v1/observability/workflows/evidence-candidate"
       },
       "evidence": [],
@@ -26536,10 +26600,6 @@
       ],
       "node": null,
       "evidence": [
-        {
-          "kind": "test-locator",
-          "ref": "tests/account-home-isolated.pg.test.ts"
-        },
         {
           "kind": "test-locator",
           "ref": "tests/asset-i18n-roundtrip.test.ts"
@@ -31949,7 +32009,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/authoring/client/session/useSessionCreators.ts",
-          "line": 24,
+          "line": 30,
           "group": "commands",
           "anchor": "/api/v1/session-commands"
         }
@@ -33398,7 +33458,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/authoring/client/session/useSessionCreators.ts",
-          "line": 34,
+          "line": 40,
           "group": "jobs",
           "anchor": "/api/v1/sessions/"
         }
@@ -33437,7 +33497,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/authoring/client/session/useSessionCreators.ts",
-          "line": 102,
+          "line": 108,
           "group": "cancel",
           "anchor": "/api/v1/sessions/"
         }
@@ -33472,7 +33532,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/authoring/client/session/useSessionCreators.ts",
-          "line": 72,
+          "line": 78,
           "group": "decide",
           "anchor": "/api/v1/sessions/"
         }
@@ -33507,7 +33567,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/authoring/client/session/useSessionCreators.ts",
-          "line": 226,
+          "line": 232,
           "group": "useSessionCreators",
           "anchor": "/api/v1/sessions/"
         }
@@ -33542,7 +33602,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/authoring/client/session/useSessionCreators.ts",
-          "line": 72,
+          "line": 78,
           "group": "decide",
           "anchor": "/api/v1/sessions/"
         }
@@ -33577,7 +33637,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/authoring/client/session/useSessionCreators.ts",
-          "line": 189,
+          "line": 195,
           "group": "prepare",
           "anchor": "/api/v1/sessions/"
         }
@@ -33612,7 +33672,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/authoring/client/session/useSessionCreators.ts",
-          "line": 125,
+          "line": 131,
           "group": "resume",
           "anchor": "/api/v1/sessions/"
         }
@@ -34480,6 +34540,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/meeting-audio-policy.local.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/meeting-research-native.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -34531,6 +34595,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/meeting-audio-policy.local.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/meeting-research-native.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -34622,7 +34690,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/authoring/client/session/useSessionOptimizations.ts",
-          "line": 19,
+          "line": 20,
           "group": "jobs",
           "anchor": "/api/v1/sessions/"
         }
@@ -34657,7 +34725,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/authoring/client/session/useSessionOptimizations.ts",
-          "line": 56,
+          "line": 57,
           "group": "action",
           "anchor": "/api/v1/sessions/"
         }
@@ -34684,7 +34752,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/authoring/client/session/useSessionOptimizations.ts",
-          "line": 33,
+          "line": 34,
           "group": "catalog",
           "anchor": "/api/v1/sessions/"
         }
@@ -34714,7 +34782,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/authoring/client/session/useSessionOptimizations.ts",
-          "line": 110,
+          "line": 113,
           "group": "result",
           "anchor": "/api/v1/sessions/"
         }
@@ -37750,7 +37818,7 @@
         },
         {
           "file": "src/client/app/plugins/deviceRuntime.tsx",
-          "line": 48,
+          "line": 49,
           "group": "rows",
           "anchor": "/api/v1/standard-plugins/installations"
         },
@@ -39631,6 +39699,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/org-team-membership-isolation.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-invalid-request-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -40569,6 +40641,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/team-spaces.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/api-invalid-request-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -49413,61 +49489,61 @@
       "method": "POST",
       "path": "/api/v1/account/password",
       "matchPath": "/api/v1/account/password",
-      "locator": "apps/api/src/auth.ts:234"
+      "locator": "apps/api/src/auth.ts:229"
     },
     {
       "method": "POST",
       "path": "/api/v1/auth/register",
       "matchPath": "/api/v1/auth/register",
-      "locator": "apps/api/src/auth.ts:368"
+      "locator": "apps/api/src/auth.ts:363"
     },
     {
       "method": "POST",
       "path": "/api/v1/auth/logout",
       "matchPath": "/api/v1/auth/logout",
-      "locator": "apps/api/src/auth.ts:534"
+      "locator": "apps/api/src/auth.ts:529"
     },
     {
       "method": "POST",
       "path": "/api/v1/auth/change-password",
       "matchPath": "/api/v1/auth/change-password",
-      "locator": "apps/api/src/auth.ts:590"
+      "locator": "apps/api/src/auth.ts:585"
     },
     {
       "method": "GET",
       "path": "/api/v1/account/deletion-status",
       "matchPath": "/api/v1/account/deletion-status",
-      "locator": "apps/api/src/auth.ts:603"
+      "locator": "apps/api/src/auth.ts:598"
     },
     {
       "method": "GET",
       "path": "/api/v1/account/closure-status",
       "matchPath": "/api/v1/account/closure-status",
-      "locator": "apps/api/src/auth.ts:612"
+      "locator": "apps/api/src/auth.ts:607"
     },
     {
       "method": "GET",
       "path": "/api/v1/account/closure-preview",
       "matchPath": "/api/v1/account/closure-preview",
-      "locator": "apps/api/src/auth.ts:620"
+      "locator": "apps/api/src/auth.ts:615"
     },
     {
       "method": "POST",
       "path": "/api/v1/account/close",
       "matchPath": "/api/v1/account/close",
-      "locator": "apps/api/src/auth.ts:678"
+      "locator": "apps/api/src/auth.ts:673"
     },
     {
       "method": "POST",
       "path": "/api/v1/account/purge",
       "matchPath": "/api/v1/account/purge",
-      "locator": "apps/api/src/auth.ts:725"
+      "locator": "apps/api/src/auth.ts:720"
     },
     {
       "method": "POST",
       "path": "/api/v1/account/personal-space/delete",
       "matchPath": "/api/v1/account/personal-space/delete",
-      "locator": "apps/api/src/auth.ts:730"
+      "locator": "apps/api/src/auth.ts:725"
     },
     {
       "method": "POST",
@@ -50277,43 +50353,43 @@
       "method": "POST",
       "path": "/api/v1/agent-executions",
       "matchPath": "/api/v1/agent-executions",
-      "locator": "apps/api/src/native-agent-executions.ts:437"
+      "locator": "apps/api/src/native-agent-executions.ts:439"
     },
     {
       "method": "GET",
       "path": "/api/v1/agent-executions/detail",
       "matchPath": "/api/v1/agent-executions/detail",
-      "locator": "apps/api/src/native-agent-executions.ts:439"
+      "locator": "apps/api/src/native-agent-executions.ts:441"
     },
     {
       "method": "GET",
       "path": "/api/v1/agent-executions/observation",
       "matchPath": "/api/v1/agent-executions/observation",
-      "locator": "apps/api/src/native-agent-executions.ts:441"
+      "locator": "apps/api/src/native-agent-executions.ts:443"
     },
     {
       "method": "GET",
       "path": "/api/v1/agent-executions/result",
       "matchPath": "/api/v1/agent-executions/result",
-      "locator": "apps/api/src/native-agent-executions.ts:443"
+      "locator": "apps/api/src/native-agent-executions.ts:445"
     },
     {
       "method": "POST",
       "path": "/api/v1/agent-executions/cancel",
       "matchPath": "/api/v1/agent-executions/cancel",
-      "locator": "apps/api/src/native-agent-executions.ts:445"
+      "locator": "apps/api/src/native-agent-executions.ts:447"
     },
     {
       "method": "GET",
       "path": "/api/v1/agent-executions/plugins",
       "matchPath": "/api/v1/agent-executions/plugins",
-      "locator": "apps/api/src/native-agent-executions.ts:447"
+      "locator": "apps/api/src/native-agent-executions.ts:449"
     },
     {
       "method": "POST",
       "path": "/api/v1/agent-executions/plugins/revisions",
       "matchPath": "/api/v1/agent-executions/plugins/revisions",
-      "locator": "apps/api/src/native-agent-executions.ts:449"
+      "locator": "apps/api/src/native-agent-executions.ts:451"
     },
     {
       "method": "GET",

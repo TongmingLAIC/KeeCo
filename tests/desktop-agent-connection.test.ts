@@ -26,6 +26,10 @@ async function world(
     store = all.forProvider(provider);
   const launches: Parameters<DesktopHostFactory>[0][] = [];
   let cancelCount = 0;
+  let markCancelReady!: () => void;
+  const cancelReady = new Promise<void>((resolve) => {
+    markCancelReady = resolve;
+  });
   const factory: DesktopHostFactory = async (input) => {
     launches.push(input);
     return {
@@ -146,11 +150,12 @@ async function world(
           }
           if (mode === 'lost') throw new Error('transport closed');
           if (mode === 'cancel')
-            await new Promise<void>((_resolve, reject) =>
+            await new Promise<void>((_resolve, reject) => {
               input.signal.addEventListener('abort', () => reject(new Error('aborted')), {
                 once: true
-              })
-            );
+              });
+              markCancelReady();
+            });
           return { state: 'completed', output: 'real task output' };
         },
         cancel: async () => {
@@ -205,6 +210,7 @@ async function world(
     launches,
     input,
     controller,
+    cancelReady,
     canceled: () => cancelCount
   };
 }
@@ -357,8 +363,7 @@ it('does not dispatch when the internal service is anonymous', async () => {
 it('requests cancellation but does not claim an unconfirmed external stop', async () => {
   const w = await world('zcode', 'cancel');
   const result = w.connection.run(w.input);
-  while (!w.launches.length) await new Promise((resolve) => setTimeout(resolve, 10));
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  await w.cancelReady;
   w.controller.abort();
   await expect(result).rejects.toThrow('outcome_unknown');
   expect(w.canceled()).toBe(1);

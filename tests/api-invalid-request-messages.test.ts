@@ -27,7 +27,7 @@ import { registerAgentConvRoutes } from '../apps/api/src/agent-conversations.js'
 import { registerOrganizationTeamCommands } from '../apps/api/src/organization-team-commands.js';
 import { registerAdminRoutes } from '../apps/api/src/admin-surfaces.js';
 import { registerIdentityAuthorizationRoutes } from '../apps/api/src/identity-authorization.js';
-import type { LoginHostStore } from '../apps/api/src/storage/login-host-store.js';
+import type { LoginHostRow, LoginHostStore } from '../apps/api/src/storage/login-host-store.js';
 import type { TenantStore } from '../apps/api/src/storage/tenant-store.js';
 import type { OpsStore } from '../apps/api/src/storage/ops-store.js';
 import type { OrganizationTeamStore } from '../apps/api/src/storage/organization-team-store.js';
@@ -77,7 +77,7 @@ function stubPool(rows: Record<string, unknown>[] = []): Pool {
 }
 
 function memoryLoginHostStore(): LoginHostStore {
-  const row: Record<string, unknown> = {
+  const row: LoginHostRow = {
     id: 'host-1',
     hostname: 'login.example.test',
     display_name: 'Example',
@@ -103,8 +103,8 @@ function memoryLoginHostStore(): LoginHostStore {
     findHostname: async () => undefined,
     hasDefault: async () => true,
     clearDefaults: async () => undefined,
-    insert: async (input: Record<string, unknown>) => ({ ...row, ...input }),
-    update: async (_id: string, input: Record<string, unknown>) => ({ ...row, ...input })
+    insert: async (input: LoginHostRow) => ({ ...row, ...input }),
+    update: async (_id: string, input: LoginHostRow) => ({ ...row, ...input })
   };
   return {
     ...tx,
@@ -124,7 +124,7 @@ describe('localized API validation and authority messages', () => {
       authorizePlatform: async () => true,
       resolveActor: () => ({ tenantId: '', userId: 'platform-admin' })
     });
-    const cases: Array<{ method: 'GET' | 'POST'; url: string; payload?: unknown }> = [
+    const cases: Array<{ method: 'GET' | 'POST'; url: string; payload?: object }> = [
       { method: 'GET', url: '/api/center/v1/settings/login-hosts/detail' },
       { method: 'POST', url: '/api/center/v1/settings/login-hosts', payload: {} },
       { method: 'POST', url: '/api/center/v1/settings/login-hosts/update', payload: {} },
@@ -159,7 +159,7 @@ describe('localized API validation and authority messages', () => {
       authorizePlatform: async () => true,
       resolveActor: () => ({ tenantId: '', userId: 'platform-admin' })
     });
-    const cases: Array<{ method: 'GET' | 'POST'; url: string; payload?: unknown }> = [
+    const cases: Array<{ method: 'GET' | 'POST'; url: string; payload?: object }> = [
       { method: 'GET', url: '/api/center/v1/tenants?page=0' },
       { method: 'POST', url: '/api/center/v1/tenants', payload: {} },
       { method: 'POST', url: '/api/center/v1/tenants/update', payload: {} },
@@ -187,7 +187,7 @@ describe('localized API validation and authority messages', () => {
       authorize: async () => true,
       resolveActor: () => actor
     });
-    const cases: Array<{ method: 'GET' | 'POST'; url: string; payload?: unknown }> = [
+    const cases: Array<{ method: 'GET' | 'POST'; url: string; payload?: object }> = [
       { method: 'GET', url: '/api/public/v1/enterprise-codes/resolve' },
       { method: 'POST', url: '/api/v1/enterprise-codes/redeem', payload: {} },
       { method: 'POST', url: '/api/v1/enterprise-codes/revoke' }
@@ -260,7 +260,7 @@ describe('localized API validation and authority messages', () => {
       } as never,
       resolveActor: () => actor
     });
-    const cases: Array<{ method: 'GET' | 'POST'; url: string; payload?: unknown }> = [
+    const cases: Array<{ method: 'GET' | 'POST'; url: string; payload?: object }> = [
       { method: 'GET', url: '/api/v1/agent-executions/detail' },
       { method: 'POST', url: '/api/v1/agent-executions/cancel?executionID=exec-1', payload: {} },
       { method: 'POST', url: '/api/v1/agent-executions/plugins/revisions', payload: {} },
@@ -353,7 +353,7 @@ describe('localized API validation and authority messages', () => {
       attachments: attachments as never,
       resolveActor: () => actor
     });
-    const validationCases: Array<{ method: 'GET' | 'POST'; url: string; payload?: unknown }> = [
+    const validationCases: Array<{ method: 'GET' | 'POST'; url: string; payload?: object }> = [
       { method: 'POST', url: '/api/v1/agent-attachments', payload: { not: 'multipart' } },
       { method: 'GET', url: '/api/v1/agent-attachments/detail' },
       { method: 'GET', url: '/api/v1/agent-attachments/text' },
@@ -419,7 +419,7 @@ describe('localized API validation and authority messages', () => {
         launch: async () => ({ ok: false, status: 404, code: 'not_found', message: 'x' })
       }
     });
-    const cases: Array<{ method: 'GET' | 'POST'; url: string; payload?: unknown }> = [
+    const cases: Array<{ method: 'GET' | 'POST'; url: string; payload?: object }> = [
       {
         method: 'POST',
         url: '/api/center/v1/ops/runtime-events/actions',

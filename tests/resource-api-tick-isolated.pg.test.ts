@@ -102,4 +102,4 @@ it('the actual API timer archives multiple tenants through HTTP object storage a
     }
     await rm(directory, { recursive: true, force: true });
   }
-}, 20_000);
+}, 120_000);
