@@ -27,5 +27,12 @@ export function officeFailureMessage(reason: unknown, fallback = '文档操作�
     return /[㐀-鿿]/u.test(message) ? message : '修改内容无法提交，请检查所选内容后重试';
   }
   if (code === 'permission_denied' || code === 'forbidden') return '当前没有操作这份文件的权限';
-  return reason instanceof Error ? reason.message : fallback;
+  if (reason instanceof Error) {
+    if (reason.message === 'office_document_changed')
+      return '文档已切换或内容已变化，请重新打开这份文档。';
+    if (reason.message === 'Missing document identity')
+      return '缺少文档标识，无法打开这份文档，请重新选择文件。';
+    return reason.message;
+  }
+  return fallback;
 }
