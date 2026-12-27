@@ -296,10 +296,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
 
     const requireOwners = (): LocalOwnerStore => {
       if (!owners) {
-        throw new TrustedEntryFailure(
-          'trusted_not_initialized',
-          'the trusted identity authority is not initialized'
-        );
+        throw new TrustedEntryFailure('trusted_not_initialized', '受信任身份服务尚未初始化。');
       }
       return owners;
     };
@@ -357,10 +354,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
     const bootstrap: TrustedEntryHandler = async (payload) => {
       const accepted = readBootstrapPayload(payload);
       if (accepted === null) {
-        throw new TrustedEntryFailure(
-          'trusted_payload_invalid',
-          'the entry payload does not match its allowed shape'
-        );
+        throw new TrustedEntryFailure('trusted_payload_invalid', '入口请求内容不符合允许的格式。');
       }
       if (bootstrapInFlight !== null) {
         // Concurrent bootstrap: JOIN the one in-flight attempt — a second
@@ -373,7 +367,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
         if (current === null) {
           throw new TrustedEntryFailure(
             'trusted_entry_failed',
-            'the local host session is no longer active on this engine instance'
+            '本地宿主会话在此实例上已失效，请重新登录。'
           );
         }
         return ownerDisplay(current);
@@ -404,7 +398,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
         } catch {
           sessionToken = null;
           device?.bindOwnerSession();
-          throw new TrustedEntryFailure('trusted_entry_failed', 'the local owner bootstrap failed');
+          throw new TrustedEntryFailure('trusted_entry_failed', '本地账号初始化失败，请重试。');
         }
       })();
       bootstrapInFlight = attempt;
@@ -423,10 +417,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
 
     const current: TrustedEntryHandler = async (payload) => {
       if (payload !== null && payload !== undefined) {
-        throw new TrustedEntryFailure(
-          'trusted_payload_invalid',
-          'the entry payload does not match its allowed shape'
-        );
+        throw new TrustedEntryFailure('trusted_payload_invalid', '入口请求内容不符合允许的格式。');
       }
       const owner = await resolveOwner();
       return owner ? ownerDisplay(owner) : null;
@@ -439,7 +430,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
 
     const contribute = (handlers: MobileEntries) => {
       for (const [name, handler] of handlers) {
-        if (entries.has(name)) throw new Error('Duplicate mobile entry ' + name);
+        if (entries.has(name)) throw new Error('移动端入口重复：' + name);
         entries.set(name, handler);
       }
     };
@@ -533,10 +524,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           let initializeStep = 'identity';
           try {
             if (!facilities.secrets || !hasAadSecretsFace(facilities.secrets))
-              throw new TrustedEntryFailure(
-                'trusted_facility_invalid',
-                'device key storage is unavailable'
-              );
+              throw new TrustedEntryFailure('trusted_facility_invalid', '设备密钥存储暂不可用。');
             owners = await openMobileLocalIdentity(opened, {
               sealer: new MobileSecretsOutboundSealer(facilities.secrets),
               openLegacyProviderSecret: (reference) => facilities.secrets!.open(reference),
@@ -570,14 +558,12 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                   ? {
                       sealSecret: (plaintext: string, aad?: Uint8Array) => {
                         if (!aad) return facilities.secrets!.seal(plaintext);
-                        if (!facilities.secrets!.sealAad)
-                          throw new Error('Bound credential storage unavailable');
+                        if (!facilities.secrets!.sealAad) throw new Error('绑定凭据存储暂不可用。');
                         return facilities.secrets!.sealAad(plaintext, decodeUtf8Bytes(aad));
                       },
                       openSecret: (ref: string, aad?: Uint8Array) => {
                         if (!aad) return facilities.secrets!.open(ref);
-                        if (!facilities.secrets!.openAad)
-                          throw new Error('Bound credential storage unavailable');
+                        if (!facilities.secrets!.openAad) throw new Error('绑定凭据存储暂不可用。');
                         return facilities.secrets!.openAad(ref, decodeUtf8Bytes(aad));
                       }
                     }
@@ -609,7 +595,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               if (!sessionStores) {
                 throw new TrustedEntryFailure(
                   'trusted_not_initialized',
-                  'the trusted session stores are not initialized'
+                  '受信任的会话存储尚未初始化。'
                 );
               }
               return sessionStores;
@@ -866,17 +852,15 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                   .null()
                   .optional()
                   .transform(() => ({})),
-                invalid: refused(new RouteError(400, 'invalid_request', 'Invalid request.')),
+                invalid: refused(
+                  new RouteError(400, 'invalid_request', '请求内容无效，请检查后重试。')
+                ),
                 failure(error) {
                   throw error;
                 },
                 async context() {
                   if (!(await resolveCurrent()))
-                    throw new RouteError(
-                      401,
-                      'authentication_required',
-                      'Authentication required.'
-                    );
+                    throw new RouteError(401, 'authentication_required', '请先登录。');
                   return {
                     snapshot: uiSnapshot,
                     async host(bindings) {
@@ -1161,7 +1145,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               if (!chatServices) {
                 throw new TrustedEntryFailure(
                   'trusted_not_initialized',
-                  'the trusted chat services are not initialized'
+                  '受信任的对话服务尚未初始化。'
                 );
               }
               return chatServices;
@@ -1187,7 +1171,10 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               async () => {
                 const owner = await resolveCurrent();
                 if (!owner)
-                  throw new TrustedEntryFailure('trusted_entry_failed', 'local owner unavailable');
+                  throw new TrustedEntryFailure(
+                    'trusted_entry_failed',
+                    '本地账号暂不可用，请重新登录。'
+                  );
                 const result = await ownerAuthority.ceiling({
                   subject: { kind: 'local-owner', ownerId: owner.ownerId },
                   workspaceId: 'personal'
@@ -1257,7 +1244,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                   if (!connectionServices || !enterpriseFlow) {
                     throw new TrustedEntryFailure(
                       'trusted_not_initialized',
-                      'the account connection lane is not initialized'
+                      '账号连接服务尚未初始化。'
                     );
                   }
                   return {
@@ -1351,7 +1338,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
             )
               throw new TrustedEntryFailure(
                 'trusted_facility_invalid',
-                'local_owner_legacy_key_unverified: unlock or restore the original device keyring and retry'
+                'local_owner_legacy_key_unverified：请解锁或恢复原设备密钥环后重试。'
               );
             throw new TrustedEntryFailure(
               'trusted_facility_invalid',

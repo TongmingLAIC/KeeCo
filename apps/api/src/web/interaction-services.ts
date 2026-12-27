@@ -701,7 +701,7 @@ export async function mountInteractionServices(d: PlatformRoutesScope) {
     return {
       refused: {
         code: 'authorization_revoked',
-        message: 'Resource authorization is unavailable',
+        message: '无法确认资源的使用授权，请重新授权后继续。',
         recovery: 'stop'
       }
     };

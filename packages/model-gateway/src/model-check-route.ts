@@ -21,7 +21,7 @@ export const modelCheckRoute = {
   async handler(ctx, { body }) {
     const modelId = (body as { modelId?: unknown } | null)?.modelId;
     if (modelId !== undefined && (typeof modelId !== 'string' || !modelId.trim()))
-      throw new RouteError(400, 'modelhub_invalid_request', 'Request body failed validation');
+      throw new RouteError(400, 'modelhub_invalid_request', '模型目录请求无效，请检查填写内容。');
     const defaults = await ctx.defaults();
     const identifier = typeof modelId === 'string' ? modelId : defaults.effectiveModelId;
     if (!identifier) {

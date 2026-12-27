@@ -99,7 +99,7 @@ export class SqlControlGate implements ControlGate {
             phase: 'resolve',
             operationId: input.operationId,
             installationId: input.installationId,
-            reason: `idempotency key ${input.idempotencyKey} already names a ${String(prior['kind'])} operation`,
+            reason: `幂等键 ${input.idempotencyKey} 已用于 ${String(prior['kind'])} 操作（already names a ${String(prior['kind'])} operation）`,
             retryable: false
           });
         // The key binds the full intent: the same key with other content is a
@@ -111,7 +111,7 @@ export class SqlControlGate implements ControlGate {
             phase: 'resolve',
             operationId: input.operationId,
             installationId: input.installationId,
-            reason: `idempotency key ${input.idempotencyKey} names a different intent (digest mismatch)`,
+            reason: `幂等键 ${input.idempotencyKey} 已用于不同意图（摘要不匹配，digest mismatch）`,
             retryable: false
           });
         if (prior['settled_at'] !== null) {
@@ -134,7 +134,7 @@ export class SqlControlGate implements ControlGate {
             phase: 'resolve',
             operationId: String(prior['operation_id']),
             installationId: input.installationId,
-            reason: `unsettled operation ${String(prior['operation_id'])} is owned by fence ${String(prior['owner_fence'])}; recovery must adopt it before this process continues it`,
+            reason: `未完成的操作 ${String(prior['operation_id'])} 持有（owned by fence ${String(prior['owner_fence'])}），需要先由恢复流程接管`,
             retryable: false
           });
         // The owner continues under the original reservation: the live
@@ -151,9 +151,9 @@ export class SqlControlGate implements ControlGate {
             phase: 'resolve',
             operationId: String(prior['operation_id']),
             installationId: input.installationId,
-            reason: `unsettled operation ${String(prior['operation_id'])} holds control version ${startVersion}, but the installation is at ${
-              Number.isFinite(liveVersion) ? liveVersion : 'unknown'
-            }; re-submit the intent`,
+            reason: `未完成的操作 ${String(prior['operation_id'])} 持有控制版本 ${startVersion}，但安装当前为 ${
+              Number.isFinite(liveVersion) ? liveVersion : '未知'
+            }，请重新提交意图（re-submit the intent）`,
             retryable: false
           });
         return { controlVersion: startVersion };
@@ -172,7 +172,7 @@ export class SqlControlGate implements ControlGate {
           phase: 'resolve',
           operationId: input.operationId,
           installationId: input.installationId,
-          reason: `control version ${input.expectedControlVersion} is no longer current`,
+          reason: `控制版本 ${input.expectedControlVersion} 已不是最新版本。`,
           retryable: true
         });
       const controlVersion = Number(cas.rows[0]!['control_version']);
@@ -220,7 +220,7 @@ export class SqlControlGate implements ControlGate {
           phase,
           operationId,
           reason:
-            'operation is not live under this fence; it settled, never began, or was adopted elsewhere',
+            '该操作在当前 fence 下不处于活动状态（not live under this fence），可能已结束、尚未开始或已被其他进程接管。',
           retryable: false
         });
       for (const resource of resources ?? [])
@@ -291,7 +291,7 @@ export class SqlControlGate implements ControlGate {
         phase: 'commit',
         operationId,
         installationId: String(row['installation_id']),
-        reason: `installation control version moved from ${String(row['start_control_version'])} to ${String(row['live_control_version'])}; the applied outcome is refused`,
+        reason: `安装控制版本已从 ${String(row['start_control_version'])} 变更为 ${String(row['live_control_version'])}（control version moved），无法提交已应用结果。`,
         retryable: false
       });
     throw new HarnessOperationError({
@@ -299,7 +299,7 @@ export class SqlControlGate implements ControlGate {
       phase: 'commit',
       operationId,
       reason:
-        'operation is not live under this fence; it settled or was adopted elsewhere before this commit',
+        '该操作在当前 fence 下不处于活动状态（not live under this fence），可能在提交前已结束或已被接管。',
       retryable: false
     });
   }
@@ -315,7 +315,7 @@ export class SqlControlGate implements ControlGate {
         [operationId]
       );
       const installationId = identity.rows[0]?.['installation_id'];
-      if (installationId == null) throw new Error('management operation not found');
+      if (installationId == null) throw new Error('未找到插件管理操作记录。');
       // Installation first, then the operation, as begin() takes them. Each
       // is written before it is read, so it stays as read until commit.
       await tx.query('UPDATE plugin_installations SET updated_at = updated_at WHERE id = ?', [
@@ -341,7 +341,7 @@ export class SqlControlGate implements ControlGate {
           code: HarnessErrorCode.operationRevoked,
           phase: 'commit',
           operationId,
-          reason: 'operation is no longer owned and unsettled',
+          reason: '该操作已不再归属当前进程或已结束。',
           retryable: false
         });
       if (
@@ -352,11 +352,11 @@ export class SqlControlGate implements ControlGate {
           phase: 'commit',
           operationId,
           installationId: String(installationId),
-          reason: 'installation changed during candidate preparation',
+          reason: '候选准备期间插件安装已发生变化。',
           retryable: false
         });
       if (outcome.kind !== 'applied')
-        throw new Error('Only applied operations may change effective installation state');
+        throw new Error('只有已应用的操作才能更改插件安装的生效状态。');
       const now = this.now().toISOString();
       await tx.query(
         'UPDATE plugin_installations SET effective_version = effective_version + 1 WHERE id = ?',
@@ -365,7 +365,7 @@ export class SqlControlGate implements ControlGate {
       if (activation.packageChange) {
         const change = activation.packageChange;
         if (installation.rows[0]?.['package_id'] !== change.fromPackageId)
-          throw new Error('package head changed');
+          throw new Error('插件包当前版本已变化。');
         await tx.query(
           `INSERT INTO plugin_installation_versions
             (id, installation_id, package_id, dependency_lock, configuration_asset, publication_id)
@@ -389,8 +389,7 @@ export class SqlControlGate implements ControlGate {
           'SELECT id FROM plugin_configuration_revisions WHERE installation_id = ? AND id = ?',
           [installationId, activation.revisionId]
         );
-        if (revision.rows.length !== 1)
-          throw new Error('activation revision does not belong to installation');
+        if (revision.rows.length !== 1) throw new Error('激活的配置版本不属于此安装。');
         await tx.query(
           `UPDATE plugin_configuration_revisions SET effective_at = NULL
             WHERE installation_id = ? AND id <> ? AND effective_at IS NOT NULL`,
@@ -412,7 +411,7 @@ export class SqlControlGate implements ControlGate {
         instance &&
         (instance.ownerId !== this.options.ownerId || instance.ownerFence !== this.options.fence)
       )
-        throw new Error('activation instance owner does not match operation owner');
+        throw new Error('激活实例的所有者与操作所有者不一致。');
       if (instance || activation.desiredState === 'disabled')
         await tx.query(
           `UPDATE plugin_instance_associations SET state = 'retiring', updated_at = ?
@@ -489,9 +488,9 @@ export class SqlControlGate implements ControlGate {
         code: HarnessErrorCode.controlVersionConflict,
         phase: 'commit',
         installationId,
-        reason: `installation control version is ${
-          row ? Number(row['control_version']) : 'unknown'
-        }, expected ${expectedControlVersion}; refusing to commit against stale durable state`,
+        reason: `安装控制版本为 ${
+          row ? Number(row['control_version']) : '未知'
+        }，期望 ${expectedControlVersion}（expected ${expectedControlVersion}），拒绝基于过期状态提交。`,
         retryable: false
       });
   }

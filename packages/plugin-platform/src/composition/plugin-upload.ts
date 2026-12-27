@@ -12,7 +12,7 @@ export function decodePluginFiles(files: z.infer<typeof pluginFilesSchema>) {
   return files.map((file) => {
     const bytes = Buffer.from(file.contentBase64, 'base64');
     if (bytes.toString('base64') !== file.contentBase64)
-      throw new StandardPluginError('invalid_package', 'Non-canonical base64');
+      throw new StandardPluginError('invalid_package', '文件内容不是规范的 base64 编码。');
     return { path: file.path, content: Uint8Array.from(bytes) };
   });
 }

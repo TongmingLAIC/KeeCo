@@ -105,13 +105,7 @@ export function registerImportRoutes(app: FastifyInstance, options: ImportRoutes
     for (const file of body.files) {
       const content = Buffer.from(file.contentBase64, 'base64');
       if (content.byteLength > 512 * 1024) {
-        return fail(
-          reply,
-          request,
-          400,
-          'INVALID_ECOSYSTEM_BUNDLE',
-          `file too large: ${file.path}`
-        );
+        return fail(reply, request, 400, 'INVALID_ECOSYSTEM_BUNDLE', `文件过大：${file.path}`);
       }
       files.push({
         path: file.path,
@@ -163,22 +157,16 @@ export function registerImportRoutes(app: FastifyInstance, options: ImportRoutes
         request,
         422,
         'ECOSYSTEM_PACKAGE_REJECTED',
-        'Rejected packages are never handed to install admission',
+        '未通过审核的插件包不会进入安装准入。',
         { report: inspected.report }
       );
     }
     if (!options.pluginPlatform || !options.resolveActor) {
-      return fail(
-        reply,
-        request,
-        503,
-        'PLUGIN_PLATFORM_DISABLED',
-        'Install admission is not available on this node'
-      );
+      return fail(reply, request, 503, 'PLUGIN_PLATFORM_DISABLED', '当前节点未提供安装准入服务。');
     }
     const actor = await options.resolveActor(request);
     if (!actor.admin) {
-      return fail(reply, request, 403, 'PLUGIN_UNAUTHORIZED', 'Tenant admin scope required');
+      return fail(reply, request, 403, 'PLUGIN_UNAUTHORIZED', '需要企业管理员权限。');
     }
     try {
       const registered = await options.pluginPlatform.registerPackage(
@@ -203,7 +191,7 @@ export function registerImportRoutes(app: FastifyInstance, options: ImportRoutes
       return reply.code(400).send({
         error: {
           code: 'INVALID_MANIFEST',
-          message: `Manifest rejected: ${inspected.error}`,
+          message: `清单被拒绝：${inspected.error}`,
           requestId: request.id
         }
       });
@@ -238,7 +226,7 @@ export function registerImportRoutes(app: FastifyInstance, options: ImportRoutes
     const record = await store.get({ id: importId });
     if (!record) {
       return reply.code(404).send({
-        error: { code: 'IMPORT_NOT_FOUND', message: 'Import not found', requestId: request.id }
+        error: { code: 'IMPORT_NOT_FOUND', message: '未找到该导入记录。', requestId: request.id }
       });
     }
     return toPublic(record);

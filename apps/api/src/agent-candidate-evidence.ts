@@ -99,14 +99,13 @@ export function registerAgentCandidateEvidenceRoutes(
     try {
       const agentId = query['agentId']?.trim();
       const candidateId = query['candidateId']?.trim();
-      if (!agentId) throw new AgentPlatformError('agent_invalid', 'agentId query is required');
-      if (!candidateId)
-        throw new AgentPlatformError('agent_invalid', 'candidateId query is required');
+      if (!agentId) throw new AgentPlatformError('agent_invalid', '缺少查询参数 agentId。');
+      if (!candidateId) throw new AgentPlatformError('agent_invalid', '缺少查询参数 candidateId。');
       requireServerValidationRequest(request.body);
       if (!options.admission)
         throw new AgentPlatformError(
           'agent_validation_unavailable',
-          'server validation unavailable'
+          '服务端校验暂不可用，请稍后重试。'
         );
       const recorded = await options.admission.validate(who, { agentId, candidateId });
       return recorded.map(toEvidenceView);

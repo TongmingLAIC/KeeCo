@@ -179,4 +179,72 @@ describe('native permission transport', () => {
     await mobileNativeControlResponse(owner, 'POST', '/api/v1/memory/recall-preview', input);
     expect(request).toHaveBeenLastCalledWith('memory.recall.preview', input, {});
   });
+  it('localizes invalid approval and mode payloads with their fixed messages', async () => {
+    const { owner, request } = bridge({});
+    const approval = await mobileNativeControlResponse(
+      owner,
+      'POST',
+      `/api/v1/runs/${id}/approvals/call-1`,
+      { decision: 'approved' }
+    );
+    expect(approval!.status).toBe(400);
+    expect((await approval!.json()).error).toEqual({
+      code: 'INVALID_APPROVAL',
+      message: '请提供审批决定和准确的请求摘要。'
+    });
+    const mode = await mobileNativeControlResponse(
+      owner,
+      'POST',
+      `/api/v1/runs/${id}/approval-mode`,
+      {}
+    );
+    expect(mode!.status).toBe(400);
+    expect((await mode!.json()).error).toEqual({
+      code: 'INVALID_APPROVAL_MODE',
+      message: '权限设置不合法'
+    });
+    expect(request).not.toHaveBeenCalled();
+  });
+  it('localizes memory and permission-activity payload refusals', async () => {
+    const { owner, request } = bridge({});
+    const document = await mobileNativeControlResponse(owner, 'GET', '/api/v1/memory/document');
+    expect(document!.status).toBe(400);
+    expect((await document!.json()).error).toEqual({
+      code: 'memory_invalid',
+      message: '请检查记忆内容。'
+    });
+    const activity = await mobileNativeControlResponse(
+      owner,
+      'GET',
+      '/api/v1/account/permission-activity',
+      undefined,
+      undefined,
+      new URLSearchParams({ scope: 'bogus' })
+    );
+    expect(activity!.status).toBe(400);
+    expect((await activity!.json()).error).toEqual({
+      code: 'invalid_request',
+      message: '请求内容无效，请刷新后重试。'
+    });
+    expect(request).not.toHaveBeenCalled();
+  });
+  it('answers a broken or malformed native owner with the fixed unavailable message', async () => {
+    for (const request of [
+      vi.fn().mockRejectedValue(new Error('down')),
+      vi.fn().mockResolvedValue(null)
+    ]) {
+      const owner = { request } as unknown as MobileNativeBridge;
+      const response = await mobileNativeControlResponse(
+        owner,
+        'POST',
+        `/api/v1/runs/${id}/approvals/call-1`,
+        { requestDigest: digest, decision: 'approved' }
+      );
+      expect(response!.status).toBe(503);
+      expect((await response!.json()).error).toEqual({
+        code: 'control_unavailable',
+        message: '暂时无法读取或更新，请重试。'
+      });
+    }
+  });
 });

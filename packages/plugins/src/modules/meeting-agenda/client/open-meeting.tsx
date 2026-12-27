@@ -123,7 +123,11 @@ export function OpenMeetingButton({
       if (active.current)
         setError(
           cause instanceof Error &&
-            !['Invalid request', 'Request could not be completed'].includes(cause.message)
+            ![
+              'Invalid request',
+              '请求内容无效，请检查后重试。',
+              'Request could not be completed'
+            ].includes(cause.message)
             ? cause.message
             : '无法打开会议，请刷新日程后重试。'
         );

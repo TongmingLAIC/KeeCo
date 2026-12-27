@@ -113,7 +113,7 @@ const assertScopeArray = (value: readonly string[], field: string): void => {
     if (typeof entry !== 'string' || entry.length < 1 || entry.length > 512)
       throw new MachinePrincipalError(
         'machine_principal_invalid',
-        `machine principal: ${field} entries must be strings of 1..512 characters`
+        `机器主体：${field} 的条目必须是 1..512 个字符的字符串。`
       );
   }
 };
@@ -170,35 +170,29 @@ export function principalOfMachineCredential(
   scope: { readonly tenantId: string; readonly workspaceId: string }
 ): ExecutionPrincipal {
   if (credential.subjectKind !== 'service')
-    throw new MachinePrincipalError(
-      'machine_principal_invalid',
-      'machine credentials authorize service subjects only'
-    );
+    throw new MachinePrincipalError('machine_principal_invalid', '机器凭据只能授权服务主体。');
   if (credential.account.id !== credential.subjectId)
     throw new MachinePrincipalError(
       'machine_principal_invalid',
-      'the credential is not bound to the service account it presents'
+      '该凭据未绑定到其声明的服务账号。'
     );
   if (credential.account.status !== 'active')
     throw new MachinePrincipalError(
       'machine_principal_invalid',
-      'the credential is bound to an inactive service account'
+      '该凭据绑定的服务账号已停用（inactive service account）。'
     );
   if (credential.tenantId !== scope.tenantId)
     throw new MachinePrincipalError(
       'machine_principal_invalid',
-      'the credential tenant does not match the target scope'
+      '凭据所属 tenant 与目标范围不一致。'
     );
   if (typeof credential.credentialId !== 'string' || credential.credentialId.length < 1)
-    throw new MachinePrincipalError(
-      'machine_principal_invalid',
-      'the credential carries no non-secret credential reference'
-    );
+    throw new MachinePrincipalError('machine_principal_invalid', '该凭据缺少非机密的凭据引用。');
   const ceiling = scopeCeilingOf(credential.account, 'credential.account');
   if (ceiling.workspaceScope.length > 0 && !ceiling.workspaceScope.includes(scope.workspaceId))
     throw new MachinePrincipalError(
       'machine_principal_invalid',
-      `the service account's workspace scope does not include workspace ${scope.workspaceId}`
+      `服务账号的 workspace scope 不包含工作区 ${scope.workspaceId}。`
     );
   return {
     tenantId: scope.tenantId,
@@ -234,17 +228,14 @@ export function principalOfAcpHostGrant(
   if (grant.tenantId !== scope.tenantId)
     throw new MachinePrincipalError(
       'machine_principal_invalid',
-      'the host grant tenant does not match the target scope'
+      '宿主授权的 tenant 与目标范围不一致。'
     );
   if (typeof grant.grantRef !== 'string' || grant.grantRef.length < 1)
-    throw new MachinePrincipalError(
-      'machine_principal_invalid',
-      'the host admission carries no non-secret grant reference'
-    );
+    throw new MachinePrincipalError('machine_principal_invalid', '宿主准入缺少非机密的授权引用。');
   if (grant.subject.kind === 'user' && grant.scopeCeiling !== null)
     throw new MachinePrincipalError(
       'machine_principal_invalid',
-      'user subjects carry no service-account scope ceiling'
+      '用户主体不能携带服务账号范围上限（no service-account scope ceiling）。'
     );
   const ceiling =
     grant.scopeCeiling === null ? null : scopeCeilingOf(grant.scopeCeiling, 'grant.scopeCeiling');
@@ -252,7 +243,7 @@ export function principalOfAcpHostGrant(
     if (!ceiling.workspaceScope.includes(scope.workspaceId))
       throw new MachinePrincipalError(
         'machine_principal_invalid',
-        `the granted workspace scope does not include workspace ${scope.workspaceId}`
+        `授权的 workspace scope 不包含工作区 ${scope.workspaceId}。`
       );
   }
   return {
@@ -311,8 +302,7 @@ export interface BoundApplicationSource {
 }
 
 export function assertBoundApplicationSources(sources: readonly BoundApplicationSource[]): void {
-  if (!Array.isArray(sources) || sources.length > 128)
-    throw new Error('execution binding: invalid application sources');
+  if (!Array.isArray(sources) || sources.length > 128) throw new Error('执行绑定：应用源无效。');
   const seen = new Set<string>();
   const keys = ['installationId', 'itemId', 'revisionId', 'versionId'] as const;
   for (const source of sources) {
@@ -323,13 +313,11 @@ export function assertBoundApplicationSources(sources: readonly BoundApplication
       Object.keys(source).length !== 5 ||
       Object.keys(source).some((key) => ![...keys, 'artifactDigest'].includes(key))
     )
-      throw new Error('execution binding: invalid application source fields');
+      throw new Error('执行绑定：应用源字段无效。');
     for (const key of keys)
-      if (!isEntityId(source[key]))
-        throw new Error(`execution binding: application source ${key} must be a UUID v7`);
+      if (!isEntityId(source[key])) throw new Error(`执行绑定：应用源 ${key} 必须是 UUID v7。`);
     assertDigest(source.artifactDigest, 'application source artifactDigest');
-    if (seen.has(source.installationId))
-      throw new Error('execution binding: duplicate application source installation');
+    if (seen.has(source.installationId)) throw new Error('执行绑定：应用源安装重复。');
     seen.add(source.installationId);
   }
 }
@@ -693,7 +681,7 @@ const ROW_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{5,127}$/;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 
 function assertRowId(value: string, field: string): void {
-  if (!ROW_ID.test(value)) throw new Error(`execution binding: ${field} malformed row id`);
+  if (!ROW_ID.test(value)) throw new Error(`执行绑定：${field} 的行标识格式无效。`);
 }
 
 /** Opaque bounded string; min/max come from the owning domain (see above). */
@@ -704,9 +692,7 @@ function assertOpaqueString(
   max: number
 ): asserts value is string {
   if (typeof value !== 'string' || value.length < min || value.length > max)
-    throw new Error(
-      `execution binding: ${field} must be a string of ${min}..${max} characters (domain rule)`
-    );
+    throw new Error(`执行绑定：${field} 必须是 ${min}..${max} 个字符的字符串（域规则）。`);
 }
 
 export function accountProofForPrincipal(
@@ -715,8 +701,7 @@ export function accountProofForPrincipal(
   source: PrincipalSource
 ): ExecutionPrincipal['accountAuthentication'] {
   if (value === undefined) {
-    if (source === 'http-device')
-      throw new Error('execution binding: device resource proof required');
+    if (source === 'http-device') throw new Error('执行绑定：缺少设备资源证明。');
     return undefined;
   }
   if (
@@ -726,7 +711,7 @@ export function accountProofForPrincipal(
     !('accountId' in value) ||
     !('kind' in value)
   )
-    throw new Error('execution binding: invalid account authentication provenance');
+    throw new Error('执行绑定：账号认证来源无效。');
   const { accountId } = value;
   assertOpaqueString(accountId, 'account.accountId', 1, 200);
   if (
@@ -747,14 +732,14 @@ export function accountProofForPrincipal(
     const { deviceId, generation } = value;
     assertOpaqueString(deviceId, 'account.deviceId', 1, 200);
     if (typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 1)
-      throw new Error('execution binding: invalid device credential generation');
+      throw new Error('执行绑定：设备凭据代次无效。');
     return { kind: value.kind, accountId, deviceId, generation };
   }
-  throw new Error('execution binding: invalid account authentication provenance');
+  throw new Error('执行绑定：账号认证来源无效。');
 }
 
 function assertDigest(value: string, field: string): void {
-  if (!DIGEST.test(value)) throw new Error(`execution binding: ${field} must be sha256:<64 hex>`);
+  if (!DIGEST.test(value)) throw new Error(`执行绑定：${field} 必须是 sha256:<64 hex>。`);
 }
 
 /** Object keys in a fixed order, so the text survives a store that sorts them. */
@@ -892,12 +877,12 @@ export function buildExecutionBinding(
       !Array.isArray(source.applicationInstructions) ||
       source.applicationInstructions.length > 128
     )
-      throw new Error('execution binding: invalid application instructions');
+      throw new Error('执行绑定：应用指令无效。');
     const seen = new Set<string>();
     for (const instruction of source.applicationInstructions) {
       const reference = appInvocationReferenceSchema.parse(instruction.application);
       if (reference.kind !== 'invocation' || seen.has(reference.capabilityId))
-        throw new Error('execution binding: invalid application instruction identity');
+        throw new Error('执行绑定：应用指令标识无效。');
       seen.add(reference.capabilityId);
       appPackagePathSchema.parse(instruction.entry);
       assertDigest(instruction.artifactDigest, 'application instruction artifactDigest');
@@ -914,7 +899,7 @@ export function buildExecutionBinding(
   // the principal and its (optional) delegation level.
   if (!PRINCIPAL_SOURCES.includes(principal.source))
     throw new Error(
-      `execution binding: principal.source ${String(principal.source)} is not in the frozen provenance vocabulary`
+      `执行绑定：principal.source ${String(principal.source)} 不在冻结的来源词表中（frozen provenance vocabulary）。`
     );
   if (principal.source === 'peer-device') {
     const peer = principal.peerAccess;
@@ -926,12 +911,14 @@ export function buildExecutionBinding(
       !Number.isSafeInteger(peer.revision) ||
       peer.revision < 1
     )
-      throw new Error('execution binding: peer device authorization evidence required');
+      throw new Error(
+        '执行绑定：缺少对端设备授权证据（peer device authorization evidence required）。'
+      );
   }
   if (principal.delegatedBy !== null) {
     if (!PRINCIPAL_SOURCES.includes(principal.delegatedBy.source))
       throw new Error(
-        `execution binding: principal.delegatedBy.source ${String(principal.delegatedBy.source)} is not in the frozen provenance vocabulary`
+        `执行绑定：principal.delegatedBy.source ${String(principal.delegatedBy.source)} 不在冻结的来源词表中（frozen provenance vocabulary）。`
       );
     assertOpaqueString(
       principal.delegatedBy.subject.id,
@@ -955,10 +942,12 @@ export function buildExecutionBinding(
       !['loopback', 'trusted-host'].includes(local.proof.channel) ||
       !Number.isFinite(Date.parse(local.proof.verifiedAt))
     )
-      throw new Error('execution binding: invalid local owner authentication provenance');
+      throw new Error(
+        '执行绑定：本地账号认证来源无效（invalid local owner authentication provenance）。'
+      );
   }
   if (principal.accountAuthentication && (principal.machine || principal.delegatedBy))
-    throw new Error('execution binding: invalid account authentication provenance');
+    throw new Error('执行绑定：账号认证来源无效。');
   accountProofForPrincipal(
     principal.accountAuthentication,
     principal.subject.kind,
@@ -972,21 +961,19 @@ export function buildExecutionBinding(
   const machine = principal.machine ?? null;
   if (machine !== null) {
     if (!isMachinePrincipalSource(principal.source))
-      throw new Error(
-        'execution binding: principal.machine requires a machine-channel principal.source'
-      );
+      throw new Error('执行绑定：principal.machine 需要机器通道的 principal.source。');
     if (principal.subject.kind !== 'service')
-      throw new Error('execution binding: principal.machine requires a service subject');
+      throw new Error('执行绑定：principal.machine 需要服务主体（requires a service subject）。');
     if (machine.method !== principal.source)
       throw new Error(
-        'execution binding: principal.machine.method must equal the principal source channel'
+        '执行绑定：principal.machine.method 必须等于 principal.source 通道（method must equal the principal source channel）。'
       );
     assertOpaqueString(machine.credentialRef, 'principal.machine.credentialRef', 1, 128);
     if (machine.scopeCeiling !== null)
       scopeCeilingOf(machine.scopeCeiling, 'principal.machine.scopeCeiling');
   } else if (isMachinePrincipalSource(principal.source)) {
     throw new Error(
-      `execution binding: principal.source ${principal.source} requires sealed machine authorization facts`
+      `执行绑定：principal.source ${principal.source} 需要封存的机器授权事实（requires sealed machine authorization facts）。`
     );
   }
   if (source.agent !== null) {
@@ -994,7 +981,7 @@ export function buildExecutionBinding(
     assertRowId(agent.agentId, 'agent.agentId');
     assertRowId(agent.installationId, 'agent.installationId');
     if (!Number.isInteger(agent.installationVersion) || agent.installationVersion < 1)
-      throw new Error('execution binding: agent.installationVersion must be a positive integer');
+      throw new Error('执行绑定：agent.installationVersion 必须是正整数。');
     assertRowId(agent.releaseId, 'agent.releaseId');
     assertRowId(agent.revisionId, 'agent.revisionId');
     assertRowId(agent.candidateId, 'agent.candidateId');
@@ -1005,13 +992,13 @@ export function buildExecutionBinding(
       agent.capabilityPolicy !== undefined &&
       (agent.capabilityPolicy !== 'session' || agent.storeInstallation || source.graph)
     )
-      throw new Error('execution binding: invalid agent capability policy');
+      throw new Error('执行绑定：Agent 能力策略无效。');
     if (agent.storeInstallation) {
       if (!isEntityId(agent.installationId))
-        throw new Error('execution binding: store Agent installationId must be a UUID v7');
+        throw new Error('执行绑定：已安装 Agent 的 installationId 必须是 UUID v7。');
       for (const key of ['installationRevisionId', 'itemId', 'versionId'] as const) {
         if (!isEntityId(agent.storeInstallation[key]))
-          throw new Error(`execution binding: agent.storeInstallation.${key} must be a UUID v7`);
+          throw new Error(`执行绑定：agent.storeInstallation.${key} 必须是 UUID v7。`);
       }
       assertDigest(
         agent.storeInstallation.artifactDigest,
@@ -1025,11 +1012,10 @@ export function buildExecutionBinding(
     assertOpaqueString(model.identifier, 'model.identifier', 1, 256);
     assertRowId(model.providerId, 'model.providerId');
     if (model.modelCatalogId === null && model.routeId === null) {
-      if (!model.identifier.includes('/'))
-        throw new Error('execution binding: personal provider address required');
+      if (!model.identifier.includes('/')) throw new Error('执行绑定：缺少个人提供方地址。');
     } else {
       if (model.modelCatalogId === null || model.routeId === null)
-        throw new Error('execution binding: inconsistent catalog identity');
+        throw new Error('执行绑定：目录标识不一致。');
       assertRowId(model.modelCatalogId, 'model.modelCatalogId');
       assertRowId(model.routeId, 'model.routeId');
     }
@@ -1038,7 +1024,7 @@ export function buildExecutionBinding(
       model.routing &&
       (model.routing.version !== 1 || !model.modelCatalogId || !model.routing.protocol)
     )
-      throw new Error('execution binding: invalid logical model reference');
+      throw new Error('执行绑定：逻辑模型引用无效。');
     if (model.parameterProfileDigest !== undefined)
       assertDigest(model.parameterProfileDigest, 'model.parameterProfileDigest');
     if (model.parameterProfileRevision !== undefined)
@@ -1046,16 +1032,15 @@ export function buildExecutionBinding(
     if (model.parameters !== undefined) {
       modelParameterSelectionsSchema.parse(model.parameters);
       if (!model.parameterProfileDigest || !model.parameterProfileRevision)
-        throw new Error('execution binding: model parameters require a profile pin');
+        throw new Error('执行绑定：模型参数需要参数档案固定项。');
     }
     const recomputed = modelSemanticDigest(model);
     if (recomputed !== model.semanticDigest)
-      throw new Error('execution binding: model.semanticDigest does not cover the model facts');
+      throw new Error('执行绑定：model.semanticDigest 未覆盖模型事实。');
   };
   if (source.model !== null) checkModel(source.model);
   if (source.agentDebug) {
-    if (source.agent || !source.graph)
-      throw new Error('debug snapshot requires an isolated graph binding');
+    if (source.agent || !source.graph) throw new Error('调试快照需要隔离的 Graph 绑定。');
     assertRowId(source.agentDebug.agentId, 'agentDebug.agentId');
     assertRowId(source.agentDebug.snapshotId, 'agentDebug.snapshotId');
     assertDigest(source.agentDebug.behaviorDigest, 'agentDebug.behaviorDigest');
@@ -1072,7 +1057,7 @@ export function buildExecutionBinding(
         : !source.agent && !source.agentDebug) ||
       source.model !== null
     )
-      throw new Error('execution binding: graph requires an agent and no implicit primary model');
+      throw new Error('执行绑定：Graph 需要 Agent 且不能隐含主模型。');
     assertBoundGraph(source.graph, checkModel);
   }
   const seen = new Set<string>();
@@ -1088,7 +1073,7 @@ export function buildExecutionBinding(
         source.agentDebug ||
         source.graph)
     )
-      throw new Error('execution binding: invalid automatic session plugin tool');
+      throw new Error('执行绑定：自动会话插件工具无效。');
     if (tool.application !== undefined) {
       appCapabilityDisplaySchema.parse(tool.applicationDisplay);
       const reference = appInvocationReferenceSchema.parse(tool.application);
@@ -1103,7 +1088,7 @@ export function buildExecutionBinding(
         : tool.capability ===
           `app.${reference.kind === 'invocation' ? reference.capabilityId : ''}`;
       if (reference.kind !== 'invocation' || !expectedCapability)
-        throw new Error('execution binding: invalid application capability');
+        throw new Error('执行绑定：应用能力无效。');
       if (
         tool.plugin !== null ||
         tool.cordis ||
@@ -1112,28 +1097,25 @@ export function buildExecutionBinding(
         tool.connector ||
         tool.applicationSources !== undefined
       )
-        throw new Error('execution binding: application capability cannot carry another source');
+        throw new Error('执行绑定：应用能力不能携带其他来源。');
       if (tool.operations.length !== 1 || !tool.schemaDigest)
-        throw new Error(
-          'execution binding: application capability requires an exact operation and schema'
-        );
+        throw new Error('执行绑定：应用能力需要精确的操作与 schema。');
     }
 
     if (tool.applicationDisplay !== undefined && tool.application === undefined)
-      throw new Error('execution binding: application display requires an application capability');
+      throw new Error('执行绑定：应用展示需要应用能力。');
     if (tool.applicationAgent !== undefined && tool.application === undefined)
-      throw new Error('execution binding: application agent requires an application capability');
+      throw new Error('执行绑定：应用 Agent 需要应用能力。');
     if (tool.applicationSources !== undefined)
       assertBoundApplicationSources(tool.applicationSources);
     if (tool.component !== undefined) {
       pluginComponentBindingSchema.parse(tool.component);
-      if (tool.application) throw new Error('execution binding: competing plugin sources');
+      if (tool.application) throw new Error('执行绑定：插件来源冲突。');
     }
     // contracts capabilitySchema id / runSubmit tools: opaque 1..120
     // ('test.echo', 'test.side-effects' are legal values).
     assertOpaqueString(tool.capability, 'tool.capability', 1, 120);
-    if (seen.has(tool.capability))
-      throw new Error(`execution binding: duplicate tool ${tool.capability}`);
+    if (seen.has(tool.capability)) throw new Error(`执行绑定：工具 ${tool.capability} 重复。`);
     seen.add(tool.capability);
     // contracts capabilitySchema version: opaque 1..40 ('unresolved' fits).
     assertOpaqueString(tool.capabilityVersion, 'tool.capabilityVersion', 1, 40);
@@ -1156,12 +1138,12 @@ export function buildExecutionBinding(
       tool.activity !== undefined &&
       !sessionActivitySchema.shape.action.safeParse(tool.activity).success
     )
-      throw new Error('execution binding: tool.activity must be a known activity');
+      throw new Error('执行绑定：tool.activity 必须是已知活动。');
     if (
       tool.sessionRole !== undefined &&
       !sessionToolRoleSchema.safeParse(tool.sessionRole).success
     )
-      throw new Error('execution binding: invalid tool Session role');
+      throw new Error('执行绑定：工具会话角色无效。');
     if (
       tool.operationActivities !== undefined &&
       (typeof tool.operationActivities !== 'object' ||
@@ -1171,12 +1153,12 @@ export function buildExecutionBinding(
           ([name, action]) => !name || !sessionActivitySchema.shape.action.safeParse(action).success
         ))
     )
-      throw new Error('execution binding: tool.operationActivities must contain known activities');
+      throw new Error('执行绑定：tool.operationActivities 必须包含已知活动。');
     // B03 sealed executor facts: epoch is the live registry's snapshot
     // counter (positive integer); digests/ids follow the shared bounds.
     if (tool.executorEpoch !== undefined) {
       if (!Number.isInteger(tool.executorEpoch) || tool.executorEpoch < 1)
-        throw new Error('execution binding: tool.executorEpoch must be a positive integer');
+        throw new Error('执行绑定：tool.executorEpoch 必须是正整数。');
     }
     if (tool.schemaDigest !== undefined) assertDigest(tool.schemaDigest, 'tool.schemaDigest');
     if (tool.publicationId !== undefined)
@@ -1186,10 +1168,11 @@ export function buildExecutionBinding(
     // can never claim both at once. Pin fields follow the workflow runtime's
     // own row-id and sealed-digest rules.
     if (tool.workflow !== undefined) {
-      if (tool.plugin !== null)
-        throw new Error('execution binding: tool.workflow cannot carry plugin facts');
+      if (tool.plugin !== null) throw new Error('执行绑定：工具工作流不能携带插件事实。');
       if (tool.connector !== undefined)
-        throw new Error('execution binding: tool.workflow cannot carry connector facts');
+        throw new Error(
+          '执行绑定：工具工作流不能携带连接器事实（workflow cannot carry connector facts）。'
+        );
       assertRowId(tool.workflow.workflowId, 'tool.workflow.workflowId');
       assertRowId(tool.workflow.runtimeRevisionId, 'tool.workflow.runtimeRevisionId');
       assertDigest(tool.workflow.runtimeRevisionDigest, 'tool.workflow.runtimeRevisionDigest');
@@ -1202,20 +1185,18 @@ export function buildExecutionBinding(
     if (tool.connector !== undefined) {
       const connector = tool.connector;
       if (tool.plugin !== null)
-        throw new Error('execution binding: tool.connector cannot carry plugin facts');
+        throw new Error(
+          '执行绑定：工具连接器不能携带插件事实（connector cannot carry plugin facts）。'
+        );
       const identifier = /^[a-z][a-z0-9-]*$/;
       if (!identifier.test(connector.connectorId))
-        throw new Error(
-          'execution binding: tool.connector.connectorId must be a lowercase identifier'
-        );
+        throw new Error('执行绑定：tool.connector.connectorId 必须是小写标识符。');
       if (connector.storeBinding !== undefined) {
         if (connector.unbound === true || connector.connectionId === null)
-          throw new Error('execution binding: store connector requires an explicit connection');
+          throw new Error('执行绑定：已安装连接器需要明确的连接。');
         for (const key of ['installationId', 'itemId', 'revisionId', 'versionId'] as const)
           if (!isEntityId(connector.storeBinding[key]))
-            throw new Error(
-              `execution binding: tool.connector.storeBinding.${key} must be a UUID v7`
-            );
+            throw new Error(`执行绑定：tool.connector.storeBinding.${key} 必须是 UUID v7。`);
         assertDigest(
           connector.storeBinding.artifactDigest,
           'tool.connector.storeBinding.artifactDigest'
@@ -1229,9 +1210,7 @@ export function buildExecutionBinding(
           connector.ownerId !== undefined ||
           connector.accountLabel !== null
         )
-          throw new Error(
-            'execution binding: unbound connector pin must not carry connection references'
-          );
+          throw new Error('执行绑定：未绑定的连接器固定项不能携带连接引用。');
       } else {
         if (
           typeof connector.connectionId !== 'string' ||
@@ -1239,38 +1218,34 @@ export function buildExecutionBinding(
             connector.connectionId
           )
         )
-          throw new Error('execution binding: tool.connector.connectionId must be a UUID v7');
+          throw new Error('执行绑定：tool.connector.connectionId 必须是 UUID v7。');
         if (
           connector.ownerId !== undefined
             ? !isEntityId(connector.ownerId) || connector.ownerAccountId !== null
             : typeof connector.ownerAccountId !== 'string' || !isEntityId(connector.ownerAccountId)
         )
-          throw new Error('execution binding: tool.connector.ownerAccountId must be a UUID v7');
+          throw new Error('执行绑定：tool.connector.ownerAccountId 必须是 UUID v7。');
         if (typeof connector.accountLabel !== 'string')
-          throw new Error('execution binding: tool.connector.accountLabel must be a string');
+          throw new Error('执行绑定：tool.connector.accountLabel 必须是字符串。');
         assertOpaqueString(connector.accountLabel, 'tool.connector.accountLabel', 1, 200);
       }
       if (connector.visibility !== 'personal' && connector.visibility !== 'organization')
-        throw new Error(
-          'execution binding: tool.connector.visibility must be personal|organization'
-        );
+        throw new Error('执行绑定：tool.connector.visibility 必须是 personal|organization。');
       if (connector.grantedOperations.length === 0)
-        throw new Error('execution binding: tool.connector.grantedOperations must not be empty');
+        throw new Error('执行绑定：tool.connector.grantedOperations 不能为空。');
       for (const operation of connector.grantedOperations)
         if (!identifier.test(operation))
-          throw new Error(
-            'execution binding: tool.connector.grantedOperations entries must be lowercase identifiers'
-          );
+          throw new Error('执行绑定：tool.connector.grantedOperations 的条目必须是小写标识符。');
       const prefix = `connector.${connector.connectorId}.`;
       if (!tool.capability.startsWith(prefix))
-        throw new Error(`execution binding: connector tool capability must start with ${prefix}`);
+        throw new Error(`执行绑定：连接器工具能力必须以 ${prefix} 开头（must start with）。`);
       const operationId = tool.capability.slice(prefix.length);
       if (!identifier.test(operationId))
-        throw new Error(
-          'execution binding: connector tool capability operation segment must be a lowercase identifier'
-        );
+        throw new Error('执行绑定：连接器工具能力的操作段必须是小写标识符。');
       if (!connector.grantedOperations.includes(operationId))
-        throw new Error(`execution binding: connector pin does not grant operation ${operationId}`);
+        throw new Error(
+          `执行绑定：连接器固定项未授予操作 ${operationId}（does not grant operation）。`
+        );
     }
     if (tool.plugin !== null) {
       assertRowId(tool.plugin.installationId, 'tool.plugin.installationId');
@@ -1278,7 +1253,7 @@ export function buildExecutionBinding(
         !Number.isInteger(tool.plugin.installationControlVersion) ||
         tool.plugin.installationControlVersion < 1
       )
-        throw new Error('execution binding: plugin.installationControlVersion must be ≥ 1');
+        throw new Error('执行绑定：plugin.installationControlVersion 必须 ≥ 1。');
       // plugin-platform packageKey schema: opaque 1..256.
       assertOpaqueString(tool.plugin.packageKey, 'tool.plugin.packageKey', 1, 256);
       // Legacy packages use semver while the standard platform uses a full
@@ -1286,7 +1261,7 @@ export function buildExecutionBinding(
       // binding bound is 128 rather than the legacy domain's 64.
       assertOpaqueString(tool.plugin.packageVersion, 'tool.plugin.packageVersion', 1, 128);
       if (tool.plugin.packageVersion === 'latest')
-        throw new Error('execution binding: plugin.packageVersion must be explicit, never latest');
+        throw new Error('执行绑定：plugin.packageVersion 必须是明确版本，不能为 latest。');
       assertDigest(tool.plugin.packageDigest, 'plugin.packageDigest');
       if (tool.plugin.resolutionDigest !== undefined)
         assertDigest(tool.plugin.resolutionDigest, 'plugin.resolutionDigest');
@@ -1307,9 +1282,9 @@ export function buildExecutionBinding(
           'tool.plugin.provider.providerRevisionDigest'
         );
         if (!['platform', 'package', 'skill', 'agent'].includes(provider.kind))
-          throw new Error('execution binding: plugin.provider.kind is invalid');
+          throw new Error('执行绑定：plugin.provider.kind 无效。');
         if (!['builtin', 'http', 'mcp', 'agent'].includes(provider.protocol))
-          throw new Error('execution binding: plugin.provider.protocol is invalid');
+          throw new Error('执行绑定：plugin.provider.protocol 无效。');
         assertOpaqueString(provider.sourceId, 'tool.plugin.provider.sourceId', 1, 256);
         assertOpaqueString(
           provider.sourceRevisionId,
@@ -1333,7 +1308,7 @@ export function buildExecutionBinding(
         'versionId'
       ] as const)
         if (!isEntityId(origin[key]))
-          throw new Error(`execution binding: skill.storeInstallation.${key} must be a UUID v7`);
+          throw new Error(`执行绑定：skill.storeInstallation.${key} 必须是 UUID v7。`);
       assertDigest(origin.artifactDigest, 'skill.storeInstallation.artifactDigest');
       assertDigest(origin.publicationDigest, 'skill.storeInstallation.publicationDigest');
     }

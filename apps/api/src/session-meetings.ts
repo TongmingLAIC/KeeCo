@@ -66,8 +66,9 @@ export function sessionMeetings(
             }
           };
         },
-        invalid: () => new RouteError(400, 'INVALID_REQUEST', 'Invalid request'),
-        crossOrigin: () => new RouteError(403, 'INVALID_REQUEST', 'Invalid request'),
+        invalid: () => new RouteError(400, 'INVALID_REQUEST', '请求内容无效，请检查后重试。'),
+        crossOrigin: () =>
+          new RouteError(403, 'INVALID_REQUEST', '请求来源不受支持，请从当前页面重试。'),
         failure(error) {
           throw error;
         }

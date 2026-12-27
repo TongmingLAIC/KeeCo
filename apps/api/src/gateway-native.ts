@@ -40,7 +40,7 @@ export async function nativeGatewayInference(
     return reply.code(503).send({
       error: {
         code: 'gateway_protocol_unavailable',
-        message: 'The native model gateway is not composed.'
+        message: '原生模型网关暂不可用。'
       }
     });
   let body: Record<string, unknown> | FormData;
@@ -54,7 +54,7 @@ export async function nativeGatewayInference(
     else throw new Error('invalid body');
   } catch {
     return reply.code(400).send({
-      error: { code: 'invalid_request', message: 'A JSON object or multipart body is required.' }
+      error: { code: 'invalid_request', message: '请求体必须是 JSON 对象或 multipart 表单。' }
     });
   }
   const model = modelIdentifier ?? (body instanceof FormData ? body.get('model') : body['model']);
@@ -62,7 +62,7 @@ export async function nativeGatewayInference(
     return reply.code(400).send({
       error: {
         code: 'invalid_request',
-        message: 'model is required.'
+        message: '请指定要调用的模型。'
       }
     });
   const policy = await options.securityPolicies?.get(actor.tenantId);
@@ -89,7 +89,7 @@ export async function nativeGatewayInference(
       return reply.code(tooLarge || refusal === 'body_too_large' ? 413 : 403).send({
         error: {
           code: tooLarge ? 'body_too_large' : refusal,
-          message: 'Gateway security policy denied the request.'
+          message: '网关安全策略拒绝此请求。'
         }
       });
     // Text DLP cannot inspect arbitrary binary or multipart media. Refuse explicitly, never bypass it.
@@ -104,7 +104,7 @@ export async function nativeGatewayInference(
       return reply.code(403).send({
         error: {
           code: 'output_policy_unsupported_transport',
-          message: 'The configured text output policy requires a non-streaming JSON response.'
+          message: '当前文本输出策略仅支持非流式 JSON 响应。'
         }
       });
     if (policy.systemPrompt && !(body instanceof FormData)) {
@@ -178,7 +178,7 @@ export async function nativeGatewayInference(
         return reply.code(403).send({
           error: {
             code: 'security_rule_denied',
-            message: 'Gateway security policy denied the response.'
+            message: '网关安全策略拒绝此响应。'
           }
         });
       }
@@ -260,7 +260,7 @@ export async function nativeGatewayInference(
         ...(code === 'monthly_quota_exceeded'
           ? { type: 'insufficient_quota', retryable: false }
           : {}),
-        message: messages[code] ?? 'The model gateway could not complete this operation.',
+        message: messages[code] ?? '模型网关未能完成此操作，请稍后重试。',
         ...(publicDetails ? { details: publicDetails } : {})
       }
     });

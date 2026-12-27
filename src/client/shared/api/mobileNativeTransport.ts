@@ -2002,7 +2002,7 @@ async function dispatchMobileNativeRequest(
               body['modelId'].length > 256)))
       ) {
         return jsonResponse(400, {
-          error: { code: 'modelhub_invalid_request', message: 'Request body failed validation' }
+          error: { code: 'modelhub_invalid_request', message: '模型目录请求无效，请检查填写内容。' }
         });
       }
       const modelId =
@@ -2021,7 +2021,7 @@ async function dispatchMobileNativeRequest(
         return transportFailureResponse(path);
       return jsonResponse(reply.status, reply.body);
     }
-    const invalidModelRequest = (message = 'Request body failed validation') =>
+    const invalidModelRequest = (message = '模型目录请求无效，请检查填写内容。') =>
       jsonResponse(400, { error: { code: 'modelhub_invalid_request', message } });
     const routed = async (
       operation:
@@ -2107,7 +2107,7 @@ async function dispatchMobileNativeRequest(
     }
     if (route === 'POST /api/self/v1/maas/providers/update') {
       const id = query.get('id');
-      if (!id) return invalidModelRequest('Missing required query parameter: id');
+      if (!id) return invalidModelRequest('缺少必需的查询参数：id');
       if (!isObject(body)) return invalidModelRequest();
       return routed('model.provider.save', {
         providerId: id,
@@ -2135,7 +2135,7 @@ async function dispatchMobileNativeRequest(
       if (!isObject(body)) return invalidModelRequest();
       const updating = route.endsWith('/update');
       const id = query.get('id');
-      if (updating && !id) return invalidModelRequest('Missing required query parameter: id');
+      if (updating && !id) return invalidModelRequest('缺少必需的查询参数：id');
       if ('status' in body) {
         if (!updating || Object.keys(body).length !== 1) return invalidModelRequest();
         const parsed = mobileModelStatusSchema.safeParse({ id, status: body['status'] });

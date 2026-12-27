@@ -93,7 +93,12 @@ async function openMeetingEntries(context: MobileSessionContext) {
           query: { ...query, ...(history ? { history: '1' } : {}) },
           body: command
         }),
-        invalid: { ok: false, status: 400, code: 'INVALID_REQUEST', message: 'Invalid request' },
+        invalid: {
+          ok: false,
+          status: 400,
+          code: 'INVALID_REQUEST',
+          message: '请求内容无效，请检查后重试。'
+        },
         failure(error) {
           if (
             !(error instanceof Error) ||

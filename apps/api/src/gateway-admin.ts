@@ -52,7 +52,7 @@ function requireAdmin(
   reply: FastifyReply
 ): boolean {
   if (actor.admin) return true;
-  fail(reply, request, 403, 'gateway_unauthorized', 'Tenant admin scope required');
+  fail(reply, request, 403, 'gateway_unauthorized', '需要企业管理员权限才能访问网关。');
   return false;
 }
 
@@ -71,7 +71,7 @@ function parseRange(request: FastifyRequest, reply: FastifyReply): UsageRange | 
     const value = query[key];
     if (value === undefined) continue;
     if (Number.isNaN(Date.parse(value))) {
-      fail(reply, request, 400, 'gateway_invalid_request', `Invalid ISO timestamp: ${key}`);
+      fail(reply, request, 400, 'gateway_invalid_request', `时间戳格式无效：${key}`);
       return null;
     }
     range[key] = new Date(value).toISOString();

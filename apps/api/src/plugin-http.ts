@@ -27,26 +27,18 @@ export const pluginFail = {
   invalid: (message: string) =>
     new PluginHttpError(400, 'plugin_management_invalid_request', message),
   notConfigured: () =>
-    new PluginHttpError(
-      503,
-      'plugin_management_not_configured',
-      'Plugin management is not configured.'
-    ),
+    new PluginHttpError(503, 'plugin_management_not_configured', '当前部署未配置插件管理服务。'),
   notFound: () =>
-    new PluginHttpError(
-      404,
-      'plugin_management_not_found',
-      'The requested Plugin management resource was not found.'
-    ),
+    new PluginHttpError(404, 'plugin_management_not_found', '未找到此插件管理资源，请刷新后重试。'),
   conflict: (message: string) => new PluginHttpError(409, 'plugin_management_conflict', message),
   denied: () =>
     new PluginHttpError(
       403,
       'plugin_management_permission_denied',
-      'Plugin management permission is required.'
+      '需要插件管理权限，请检查当前账号授权。'
     ),
   idempotency: () =>
-    new PluginHttpError(400, 'idempotency_key_required', 'An idempotency key is required.')
+    new PluginHttpError(400, 'idempotency_key_required', '请求缺少幂等键，请刷新后重试。')
 };
 
 /** RFC9457 problem envelope with the legacy extensions ("error" mirrors detail). */
@@ -61,7 +53,7 @@ export function pluginProblem(
       : new PluginHttpError(
           500,
           'plugin_management_invalid_request',
-          'Plugin management internal error.'
+          '插件管理服务内部错误，请稍后重试。'
         );
   const detail = `${failure.message} [${failure.code}]`;
   return reply.code(failure.status).send({
@@ -106,7 +98,7 @@ export function allowedQuery(
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(raw)) {
     if ((!allowed.includes(key) && key !== 'tenantId') || Array.isArray(value)) {
-      throw pluginFail.invalid('Query parameters are invalid.');
+      throw pluginFail.invalid('查询参数无效。');
     }
     if (value !== undefined) out[key] = value;
   }
@@ -128,7 +120,7 @@ export function requireString(value: unknown, message: string): string {
 export function readJsonObjectBody(request: FastifyRequest): Record<string, unknown> {
   const body = request.body;
   if (body === undefined || body === null || typeof body !== 'object' || Array.isArray(body)) {
-    throw pluginFail.invalid('A JSON request body is required.');
+    throw pluginFail.invalid('请求体必须是 JSON 对象。');
   }
   return body as Record<string, unknown>;
 }

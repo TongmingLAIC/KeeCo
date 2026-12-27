@@ -133,8 +133,7 @@ export class HarnessInstallationService {
         code: HarnessErrorCode.policyRejected,
         phase: 'validate',
         retryable: false,
-        reason:
-          'Trusted promotion requires a platform administrator and an approved first-party content digest'
+        reason: '受信任提升需要平台管理员身份和已批准的第一方内容摘要。'
       });
   }
 
@@ -268,7 +267,7 @@ export class HarnessInstallationService {
           ownerId: action.operation.ownerFence,
           resourceKey: resource.key,
           stage: action.operation.phase,
-          lastError: 'operation left unsettled by a previous process',
+          lastError: '操作被之前的进程遗留未处理。',
           tenantId: cleanupTenancy.tenantId,
           installationId: action.operation.installationId
         });
@@ -288,7 +287,7 @@ export class HarnessInstallationService {
             : {}),
           ownerId: action.operation.ownerFence,
           reason:
-            'operation was left unsettled by a previous process; re-submit the intent under its idempotency key',
+            '操作被之前的进程遗留未处理，请使用同一幂等键重新提交意图（re-submit the intent）。',
           retryable: true,
           cleanupConfirmed: false
         }
@@ -375,7 +374,7 @@ export class HarnessInstallationService {
         ownerId: association.owner_id,
         resourceKey: `generation:${association.generation_id ?? 'unknown'}`,
         stage: 'release',
-        lastError: 'Owner heartbeat expired; release requires confirmation',
+        lastError: '所有者心跳已过期，释放操作需要确认。',
         tenantId: association.tenant_id,
         installationId: association.installation_id
       });
@@ -421,7 +420,7 @@ export class HarnessInstallationService {
           results.push({
             installationId: row.id,
             action: 'unavailable',
-            reason: 'no effective revision is committed for this installation'
+            reason: '此安装尚未提交生效版本。'
           });
           continue;
         }
@@ -430,7 +429,7 @@ export class HarnessInstallationService {
           results.push({
             installationId: row.id,
             action: 'unavailable',
-            reason: `the effective revision ${effective.revision}'s configuration asset could not be supplied`
+            reason: `无法提供生效版本 ${effective.revision} 的配置资源。`
           });
           continue;
         }
@@ -551,7 +550,7 @@ export class HarnessInstallationService {
         code: HarnessErrorCode.configInvalid,
         phase: 'validate',
         installationId: request.installationId,
-        reason: 'configuration asset resolution produced no bytes for the desired revision',
+        reason: '目标版本的配置资源未产生任何内容。',
         retryable: false
       });
     const management: ManagementRequest = {
@@ -570,7 +569,7 @@ export class HarnessInstallationService {
         context.controlVersion
       );
       if (installation.desiredState === 'uninstalled')
-        return rejected(context.operationId, 'installation is uninstalled');
+        return rejected(context.operationId, '插件安装已卸载。');
       const publicationId = derivePublicationId(installation, closure, revision.revisionId);
       const bootstrap = this.options.bootstrap;
       const serving = bootstrap.installationGeneration(request.installationId);
@@ -640,7 +639,7 @@ export class HarnessInstallationService {
       request.tenantId,
       request.installationId
     );
-    if (!current || current.revokedAt) throw new Error('installation not found');
+    if (!current || current.revokedAt) throw new Error('未找到插件安装记录。');
     const oldPackage = await this.options.store.findPackage(request.tenantId, current.packageId);
     const historic = request.rollbackVersionId
       ? (
@@ -654,7 +653,7 @@ export class HarnessInstallationService {
           )
         ).rows[0]
       : undefined;
-    if (request.rollbackVersionId && !historic) throw new Error('rollback version not found');
+    if (request.rollbackVersionId && !historic) throw new Error('未找到可回滚的版本。');
     const target = await this.options.store.findPackage(
       request.tenantId,
       historic?.package_id ?? request.targetPackageId ?? ''
@@ -670,7 +669,7 @@ export class HarnessInstallationService {
       throw new HarnessOperationError({
         code: HarnessErrorCode.policyRejected,
         phase: 'validate',
-        reason: 'target must be an available trusted version of this package',
+        reason: '目标版本必须是此插件包可用的受信任版本。',
         retryable: false
       });
     const dependencyLock =
@@ -698,10 +697,7 @@ export class HarnessInstallationService {
             dependencyLock
           });
         if (resolver.restartRequiredModules().length)
-          return rejected(
-            context.operationId,
-            'native-addon package version replacement requires an offline deployment'
-          );
+          return rejected(context.operationId, '包含原生扩展的插件包版本替换需要离线部署。');
         const publicationId = derivePublicationId(installation, closure, revision.revisionId);
         await context.enter('prepare');
         const bootstrap = this.options.bootstrap;
@@ -786,7 +782,7 @@ export class HarnessInstallationService {
         code: HarnessErrorCode.policyRejected,
         phase: 'validate',
         installationId: request.installationId,
-        reason: 'configure requires the new configuration asset',
+        reason: '配置操作需要提供新的配置资源。',
         retryable: false
       });
     const asset = request.configurationAsset;
@@ -809,7 +805,7 @@ export class HarnessInstallationService {
         context.controlVersion
       );
       if (installation.desiredState === 'uninstalled')
-        return rejected(context.operationId, 'installation is uninstalled');
+        return rejected(context.operationId, '插件安装已卸载。');
       // R07.5: a restart requirement comes from the closure's own native
       // addon facts — never fabricated from a config diff alone.
       const restartModules = resolver.restartRequiredModules();
@@ -977,7 +973,7 @@ export class HarnessInstallationService {
           phase: 'release',
           installationId: request.installationId,
           reason: `generation release did not confirm: ${
-            report.errors.join('; ') || 'unknown release failure'
+            report.errors.join('; ') || '未知的释放失败原因'
           }`,
           retryable: true
         });
@@ -1024,7 +1020,7 @@ export class HarnessInstallationService {
         code: HarnessErrorCode.packageNotFound,
         phase: 'validate',
         installationId: scope.installationId,
-        reason: 'installation record not found',
+        reason: '未找到插件安装记录。',
         retryable: false
       });
     if (packageOverride) installation = { ...installation, ...packageOverride };
@@ -1035,7 +1031,7 @@ export class HarnessInstallationService {
         code: HarnessErrorCode.packageNotFound,
         phase: 'validate',
         installationId: installation.id,
-        reason: 'installed package record not found',
+        reason: '未找到已安装的插件包记录。',
         retryable: false
       });
     const packages: PluginPackageRecord[] = [root];
@@ -1060,7 +1056,7 @@ export class HarnessInstallationService {
           code: HarnessErrorCode.packageDigestMismatch,
           phase: 'validate',
           installationId: installation.id,
-          reason: `locked package ${pinned.packageKey}@${pinned.version} is missing or its digest moved`,
+          reason: `锁定的插件包 ${pinned.packageKey}@${pinned.version} 缺失或摘要已变化。`,
           retryable: false
         });
       // lockDependencies includes the root in its post-order lock. Verify it,
@@ -1077,7 +1073,7 @@ export class HarnessInstallationService {
             code: HarnessErrorCode.dependencyConflict,
             phase: 'validate',
             installationId: installation.id,
-            reason: 'package coordinate has conflicting locked identities',
+            reason: '插件包坐标对应多个冲突的锁定标识。',
             retryable: false
           });
         continue;
@@ -1099,7 +1095,7 @@ export class HarnessInstallationService {
         code: HarnessErrorCode.policyRejected,
         phase: 'validate',
         installationId: installation.id,
-        reason: 'This tenant cannot host in-process plugins',
+        reason: '当前企业不能托管进程内插件。',
         retryable: false
       });
     const resolver = new ModuleResolver({
@@ -1113,7 +1109,7 @@ export class HarnessInstallationService {
           code: HarnessErrorCode.policyRejected,
           phase: 'validate',
           installationId: installation.id,
-          reason: `native in-process modules must be available and explicitly trusted: ${record.sourceNamespace}/${record.packageKey}`,
+          reason: `原生进程内模块必须可用且已明确信任：${record.sourceNamespace}/${record.packageKey}`,
           retryable: false
         });
       const descriptor: PackageDescriptor = {
@@ -1142,7 +1138,7 @@ export class HarnessInstallationService {
             code: HarnessErrorCode.dependencyMissing,
             phase: 'validate',
             installationId: installation.id,
-            reason: `package ${withManifest.name}@${withManifest.version} sealed content ${record.contentDigest.slice(0, 12)} is not installed; the pinned bytes are gone`,
+            reason: `插件包 ${withManifest.name}@${withManifest.version} 的封存内容 ${record.contentDigest.slice(0, 12)} 未安装，锁定的文件已不存在。`,
             retryable: false
           });
         }
@@ -1151,7 +1147,7 @@ export class HarnessInstallationService {
           code: HarnessErrorCode.dependencyMissing,
           phase: 'validate',
           installationId: installation.id,
-          reason: `package ${withManifest.name}@${withManifest.version} has no sealed content identity`,
+          reason: `插件包 ${withManifest.name}@${withManifest.version} 缺少封存内容标识。`,
           retryable: false
         });
       }
@@ -1174,7 +1170,7 @@ export class HarnessInstallationService {
           code: HarnessErrorCode.policyRejected,
           phase: 'validate',
           installationId: installation.id,
-          reason: 'Package content is not in the first-party digest whitelist',
+          reason: '插件包内容不在第一方摘要白名单中。',
           retryable: false
         });
       if (platformNames.has(member.name)) continue;
@@ -1193,8 +1189,7 @@ export class HarnessInstallationService {
       // The installation's own overlay is user-submitted: `!!js` expressions
       // are refused at parse time, never silently dropped.
       const parsed = parseBundlePatch(asset, `installation ${installation.id}`, false);
-      if (parsed.declaration)
-        throw Error('An installation overlay cannot publish a Bundle contract');
+      if (parsed.declaration) throw Error('安装层覆盖配置不能发布 Bundle 契约。');
       layers.push({
         origin: { kind: 'installation', installationId: installation.id },
         expressionsApproved: false,
@@ -1214,7 +1209,7 @@ export class HarnessInstallationService {
         code: HarnessErrorCode.policyRejected,
         phase: 'validate',
         installationId: installation.id,
-        reason: `profile compilation failed: ${errors
+        reason: `Profile 编译失败：${errors
           .map((diagnostic) =>
             sanitizeReason(
               `${diagnostic.code}: ${diagnostic.message}${
@@ -1246,7 +1241,7 @@ export class HarnessInstallationService {
             code: HarnessErrorCode.controlVersionConflict,
             phase: 'validate',
             installationId: installation.id,
-            reason: 'installation changed before desired configuration save',
+            reason: '保存目标配置前插件安装已发生变化。',
             retryable: false
           });
         await client.query(
@@ -1288,8 +1283,7 @@ export class HarnessInstallationService {
         code: HarnessErrorCode.configInvalid,
         phase: 'validate',
         installationId: scope.installationId,
-        reason:
-          'Native profile validation failed; check YAML patch syntax and the package declarations.',
+        reason: '原生 Profile 校验未通过，请检查 YAML patch 语法和插件包声明。',
         retryable: false
       });
     }
@@ -1321,7 +1315,7 @@ export class HarnessInstallationService {
         code: HarnessErrorCode.configInvalid,
         phase: 'validate',
         installationId,
-        reason: `configuration asset digest ${assetDigest.slice(0, 12)} is already sealed with different bytes`,
+        reason: `配置资源摘要 ${assetDigest.slice(0, 12)} 已封存为不同的内容（already sealed with different bytes）。`,
         retryable: false
       });
   }
@@ -1371,7 +1365,7 @@ export class HarnessInstallationService {
         code: HarnessErrorCode.configInvalid,
         phase: 'validate',
         installationId,
-        reason: `configuration revision's asset bytes (digest ${digest.slice(0, 12)}) are not available; re-submit the configuration instead of resealing under the recorded digest`,
+        reason: `配置版本的资源内容（摘要 ${digest.slice(0, 12)}）不可用（not available），请重新提交配置而不是按记录的摘要重新封存。`,
         retryable: false
       });
     return content;
@@ -1443,7 +1437,7 @@ export class HarnessInstallationService {
         [installation.id, revisionId]
       );
       if (head.rows[0]?.desired_state !== 'enabled' || revision.rowCount !== 1)
-        throw new Error('committed installation head changed during recovery');
+        throw new Error('恢复过程中已提交的插件安装状态发生变化。');
       await client.query(
         `UPDATE plugin_instance_associations SET state = 'retiring', updated_at = now()
         WHERE installation_id = $1 AND owner_id = $2 AND state = 'active'`,

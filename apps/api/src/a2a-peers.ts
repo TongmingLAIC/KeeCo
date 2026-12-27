@@ -114,7 +114,7 @@ export function registerA2APeersRoutes(app: FastifyInstance, options: A2APeersRo
   ): Promise<{ tenantId: string; userId: string } | null> => {
     const actor = options.resolveActor?.(request) ?? null;
     if (!actor) {
-      problem(reply, request, 401, 'authentication_required', 'Authentication required.');
+      problem(reply, request, 401, 'authentication_required', '请先登录。');
       return null;
     }
     // Approvals and sealed credentials live under the deployment scope, so the
@@ -122,23 +122,11 @@ export function registerA2APeersRoutes(app: FastifyInstance, options: A2APeersRo
     // a foreign tenant_admin must not read or mutate this deployment's peers.
     // Mirrors a2a.ts's principal-vs-scope tenant check.
     if (actor.tenantId !== tenantId) {
-      problem(
-        reply,
-        request,
-        403,
-        'a2a_scope_tenant_mismatch',
-        'A2A peer management is scoped to a different tenant.'
-      );
+      problem(reply, request, 403, 'a2a_scope_tenant_mismatch', 'A2A 对端管理仅限当前企业使用。');
       return null;
     }
     if (!(await options.authorize(actor))) {
-      problem(
-        reply,
-        request,
-        403,
-        'a2a_manage_required',
-        'A2A peer management permission is required.'
-      );
+      problem(reply, request, 403, 'a2a_manage_required', '需要 A2A 对端管理权限。');
       return null;
     }
     return actor;
@@ -156,13 +144,7 @@ export function registerA2APeersRoutes(app: FastifyInstance, options: A2APeersRo
     if (!actor) return reply;
     const parsed = approveSchema.safeParse(request.body);
     if (!parsed.success)
-      return problem(
-        reply,
-        request,
-        400,
-        'invalid_a2a_peer_request',
-        'Peer approval payload is invalid.'
-      );
+      return problem(reply, request, 400, 'invalid_a2a_peer_request', 'A2A 对端审批内容无效。');
     try {
       const record = await peerApprovals.approvePeer({
         peerId: parsed.data.peerId,
@@ -177,13 +159,7 @@ export function registerA2APeersRoutes(app: FastifyInstance, options: A2APeersRo
       });
       return reply.code(201).send(view(record));
     } catch {
-      return problem(
-        reply,
-        request,
-        400,
-        'invalid_a2a_peer_request',
-        'Peer approval payload is invalid.'
-      );
+      return problem(reply, request, 400, 'invalid_a2a_peer_request', 'A2A 对端审批内容无效。');
     }
   });
 
@@ -192,16 +168,10 @@ export function registerA2APeersRoutes(app: FastifyInstance, options: A2APeersRo
     if (!actor) return reply;
     const id = queryId(request);
     if (id === '')
-      return problem(reply, request, 400, 'invalid_a2a_peer_request', 'Peer id is required.');
+      return problem(reply, request, 400, 'invalid_a2a_peer_request', '缺少 A2A 对端标识。');
     const parsed = updateSchema.safeParse(request.body);
     if (!parsed.success)
-      return problem(
-        reply,
-        request,
-        400,
-        'invalid_a2a_peer_request',
-        'Peer update payload is invalid.'
-      );
+      return problem(reply, request, 400, 'invalid_a2a_peer_request', 'A2A 对端更新内容无效。');
     try {
       const record = await peerApprovals.updatePeer({
         peerId: id,
@@ -217,16 +187,10 @@ export function registerA2APeersRoutes(app: FastifyInstance, options: A2APeersRo
         now: new Date()
       });
       if (record === null)
-        return problem(reply, request, 404, 'a2a_peer_not_found', 'Peer approval not found.');
+        return problem(reply, request, 404, 'a2a_peer_not_found', '未找到该 A2A 对端审批记录。');
       return reply.send(view(record));
     } catch {
-      return problem(
-        reply,
-        request,
-        400,
-        'invalid_a2a_peer_request',
-        'Peer update payload is invalid.'
-      );
+      return problem(reply, request, 400, 'invalid_a2a_peer_request', 'A2A 对端更新内容无效。');
     }
   });
 
@@ -235,7 +199,7 @@ export function registerA2APeersRoutes(app: FastifyInstance, options: A2APeersRo
     if (!actor) return reply;
     const id = queryId(request);
     if (id === '')
-      return problem(reply, request, 400, 'invalid_a2a_peer_request', 'Peer id is required.');
+      return problem(reply, request, 400, 'invalid_a2a_peer_request', '缺少 A2A 对端标识。');
     const revoked = await peerApprovals.revokePeer({
       peerId: id,
       tenantId,
@@ -243,7 +207,7 @@ export function registerA2APeersRoutes(app: FastifyInstance, options: A2APeersRo
       now: new Date()
     });
     if (!revoked)
-      return problem(reply, request, 404, 'a2a_peer_not_found', 'Peer approval not found.');
+      return problem(reply, request, 404, 'a2a_peer_not_found', '未找到该 A2A 对端审批记录。');
     return reply.send({ id, status: 'revoked' });
   });
 
@@ -252,24 +216,12 @@ export function registerA2APeersRoutes(app: FastifyInstance, options: A2APeersRo
     if (!actor) return reply;
     const id = queryId(request);
     if (id === '')
-      return problem(reply, request, 400, 'invalid_a2a_peer_request', 'Peer id is required.');
+      return problem(reply, request, 400, 'invalid_a2a_peer_request', '缺少 A2A 对端标识。');
     const parsed = credentialsSchema.safeParse(request.body);
     if (!parsed.success)
-      return problem(
-        reply,
-        request,
-        400,
-        'invalid_a2a_peer_request',
-        'Credential payload is invalid.'
-      );
+      return problem(reply, request, 400, 'invalid_a2a_peer_request', 'A2A 凭据内容无效。');
     if (Object.keys(parsed.data.headers).length === 0)
-      return problem(
-        reply,
-        request,
-        400,
-        'invalid_a2a_peer_request',
-        'Credential headers must not be empty.'
-      );
+      return problem(reply, request, 400, 'invalid_a2a_peer_request', '凭据请求头不能为空。');
     try {
       const stored = await credentials.configure({
         subject: { kind: 'user', id: actor.userId },
@@ -287,13 +239,7 @@ export function registerA2APeersRoutes(app: FastifyInstance, options: A2APeersRo
     } catch (error) {
       if (error instanceof PeerCredentialManagementRefusedError)
         return problem(reply, request, 403, 'a2a_manage_required', error.message);
-      return problem(
-        reply,
-        request,
-        400,
-        'invalid_a2a_peer_request',
-        'Credential configuration failed.'
-      );
+      return problem(reply, request, 400, 'invalid_a2a_peer_request', 'A2A 凭据配置失败。');
     }
   });
 
@@ -302,7 +248,7 @@ export function registerA2APeersRoutes(app: FastifyInstance, options: A2APeersRo
     if (!actor) return reply;
     const id = queryId(request);
     if (id === '')
-      return problem(reply, request, 400, 'invalid_a2a_peer_request', 'Peer id is required.');
+      return problem(reply, request, 400, 'invalid_a2a_peer_request', '缺少 A2A 对端标识。');
     try {
       const revoked = await credentials.revoke({
         subject: { kind: 'user', id: actor.userId },
@@ -312,13 +258,7 @@ export function registerA2APeersRoutes(app: FastifyInstance, options: A2APeersRo
     } catch (error) {
       if (error instanceof PeerCredentialManagementRefusedError)
         return problem(reply, request, 403, 'a2a_manage_required', error.message);
-      return problem(
-        reply,
-        request,
-        400,
-        'invalid_a2a_peer_request',
-        'Credential revocation failed.'
-      );
+      return problem(reply, request, 400, 'invalid_a2a_peer_request', 'A2A 凭据撤销失败。');
     }
   });
 }

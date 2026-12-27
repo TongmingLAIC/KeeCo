@@ -62,9 +62,9 @@ export function registerNotificationRoutes(
           markRead: (id) => service.markRead(actor.tenantId, actor.userId, id)
         };
       },
-      invalid: () => new RouteError(400, 'notification_invalid', 'notifications: invalid request'),
+      invalid: () => new RouteError(400, 'notification_invalid', '通知请求无效，请刷新后重试。'),
       failure: () =>
-        new RouteError(503, 'notification_unavailable', 'Notification service is unavailable.')
+        new RouteError(503, 'notification_unavailable', '通知服务暂不可用，请稍后重试。')
     }
   );
 }

@@ -830,7 +830,7 @@ export async function mountLocalDataChat(
           error: {
             code: 'data_call_failed',
             message: [
-              error instanceof Error ? error.message : 'Data operation failed',
+              error instanceof Error ? `数据操作未完成（${error.message}）` : '数据操作未完成。',
               ...(command.capabilityId === 'data.query'
                 ? [
                     'DataMind 查询未完成，未产生可核验结果。需如实报告失败，不得将自行计算或附件预览作为成功核验。'

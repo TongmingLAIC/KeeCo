@@ -10,16 +10,16 @@ export function assertCompatiblePeers(
   const declared = pkg.manifest['peerDependencies'];
   if (declared === undefined) return;
   if (!declared || typeof declared !== 'object' || Array.isArray(declared))
-    throw new PluginPlatformError('plugin_peer_conflict', 'peerDependencies must be an object');
+    throw new PluginPlatformError('plugin_peer_conflict', 'peerDependencies 必须是对象。');
   const optional = pkg.manifest['peerDependenciesMeta'];
   if (
     optional !== undefined &&
     (!optional || typeof optional !== 'object' || Array.isArray(optional))
   )
-    throw new PluginPlatformError('plugin_peer_conflict', 'peerDependenciesMeta must be an object');
+    throw new PluginPlatformError('plugin_peer_conflict', 'peerDependenciesMeta 必须是对象。');
   for (const [name, range] of Object.entries(declared)) {
     if (typeof range !== 'string' || !validRange(range))
-      throw new PluginPlatformError('plugin_peer_conflict', `invalid peer range for ${name}`);
+      throw new PluginPlatformError('plugin_peer_conflict', `${name} 的版本范围无效。`);
     const host = hostVersions[name];
     const metadata = (optional as Record<string, unknown> | undefined)?.[name];
     const isOptional =
@@ -30,7 +30,7 @@ export function assertCompatiblePeers(
     if (!host || !valid(host) || !satisfies(host, range))
       throw new PluginPlatformError(
         'plugin_peer_conflict',
-        `package ${pkg.sourceNamespace}/${pkg.packageKey}@${pkg.version} requires ${name}@${range}; host has ${host ?? '(missing)'}`
+        `插件包 ${pkg.sourceNamespace}/${pkg.packageKey}@${pkg.version} 需要 ${name}@${range}，当前宿主为 ${host ?? '（缺失）'}。`
       );
   }
 }

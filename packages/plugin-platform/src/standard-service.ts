@@ -98,7 +98,7 @@ function assertModelServiceScope(
   scope: PluginInstallationRecord['scopeKind']
 ) {
   if (scope !== 'tenant' && rev.components.some(({ kind }) => kind === 'model-service'))
-    fail('invalid_package', 'Install a Model service for the organization');
+    fail('invalid_package', '请在企业范围内安装模型服务插件。');
 }
 function requiresBundleVerification(rev: StandardRevision, owner?: StandardResourceOwner): boolean {
   const contract = releasePluginDeclaration(rev);
@@ -144,7 +144,7 @@ async function ownerOperation<T>(
 function revision(state: StandardResourceView, packageId: string): StandardRevision {
   return (
     state.revisions.find((row) => row.packageId === packageId) ??
-    fail('not_found', 'Standard revision not found')
+    fail('not_found', '未找到插件版本，请刷新后重试。')
   );
 }
 function codeDecision(
@@ -189,15 +189,15 @@ function installation(
 ): { row: StandardState['installations'][number]; control: StandardControl } {
   const row =
     state.installations.find((value) => value.id === id) ??
-    fail('not_found', 'Standard installation not found');
+    fail('not_found', '未找到插件安装记录，请刷新后重试。');
   const control =
     state.controls.find((value) => value.installationId === id) ??
-    fail('not_found', 'Standard control not found');
+    fail('not_found', '未找到插件控制记录，请刷新后重试。');
   return { row, control };
 }
 function cas(row: PluginInstallationRecord, expected: number): void {
   if (!Number.isSafeInteger(expected) || row.controlVersion !== expected)
-    fail('cas_conflict', 'Installation control version changed');
+    fail('cas_conflict', '插件安装状态已变化，请刷新后重试。');
 }
 export interface StandardPluginServiceOptions {
   workspaceId?: string;
@@ -240,10 +240,10 @@ export class StandardPluginService {
     if (reason) fail('invalid_package', reason);
     const current = storedBuiltinPackageName(name);
     if (name !== current)
-      fail('invalid_package', 'This builtin package was retired. Import ' + current);
+      fail('invalid_package', '该内置插件包已下线，请改为导入 ' + current + '。');
   }
   private assertCurrentBundleFormat(rev: StandardRevision): void {
-    if (rev.localFilesDeleted) fail('not_found', 'Local package files were deleted');
+    if (rev.localFilesDeleted) fail('not_found', '本地插件文件已删除，请重新导入。');
     this.assertCurrentPackageName(rev.packageKey);
     if (hasUnsupportedBundleDeclaration(rev)) {
       const error = new UnsupportedManifestPluginDeclaration();
@@ -276,7 +276,7 @@ export class StandardPluginService {
       !['user', 'service'].includes(actor.subjectKind) ||
       !(await this.options.authority.authorize(actor, action, target))
     )
-      fail('unauthorized', 'Current actor is not authorized');
+      fail('unauthorized', '当前账号无权执行此操作。');
   }
   /** Bulk form of {@link authorize}; authorities without a batch form keep the per-target path. */
   private async authorizeMany(
@@ -320,7 +320,7 @@ export class StandardPluginService {
     await this.authorize(actor, 'trust', { packageId });
     const affected = await this.store.transactStandard(actor.tenantId, (state) => {
       const rev = revision(state, packageId);
-      if (rev.digest !== digest) fail('conflict', 'Package changed since code review');
+      if (rev.digest !== digest) fail('conflict', '插件包在代码审核后已变化，请重新审核。');
       this.audit(state, actor, approved ? 'code_approved' : 'code_revoked', undefined, {
         packageId,
         digest
@@ -376,7 +376,7 @@ export class StandardPluginService {
           assets.map((asset) => asset.artifactId)
         );
       } catch {
-        return fail('asset_unavailable', 'Bound artifact is unavailable');
+        return fail('asset_unavailable', '绑定的插件产物暂不可用。');
       }
       const byId = new Map(found.map((record) => [record.id, record]));
       for (const asset of assets) {
@@ -388,7 +388,7 @@ export class StandardPluginService {
           record.digest !== asset.digest ||
           record.sizeBytes !== asset.sizeBytes
         )
-          fail('asset_unavailable', 'Bound artifact tenant, readiness or bytes changed');
+          fail('asset_unavailable', '绑定的插件产物归属、就绪状态或内容已变化。');
       }
       return;
     }
@@ -397,7 +397,7 @@ export class StandardPluginService {
       try {
         found = await artifacts.get(actor.tenantId, asset.artifactId);
       } catch {
-        return fail('asset_unavailable', 'Bound artifact is unavailable');
+        return fail('asset_unavailable', '绑定的插件产物暂不可用。');
       }
       if (
         found.id !== asset.artifactId ||
@@ -406,7 +406,7 @@ export class StandardPluginService {
         found.digest !== asset.digest ||
         found.sizeBytes !== asset.sizeBytes
       )
-        fail('asset_unavailable', 'Bound artifact tenant, readiness or bytes changed');
+        fail('asset_unavailable', '绑定的插件产物归属、就绪状态或内容已变化。');
     }
   }
   /** A private archive must go back to its authenticated owner’s catalog. */
@@ -430,11 +430,11 @@ export class StandardPluginService {
     this.assertCurrentPackageName(supply.packageKey);
     const manifestIndex = this.validateSupply(supply);
     if (!idempotencyKey || idempotencyKey.length > 200)
-      fail('invalid_package', 'Invalid idempotency key');
+      fail('invalid_package', '幂等键无效，请刷新后重试。');
     await this.authorize(actor, 'import', { packageKey: supply.packageKey });
     const owner = await this.store.ownerOf(actor.tenantId);
     if (expectedOwner && (owner.kind !== expectedOwner.kind || owner.id !== expectedOwner.id))
-      fail('unauthorized', 'Personal catalog is required for this import');
+      fail('unauthorized', '此导入需要个人插件目录。');
     const job = await this.store.transactStandard(actor.tenantId, (state) => {
       const old = state.imports.find((value) => value.idempotencyKey === idempotencyKey);
       if (old) {
@@ -443,7 +443,7 @@ export class StandardPluginService {
           old.packageKey !== supply.packageKey ||
           old.expectedHeadDigest !== expectedHeadDigest
         )
-          fail('conflict', 'Import key refers to another request');
+          fail('conflict', '该导入键已用于其他请求，请重新发起导入。');
         return old;
       }
       const created = {
@@ -467,7 +467,7 @@ export class StandardPluginService {
       const existing = await this.readStandard(actor.tenantId, (state) =>
         revision(state, job.packageId!)
       );
-      if (existing.localFilesDeleted) fail('not_found', 'Local package files were deleted');
+      if (existing.localFilesDeleted) fail('not_found', '本地插件文件已删除，请重新导入。');
       await this.checkAssets(actor, existing.assets);
       await this.authorize(actor, 'import', { packageKey: supply.packageKey });
       if (manifestIndex && !existing.manifestIndex)
@@ -552,7 +552,7 @@ export class StandardPluginService {
             row.digest === supply.digest
         );
         if (existing && revision(state, existing.packageId).localFilesDeleted)
-          fail('conflict', 'Package files were deleted during import; start a new import');
+          fail('conflict', '插件包文件在导入过程中被删除，请重新导入。');
         let result = same && restoreManifestIndex(state, same, manifestIndex);
         if (result) {
           // Authoring names what the host's user developed: it claims a plain local import and nothing else.
@@ -568,7 +568,7 @@ export class StandardPluginService {
             .sort((a, b) => b.sequence - a.sequence);
           const head = releases.find((row) => !row.localFilesDeleted);
           if ((head?.digest ?? null) !== expectedHeadDigest)
-            fail('conflict', 'Package head changed; review and supply its explicit digest');
+            fail('conflict', '插件包版本已变化，请重新核对并提供明确的摘要。');
           const packageId = newEntityId();
           const sequence = (releases[0]?.sequence ?? 0) + 1;
           // A package whose local files were deleted keeps its row; a re-import is a new release.
@@ -661,7 +661,7 @@ export class StandardPluginService {
       supply.files.length > 4096 ||
       supply.directories.length > 4096
     )
-      fail('invalid_package', 'Invalid package inventory');
+      fail('invalid_package', '插件包文件清单无效。');
     let total = 0;
     const paths = new Set<string>();
     for (const file of supply.files) {
@@ -673,7 +673,7 @@ export class StandardPluginService {
         hash(file.content) !== file.digest ||
         file.mediaType.length > 200
       )
-        fail('invalid_package', 'Invalid package bytes');
+        fail('invalid_package', '插件包文件内容无效。');
       paths.add(file.path);
     }
     if (
@@ -686,12 +686,12 @@ export class StandardPluginService {
             : 'plugin.json'
       )
     )
-      fail('invalid_package', 'Invalid package size or manifest');
+      fail('invalid_package', '插件包大小或清单无效。');
     if (
       supply.directories.some((path) => !pathOk(path) || paths.has(path)) ||
       new Set(supply.directories).size !== supply.directories.length
     )
-      fail('invalid_package', 'Invalid directories');
+      fail('invalid_package', '插件包目录结构无效。');
     const digest = hash(
       JSON.stringify({
         files: [...supply.files]
@@ -700,7 +700,7 @@ export class StandardPluginService {
         directories: [...supply.directories].sort()
       })
     );
-    if (digest !== supply.digest) fail('invalid_package', 'Package digest mismatch');
+    if (digest !== supply.digest) fail('invalid_package', '插件包摘要不匹配。');
     if (
       supply.format !== 'keeco-manifest' &&
       (supply.manifestIndex || (supply.format === 'bundle' && paths.has('keeco.yaml')))
@@ -713,10 +713,7 @@ export class StandardPluginService {
         verified.packageKey !== supply.packageKey ||
         verified.originalVersion !== supply.originalVersion
       )
-        throw new StandardPluginError(
-          'invalid_package',
-          'Package projection differs from keeco.yaml'
-        );
+        throw new StandardPluginError('invalid_package', '插件包内容与 keeco.yaml 不一致');
       manifestIndex = manifestInstallIndex(assembly);
     }
     if (supply.format === 'keeco-manifest') {
@@ -728,10 +725,7 @@ export class StandardPluginService {
         supply.packageKey !== verified.packageKey ||
         supply.originalVersion !== verified.originalVersion
       )
-        throw new StandardPluginError(
-          'invalid_package',
-          'Manifest release does not match its files'
-        );
+        throw new StandardPluginError('invalid_package', '清单版本与插件文件不一致');
       supply.components = verified.components;
       supply.originalManifest = verified.originalManifest;
       manifestIndex = verified.manifestIndex;
@@ -747,7 +741,7 @@ export class StandardPluginService {
           metadata.packageKey !== supply.packageKey ||
           metadata.version !== supply.originalVersion
         )
-          throw new Error('Expected matching KeeCo Bundle or Profile metadata');
+          throw new Error('需要匹配的 KeeCo Bundle 或 Profile 元数据。');
         const files = new Map(supply.files.map((file) => [file.path, file.content]));
         const readContract = (pkg: PluginPackageMetadata, prefix: string) => {
           if (pkg.packageKey) this.assertCurrentPackageName(pkg.packageKey);
@@ -755,7 +749,7 @@ export class StandardPluginService {
           if (pkg.runtime?.bundle && contract?.specVersion !== '1.1')
             throw new StandardPluginError(
               'invalid_package',
-              'New Bundle releases require a 1.1 keeco declaration in their Cordis patch',
+              '新的 Bundle 版本需要在 Cordis patch 中提供 1.1 版 keeco 声明',
               'bundle_contract_required'
             );
           assertPluginRequirementRanges(contract, pkg.runtime?.client);
@@ -781,7 +775,7 @@ export class StandardPluginService {
                   canonicalPluginContract(part) !== canonicalPluginContract(byId.get(part.id))
               )
             )
-              throw new Error('Bundle skill or MCP inventory differs from sealed files');
+              throw new Error('Bundle 中的技能或 MCP 清单与封存文件不一致。');
           }
           const views = pluginClientMembers(declaration).map(({ id, kind }) => ({ id, kind }));
           const clients = supply.components.filter((part) => part.kind === 'client-module');
@@ -792,7 +786,7 @@ export class StandardPluginService {
               !metadata.runtime?.client ||
               raw.keecoTarget?.clientFormat === 'dsh-client-v1')
           )
-            throw new Error('Declared client members require their native client module');
+            throw new Error('声明的客户端成员需要对应的原生客户端模块。');
           for (const client of clients) {
             const metadataClient = metadata.runtime.client;
             if (
@@ -806,16 +800,14 @@ export class StandardPluginService {
               canonicalPluginContract(client.descriptor.requires ?? []) !==
                 canonicalPluginContract(metadataClient?.requires ?? [])
             )
-              throw new Error(
-                'Bundle client dependency declarations differ from their sealed metadata'
-              );
+              throw new Error('Bundle 客户端依赖声明与封存元数据不一致');
             if (declaration.mcps && client.assetPaths.includes('mcp.json'))
-              throw new Error('Declared MCP configuration belongs to its server');
+              throw new Error('声明的 MCP 配置应归属于对应的服务端组件。');
             if (
               canonicalPluginContract(client.descriptor.members ?? []) !==
               canonicalPluginContract(views)
             )
-              throw new Error('Bundle client members differ from their patch');
+              throw new Error('Bundle 客户端成员与 patch 不一致。');
           }
         }
         const selected = metadata.runtime.profile?.bundles ?? [];
@@ -825,16 +817,16 @@ export class StandardPluginService {
           const lock = bundleClosureSchema.parse(decode('keeco.lock.json'));
           for (const name of selected) {
             const pinned = lock.packages.find((pkg) => pkg.name === profileBundlePackageName(name));
-            if (!pinned) throw new Error('Profile Bundle is outside the sealed release');
+            if (!pinned) throw new Error('Profile Bundle 不在封存版本范围内。');
             const parent = decode(pinned.prefix + 'package.json');
             if (parsePluginPackageMetadata(parent).version !== pinned.version)
-              throw new Error('Invalid pinned package version');
+              throw new Error('锁定的插件包版本无效。');
             const path = profileBundleManifestPath(name, parent);
             const child = parsePluginPackageMetadata(
               path === 'package.json' ? parent : decode(pinned.prefix + path)
             );
             if (!child.runtime?.bundle || child.packageKey !== name)
-              throw new Error('Invalid Profile Bundle identity');
+              throw new Error('Profile Bundle 标识无效。');
             readContract(child, pinned.prefix + path.slice(0, -'package.json'.length));
           }
         }
@@ -842,7 +834,7 @@ export class StandardPluginService {
           declaration &&
           supply.components.filter((part) => part.kind === 'bundle-host').length !== 1
         )
-          throw new Error('Declared capabilities require their matching Bundle host');
+          throw new Error('声明的能力需要对应的 Bundle 宿主。');
         // The catalog and activation must both use the manifest from the immutable release.
         supply.originalManifest = raw;
         for (const host of supply.components.filter((part) => part.kind === 'bundle-host')) {
@@ -853,7 +845,7 @@ export class StandardPluginService {
         if (cause instanceof StandardPluginError) throw cause;
         if (cause instanceof UnsupportedManifestPluginDeclaration)
           throw new StandardPluginError('invalid_package', cause.message, cause.reason);
-        fail('invalid_package', 'Invalid Bundle package manifest or capability declaration');
+        fail('invalid_package', 'Bundle 插件包清单或能力声明无效。');
       }
     }
     const ids = new Set<string>();
@@ -872,7 +864,7 @@ export class StandardPluginService {
         ].includes(component.kind) ||
         component.assetPaths.some((path) => !paths.has(path))
       )
-        fail('invalid_package', 'Invalid component mapping');
+        fail('invalid_package', '插件组件映射无效。');
       ids.add(component.id);
     }
     return manifestIndex;
@@ -904,7 +896,7 @@ export class StandardPluginService {
       !['tenant', 'workspace', 'user'].includes(scopeKind) ||
       (scopeKind !== 'tenant' && !scopeId)
     )
-      fail('invalid_package', 'Invalid installation request');
+      fail('invalid_package', '插件安装请求无效。');
     const target = await this.readStandard(actor.tenantId, (state) =>
       revision(state, input.packageId)
     );
@@ -929,7 +921,7 @@ export class StandardPluginService {
           old.scopeKind !== scopeKind ||
           old.scopeId !== scopeId
         )
-          fail('conflict', 'Installation key belongs to a different request');
+          fail('conflict', '该安装键已用于其他请求，请重新发起安装。');
         ensureManifestBinding(state, target, old, visible);
         recordManifestOrigin(state, old, verifiedOrigin);
         return old;
@@ -947,7 +939,7 @@ export class StandardPluginService {
           recordManifestOrigin(state, sibling, verifiedOrigin);
           return sibling;
         }
-        fail('conflict', 'Explicit upgrade required');
+        fail('conflict', '需要明确执行升级。');
       }
       const now = this.now().toISOString();
       const row: PluginInstallationRecord = {
@@ -1011,7 +1003,7 @@ export class StandardPluginService {
       const { row, control } = installation(state, installationId);
       const installed = revision(state, row.packageId);
       if (codeDecision(state, installed) !== 'code_approved')
-        fail('unauthorized', 'Bundle code approval is absent or withdrawn');
+        fail('unauthorized', 'Bundle 代码审核尚未通过或已被撤销。');
       if (
         row.desiredState !== 'enabled' ||
         !['activating', 'active', 'partially_active'].includes(row.observedState) ||
@@ -1031,7 +1023,7 @@ export class StandardPluginService {
             !acquisition.failure
         )
       )
-        fail('cas_conflict', 'Bundle activation was superseded');
+        fail('cas_conflict', 'Bundle 激活已被新的操作取代。');
       return { control, revision: installed };
     });
   }
@@ -1119,7 +1111,7 @@ export class StandardPluginService {
           row.controlVersion !== controlVersion ||
           revision(state, row.packageId).digest !== digest
         )
-          fail('conflict', 'Plugin consumer changed');
+          fail('conflict', '插件使用方已变化，请刷新后重试。');
         assertRuntimeDependencies(graph, installationId);
         const edge = graph.dependencies.find(
           (value) =>
@@ -1127,7 +1119,7 @@ export class StandardPluginService {
             value.requires.kind === kind &&
             value.requires.id === id
         );
-        return (edge ?? fail('unauthorized', 'Undeclared capability requirement')).provider;
+        return (edge ?? fail('unauthorized', '能力需求未在声明中列出。')).provider;
       });
     };
     const provider = await read();
@@ -1146,7 +1138,7 @@ export class StandardPluginService {
         latest.controlVersion !== provider.controlVersion ||
         latest.digest !== provider.digest
       )
-        fail('conflict', 'Plugin provider changed');
+        fail('conflict', '插件提供方已变化，请刷新后重试。');
     }
     return provider;
   }
@@ -1168,23 +1160,22 @@ export class StandardPluginService {
     const access = (state: StandardState) => {
       const { row } = installation(state, id);
       if (!standardInstallationInScope(row, actor, workspaceId))
-        fail('unauthorized', 'Installation outside subject scope');
+        fail('unauthorized', '该插件安装不在当前账号范围内。');
       if (
         change?.allowed &&
         (row.desiredState !== 'enabled' ||
           !['active', 'partially_active'].includes(row.observedState))
       )
-        fail('conflict', 'Enable the installation before granting access');
+        fail('conflict', '请先启用插件安装，再授予访问权限。');
       const rev = revision(state, row.packageId);
-      if (rev.digest !== expectedDigest)
-        fail('conflict', 'Package changed since permission review');
+      if (rev.digest !== expectedDigest) fail('conflict', '插件包在权限审核后已变化，请重新审核。');
       const declaration = releasePluginDeclaration(rev);
       const cap =
         declaration?.specVersion === '1.1'
           ? declaration.capabilities.find((c) => c.id === operation && c.kind === 'tool')
           : undefined;
       if (!cap || cap.kind !== 'tool')
-        throw new StandardPluginError('not_found', 'Unknown declared tool');
+        throw new StandardPluginError('not_found', '未找到声明的工具。');
       const contract = hash(
         canonicalPluginContract([
           cap,
@@ -1215,7 +1206,7 @@ export class StandardPluginService {
           change.digest !== expectedDigest ||
           actor.subjectKind !== 'user'
         )
-          fail('unauthorized', 'Invalid permission subject');
+          fail('unauthorized', '权限主体无效。');
         if (
           change.allowed &&
           (change.choices.length !== cap.permissions.length ||
@@ -1228,7 +1219,7 @@ export class StandardPluginService {
             }) ||
             (change.expiresAt && Date.parse(change.expiresAt) <= this.now().getTime()))
         )
-          fail('invalid_package', 'Invalid permission choices');
+          fail('invalid_package', '权限选择无效。');
         this.audit(
           state,
           actor,
@@ -1285,7 +1276,7 @@ export class StandardPluginService {
         ? parsed.capabilities.find((c) => c.id === operation && c.kind === 'tool')
         : undefined;
     if (!cap || cap.kind !== 'tool')
-      throw new StandardPluginError('not_found', 'Unknown declared tool');
+      throw new StandardPluginError('not_found', '未找到声明的工具。');
     const decision = await this.capabilityAccess(
       actor,
       binding.installationId,
@@ -1303,7 +1294,7 @@ export class StandardPluginService {
     )
       throw new StandardPluginError(
         'unauthorized',
-        'Operation is outside the approved resource scope',
+        '此操作超出已批准的权限范围',
         'permission_denied'
       );
     return { capability: cap, choices: decision.choices };
@@ -1320,7 +1311,7 @@ export class StandardPluginService {
       const path = skill && `skills/${skill.name}/SKILL.md`;
       const asset =
         path && skill.assetPaths.includes(path) && release.assets.find((a) => a.path === path);
-      if (!asset) return fail('not_found', 'Skill document not found');
+      if (!asset) return fail('not_found', '未找到技能文档。');
       return { packageKey: release.packageKey, asset: structuredClone(asset) };
     });
     await this.authorize(actor, 'read', { ...target, packageKey });
@@ -1331,7 +1322,7 @@ export class StandardPluginService {
     const { packageKey, asset, mediaType } = await this.readStandard(actor.tenantId, (state) => {
       const release = revision(state, packageId);
       const asset = release.assets.find((file) => file.artifactId === artifactId);
-      if (!asset) return fail('not_found', 'Package icon not found');
+      if (!asset) return fail('not_found', '未找到插件包图标。');
       for (const ref of Object.values(releaseIconReferences(release))) {
         const icon = parseResourceIcon(ref);
         if (icon && 'path' in icon && icon.path === asset.path)
@@ -1341,7 +1332,7 @@ export class StandardPluginService {
             mediaType: icon.mediaType
           };
       }
-      return fail('not_found', 'Package icon not found');
+      return fail('not_found', '未找到插件包图标。');
     });
     await this.authorize(actor, 'read', { packageId, packageKey });
     return { asset, mediaType };
@@ -1425,7 +1416,7 @@ export class StandardPluginService {
           return [];
         const control =
           state.controls.find((value) => value.installationId === row.id) ??
-          fail('not_found', 'Standard control not found');
+          fail('not_found', '未找到插件控制记录，请刷新后重试。');
         return [
           structuredClone({
             installation: row,
@@ -1495,7 +1486,7 @@ export class StandardPluginService {
         if (!matchesComponent(installed, componentKind)) return [];
         const control =
           state.controls.find((value) => value.installationId === row.id) ??
-          fail('not_found', 'Standard control not found');
+          fail('not_found', '未找到插件控制记录，请刷新后重试。');
         // The store hands back a fresh clone of this callback's result, so the
         // rows and their companion records are already isolated per read.
         return [
@@ -1522,10 +1513,7 @@ export class StandardPluginService {
     return rows.filter((_, index) => decisions[index]);
   }
   private owner(kind: StandardComponent['kind']): StandardResourceOwner {
-    return (
-      this.options.owners?.[kind] ??
-      fail('owner_unavailable', `External ${kind} owner is not configured`)
-    );
+    return this.options.owners?.[kind] ?? fail('owner_unavailable', `未配置外部 ${kind} 所有者`);
   }
   /** The exclusive personal host calls this before serving requests. It restores process resources
    * with the initiating actor's current authority and the already approved immutable revision. */
@@ -1617,7 +1605,7 @@ export class StandardPluginService {
               const audit =
                 state.audits.findLast(
                   (entry) => entry.installationId === row.id && entry.action === 'enable_requested'
-                ) ?? fail('conflict', 'Enabled installation has no initiating actor');
+                ) ?? fail('conflict', '已启用的安装缺少发起账号。');
               return {
                 row,
                 control,
@@ -1659,11 +1647,11 @@ export class StandardPluginService {
                 this.assertCurrentBundleFormat(snapshot.revision);
                 assertModelServiceScope(snapshot.revision, snapshot.row.scopeKind);
                 if (ctx.component.kind === 'model-service' && !(await this.codeApproved(ctx)))
-                  fail('conflict', 'Model service approval is no longer current');
+                  fail('conflict', '模型服务审核已失效，请重新确认。');
                 await this.checkAssets(snapshot.actor, ctx.assets);
                 receipt = await owner.acquire(ctx);
                 if (!receipt.resourceId || receipt.acquisitionKey !== acquisition.key)
-                  throw new Error('Invalid restoration receipt');
+                  throw new Error('恢复回执无效。');
                 await this.authorize(snapshot.actor, 'enable', {
                   installationId: target.installationId,
                   componentId: ctx.component.id
@@ -1794,7 +1782,7 @@ export class StandardPluginService {
   ): StandardResourceContext {
     const component =
       rev.components.find((row) => row.id === acquisition.componentId) ??
-      fail('not_found', 'Component not found');
+      fail('not_found', '未找到插件组件。');
     return {
       actor,
       installationId: id,
@@ -1868,7 +1856,7 @@ export class StandardPluginService {
     this.assertCurrentBundleFormat(snapshot.revision);
     if (approvedDigest !== undefined) {
       if (snapshot.revision.digest !== approvedDigest)
-        fail('conflict', 'Package changed since enable was requested');
+        fail('conflict', '插件包在请求启用后已变化，请重新启用。');
       await this.authorize(actor, 'trust', { packageId: snapshot.installation.packageId });
     }
     await this.checkAssets(
@@ -1891,18 +1879,18 @@ export class StandardPluginService {
       await this.transition(actor.tenantId, (state) => {
         const { row, control } = installation(state, id);
         cas(row, expectedControlVersion);
-        if (row.observedState === 'tombstoned') fail('conflict', 'Installation revoked');
+        if (row.observedState === 'tombstoned') fail('conflict', '插件安装已被撤销。');
         if (
           restoreOperationId &&
           !this.systemStop(state, row, control, row.observedState === 'failed')
         )
-          fail('conflict', 'Automatic restore superseded');
+          fail('conflict', '自动恢复已被新的操作取代。');
         if (
           control.phase !== 'idle' ||
           ['active', 'partially_active'].includes(row.observedState) ||
           control.acquisitions.some((value) => !value.released)
         )
-          fail('operation_pending', 'Release existing resources before enabling');
+          fail('operation_pending', '请先释放现有资源，再启用插件。');
         // A Model service decides where members' credentials are sent: enable only reviewed bytes.
         const current = revision(state, row.packageId);
         if (
@@ -1910,11 +1898,11 @@ export class StandardPluginService {
           current.components.some(({ kind }) => kind === 'model-service') &&
           codeDecision(state, current) !== 'code_approved'
         )
-          fail('conflict', 'Review the Model service endpoints before enabling it');
+          fail('conflict', '启用前请先核对模型服务端点。');
         if (approvedDigest !== undefined) {
           const rev = revision(state, row.packageId);
           if (rev.digest !== approvedDigest)
-            fail('conflict', 'Package changed since enable was requested');
+            fail('conflict', '插件包在请求启用后已变化，请重新启用。');
           this.audit(state, actor, 'code_approved', undefined, {
             packageId: row.packageId,
             digest: approvedDigest
@@ -1937,8 +1925,7 @@ export class StandardPluginService {
     this.assertCurrentBundleFormat(rev);
     assertModelServiceScope(rev, row.scopeKind);
     if (hasRequiredCapabilities(rev)) {
-      if (visible?.get(row.id) !== row.packageId)
-        fail('unauthorized', 'Consumer outside visible scope');
+      if (visible?.get(row.id) !== row.packageId) fail('unauthorized', '使用方不在可见范围内。');
       assertRuntimeDependencies(this.dependencyGraph(state, visible), row.id);
     }
     row.controlVersion++;
@@ -1984,7 +1971,7 @@ export class StandardPluginService {
             control.phase !== 'activating' ||
             row.desiredState !== 'enabled'
           )
-            fail('cas_conflict', 'Activation superseded');
+            fail('cas_conflict', '激活已被新的操作取代。');
           return revision(state, acquisition.packageId);
         });
         const ctx = this.context(actor, id, acquisition, rev);
@@ -1993,11 +1980,11 @@ export class StandardPluginService {
         let failure: StandardAcquisition['failure'];
         try {
           await this.checkAssets(actor, ctx.assets);
-          if (!owner) fail('owner_unavailable', 'Component owner is not configured');
+          if (!owner) fail('owner_unavailable', '未配置组件所有者。');
           receipt = await ownerOperation(owner!, 'activation_failed', () => owner!.acquire(ctx));
           await this.checkAssets(actor, ctx.assets);
           if (receipt.acquisitionKey !== acquisition.key || !receipt.resourceId)
-            fail('activation_failed', 'Invalid owner receipt');
+            fail('activation_failed', '所有者回执无效。');
         } catch (error) {
           // CAS and authority failures affect the operation as a whole. Resource
           // failures can be isolated only after fencing a possibly late acquire.
@@ -2013,7 +2000,7 @@ export class StandardPluginService {
             await this.transition(actor.tenantId, (state) => {
               const { control } = installation(state, id);
               if (control.operationId !== operationId)
-                fail('cas_conflict', 'Activation superseded');
+                fail('cas_conflict', '激活已被新的操作取代。');
               for (const entry of control.acquisitions)
                 if (!entry.resourceId) entry.released = true;
             });
@@ -2028,10 +2015,7 @@ export class StandardPluginService {
         await this.transition(actor.tenantId, (state) => {
           const { row, control } = installation(state, id);
           if (control.operationId !== operationId || control.phase !== 'activating')
-            fail(
-              'cas_conflict',
-              'Activation superseded; releasing operation owns the durable acquisition key'
-            );
+            fail('cas_conflict', '激活已被新的操作取代，由释放操作接管持久化的获取键');
           const current = control.acquisitions.find((row) => row.key === acquisition.key)!;
           if (failure) {
             current.failure = failure;
@@ -2069,7 +2053,7 @@ export class StandardPluginService {
             value.failure ? !value.released : !value.resourceId || value.released
           )
         )
-          fail('cas_conflict', 'Activation superseded');
+          fail('cas_conflict', '激活已被新的操作取代。');
         control.phase = 'idle';
         control.operation = null;
         control.operationId = null;
@@ -2083,8 +2067,7 @@ export class StandardPluginService {
         row.activatedAt = this.now().toISOString();
         row.updatedAt = this.now().toISOString();
         if (visible) {
-          if (visible.get(id) !== row.packageId)
-            fail('unauthorized', 'Consumer outside visible scope');
+          if (visible.get(id) !== row.packageId) fail('unauthorized', '使用方不在可见范围内。');
           assertRuntimeDependencies(this.dependencyGraph(state, visible), id);
         }
         this.audit(state, actor, 'enabled', row);
@@ -2162,21 +2145,17 @@ export class StandardPluginService {
             ))
       )
     )
-      throw new StandardPluginError(
-        'conflict',
-        'Another installation uses this package',
-        'local_files_in_use'
-      );
+      throw new StandardPluginError('conflict', '已有其他安装在使用此插件包', 'local_files_in_use');
     return localIds;
   }
   private async removeLocalPackageFiles(actor: StandardActor, id: string, operationId: string) {
     const cleanup = this.options.deleteLocalFiles;
-    if (!cleanup) return fail('owner_unavailable', 'Local package file cleanup is unavailable');
+    if (!cleanup) return fail('owner_unavailable', '当前环境无法清理本地插件文件。');
     const plan = await this.store.transactStandard(actor.tenantId, (state) => {
       const { row, control } = installation(state, id);
       const pending = control.localFileRemoval;
       if (!pending || control.operationId !== operationId)
-        return fail('cas_conflict', 'Removal superseded');
+        return fail('cas_conflict', '移除已被新的操作取代。');
       if (pending.packageIds && pending.artifactIds)
         return {
           revisions: pending.packageIds.map((packageId) => revision(state, packageId)),
@@ -2212,7 +2191,7 @@ export class StandardPluginService {
     } catch {
       throw new StandardPluginError(
         'release_failed',
-        'Could not delete local package files',
+        '无法删除本地插件文件',
         'cleanup_unconfirmed'
       );
     }
@@ -2257,7 +2236,7 @@ export class StandardPluginService {
           rev.digest !== approvedDigest ||
           !rev.components.some((component) => component.kind === 'bundle-host')
         )
-          fail('conflict', 'Native migration target changed');
+          fail('conflict', '原生迁移目标已变化，请刷新后重试。');
         await this.authorize(actor, 'trust', { packageId: targetPackageId });
       }
       await this.checkAssets(actor, rev.assets);
@@ -2270,20 +2249,20 @@ export class StandardPluginService {
     await this.transition(actor.tenantId, (state) => {
       const { row, control } = installation(state, id);
       cas(row, expected);
-      if (row.observedState === 'tombstoned') fail('conflict', 'Installation revoked');
+      if (row.observedState === 'tombstoned') fail('conflict', '插件安装已被撤销。');
       if (
         approvedDigest !== undefined &&
         selectedRelease(control, revision(state, row.packageId), latestUpgrade(state, id))
       )
-        fail('conflict', 'The installed release requires an explicit upgrade');
+        fail('conflict', '当前已安装版本需要明确执行升级。');
       if (removeLocalFiles) {
         const current = revision(state, row.packageId);
         if (!this.canRemoveLocalFiles(actor, row, current))
-          fail('unauthorized', 'Local package file cleanup is unavailable for this installation');
+          fail('unauthorized', '此安装无法清理本地插件文件。');
         this.checkLocalFileRemoval(state, id, current.packageKey);
       }
       if (control.phase === 'releasing' || control.phase === 'release_failed')
-        fail('operation_pending', 'Recover the pending release first');
+        fail('operation_pending', '请先恢复未完成的释放操作。');
       if (targetPackageId) {
         const previous = revision(state, row.packageId).packageKey;
         const target = revision(state, targetPackageId);
@@ -2294,8 +2273,7 @@ export class StandardPluginService {
           storedBuiltinPackageName(previous) === next &&
           revision(state, row.packageId).components.some((part) => part.kind === 'bundle-host') &&
           revision(state, targetPackageId).components.some((part) => part.kind === 'bundle-host');
-        if (previous !== next && !renamed)
-          fail('conflict', 'Upgrade must preserve package identity');
+        if (previous !== next && !renamed) fail('conflict', '升级必须保持插件包标识一致。');
         const historical = control.manifestBindings?.find((b) => b.packageId === targetPackageId);
         const permitted = historical
           ? new Map(
@@ -2357,11 +2335,11 @@ export class StandardPluginService {
       if (
         error instanceof StandardPluginError &&
         error.code === 'operation_pending' &&
-        error.message === 'Transition is owned by another process'
+        error.message === '该状态变更正由其他进程处理，请稍后重试。'
       )
         return this.readStandard(actor.tenantId, (state) => {
           const { row, control } = installation(state, id);
-          if (control.operationId !== operationId) fail('cas_conflict', 'Release superseded');
+          if (control.operationId !== operationId) fail('cas_conflict', '释放已被新的操作取代。');
           return row;
         });
       throw error;
@@ -2383,7 +2361,8 @@ export class StandardPluginService {
       // A second process may have completed the operation while waiting for the lock.
       if (snapshot.control.phase === 'idle' && snapshot.control.operationId === null)
         return snapshot.installation;
-      if (snapshot.control.operationId !== operationId) fail('cas_conflict', 'Release superseded');
+      if (snapshot.control.operationId !== operationId)
+        fail('cas_conflict', '释放已被新的操作取代。');
       const pending = [];
       for (const acquisition of snapshot.control.acquisitions.filter((row) => !row.released)) {
         if (!trustedCleanup)
@@ -2410,7 +2389,7 @@ export class StandardPluginService {
         await ownerOperation(owner, 'release_failed', () => owner.release(ctx));
         await this.transition(actor.tenantId, (state) => {
           const { control } = installation(state, id);
-          if (control.operationId !== operationId) fail('cas_conflict', 'Release superseded');
+          if (control.operationId !== operationId) fail('cas_conflict', '释放已被新的操作取代。');
           control.acquisitions.find((row) => row.key === acquisition.key)!.released = true;
         });
       }
@@ -2458,7 +2437,7 @@ export class StandardPluginService {
           control.operationId !== operationId ||
           control.acquisitions.some((value) => !value.released)
         )
-          fail('cas_conflict', 'Release not confirmed');
+          fail('cas_conflict', '释放结果尚未确认。');
         if (control.operation === 'upgrade') {
           row.packageId = control.targetPackageId!;
           const binding = control.pendingManifestBinding;
@@ -2508,7 +2487,7 @@ export class StandardPluginService {
         // and let recovery retry after the remaining work reaches a terminal state.
         return this.transition(actor.tenantId, (state) => {
           const { row, control } = installation(state, id);
-          if (control.operationId !== operationId) fail('cas_conflict', 'Release superseded');
+          if (control.operationId !== operationId) fail('cas_conflict', '释放已被新的操作取代。');
           control.phase = 'releasing';
           row.observedState = 'releasing';
           row.lastError = null;
@@ -2766,8 +2745,7 @@ export class StandardPluginService {
                   (audit.detail.operationId === undefined ||
                     audit.detail.operationId === control.operationId)
               );
-              if (!requested)
-                return fail('operation_pending', 'Transition has no initiating audit');
+              if (!requested) return fail('operation_pending', '此状态变更缺少发起审计记录。');
               // Older API processes did not hold this lock during activation.
               // Their in-flight work cannot be distinguished from a crash here.
               if (interrupted && requested.detail.operationId !== control.operationId) return null;
@@ -2788,7 +2766,7 @@ export class StandardPluginService {
                 control.operation = 'disable';
                 control.operationId = operationId;
                 control.targetPackageId = null;
-                control.reason = 'Interrupted activation cleanup';
+                control.reason = '中断的激活清理';
                 this.audit(state, actor, 'activation_cleanup_requested', row, {
                   operationId,
                   failedOperationId,
@@ -2823,12 +2801,12 @@ export class StandardPluginService {
         if (
           error instanceof StandardPluginError &&
           error.code === 'operation_pending' &&
-          error.message === 'Transition is owned by another process'
+          error.message === '该状态变更正由其他进程处理，请稍后重试。'
         )
           continue;
         result.failed.push({
           ...target,
-          message: error instanceof Error ? error.message : 'unknown release failure'
+          message: error instanceof Error ? error.message : '未知的释放失败原因'
         });
       }
     }
@@ -2863,17 +2841,16 @@ export class StandardPluginService {
           control.phase !== 'idle' ||
           rev.digest !== digest
         )
-          fail('conflict', 'Component is not executable at this revision');
+          fail('conflict', '此版本中的组件不可执行。');
         this.assertCurrentBundleFormat(rev);
         if (visible) {
-          if (visible.get(id) !== row.packageId)
-            fail('unauthorized', 'Consumer outside visible scope');
+          if (visible.get(id) !== row.packageId) fail('unauthorized', '使用方不在可见范围内。');
           assertRuntimeDependencies(this.dependencyGraph(state, visible), id);
         }
         const acquisition =
           control.acquisitions.find(
             (value) => value.componentId === componentId && !value.released && value.resourceId
-          ) ?? fail('not_found', 'Active component not found');
+          ) ?? fail('not_found', '未找到生效中的组件。');
         return {
           context: this.context(actor, id, acquisition, rev),
           dependent: hasRequiredCapabilities(rev)
@@ -2911,7 +2888,7 @@ export class StandardPluginService {
             standalone: isStandaloneSkillRevision(rev)
           };
       }
-      return fail('unauthorized', 'No admitted skill installation in this scope');
+      return fail('unauthorized', '当前范围内没有已准入的技能安装。');
     });
     const current = await this.authorizeComponent(
       actor,
@@ -2921,7 +2898,7 @@ export class StandardPluginService {
       receipt.digest
     );
     if (current.acquisitionKey !== receipt.acquisition.key)
-      fail('conflict', 'The skill installation changed');
+      fail('conflict', '技能安装已变化，请刷新后重试。');
     return {
       installationId: receipt.id,
       controlVersion: receipt.version,
@@ -2946,7 +2923,7 @@ export class StandardPluginService {
     const acquisition = snapshot.control.acquisitions.find(
       (row) => row.componentId === componentId && !row.released && row.resourceId
     );
-    if (!acquisition?.resourceId) fail('conflict', 'Plugin contribution is unavailable');
+    if (!acquisition?.resourceId) fail('conflict', '插件贡献暂不可用。');
     return {
       installationId: id,
       packageId: snapshot.revision.packageId,

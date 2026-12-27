@@ -82,15 +82,21 @@ const MCP_ERROR_STATUS: Record<string, number> = {
 
 function sendServiceError(error: unknown, request: FastifyRequest, reply: FastifyReply): boolean {
   if (error instanceof McpBoundaryError) {
-    fail(reply, request, MCP_ERROR_STATUS[error.code] ?? 400, error.code, 'MCP operation refused');
+    fail(reply, request, MCP_ERROR_STATUS[error.code] ?? 400, error.code, 'MCP 请求被拒绝。');
     return true;
   }
   if (error instanceof StandardPluginError) {
     if (error.code === 'not_found')
-      fail(reply, request, 404, 'mcp_installation_missing', 'Installation not found');
+      fail(
+        reply,
+        request,
+        404,
+        'mcp_installation_missing',
+        '未找到此 MCP 安装记录，请刷新后重试。'
+      );
     else if (error.code === 'unauthorized')
-      fail(reply, request, 403, 'not_authorized', 'Current actor is not authorized');
-    else fail(reply, request, 400, 'mcp_platform_error', 'Platform operation failed');
+      fail(reply, request, 403, 'not_authorized', '当前身份没有执行此操作的权限。');
+    else fail(reply, request, 400, 'mcp_platform_error', 'MCP 平台操作未完成，请稍后重试。');
     return true;
   }
   return false;
@@ -154,7 +160,7 @@ export function registerMcpAdminRoutes(app: FastifyInstance, options: McpAdminRo
   ): Promise<McpAdminActor | null> => {
     const actor = await resolveActor(request);
     if (!actor) {
-      fail(reply, request, 401, 'authentication_required', 'Authentication required');
+      fail(reply, request, 401, 'authentication_required', '请先登录。');
       return null;
     }
     return actor;
@@ -167,7 +173,7 @@ export function registerMcpAdminRoutes(app: FastifyInstance, options: McpAdminRo
     const actor = await requireActor(request, reply);
     if (!actor) return null;
     if (await hasPermission(actor, 'mcp.approve')) return actor;
-    fail(reply, request, 403, 'mcp_unauthorized', 'MCP administration scope required');
+    fail(reply, request, 403, 'mcp_unauthorized', '需要 MCP 管理权限才能执行此操作。');
     return null;
   };
 
@@ -234,11 +240,17 @@ export function registerMcpAdminRoutes(app: FastifyInstance, options: McpAdminRo
     if (!actor) return reply;
     const parsed = z.strictObject({ url: z.string().max(2048) }).safeParse(request.body);
     if (!parsed.success)
-      return fail(reply, request, 400, 'mcp_invalid_request', 'Invalid endpoint');
+      return fail(reply, request, 400, 'mcp_invalid_request', 'MCP 服务地址无效。');
     try {
       const { addresses, privateNetwork } = await inspectMcpHttpEndpoint(parsed.data.url);
       if (addresses.length > 16)
-        return fail(reply, request, 422, 'mcp_endpoint_unresolved', 'Too many endpoint addresses');
+        return fail(
+          reply,
+          request,
+          422,
+          'mcp_endpoint_unresolved',
+          '服务域名解析出的地址过多，请检查地址配置。'
+        );
       return { data: { addresses, privateNetwork } };
     } catch {
       return fail(
@@ -255,7 +267,7 @@ export function registerMcpAdminRoutes(app: FastifyInstance, options: McpAdminRo
     if (!actor) return reply;
     const parsed = approveSchema.safeParse(request.body);
     if (!parsed.success)
-      return fail(reply, request, 400, 'mcp_invalid_request', 'Request body failed validation');
+      return fail(reply, request, 400, 'mcp_invalid_request', '请求内容无效，请检查后重试。');
     return handle(request, reply, async () => {
       const view = await owner.approve({
         principal: principalOf(actor),
@@ -282,7 +294,7 @@ export function registerMcpAdminRoutes(app: FastifyInstance, options: McpAdminRo
     if (!actor) return reply;
     const parsed = revokeSchema.safeParse(request.body);
     if (!parsed.success)
-      return fail(reply, request, 400, 'mcp_invalid_request', 'Request body failed validation');
+      return fail(reply, request, 400, 'mcp_invalid_request', '请求内容无效，请检查后重试。');
     return handle(request, reply, async () => {
       const view = await owner.revokeApproval({
         principal: principalOf(actor),
@@ -316,7 +328,7 @@ export function registerMcpAdminRoutes(app: FastifyInstance, options: McpAdminRo
     if (!actor) return reply;
     const parsed = decideSchema.safeParse(request.body);
     if (!parsed.success)
-      return fail(reply, request, 400, 'mcp_invalid_request', 'Request body failed validation');
+      return fail(reply, request, 400, 'mcp_invalid_request', '请求内容无效，请检查后重试。');
     const settled = await decisions.settle(
       parsed.data.requestId,
       actor.tenantId,
@@ -326,7 +338,13 @@ export function registerMcpAdminRoutes(app: FastifyInstance, options: McpAdminRo
       actor.userId
     );
     if (!settled)
-      return fail(reply, request, 404, 'input_request_missing', 'Input request not found');
+      return fail(
+        reply,
+        request,
+        404,
+        'input_request_missing',
+        '未找到此补充输入请求，可能已处理或已失效。'
+      );
     return { data: { requestId: parsed.data.requestId, action: parsed.data.action } };
   });
 }

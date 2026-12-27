@@ -20,12 +20,12 @@ export function modelPublicationResolver(
         if (error instanceof CatalogError) {
           throw new AgentPlatformError(
             'deployment_dependency_unresolved',
-            `Model dependency "${dependency.id}" is unavailable, unauthorized or changed.`
+            `模型依赖 "${dependency.id}" 不可用、未授权或已变化。`
           );
         }
         throw new AgentPlatformError(
           'candidate_configuration_resolvers_unavailable',
-          'Model revision authority unavailable.'
+          '模型版本授权服务暂不可用。'
         );
       }
     }
@@ -44,11 +44,11 @@ export function skillPublicationResolver(
       if (dependency.kind !== 'skill')
         throw new AgentPlatformError(
           'candidate_configuration_resolvers_unavailable',
-          'Agent dependency execution authority is unavailable.'
+          'Agent 依赖执行授权服务暂不可用。'
         );
       try {
         if (!(await authorize(actor, dependency.revisionDigest)))
-          throw new SkillError('revision_not_found', 'Skill publication is not accessible');
+          throw new SkillError('revision_not_found', '无法访问该技能发布版本。');
         const revision = await service.resolve(actor.tenantId, dependency.revisionDigest);
         return {
           id: dependency.id,
@@ -60,11 +60,11 @@ export function skillPublicationResolver(
         if (error instanceof SkillError)
           throw new AgentPlatformError(
             'deployment_dependency_unresolved',
-            `Skill dependency "${dependency.id}" is unavailable, revoked or unverifiable.`
+            `技能依赖 "${dependency.id}" 不可用、已撤销或无法验证。`
           );
         throw new AgentPlatformError(
           'candidate_configuration_resolvers_unavailable',
-          'Skill revision authority unavailable.'
+          '技能版本授权服务暂不可用。'
         );
       }
     }

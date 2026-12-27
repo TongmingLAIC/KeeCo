@@ -192,7 +192,7 @@ export class LiveExecutorRegistry implements PluginOperationExecutorResolver {
     const existing = this.slots.get(executor.pluginKey);
     if (existing?.current && existing.current.executor !== executor)
       throw new Error(
-        `plugin executor ${executor.pluginKey} already registered at version ${existing.current.executor.version}; refusing a second live registration at ${executor.version}`
+        `插件执行器 ${executor.pluginKey} 已按版本 ${existing.current.executor.version} 注册（already registered），拒绝再次按版本 ${executor.version} 进行活动注册（refusing a second live registration）。`
       );
     const epoch = ++this.epochCounter;
     if (existing) {
@@ -381,7 +381,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
     const known = this.executors.get(executor.pluginKey);
     if (known)
       throw new Error(
-        `plugin executor ${executor.pluginKey} already registered at version ${known.version}; refusing a second registration at ${executor.version}`
+        `插件执行器 ${executor.pluginKey} 已按版本 ${known.version} 注册（already registered），拒绝再次按版本 ${executor.version} 进行活动注册（second live registration）。`
       );
     this.executors.set(executor.pluginKey, executor);
   }
@@ -434,10 +434,10 @@ export class PluginExecutionTarget implements ExecutionTarget {
         const operation = input['operation'];
         if (typeof operation !== 'string' || !operations.includes(operation))
           throw new Error(
-            `plugin_operation_revoked: operation ${String(operation)} is not executable on ${capabilityId}`
+            `plugin_operation_revoked：操作 ${String(operation)} 不能在 ${capabilityId} 上执行。`
           );
         throw new Error(
-          'plugin_operation_context_required: plugin operations execute only through PluginExecutionTarget.execute with the core-sealed invocation context'
+          'plugin_operation_context_required：插件操作只能通过 PluginExecutionTarget.execute 携带核心封存的调用上下文执行。'
         );
       }
     };
@@ -455,7 +455,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
       return refused('failed', {
         error: {
           code: 'capability_not_executable',
-          message: `Capability ${command.capabilityId} is not a plugin capability on ${this.id}`
+          message: `能力 ${command.capabilityId} 在 ${this.id} 上不是插件能力。`
         }
       });
     const pluginKey = command.capabilityId.slice(PLUGIN_CAPABILITY_PREFIX.length);
@@ -464,7 +464,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
       return refused('failed', {
         error: {
           code: 'capability_not_executable',
-          message: `No registered executor for ${command.capabilityId}; first-party plugin executors register here explicitly`
+          message: `${command.capabilityId} 没有已注册的执行器；内置插件执行器需在此显式注册。`
         }
       });
 
@@ -477,7 +477,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
       return refused('failed', {
         error: {
           code: 'invocation_missing',
-          message: `${command.capabilityId} executes only with the core-sealed invocation context; call refused`
+          message: `${command.capabilityId} 只能携带核心封存的调用上下文执行，调用已被拒绝。`
         }
       });
     if (
@@ -488,7 +488,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
       return refused('failed', {
         error: {
           code: 'invocation_mismatch',
-          message: `the invocation context does not match the claimed attempt ${command.attemptId} (generation ${command.leaseGeneration}); call refused`
+          message: `调用上下文与所声明的尝试 ${command.attemptId}（generation ${command.leaseGeneration}）不匹配，调用已被拒绝。`
         }
       });
     // B03 pinned dispatch: a binding sealed against a specific executor
@@ -502,7 +502,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
         return refused('failed', {
           error: {
             code: 'invocation_mismatch',
-            message: `the sealed executor epoch cannot be resolved on ${this.id}; call refused`
+            message: `无法在 ${this.id} 上解析封存的执行器 epoch，调用已被拒绝。`
           }
         });
       const pinned = this.registry.resolvePinned(pluginKey, sealedEpoch);
@@ -510,7 +510,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
         return refused('failed', {
           error: {
             code: 'binding_version_revoked',
-            message: `the executor epoch sealed for ${command.capabilityId} is no longer retained; call refused`
+            message: `为 ${command.capabilityId} 封存的执行器 epoch 已不再保留，调用已被拒绝。`
           }
         });
       executor = pinned;
@@ -528,7 +528,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
       return refused('failed', {
         error: {
           code: 'invocation_mismatch',
-          message: `the sealed tool fact for ${command.capabilityId} is missing from the invocation context; plugin operations execute only under their sealed binding`
+          message: `调用上下文中缺少 ${command.capabilityId} 的 sealed tool fact（封存工具事实）；插件操作只能在其封存绑定下执行。`
         }
       });
     const installation = sealedTool['plugin'];
@@ -566,7 +566,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
       return refused('failed', {
         error: {
           code: 'invocation_mismatch',
-          message: `the sealed installation pin does not bind ${command.capabilityId} (package ${pluginKey}); call refused`
+          message: `sealed installation pin（封存的安装固定项）未绑定 ${command.capabilityId}（package ${pluginKey}），调用已被拒绝。`
         }
       });
 
@@ -578,7 +578,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
       return refused('failed', {
         error: {
           code: 'reserved_tool_argument',
-          message: `plugin arguments may not set trusted-context key(s): ${trustedKeyHit.join(', ')}; actor/tenant/installation/generation come from the sealed invocation only`
+          message: `插件参数不能设置 trusted-context 键：${trustedKeyHit.join(', ')}；actor/tenant/installation/generation 只能来自封存的调用上下文。`
         }
       });
 
@@ -587,7 +587,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
       return refused('failed', {
         error: {
           code: 'plugin_operation_revoked',
-          message: `${command.capabilityId} requires an 'operation' argument; call refused`
+          message: `${command.capabilityId} 需要 'operation' 参数，调用已被拒绝。`
         }
       });
     const declared = executor.operations.find((entry) => entry.name === operation);
@@ -595,14 +595,14 @@ export class PluginExecutionTarget implements ExecutionTarget {
       return refused('failed', {
         error: {
           code: 'plugin_operation_revoked',
-          message: `operation ${operation} is not executable on ${command.capabilityId}; allowed: ${executor.operations.map((entry) => entry.name).join(', ')}`
+          message: `操作 ${operation} 不能在 ${command.capabilityId} 上执行；允许的操作：${executor.operations.map((entry) => entry.name).join(', ')}`
         }
       });
     if (!sealedOperations.includes(operation))
       return refused('failed', {
         error: {
           code: 'plugin_operation_revoked',
-          message: `operation ${operation} is not within the sealed operations of ${command.capabilityId}; call refused`
+          message: `操作 ${operation} 不在 ${command.capabilityId} 的封存操作范围内，调用已被拒绝。`
         }
       });
 
@@ -640,7 +640,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
       return refused('failed', {
         error: {
           code: 'invocation_missing',
-          message: `the invocation context of ${command.capabilityId} is missing recognizable trusted fields (principal/run/call/binding); call refused`
+          message: `${command.capabilityId} 的调用上下文缺少可识别的可信字段（principal/run/call/binding），调用已被拒绝。`
         }
       });
     let accountAuthentication: InvocationContext['principal']['accountAuthentication'];
@@ -654,7 +654,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
       return refused('failed', {
         error: {
           code: 'invocation_mismatch',
-          message: 'the account proof does not match the sealed principal'
+          message: '账号证明与封存的主体不匹配。'
         }
       });
     }
@@ -784,14 +784,14 @@ export class PluginExecutionTarget implements ExecutionTarget {
         return commandReceipt(command, 'canceled', {
           error: {
             code: 'plugin_operation_canceled',
-            message: 'the run was canceled while the plugin operation was in flight'
+            message: '插件操作执行期间运行已被取消。'
           },
           effectReport: { sideEffect, completed: false }
         });
       return commandReceipt(command, 'failed', {
         error: {
           code: error instanceof Error ? error.message.slice(0, 60) : 'plugin_failed',
-          message: error instanceof Error ? error.message : 'plugin operation failed'
+          message: error instanceof Error ? error.message : '插件操作失败。'
         },
         effectReport: { sideEffect, completed: false }
       });

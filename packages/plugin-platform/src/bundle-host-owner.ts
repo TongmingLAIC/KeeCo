@@ -75,7 +75,7 @@ export class BundleHostOwner implements StandardResourceOwner {
   private async current(context: StandardResourceContext) {
     await this.options.service().admitBundle(context);
     if (this.closed || this.fenced.has(context.acquisitionKey))
-      throw new StandardPluginError('cas_conflict', 'Bundle activation was superseded');
+      throw new StandardPluginError('cas_conflict', 'Bundle 激活已被新的操作取代。');
   }
 
   async acquire(context: StandardResourceContext) {
@@ -83,9 +83,8 @@ export class BundleHostOwner implements StandardResourceOwner {
     const existing = this.owned.get(context.acquisitionKey);
     if (existing?.generation)
       return { resourceId: existing.generation.id, acquisitionKey: context.acquisitionKey };
-    if (existing) throw new Error('Native cleanup must finish before reactivation');
-    if (context.component.kind !== 'bundle-host')
-      throw new Error('Expected a Bundle host contribution');
+    if (existing) throw new Error('需要先完成原生清理，再重新激活。');
+    if (context.component.kind !== 'bundle-host') throw new Error('需要 Bundle 宿主贡献组件。');
     const files: { path: string; bytes: Uint8Array }[] = [];
     for (const asset of context.assets) {
       const bytes = await this.options.read(context, asset.artifactId);
@@ -93,15 +92,15 @@ export class BundleHostOwner implements StandardResourceOwner {
         bytes.byteLength !== asset.sizeBytes ||
         `sha256:${createHash('sha256').update(bytes).digest('hex')}` !== asset.digest
       )
-        throw new Error('Native artifact bytes changed');
+        throw new Error('原生产物字节已变化。');
       files.push({ path: asset.path, bytes });
     }
     const manifestBytes = files.find((file) => file.path === 'package.json')?.bytes;
-    if (!manifestBytes) throw new Error('Bundle package.json is missing');
+    if (!manifestBytes) throw new Error('Bundle 缺少 package.json。');
     const manifest = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(manifestBytes));
     const metadata = parsePluginPackageMetadata(manifest);
     if (metadata.format !== 'keeco' || !metadata.name || !metadata.version)
-      throw new Error('An adapted KeeCo Bundle is required');
+      throw new Error('需要适配的 KeeCo Bundle。');
     const store = this.options.store.forBundleEntry(metadata.packageKey!, context.packageId);
     const installed = await sealPortablePackage({
       store,
@@ -142,9 +141,9 @@ export class BundleHostOwner implements StandardResourceOwner {
         resolveModule: (entry) => runtime.resolver.canResolve(entry.name)
       });
       if (compiled.diagnostics.some((finding) => finding.severity === 'error'))
-        throw new Error('Bundle Profile failed validation');
+        throw new Error('Bundle Profile 校验未通过。');
       if (runtime.resolver.restartRequiredModules().length)
-        throw new Error('Native addons require a separate host restart plan');
+        throw new Error('原生扩展需要单独安排宿主重启。');
       await this.current(context);
       const request: Parameters<BundleHost['mount']>[0] = {
         role: 'api',
@@ -157,7 +156,7 @@ export class BundleHostOwner implements StandardResourceOwner {
       const catalog =
         metadata.runtime?.bundle?.browserReads ?? metadata.runtime?.bundle?.browserPages;
       const browserReads = catalog ? files.find((file) => file.path === catalog)?.bytes : undefined;
-      if (catalog && !browserReads) throw Error('Declared browser catalog is missing');
+      if (catalog && !browserReads) throw Error('缺少声明的浏览器目录文件。');
       const browserKind = metadata.runtime?.bundle?.browserPages ? 'page' : 'read';
       owned.generation = await this.options.host.mount({
         ...request,
@@ -191,13 +190,12 @@ export class BundleHostOwner implements StandardResourceOwner {
     const released = owned.generation
       ? await this.options.host.releaseGeneration(owned.generation.id)
       : null;
-    if (released && !released.released)
-      throw new Error('Native generation has unfinished resources');
+    if (released && !released.released) throw new Error('原生代际仍有未释放的资源。');
     for (const residue of this.options.host
       .snapshot()
       .filter((entry) => entry.publicationId === owned.publicationId)) {
       const result = await this.options.host.releaseGeneration(residue.id);
-      if (result && !result.released) throw new Error('Native preparation cleanup is unfinished');
+      if (result && !result.released) throw new Error('原生准备阶段的清理尚未完成。');
     }
     await owned.runtime.dispose();
     this.owned.delete(context.acquisitionKey);
@@ -209,7 +207,7 @@ export class BundleHostOwner implements StandardResourceOwner {
       const metadata = parsePluginPackageMetadata(release.originalManifest);
       const key = metadata.packageKey ?? release.packageKey;
       const removed = await this.options.store.forBundleEntry(key, release.packageId).sweep();
-      if (removed.retained.length) throw new Error('Local package remains in use');
+      if (removed.retained.length) throw new Error('本地插件包仍在使用中。');
       if (metadata.runtime?.bundle?.entry) await this.options.store.forBundleEntry(key).sweep();
       else if (metadata.name) await this.options.store.sweep(metadata.name);
     }
@@ -247,7 +245,7 @@ export class BundleHostOwner implements StandardResourceOwner {
     if (failed.length)
       throw new AggregateError(
         failed.map((result) => result.reason),
-        'Native Bundle shutdown failed'
+        '原生 Bundle 关闭失败'
       );
   }
 }

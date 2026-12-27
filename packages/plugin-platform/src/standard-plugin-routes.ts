@@ -30,6 +30,15 @@ export interface StandardPluginRouteContext {
   readonly cordis: (() => Promise<unknown>) | null;
 }
 
+const refusalMessages: Record<string, string> = {
+  invalid_request: '请求内容无效，请检查后重试。',
+  unauthenticated: '请先登录。',
+  not_found: '未找到对应的插件资源，请刷新后重试。',
+  cordis_catalog_unavailable: '当前宿主未提供 Cordis 目录。',
+  persistent_platform_required: '当前部署未启用持久化插件平台。',
+  standard_operation_failed: '插件操作失败，请稍后重试。'
+};
+
 /** A plugin refusal; `reason` names the resource failure behind the code. */
 export class StandardPluginRefusal extends RouteError {
   constructor(
@@ -39,7 +48,7 @@ export class StandardPluginRefusal extends RouteError {
     /** Text the caller may read; absent when the code is the whole answer. */
     readonly detail?: string
   ) {
-    super(status, code, detail ?? code);
+    super(status, code, detail ?? refusalMessages[code] ?? '插件操作未能完成，请稍后重试。');
   }
 }
 
@@ -172,7 +181,7 @@ export const controlPluginInstallationRoute = {
     const input = lifecycleSchema.parse(body);
     if (action === 'upgrade') {
       if (!input.targetPackageId)
-        throw new StandardPluginError('invalid_package', 'Explicit target required');
+        throw new StandardPluginError('invalid_package', '请指定升级的目标版本。');
       return ctx.service.upgrade(
         ctx.actor,
         id,

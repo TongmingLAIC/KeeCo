@@ -154,7 +154,7 @@ export function registerStandardPluginRoutes(
   const lifecycles = new Map<string, StandardLifecycle>();
   for (const provider of lifecycleProviders as readonly StandardLifecycle[]) {
     if (lifecycles.has(provider.packageKey))
-      throw new Error('Duplicate builtin lifecycle for ' + provider.packageKey);
+      throw new Error('内置插件生命周期重复：' + provider.packageKey);
     lifecycles.set(provider.packageKey, provider);
   }
   const offers = (options.builtins ?? []).map((offer) => {
@@ -458,25 +458,25 @@ export function registerStandardPluginRoutes(
     maxBytes: number
   ) {
     if (!options.documents)
-      throw new StandardPluginError('owner_unavailable', 'Package assets unavailable');
+      throw new StandardPluginError('owner_unavailable', '插件包资源暂不可用。');
     const { record, stream } = await options.documents.open(actor.tenantId, asset.artifactId);
     if (
       record.digest !== asset.digest ||
       record.sizeBytes !== asset.sizeBytes ||
       asset.sizeBytes > maxBytes
     )
-      throw new StandardPluginError('asset_unavailable', 'Package asset changed');
+      throw new StandardPluginError('asset_unavailable', '插件包资源已变化，请恢复安装后重试。');
     const chunks: Uint8Array[] = [];
     let size = 0;
     for await (const chunk of stream) {
       size += chunk.length;
       if (size > asset.sizeBytes)
-        throw new StandardPluginError('asset_unavailable', 'Invalid asset size');
+        throw new StandardPluginError('asset_unavailable', '插件包资源大小无效。');
       chunks.push(chunk);
     }
     const bytes = Buffer.concat(chunks);
     if (size !== asset.sizeBytes || `sha256:${sha256BytesHex(bytes)}` !== asset.digest)
-      throw new StandardPluginError('asset_unavailable', 'Invalid asset digest');
+      throw new StandardPluginError('asset_unavailable', '插件包资源摘要无效。');
     return bytes;
   }
   app.get(
@@ -520,7 +520,7 @@ export function registerStandardPluginRoutes(
         !route.path.startsWith(prefix) ||
         !/^[a-z0-9-]+(?:\/[a-z0-9-]+)*$/.test(route.path.slice(prefix.length))
       )
-        throw new Error('Invalid lifecycle route');
+        throw new Error('插件生命周期路由无效。');
       app[route.method](
         route.path,
         handler(async (actor, request, reply) => {
@@ -548,7 +548,7 @@ export function registerStandardPluginRoutes(
         const { key } = z.object({ key: z.string() }).parse(request.params);
         const host = offers.find((row) => row.key === key);
         if (!host || (host.personalOnly && !(await personalCatalog(actor, request))))
-          throw new StandardPluginError('not_found', 'Unknown shipped plugin');
+          throw new StandardPluginError('not_found', '未找到该内置插件。');
         const scopeKind = await host.scope(actor);
         await options.service.assertAction(actor, 'install', {
           packageKey: host.supply.packageKey,
@@ -556,10 +556,10 @@ export function registerStandardPluginRoutes(
           scopeId: scopeKind === 'tenant' ? null : actor.subjectId
         });
         if (!(await available(host)))
-          throw new StandardPluginError('not_found', 'Unknown shipped plugin');
+          throw new StandardPluginError('not_found', '未找到该内置插件。');
         if ('agentPlugin' in host) {
           if (actor.subjectKind !== 'user')
-            throw new StandardPluginError('unauthorized', 'A personal owner is required');
+            throw new StandardPluginError('unauthorized', '此操作需要个人账号身份。');
           const input = request.body ?? {};
           const prepared = host.hooks?.prepare(input);
           if (prepared && 'error' in prepared) return error(reply, prepared.error, prepared.status);
@@ -711,10 +711,7 @@ export function registerStandardPluginRoutes(
         });
         const state = await options.service.inspect(actor, result.id);
         if (state.revision.digest !== host.supply.digest)
-          throw new StandardPluginError(
-            'conflict',
-            'Installed revision differs from the shipped bundle'
-          );
+          throw new StandardPluginError('conflict', '已安装的版本与内置插件包不一致。');
         options.onBuiltinInstalled?.(state.revision.packageKey, state.installation.id);
         return result;
       })
@@ -860,7 +857,7 @@ export function registerStandardPluginRoutes(
   for (const { registrations } of options.mcpRegistry?.contributions ?? []) {
     if (!registrations) continue;
     if (integrations.has(registrations.integration))
-      throw new Error('Duplicate MCP registration provider: ' + registrations.integration);
+      throw new Error('MCP 注册提供方重复：' + registrations.integration);
     integrations.set(registrations.integration, registrations);
   }
   app.get(
@@ -881,7 +878,7 @@ export function registerStandardPluginRoutes(
     '/api/v1/standard-plugins/mcp-registrations',
     handler(async (actor, request, reply) => {
       if (actor.subjectKind !== 'user')
-        throw new StandardPluginError('unauthorized', 'A personal owner is required');
+        throw new StandardPluginError('unauthorized', '此操作需要个人账号身份。');
       const own = (request.query as { scope?: string }).scope === 'own';
       const personalOwner = own ? personalCatalogOwner(request) : null;
       if (own && (!personalOwner || !(await options.service.isCatalogOwner(actor, personalOwner))))
@@ -951,10 +948,7 @@ export function registerStandardPluginRoutes(
           return reply
             .code(400)
             .send({ error: { code: 'invalid_package', message: cause.message.slice(0, 2048) } });
-        throw new StandardPluginError(
-          'invalid_package',
-          'Package extension or code inventory is invalid'
-        );
+        throw new StandardPluginError('invalid_package', '插件包扩展或代码清单无效。');
       }
       // A package that already has releases keeps its head. A new release names the digest it follows,
       // so a caller who names another one is told the current digest rather than left with a conflict.
@@ -1137,15 +1131,14 @@ export function registerStandardPluginRoutes(
           declaration?.specVersion === '1.1' &&
           declaration.capabilities.find((c) => c.id === change.capability);
         if (!cap || cap.kind !== 'tool')
-          throw new StandardPluginError('not_found', 'Unknown plugin permission');
+          throw new StandardPluginError('not_found', '未找到该插件权限。');
         const host = options.connections?.();
         const accounts = cap.permissions.some((p) => p.connection)
           ? await host?.listConnectionsFor({ tenantId: actor.tenantId, userId: actor.subjectId })
           : [];
         for (const [i, permission] of cap.permissions.entries()) {
           const choice = change.choices[i];
-          if (!choice)
-            throw new StandardPluginError('invalid_package', 'Missing permission selection');
+          if (!choice) throw new StandardPluginError('invalid_package', '缺少权限选择。');
           if (
             permission.target &&
             !permission.connection &&
@@ -1155,15 +1148,12 @@ export function registerStandardPluginRoutes(
               choice.resourceId &&
               (await options.documents?.get?.(actor.tenantId, choice.resourceId));
             if (!record || record.createdBy !== actor.subjectId || record.status !== 'available')
-              throw new StandardPluginError(
-                'unauthorized',
-                'Resource outside current subject scope'
-              );
+              throw new StandardPluginError('unauthorized', '所选资源不在当前账号范围内。');
           }
           if (!permission.connection) continue;
           const declared = declaration.connections?.find((c) => c.id === permission.connection);
           if (!declared || !host)
-            throw new StandardPluginError('owner_unavailable', 'Connection provider unavailable');
+            throw new StandardPluginError('owner_unavailable', '连接提供方暂不可用。');
           const provider = await resolvePluginProvider(
             id,
             declared,
@@ -1195,10 +1185,7 @@ export function registerStandardPluginRoutes(
                 group.every((s) => selected.grantedScopes.includes(s))
               ))
           )
-            throw new StandardPluginError(
-              'unauthorized',
-              'Selected account does not authorize this operation'
-            );
+            throw new StandardPluginError('unauthorized', '所选账号未授权此操作。');
         }
       }
       return options.service.capabilityAccess(actor, id, change.capability, change.digest, change);

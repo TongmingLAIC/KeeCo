@@ -529,7 +529,7 @@ export function createBrowserUseToolAccess(service: BrowserUseService): ToolInvo
             dispatchRefused: true,
             error: {
               code: 'invalid_request',
-              message: 'Temporary pages require a public HTTP(S) URL without credentials.',
+              message: '临时页面需要使用不含凭据的公开 HTTP(S) 网址。',
               recovery: 'reconfigure'
             }
           };
@@ -743,6 +743,6 @@ export function createBrowserUseToolAccess(service: BrowserUseService): ToolInvo
 }
 
 function requireResource(resourceId: string | undefined): string {
-  if (!resourceId) throw new Error('browser_resource_required: open a browser resource first');
+  if (!resourceId) throw new Error('browser_resource_required: 请先打开浏览器资源。');
   return resourceIdSchema.parse(resourceId);
 }

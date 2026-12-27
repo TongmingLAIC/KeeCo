@@ -180,7 +180,7 @@ export function assembleExecutionTargets(input: ExecutionAssemblyInput): Executi
                 outcome: 'failed',
                 error: {
                   code: 'resource_dispatch_capacity_exceeded',
-                  message: 'Tool dispatch capacity unavailable'
+                  message: '工具调度容量不足，请稍后重试。'
                 }
               };
             }
@@ -356,7 +356,7 @@ export class HarnessBootstrap {
   useInstallationServices(
     factory: (request: HarnessMountRequest) => Promise<readonly Plugin[]>
   ): void {
-    if (this.installationServices) throw new Error('installation services already configured');
+    if (this.installationServices) throw new Error('安装服务已配置，不能重复设置。');
     this.installationServices = factory;
   }
 
@@ -914,7 +914,7 @@ export class HarnessBootstrap {
         failed.map(
           (report) => new Error(`generation ${report.generationId}: ${report.errors.join(', ')}`)
         ),
-        'Harness generation cleanup unconfirmed'
+        '运行时世代清理未确认'
       );
   }
 

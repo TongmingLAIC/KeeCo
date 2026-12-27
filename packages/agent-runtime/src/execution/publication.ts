@@ -232,8 +232,7 @@ export class ExecutionPublicationService {
       return {
         ok: false,
         reason: 'execution_configuration_immutable',
-        message:
-          'Running executions retain their approved publication; nothing derivable is sealed.'
+        message: '运行中的执行保留其已批准的发布版本；不会封存任何可派生内容。'
       };
     }
     const principal = run.input.principal ?? null;
@@ -246,7 +245,7 @@ export class ExecutionPublicationService {
       return {
         ok: false,
         reason: 'forbidden',
-        message: 'Only the execution owner may derive the next publication.'
+        message: '只有执行所有者可以派生下一个发布版本。'
       };
     }
     const submission: RunSubmit = {
@@ -268,7 +267,7 @@ export class ExecutionPublicationService {
       return {
         ok: false,
         reason: 'missing_service',
-        message: 'Submission resolver failed; derivation refused (fail closed).'
+        message: '提交解析器失败，已拒绝派生（fail closed）。'
       };
     }
     if (!resolution.ok)
@@ -277,7 +276,7 @@ export class ExecutionPublicationService {
       return {
         ok: false,
         reason: 'binding_digest_drift',
-        message: 'The re-resolved binding failed its own integrity check.'
+        message: '重新解析出的绑定未通过自身的完整性校验。'
       };
     }
     const nextBinding = resolution.binding;
@@ -346,7 +345,7 @@ export class ExecutionPublicationService {
           ok: false,
           status: 404,
           code: 'publication_not_found',
-          message: 'Publication not found for this agent installation.'
+          message: '未找到该 Agent 安装对应的发布版本。'
         };
       }
       if (publication.status === 'draft') {
@@ -354,7 +353,7 @@ export class ExecutionPublicationService {
           ok: false,
           status: 409,
           code: 'publication_not_approved',
-          message: 'A draft publication cannot be bound by a trigger.'
+          message: '草稿发布版本不能被触发器绑定。'
         };
       }
       return { ok: true, publication };

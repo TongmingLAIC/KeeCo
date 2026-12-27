@@ -50,8 +50,7 @@ export interface TrustedServicePin {
 }
 const digest = (bytes: Uint8Array | string) =>
   `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
-const denied = () =>
-  new StandardPluginError('unauthorized', 'Trusted service binding is not currently authorized');
+const denied = () => new StandardPluginError('unauthorized', '受信任服务绑定当前未获授权');
 
 /** Only explicitly trusted first-party publishers. VM is a packaging boundary, NOT a sandbox for hostile code.
  * Installed admission and run instances have separate ownership: upgrading admission never swaps a run's code. */
@@ -104,7 +103,7 @@ export class TrustedServiceOwner implements StandardResourceOwner {
   private async code(context: StandardResourceContext) {
     const value = descriptor.parse(context.component.descriptor);
     if (value.name !== context.component.name)
-      throw new StandardPluginError('invalid_package', 'Service name mismatch');
+      throw new StandardPluginError('invalid_package', '服务名称不匹配');
     const publisher = this.options.publisher(value.publisher);
     if (
       !publisher ||
@@ -116,16 +115,13 @@ export class TrustedServiceOwner implements StandardResourceOwner {
         Buffer.from(value.signature, 'base64')
       )
     )
-      throw new StandardPluginError(
-        'invalid_package',
-        'First-party publisher signature is not trusted'
-      );
+      throw new StandardPluginError('invalid_package', '第一方发布者签名不受信任');
     const asset = context.assets.find((a) => a.path === value.entry);
     if (!asset || asset.digest !== value.sourceDigest)
-      throw new StandardPluginError('invalid_package', 'Service code pin mismatch');
+      throw new StandardPluginError('invalid_package', '服务代码锁定不匹配');
     const bytes = await this.options.read(context, asset.artifactId);
     if (bytes.byteLength > 2 * 1024 * 1024 || digest(bytes) !== value.sourceDigest)
-      throw new StandardPluginError('asset_unavailable', 'Service bytes changed');
+      throw new StandardPluginError('asset_unavailable', '服务字节已变化');
     // Closure has no require/process or external module resolver. Bundle dependencies at publication.
     return compileFunction(
       new TextDecoder('utf-8', { fatal: true }).decode(bytes),

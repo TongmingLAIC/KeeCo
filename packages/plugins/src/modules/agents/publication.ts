@@ -108,23 +108,23 @@ export class AgentPublicationSource {
     const agent = await this.store.getAgent(tenantId, agentId);
     const creation = await this.store.getCreationEvidence(tenantId, agentId);
     if (!agent || !creation)
-      denied('Source ownership is missing; ownership migration is required.');
+      denied('缺少来源所有权，需要完成所有权迁移（ownership migration is required）。');
     if (
       (principal.kind !== 'account' && principal.kind !== 'local-owner') ||
       principal.scope.tenantId !== agent.tenantId ||
       !(await this.authority.authorize(principal, agent))
     )
-      denied('Current Agent authoring authority is required.');
+      denied('需要当前的 Agent 编写权限。');
     const actual = await this.authority.owner(creation, agent);
     if (!actual || !appStoreOwnerSchema.safeParse(actual).success)
-      denied('Source ownership cannot be established; ownership migration is required.');
-    if (!sameOwner(actual, owner)) denied('Publication cannot transfer source ownership.');
+      denied('无法确认来源所有权，需要完成所有权迁移（ownership migration is required）。');
+    if (!sameOwner(actual, owner)) denied('发布不能转移来源所有权。');
     if (
       owner.kind !== 'enterprise' &&
       (principal.kind !== owner.kind ||
         (principal.kind === 'account' ? principal.accountId : principal.ownerId) !== owner.id)
     )
-      denied('The authenticated source owner is required.');
+      denied('需要已认证的来源所有者。');
   }
 
   private async sourceFacts(
@@ -139,7 +139,7 @@ export class AgentPublicationSource {
       release.audience !== 'store' ||
       release.releaseDigest !== releaseDigest(release)
     )
-      denied('An explicit store release is required.');
+      denied('需要明确的商店发布版本（explicit store release）。');
     const agent = await this.store.getAgent(tenantId, release.agentId);
     const revision = await this.store.getRevision(tenantId, release.revisionId);
     if (
@@ -150,7 +150,7 @@ export class AgentPublicationSource {
       !revision.candidateId ||
       !revision.decisionId
     )
-      denied('The exact admitted revision is required.');
+      denied('需要确切通过准入的修订版本。');
     const candidate = await this.store.getCandidate(tenantId, revision.candidateId);
     if (
       !candidate ||
@@ -158,19 +158,20 @@ export class AgentPublicationSource {
       candidate.candidateDigest !== revision.revisionDigest ||
       candidate.behaviorDigest !== revision.behaviorDigest
     )
-      denied('Candidate binding is invalid.');
+      denied('候选版本绑定无效。');
     const chain = await readCandidateSourceChain(this.store, tenantId, candidate.id);
     if (!chain.creation || chain.evidence?.source?.history !== 'recorded')
-      denied('Source history is incomplete; source review and migration are required.');
+      denied('来源历史不完整，需要完成来源审查和迁移（source review and migration）。');
     const actualOwner = await this.authority.owner(chain.creation, agent);
     if (!actualOwner || !sameOwner(owner, actualOwner))
-      denied('Source ownership changed or requires migration.');
-    if (chain.evidence.source.constructions.length)
-      denied('Imported source requires external source verification and scanning.');
+      denied('来源所有权已变更或需要迁移（migration）。');
+    if (chain.evidence.source.constructions.length) denied('导入的来源需要外部来源校验和扫描。');
     if (chain.evidence.source.derivations?.length)
-      denied('Derived source requires upstream publication rights verification.');
+      denied(
+        '派生来源需要上游发布权校验（Derived source requires upstream publication rights verification.）。'
+      );
     const artifact = await this.store.getCandidateArtifactRevision(tenantId, candidate.id);
-    if (!artifact) denied('The native artifact is missing.');
+    if (!artifact) denied('缺少原生构建产物。');
     // Publication mirrors the execution gate in resolveReleaseConfig: a host
     // that admits graph execution (allowGraph) admits the same graph build for
     // publication, with the identical integrity and verifyGraphPlan checks.
@@ -190,19 +191,17 @@ export class AgentPublicationSource {
       candidate.canonicalSpec.pluginBindings.length ||
       candidate.canonicalSpec.graph.nodes.some((node) => node.kind === 'ArtifactExecution')
     )
-      denied(
-        'Declared model, skill, workflow or executable dependencies require verified store bindings.'
-      );
+      denied('声明的模型、技能、工作流或可执行依赖需要已校验的商店绑定。');
     const decisions = await this.store.listDecisionsForCandidate(tenantId, candidate.id);
     const decision = decisions.find((row) => row.id === revision.decisionId);
-    if (!decision) denied('The original approval is missing.');
+    if (!decision) denied('缺少原始审批记录。');
     await verifyAdmissionProof(this.store, candidate, decision);
     if (
       live &&
       (!decisionLive(decisions, decision.id, candidate) ||
         (await this.store.getRevocationForRelease(tenantId, release.id)))
     )
-      denied('The source release or its exact approval has been revoked.');
+      denied('来源发布版本或其确切审批已被撤销。');
     return { release, candidate, artifact, chain, configuration };
   }
 
@@ -218,11 +217,11 @@ export class AgentPublicationSource {
       )
       .filter((dependency) => dependency.id !== NATIVE_ARTIFACT_DEPENDENCY);
     if (requirements.length !== bindings.length)
-      denied('Every admitted dependency needs one explicit store version binding.');
+      denied('每个通过准入的依赖都需要一个明确的商店版本绑定。');
     const versions = new Map<string, string>();
     for (const binding of bindings) {
       if (versions.has(binding.itemId) && versions.get(binding.itemId) !== binding.versionId)
-        denied('One application cannot bind conflicting versions of the same dependency.');
+        denied('同一应用不能绑定同一依赖的冲突版本。');
       versions.set(binding.itemId, binding.versionId);
     }
     for (const dependency of requirements) {
@@ -235,11 +234,11 @@ export class AgentPublicationSource {
         pin.revisionDigest !== dependency.revisionDigest ||
         !this.skills
       )
-        denied('The admitted Skill dependency and its source verifier are required.');
+        denied('需要通过准入的技能依赖及其来源校验器。');
       const verifier = installed
         ? this.skills.verifyInstalledDependency
         : this.skills.verifyDependency;
-      if (!verifier) denied('The installed Skill source verifier is unavailable.');
+      if (!verifier) denied('已安装技能的来源校验器不可用。');
       await verifier.call(
         this.skills,
         owner,

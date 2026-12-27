@@ -108,7 +108,7 @@ export interface LiveGenerationFact {
 const denied = async (reply: FastifyReply): Promise<FastifyReply> =>
   reply.code(403).send({
     code: 'harness_diagnostics_forbidden',
-    message: 'Host diagnostics and platform cleanup require an explicit platform-visibility grant.'
+    message: '宿主诊断和平台清理需要明确的平台可见性授权。'
   });
 
 export interface HarnessLifecycleStatusOptions {

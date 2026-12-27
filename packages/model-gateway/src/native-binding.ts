@@ -68,11 +68,7 @@ export async function resolveNativeBinding(
       );
     const providers = [...new Map(owned.map((provider) => [provider.id, provider])).values()];
     if (providers.length > 1)
-      throw new CatalogError(
-        'modelhub_invalid_request',
-        400,
-        'Personal provider name is ambiguous'
-      );
+      throw new CatalogError('modelhub_invalid_request', 400, '个人提供方名称不唯一，请明确指定。');
     const provider = providers[0];
     if (provider) {
       if (
@@ -81,19 +77,11 @@ export async function resolveNativeBinding(
         /\s/.test(upstreamModelId) ||
         [...upstreamModelId].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)
       )
-        throw new CatalogError(
-          'modelhub_invalid_request',
-          400,
-          'An upstream model name is required'
-        );
+        throw new CatalogError('modelhub_invalid_request', 400, '请提供有效的上游模型名称。');
       if (provider.status !== 'active')
-        throw new CatalogError('model_route_unavailable', 503, 'Personal provider is disabled');
+        throw new CatalogError('model_route_unavailable', 503, '个人提供方已停用。');
       if (!provider.credentialRef)
-        throw new CatalogError(
-          'modelhub_credential_unavailable',
-          503,
-          'Personal provider credential is unavailable'
-        );
+        throw new CatalogError('modelhub_credential_unavailable', 503, '个人提供方凭据暂不可用。');
       const owner = subjects.find(
         (subject) =>
           subject.tenantId === provider.tenantId && subject.userId === provider.ownerUserId
@@ -108,11 +96,7 @@ export async function resolveNativeBinding(
         modelServiceBinding(provider)?.state === 'unavailable' ||
         !protocolAllowsProvider(route.protocol, provider)
       )
-        throw new CatalogError(
-          'model_route_unavailable',
-          503,
-          'Personal model service is unavailable'
-        );
+        throw new CatalogError('model_route_unavailable', 503, '个人模型服务暂不可用。');
       return {
         kind: 'personal-provider',
         ...(await sessionParameters(store, provider, route, null)),
@@ -132,8 +116,7 @@ export async function resolveNativeBinding(
         route
       };
     }
-    if (explicit)
-      throw new CatalogError('model_not_authorized', 403, 'Personal provider is unavailable');
+    if (explicit) throw new CatalogError('model_not_authorized', 403, '个人提供方暂不可用。');
   }
   // Exact catalog UUIDs and existing aliases retain the catalog authorization path.
   return resolveAuthorizedModel(

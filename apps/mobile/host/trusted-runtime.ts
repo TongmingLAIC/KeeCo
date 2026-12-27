@@ -29,7 +29,7 @@ export function assembleMobileRuntime(runtime: readonly MobileRuntime[]) {
     const result = new Map<string, MobileEntry>();
     for (const extension of runtime) {
       for (const [name, entry] of open(extension) ?? []) {
-        if (result.has(name)) throw new Error('Duplicate mobile entry ' + name);
+        if (result.has(name)) throw new Error('移动端入口重复：' + name);
         result.set(name, entry);
       }
     }

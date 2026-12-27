@@ -50,7 +50,7 @@ export function modelAuthorityOf(
       if (!credentials)
         throw new ModelAuthorityError(
           'model_unavailable',
-          'provider credential authority unavailable; runs are refused rather than executed without decryption'
+          '提供方凭据授权服务暂不可用，已拒绝执行，不会在无法解密凭据的情况下运行。'
         );
       try {
         const resolved =
@@ -72,7 +72,10 @@ export function modelAuthorityOf(
                 true
               );
         if (catalogId === null && resolved.model.id !== null)
-          throw new ModelAuthorityError('model_unavailable', 'Personal provider binding changed');
+          throw new ModelAuthorityError(
+            'model_unavailable',
+            '个人提供方绑定已变化，请刷新后重试。'
+          );
         credentials.resolve(resolved.provider);
         const enterpriseProvided =
           resolved.model.id !== null &&
@@ -106,15 +109,15 @@ export function modelAuthorityOf(
           if (error.code === 'model_not_authorized')
             throw new ModelAuthorityError(
               'model_not_authorized',
-              `model ${identifier} is not available to this principal`
+              `模型 ${identifier} 当前无权使用。`
             );
           if (error.code === 'modelhub_not_found' || error.code === 'model_route_unavailable')
             throw new ModelAuthorityError(
               'model_unavailable',
-              `model ${identifier} has no usable route`
+              `模型 ${identifier} 没有可用的路由。`
             );
         }
-        throw new ModelAuthorityError('authority_failed', 'model authority failed');
+        throw new ModelAuthorityError('authority_failed', '模型授权校验失败，已拒绝运行。');
       }
     },
     defaultIdentifier(principal) {

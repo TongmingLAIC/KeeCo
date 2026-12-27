@@ -44,7 +44,7 @@ type Handler = Route['handler'];
 type Query = Record<string, string | undefined>;
 
 export const invalidModelCatalogRequest = () =>
-  new RouteError(400, 'modelhub_invalid_request', 'Request body failed validation');
+  new RouteError(400, 'modelhub_invalid_request', '模型目录请求无效，请检查填写内容。');
 
 function bodyOf<T>(schema: z.ZodType<T>, body: unknown): T {
   const parsed = schema.safeParse(body);
@@ -55,14 +55,14 @@ function bodyOf<T>(schema: z.ZodType<T>, body: unknown): T {
 function queryId(query: unknown): string {
   const id = (query as Query | null)?.['id'];
   if (typeof id !== 'string' || !id)
-    throw new RouteError(400, 'modelhub_invalid_request', 'Missing required query parameter: id');
+    throw new RouteError(400, 'modelhub_invalid_request', '缺少必需的查询参数：id');
   return id;
 }
 
 /** Shared catalog rows are managed only by a tenant admin; a caller's own rows by the caller. */
 function managing(ctx: ModelCatalogRouteContext) {
   if (ctx.actor.managementScope === 'platform' && !ctx.actor.admin)
-    throw new RouteError(403, 'modelhub_unauthorized', 'Tenant admin scope required');
+    throw new RouteError(403, 'modelhub_unauthorized', '没有管理模型目录的权限。');
   return ctx.actor;
 }
 

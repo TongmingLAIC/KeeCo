@@ -80,7 +80,7 @@ function sendError(error: unknown, request: FastifyRequest, reply: FastifyReply)
 function queryOf(request: FastifyRequest, field: string): string {
   const query = request.query as Record<string, string | undefined>;
   const value = query[field]?.trim();
-  if (!value) throw new AgentPlatformError('construction_invalid', `${field} query is required`);
+  if (!value) throw new AgentPlatformError('construction_invalid', `缺少查询参数 ${field}。`);
   return value;
 }
 
@@ -168,14 +168,11 @@ export function registerAgentConstructionRoutes(
       if (typeof body.expectedDraftVersion !== 'number' || !body.source) {
         throw new AgentPlatformError(
           'construction_invalid',
-          'expectedDraftVersion and source are required'
+          '缺少 expectedDraftVersion 或 source。'
         );
       }
       if (!adapterForKind(body.source.kind)) {
-        throw new AgentPlatformError(
-          'construction_source_invalid',
-          'construction source adapter is unavailable'
-        );
+        throw new AgentPlatformError('construction_source_invalid', '构建源适配器暂不可用。');
       }
       if (body.source.kind === 'native') {
         const source = body.source;
@@ -189,7 +186,7 @@ export function registerAgentConstructionRoutes(
         )
           throw new AgentPlatformError(
             'construction_source_invalid',
-            'native/v1 requires an empty native envelope; source comes from the versioned draft'
+            'native/v1 需要空的 native 信封，构建源来自带版本的草稿。'
           );
         const result = await nativeBuild.construct(who, {
           agentId: queryOf(request, 'agentId'),
@@ -204,7 +201,7 @@ export function registerAgentConstructionRoutes(
           request,
           403,
           'construction_unauthorized',
-          'Tenant admin scope required for external construction'
+          '外部构建需要企业管理员权限。'
         );
       const { run, replayed } = await construction.startConstruction(
         { tenantId: who.tenantId, userId: who.userId },
@@ -229,7 +226,7 @@ export function registerAgentConstructionRoutes(
       const rawLimit = query['limit'];
       const limit = rawLimit === undefined ? 20 : Number.parseInt(rawLimit, 10);
       if (!Number.isFinite(limit)) {
-        throw new AgentPlatformError('construction_invalid', 'limit query is invalid');
+        throw new AgentPlatformError('construction_invalid', '查询参数 limit 无效。');
       }
       const summaries = await construction.listConstructions(
         who.tenantId,
@@ -272,10 +269,7 @@ export function registerAgentConstructionRoutes(
       const agentId = queryOf(request, 'agentId');
       const runId = queryOf(request, 'runId');
       await construction.getConstruction(who.tenantId, agentId, runId);
-      throw new AgentPlatformError(
-        'construction_output_unavailable',
-        'Construction output is unavailable.'
-      );
+      throw new AgentPlatformError('construction_output_unavailable', '构建输出暂不可用。');
     } catch (error) {
       if (sendError(error, request, reply)) return reply;
       throw error;
@@ -293,7 +287,7 @@ export function registerAgentConstructionRoutes(
       request,
       503,
       'build_environment_diagnostics_unavailable',
-      'Build environment diagnostics are unavailable.'
+      '构建环境诊断暂不可用。'
     );
   });
 }

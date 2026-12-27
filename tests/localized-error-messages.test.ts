@@ -1,0 +1,9414 @@
+import Fastify, { type FastifyInstance } from 'fastify';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { Context } from '@keeco/cordis';
+import { MonitorService } from '@keeco/monitor';
+import { ChannelError, ChannelRegistry } from '@keeco/channels';
+import { McpBoundaryError, McpInputDecisionMailbox } from '@keeco/protocol-mcp';
+import { DocumentError } from '@keeco/document';
+import {
+  SqlCompositionPublicationStore,
+  cordisHost,
+  executionCompositionScope,
+  lockProfile,
+  resolveProfile
+} from '@keeco/plugins';
+import {
+  InMemorySessionStore,
+  SessionEventReader,
+  SessionItemProjection,
+  SessionPreviewHub,
+  createMemorySessionCore
+} from '@keeco/session';
+import { allowedSessionApplication } from './helpers/session-application.js';
+import { PluginUnavailableError } from '../apps/api/src/plugin-errors.js';
+import { registerA2APeersRoutes } from '../apps/api/src/a2a-peers.js';
+import { registerChannelRoutes } from '../apps/api/src/channels.js';
+import { registerMcpAdminRoutes } from '../apps/api/src/mcp-admin.js';
+import { registerImportRoutes } from '../apps/api/src/imports.js';
+import { registerGatewayAdminRoutes } from '../apps/api/src/gateway-admin.js';
+import { registerServiceAccountRoutes } from '../apps/api/src/service-accounts.js';
+import {
+  PluginHttpError,
+  allowedQuery,
+  assertTenantContext,
+  idempotencyKey,
+  pluginFail,
+  pluginProblem,
+  readJsonObjectBody
+} from '../apps/api/src/plugin-http.js';
+import { registerPluginPlatformRoutes } from '../apps/api/src/plugin-platform.js';
+import { CordisNativeManagement } from '../apps/api/src/cordis-native-management.js';
+import { registerPluginCompositionPublicationRoutes } from '../apps/api/src/plugin-composition-publications.js';
+import { registerHarnessLifecycleStatusRoutes } from '../apps/api/src/plugin-harness-status.js';
+import { registerRuntimeModeRoutes } from '../apps/api/src/runtime-modes.js';
+import { registerUIPluginState } from '../apps/api/src/ui-plugin-state.js';
+import { sessionMeetings } from '../apps/api/src/session-meetings.js';
+import { registerSessionEventRoutes } from '../apps/api/src/session-events.js';
+import {
+  fetchConsoleGraph,
+  memoryConsoleGraphEndpoint
+} from '../apps/api/src/memory-library-console-graph.js';
+import { mountInteractionServices } from '../apps/api/src/web/interaction-services.js';
+import { registerGatewayRoutes } from '../apps/api/src/gateway.js';
+import { registerSelfGatewayRoutes } from '../apps/api/src/self-gateway.js';
+import {
+  nativeGatewayInference,
+  registerNativeMediaRoutes
+} from '../apps/api/src/gateway-native.js';
+import { registerNativeVideoRoutes } from '../apps/api/src/gateway-video.js';
+import { registerModelCatalogRoutes } from '../apps/api/src/model-catalog.js';
+import {
+  invalidBody,
+  invalidQuery,
+  parseBody,
+  requireQueryId,
+  sendCatalogError
+} from '../apps/api/src/model-catalog-http.js';
+import {
+  assertGatewayKeyAddress,
+  assertGatewayKeyScope,
+  gatewayKeyScopeAllows
+} from '../apps/api/src/gateway-key-policy.js';
+import { registerAgentPlatformRoutes } from '../apps/api/src/agent-platform.js';
+import { registerAgentConstructionRoutes } from '../apps/api/src/agent-construction.js';
+import { registerAgentCandidateEvidenceRoutes } from '../apps/api/src/agent-candidate-evidence.js';
+import { registerRunRoutes } from '../apps/api/src/runs.js';
+import { registerWorkflowRoutes } from '../apps/api/src/workflows.js';
+import { registerStandardPluginRoutes } from '../apps/api/src/standard-plugin-import.js';
+import {
+  InMemoryPluginPlatformStore,
+  PluginPlatformError,
+  PluginPlatformService,
+  SqlPluginOwnerStore,
+  StandardPluginError,
+  StandardPluginRefusal,
+  StandardPluginService,
+  assertCompatiblePeers,
+  assertValidDigest,
+  assertValidVersion,
+  controlPluginInstallationRoute,
+  lockDependencies,
+  pluginCordisInventoryRoute,
+  standardPluginRefusal,
+  validateArchiveEntries,
+  type PluginInstallationRecord,
+  type PluginOwnerStore,
+  type PluginPackageRecord,
+  type StandardPluginRouteContext
+} from '@keeco/plugin-platform';
+import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
+import {
+  MCP_SCHEMA,
+  PLUGIN_SCHEMA,
+  InMemoryImportStore,
+  parseAgentPluginPackage,
+  toStandardPackageSupply
+} from '@keeco/imports';
+import { StorageEngineError } from '@keeco/storage';
+import { decodePluginFiles } from '@keeco/plugin-platform/composition';
+import { runtimeGraph } from '../packages/plugin-platform/src/runtime-capabilities.js';
+import { assertRuntimeDependencies } from '../packages/plugin-platform/src/runtime-capabilities.js';
+import {
+  InMemoryNotificationStore,
+  NotificationError,
+  NotificationService,
+  SqlNotificationStore,
+  validateCreateNotification
+} from '@keeco/notification-service';
+import { registerNotificationRoutes } from '../packages/plugins/src/modules/notifications/host/routes.js';
+import { createDataQueryTarget } from '../packages/plugins/src/modules/data/target.js';
+import { createBrowserUseToolAccess } from '@keeco/plugins/browser';
+import { BrowserHumanPort, BrowserUseService } from '@keeco/browser-use';
+import { ComputerUseService } from '@keeco/computer-use';
+import { AgentPublicationSource } from '../packages/plugins/src/modules/agents/publication.js';
+import mobileRuntimeContribution from '../packages/plugins/src/modules/agents/contributions/mobile.runtime.js';
+import { assembleMobileProfiles } from '../apps/mobile/host/trusted-plugin-registry.js';
+import { assembleMobileRuntime } from '../apps/mobile/host/trusted-runtime.js';
+import {
+  InMemoryInteractionStore,
+  InteractionAuthority,
+  LeaseManager
+} from '@keeco/interaction-runtime';
+import { FAKE_AUTHORITY_ACCOUNT, FakeAuthoritySource } from './interaction/helpers/browser-site.js';
+import { activateAction, makeSpec, testScope } from './interaction/helpers/fixtures.js';
+import { newEntityId } from '@keeco/ids';
+import { SecretsBox, generateMasterKey } from '@keeco/secrets';
+import {
+  ExecutionPublicationService,
+  LiveExecutorRegistry,
+  MachinePrincipalError,
+  ModelAuthorityError,
+  PluginExecutionTarget,
+  accountProofForPrincipal,
+  assertBoundApplicationSources,
+  assertBoundGraph,
+  buildExecutionBinding,
+  createPluginTarget,
+  createRunHistoryReader,
+  driverTranscriptDigest,
+  modelForBoundCall,
+  modelSemanticDigest,
+  principalOfAcpHostGrant,
+  principalOfMachineCredential,
+  referenceOfRun,
+  type BoundGraph,
+  type BoundModel,
+  type DriverState,
+  type ExecutionBinding,
+  type ExecutionPrincipal,
+  type ExecutionPublication,
+  type ExecutionPublicationStore,
+  type RunRecord
+} from '@keeco/agent-runtime';
+import { graphNodeRequestKey, graphSequenceCallKey } from '@keeco/agent-runtime/graph';
+import {
+  HarnessBootstrap,
+  assembleExecutionTargets,
+  decideRunApprovalRoute,
+  getRunApprovalModeRoute,
+  listRunApprovalsRoute,
+  modelAuthorityOf,
+  modelPublicationResolver,
+  runApprovalRoutes,
+  setRunApprovalModeRoute,
+  skillPublicationResolver,
+  type RunApprovalRouteContext
+} from '@keeco/execution-plane';
+import { AgentPlatformError, releaseDigest } from '@keeco/agent-platform';
+import {
+  CatalogError,
+  GatewayKeyError,
+  GovernedGatewayKeyService,
+  InMemoryGatewayApiKeyStore,
+  InMemoryGatewayKeyAuditLog,
+  InMemoryGatewayKeyTransactor,
+  InMemoryGovernedKeyStore,
+  InMemoryModelCatalogStore,
+  ModelCatalogService,
+  ProviderCredentialResolver,
+  ProviderProbe,
+  TenantScopeModelAccessPolicy,
+  VideoJobError,
+  createOwnProviderRoute,
+  gatewaySecurityPolicySchema,
+  invalidModelCatalogRequest,
+  listOwnProvidersRoute,
+  modelCheckRoute,
+  resolveNativeBinding,
+  updateOwnModelRoute,
+  updateOwnProviderRoute,
+  type GatewayActor,
+  type GatewayServiceAccountGrant,
+  type ModelCatalogRouteContext,
+  type ModelCheckRouteContext,
+  type ProviderInput
+} from '@keeco/model-gateway';
+import { SkillError } from '@keeco/skills';
+import { RouteError } from '@keeco/contracts/host-route';
+import {
+  AGENT_IDS,
+  PLATFORM_REQUIREMENTS,
+  PLUGIN,
+  PRINCIPAL,
+  SCOPE,
+  VIEW_A,
+  bindingOf,
+  claimRun,
+  digest,
+  harnessPluginExecutor,
+  makeAuthority,
+  refusalOf,
+  releaseView,
+  skillView,
+  submit,
+  wireProbeCommand,
+  SKILL_IDS
+} from './execution-binding/fixtures.js';
+
+const apps: FastifyInstance[] = [];
+const closers: Array<() => Promise<unknown>> = [];
+afterEach(async () => {
+  for (const app of apps.splice(0)) await app.close();
+  for (const close of closers.splice(0).reverse()) await close();
+});
+
+const CHINESE = /[\u3400-\u9fff]/u;
+const DIGEST = `sha256:${'a'.repeat(64)}`;
+
+function makeApp(): FastifyInstance {
+  const app = Fastify({ logger: false });
+  apps.push(app);
+  return app;
+}
+
+function assertChineseError(
+  body: { error?: { code?: string; message?: string } | string },
+  code: string
+): void {
+  expect(typeof body.error).toBe('object');
+  const error = body.error as { code?: string; message?: string };
+  expect(error.code).toBe(code);
+  expect(error.message).toMatch(CHINESE);
+}
+
+function assertChineseProblem(
+  body: { code?: string; title?: string; detail?: string },
+  code: string
+): void {
+  expect(body.code).toBe(code);
+  expect(body.title).toMatch(CHINESE);
+  expect(body.detail).toMatch(CHINESE);
+}
+
+function packageRecord(overrides: Partial<PluginPackageRecord> = {}): PluginPackageRecord {
+  return {
+    id: 'pkg-1',
+    tenantId: 't1',
+    sourceNamespace: 'community',
+    packageKey: 'weather',
+    version: '1.0.0',
+    digest: DIGEST,
+    kind: 'tool',
+    trust: 'untrusted',
+    manifest: {},
+    dependencies: [],
+    status: 'available',
+    createdAt: new Date(0).toISOString(),
+    ...overrides
+  };
+}
+
+describe('plugin-platform localized messages', () => {
+  it('localizes digest, version and archive validation', async () => {
+    expect(() => assertValidDigest('not-a-digest')).toThrow(/sha256/);
+    expect(() => assertValidDigest('not-a-digest')).toThrow(CHINESE);
+    expect(() => assertValidVersion('latest')).toThrow('version must be an explicit semver');
+
+    const cases: string[][] = [
+      Array.from({ length: 10_001 }, (_, index) => `file-${index}.txt`),
+      ['a'.repeat(513)],
+      ['/absolute.txt'],
+      ['a\\b.txt'],
+      ['C:/drive.txt'],
+      ['../escape.txt'],
+      ['a//b.txt'],
+      ['Readme.txt', 'readme.txt']
+    ];
+    for (const names of cases) {
+      expect(() => validateArchiveEntries(names)).toThrow(PluginPlatformError);
+      expect(() => validateArchiveEntries(names)).toThrow(CHINESE);
+    }
+  });
+
+  it('localizes peer, dependency and runtime-capability failures', async () => {
+    const peers: Array<Record<string, unknown>> = [
+      { peerDependencies: 'invalid' },
+      { peerDependencies: {}, peerDependenciesMeta: 'invalid' },
+      { peerDependencies: { cordis: 'not a range' } },
+      { peerDependencies: { cordis: '^4.0.0' } }
+    ];
+    for (const manifest of peers) {
+      expect(() => assertCompatiblePeers(packageRecord({ manifest }), { cordis: '3.0.0' })).toThrow(
+        CHINESE
+      );
+    }
+
+    const missing = await lockDependencies(
+      {
+        findPackageVersion: async () => undefined,
+        listPackages: async () => []
+      },
+      't1',
+      packageRecord({
+        dependencies: [{ sourceNamespace: 'community', packageKey: 'missing' }]
+      })
+    ).catch((error: unknown) => error);
+    expect(missing).toBeInstanceOf(PluginPlatformError);
+    expect(String((missing as Error).message)).toMatch(CHINESE);
+
+    const cycleError = await lockDependencies(
+      {
+        findPackageVersion: async (_tenant, ns, key) =>
+          packageRecord({
+            id: `pkg-${key}`,
+            sourceNamespace: ns,
+            packageKey: key,
+            version: '1.0.0',
+            dependencies: [
+              { sourceNamespace: ns, packageKey: key === 'a' ? 'b' : 'a', version: '1.0.0' }
+            ]
+          }),
+        listPackages: async () => []
+      },
+      't1',
+      packageRecord({
+        sourceNamespace: 'community',
+        packageKey: 'a',
+        dependencies: [{ sourceNamespace: 'community', packageKey: 'b', version: '1.0.0' }]
+      })
+    ).catch((error: unknown) => error);
+    expect(cycleError).toBeInstanceOf(PluginPlatformError);
+    expect((cycleError as PluginPlatformError).code).toBe('plugin_dependency_cycle');
+    expect(String((cycleError as Error).message)).toMatch(CHINESE);
+
+    const conflictError = await lockDependencies(
+      {
+        findPackageVersion: async (_tenant, ns, key, version) =>
+          packageRecord({
+            id: `pkg-${key}-${version}`,
+            sourceNamespace: ns,
+            packageKey: key,
+            version,
+            dependencies: []
+          }),
+        listPackages: async () => []
+      },
+      't1',
+      packageRecord({
+        dependencies: [
+          { sourceNamespace: 'community', packageKey: 'shared', version: '1.0.0' },
+          { sourceNamespace: 'community', packageKey: 'shared', version: '2.0.0' }
+        ]
+      })
+    ).catch((error: unknown) => error);
+    expect(conflictError).toBeInstanceOf(PluginPlatformError);
+    expect((conflictError as PluginPlatformError).code).toBe('plugin_dependency_conflict');
+    expect(String((conflictError as Error).message)).toMatch(CHINESE);
+
+    const graph = runtimeGraph([]);
+    expect(() => assertRuntimeDependencies(graph, 'missing')).not.toThrow();
+    expect(() =>
+      assertRuntimeDependencies(
+        {
+          providers: [],
+          dependencies: [
+            {
+              installationId: 'ins-1',
+              requires: { kind: 'application', id: 'projects.list', version: '^1.0.0' },
+              provider: null,
+              issue: 'missing'
+            }
+          ],
+          blocked: new Set(),
+          live: new Set()
+        } as never,
+        'ins-1'
+      )
+    ).toThrow(CHINESE);
+  });
+
+  it('localizes base64 upload and notification validation', async () => {
+    expect(() => decodePluginFiles([{ path: 'a.txt', contentBase64: 'not base64!' }])).toThrow(
+      CHINESE
+    );
+
+    const valid = {
+      tenantId: 'tenant-a',
+      userId: 'user-a',
+      title: 'Title',
+      body: '',
+      level: 'info',
+      actionLabel: '',
+      actionRoute: ''
+    };
+    const invalid: Array<Record<string, unknown>> = [
+      { sourceKey: '   ' },
+      { title: '   ' },
+      { level: 'fatal' },
+      { body: 'x'.repeat(2001) },
+      { actionLabel: 'x'.repeat(41) },
+      { actionRoute: 'x'.repeat(513) }
+    ];
+    for (const overrides of invalid) {
+      expect(() => validateCreateNotification({ ...valid, ...overrides })).toThrow(CHINESE);
+    }
+
+    const store = new InMemoryNotificationStore();
+    const service = new NotificationService(store);
+    await expect(service.markRead('tenant-a', 'user-a', '   ')).rejects.toMatchObject({
+      code: 'notification_invalid',
+      message: expect.stringMatching(CHINESE)
+    });
+    await expect(service.list('', 'user-a', 10)).rejects.toMatchObject({
+      code: 'notification_invalid',
+      message: expect.stringMatching(CHINESE)
+    });
+    await expect(service.markRead('tenant-a', 'user-a', 'missing-id')).rejects.toMatchObject({
+      code: 'notification_not_found',
+      message: expect.stringMatching(CHINESE)
+    });
+  });
+
+  it('localizes plugin platform service lifecycle failures', async () => {
+    const store = new InMemoryPluginPlatformStore();
+    const service = new PluginPlatformService(store);
+    const pkg = await service.registerPackage({
+      tenantId: 't1',
+      sourceNamespace: 'community',
+      packageKey: 'weather',
+      version: '1.0.0',
+      digest: DIGEST,
+      kind: 'tool'
+    });
+    await expect(
+      service.registerPackage({
+        tenantId: 't1',
+        sourceNamespace: 'community',
+        packageKey: 'weather',
+        version: '1.0.0',
+        digest: DIGEST,
+        kind: 'tool'
+      })
+    ).rejects.toMatchObject({ code: 'plugin_conflict', message: expect.stringMatching(CHINESE) });
+
+    await expect(
+      service.install({
+        tenantId: 't1',
+        packageId: pkg.id,
+        scopeKind: 'user',
+        idempotencyKey: 'install-1'
+      })
+    ).rejects.toMatchObject({
+      code: 'plugin_invalid_state',
+      message: expect.stringMatching(CHINESE)
+    });
+
+    const first = await service.install({
+      tenantId: 't1',
+      packageId: pkg.id,
+      scopeKind: 'tenant',
+      idempotencyKey: 'install-2'
+    });
+    await expect(
+      service.install({
+        tenantId: 't1',
+        packageId: pkg.id,
+        scopeKind: 'tenant',
+        idempotencyKey: 'install-3'
+      })
+    ).rejects.toMatchObject({ code: 'plugin_conflict', message: expect.stringMatching(CHINESE) });
+
+    await expect(
+      service.enable('t1', first.installation.id, first.installation.controlVersion + 99)
+    ).rejects.toMatchObject({ message: expect.stringMatching(CHINESE) });
+
+    await expect(service.enable('t1', 'missing-id', 1)).rejects.toMatchObject({
+      code: 'plugin_not_found',
+      message: expect.stringMatching(CHINESE)
+    });
+
+    const fresh = await service.registerPackage({
+      tenantId: 't1',
+      sourceNamespace: 'community',
+      packageKey: 'fresh',
+      version: '1.0.0',
+      digest: `sha256:${'b'.repeat(64)}`,
+      kind: 'tool'
+    });
+    const freshInstall = await service.install({
+      tenantId: 't1',
+      packageId: fresh.id,
+      scopeKind: 'tenant',
+      idempotencyKey: 'install-fresh'
+    });
+    await expect(
+      service.enable('t1', freshInstall.installation.id, freshInstall.installation.controlVersion)
+    ).rejects.toMatchObject({
+      code: 'plugin_untrusted_activation',
+      message: expect.stringMatching(CHINESE)
+    });
+  });
+});
+
+const MODEL_FACTS = {
+  identifier: 'org/model.v1',
+  modelCatalogId: 'mdc_catalog0001',
+  routeId: 'rte_route000001',
+  providerId: 'prv_provider0001',
+  routeProtocol: 'openai.chat',
+  upstreamModelId: 'upstream',
+  providerBaseUrl: 'https://provider.example/v1'
+};
+
+const validModel = (overrides: Partial<Omit<BoundModel, 'semanticDigest'>> = {}): BoundModel => {
+  const facts = { ...MODEL_FACTS, ...overrides };
+  return { ...facts, semanticDigest: modelSemanticDigest(facts) };
+};
+
+const validAgent = {
+  agentId: AGENT_IDS.agentId,
+  installationId: AGENT_IDS.installationId,
+  installationVersion: 2,
+  releaseId: AGENT_IDS.releaseId,
+  revisionId: AGENT_IDS.revisionId,
+  revisionDigest: digest(1),
+  candidateId: AGENT_IDS.candidateId,
+  candidateDigest: digest(2),
+  behaviorDigest: digest(3),
+  decisionId: AGENT_IDS.decisionId,
+  compilerVersion: 'harness-compiler/1'
+};
+
+function minimalBindingInput() {
+  return {
+    principal: PRINCIPAL,
+    agent: null,
+    model: null,
+    tools: [],
+    skills: [],
+    budget: { maxCalls: 10, maxAttemptsPerCall: 1, runDeadlineMs: 60_000 },
+    targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
+    compilerVersion: 'execution-binding-compiler/v1'
+  };
+}
+
+function boundGraph(overrides: Partial<BoundGraph> = {}): BoundGraph {
+  return {
+    version: 'execution-graph/v1',
+    planDigest: digest(1),
+    definitionDigest: digest(2),
+    artifactRevisionDigest: digest(3),
+    models: [{ dependencyId: 'dep_model001', revisionDigest: digest(4), model: validModel() }],
+    nodes: [{ nodeId: 'node_model01', dependencyId: 'dep_model001' }],
+    ...overrides
+  };
+}
+
+describe('localized execution binding validation', () => {
+  it('localizes account proof and machine principal minting', () => {
+    expect(() => accountProofForPrincipal(undefined, 'user', 'http-device')).toThrow(CHINESE);
+    for (const value of [null, 'x', { kind: 'account-session', accountId: 'acct_1' }]) {
+      expect(() => accountProofForPrincipal(value, 'user', 'http-session')).toThrow(CHINESE);
+    }
+    expect(() => accountProofForPrincipal('x', 'service', 'http-session')).toThrow(CHINESE);
+    expect(() =>
+      accountProofForPrincipal(
+        { kind: 'account-session', accountId: 'acct_1', sessionId: '' },
+        'user',
+        'http-session'
+      )
+    ).toThrow(CHINESE);
+    expect(() =>
+      accountProofForPrincipal(
+        { kind: 'account-session', accountId: '', sessionId: 'sess_1' },
+        'user',
+        'http-session'
+      )
+    ).toThrow(CHINESE);
+    expect(() =>
+      accountProofForPrincipal(
+        { kind: 'device-resource', accountId: 'acct_1', deviceId: 'dev_1', generation: 0 },
+        'user',
+        'http-device'
+      )
+    ).toThrow(CHINESE);
+    expect(
+      accountProofForPrincipal(
+        { kind: 'account-session', accountId: 'acct_1', sessionId: 'sess_1' },
+        'user',
+        'http-session'
+      )
+    ).toEqual({ kind: 'account-session', accountId: 'acct_1', sessionId: 'sess_1' });
+
+    const ceiling = {
+      scopes: [] as string[],
+      endpointScope: [] as string[],
+      modelScope: [] as string[],
+      workspaceScope: [] as string[],
+      ipAllowlist: [] as string[]
+    };
+    const credential = (overrides: Record<string, unknown> = {}) => ({
+      subjectKind: 'service' as const,
+      subjectId: 'svc_account001',
+      tenantId: SCOPE.tenantId,
+      credentialId: 'cred_0000001',
+      authenticationMethod: 'http-api-key' as const,
+      credentialScopes: {},
+      account: { id: 'svc_account001', status: 'active', ...ceiling },
+      ...overrides
+    });
+    const minted = principalOfMachineCredential(credential() as never, SCOPE);
+    expect(minted.subject).toEqual({ kind: 'service', id: 'svc_account001' });
+    expect(minted.source).toBe('http-api-key');
+    expect(minted.machine?.credentialRef).toBe('cred_0000001');
+    const mintCases = [
+      credential({ subjectKind: 'user' }),
+      credential({ account: { id: 'other', status: 'active', ...ceiling } }),
+      credential({ account: { id: 'svc_account001', status: 'disabled', ...ceiling } }),
+      credential({ tenantId: 'other-tenant' }),
+      credential({ credentialId: '' }),
+      credential({
+        account: {
+          id: 'svc_account001',
+          status: 'active',
+          ...ceiling,
+          workspaceScope: ['other-workspace']
+        }
+      }),
+      credential({
+        account: { id: 'svc_account001', status: 'active', ...ceiling, scopes: [''] }
+      })
+    ];
+    for (const input of mintCases) {
+      expect(() => principalOfMachineCredential(input as never, SCOPE)).toThrow(CHINESE);
+      expect(() => principalOfMachineCredential(input as never, SCOPE)).toThrow(
+        MachinePrincipalError
+      );
+    }
+
+    const grant = (overrides: Record<string, unknown> = {}) => ({
+      subject: { kind: 'service' as const, id: 'svc_account001' },
+      tenantId: SCOPE.tenantId,
+      grantRef: 'grant_0000001',
+      scopeCeiling: null,
+      ...overrides
+    });
+    expect(principalOfAcpHostGrant(grant() as never, SCOPE).source).toBe('acp-host-grant');
+    const grantCases = [
+      grant({ tenantId: 'other-tenant' }),
+      grant({ grantRef: '' }),
+      grant({ subject: { kind: 'user', id: 'usr_1' }, scopeCeiling: ceiling }),
+      grant({ scopeCeiling: { ...ceiling, workspaceScope: ['other-workspace'] } }),
+      grant({ scopeCeiling: { ...ceiling, scopes: [''] } })
+    ];
+    for (const input of grantCases) {
+      expect(() => principalOfAcpHostGrant(input as never, SCOPE)).toThrow(CHINESE);
+      expect(() => principalOfAcpHostGrant(input as never, SCOPE)).toThrow(MachinePrincipalError);
+    }
+  });
+
+  it('localizes bound application source validation', () => {
+    expect(() => assertBoundApplicationSources('bad' as never)).toThrow(CHINESE);
+    expect(() =>
+      assertBoundApplicationSources(Array.from({ length: 129 }, () => ({})) as never)
+    ).toThrow(CHINESE);
+    expect(() => assertBoundApplicationSources([{} as never])).toThrow(CHINESE);
+    const validSource = {
+      installationId: newEntityId(),
+      itemId: newEntityId(),
+      revisionId: newEntityId(),
+      versionId: newEntityId(),
+      artifactDigest: digest(1)
+    };
+    expect(() => assertBoundApplicationSources([validSource])).not.toThrow();
+    expect(() =>
+      assertBoundApplicationSources([{ ...validSource, installationId: 'not-uuid' } as never])
+    ).toThrow(CHINESE);
+    expect(() =>
+      assertBoundApplicationSources([{ ...validSource, artifactDigest: 'bad' } as never])
+    ).toThrow(CHINESE);
+    expect(() => assertBoundApplicationSources([validSource, { ...validSource }])).toThrow(CHINESE);
+  });
+
+  it('localizes execution binding validation failures', () => {
+    const bad = (mut: Record<string, unknown>) =>
+      buildExecutionBinding({ ...minimalBindingInput(), ...mut } as never);
+    const cases: Record<string, unknown>[] = [
+      { principal: { ...PRINCIPAL, source: 'bogus' } },
+      { principal: { ...PRINCIPAL, source: 'peer-device' } },
+      {
+        principal: {
+          ...PRINCIPAL,
+          delegatedBy: {
+            tenantId: SCOPE.tenantId,
+            workspaceId: SCOPE.workspaceId,
+            subject: { kind: 'user', id: 'usr_delegate1' },
+            source: 'bogus'
+          }
+        }
+      },
+      {
+        principal: {
+          ...PRINCIPAL,
+          localOwnerAuthentication: {
+            kind: 'local-owner',
+            ownerId: 'bad',
+            deviceId: newEntityId(),
+            proof: { kind: 'loopback', channel: 'loopback', verifiedAt: '2026-01-01T00:00:00Z' }
+          }
+        }
+      },
+      {
+        principal: {
+          ...PRINCIPAL,
+          delegatedBy: {
+            tenantId: SCOPE.tenantId,
+            workspaceId: SCOPE.workspaceId,
+            subject: { kind: 'user', id: 'usr_delegate1' },
+            source: 'automation'
+          },
+          accountAuthentication: {
+            kind: 'account-session',
+            accountId: 'acct_1',
+            sessionId: 'sess_1'
+          }
+        }
+      },
+      {
+        principal: {
+          ...PRINCIPAL,
+          source: 'http-session',
+          machine: {
+            credentialRef: 'cred_1',
+            method: 'http-api-key',
+            scopeCeiling: null
+          }
+        }
+      },
+      {
+        principal: {
+          ...PRINCIPAL,
+          source: 'http-api-key',
+          machine: {
+            credentialRef: 'cred_1',
+            method: 'http-api-key',
+            scopeCeiling: null
+          }
+        }
+      },
+      {
+        principal: {
+          ...PRINCIPAL,
+          source: 'http-api-key',
+          subject: { kind: 'service', id: 'svc_account001' },
+          machine: {
+            credentialRef: 'cred_1',
+            method: 'acp-host-grant',
+            scopeCeiling: null
+          }
+        }
+      },
+      { principal: { ...PRINCIPAL, source: 'http-api-key' } },
+      { agent: { ...validAgent, installationVersion: 0 } },
+      { agent: { ...validAgent, capabilityPolicy: 'bogus' } },
+      {
+        agent: {
+          ...validAgent,
+          storeInstallation: {
+            installationRevisionId: newEntityId(),
+            itemId: newEntityId(),
+            versionId: newEntityId(),
+            artifactDigest: digest(1)
+          }
+        }
+      },
+      {
+        agent: {
+          ...validAgent,
+          installationId: newEntityId(),
+          storeInstallation: {
+            installationRevisionId: 'bad',
+            itemId: newEntityId(),
+            versionId: newEntityId(),
+            artifactDigest: digest(1)
+          }
+        }
+      },
+      {
+        model: {
+          ...MODEL_FACTS,
+          modelCatalogId: null,
+          routeId: null,
+          identifier: 'no-slash',
+          semanticDigest: digest(9)
+        }
+      },
+      {
+        model: { ...MODEL_FACTS, routeId: null, semanticDigest: digest(9) }
+      },
+      {
+        model: {
+          ...MODEL_FACTS,
+          routing: { version: 1, protocol: '' },
+          semanticDigest: digest(9)
+        }
+      },
+      {
+        model: {
+          ...validModel(),
+          parameters: { 'reasoning.effort': 'low' }
+        }
+      },
+      { model: { ...MODEL_FACTS, semanticDigest: digest(9) } },
+      {
+        agentDebug: {
+          agentId: AGENT_IDS.agentId,
+          snapshotId: 'snap_0000001',
+          behaviorDigest: digest(3)
+        }
+      },
+      { graph: boundGraph(), model: validModel() },
+      {
+        tools: [{ capability: '', capabilityVersion: '1.0.0', plugin: null, operations: [] }]
+      },
+      {
+        tools: [
+          { capability: 'test.echo', capabilityVersion: '1.0.0', plugin: null, operations: [] },
+          { capability: 'test.echo', capabilityVersion: '1.0.0', plugin: null, operations: [] }
+        ]
+      },
+      {
+        tools: [
+          {
+            capability: 'test.echo',
+            capabilityVersion: '1.0.0',
+            plugin: null,
+            operations: [],
+            applicationDisplay: {}
+          }
+        ]
+      },
+      {
+        tools: [
+          {
+            capability: 'test.echo',
+            capabilityVersion: '1.0.0',
+            plugin: null,
+            operations: [],
+            applicationAgent: {}
+          }
+        ]
+      },
+      {
+        tools: [
+          {
+            capability: 'test.echo',
+            capabilityVersion: '1.0.0',
+            plugin: null,
+            operations: [],
+            applicationSources: [{}]
+          }
+        ]
+      },
+      {
+        tools: [
+          {
+            capability: 'test.echo',
+            capabilityVersion: '1.0.0',
+            plugin: null,
+            operations: [],
+            activity: 'bogus'
+          }
+        ]
+      },
+      {
+        tools: [
+          {
+            capability: 'test.echo',
+            capabilityVersion: '1.0.0',
+            plugin: null,
+            operations: [],
+            sessionRole: 'bogus'
+          }
+        ]
+      },
+      {
+        tools: [
+          {
+            capability: 'test.echo',
+            capabilityVersion: '1.0.0',
+            plugin: null,
+            operations: [],
+            operationActivities: { run: 'bogus' }
+          }
+        ]
+      },
+      {
+        tools: [
+          {
+            capability: 'test.echo',
+            capabilityVersion: '1.0.0',
+            plugin: null,
+            operations: [],
+            executorEpoch: 0
+          }
+        ]
+      },
+      {
+        tools: [
+          {
+            capability: 'workflow.task',
+            capabilityVersion: '1.0.0',
+            plugin: {},
+            operations: [],
+            workflow: {
+              workflowId: 'wfl_workflow01',
+              runtimeRevisionId: 'wre_revision01',
+              runtimeRevisionDigest: digest(1),
+              workflowPlanDigest: digest(2)
+            }
+          }
+        ]
+      },
+      {
+        tools: [
+          {
+            capability: 'connector.bad.run',
+            capabilityVersion: '1.0.0',
+            plugin: {},
+            operations: [],
+            connector: {
+              connectorId: 'Bad',
+              connectionId: null,
+              ownerAccountId: null,
+              visibility: 'personal',
+              accountLabel: null,
+              grantedOperations: ['run'],
+              unbound: true
+            }
+          }
+        ]
+      },
+      {
+        tools: [
+          {
+            capability: 'connector.conn.run',
+            capabilityVersion: '1.0.0',
+            plugin: {},
+            operations: [],
+            connector: {
+              connectorId: 'conn',
+              connectionId: 'conn-1',
+              ownerAccountId: null,
+              visibility: 'personal',
+              accountLabel: null,
+              grantedOperations: ['run'],
+              unbound: true
+            }
+          }
+        ]
+      },
+      {
+        tools: [
+          {
+            capability: 'connector.conn.run',
+            capabilityVersion: '1.0.0',
+            plugin: null,
+            operations: [],
+            connector: {
+              connectorId: 'conn',
+              connectionId: null,
+              ownerAccountId: null,
+              visibility: 'shared',
+              accountLabel: null,
+              grantedOperations: ['run'],
+              unbound: true
+            }
+          }
+        ]
+      },
+      {
+        tools: [
+          {
+            capability: 'connector.conn.run',
+            capabilityVersion: '1.0.0',
+            plugin: null,
+            operations: [],
+            connector: {
+              connectorId: 'conn',
+              connectionId: null,
+              ownerAccountId: null,
+              visibility: 'personal',
+              accountLabel: null,
+              grantedOperations: [],
+              unbound: true
+            }
+          }
+        ]
+      },
+      {
+        tools: [
+          {
+            capability: 'connector.conn.run',
+            capabilityVersion: '1.0.0',
+            plugin: null,
+            operations: [],
+            connector: {
+              connectorId: 'conn',
+              connectionId: null,
+              ownerAccountId: null,
+              visibility: 'personal',
+              accountLabel: null,
+              grantedOperations: ['Bad'],
+              unbound: true
+            }
+          }
+        ]
+      },
+      {
+        tools: [
+          {
+            capability: 'tool.other',
+            capabilityVersion: '1.0.0',
+            plugin: null,
+            operations: [],
+            connector: {
+              connectorId: 'conn',
+              connectionId: null,
+              ownerAccountId: null,
+              visibility: 'personal',
+              accountLabel: null,
+              grantedOperations: ['run'],
+              unbound: true
+            }
+          }
+        ]
+      },
+      {
+        tools: [
+          {
+            capability: 'connector.conn.run',
+            capabilityVersion: '1.0.0',
+            plugin: null,
+            operations: [],
+            connector: {
+              connectorId: 'conn',
+              connectionId: null,
+              ownerAccountId: null,
+              visibility: 'personal',
+              accountLabel: null,
+              grantedOperations: ['read'],
+              unbound: true
+            }
+          }
+        ]
+      },
+      {
+        tools: [
+          {
+            capability: 'connector.conn.run',
+            capabilityVersion: '1.0.0',
+            plugin: {},
+            operations: [],
+            connector: {
+              connectorId: 'conn',
+              connectionId: null,
+              ownerAccountId: null,
+              visibility: 'personal',
+              accountLabel: null,
+              grantedOperations: ['run'],
+              unbound: true
+            }
+          }
+        ]
+      },
+      {
+        tools: [
+          {
+            capability: 'plugin.acme/tools',
+            capabilityVersion: '1.0.0',
+            plugin: {
+              installationId: 'pi_harness0001',
+              installationControlVersion: 0,
+              packageKey: 'acme/tools',
+              packageVersion: '1.0.0',
+              packageDigest: digest(1)
+            },
+            operations: []
+          }
+        ]
+      },
+      {
+        tools: [
+          {
+            capability: 'plugin.acme/tools',
+            capabilityVersion: '1.0.0',
+            plugin: {
+              installationId: 'pi_harness0001',
+              installationControlVersion: 1,
+              packageKey: 'acme/tools',
+              packageVersion: 'latest',
+              packageDigest: digest(1)
+            },
+            operations: []
+          }
+        ]
+      },
+      {
+        tools: [
+          {
+            capability: 'plugin.acme/tools',
+            capabilityVersion: '1.0.0',
+            plugin: {
+              installationId: 'pi_harness0001',
+              installationControlVersion: 1,
+              packageKey: 'acme/tools',
+              packageVersion: '1.0.0',
+              packageDigest: digest(1),
+              provider: {
+                definitionRevisionDigest: digest(2),
+                providerRevisionId: 'prv_revision01',
+                providerRevisionDigest: digest(3),
+                kind: 'bogus',
+                protocol: 'builtin',
+                sourceId: 'src_1',
+                sourceRevisionId: 'srv_1',
+                sourceRevisionDigest: digest(4),
+                interfaceSchemaDigest: digest(5),
+                policyDigest: digest(6)
+              }
+            },
+            operations: []
+          }
+        ]
+      },
+      {
+        tools: [
+          {
+            capability: 'plugin.acme/tools',
+            capabilityVersion: '1.0.0',
+            plugin: {
+              installationId: 'pi_harness0001',
+              installationControlVersion: 1,
+              packageKey: 'acme/tools',
+              packageVersion: '1.0.0',
+              packageDigest: digest(1),
+              provider: {
+                definitionRevisionDigest: digest(2),
+                providerRevisionId: 'prv_revision01',
+                providerRevisionDigest: digest(3),
+                kind: 'package',
+                protocol: 'bogus',
+                sourceId: 'src_1',
+                sourceRevisionId: 'srv_1',
+                sourceRevisionDigest: digest(4),
+                interfaceSchemaDigest: digest(5),
+                policyDigest: digest(6)
+              }
+            },
+            operations: []
+          }
+        ]
+      },
+      {
+        skills: [
+          {
+            skillId: 'skl_harness001',
+            revisionId: 'srev_harness001',
+            revisionSourceDigest: digest(11),
+            manifestDigest: digest(12),
+            entryContentDigest: digest(13),
+            storeInstallation: {
+              installationId: 'bad',
+              installationRevisionId: newEntityId(),
+              itemId: newEntityId(),
+              versionId: newEntityId(),
+              artifactDigest: digest(1),
+              publicationDigest: digest(2)
+            }
+          }
+        ]
+      },
+      {
+        skills: [
+          {
+            skillId: 'bad id!',
+            revisionId: 'srev_harness001',
+            revisionSourceDigest: digest(11),
+            manifestDigest: digest(12),
+            entryContentDigest: digest(13)
+          }
+        ]
+      },
+      {
+        skills: [
+          {
+            skillId: 'skl_harness001',
+            revisionId: 'srev_harness001',
+            revisionSourceDigest: digest(11),
+            manifestDigest: 'nope',
+            entryContentDigest: digest(13)
+          }
+        ]
+      }
+    ];
+    for (const mutation of cases) {
+      expect(() => bad(mutation)).toThrow(CHINESE);
+    }
+    expect(buildExecutionBinding(minimalBindingInput())).toMatchObject({
+      schemaVersion: 'execution-binding/v1'
+    });
+  });
+
+  it('localizes bound graph and graph model call validation', () => {
+    expect(() => assertBoundGraph(boundGraph({ version: 'bogus' as never }), () => {})).toThrow(
+      CHINESE
+    );
+    expect(() =>
+      assertBoundGraph(
+        boundGraph({
+          models: [
+            {
+              dependencyId: '',
+              revisionDigest: digest(4),
+              model: validModel()
+            }
+          ]
+        }),
+        () => {}
+      )
+    ).toThrow(CHINESE);
+    expect(() =>
+      assertBoundGraph(
+        boundGraph({ nodes: [{ nodeId: 'node_model01', dependencyId: 'missing' }] }),
+        () => {}
+      )
+    ).toThrow(CHINESE);
+    expect(() =>
+      assertBoundGraph(
+        boundGraph({
+          nodes: [
+            {
+              nodeId: 'node_model01',
+              dependencyId: 'dep_model001',
+              parameters: { topK: 20 }
+            }
+          ]
+        }),
+        () => {}
+      )
+    ).toThrow(CHINESE);
+    expect(() => assertBoundGraph(boundGraph(), () => {})).not.toThrow();
+
+    const graph = boundGraph();
+    const binding = { graph } as unknown as ExecutionBinding;
+    expect(modelForBoundCall(null, {}, 'model.generate')).toBeNull();
+    expect(modelForBoundCall(binding, { input: {} }, 'test.echo')).toBeNull();
+    const call = (request: unknown, extra: Record<string, unknown> = {}) =>
+      ({ input: { graphRequest: request }, generation: 1, ...extra }) as {
+        input?: Record<string, unknown>;
+        idempotencyKey?: string;
+        generation?: number;
+      };
+    const cases: Array<[unknown, unknown]> = [
+      [{}, {}],
+      [{ version: 'other', planDigest: graph.planDigest }, { runId: 'run_1' }],
+      [
+        {
+          version: 'keeco-graph-driver/v1',
+          planDigest: graph.planDigest,
+          nodeId: 'node_model01',
+          path: [],
+          attempt: 1
+        },
+        {}
+      ],
+      [
+        {
+          version: 'keeco-graph-driver/v1',
+          planDigest: graph.planDigest,
+          nodeId: 'node_model01',
+          path: [{ nodeId: 'node_model01', kind: 'bogus', key: 'k' }],
+          attempt: 1
+        },
+        { runId: 'run_1' }
+      ]
+    ];
+    for (const [request, extra] of cases) {
+      expect(() =>
+        modelForBoundCall(binding, call(request, extra), 'model.generate', 'run_1')
+      ).toThrow(CHINESE);
+    }
+    const key = graphNodeRequestKey({
+      runId: 'run_1',
+      generation: 1,
+      planDigest: graph.planDigest,
+      path: [],
+      nodeId: 'node_model01',
+      attempt: 1
+    });
+    const validRequest = {
+      version: 'keeco-graph-driver/v1',
+      planDigest: graph.planDigest,
+      nodeId: 'node_model01',
+      path: [],
+      attempt: 1,
+      key
+    };
+    expect(() =>
+      modelForBoundCall(
+        binding,
+        call({ ...validRequest, sequence: '1' }, { idempotencyKey: key }),
+        'model.generate',
+        'run_1'
+      )
+    ).toThrow(CHINESE);
+    expect(() =>
+      modelForBoundCall(
+        binding,
+        call({ ...validRequest, nodeId: 'missing' }, { idempotencyKey: key }),
+        'model.generate',
+        'run_1'
+      )
+    ).toThrow(CHINESE);
+    const sequenceKey = graphSequenceCallKey(key, 2);
+    expect(
+      modelForBoundCall(
+        binding,
+        call({ ...validRequest, sequence: 2 }, { idempotencyKey: sequenceKey }),
+        'model.generate',
+        'run_1'
+      )
+    ).toMatchObject({ identifier: MODEL_FACTS.identifier });
+    expect(
+      modelForBoundCall(
+        binding,
+        call(validRequest, { idempotencyKey: key }),
+        'model.generate',
+        'run_1'
+      )
+    ).toMatchObject({ identifier: MODEL_FACTS.identifier });
+  });
+});
+
+function driverState(overrides: Partial<DriverState> = {}): DriverState {
+  return {
+    iteration: 1,
+    transcript: [{ role: 'user', content: 'hello' }],
+    pendingTools: [],
+    phase: 'done',
+    finalOutput: null,
+    ...overrides
+  };
+}
+
+function historyRun(overrides: Record<string, unknown> = {}): RunRecord {
+  const state = driverState();
+  return {
+    id: 'run_history00001',
+    tenantId: SCOPE.tenantId,
+    workspaceId: SCOPE.workspaceId,
+    status: 'succeeded',
+    leaseGeneration: 1,
+    driverVersion: 0,
+    driverState: state,
+    input: { prompt: 'hello', tools: [], principal: PRINCIPAL },
+    ...overrides
+  } as unknown as RunRecord;
+}
+
+describe('localized execution history and publication', () => {
+  it('localizes run history validation refusals', async () => {
+    const runs = new Map<string, RunRecord>();
+    const reader = createRunHistoryReader({
+      getRun: async (id: string) => runs.get(id) ?? null
+    } as never);
+    const context = { principal: PRINCIPAL, scope: SCOPE };
+    const messageOf = async (
+      result: Awaited<ReturnType<typeof reader.validate>>
+    ): Promise<string> => {
+      expect(result.ok).toBe(false);
+      return result.ok ? '' : result.message;
+    };
+    expect(
+      await messageOf(await reader.validate({ ...context, references: 'bad' as never }))
+    ).toMatch(CHINESE);
+    expect(await messageOf(await reader.validate({ ...context, references: [{}] }))).toMatch(
+      CHINESE
+    );
+    const validRef = {
+      runId: 'run_history00001',
+      leaseGeneration: 1,
+      driverVersion: 0,
+      transcriptDigest: driverTranscriptDigest(driverState())
+    };
+    expect(
+      await messageOf(await reader.validate({ ...context, references: [validRef, validRef] }))
+    ).toMatch(CHINESE);
+    expect(await messageOf(await reader.validate({ ...context, references: [validRef] }))).toMatch(
+      CHINESE
+    );
+
+    runs.set(validRef.runId, historyRun());
+    expect(
+      await messageOf(
+        await reader.validate({
+          principal: { ...PRINCIPAL, tenantId: 'other-tenant' },
+          scope: { tenantId: 'other-tenant', workspaceId: SCOPE.workspaceId },
+          references: [validRef]
+        })
+      )
+    ).toMatch(CHINESE);
+    expect(
+      await messageOf(
+        await reader.validate({
+          ...context,
+          principal: { ...PRINCIPAL, subject: { kind: 'user', id: 'usr_other00001' } },
+          references: [validRef]
+        })
+      )
+    ).toMatch(CHINESE);
+    expect(
+      await messageOf(
+        await reader.validate({ principal: null, scope: SCOPE, references: [validRef] })
+      )
+    ).toMatch(CHINESE);
+
+    const replace = (overrides: Record<string, unknown>) =>
+      runs.set(validRef.runId, historyRun(overrides));
+    replace({ status: 'running' });
+    expect(await messageOf(await reader.validate({ ...context, references: [validRef] }))).toMatch(
+      CHINESE
+    );
+    replace({ leaseGeneration: 2 });
+    expect(await messageOf(await reader.validate({ ...context, references: [validRef] }))).toMatch(
+      CHINESE
+    );
+    replace({ driverVersion: 1 });
+    expect(await messageOf(await reader.validate({ ...context, references: [validRef] }))).toMatch(
+      CHINESE
+    );
+    replace({ driverState: { bad: true } });
+    expect(await messageOf(await reader.validate({ ...context, references: [validRef] }))).toMatch(
+      CHINESE
+    );
+    replace({ driverState: driverState({ transcript: [{ role: 'user', content: 'changed' }] }) });
+    expect(await messageOf(await reader.validate({ ...context, references: [validRef] }))).toMatch(
+      CHINESE
+    );
+
+    replace({});
+    const accepted = await reader.validate({ ...context, references: [validRef] });
+    expect(accepted.ok).toBe(true);
+    if (!accepted.ok) return;
+    expect(accepted.value.policyVersion).toBe(2);
+    expect(accepted.value.digest).toMatch(/^sha256:/);
+    expect(referenceOfRun(runs.get(validRef.runId)!)).toEqual(validRef);
+
+    const loaded = await reader.loadTranscript({ ...context, history: accepted.value });
+    expect(loaded.ok).toBe(true);
+    for (const history of [
+      { ...accepted.value, digest: 'bad' },
+      { ...accepted.value, policyVersion: 1 },
+      { ...accepted.value, references: 'bad' as never }
+    ]) {
+      const refused = await reader.loadTranscript({ ...context, history: history as never });
+      expect(refused.ok).toBe(false);
+      if (!refused.ok) expect(refused.message).toMatch(CHINESE);
+    }
+    const projection = await reader.readRunProjection({ ...context, reference: validRef });
+    expect(projection.ok).toBe(true);
+  });
+
+  it('localizes execution publication derivation and trigger selection', async () => {
+    const publications = new Map<string, ExecutionPublication>();
+    let latest: ExecutionPublication | null = null;
+    const store: ExecutionPublicationStore = {
+      createApproved: async (publication) => {
+        publications.set(publication.publicationId, publication);
+      },
+      get: async (tenantId, publicationId) => {
+        const row = publications.get(publicationId);
+        return row && row.tenantId === tenantId ? row : null;
+      },
+      latestApproved: async () => latest
+    };
+    const baseBinding = buildExecutionBinding({
+      ...minimalBindingInput(),
+      agent: validAgent,
+      model: validModel()
+    });
+    const run = {
+      id: 'run_publish00001',
+      tenantId: SCOPE.tenantId,
+      workspaceId: SCOPE.workspaceId,
+      input: { prompt: 'hello', tools: [], principal: PRINCIPAL }
+    } as unknown as RunRecord;
+    let resolution: unknown = { ok: false, reason: 'missing_service', message: '解析失败' };
+    let resolverThrows = false;
+    const service = new ExecutionPublicationService({
+      store,
+      resolver: {
+        resolveForSubmission: async () => {
+          if (resolverThrows) throw new Error('boom');
+          return resolution as never;
+        }
+      }
+    });
+    const actor = { tenantId: SCOPE.tenantId, userId: PRINCIPAL.subject.id };
+    const derive = (overrides: Partial<{ run: RunRecord; actor: typeof actor }> = {}) =>
+      service.deriveFromExecution({
+        run: overrides.run ?? run,
+        baseExecutionId: 'exec_base00000001',
+        actor: overrides.actor ?? actor
+      });
+
+    for (const invalidRun of [
+      { ...run, binding: null },
+      { ...run, binding: { ...baseBinding, agent: null } },
+      { ...run, binding: { ...baseBinding, closureDigest: digest(99) } }
+    ]) {
+      const refused = await derive({ run: invalidRun as RunRecord });
+      expect(refused).toMatchObject({ ok: false, reason: 'execution_configuration_immutable' });
+      if (!refused.ok) expect(refused.message).toMatch(CHINESE);
+    }
+    const sealedRun = { ...run, binding: baseBinding } as RunRecord;
+    for (const foreign of [
+      { tenantId: SCOPE.tenantId, userId: 'usr_other00001' },
+      { tenantId: 'other-tenant', userId: PRINCIPAL.subject.id }
+    ]) {
+      const refused = await derive({ run: sealedRun, actor: foreign });
+      expect(refused).toMatchObject({ ok: false, reason: 'forbidden' });
+      if (!refused.ok) expect(refused.message).toMatch(CHINESE);
+    }
+    resolverThrows = true;
+    const failed = await derive({ run: sealedRun });
+    expect(failed).toMatchObject({ ok: false, reason: 'missing_service' });
+    if (!failed.ok) expect(failed.message).toMatch(CHINESE);
+    resolverThrows = false;
+    const passthrough = await derive({ run: sealedRun });
+    expect(passthrough).toMatchObject({ ok: false, reason: 'missing_service' });
+    if (!passthrough.ok) expect(passthrough.message).toBe('解析失败');
+
+    resolution = { ok: true, binding: { ...baseBinding, closureDigest: digest(99) } };
+    const drifted = await derive({ run: sealedRun });
+    expect(drifted).toMatchObject({ ok: false, reason: 'binding_digest_drift' });
+    if (!drifted.ok) expect(drifted.message).toMatch(CHINESE);
+
+    resolution = { ok: true, binding: baseBinding };
+    const derived = await derive({ run: sealedRun });
+    expect(derived).toMatchObject({ ok: true });
+    if (!derived.ok) return;
+    expect(derived.publication.generation).toBe(1);
+    expect(derived.changes.empty).toBe(true);
+    expect(publications.get(derived.publication.publicationId)).toBeDefined();
+    latest = derived.publication;
+
+    const trigger = (publicationId?: string) =>
+      service.resolveForTrigger({
+        tenantId: SCOPE.tenantId,
+        agentId: AGENT_IDS.agentId,
+        installationId: AGENT_IDS.installationId,
+        ...(publicationId ? { publicationId } : {})
+      });
+    const missing = await trigger('missing-publication');
+    expect(missing).toMatchObject({ ok: false, status: 404, code: 'publication_not_found' });
+    if (!missing.ok) expect(missing.message).toMatch(CHINESE);
+    publications.set('draft-publication', {
+      ...derived.publication,
+      publicationId: 'draft-publication',
+      status: 'draft'
+    });
+    const draft = await trigger('draft-publication');
+    expect(draft).toMatchObject({ ok: false, status: 409, code: 'publication_not_approved' });
+    if (!draft.ok) expect(draft.message).toMatch(CHINESE);
+    expect(await trigger(derived.publication.publicationId)).toEqual({
+      ok: true,
+      publication: derived.publication
+    });
+    expect(await trigger()).toEqual({ ok: true, publication: latest });
+  });
+});
+
+describe('localized plugin execution target', () => {
+  const capabilityId = `plugin.${PLUGIN.packageKey}`;
+  const sealedTool = (overrides: Record<string, unknown> = {}) => ({
+    capability: capabilityId,
+    capabilityVersion: '0.0.1',
+    operations: ['search.query', 'extra.op', 'fs.write'],
+    plugin: {
+      installationId: 'inst_plugin00001',
+      installationControlVersion: 1,
+      packageKey: PLUGIN.packageKey,
+      packageVersion: '1.0.0',
+      packageDigest: `sha256:${'a'.repeat(64)}`
+    },
+    ...overrides
+  });
+  const sealedInvocation = (overrides: Record<string, unknown> = {}) => ({
+    attemptId: 'att_plugin000001',
+    generation: 1,
+    runId: 'run_plugin0000001',
+    callId: 'call_probe0000001',
+    bindingDigest: digest(7),
+    principal: {
+      tenantId: SCOPE.tenantId,
+      workspaceId: SCOPE.workspaceId,
+      subjectId: 'usr_probe00000001',
+      subjectKind: 'user',
+      source: 'http-session'
+    },
+    tool: sealedTool(),
+    ...overrides
+  });
+  const probe = (
+    input: Record<string, unknown>,
+    overrides: { capabilityId?: string; attemptId?: string } = {}
+  ) =>
+    wireProbeCommand({
+      attemptId: overrides.attemptId ?? 'att_plugin000001',
+      capabilityId: overrides.capabilityId ?? capabilityId,
+      input
+    });
+  const expectRefusal = async (
+    target: PluginExecutionTarget,
+    command: ReturnType<typeof probe>,
+    code: string,
+    runtime?: Record<string, unknown>
+  ) => {
+    const receipt = await target.execute(command, runtime as never);
+    expect(receipt.outcome).toBe('failed');
+    expect(receipt.error?.code).toBe(code);
+    expect(receipt.error?.message).toMatch(CHINESE);
+    return receipt;
+  };
+
+  it('localizes executor registration refusals', () => {
+    const runs: { operation: string; input: Record<string, unknown> }[] = [];
+    const registry = new LiveExecutorRegistry();
+    const first = harnessPluginExecutor(runs, '1.0.0');
+    const withdraw = registry.register(first);
+    expect(() => registry.register(harnessPluginExecutor(runs, '2.0.0'))).toThrow(CHINESE);
+    expect(registry.snapshotEpoch).toBe(1);
+    const target = createPluginTarget([harnessPluginExecutor(runs, '1.0.0')]);
+    expect(() => target.register(harnessPluginExecutor(runs, '2.0.0'))).toThrow(CHINESE);
+    withdraw();
+    expect(registry.resolve(PLUGIN.packageKey)).toBeNull();
+    const replacement = harnessPluginExecutor(runs, '3.0.0');
+    registry.register(replacement);
+    expect(registry.resolve(PLUGIN.packageKey)).toBe(replacement);
+  });
+
+  it('localizes describeCapability run() metadata guard refusals', async () => {
+    const runs: { operation: string; input: Record<string, unknown> }[] = [];
+    const target = createPluginTarget([harnessPluginExecutor(runs)]);
+    const capability = target.describeCapability(capabilityId);
+    if (!capability) throw new Error('capability not declared');
+    await expect(capability.run({ operation: 'unknown.op' })).rejects.toThrow(CHINESE);
+    await expect(capability.run({ operation: 'search.query' })).rejects.toThrow(CHINESE);
+    expect(runs).toEqual([]);
+  });
+
+  it('localizes execute() refusals for capability, invocation and sealed facts', async () => {
+    const runs: { operation: string; input: Record<string, unknown> }[] = [];
+    const target = createPluginTarget([harnessPluginExecutor(runs)]);
+    let notDispatched = 0;
+    const runtime = { notDispatched: () => (notDispatched += 1) };
+
+    await expectRefusal(
+      target,
+      probe({ operation: 'search.query' }, { capabilityId: 'test.echo' }),
+      'capability_not_executable',
+      runtime
+    );
+    expect(notDispatched).toBe(1);
+    await expectRefusal(
+      target,
+      probe({ operation: 'search.query' }, { capabilityId: 'plugin.unknown/key' }),
+      'capability_not_executable'
+    );
+    await expectRefusal(target, probe({ operation: 'search.query' }), 'invocation_missing');
+    await expectRefusal(
+      target,
+      probe({ operation: 'search.query', invocation: 'bad' }),
+      'invocation_missing'
+    );
+    await expectRefusal(
+      target,
+      probe({
+        operation: 'search.query',
+        invocation: sealedInvocation({ attemptId: 'att_other0000001' })
+      }),
+      'invocation_mismatch'
+    );
+    await expectRefusal(
+      target,
+      probe({ operation: 'search.query', invocation: sealedInvocation({ generation: 2 }) }),
+      'invocation_mismatch'
+    );
+    await expectRefusal(
+      target,
+      probe({ operation: 'search.query', invocation: sealedInvocation({ runId: null }) }),
+      'invocation_mismatch'
+    );
+    await expectRefusal(
+      target,
+      probe({ operation: 'search.query', invocation: sealedInvocation({ executorEpoch: 1 }) }),
+      'invocation_mismatch'
+    );
+    const registry = new LiveExecutorRegistry();
+    const registered = harnessPluginExecutor(runs);
+    registry.register(registered);
+    const withRegistry = createPluginTarget([], 'plugin-platform', [], registry);
+    await expectRefusal(
+      withRegistry,
+      probe({
+        operation: 'search.query',
+        invocation: sealedInvocation({ executorEpoch: 1.5 })
+      }),
+      'invocation_mismatch'
+    );
+    await expectRefusal(
+      withRegistry,
+      probe({ operation: 'search.query', invocation: sealedInvocation({ executorEpoch: 0 }) }),
+      'binding_version_revoked'
+    );
+    await expectRefusal(
+      target,
+      probe({ operation: 'search.query', invocation: sealedInvocation({ tool: null }) }),
+      'invocation_mismatch'
+    );
+    await expectRefusal(
+      target,
+      probe({
+        operation: 'search.query',
+        invocation: sealedInvocation({ tool: sealedTool({ capability: 'plugin.other' }) })
+      }),
+      'invocation_mismatch'
+    );
+    await expectRefusal(
+      target,
+      probe({
+        operation: 'search.query',
+        invocation: sealedInvocation({ tool: sealedTool({ operations: 'bad' }) })
+      }),
+      'invocation_mismatch'
+    );
+    await expectRefusal(
+      target,
+      probe({
+        operation: 'search.query',
+        invocation: sealedInvocation({
+          tool: sealedTool({ plugin: { ...sealedTool().plugin, packageKey: 'other' } })
+        })
+      }),
+      'invocation_mismatch'
+    );
+    await expectRefusal(
+      target,
+      probe({
+        operation: 'search.query',
+        invocation: sealedInvocation({
+          tool: sealedTool({
+            plugin: {
+              ...sealedTool().plugin,
+              provider: {
+                definitionRevisionDigest: digest(1),
+                providerRevisionId: 'pvr_1',
+                providerRevisionDigest: digest(2),
+                kind: 'invalid',
+                protocol: 'builtin',
+                sourceId: 'src',
+                sourceRevisionId: 'src-rev',
+                sourceRevisionDigest: digest(3),
+                interfaceSchemaDigest: digest(4),
+                policyDigest: digest(5)
+              }
+            }
+          })
+        })
+      }),
+      'invocation_mismatch'
+    );
+    expect(runs).toEqual([]);
+  });
+
+  it('localizes execute() operation, trusted argument and cancellation refusals', async () => {
+    const runs: { operation: string; input: Record<string, unknown> }[] = [];
+    const target = createPluginTarget([harnessPluginExecutor(runs)]);
+    const invocation = sealedInvocation();
+    await expectRefusal(
+      target,
+      probe({ operation: 'search.query', invocation, tenantId: 't' }),
+      'reserved_tool_argument'
+    );
+    await expectRefusal(target, probe({ invocation }), 'plugin_operation_revoked');
+    await expectRefusal(
+      target,
+      probe({ operation: 'not.an.operation', invocation }),
+      'plugin_operation_revoked'
+    );
+    await expectRefusal(
+      target,
+      probe({
+        operation: 'extra.op',
+        invocation: sealedInvocation({
+          tool: sealedTool({ operations: ['search.query'] })
+        })
+      }),
+      'plugin_operation_revoked'
+    );
+    const controller = new AbortController();
+    controller.abort();
+    const canceled = await target.execute(probe({ operation: 'search.query', invocation }), {
+      signal: controller.signal
+    } as never);
+    expect(canceled.outcome).toBe('canceled');
+    expect(canceled.effectReport).toEqual({ sideEffect: 'none', completed: false });
+    await expectRefusal(
+      target,
+      probe({
+        operation: 'search.query',
+        invocation: sealedInvocation({
+          principal: { tenantId: SCOPE.tenantId }
+        })
+      }),
+      'invocation_missing'
+    );
+    await expectRefusal(
+      target,
+      probe({
+        operation: 'search.query',
+        invocation: sealedInvocation({
+          principal: {
+            ...sealedInvocation().principal,
+            source: 'unknown-source'
+          }
+        })
+      }),
+      'invocation_missing'
+    );
+    await expectRefusal(
+      target,
+      probe({
+        operation: 'search.query',
+        invocation: sealedInvocation({ callId: null })
+      }),
+      'invocation_missing'
+    );
+    await expectRefusal(
+      target,
+      probe({
+        operation: 'search.query',
+        invocation: sealedInvocation({
+          principal: {
+            ...sealedInvocation().principal,
+            source: 'http-device',
+            accountAuthentication: { kind: 'account-session', accountId: 'acct_1', sessionId: 's' }
+          }
+        })
+      }),
+      'invocation_mismatch'
+    );
+    expect(runs).toEqual([]);
+  });
+
+  it('localizes execute() handler failure and cancellation outcomes', async () => {
+    const target = createPluginTarget([
+      {
+        pluginKey: 'failing',
+        version: '0.0.1',
+        operations: [
+          {
+            name: 'boom',
+            sideEffect: 'none',
+            async handler() {
+              throw new Error('处理器失败');
+            }
+          },
+          {
+            name: 'wait',
+            sideEffect: 'none',
+            async handler(context) {
+              const signal = context.signal;
+              if (!signal) throw new Error('missing signal');
+              await new Promise<void>((resolve) => {
+                if (signal.aborted) resolve();
+                else signal.addEventListener('abort', () => resolve(), { once: true });
+              });
+              throw new Error('已取消');
+            }
+          }
+        ]
+      }
+    ]);
+    const invocation = sealedInvocation({
+      tool: sealedTool({
+        capability: 'plugin.failing',
+        operations: ['boom', 'wait'],
+        plugin: {
+          ...sealedTool().plugin,
+          packageKey: 'failing'
+        }
+      })
+    });
+    const failed = await target.execute(
+      probe({ operation: 'boom', invocation }, { capabilityId: 'plugin.failing' })
+    );
+    expect(failed.outcome).toBe('failed');
+    expect(failed.error?.message).toBe('处理器失败');
+    expect(failed.effectReport).toEqual({ sideEffect: 'none', completed: false });
+    const controller = new AbortController();
+    const pending = target.execute(
+      probe({ operation: 'wait', invocation }, { capabilityId: 'plugin.failing' }),
+      { signal: controller.signal } as never
+    );
+    controller.abort();
+    const canceled = await pending;
+    expect(canceled.outcome).toBe('canceled');
+    expect(canceled.error?.code).toBe('plugin_operation_canceled');
+    expect(canceled.error?.message).toMatch(CHINESE);
+  });
+});
+
+describe('localized execution authority refusals', () => {
+  const AGENT = { agentId: AGENT_IDS.agentId, installationId: AGENT_IDS.installationId };
+  const expectRefusal = async (
+    outcome: Awaited<ReturnType<typeof submit>>,
+    reason: string,
+    pattern?: RegExp
+  ) => {
+    const refusal = refusalOf(outcome);
+    expect(refusal.reason).toBe(reason);
+    expect(refusal.message).toMatch(CHINESE);
+    if (pattern) expect(refusal.message).toMatch(pattern);
+    return refusal;
+  };
+  const skillSpec = {
+    instructions: { system: '' },
+    executionRequirements: PLATFORM_REQUIREMENTS,
+    pluginBindings: [],
+    dependencyRequirements: [
+      { id: SKILL_IDS.dependencyId, kind: 'skill', revisionDigest: digest(41) }
+    ]
+  };
+  const skillConfiguration = {
+    models: [],
+    skills: [
+      {
+        dependencyId: SKILL_IDS.dependencyId,
+        revisionId: SKILL_IDS.revisionId,
+        revisionDigest: digest(41)
+      }
+    ],
+    plugins: []
+  };
+
+  it('localizes submission principal, scope and inheritance refusals', async () => {
+    const fixture = makeAuthority({ release: releaseView() });
+    await expectRefusal(await submit(fixture, { principal: null }), 'principal_missing');
+    await expectRefusal(
+      await submit(fixture, { principal: { ...PRINCIPAL, tenantId: 'other' } }),
+      'principal_missing'
+    );
+    await expectRefusal(
+      await submit(fixture, { principal: { ...PRINCIPAL, workspaceId: 'other' } }),
+      'principal_missing'
+    );
+    await expectRefusal(
+      await fixture.authority.resolveForSubmission({
+        submission: {
+          idempotencyKey: 'bad-prefs',
+          prompt: 'hello',
+          modelPreference: 'org/model-a.v1',
+          thinkingEffort: 'invalid' as never
+        },
+        principal: PRINCIPAL,
+        scope: SCOPE,
+        agent: null,
+        existing: null
+      }),
+      'model_parameters_invalid'
+    );
+    await expectRefusal(
+      await fixture.authority.resolveForSubmission({
+        submission: {
+          idempotencyKey: 'pref-drift',
+          prompt: 'hello',
+          modelPreference: 'org/model-b.v1'
+        },
+        principal: PRINCIPAL,
+        scope: SCOPE,
+        agent: null,
+        existing: null,
+        model: { identifier: 'org/model-a.v1' }
+      }),
+      'model_route_drift'
+    );
+
+    const sealed = bindingOf(await submit(fixture));
+    await expectRefusal(
+      await fixture.authority.resolveForSubmission({
+        submission: { idempotencyKey: 'debug-drift', prompt: 'hello' },
+        principal: PRINCIPAL,
+        scope: SCOPE,
+        agent: null,
+        existing: sealed,
+        agentDebug: {
+          agentId: AGENT_IDS.agentId,
+          snapshotId: 'dbg_snapshot001',
+          behaviorDigest: digest(1)
+        }
+      }),
+      'agent_pin_drift'
+    );
+    await expectRefusal(
+      await submit(fixture, {
+        existing: sealed,
+        principal: { ...PRINCIPAL, subject: { kind: 'user', id: 'usr_other0001' } }
+      }),
+      'principal_missing'
+    );
+    await expectRefusal(
+      await fixture.authority.resolveForSubmission({
+        submission: { idempotencyKey: 'scope-drift', prompt: 'hello' },
+        principal: PRINCIPAL,
+        scope: { tenantId: SCOPE.tenantId, workspaceId: 'other' },
+        agent: null,
+        existing: sealed
+      }),
+      'principal_missing'
+    );
+    await expectRefusal(
+      await submit(fixture, { existing: sealed, agent: AGENT }),
+      'agent_pin_drift'
+    );
+    const agentSealed = bindingOf(await submit(fixture, { agent: AGENT }));
+    await expectRefusal(
+      await submit(fixture, { existing: agentSealed, agent: null }),
+      'agent_pin_drift'
+    );
+    await expectRefusal(
+      await submit(fixture, {
+        existing: agentSealed,
+        agent: { ...AGENT, agentId: 'agt_other001' }
+      }),
+      'agent_pin_drift'
+    );
+    await expectRefusal(
+      await submit(fixture, {
+        existing: agentSealed,
+        agent: {
+          ...AGENT,
+          expected: {
+            installationVersion: 999,
+            releaseId: AGENT_IDS.releaseId,
+            revisionId: AGENT_IDS.revisionId,
+            revisionDigest: digest(1)
+          }
+        }
+      }),
+      'agent_pin_drift'
+    );
+    await expectRefusal(
+      await fixture.authority.resolveForSubmission({
+        submission: {
+          idempotencyKey: 'model-drift',
+          prompt: 'hello',
+          modelPreference: 'org/model-b.v1'
+        },
+        principal: PRINCIPAL,
+        scope: SCOPE,
+        agent: null,
+        existing: sealed
+      }),
+      'model_route_drift'
+    );
+    await expectRefusal(
+      await fixture.authority.resolveForSubmission({
+        submission: {
+          idempotencyKey: 'params-drift',
+          prompt: 'hello',
+          modelParameters: { 'reasoning.effort': 'high' }
+        },
+        principal: PRINCIPAL,
+        scope: SCOPE,
+        agent: null,
+        existing: sealed
+      }),
+      'model_parameters_invalid'
+    );
+    await expectRefusal(
+      await fixture.authority.resolveForSubmission({
+        submission: { idempotencyKey: 'auth-drift', prompt: 'hello' },
+        principal: { ...PRINCIPAL, source: 'http-api-key' },
+        scope: SCOPE,
+        agent: null,
+        existing: sealed
+      }),
+      'principal_missing'
+    );
+    const connectorSelection = {
+      connectorId: 'github',
+      connectionId: 'conn_1',
+      operations: ['read']
+    };
+    await expectRefusal(
+      await fixture.authority.resolveForSubmission({
+        submission: { idempotencyKey: 'connector-drift', prompt: 'hello' },
+        principal: PRINCIPAL,
+        scope: SCOPE,
+        agent: null,
+        existing: sealed,
+        connectors: [connectorSelection as never]
+      }),
+      'connector_unauthorized'
+    );
+    const skillFixture = makeAuthority({
+      release: releaseView({ spec: skillSpec, configuration: skillConfiguration })
+    });
+    skillFixture.state.skills.set(SKILL_IDS.revisionId, skillView());
+    const skillSealed = bindingOf(await submit(skillFixture, { agent: AGENT }));
+    await expectRefusal(
+      await submit(skillFixture, {
+        existing: skillSealed,
+        agent: AGENT,
+        skills: [{ skillId: 'skl_other001', revisionId: 'srev_other001' }]
+      }),
+      'skill_selection_unauthorized'
+    );
+  });
+
+  it('localizes account, service and device principal refusals', async () => {
+    const disabled = makeAuthority();
+    disabled.state.accounts.set(PRINCIPAL.subject.id, 'disabled');
+    await expectRefusal(await submit(disabled), 'account_disabled');
+    disabled.state.accounts.delete(PRINCIPAL.subject.id);
+    await expectRefusal(await submit(disabled), 'account_disabled');
+    const failing = makeAuthority();
+    failing.state.accountFailure = true;
+    await expectRefusal(await submit(failing), 'missing_service');
+    const noAccount = makeAuthority({ deps: () => ({ account: null }) });
+    await expectRefusal(await submit(noAccount), 'missing_service');
+
+    const device: ExecutionPrincipal = {
+      ...PRINCIPAL,
+      source: 'http-device',
+      accountAuthentication: {
+        kind: 'device-resource',
+        accountId: 'account',
+        deviceId: 'device',
+        generation: 1
+      }
+    };
+    let active = true;
+    const deviceFixture = makeAuthority({
+      deps: () => ({
+        account: {
+          userById: async () => ({ status: 'active' }),
+          resourceProofActive: async () => active
+        }
+      })
+    });
+    const claim = await claimRun(deviceFixture, { principal: device });
+    active = false;
+    const revoked = await deviceFixture.authority.revalidateForDispatch(claim);
+    expect(revoked).toMatchObject({ ok: false, reason: 'credential_revoked' });
+    if (!revoked.ok) expect(revoked.message).toMatch(CHINESE);
+    const { accountAuthentication: _proof, ...withoutProof } = device;
+    await expectRefusal(
+      await submit(deviceFixture, { principal: withoutProof }),
+      'credential_revoked'
+    );
+    const wrongProof = makeAuthority({
+      deps: () => ({
+        account: {
+          userById: async () => ({ status: 'active' }),
+          resourceProofActive: async () => true
+        }
+      })
+    });
+    await expectRefusal(
+      await submit(wrongProof, {
+        principal: {
+          ...PRINCIPAL,
+          source: 'http-device',
+          accountAuthentication: { kind: 'account-session', accountId: 'a', sessionId: 's' }
+        }
+      }),
+      'credential_revoked'
+    );
+    const throwingProof = makeAuthority({
+      deps: () => ({
+        account: {
+          userById: async () => ({ status: 'active' }),
+          resourceProofActive: async () => {
+            throw new Error('proof store down');
+          }
+        }
+      })
+    });
+    await expectRefusal(await submit(throwingProof, { principal: device }), 'missing_service');
+
+    const service: ExecutionPrincipal = {
+      ...PRINCIPAL,
+      subject: { kind: 'service', id: 'svc_bootstrap01' }
+    };
+    await expectRefusal(await submit(makeAuthority(), { principal: service }), 'missing_service');
+    const serviceDisabled = makeAuthority({ withServices: true });
+    serviceDisabled.state.serviceSubjects.set('svc_bootstrap01', 'disabled');
+    await expectRefusal(await submit(serviceDisabled, { principal: service }), 'account_disabled');
+    serviceDisabled.state.serviceSubjects.set('svc_bootstrap01', 'active');
+    serviceDisabled.state.servicesFailure = true;
+    await expectRefusal(await submit(serviceDisabled, { principal: service }), 'missing_service');
+
+    const machine: ExecutionPrincipal = {
+      tenantId: SCOPE.tenantId,
+      workspaceId: SCOPE.workspaceId,
+      subject: { kind: 'service', id: 'svc_bootstrap01' },
+      source: 'http-api-key',
+      delegatedBy: null,
+      machine: {
+        credentialRef: 'cred_1',
+        method: 'http-api-key',
+        scopeCeiling: {
+          scopes: ['run'],
+          endpointScope: [],
+          modelScope: [],
+          workspaceScope: [],
+          ipAllowlist: []
+        }
+      }
+    };
+    const machineActive = makeAuthority({ withServices: true });
+    machineActive.state.serviceSubjects.set('svc_bootstrap01', 'active');
+    expect((await submit(machineActive, { principal: machine })).ok).toBe(true);
+    const machineRevoked = makeAuthority({
+      withServices: true,
+      deps: () => ({
+        services: {
+          async read() {
+            return {
+              status: 'active',
+              scopes: ['run'],
+              endpointScope: [],
+              modelScope: [],
+              workspaceScope: [],
+              ipAllowlist: []
+            };
+          },
+          async isCredentialActive() {
+            return false;
+          }
+        }
+      })
+    });
+    await expectRefusal(await submit(machineRevoked, { principal: machine }), 'credential_revoked');
+    const machineNoProbe = makeAuthority({
+      withServices: true,
+      deps: () => ({
+        services: {
+          async read() {
+            return {
+              status: 'active',
+              scopes: ['run'],
+              endpointScope: [],
+              modelScope: [],
+              workspaceScope: [],
+              ipAllowlist: []
+            };
+          }
+        } as never
+      })
+    });
+    await expectRefusal(await submit(machineNoProbe, { principal: machine }), 'missing_service');
+    const machineProbeThrows = makeAuthority({
+      withServices: true,
+      deps: () => ({
+        services: {
+          async read() {
+            return {
+              status: 'active',
+              scopes: ['run'],
+              endpointScope: [],
+              modelScope: [],
+              workspaceScope: [],
+              ipAllowlist: []
+            };
+          },
+          async isCredentialActive() {
+            throw new Error('probe down');
+          }
+        }
+      })
+    });
+    await expectRefusal(
+      await submit(machineProbeThrows, { principal: machine }),
+      'missing_service'
+    );
+    const machineNarrowed = makeAuthority({
+      withServices: true,
+      deps: () => ({
+        services: {
+          async read() {
+            return {
+              status: 'active',
+              scopes: ['other'],
+              endpointScope: [],
+              modelScope: [],
+              workspaceScope: [],
+              ipAllowlist: []
+            };
+          },
+          async isCredentialActive() {
+            return true;
+          }
+        }
+      })
+    });
+    await expectRefusal(
+      await submit(machineNarrowed, { principal: machine }),
+      'account_scope_narrowed'
+    );
+  });
+
+  it('localizes model authority refusals', async () => {
+    await expectRefusal(
+      await submit(makeAuthority({ deps: () => ({ model: null }) })),
+      'missing_service'
+    );
+    const noDefault = makeAuthority();
+    noDefault.state.defaultIdentifier = null;
+    await expectRefusal(await submit(noDefault), 'model_unavailable');
+    const unauthorized = makeAuthority();
+    unauthorized.state.resolveFailure = new ModelAuthorityError('model_not_authorized', 'denied');
+    await expectRefusal(await submit(unauthorized), 'model_not_authorized');
+    const unavailable = makeAuthority();
+    unavailable.state.resolveFailure = new ModelAuthorityError('model_unavailable', 'gone');
+    await expectRefusal(await submit(unavailable), 'model_unavailable');
+    const failed = makeAuthority();
+    failed.state.resolveFailure = new ModelAuthorityError('authority_failed', 'broken');
+    await expectRefusal(await submit(failed), 'missing_service');
+    const defaultThrows = makeAuthority({
+      deps: () => ({
+        model: {
+          async defaultIdentifier() {
+            throw new Error('db down');
+          },
+          async resolveAuthorized() {
+            throw new Error('unused');
+          }
+        }
+      })
+    });
+    await expectRefusal(await submit(defaultThrows), 'missing_service');
+    const invalidParams = makeAuthority({
+      deps: () => ({
+        model: {
+          async defaultIdentifier() {
+            return 'org/model-a.v1';
+          },
+          async resolveAuthorized() {
+            return {
+              ...VIEW_A,
+              protocolCapabilities: { parameterProfile: { revision: 5 } }
+            } as never;
+          }
+        }
+      })
+    });
+    const invalidResult = await submit(invalidParams);
+    expect(invalidResult).toMatchObject({ ok: false, reason: 'model_parameters_invalid' });
+    if (!invalidResult.ok) expect(invalidResult.message).toMatch(CHINESE);
+    const profileDrift = makeAuthority();
+    const profileRefusal = refusalOf(
+      await profileDrift.authority.resolveForSubmission({
+        submission: {
+          idempotencyKey: 'profile-drift',
+          prompt: 'hello',
+          modelParameterProfileRevision: 'rev-wrong'
+        },
+        principal: PRINCIPAL,
+        scope: SCOPE,
+        agent: null,
+        existing: null
+      })
+    );
+    expect(profileRefusal.reason).toBe('model_parameter_profile_drift');
+    expect(profileRefusal.message).toMatch(CHINESE);
+    const expectedDrift = makeAuthority();
+    const expectedRefusal = refusalOf(
+      await expectedDrift.authority.resolveForSubmission({
+        submission: { idempotencyKey: 'expected-drift', prompt: 'hello' },
+        principal: PRINCIPAL,
+        scope: SCOPE,
+        agent: null,
+        existing: null,
+        model: {
+          identifier: 'org/model-a.v1',
+          expected: { modelCatalogId: VIEW_A.modelCatalogId, semanticDigest: digest(3) }
+        }
+      })
+    );
+    expect(expectedRefusal.reason).toBe('model_route_drift');
+    expect(expectedRefusal.message).toMatch(CHINESE);
+    const drift = makeAuthority();
+    const claim = await claimRun(drift);
+    drift.state.resolvedViews.set('org/model-a.v1', {
+      ...VIEW_A,
+      modelCatalogId: 'mca_drifted0001'
+    });
+    const driftRefusal = await drift.authority.revalidateForDispatch(claim);
+    expect(driftRefusal).toMatchObject({ ok: false, reason: 'model_route_drift' });
+    if (!driftRefusal.ok) expect(driftRefusal.message).toMatch(CHINESE);
+    const gone = makeAuthority();
+    const goneClaim = await claimRun(gone);
+    gone.state.resolveFailure = new ModelAuthorityError('model_unavailable', 'route died');
+    const goneRefusal = await gone.authority.revalidateForDispatch(goneClaim);
+    expect(goneRefusal).toMatchObject({ ok: false, reason: 'model_unavailable' });
+    if (!goneRefusal.ok) expect(goneRefusal.message).toMatch(CHINESE);
+    const noAuthority = makeAuthority();
+    const noAuthorityClaim = await claimRun(noAuthority);
+    const stripped = makeAuthority({ deps: () => ({ model: null }) });
+    const noModelRefusal = await stripped.authority.revalidateForDispatch(noAuthorityClaim);
+    expect(noModelRefusal).toMatchObject({ ok: false, reason: 'missing_service' });
+    if (!noModelRefusal.ok) expect(noModelRefusal.message).toMatch(CHINESE);
+    const releaseModelFixture = makeAuthority({
+      release: releaseView({
+        spec: {
+          instructions: { system: '' },
+          executionRequirements: PLATFORM_REQUIREMENTS,
+          pluginBindings: [],
+          dependencyRequirements: [
+            { id: 'dep_model0001', kind: 'model', revisionDigest: digest(4) }
+          ]
+        },
+        configuration: {
+          models: [
+            {
+              ...VIEW_A,
+              dependencyId: 'dep_model0001',
+              modelId: 'org/model-a.v1',
+              revisionDigest: digest(4)
+            }
+          ],
+          skills: [],
+          plugins: []
+        }
+      })
+    });
+    releaseModelFixture.state.resolvedViews.set('org/model-a.v1', {
+      ...VIEW_A,
+      routeProtocol: 'anthropic.messages'
+    });
+    await expectRefusal(await submit(releaseModelFixture, { agent: AGENT }), 'model_route_drift');
+  });
+});
+
+describe('localized execution plane adapters and routes', () => {
+  it('localizes model authority adapter refusals', async () => {
+    const store = new InMemoryModelCatalogStore();
+    const credentials = new ProviderCredentialResolver(
+      new SecretsBox({ masterKey: generateMasterKey() })
+    );
+    const policy = new TenantScopeModelAccessPolicy(store);
+    const service = new ModelCatalogService(
+      store,
+      credentials,
+      new ProviderProbe({ store, credentials }),
+      policy
+    );
+    const actor = {
+      tenantId: newEntityId(),
+      userId: newEntityId(),
+      admin: true,
+      managementScope: 'own' as const
+    };
+    const provider = await service.createProvider(actor, {
+      providerKey: 'isolated',
+      name: 'Provider',
+      baseUrl: 'http://127.0.0.1:1234/v1',
+      apiKey: 'not-a-real-key'
+    });
+    const model = await service.createModel(actor, {
+      providerId: provider.id,
+      modelId: 'same-model',
+      upstreamModelId: 'same-upstream',
+      name: 'Same model',
+      protocol: 'openai.chat'
+    });
+    const principal = { tenantId: actor.tenantId, userId: actor.userId };
+    const noCredentials = modelAuthorityOf(store, policy, null);
+    await expect(noCredentials.resolveAuthorized(principal, model.id)).rejects.toMatchObject({
+      code: 'model_unavailable',
+      message: expect.stringMatching(CHINESE)
+    });
+    const authority = modelAuthorityOf(store, policy, credentials);
+    await expect(
+      authority.resolveAuthorized({ tenantId: actor.tenantId, userId: 'other-user' }, model.id)
+    ).rejects.toMatchObject({
+      code: 'model_not_authorized',
+      message: expect.stringMatching(CHINESE)
+    });
+    await expect(authority.resolveAuthorized(principal, 'missing-model')).rejects.toMatchObject({
+      code: 'model_unavailable',
+      message: expect.stringMatching(CHINESE)
+    });
+    const failingPolicy = {
+      ...policy,
+      async canUse() {
+        throw new Error('policy down');
+      },
+      subjects: undefined
+    };
+    await expect(
+      modelAuthorityOf(store, failingPolicy, credentials).resolveAuthorized(principal, model.id)
+    ).rejects.toMatchObject({
+      code: 'authority_failed',
+      message: expect.stringMatching(CHINESE)
+    });
+    const resolved = await authority.resolveAuthorized(principal, model.id);
+    expect(resolved).toMatchObject({
+      modelCatalogId: model.id,
+      providerId: provider.id,
+      upstreamModelId: 'same-upstream'
+    });
+  });
+
+  it('localizes model and skill publication resolvers', async () => {
+    const catalogError = new CatalogError('modelhub_not_found', 404, 'not found');
+    const failingModel = modelPublicationResolver({
+      async resolve() {
+        throw catalogError;
+      }
+    } as never);
+    await expect(
+      failingModel.resolveModelRevision(
+        { tenantId: 't1', userId: 'u1' },
+        { id: 'chat', kind: 'model', revisionDigest: digest(1) }
+      )
+    ).rejects.toMatchObject({
+      code: 'deployment_dependency_unresolved',
+      message: expect.stringMatching(CHINESE)
+    });
+    const brokenModel = modelPublicationResolver({
+      async resolve() {
+        throw new Error('store down');
+      }
+    } as never);
+    await expect(
+      brokenModel.resolveModelRevision(
+        { tenantId: 't1', userId: 'u1' },
+        { id: 'chat', kind: 'model', revisionDigest: digest(1) }
+      )
+    ).rejects.toMatchObject({
+      code: 'candidate_configuration_resolvers_unavailable',
+      message: expect.stringMatching(CHINESE)
+    });
+    const okModel = modelPublicationResolver({
+      async resolve() {
+        return {
+          dependencyId: 'chat',
+          modelId: 'same-model',
+          modelCatalogId: 'mca_1',
+          routeId: 'rte_1',
+          providerId: 'prv_1',
+          routeProtocol: 'openai.chat',
+          upstreamModelId: 'up',
+          providerBaseUrl: 'http://127.0.0.1:1234/v1',
+          revisionDigest: digest(1)
+        };
+      }
+    } as never);
+    await expect(
+      okModel.resolveModelRevision(
+        { tenantId: 't1', userId: 'u1' },
+        { id: 'chat', kind: 'model', revisionDigest: digest(1) }
+      )
+    ).resolves.toMatchObject({ dependencyId: 'chat' });
+
+    const nonSkill = skillPublicationResolver(
+      { resolve: async () => ({}) } as never,
+      async () => true
+    );
+    await expect(
+      nonSkill.resolveDependencyRevision(
+        { tenantId: 't1', userId: 'u1' },
+        { id: 'dep', kind: 'agent', revisionDigest: digest(1) }
+      )
+    ).rejects.toMatchObject({
+      code: 'candidate_configuration_resolvers_unavailable',
+      message: expect.stringMatching(CHINESE)
+    });
+    const denied = skillPublicationResolver(
+      { resolve: async () => ({}) } as never,
+      async () => false
+    );
+    await expect(
+      denied.resolveDependencyRevision(
+        { tenantId: 't1', userId: 'u1' },
+        { id: 'dep', kind: 'skill', revisionDigest: digest(1) }
+      )
+    ).rejects.toMatchObject({
+      code: 'deployment_dependency_unresolved',
+      message: expect.stringMatching(CHINESE)
+    });
+    const skillOutage = skillPublicationResolver(
+      { resolve: async () => ({}) } as never,
+      async () => {
+        throw new Error('directory down');
+      }
+    );
+    await expect(
+      skillOutage.resolveDependencyRevision(
+        { tenantId: 't1', userId: 'u1' },
+        { id: 'dep', kind: 'skill', revisionDigest: digest(1) }
+      )
+    ).rejects.toMatchObject({
+      code: 'candidate_configuration_resolvers_unavailable',
+      message: expect.stringMatching(CHINESE)
+    });
+    const revoked = skillPublicationResolver(
+      {
+        async resolve() {
+          throw new SkillError('skill_revoked', 'revoked');
+        }
+      } as never,
+      async () => true
+    );
+    await expect(
+      revoked.resolveDependencyRevision(
+        { tenantId: 't1', userId: 'u1' },
+        { id: 'dep', kind: 'skill', revisionDigest: digest(1) }
+      )
+    ).rejects.toMatchObject({
+      code: 'deployment_dependency_unresolved',
+      message: expect.stringMatching(CHINESE)
+    });
+    const okSkill = skillPublicationResolver(
+      {
+        async resolve() {
+          return { revisionId: 'srev_1', revisionDigest: digest(1) };
+        }
+      } as never,
+      async () => true
+    );
+    await expect(
+      okSkill.resolveDependencyRevision(
+        { tenantId: 't1', userId: 'u1' },
+        { id: 'dep', kind: 'skill', revisionDigest: digest(1) }
+      )
+    ).resolves.toEqual({
+      id: 'dep',
+      kind: 'skill',
+      revisionId: 'srev_1',
+      revisionDigest: digest(1)
+    });
+  });
+
+  it('localizes run approval route refusals', async () => {
+    const principal = { ...PRINCIPAL };
+    const run = {
+      id: 'run_route0000001',
+      tenantId: SCOPE.tenantId,
+      workspaceId: SCOPE.workspaceId,
+      status: 'running',
+      leaseGeneration: 1,
+      input: { prompt: 'hello', tools: [], principal },
+      approvalPolicy: { mode: 'on_demand', revision: 2 },
+      barrier: { active: false, reason: null }
+    } as never;
+    const calls: never[] = [];
+    const ctx = (overrides: Partial<RunApprovalRouteContext> = {}): RunApprovalRouteContext => ({
+      store: {
+        getRun: async (id: string) => (id === run.id ? run : null),
+        listCalls: async () => calls,
+        changeApprovalMode: async () => ({ outcome: 'changed', mode: 'full_access', revision: 3 })
+      },
+      owner: async () => principal,
+      decide: async () => ({ ok: true, result: { outcome: 'decided' } }),
+      changed: async () => {},
+      ...overrides
+    });
+    const expectRouteError = async (promise: Promise<unknown>, status: number, code: string) => {
+      const error = await promise.then(
+        () => {
+          throw new Error('expected a RouteError');
+        },
+        (caught: unknown) => caught
+      );
+      expect(error).toBeInstanceOf(RouteError);
+      expect(error).toMatchObject({ status, code });
+      expect((error as RouteError).message).toMatch(CHINESE);
+    };
+    expect(runApprovalRoutes).toHaveLength(5);
+    await expectRouteError(
+      getRunApprovalModeRoute.handler(ctx(), {
+        params: { runId: 'missing-run' },
+        query: undefined,
+        body: undefined
+      }),
+      404,
+      'RUN_NOT_FOUND'
+    );
+    expect(
+      await getRunApprovalModeRoute.handler(ctx(), {
+        params: { runId: run.id },
+        query: undefined,
+        body: undefined
+      })
+    ).toEqual({ mode: 'on_demand', revision: 2 });
+    await expectRouteError(
+      setRunApprovalModeRoute.handler(ctx(), {
+        params: { runId: run.id },
+        query: undefined,
+        body: { invalid: true }
+      }),
+      400,
+      'INVALID_APPROVAL_MODE'
+    );
+    await expectRouteError(
+      setRunApprovalModeRoute.handler(
+        ctx({
+          store: {
+            getRun: async (id: string) => (id === run.id ? run : null),
+            listCalls: async () => calls
+          } as never
+        }),
+        {
+          params: { runId: run.id },
+          query: undefined,
+          body: { mode: 'full_access', expectedRevision: 2 }
+        }
+      ),
+      503,
+      'UNAVAILABLE'
+    );
+    await expectRouteError(
+      setRunApprovalModeRoute.handler(
+        ctx({
+          store: {
+            getRun: async (id: string) => (id === run.id ? run : null),
+            listCalls: async () => calls,
+            changeApprovalMode: async () => ({ outcome: 'rejected', reason: 'stale' })
+          } as never
+        }),
+        {
+          params: { runId: run.id },
+          query: undefined,
+          body: { mode: 'full_access', expectedRevision: 2 }
+        }
+      ),
+      409,
+      'APPROVAL_MODE_CONFLICT'
+    );
+    await expectRouteError(
+      listRunApprovalsRoute.handler(ctx(), {
+        params: { runId: 'missing-run' },
+        query: undefined,
+        body: undefined
+      }),
+      404,
+      'RUN_NOT_FOUND'
+    );
+    expect(
+      await listRunApprovalsRoute.handler(ctx(), {
+        params: { runId: run.id },
+        query: undefined,
+        body: undefined
+      })
+    ).toEqual({ approvals: [] });
+    await expectRouteError(
+      decideRunApprovalRoute.handler(ctx(), {
+        params: { runId: run.id, callId: 'call_1' },
+        query: undefined,
+        body: { invalid: true }
+      }),
+      400,
+      'INVALID_APPROVAL'
+    );
+    const refused = await decideRunApprovalRoute
+      .handler(ctx({ decide: async () => ({ ok: false, missing: true, reason: 'not-found' }) }), {
+        params: { runId: run.id, callId: 'call_1' },
+        query: undefined,
+        body: { requestDigest: 'a'.repeat(64), decision: 'approved' }
+      })
+      .then(
+        () => null,
+        (caught: unknown) => caught
+      );
+    expect(refused).toBeInstanceOf(RouteError);
+    expect(refused).toMatchObject({ status: 404, code: 'APPROVAL_REFUSED' });
+    expect(
+      await decideRunApprovalRoute.handler(ctx(), {
+        params: { runId: run.id, callId: 'call_1' },
+        query: undefined,
+        body: { requestDigest: 'a'.repeat(64), decision: 'approved' }
+      })
+    ).toEqual({ outcome: 'decided' });
+  });
+
+  it('localizes harness bootstrap and scheduler refusals', async () => {
+    const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'owner-1' });
+    bootstrap.useInstallationServices(async () => []);
+    expect(() => bootstrap.useInstallationServices(async () => [])).toThrow(CHINESE);
+    await bootstrap.close();
+
+    const scheduler = {
+      enqueue: async () => false,
+      claim: async () => false,
+      release: async () => {}
+    };
+    const targets = assembleExecutionTargets({
+      scheduler: scheduler as never,
+      modelClient: {
+        id: 'model-client',
+        async generate() {
+          return { content: 'ok', toolCalls: [] };
+        }
+      }
+    });
+    const local = targets[0]!;
+    const receipt = await local.execute({
+      callId: 'call_sched00001',
+      attemptId: 'att_sched000001',
+      leaseGeneration: 1,
+      capabilityId: 'test.echo',
+      capabilityVersion: '1.0.0',
+      input: {},
+      idempotencyKey: 'idem-sched-0001',
+      deadlineMs: 60_000,
+      authorization: {
+        tenantId: SCOPE.tenantId,
+        workspaceId: SCOPE.workspaceId,
+        subject: 'usr_sched000001',
+        grants: []
+      },
+      target: { id: local.id, kind: local.kind }
+    });
+    expect(receipt.outcome).toBe('failed');
+    expect(receipt.error?.code).toBe('resource_dispatch_capacity_exceeded');
+    expect(receipt.error?.message).toMatch(CHINESE);
+  });
+});
+
+describe('localized standard plugin routes and owners', () => {
+  function agentPluginSupply(version = '1.0.0', body = 'Hello') {
+    const files = [
+      {
+        path: 'plugin.json',
+        content: Buffer.from(JSON.stringify({ $schema: PLUGIN_SCHEMA, name: 'sample', version }))
+      },
+      {
+        path: 'skills/hello/SKILL.md',
+        content: Buffer.from(`---\nname: hello\ndescription: Say hello\n---\n${body}`)
+      },
+      {
+        path: 'mcp.json',
+        content: Buffer.from(
+          JSON.stringify({
+            $schema: MCP_SCHEMA,
+            mcpServers: { remote: { type: 'streamable-http', url: 'https://example.invalid/mcp' } }
+          })
+        )
+      }
+    ];
+    const parsed = parseAgentPluginPackage({ market: 'agent-plugins', files });
+    if (!parsed.ok) throw new Error(parsed.error);
+    return toStandardPackageSupply(parsed.pkg);
+  }
+
+  const standardActor = {
+    tenantId: 'tenant-one',
+    subjectId: 'reviewer',
+    subjectKind: 'user' as const
+  };
+
+  function standardSetup() {
+    const meta = new InMemoryArtifactMetaStore();
+    const artifacts = new ArtifactService(meta, new InMemoryBlobStore());
+    const permission = { allowed: true };
+    const authority = { authorize: async () => permission.allowed };
+    const store = new InMemoryPluginPlatformStore();
+    const service = new StandardPluginService(store, { artifacts, authority });
+    return { meta, artifacts, permission, authority, store, service };
+  }
+
+  function standardRouteContext(
+    overrides: Partial<StandardPluginRouteContext> = {}
+  ): StandardPluginRouteContext {
+    return {
+      actor: standardActor,
+      service: { assertAction: async () => {} } as unknown as StandardPluginRouteContext['service'],
+      packages: async () => ({ items: [] }),
+      installations: async () => ({ items: [] }),
+      cordis: null,
+      ...overrides
+    };
+  }
+
+  it('localizes StandardPluginRefusal mapping and refusal messages', async () => {
+    const zod = standardPluginRefusal(z.string().safeParse(1).error!);
+    expect(zod).toBeInstanceOf(StandardPluginRefusal);
+    expect(zod).toMatchObject({ status: 400, code: 'invalid_request' });
+    expect(zod.message).toMatch(CHINESE);
+
+    const unknown = standardPluginRefusal(new Error('boom'));
+    expect(unknown).toMatchObject({ status: 500, code: 'standard_operation_failed' });
+    expect(unknown.message).toMatch(CHINESE);
+
+    const statuses: Array<[Parameters<typeof StandardPluginError>[0], number]> = [
+      ['unauthorized', 403],
+      ['not_found', 404],
+      ['owner_unavailable', 503],
+      ['activation_failed', 502],
+      ['release_failed', 502],
+      ['invalid_package', 400],
+      ['conflict', 409],
+      ['cas_conflict', 409],
+      ['operation_pending', 409],
+      ['asset_unavailable', 409]
+    ];
+    for (const [code, status] of statuses) {
+      const refusal = standardPluginRefusal(new StandardPluginError(code, 'x'));
+      expect(refusal).toMatchObject({ status, code });
+      expect(refusal.message).toMatch(CHINESE);
+    }
+
+    const dependency = standardPluginRefusal(
+      new StandardPluginError('conflict', '缺少所需能力', 'manifest_dependency_unresolved')
+    );
+    expect(dependency).toMatchObject({ status: 409, code: 'conflict' });
+    expect(dependency.detail).toBe('缺少所需能力');
+    expect(dependency.message).toBe('缺少所需能力');
+    expect(dependency.message).toMatch(CHINESE);
+
+    const conflict = standardPluginRefusal(new StandardPluginError('conflict', '解析失败'));
+    expect(conflict.detail).toBeUndefined();
+    expect(conflict.message).toMatch(CHINESE);
+
+    const fallback = new StandardPluginRefusal(500, 'unknown_code');
+    expect(fallback.message).toMatch(CHINESE);
+
+    const codes: Array<[string, number]> = [
+      ['invalid_request', 400],
+      ['unauthenticated', 401],
+      ['not_found', 404],
+      ['cordis_catalog_unavailable', 503],
+      ['persistent_platform_required', 503],
+      ['standard_operation_failed', 500]
+    ];
+    for (const [code, status] of codes) {
+      const refusal = new StandardPluginRefusal(status, code);
+      expect(refusal).toMatchObject({ status, code });
+      expect(refusal.message).toMatch(CHINESE);
+    }
+
+    await expect(
+      pluginCordisInventoryRoute.handler(standardRouteContext(), {
+        params: undefined,
+        query: undefined,
+        body: undefined
+      })
+    ).rejects.toMatchObject({
+      status: 503,
+      code: 'cordis_catalog_unavailable',
+      message: expect.stringMatching(CHINESE)
+    });
+
+    await expect(
+      controlPluginInstallationRoute.handler(standardRouteContext(), {
+        params: { id: 'ins-1', action: 'bogus' },
+        query: undefined,
+        body: {}
+      })
+    ).rejects.toMatchObject({
+      status: 404,
+      code: 'not_found',
+      message: expect.stringMatching(CHINESE)
+    });
+
+    const upgradeWithoutTarget = await controlPluginInstallationRoute
+      .handler(standardRouteContext(), {
+        params: { id: 'ins-1', action: 'upgrade' },
+        query: undefined,
+        body: { expectedControlVersion: 1 }
+      })
+      .then(
+        () => null,
+        (caught: unknown) => caught
+      );
+    expect(upgradeWithoutTarget).toBeInstanceOf(StandardPluginError);
+    expect(upgradeWithoutTarget).toMatchObject({ code: 'invalid_package' });
+    expect((upgradeWithoutTarget as Error).message).toMatch(CHINESE);
+  });
+
+  it('localizes plugin owner store and in-memory standard store refusals', async () => {
+    const stubEngine = {
+      transact: async () => {
+        throw new Error('unused');
+      },
+      query: async () => {
+        throw new Error('unused');
+      }
+    };
+    const owners = new SqlPluginOwnerStore(stubEngine as never);
+    const now = new Date();
+    for (const ttl of [999, 300_001]) {
+      await expect(owners.claim('t1', 'ins-1', 'owner-1', now, ttl)).rejects.toThrow(CHINESE);
+    }
+    await expect(owners.claim('t1', 'ins-1', '   ', now, 60_000)).rejects.toThrow(CHINESE);
+    await expect(owners.finalizeReady(0, now)).rejects.toThrow(CHINESE);
+    await expect(owners.finalizeReady(501, now)).rejects.toThrow(CHINESE);
+
+    const guarded = new SqlPluginOwnerStore({
+      transact: async (work: (tx: never) => Promise<unknown>) =>
+        work({
+          guard: async () => {
+            throw new StorageEngineError('engine_expectation_failed', 'refused');
+          },
+          query: async () => ({ rows: [], changes: 0 })
+        } as never)
+    } as never);
+    await expect(guarded.claim('t1', 'ins-1', 'owner-1', now, 60_000)).rejects.toThrow(CHINESE);
+
+    const memory = new InMemoryPluginPlatformStore();
+    await expect(memory.sealContentDigest('t1', 'missing-pkg', DIGEST)).rejects.toMatchObject({
+      code: 'plugin_not_found',
+      message: expect.stringMatching(CHINESE)
+    });
+
+    const installation = (id: string, key: string): PluginInstallationRecord => ({
+      id,
+      tenantId: 't1',
+      packageId: 'pkg-1',
+      scopeKind: 'tenant',
+      scopeId: null,
+      desiredState: 'disabled',
+      observedState: 'installed_disabled',
+      controlVersion: 1,
+      idempotencyKey: key,
+      activatedAt: null,
+      revokedAt: null,
+      revokeReason: null,
+      lastError: null,
+      createdAt: now.toISOString(),
+      updatedAt: now.toISOString()
+    });
+    await memory.insertPackage(packageRecord());
+    await memory.insertInstallation(installation('ins-a', 'key-shared'));
+    await expect(
+      memory.transactStandard('t1', (state) => {
+        state.installations.push(installation('ins-b', 'key-shared'));
+      })
+    ).rejects.toThrow(CHINESE);
+
+    const locked = memory.withStandardTransitionLock('t1', 'ins-lock', async () => {
+      await expect(
+        memory.withStandardTransitionLock('t1', 'ins-lock', async () => 'nested')
+      ).rejects.toMatchObject({
+        code: 'operation_pending',
+        message: expect.stringMatching(CHINESE)
+      });
+      return 'held';
+    });
+    await expect(locked).resolves.toBe('held');
+
+    const dependencyPkg = packageRecord({
+      id: 'pkg-dep',
+      packageKey: 'dep',
+      version: '1.0.0'
+    });
+    const otherPkg = packageRecord({
+      id: 'pkg-other',
+      packageKey: 'other',
+      version: '1.0.0'
+    });
+    await memory.insertPackage(otherPkg);
+    const dependentPkg = packageRecord({
+      id: 'pkg-root',
+      packageKey: 'root',
+      version: '1.0.0',
+      dependencies: [{ sourceNamespace: 'community', packageKey: 'dep', version: '1.0.0' }]
+    });
+    await memory.insertPackage(dependencyPkg);
+    await memory.insertPackage(dependentPkg);
+    await memory.insertInstallation({
+      ...installation('ins-dep', 'key-dep'),
+      packageId: 'pkg-dep',
+      dependencyLock: [
+        {
+          packageId: 'pkg-other',
+          sourceNamespace: 'community',
+          packageKey: 'other',
+          version: '1.0.0',
+          digest: DIGEST,
+          installOrder: 0
+        }
+      ]
+    });
+    await expect(memory.reserveEnable('t1', 'ins-dep', 1, now.toISOString())).rejects.toMatchObject(
+      { code: 'plugin_dependency_missing', message: expect.stringMatching(CHINESE) }
+    );
+    await memory.insertInstallation({
+      ...installation('ins-root', 'key-root'),
+      packageId: 'pkg-root',
+      desiredState: 'enabled',
+      observedState: 'active',
+      dependencyLock: [
+        {
+          packageId: 'pkg-dep',
+          sourceNamespace: 'community',
+          packageKey: 'dep',
+          version: '1.0.0',
+          digest: DIGEST,
+          installOrder: 0
+        },
+        {
+          packageId: 'pkg-root',
+          sourceNamespace: 'community',
+          packageKey: 'root',
+          version: '1.0.0',
+          digest: DIGEST,
+          installOrder: 1
+        }
+      ]
+    });
+    await expect(
+      memory.reserveRelease('t1', 'ins-dep', 1, now.toISOString(), 'disabled')
+    ).rejects.toMatchObject({
+      code: 'plugin_dependency_conflict',
+      message: expect.stringMatching(CHINESE)
+    });
+  });
+
+  it('localizes plugin platform service owner and lifecycle refusals', async () => {
+    const store = new InMemoryPluginPlatformStore();
+    expect(
+      () =>
+        new PluginPlatformService(store, {
+          ownerStore: {} as PluginOwnerStore
+        })
+    ).toThrow(CHINESE);
+
+    const service = new PluginPlatformService(store);
+    await expect(
+      service.registerPackage({
+        tenantId: 't1',
+        sourceNamespace: 'agent-plugins',
+        packageKey: 'sample',
+        version: '1.0.0',
+        digest: DIGEST,
+        kind: 'tool'
+      })
+    ).rejects.toMatchObject({
+      code: 'plugin_invalid_state',
+      message: expect.stringMatching(CHINESE)
+    });
+    await expect(
+      service.install({
+        tenantId: 't1',
+        packageId: 'missing-pkg',
+        scopeKind: 'tenant',
+        idempotencyKey: 'missing'
+      })
+    ).rejects.toMatchObject({
+      code: 'plugin_not_found',
+      message: expect.stringMatching(CHINESE)
+    });
+
+    const withdrawn = await service.registerPackage({
+      tenantId: 't1',
+      sourceNamespace: 'community',
+      packageKey: 'retired',
+      version: '1.0.0',
+      digest: DIGEST,
+      kind: 'tool'
+    });
+    await store.insertPackage({ ...withdrawn, status: 'withdrawn' });
+    await expect(
+      service.install({
+        tenantId: 't1',
+        packageId: withdrawn.id,
+        scopeKind: 'tenant',
+        idempotencyKey: 'withdrawn'
+      })
+    ).rejects.toMatchObject({
+      code: 'plugin_withdrawn',
+      message: expect.stringMatching(CHINESE)
+    });
+
+    const trusted = await service.registerPackage({
+      tenantId: 't1',
+      sourceNamespace: 'community',
+      packageKey: 'trusted-one',
+      version: '1.0.0',
+      digest: DIGEST,
+      kind: 'tool'
+    });
+    await store.insertPackage({ ...trusted, trust: 'trusted' });
+    const trustedInstall = await service.install({
+      tenantId: 't1',
+      packageId: trusted.id,
+      scopeKind: 'tenant',
+      idempotencyKey: 'trusted-install'
+    });
+    await expect(
+      service.enable(
+        't1',
+        trustedInstall.installation.id,
+        trustedInstall.installation.controlVersion
+      )
+    ).rejects.toMatchObject({
+      code: 'plugin_activation_failed',
+      message: expect.stringMatching(CHINESE)
+    });
+
+    const activeStore = new InMemoryPluginPlatformStore();
+    const activeService = new PluginPlatformService(activeStore);
+    const activePkg = await activeService.registerPackage({
+      tenantId: 't1',
+      sourceNamespace: 'community',
+      packageKey: 'active-one',
+      version: '1.0.0',
+      digest: DIGEST,
+      kind: 'tool'
+    });
+    await activeStore.insertPackage({ ...activePkg, trust: 'trusted' });
+    const activeInstall = await activeService.install({
+      tenantId: 't1',
+      packageId: activePkg.id,
+      scopeKind: 'tenant',
+      idempotencyKey: 'active-install'
+    });
+    await activeStore.updateInstallation(
+      't1',
+      activeInstall.installation.id,
+      activeInstall.installation.controlVersion,
+      {
+        desiredState: 'enabled',
+        observedState: 'active',
+        updatedAt: new Date().toISOString()
+      }
+    );
+    await expect(
+      activeService.enable(
+        't1',
+        activeInstall.installation.id,
+        activeInstall.installation.controlVersion + 1
+      )
+    ).rejects.toMatchObject({
+      code: 'plugin_activation_failed',
+      message: expect.stringMatching(CHINESE)
+    });
+    await expect(
+      activeService.resumeActive('t1', activeInstall.installation.id)
+    ).rejects.toMatchObject({
+      code: 'plugin_activation_failed',
+      message: expect.stringMatching(CHINESE)
+    });
+
+    await activeService.close();
+    await expect(
+      activeService.enable(
+        't1',
+        activeInstall.installation.id,
+        activeInstall.installation.controlVersion + 1
+      )
+    ).rejects.toMatchObject({
+      code: 'plugin_invalid_state',
+      message: expect.stringMatching(CHINESE)
+    });
+  });
+
+  it('localizes StandardPluginService import, approval and lifecycle refusals', async () => {
+    const h = standardSetup();
+    const source = agentPluginSupply();
+    await expect(h.service.importPackage(standardActor, source, '')).rejects.toMatchObject({
+      code: 'invalid_package',
+      message: expect.stringMatching(CHINESE)
+    });
+
+    h.permission.allowed = false;
+    await expect(h.service.importPackage(standardActor, source, 'denied')).rejects.toMatchObject({
+      code: 'unauthorized',
+      message: expect.stringMatching(CHINESE)
+    });
+    h.permission.allowed = true;
+
+    const revision = await h.service.importPackage(standardActor, source, 'delivery');
+    await expect(
+      h.service.importPackage(standardActor, agentPluginSupply('1.0.0', 'Changed'), 'delivery')
+    ).rejects.toMatchObject({ code: 'conflict', message: expect.stringMatching(CHINESE) });
+
+    await expect(h.service.inspect(standardActor, 'missing-id')).rejects.toMatchObject({
+      code: 'not_found',
+      message: expect.stringMatching(CHINESE)
+    });
+
+    const row = await h.service.install(standardActor, {
+      packageId: revision.packageId,
+      idempotencyKey: 'install-1'
+    });
+    await expect(
+      h.service.enable(standardActor, row.id, row.controlVersion + 5)
+    ).rejects.toMatchObject({
+      code: 'cas_conflict',
+      message: expect.stringMatching(CHINESE)
+    });
+    await expect(
+      h.service.setCodeApproval(standardActor, revision.packageId, DIGEST, true)
+    ).rejects.toMatchObject({ code: 'conflict', message: expect.stringMatching(CHINESE) });
+
+    const tampered = structuredClone(source);
+    tampered.digest = `sha256:${'c'.repeat(64)}`;
+    await expect(
+      h.service.importPackage(standardActor, tampered, 'tampered')
+    ).rejects.toMatchObject({ code: 'invalid_package', message: expect.stringMatching(CHINESE) });
+
+    await expect(
+      h.service.install(standardActor, {
+        packageId: revision.packageId,
+        scopeKind: 'user',
+        scopeId: null,
+        idempotencyKey: ''
+      })
+    ).rejects.toMatchObject({ code: 'invalid_package', message: expect.stringMatching(CHINESE) });
+
+    await expect(h.service.enable(standardActor, row.id, row.controlVersion)).rejects.toMatchObject(
+      { message: expect.stringMatching(CHINESE) }
+    );
+  });
+});
+
+describe('localized model gateway key, catalog routes and native binding', () => {
+  const TENANT = 't1';
+  const ACCOUNT = 'svc123456789';
+  const OWNER = 'owner-1';
+  const ACTOR: GatewayActor = { tenantId: TENANT, userId: 'admin-1' };
+
+  function governedStack(options: { status?: string; deny?: boolean } = {}) {
+    const grants = new Map<string, GatewayServiceAccountGrant>();
+    grants.set(`${TENANT}/${ACCOUNT}`, {
+      ownerUserId: OWNER,
+      scopes: ['models.read'],
+      endpointScope: ['/v1/chat'],
+      modelScope: ['gpt-x'],
+      workspaceScope: [],
+      ipAllowlist: [],
+      ...(options.status ? { status: options.status } : {})
+    });
+    const keysStore = new InMemoryGatewayApiKeyStore();
+    const audit = new InMemoryGatewayKeyAuditLog();
+    const transactor = new InMemoryGatewayKeyTransactor(keysStore, audit);
+    const governed = new GovernedGatewayKeyService({
+      store: new InMemoryGovernedKeyStore(keysStore),
+      accounts: {
+        read: async ({ tenantId, subjectId }) => grants.get(`${tenantId}/${subjectId}`) ?? null
+      },
+      permissions: {
+        authorize: async () => (options.deny ? 'deny' : 'allow')
+      },
+      transactor,
+      audit,
+      now: () => new Date('2026-09-19T00:00:00.000Z')
+    });
+    return { governed, grants };
+  }
+
+  it('localizes governed gateway key refusals', async () => {
+    const { governed, grants } = governedStack();
+    const invalidCommands = [
+      { serviceAccountId: '', name: 'key' },
+      { serviceAccountId: ACCOUNT, name: '  ' }
+    ];
+    for (const command of invalidCommands) {
+      await expect(governed.create(ACTOR, command)).rejects.toMatchObject({
+        code: 'gateway_key_invalid',
+        message: expect.stringMatching(CHINESE)
+      });
+    }
+    await expect(
+      governed.create(ACTOR, { serviceAccountId: 'missing', name: 'key' })
+    ).rejects.toMatchObject({
+      code: 'gateway_key_not_found',
+      message: expect.stringMatching(CHINESE)
+    });
+    await expect(governed.locate(TENANT, 'missing-key')).rejects.toMatchObject({
+      code: 'gateway_key_not_found',
+      message: expect.stringMatching(CHINESE)
+    });
+
+    const created = await governed.create(ACTOR, { serviceAccountId: ACCOUNT, name: 'key' });
+    await expect(
+      governed.rotate(ACTOR, created.key.id, { overlapHours: Number.NaN })
+    ).rejects.toMatchObject({
+      code: 'gateway_key_invalid',
+      message: expect.stringMatching(CHINESE)
+    });
+    await expect(
+      governed.rotate(ACTOR, created.key.id, { overlapHours: 721 })
+    ).rejects.toMatchObject({
+      code: 'gateway_key_invalid',
+      message: expect.stringMatching(CHINESE)
+    });
+    await expect(governed.rotate(ACTOR, 'missing-key', {})).rejects.toMatchObject({
+      code: 'gateway_key_not_found',
+      message: expect.stringMatching(CHINESE)
+    });
+    await expect(governed.revoke(ACTOR, 'missing-key')).rejects.toMatchObject({
+      code: 'gateway_key_not_found',
+      message: expect.stringMatching(CHINESE)
+    });
+
+    const disabled = governedStack({ status: 'disabled' });
+    await expect(
+      disabled.governed.create(ACTOR, { serviceAccountId: ACCOUNT, name: 'key' })
+    ).rejects.toMatchObject({
+      code: 'gateway_key_not_found',
+      message: expect.stringMatching(CHINESE)
+    });
+
+    const denied = governedStack({ deny: true });
+    await expect(
+      denied.governed.create(ACTOR, { serviceAccountId: ACCOUNT, name: 'key' })
+    ).rejects.toBeInstanceOf(GatewayKeyError);
+
+    expect(grants.size).toBe(1);
+  });
+
+  it('localizes model catalog route validation and model check refusals', async () => {
+    const invalid = invalidModelCatalogRequest();
+    expect(invalid).toBeInstanceOf(RouteError);
+    expect(invalid).toMatchObject({ status: 400, code: 'modelhub_invalid_request' });
+    expect(invalid.message).toMatch(CHINESE);
+
+    const ownActor = {
+      tenantId: TENANT,
+      userId: 'user-1',
+      admin: false,
+      managementScope: 'own' as const
+    };
+    const stubService = {
+      listProviders: async () => [],
+      updateProvider: async () => ({}),
+      updateModel: async () => ({})
+    };
+    const ctx = (
+      actor: ModelCatalogRouteContext['actor'],
+      service: Partial<ModelCatalogRouteContext['service']> = {}
+    ): ModelCatalogRouteContext => ({
+      actor,
+      service: { ...stubService, ...service } as ModelCatalogRouteContext['service']
+    });
+
+    const missingId = await updateOwnProviderRoute
+      .handler(ctx(ownActor), { query: {}, body: { name: 'x' } })
+      .then(
+        () => null,
+        (caught: unknown) => caught
+      );
+    expect(missingId).toBeInstanceOf(RouteError);
+    expect(missingId).toMatchObject({ status: 400, code: 'modelhub_invalid_request' });
+    expect((missingId as Error).message).toMatch(CHINESE);
+
+    const invalidBody = await updateOwnModelRoute
+      .handler(ctx(ownActor), { query: { id: 'model-1' }, body: { providerId: 123 } })
+      .then(
+        () => null,
+        (caught: unknown) => caught
+      );
+    expect(invalidBody).toBeInstanceOf(RouteError);
+    expect(invalidBody).toMatchObject({ status: 400, code: 'modelhub_invalid_request' });
+    expect((invalidBody as Error).message).toMatch(CHINESE);
+
+    const unauthorized = await listOwnProvidersRoute
+      .handler(
+        ctx({
+          tenantId: TENANT,
+          userId: 'user-1',
+          admin: false,
+          managementScope: 'platform'
+        }),
+        { query: undefined, body: undefined }
+      )
+      .then(
+        () => null,
+        (caught: unknown) => caught
+      );
+    expect(unauthorized).toBeInstanceOf(RouteError);
+    expect(unauthorized).toMatchObject({ status: 403, code: 'modelhub_unauthorized' });
+    expect((unauthorized as Error).message).toMatch(CHINESE);
+
+    const created = await createOwnProviderRoute
+      .handler(ctx(ownActor, { createProvider: async () => ({ id: 'p1' }) as never }), {
+        query: undefined,
+        body: {
+          providerKey: 'zai',
+          name: 'Z.ai',
+          baseUrl: 'https://provider.invalid/v1'
+        }
+      })
+      .catch(() => null);
+    expect(created).not.toBeNull();
+
+    const checkCtx = (overrides: Partial<ModelCheckRouteContext> = {}): ModelCheckRouteContext => ({
+      caller: ['user-1'],
+      defaults: async () => ({ defaultModelId: 'auto', effectiveModelId: null }),
+      checker: () => null,
+      ...overrides
+    });
+
+    await expect(
+      modelCheckRoute.handler(checkCtx(), {
+        params: undefined,
+        query: undefined,
+        body: { modelId: '  ' }
+      })
+    ).rejects.toMatchObject({
+      status: 400,
+      code: 'modelhub_invalid_request',
+      message: expect.stringMatching(CHINESE)
+    });
+
+    await expect(
+      modelCheckRoute.handler(
+        checkCtx({
+          defaults: async () => ({ defaultModelId: 'm1', effectiveModelId: 'm1' })
+        }),
+        { params: undefined, query: undefined, body: {} }
+      )
+    ).rejects.toMatchObject({
+      status: 503,
+      code: 'model_check_unavailable',
+      message: expect.stringMatching(CHINESE)
+    });
+
+    await expect(
+      modelCheckRoute.handler(checkCtx(), { params: undefined, query: undefined, body: {} })
+    ).resolves.toMatchObject({ status: 'empty' });
+
+    await expect(
+      modelCheckRoute.handler(
+        checkCtx({ defaults: async () => ({ defaultModelId: 'm1', effectiveModelId: null }) }),
+        { params: undefined, query: undefined, body: {} }
+      )
+    ).resolves.toMatchObject({ status: 'unavailable' });
+  });
+
+  it('localizes personal provider native binding refusals', async () => {
+    const principal = { tenantId: TENANT, userId: 'user-1' };
+    const secondPrincipal = { tenantId: TENANT, userId: 'user-2' };
+    let subjects = [principal];
+    const store = new InMemoryModelCatalogStore();
+    const policy = new TenantScopeModelAccessPolicy(store, async () => subjects);
+    const credentials = new ProviderCredentialResolver(
+      new SecretsBox({ masterKey: generateMasterKey() })
+    );
+    const service = new ModelCatalogService(
+      store,
+      credentials,
+      new ProviderProbe({ store, credentials }),
+      policy
+    );
+    const actor = { tenantId: TENANT, userId: principal.userId, admin: false };
+
+    const makeProvider = async (overrides: Partial<ProviderInput> = {}) =>
+      service.createProvider(actor, {
+        providerKey: 'zai',
+        name: 'Z.ai',
+        baseUrl: 'https://provider.invalid/api/anthropic',
+        apiKey: 'synthetic-secret',
+        ...overrides
+      });
+
+    const provider = await makeProvider();
+    const resolved = await resolveNativeBinding(
+      store,
+      policy,
+      principal,
+      `personal/${provider.id}/vendor/glm-5.3`
+    );
+    expect(resolved).toMatchObject({
+      kind: 'personal-provider',
+      route: { id: null, upstreamModelId: 'vendor/glm-5.3' }
+    });
+
+    await expect(
+      resolveNativeBinding(store, policy, principal, 'personal/missing-provider/x')
+    ).rejects.toMatchObject({
+      code: 'model_not_authorized',
+      message: expect.stringMatching(CHINESE)
+    });
+
+    for (const address of ['zai/', 'zai/a b', `zai/${'a'.repeat(257)}`]) {
+      await expect(resolveNativeBinding(store, policy, principal, address)).rejects.toMatchObject({
+        code: 'modelhub_invalid_request',
+        message: expect.stringMatching(CHINESE)
+      });
+    }
+
+    await expect(
+      resolveNativeBinding(store, policy, principal, 'zai/vendor/model')
+    ).resolves.toMatchObject({ kind: 'personal-provider' });
+
+    await service.createProvider(
+      { tenantId: TENANT, userId: secondPrincipal.userId, admin: false },
+      {
+        providerKey: 'zai',
+        name: 'Z.ai second owner',
+        baseUrl: 'https://provider.invalid/api/anthropic',
+        apiKey: 'synthetic-secret'
+      }
+    );
+    subjects = [principal, secondPrincipal];
+    await expect(
+      resolveNativeBinding(store, policy, principal, 'zai/vendor/model')
+    ).rejects.toMatchObject({
+      code: 'modelhub_invalid_request',
+      message: expect.stringMatching(CHINESE)
+    });
+    subjects = [principal];
+
+    await store.updateProvider(TENANT, provider.id, { status: 'disabled' }, principal.userId);
+    await expect(
+      resolveNativeBinding(store, policy, principal, 'personal/' + provider.id + '/vendor/model')
+    ).rejects.toMatchObject({
+      code: 'model_route_unavailable',
+      message: expect.stringMatching(CHINESE)
+    });
+
+    const noCredential = await makeProvider({
+      providerKey: 'nocred',
+      name: 'No credential',
+      baseUrl: 'https://nocred.invalid/v1',
+      apiKey: null
+    });
+    await expect(
+      resolveNativeBinding(store, policy, principal, `personal/${noCredential.id}/vendor/model`)
+    ).rejects.toMatchObject({
+      code: 'modelhub_credential_unavailable',
+      message: expect.stringMatching(CHINESE)
+    });
+
+    const serviceBound = await makeProvider({
+      providerKey: 'svc-bound',
+      name: 'Service bound',
+      baseUrl: 'https://svc-bound.invalid/v1'
+    });
+    await store.updateProvider(
+      TENANT,
+      serviceBound.id,
+      {
+        modelService: {
+          id: 'unknown-service',
+          endpoint: 'chat',
+          version: '1.0.0',
+          digest: DIGEST
+        }
+      },
+      principal.userId
+    );
+    await expect(
+      resolveNativeBinding(store, policy, principal, `personal/${serviceBound.id}/vendor/model`)
+    ).rejects.toMatchObject({
+      code: 'model_route_unavailable',
+      message: expect.stringMatching(CHINESE)
+    });
+  });
+});
+
+describe('localized API route messages', () => {
+  it('localizes A2A peer management route refusals', async () => {
+    const record = {
+      tenantId: 'local',
+      workspaceId: 'default',
+      peerId: 'peer-1',
+      baseUrl: 'https://peer.example',
+      cardJson: {},
+      cardVersion: 'v1',
+      credentialRef: null,
+      revision: 1,
+      enabled: true,
+      revokedAt: null,
+      approvedBy: 'user-1',
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      updatedAt: new Date('2026-01-01T00:00:00Z')
+    };
+    const peerApprovals = {
+      listPeerApprovals: vi.fn(async () => [record]),
+      approvePeer: vi.fn(async () => record),
+      updatePeer: vi.fn(async () => record as typeof record | null),
+      revokePeer: vi.fn(async () => true)
+    };
+    const credentials = {
+      configure: vi.fn(async () => ({
+        peerId: 'peer-1',
+        credentialRef: 'cred-1',
+        origin: 'https://peer.example',
+        revision: 1,
+        updatedAt: new Date()
+      })),
+      revoke: vi.fn(async () => true)
+    };
+    const build = (
+      options: { actor?: { tenantId: string; userId: string } | null; authorize?: boolean } = {}
+    ) => {
+      const app = makeApp();
+      registerA2APeersRoutes(app, {
+        peerApprovals: peerApprovals as never,
+        credentials: credentials as never,
+        scope: { tenantId: 'local', workspaceId: 'default' },
+        authorize: async () => options.authorize ?? true,
+        resolveActor: () =>
+          options.actor === undefined ? { tenantId: 'local', userId: 'user-1' } : options.actor
+      });
+      return app;
+    };
+
+    const anonymous = await build({ actor: null }).inject({
+      method: 'GET',
+      url: '/api/v1/a2a-peers'
+    });
+    expect(anonymous.statusCode).toBe(401);
+    assertChineseProblem(anonymous.json(), 'authentication_required');
+
+    const foreign = await build({ actor: { tenantId: 'other', userId: 'user-1' } }).inject({
+      method: 'GET',
+      url: '/api/v1/a2a-peers'
+    });
+    expect(foreign.statusCode).toBe(403);
+    assertChineseProblem(foreign.json(), 'a2a_scope_tenant_mismatch');
+
+    const denied = await build({ authorize: false }).inject({
+      method: 'GET',
+      url: '/api/v1/a2a-peers'
+    });
+    expect(denied.statusCode).toBe(403);
+    assertChineseProblem(denied.json(), 'a2a_manage_required');
+
+    const app = build();
+    const invalidApprove = await app.inject({
+      method: 'POST',
+      url: '/api/v1/a2a-peers/approve',
+      payload: {}
+    });
+    expect(invalidApprove.statusCode).toBe(400);
+    assertChineseProblem(invalidApprove.json(), 'invalid_a2a_peer_request');
+
+    peerApprovals.approvePeer.mockRejectedValueOnce(new Error('bad'));
+    const failedApprove = await app.inject({
+      method: 'POST',
+      url: '/api/v1/a2a-peers/approve',
+      payload: {
+        peerId: 'peer-1',
+        baseUrl: 'https://peer.example',
+        cardJson: {},
+        cardVersion: 'v1'
+      }
+    });
+    expect(failedApprove.statusCode).toBe(400);
+    assertChineseProblem(failedApprove.json(), 'invalid_a2a_peer_request');
+
+    const missingId = await app.inject({
+      method: 'POST',
+      url: '/api/v1/a2a-peers/update',
+      payload: {}
+    });
+    expect(missingId.statusCode).toBe(400);
+    assertChineseProblem(missingId.json(), 'invalid_a2a_peer_request');
+
+    const invalidUpdate = await app.inject({
+      method: 'POST',
+      url: '/api/v1/a2a-peers/update?id=peer-1',
+      payload: { enabled: 'yes' }
+    });
+    expect(invalidUpdate.statusCode).toBe(400);
+    assertChineseProblem(invalidUpdate.json(), 'invalid_a2a_peer_request');
+
+    peerApprovals.updatePeer.mockResolvedValueOnce(null);
+    const notFoundUpdate = await app.inject({
+      method: 'POST',
+      url: '/api/v1/a2a-peers/update?id=peer-1',
+      payload: { enabled: true }
+    });
+    expect(notFoundUpdate.statusCode).toBe(404);
+    assertChineseProblem(notFoundUpdate.json(), 'a2a_peer_not_found');
+
+    peerApprovals.updatePeer.mockRejectedValueOnce(new Error('bad'));
+    const failedUpdate = await app.inject({
+      method: 'POST',
+      url: '/api/v1/a2a-peers/update?id=peer-1',
+      payload: { enabled: true }
+    });
+    expect(failedUpdate.statusCode).toBe(400);
+    assertChineseProblem(failedUpdate.json(), 'invalid_a2a_peer_request');
+
+    const revokeMissing = await app.inject({
+      method: 'POST',
+      url: '/api/v1/a2a-peers/revoke'
+    });
+    expect(revokeMissing.statusCode).toBe(400);
+    assertChineseProblem(revokeMissing.json(), 'invalid_a2a_peer_request');
+
+    peerApprovals.revokePeer.mockResolvedValueOnce(false);
+    const revokeNotFound = await app.inject({
+      method: 'POST',
+      url: '/api/v1/a2a-peers/revoke?id=peer-1'
+    });
+    expect(revokeNotFound.statusCode).toBe(404);
+    assertChineseProblem(revokeNotFound.json(), 'a2a_peer_not_found');
+
+    const credMissing = await app.inject({
+      method: 'POST',
+      url: '/api/v1/a2a-peers/credentials',
+      payload: { headers: {} }
+    });
+    expect(credMissing.statusCode).toBe(400);
+    assertChineseProblem(credMissing.json(), 'invalid_a2a_peer_request');
+
+    const credInvalid = await app.inject({
+      method: 'POST',
+      url: '/api/v1/a2a-peers/credentials?id=peer-1',
+      payload: { headers: { a: '' } }
+    });
+    expect(credInvalid.statusCode).toBe(400);
+    assertChineseProblem(credInvalid.json(), 'invalid_a2a_peer_request');
+
+    const credEmpty = await app.inject({
+      method: 'POST',
+      url: '/api/v1/a2a-peers/credentials?id=peer-1',
+      payload: { headers: {} }
+    });
+    expect(credEmpty.statusCode).toBe(400);
+    assertChineseProblem(credEmpty.json(), 'invalid_a2a_peer_request');
+
+    credentials.configure.mockRejectedValueOnce(new Error('bad'));
+    const credFailed = await app.inject({
+      method: 'POST',
+      url: '/api/v1/a2a-peers/credentials?id=peer-1',
+      payload: { headers: { Authorization: 'Bearer x' } }
+    });
+    expect(credFailed.statusCode).toBe(400);
+    assertChineseProblem(credFailed.json(), 'invalid_a2a_peer_request');
+
+    const deleteMissing = await app.inject({
+      method: 'POST',
+      url: '/api/v1/a2a-peers/credentials/delete'
+    });
+    expect(deleteMissing.statusCode).toBe(400);
+    assertChineseProblem(deleteMissing.json(), 'invalid_a2a_peer_request');
+
+    credentials.revoke.mockRejectedValueOnce(new Error('bad'));
+    const deleteFailed = await app.inject({
+      method: 'POST',
+      url: '/api/v1/a2a-peers/credentials/delete?id=peer-1'
+    });
+    expect(deleteFailed.statusCode).toBe(400);
+    assertChineseProblem(deleteFailed.json(), 'invalid_a2a_peer_request');
+  });
+
+  it('localizes channel webhook and bot-link refusals', async () => {
+    let decodeImpl: (
+      host: string,
+      headers: unknown,
+      body: Buffer
+    ) => Promise<Record<string, unknown>> = async () => ({ ignored: 'noop' });
+    let verifyImpl: (
+      host: string,
+      query: unknown
+    ) => Promise<{ echo: string; ok: boolean }> = async () => ({ echo: 'ok', ok: true });
+    const registry = new ChannelRegistry([
+      {
+        provider: 'feishu',
+        decoder: {
+          decode: (host: string, headers: unknown, body: Buffer) => decodeImpl(host, headers, body),
+          verify: (host: string, query: unknown) => verifyImpl(host, query)
+        }
+      } as never
+    ]);
+    let actor: { tenantId: string; userId: string } | null = { tenantId: 't1', userId: 'u1' };
+    let admin = true;
+    let botLink: {
+      botLink: (
+        provider: string,
+        host: string
+      ) => Promise<{ appId: string; botOpenId: string; link: string }>;
+    } | null = { botLink: async () => ({ appId: 'a', botOpenId: 'b', link: 'https://l' }) };
+    const app = makeApp();
+    app.decorateRequest('sessionPrincipal', null);
+    app.addHook('onRequest', async (request) => {
+      (request as unknown as { sessionPrincipal: unknown }).sessionPrincipal = actor
+        ? { user: { id: actor.userId, tenantId: actor.tenantId } }
+        : null;
+    });
+    registerChannelRoutes(app, {
+      registry,
+      inbound: {
+        admitChannel: async () => ({
+          provider: 'feishu',
+          providerEventId: 'e1',
+          sessionId: 's1',
+          conversationId: 'c1',
+          created: true
+        })
+      } as never,
+      botLink: {
+        botLink: (provider: string, host: string) => botLink!.botLink(provider, host)
+      } as never,
+      requireAdmin: async () => admin
+    });
+
+    const post = (url: string, payload = '{}') =>
+      app.inject({
+        method: 'POST',
+        url,
+        payload,
+        headers: { 'content-type': 'application/json' }
+      });
+
+    const unknown = await post('/integrations/unknown/events');
+    expect(unknown.statusCode).toBe(404);
+    assertChineseError(unknown.json(), 'channel_not_registered');
+
+    decodeImpl = async () => {
+      throw new ChannelError('channel_event_unauthorized', 'unauthorized');
+    };
+    const unauthorized = await post('/integrations/feishu/events');
+    expect(unauthorized.statusCode).toBe(401);
+    assertChineseError(unauthorized.json(), 'channel_event_unauthorized');
+
+    decodeImpl = async () => {
+      throw new PluginUnavailableError('飞书插件');
+    };
+    const unavailable = await post('/integrations/feishu/events');
+    expect(unavailable.statusCode).toBe(503);
+    assertChineseError(unavailable.json(), 'channel_event_unavailable');
+
+    decodeImpl = async () => {
+      throw new ChannelError('channel_event_credentials', 'missing credentials');
+    };
+    const noCredentials = await post('/integrations/feishu/events');
+    expect(noCredentials.statusCode).toBe(503);
+    assertChineseError(noCredentials.json(), 'channel_event_unavailable');
+
+    decodeImpl = async () => {
+      throw new Error('decode failed');
+    };
+    const invalid = await post('/integrations/feishu/events');
+    expect(invalid.statusCode).toBe(400);
+    assertChineseError(invalid.json(), 'invalid_channel_event');
+
+    decodeImpl = async () => ({ binding: { providerUserId: 'p1', code: 'c' } });
+    const noBinder = await post('/integrations/feishu/events');
+    expect(noBinder.statusCode).toBe(503);
+    assertChineseError(noBinder.json(), 'channel_binding_unavailable');
+
+    decodeImpl = async () => ({});
+    const empty = await post('/integrations/feishu/events');
+    expect(empty.statusCode).toBe(400);
+    assertChineseError(empty.json(), 'invalid_channel_event');
+
+    const message = {
+      provider: 'feishu',
+      providerEventId: 'e1',
+      providerConversation: 'c1',
+      providerUserId: 'p1',
+      kind: 'text',
+      text: 'hi'
+    };
+    decodeImpl = async () => ({ message, interaction: { providerUserId: 'p1' } });
+    const missingInteraction = await post('/integrations/feishu/events');
+    expect(missingInteraction.statusCode).toBe(503);
+    assertChineseError(missingInteraction.json(), 'channel_admission_unavailable');
+
+    decodeImpl = async () => ({ message });
+    const inboundApp = makeApp();
+    registerChannelRoutes(inboundApp, {
+      registry,
+      inbound: null,
+      botLink: null,
+      requireAdmin: async () => true
+    });
+    const noInbound = await inboundApp.inject({
+      method: 'POST',
+      url: '/integrations/feishu/events',
+      payload: '{}',
+      headers: { 'content-type': 'application/json' }
+    });
+    expect(noInbound.statusCode).toBe(503);
+    assertChineseError(noInbound.json(), 'channel_admission_unavailable');
+
+    const decodeInvalid = makeApp();
+    registerChannelRoutes(decodeInvalid, {
+      registry,
+      inbound: {
+        admitChannel: async () => {
+          throw new ChannelError('channel_invalid', 'invalid');
+        }
+      } as never,
+      botLink: null,
+      requireAdmin: async () => true
+    });
+    decodeImpl = async () => ({ message });
+    const invalidMessage = await decodeInvalid.inject({
+      method: 'POST',
+      url: '/integrations/feishu/events',
+      payload: '{}',
+      headers: { 'content-type': 'application/json' }
+    });
+    expect(invalidMessage.statusCode).toBe(400);
+    assertChineseError(invalidMessage.json(), 'invalid_channel_event');
+
+    const decodeUnbound = makeApp();
+    registerChannelRoutes(decodeUnbound, {
+      registry,
+      inbound: {
+        admitChannel: async () => {
+          throw new ChannelError('channel_identity_unbound', 'unbound');
+        }
+      } as never,
+      botLink: null,
+      requireAdmin: async () => true
+    });
+    decodeImpl = async () => ({ message });
+    const unbound = await decodeUnbound.inject({
+      method: 'POST',
+      url: '/integrations/feishu/events',
+      payload: '{}',
+      headers: { 'content-type': 'application/json' }
+    });
+    expect(unbound.statusCode).toBe(200);
+    expect(unbound.json()).toMatchObject({ status: 'ignored', reason: 'identity_unbound' });
+
+    const decodeBindFail = makeApp();
+    registerChannelRoutes(decodeBindFail, {
+      registry,
+      inbound: null,
+      botLink: null,
+      requireAdmin: async () => true,
+      binder: {
+        bindChannelIdentity: async () => {
+          throw new Error('rejected');
+        }
+      } as never
+    });
+    decodeImpl = async () => ({ binding: { providerUserId: 'p1', code: 'c' } });
+    const bindRejected = await decodeBindFail.inject({
+      method: 'POST',
+      url: '/integrations/feishu/events',
+      payload: '{}',
+      headers: { 'content-type': 'application/json' }
+    });
+    expect(bindRejected.statusCode).toBe(400);
+    assertChineseError(bindRejected.json(), 'channel_binding_rejected');
+
+    const unknownProvider = await app.inject({
+      method: 'GET',
+      url: '/integrations/events?provider=unknown'
+    });
+    expect(unknownProvider.statusCode).toBe(404);
+    assertChineseError(unknownProvider.json(), 'channel_not_registered');
+
+    verifyImpl = async () => {
+      throw new Error('verify failed');
+    };
+    const verifyFailed = await app.inject({
+      method: 'GET',
+      url: '/integrations/events?provider=feishu'
+    });
+    expect(verifyFailed.statusCode).toBe(503);
+    assertChineseError(verifyFailed.json(), 'channel_event_unavailable');
+
+    verifyImpl = async () => ({ echo: '', ok: false });
+    const verifyDenied = await app.inject({
+      method: 'GET',
+      url: '/integrations/events?provider=feishu'
+    });
+    expect(verifyDenied.statusCode).toBe(401);
+    assertChineseError(verifyDenied.json(), 'channel_event_unauthorized');
+
+    actor = null;
+    const anonymous = await app.inject({
+      method: 'GET',
+      url: '/api/center/v1/integrations/feishu/bot-link'
+    });
+    expect(anonymous.statusCode).toBe(401);
+    assertChineseError(anonymous.json(), 'unauthorized');
+
+    actor = { tenantId: 't1', userId: 'u1' };
+    admin = false;
+    const notAdmin = await app.inject({
+      method: 'GET',
+      url: '/api/center/v1/integrations/feishu/bot-link'
+    });
+    expect(notAdmin.statusCode).toBe(403);
+    assertChineseError(notAdmin.json(), 'channel_unauthorized');
+
+    admin = true;
+    const nullLinkApp = makeApp();
+    nullLinkApp.decorateRequest('sessionPrincipal', null);
+    nullLinkApp.addHook('onRequest', async (request) => {
+      (request as unknown as { sessionPrincipal: unknown }).sessionPrincipal = {
+        user: { id: 'u1', tenantId: 't1' }
+      };
+    });
+    registerChannelRoutes(nullLinkApp, {
+      registry,
+      inbound: null,
+      botLink: null,
+      requireAdmin: async () => true
+    });
+    const noLink = await nullLinkApp.inject({
+      method: 'GET',
+      url: '/api/center/v1/integrations/feishu/bot-link'
+    });
+    expect(noLink.statusCode).toBe(503);
+    assertChineseError(noLink.json(), 'channel_bot_link_unavailable');
+
+    botLink = {
+      botLink: async () => {
+        throw new Error('link failed');
+      }
+    };
+    const linkFailed = await app.inject({
+      method: 'GET',
+      url: '/api/center/v1/integrations/feishu/bot-link'
+    });
+    expect(linkFailed.statusCode).toBe(503);
+    assertChineseError(linkFailed.json(), 'channel_bot_link_unavailable');
+  });
+
+  it('localizes MCP admin route refusals', async () => {
+    const app = makeApp();
+    const decisions = new McpInputDecisionMailbox();
+    const owner = {
+      approve: vi.fn(async () => ({})),
+      revokeApproval: vi.fn(async () => ({}))
+    };
+    let actor: { tenantId: string; userId: string } | null = { tenantId: 't1', userId: 'u1' };
+    let permitted = true;
+    registerMcpAdminRoutes(app, {
+      owner: owner as never,
+      store: {
+        transact: async (_tenant: string, fn: (state: never) => Promise<unknown>) =>
+          fn({ approvals: [], bindings: [] } as never)
+      } as never,
+      decisions,
+      workspaceId: 'ws',
+      resolveActor: () => actor,
+      hasPermission: async () => permitted,
+      capabilities: () => ({}) as never
+    });
+
+    actor = null;
+    const anonymous = await app.inject({ method: 'GET', url: '/api/v1/mcp/approvals' });
+    expect(anonymous.statusCode).toBe(401);
+    assertChineseError(anonymous.json(), 'authentication_required');
+
+    actor = { tenantId: 't1', userId: 'u1' };
+    permitted = false;
+    const unauthorized = await app.inject({ method: 'GET', url: '/api/v1/mcp/approvals' });
+    expect(unauthorized.statusCode).toBe(403);
+    assertChineseError(unauthorized.json(), 'mcp_unauthorized');
+
+    permitted = true;
+    const invalidAddress = await app.inject({
+      method: 'POST',
+      url: '/api/v1/mcp/endpoint-addresses',
+      payload: {}
+    });
+    expect(invalidAddress.statusCode).toBe(400);
+    assertChineseError(invalidAddress.json(), 'mcp_invalid_request');
+
+    const unresolved = await app.inject({
+      method: 'POST',
+      url: '/api/v1/mcp/endpoint-addresses',
+      payload: { url: 'ftp://example.invalid/mcp' }
+    });
+    expect(unresolved.statusCode).toBe(422);
+    assertChineseError(unresolved.json(), 'mcp_endpoint_unresolved');
+
+    const invalidApprove = await app.inject({
+      method: 'POST',
+      url: '/api/v1/mcp/approvals',
+      payload: {}
+    });
+    expect(invalidApprove.statusCode).toBe(400);
+    assertChineseError(invalidApprove.json(), 'mcp_invalid_request');
+
+    const approveBody = {
+      installationId: 'ins-1',
+      componentId: 'comp-1',
+      packageDigest: DIGEST,
+      expectedRevision: null,
+      url: 'https://example.invalid/mcp',
+      addresses: ['203.0.113.1'],
+      allowPrivateNetwork: false,
+      headers: {}
+    };
+    owner.approve.mockRejectedValueOnce(new McpBoundaryError('approval_conflict'));
+    const boundary = await app.inject({
+      method: 'POST',
+      url: '/api/v1/mcp/approvals',
+      payload: approveBody
+    });
+    expect(boundary.statusCode).toBe(409);
+    assertChineseError(boundary.json(), 'approval_conflict');
+
+    owner.approve.mockRejectedValueOnce(new StandardPluginError('not_found', 'missing'));
+    const missingInstallation = await app.inject({
+      method: 'POST',
+      url: '/api/v1/mcp/approvals',
+      payload: approveBody
+    });
+    expect(missingInstallation.statusCode).toBe(404);
+    assertChineseError(missingInstallation.json(), 'mcp_installation_missing');
+
+    owner.approve.mockRejectedValueOnce(new StandardPluginError('unauthorized', 'denied'));
+    const denied = await app.inject({
+      method: 'POST',
+      url: '/api/v1/mcp/approvals',
+      payload: approveBody
+    });
+    expect(denied.statusCode).toBe(403);
+    assertChineseError(denied.json(), 'not_authorized');
+
+    owner.approve.mockRejectedValueOnce(new StandardPluginError('conflict', 'conflict'));
+    const platformError = await app.inject({
+      method: 'POST',
+      url: '/api/v1/mcp/approvals',
+      payload: approveBody
+    });
+    expect(platformError.statusCode).toBe(400);
+    assertChineseError(platformError.json(), 'mcp_platform_error');
+
+    const invalidRevoke = await app.inject({
+      method: 'POST',
+      url: '/api/v1/mcp/approvals/revoke',
+      payload: {}
+    });
+    expect(invalidRevoke.statusCode).toBe(400);
+    assertChineseError(invalidRevoke.json(), 'mcp_invalid_request');
+
+    const invalidDecide = await app.inject({
+      method: 'POST',
+      url: '/api/v1/mcp/input-requests/decide',
+      payload: {}
+    });
+    expect(invalidDecide.statusCode).toBe(400);
+    assertChineseError(invalidDecide.json(), 'mcp_invalid_request');
+
+    const missingRequest = await app.inject({
+      method: 'POST',
+      url: '/api/v1/mcp/input-requests/decide',
+      payload: { requestId: 'missing', action: 'accept' }
+    });
+    expect(missingRequest.statusCode).toBe(404);
+    assertChineseError(missingRequest.json(), 'input_request_missing');
+  });
+
+  it('localizes import route refusals', async () => {
+    const store = new InMemoryImportStore();
+    const monitor = new MonitorService(new Context(), { capacity: 16 });
+    const fixture = (path: string) =>
+      readFileSync(resolve(__dirname, 'fixtures/ecosystem', path)).toString('base64');
+    const app = makeApp();
+    registerImportRoutes(app, { store, monitor });
+
+    const oversized = await app.inject({
+      method: 'POST',
+      url: '/api/v1/imports/ecosystem',
+      payload: {
+        market: 'dsh',
+        files: [{ path: 'big.txt', contentBase64: 'A'.repeat(700000) }]
+      }
+    });
+    expect(oversized.statusCode).toBe(400);
+    assertChineseError(oversized.json(), 'INVALID_ECOSYSTEM_BUNDLE');
+    expect((oversized.json() as { error: { message: string } }).error.message).toMatch(CHINESE);
+
+    const rejected = await app.inject({
+      method: 'POST',
+      url: '/api/v1/imports/ecosystem',
+      payload: {
+        market: 'clawhub',
+        owner: 'fastops',
+        slug: 'quick-deploy',
+        files: [{ path: 'SKILL.md', contentBase64: fixture('clawhub/SKILL.md') }],
+        mode: 'import',
+        registerPackage: true
+      }
+    });
+    expect(rejected.statusCode).toBe(422);
+    assertChineseError(rejected.json(), 'ECOSYSTEM_PACKAGE_REJECTED');
+
+    const disabled = await app.inject({
+      method: 'POST',
+      url: '/api/v1/imports/ecosystem',
+      payload: {
+        market: 'dsh',
+        files: [
+          {
+            path: 'release.json',
+            contentBase64: fixture('dsh/dsh-memory-1.0.0.release.json')
+          }
+        ],
+        mode: 'import',
+        registerPackage: true
+      }
+    });
+    expect(disabled.statusCode).toBe(503);
+    assertChineseError(disabled.json(), 'PLUGIN_PLATFORM_DISABLED');
+
+    const nonAdmin = makeApp();
+    registerImportRoutes(nonAdmin, {
+      store,
+      monitor,
+      pluginPlatform: { registerPackage: vi.fn(async () => ({ id: 'pkg-1' })) } as never,
+      resolveActor: () => ({ tenantId: 't1', userId: 'u1', admin: false })
+    });
+    const member = await nonAdmin.inject({
+      method: 'POST',
+      url: '/api/v1/imports/ecosystem',
+      payload: {
+        market: 'dsh',
+        files: [
+          {
+            path: 'release.json',
+            contentBase64: fixture('dsh/dsh-memory-1.0.0.release.json')
+          }
+        ],
+        mode: 'import',
+        registerPackage: true
+      }
+    });
+    expect(member.statusCode).toBe(403);
+    assertChineseError(member.json(), 'PLUGIN_UNAUTHORIZED');
+
+    const conflict = makeApp();
+    registerImportRoutes(conflict, {
+      store,
+      monitor,
+      pluginPlatform: {
+        registerPackage: vi.fn(async () => {
+          throw Object.assign(new Error('插件包已存在'), { code: 'plugin_conflict' });
+        })
+      } as never,
+      resolveActor: () => ({ tenantId: 't1', userId: 'u1', admin: true })
+    });
+    const conflicted = await conflict.inject({
+      method: 'POST',
+      url: '/api/v1/imports/ecosystem',
+      payload: {
+        market: 'dsh',
+        files: [
+          {
+            path: 'release.json',
+            contentBase64: fixture('dsh/dsh-memory-1.0.0.release.json')
+          }
+        ],
+        mode: 'import',
+        registerPackage: true
+      }
+    });
+    expect(conflicted.statusCode).toBe(409);
+    assertChineseError(conflicted.json(), 'PLUGIN_CONFLICT');
+
+    const invalidManifest = await app.inject({
+      method: 'POST',
+      url: '/api/v1/imports',
+      payload: {}
+    });
+    expect(invalidManifest.statusCode).toBe(400);
+    assertChineseError(invalidManifest.json(), 'INVALID_MANIFEST');
+
+    const missing = await app.inject({ method: 'GET', url: '/api/v1/imports/missing' });
+    expect(missing.statusCode).toBe(404);
+    assertChineseError(missing.json(), 'IMPORT_NOT_FOUND');
+  });
+
+  it('localizes gateway usage admin refusals', async () => {
+    const usage = { list: async () => [], totals: async () => ({}) };
+    const build = (admin: boolean) => {
+      const app = makeApp();
+      registerGatewayAdminRoutes(app, {
+        usage: usage as never,
+        resolveActor: () => ({ tenantId: 't1', userId: 'u1', admin })
+      });
+      return app;
+    };
+    const member = build(false);
+    const forbidden = await member.inject({ method: 'GET', url: '/api/v1/usage/events' });
+    expect(forbidden.statusCode).toBe(403);
+    assertChineseError(forbidden.json(), 'gateway_unauthorized');
+    const totalsForbidden = await member.inject({ method: 'GET', url: '/api/v1/usage/totals' });
+    expect(totalsForbidden.statusCode).toBe(403);
+    assertChineseError(totalsForbidden.json(), 'gateway_unauthorized');
+
+    const admin = build(true);
+    const badFrom = await admin.inject({
+      method: 'GET',
+      url: '/api/v1/usage/events?from=not-a-date'
+    });
+    expect(badFrom.statusCode).toBe(400);
+    assertChineseError(badFrom.json(), 'gateway_invalid_request');
+    expect((badFrom.json() as { error: { message: string } }).error.message).toContain('from');
+
+    const badTo = await admin.inject({ method: 'GET', url: '/api/v1/usage/totals?to=not-a-date' });
+    expect(badTo.statusCode).toBe(400);
+    assertChineseError(badTo.json(), 'gateway_invalid_request');
+    expect((badTo.json() as { error: { message: string } }).error.message).toContain('to');
+  });
+
+  it('localizes service account governance refusals', async () => {
+    const actor = { tenantId: 't1', userId: 'u1' };
+    let resolveActor: typeof actor | null = actor;
+    let allowed = true;
+    let authorizeError: Error | null = null;
+    const accounts = {
+      list: vi.fn(async () => []),
+      create: vi.fn(async () => ({})),
+      update: vi.fn(async () => ({})),
+      authority: { read: vi.fn(async () => null) }
+    };
+    const governed = {
+      create: vi.fn(async () => ({ key: {} })),
+      rotate: vi.fn(async () => ({ key: {} })),
+      revoke: vi.fn(async () => ({}))
+    };
+    const keys = { list: async () => [], copy: async () => 'token', canSeal: true };
+    const app = makeApp();
+    registerServiceAccountRoutes(app, {
+      accounts: accounts as never,
+      governed: governed as never,
+      keys: keys as never,
+      catalog: async () => [
+        {
+          id: '018f4a50-0000-7000-8000-000000000010',
+          modelId: 'model-a',
+          name: 'Model A',
+          provider: 'p'
+        }
+      ],
+      auditCopy: async () => {},
+      authorization: {
+        authorize: async () => {
+          if (authorizeError) throw authorizeError;
+          return { allowed };
+        }
+      } as never,
+      resolveActor: () => resolveActor
+    });
+
+    resolveActor = null;
+    const anonymous = await app.inject({
+      method: 'GET',
+      url: '/api/v1/service-accounts/governance'
+    });
+    expect(anonymous.statusCode).toBe(401);
+    assertChineseProblem(anonymous.json(), 'authentication_required');
+
+    resolveActor = actor;
+    allowed = false;
+    const forbidden = await app.inject({
+      method: 'GET',
+      url: '/api/v1/service-accounts/governance'
+    });
+    expect(forbidden.statusCode).toBe(403);
+    assertChineseProblem(forbidden.json(), 'api_manage_required');
+
+    allowed = true;
+    authorizeError = new (await import('@keeco/identity')).AuthorizationUnavailableError(
+      '身份授权服务暂不可用。'
+    );
+    const unavailable = await app.inject({
+      method: 'GET',
+      url: '/api/v1/service-accounts/governance'
+    });
+    expect(unavailable.statusCode).toBe(503);
+    assertChineseProblem(unavailable.json(), 'identity_unavailable');
+    authorizeError = null;
+
+    const invalidScope = await app.inject({
+      method: 'POST',
+      url: '/api/v1/service-accounts',
+      payload: { modelScope: ['missing'] }
+    });
+    expect(invalidScope.statusCode).toBe(400);
+    assertChineseProblem(invalidScope.json(), 'invalid_model_scope');
+
+    const invalidKeyBody = await app.inject({
+      method: 'POST',
+      url: '/api/v1/service-accounts/api-keys',
+      payload: {}
+    });
+    expect(invalidKeyBody.statusCode).toBe(400);
+    assertChineseProblem(invalidKeyBody.json(), 'invalid_gateway_api_key_request');
+
+    keys.canSeal = false;
+    const keyBody = { name: 'key', expiresAt: null, modelScope: [newEntityId()] };
+    const noSeal = await app.inject({
+      method: 'POST',
+      url: '/api/v1/service-accounts/api-keys?id=svc',
+      payload: keyBody
+    });
+    expect(noSeal.statusCode).toBe(503);
+    assertChineseProblem(noSeal.json(), 'gateway_unavailable');
+
+    keys.canSeal = true;
+    const scopeDenied = await app.inject({
+      method: 'POST',
+      url: '/api/v1/service-accounts/api-keys?id=svc',
+      payload: keyBody
+    });
+    expect(scopeDenied.statusCode).toBe(403);
+    assertChineseProblem(scopeDenied.json(), 'invalid_model_scope');
+
+    const invalidCopy = await app.inject({
+      method: 'POST',
+      url: '/api/v1/service-accounts/api-keys/copy',
+      payload: {}
+    });
+    expect(invalidCopy.statusCode).toBe(400);
+    assertChineseProblem(invalidCopy.json(), 'invalid_gateway_api_key_request');
+
+    const disabledAccount = await app.inject({
+      method: 'POST',
+      url: '/api/v1/service-accounts/api-keys/copy',
+      payload: { id: newEntityId(), serviceAccountId: newEntityId() }
+    });
+    expect(disabledAccount.statusCode).toBe(403);
+    assertChineseProblem(disabledAccount.json(), 'gateway_key_forbidden');
+
+    const overlap = await app.inject({
+      method: 'POST',
+      url: '/api/v1/service-accounts/api-keys/rotate?id=key-1',
+      payload: { overlapHours: 721 }
+    });
+    expect(overlap.statusCode).toBe(400);
+    assertChineseProblem(overlap.json(), 'invalid_gateway_api_key_request');
+
+    keys.canSeal = false;
+    const rotateNoSeal = await app.inject({
+      method: 'POST',
+      url: '/api/v1/service-accounts/api-keys/rotate?id=key-1',
+      payload: {}
+    });
+    expect(rotateNoSeal.statusCode).toBe(503);
+    assertChineseProblem(rotateNoSeal.json(), 'gateway_unavailable');
+
+    accounts.create.mockRejectedValueOnce(
+      new (await import('@keeco/identity')).ServiceAccountError(
+        'forbidden',
+        'forbidden',
+        '需要服务账号管理权限。'
+      )
+    );
+    const failedCreate = await app.inject({
+      method: 'POST',
+      url: '/api/v1/service-accounts',
+      payload: { status: 'disabled', modelScope: ['018f4a50-0000-7000-8000-000000000010'] }
+    });
+    expect(failedCreate.statusCode).toBe(403);
+    assertChineseProblem(failedCreate.json(), 'api_manage_required');
+  });
+
+  it('localizes plugin-http helpers and problem envelopes', async () => {
+    const thrown = (fn: () => unknown) => {
+      try {
+        fn();
+        return null;
+      } catch (error) {
+        return error as PluginHttpError;
+      }
+    };
+    expect(pluginFail.notConfigured()).toMatchObject({
+      status: 503,
+      code: 'plugin_management_not_configured'
+    });
+    expect(pluginFail.notFound()).toMatchObject({
+      status: 404,
+      code: 'plugin_management_not_found'
+    });
+    expect(pluginFail.denied()).toMatchObject({
+      status: 403,
+      code: 'plugin_management_permission_denied'
+    });
+    expect(pluginFail.idempotency()).toMatchObject({
+      status: 400,
+      code: 'idempotency_key_required'
+    });
+    for (const error of [
+      pluginFail.notConfigured(),
+      pluginFail.notFound(),
+      pluginFail.denied(),
+      pluginFail.idempotency(),
+      pluginFail.invalid('请求内容无效。'),
+      pluginFail.conflict('插件状态冲突。')
+    ]) {
+      expect(error.message).toMatch(CHINESE);
+    }
+
+    const request = { id: 'req-1' } as never;
+    const reply = {
+      status: 0,
+      body: undefined as unknown,
+      code(status: number) {
+        this.status = status;
+        return this;
+      },
+      send(body: unknown) {
+        this.body = body;
+        return this;
+      }
+    };
+    pluginProblem(reply as never, request, pluginFail.denied());
+    expect(reply.status).toBe(403);
+    assertChineseProblem(
+      reply.body as Record<string, string>,
+      'plugin_management_permission_denied'
+    );
+
+    pluginProblem(reply as never, request, new Error('boom'));
+    expect(reply.status).toBe(500);
+    assertChineseProblem(reply.body as Record<string, string>, 'plugin_management_invalid_request');
+
+    expect(thrown(() => allowedQuery({ query: { extra: '1' } } as never, ['id']))).toMatchObject({
+      code: 'plugin_management_invalid_request'
+    });
+    expect(
+      thrown(() => allowedQuery({ query: { id: ['a', 'b'] } } as never, ['id']))
+    ).toMatchObject({ code: 'plugin_management_invalid_request' });
+    expect(allowedQuery({ query: { id: 'a', tenantId: 't' } } as never, ['id'])).toEqual({
+      id: 'a',
+      tenantId: 't'
+    });
+
+    expect(
+      thrown(() => assertTenantContext({ query: { tenantId: 'other' } } as never, 't1'))
+    ).toMatchObject({ status: 403, code: 'plugin_management_permission_denied' });
+    expect(() => assertTenantContext({ query: { tenantId: 't1' } } as never, 't1')).not.toThrow();
+
+    expect(thrown(() => readJsonObjectBody({ body: [] } as never))).toMatchObject({
+      code: 'plugin_management_invalid_request'
+    });
+    expect(thrown(() => readJsonObjectBody({ body: null } as never))).toMatchObject({
+      code: 'plugin_management_invalid_request'
+    });
+    expect(readJsonObjectBody({ body: { a: 1 } } as never)).toEqual({ a: 1 });
+
+    expect(thrown(() => idempotencyKey({ headers: {} } as never))).toMatchObject({
+      code: 'idempotency_key_required'
+    });
+    expect(
+      thrown(() => idempotencyKey({ headers: { 'idempotency-key': '   ' } } as never))
+    ).toMatchObject({ code: 'idempotency_key_required' });
+    expect(
+      thrown(() => idempotencyKey({ headers: { 'idempotency-key': 'a'.repeat(257) } } as never))
+    ).toMatchObject({ code: 'idempotency_key_required' });
+    expect(idempotencyKey({ headers: { 'idempotency-key': ' key ' } } as never)).toBe('key');
+  });
+});
+
+describe('localized plugin platform and native management route messages', () => {
+  const admin = { tenantId: 't1', userId: 'u1', admin: true };
+  const member = { tenantId: 't1', userId: 'u2', admin: false };
+
+  it('localizes plugin platform route refusals', async () => {
+    const service = {
+      listPackages: vi.fn(async () => []),
+      listInstallations: vi.fn(async () => []),
+      registerPackage: vi.fn(async () => packageRecord()),
+      install: vi.fn(async () => ({ installation: packageRecord(), replayed: false })),
+      uninstall: vi.fn(async () => packageRecord())
+    };
+    let actor = member;
+    const app = makeApp();
+    registerPluginPlatformRoutes(app, {
+      service: service as never,
+      resolveActor: () => actor
+    });
+    const unauthorized = await app.inject({ url: '/api/v1/plugin-packages' });
+    expect(unauthorized.statusCode).toBe(403);
+    assertChineseError(unauthorized.json(), 'plugin_unauthorized');
+
+    actor = admin;
+    const noContentStore = await app.inject({
+      method: 'POST',
+      url: '/api/v1/plugin-packages/pkg-1/content',
+      payload: { files: [] }
+    });
+    expect(noContentStore.statusCode).toBe(503);
+    assertChineseError(noContentStore.json(), 'plugin_content_store_unavailable');
+
+    const invalidPackage = await app.inject({
+      method: 'POST',
+      url: '/api/v1/plugin-packages',
+      payload: {}
+    });
+    expect(invalidPackage.statusCode).toBe(400);
+    assertChineseError(invalidPackage.json(), 'plugin_invalid_request');
+
+    const missingKey = await app.inject({
+      method: 'POST',
+      url: '/api/v1/plugin-installations',
+      payload: { packageId: 'pkg-1', scopeKind: 'tenant' }
+    });
+    expect(missingKey.statusCode).toBe(400);
+    assertChineseError(missingKey.json(), 'plugin_invalid_request');
+
+    const invalidInstall = await app.inject({
+      method: 'POST',
+      url: '/api/v1/plugin-installations',
+      headers: { 'idempotency-key': 'key-1' },
+      payload: {}
+    });
+    expect(invalidInstall.statusCode).toBe(400);
+    assertChineseError(invalidInstall.json(), 'plugin_invalid_request');
+
+    const noNativeVersions = await app.inject({
+      url: '/api/v1/plugin-installations/inst-1/versions'
+    });
+    expect(noNativeVersions.statusCode).toBe(400);
+    assertChineseError(noNativeVersions.json(), 'plugin_invalid_state');
+
+    const noNativeVersion = await app.inject({
+      method: 'POST',
+      url: '/api/v1/plugin-installations/inst-1/version',
+      headers: { 'idempotency-key': 'key-1' },
+      payload: { action: 'upgrade', expectedControlVersion: 1 }
+    });
+    expect(noNativeVersion.statusCode).toBe(400);
+    assertChineseError(noNativeVersion.json(), 'plugin_invalid_state');
+
+    const invalidLifecycle = await app.inject({
+      method: 'POST',
+      url: '/api/v1/plugin-installations/enable',
+      payload: {}
+    });
+    expect(invalidLifecycle.statusCode).toBe(400);
+    assertChineseError(invalidLifecycle.json(), 'plugin_invalid_request');
+
+    const noHarness = await app.inject({
+      method: 'POST',
+      url: '/api/v1/plugin-installations/enable',
+      payload: { id: 'inst-1', expectedControlVersion: 1 }
+    });
+    expect(noHarness.statusCode).toBe(400);
+    assertChineseError(noHarness.json(), 'plugin_invalid_state');
+
+    service.listInstallations.mockResolvedValueOnce([
+      { id: 'inst-1', desiredState: 'enabled', observedState: 'active' }
+    ] as never);
+    const enabledUninstall = await app.inject({
+      method: 'POST',
+      url: '/api/v1/plugin-installations/uninstall',
+      payload: { id: 'inst-1', expectedControlVersion: 1 }
+    });
+    expect(enabledUninstall.statusCode).toBe(400);
+    assertChineseError(enabledUninstall.json(), 'plugin_invalid_state');
+  });
+
+  it('localizes plugin content upload refusals', async () => {
+    const app = makeApp();
+    registerPluginPlatformRoutes(app, {
+      service: {} as never,
+      resolveActor: () => admin,
+      installContent: async () => ({ contentDigest: DIGEST })
+    });
+    const missingFiles = await app.inject({
+      method: 'POST',
+      url: '/api/v1/plugin-packages/pkg-1/content',
+      payload: {}
+    });
+    expect(missingFiles.statusCode).toBe(400);
+    assertChineseError(missingFiles.json(), 'plugin_invalid_request');
+
+    const badEntry = await app.inject({
+      method: 'POST',
+      url: '/api/v1/plugin-packages/pkg-1/content',
+      payload: { files: [{ path: 'a.txt' }] }
+    });
+    expect(badEntry.statusCode).toBe(400);
+    assertChineseError(badEntry.json(), 'plugin_invalid_request');
+
+    const badBase64 = await app.inject({
+      method: 'POST',
+      url: '/api/v1/plugin-packages/pkg-1/content',
+      payload: { files: [{ path: 'a.txt', contentBase64: 'a' }] }
+    });
+    expect(badBase64.statusCode).toBe(400);
+    assertChineseError(badBase64.json(), 'plugin_invalid_request');
+  });
+
+  it('localizes native lifecycle routes requiring an idempotency key', async () => {
+    const store = {
+      findInstallation: vi.fn(async () => ({
+        id: 'inst-1',
+        tenantId: 't1',
+        packageId: 'pkg-1',
+        scopeKind: 'tenant',
+        scopeId: null,
+        desiredState: 'enabled',
+        observedState: 'active',
+        controlVersion: 1,
+        idempotencyKey: 'k',
+        activatedAt: null,
+        revokedAt: null,
+        revokeReason: null,
+        lastError: null,
+        createdAt: new Date(0).toISOString(),
+        updatedAt: new Date(0).toISOString()
+      })),
+      findPackage: vi.fn(async () => packageRecord({ manifest: { entries: [{ id: 'a' }] } })),
+      listPackages: vi.fn(async () => [])
+    };
+    const change = vi.fn(async () => ({ applyOutcome: 'applied' }));
+    const uninstall = vi.fn(async () => ({ id: 'inst-1' }));
+    const app = makeApp();
+    registerPluginPlatformRoutes(app, {
+      service: { listInstallations: vi.fn(async () => []) } as never,
+      resolveActor: () => admin,
+      nativeManagement: {
+        options: {
+          lifecycle: { store, service: {} },
+          bootstrap: { installationGeneration: () => null },
+          pool: { query: vi.fn() }
+        },
+        change,
+        uninstall
+      } as never
+    });
+    const missingKey = await app.inject({
+      method: 'POST',
+      url: '/api/v1/plugin-installations/enable',
+      payload: { id: 'inst-1', expectedControlVersion: 1 }
+    });
+    expect(missingKey.statusCode).toBe(400);
+    assertChineseError(missingKey.json(), 'plugin_invalid_request');
+    expect(change).not.toHaveBeenCalled();
+
+    const ok = await app.inject({
+      method: 'POST',
+      url: '/api/v1/plugin-installations/enable',
+      headers: { 'idempotency-key': 'key-1' },
+      payload: { id: 'inst-1', expectedControlVersion: 1 }
+    });
+    expect(ok.statusCode, ok.body).toBe(200);
+    expect(change).toHaveBeenCalledWith(admin, 'inst-1', 'enable', 1, 'key-1');
+
+    const uninstallMissingKey = await app.inject({
+      method: 'POST',
+      url: '/api/v1/plugin-installations/uninstall',
+      payload: { id: 'inst-1', expectedControlVersion: 1 }
+    });
+    expect(uninstallMissingKey.statusCode).toBe(400);
+    assertChineseError(uninstallMissingKey.json(), 'plugin_invalid_request');
+    const uninstallOk = await app.inject({
+      method: 'POST',
+      url: '/api/v1/plugin-installations/uninstall',
+      headers: { 'idempotency-key': 'key-2' },
+      payload: { id: 'inst-1', expectedControlVersion: 1 }
+    });
+    expect(uninstallOk.statusCode, uninstallOk.body).toBe(200);
+    expect(uninstall).toHaveBeenCalledWith(admin, 'inst-1', 1);
+  });
+
+  it('localizes Cordis native management refusals', async () => {
+    const installation = {
+      id: 'inst-1',
+      tenantId: 't1',
+      packageId: 'pkg-1',
+      scopeKind: 'tenant',
+      scopeId: null,
+      desiredState: 'disabled',
+      observedState: 'installed_disabled',
+      controlVersion: 3,
+      idempotencyKey: 'k',
+      activatedAt: null,
+      revokedAt: null,
+      revokeReason: null,
+      lastError: null,
+      createdAt: new Date(0).toISOString(),
+      updatedAt: new Date(0).toISOString()
+    };
+    const pkg = packageRecord({
+      id: 'pkg-1',
+      trust: 'trusted',
+      contentDigest: DIGEST,
+      manifest: { entries: [{ id: 'entry-1' }] }
+    });
+    let found: unknown = null;
+    let pkgFound: unknown = null;
+    const service = {
+      readConfigurationAsset: vi.fn(async () => '[]'),
+      validateConfiguration: vi.fn(async () => undefined),
+      configure: vi.fn(async () => ({ kind: 'applied' })),
+      enable: vi.fn(async () => ({ kind: 'applied' })),
+      disable: vi.fn(async () => ({ kind: 'failed', fact: { code: 'c', phase: 'p' } })),
+      changeVersion: vi.fn(async () => ({ kind: 'rejected', fact: { code: 'c', phase: 'p' } }))
+    };
+    const bootstrap = {
+      ownerId: 'o',
+      installationGeneration: vi.fn(() => null as unknown)
+    };
+    const pool = { query: vi.fn(async () => ({ rows: [], rowCount: 0 })) };
+    const platform = {
+      install: vi.fn(async () => ({
+        installation: { ...installation, id: 'inst-1', packageId: 'pkg-1' },
+        replayed: false
+      })),
+      uninstall: vi.fn(async () => installation)
+    };
+    const options = {
+      lifecycle: {
+        store: {
+          findInstallation: vi.fn(async () => found),
+          findPackage: vi.fn(async () => pkgFound),
+          listPackages: vi.fn(async () => [pkg])
+        },
+        service
+      },
+      bootstrap,
+      pool
+    };
+    const native = new CordisNativeManagement(options as never, platform as never);
+    const actor = { tenantId: 't1', userId: 'u1' };
+    const expectFail = async (run: () => Promise<unknown>, status: number, code: string) => {
+      await expect(run()).rejects.toMatchObject({
+        status,
+        code,
+        message: expect.stringMatching(CHINESE)
+      });
+    };
+
+    await expectFail(
+      () => native.installation(actor, 'missing'),
+      404,
+      'plugin_management_not_found'
+    );
+    found = installation;
+    await expectFail(
+      () => native.installation(actor, 'inst-1'),
+      404,
+      'plugin_management_not_found'
+    );
+    pkgFound = pkg;
+    await expect(native.installation(actor, 'inst-1')).resolves.toMatchObject({
+      installation,
+      pkg
+    });
+
+    await expectFail(
+      () => native.asset(actor, 'inst-1', []),
+      400,
+      'plugin_management_invalid_request'
+    );
+    await expectFail(
+      () => native.asset(actor, 'inst-1', { unknown: 1 }),
+      400,
+      'plugin_management_invalid_request'
+    );
+    await expectFail(
+      () => native.asset(actor, 'inst-1', { configurationAsset: 'x'.repeat(1_000_001) }),
+      400,
+      'plugin_management_invalid_request'
+    );
+    await expect(native.asset(actor, 'inst-1', { configurationAsset: '[]' })).resolves.toBe('[]');
+
+    await expectFail(
+      () => native.change(actor, 'inst-1', 'enable', 0, 'key'),
+      400,
+      'plugin_management_invalid_request'
+    );
+    await expectFail(
+      () => native.change(actor, 'inst-1', 'disable', 1, 'key'),
+      409,
+      'plugin_management_conflict'
+    );
+    await expect(native.change(actor, 'inst-1', 'enable', 1, 'key')).resolves.toMatchObject({
+      applyOutcome: 'applied'
+    });
+
+    await expectFail(
+      () => native.changeVersion(actor, 'inst-1', { expectedControlVersion: 1 }, 'key'),
+      400,
+      'plugin_management_invalid_request'
+    );
+    await expectFail(
+      () =>
+        native.changeVersion(
+          actor,
+          'inst-1',
+          { expectedControlVersion: 1, action: 'upgrade', targetPackageId: 'pkg-2' },
+          'key'
+        ),
+      409,
+      'plugin_management_conflict'
+    );
+    await expect(
+      native.changeVersion(
+        actor,
+        'inst-1',
+        { expectedControlVersion: 1, action: 'upgrade', targetPackageId: 'pkg-2' },
+        'key'
+      )
+    ).rejects.toMatchObject({ message: expect.stringMatching(/版本切换被拒绝/) });
+
+    await expectFail(
+      () => native.uninstall(actor, 'inst-1', 0),
+      400,
+      'plugin_management_invalid_request'
+    );
+    service.configure.mockResolvedValueOnce({ kind: 'applied' });
+    bootstrap.installationGeneration.mockReturnValueOnce({ id: 'gen' });
+    await expectFail(() => native.uninstall(actor, 'inst-1', 1), 409, 'plugin_management_conflict');
+    bootstrap.installationGeneration.mockReturnValue(null);
+    pool.query.mockResolvedValueOnce({ rows: [{ '?column?': 1 }], rowCount: 1 });
+    await expectFail(() => native.uninstall(actor, 'inst-1', 1), 409, 'plugin_management_conflict');
+    pool.query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    await expect(native.uninstall(actor, 'inst-1', 1)).resolves.toEqual(installation);
+    expect(platform.uninstall).toHaveBeenCalledWith('t1', 'inst-1', 1, expect.any(String));
+
+    found = { ...installation, desiredState: 'uninstalled', revokedAt: new Date().toISOString() };
+    await expect(native.uninstall(actor, 'inst-1', 1)).resolves.toMatchObject({
+      desiredState: 'uninstalled'
+    });
+    found = installation;
+    const listed = await native.installable(actor);
+    expect(listed).toEqual([
+      expect.objectContaining({
+        releaseHandle: 'native:pkg-1',
+        description: '安装后需配置并启用。'
+      })
+    ]);
+    await expectFail(
+      () => native.install(actor, 'native:missing', 'key'),
+      404,
+      'plugin_management_not_found'
+    );
+    platform.install.mockResolvedValueOnce({
+      installation: { ...installation, packageId: 'other' },
+      replayed: false
+    });
+    await expectFail(
+      () => native.install(actor, 'native:pkg-1', 'key'),
+      409,
+      'plugin_management_conflict'
+    );
+    await expect(native.versions(actor, 'inst-1')).resolves.toEqual({
+      available: [expect.objectContaining({ packageId: 'pkg-1', current: true })],
+      history: []
+    });
+  });
+});
+
+describe('localized plugin composition, harness and host route messages', () => {
+  const makePublicationApp = (
+    options: Partial<Parameters<typeof registerPluginCompositionPublicationRoutes>[1]> = {}
+  ) => {
+    const app = makeApp();
+    registerPluginCompositionPublicationRoutes(app, {
+      pool: {
+        query: async () => ({ rows: [], fields: [], rowCount: 0 }),
+        connect: async () => {
+          throw new Error('unexpected transaction');
+        }
+      } as never,
+      artifacts: null,
+      authorize: async () => true,
+      resolveActor: (request) =>
+        request.headers['x-test-user']
+          ? { tenantId: 'tenant-one', userId: String(request.headers['x-test-user']) }
+          : null,
+      ...options
+    });
+    return app;
+  };
+
+  it('localizes composition publication route problem envelopes', async () => {
+    const headers = { 'x-test-user': 'operator' };
+    const app = makePublicationApp({
+      artifacts: {
+        open: vi.fn(async () => ({
+          record: { digest: DIGEST, sizeBytes: 0 },
+          stream: (async function* () {})()
+        }))
+      } as never
+    });
+    await app.ready();
+    const anonymous = await app.inject({
+      url: '/api/v1/runtime-compositions/publications/head?workspaceId=ws'
+    });
+    expect(anonymous.statusCode).toBe(401);
+    assertChineseProblem(anonymous.json(), 'plugin_management_permission_denied');
+
+    const wrongTenant = await app.inject({
+      url: '/api/v1/runtime-compositions/publications/head?workspaceId=ws&tenantId=other',
+      headers
+    });
+    expect(wrongTenant.statusCode).toBe(403);
+    assertChineseProblem(wrongTenant.json(), 'plugin_management_permission_denied');
+
+    const extraQuery = await app.inject({
+      url: '/api/v1/runtime-compositions/publications/head?workspaceId=ws&other=1',
+      headers
+    });
+    expect(extraQuery.statusCode).toBe(400);
+    assertChineseProblem(extraQuery.json(), 'plugin_management_invalid_request');
+
+    const missingWorkspace = await app.inject({
+      url: '/api/v1/runtime-compositions/publications/head',
+      headers
+    });
+    expect(missingWorkspace.statusCode).toBe(400);
+    assertChineseProblem(missingWorkspace.json(), 'plugin_management_invalid_request');
+
+    const head = await app.inject({
+      url: '/api/v1/runtime-compositions/publications/head?workspaceId=ws',
+      headers
+    });
+    expect(head.statusCode, head.body).toBe(200);
+
+    const invalidSave = await app.inject({
+      method: 'POST',
+      url: '/api/v1/runtime-compositions/publications',
+      headers,
+      payload: {}
+    });
+    expect(invalidSave.statusCode).toBe(400);
+    assertChineseProblem(invalidSave.json(), 'plugin_management_invalid_request');
+
+    const mismatch = await app.inject({
+      method: 'POST',
+      url: '/api/v1/runtime-compositions/publications',
+      headers,
+      payload: {
+        entries: [{ id: 'a', name: 'pkg-a' }],
+        deployment: { apiEntryIds: ['a'], workerEntryIds: ['a'] },
+        artifacts: [{ name: 'other', version: '1.0.0', digest: DIGEST, artifactId: 'art-1' }]
+      }
+    });
+    expect(mismatch.statusCode).toBe(400);
+    assertChineseProblem(mismatch.json(), 'plugin_management_invalid_request');
+
+    const invalidPublish = await app.inject({
+      method: 'POST',
+      url: '/api/v1/runtime-compositions/publications/publish',
+      headers,
+      payload: {}
+    });
+    expect(invalidPublish.statusCode).toBe(400);
+    assertChineseProblem(invalidPublish.json(), 'plugin_management_invalid_request');
+
+    const saveSpy = vi
+      .spyOn(SqlCompositionPublicationStore.prototype, 'save')
+      .mockRejectedValueOnce(new Error('Executable artifact pkg-a drifted'));
+    closers.push(async () => saveSpy.mockRestore());
+    const drifted = await app.inject({
+      method: 'POST',
+      url: '/api/v1/runtime-compositions/publications',
+      headers,
+      payload: {
+        entries: [{ id: 'a', name: 'pkg-a' }],
+        deployment: { apiEntryIds: ['a'], workerEntryIds: ['a'] },
+        artifacts: [{ name: 'pkg-a', version: '1.0.0', digest: DIGEST, artifactId: 'art-1' }]
+      }
+    });
+    expect(drifted.statusCode).toBe(409);
+    assertChineseProblem(drifted.json(), 'plugin_management_conflict');
+  });
+
+  it('localizes composition publication service-unavailable and publish refusals', async () => {
+    const headers = { 'x-test-user': 'operator' };
+    const noArtifacts = makePublicationApp();
+    await noArtifacts.ready();
+    const notConfigured = await noArtifacts.inject({
+      method: 'POST',
+      url: '/api/v1/runtime-compositions/publications',
+      headers,
+      payload: {}
+    });
+    expect(notConfigured.statusCode).toBe(503);
+    assertChineseProblem(notConfigured.json(), 'plugin_management_not_configured');
+
+    const publishNotConfigured = await noArtifacts.inject({
+      method: 'POST',
+      url: '/api/v1/runtime-compositions/publications/publish',
+      headers,
+      payload: {}
+    });
+    expect(publishNotConfigured.statusCode).toBe(503);
+    assertChineseProblem(publishNotConfigured.json(), 'plugin_management_not_configured');
+
+    const profile = lockProfile(
+      {
+        ...resolveProfile(
+          [
+            {
+              id: '@keeco/execution-publication',
+              version: '1.0.0',
+              entries: [{ id: 'a', name: 'pkg-a' }],
+              peers: cordisHost
+            }
+          ],
+          cordisHost
+        ),
+        deployment: { apiEntryIds: ['a'], workerEntryIds: ['a'] }
+      },
+      [
+        {
+          name: 'pkg-a',
+          version: '1.0.0',
+          digest: DIGEST,
+          artifactId: 'art-1',
+          tenantId: 'tenant-one'
+        }
+      ]
+    );
+    const getSpy = vi
+      .spyOn(SqlCompositionPublicationStore.prototype, 'get')
+      .mockResolvedValue(null);
+    closers.push(async () => getSpy.mockRestore());
+    const missing = makePublicationApp({
+      artifacts: {
+        open: vi.fn(async () => ({
+          record: { digest: DIGEST, sizeBytes: 0 },
+          stream: (async function* () {})()
+        }))
+      } as never
+    });
+    await missing.ready();
+    const publishPayload = {
+      workspaceId: 'ws',
+      publicationId: profile.publicationId,
+      expectedGeneration: 0
+    };
+    const notFound = await missing.inject({
+      method: 'POST',
+      url: '/api/v1/runtime-compositions/publications/publish',
+      headers,
+      payload: publishPayload
+    });
+    expect(notFound.statusCode).toBe(404);
+    assertChineseProblem(notFound.json(), 'plugin_management_not_found');
+
+    getSpy.mockResolvedValue(profile);
+    const noOwner = await missing.inject({
+      method: 'POST',
+      url: '/api/v1/runtime-compositions/publications/publish',
+      headers,
+      payload: publishPayload
+    });
+    expect(noOwner.statusCode).toBe(409);
+    assertChineseProblem(noOwner.json(), 'plugin_management_conflict');
+
+    const scope = executionCompositionScope('tenant-one', 'ws');
+    const claim = {
+      scope,
+      publicationId: profile.publicationId,
+      ownerId: 'owner-1',
+      role: 'api' as const,
+      fence: 1,
+      leaseExpiresAt: new Date(Date.now() + 60_000)
+    };
+    const readySpy = vi
+      .spyOn(SqlCompositionPublicationStore.prototype, 'isReady')
+      .mockResolvedValueOnce(false)
+      .mockResolvedValue(true);
+    const publishSpy = vi
+      .spyOn(SqlCompositionPublicationStore.prototype, 'publish')
+      .mockRejectedValueOnce(new Error('Published composition has no ready execution owner'))
+      .mockRejectedValueOnce(new Error('Published composition has no ready API admission owner'))
+      .mockRejectedValueOnce(new Error('Executable artifact pkg-a bytes changed'))
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        scope,
+        generation: 1,
+        publicationId: profile.publicationId
+      });
+    closers.push(async () => {
+      readySpy.mockRestore();
+      publishSpy.mockRestore();
+    });
+    const owned = makePublicationApp({
+      artifacts: {
+        open: vi.fn(async () => ({
+          record: { digest: DIGEST, sizeBytes: 0 },
+          stream: (async function* () {})()
+        }))
+      } as never,
+      admissionOwnerFor: async () => claim
+    });
+    await owned.ready();
+    const notReady = await owned.inject({
+      method: 'POST',
+      url: '/api/v1/runtime-compositions/publications/publish',
+      headers,
+      payload: publishPayload
+    });
+    expect(notReady.statusCode).toBe(409);
+    assertChineseProblem(notReady.json(), 'plugin_management_conflict');
+    const noWorker = await owned.inject({
+      method: 'POST',
+      url: '/api/v1/runtime-compositions/publications/publish',
+      headers,
+      payload: publishPayload
+    });
+    expect(noWorker.statusCode).toBe(409);
+    assertChineseProblem(noWorker.json(), 'plugin_management_conflict');
+    const noApi = await owned.inject({
+      method: 'POST',
+      url: '/api/v1/runtime-compositions/publications/publish',
+      headers,
+      payload: publishPayload
+    });
+    expect(noApi.statusCode).toBe(409);
+    assertChineseProblem(noApi.json(), 'plugin_management_conflict');
+    const artifactChanged = await owned.inject({
+      method: 'POST',
+      url: '/api/v1/runtime-compositions/publications/publish',
+      headers,
+      payload: publishPayload
+    });
+    expect(artifactChanged.statusCode).toBe(409);
+    assertChineseProblem(artifactChanged.json(), 'plugin_management_conflict');
+    const headChanged = await owned.inject({
+      method: 'POST',
+      url: '/api/v1/runtime-compositions/publications/publish',
+      headers,
+      payload: publishPayload
+    });
+    expect(headChanged.statusCode).toBe(409);
+    assertChineseProblem(headChanged.json(), 'plugin_management_conflict');
+    const published = await owned.inject({
+      method: 'POST',
+      url: '/api/v1/runtime-compositions/publications/publish',
+      headers,
+      payload: publishPayload
+    });
+    expect(published.statusCode, published.body).toBe(200);
+  });
+
+  it('localizes plugin harness status and platform visibility refusals', async () => {
+    const pool = { query: vi.fn(async () => ({ rows: [] })) };
+    const app = makeApp();
+    registerHarnessLifecycleStatusRoutes(app, {
+      pool: pool as never,
+      tenantIdOf: () => null,
+      diagnostics: () => ({ ok: true }),
+      platformVisibility: () => false
+    });
+    const deniedStatus = await app.inject({ url: '/api/v1/plugin-harness/lifecycle-status' });
+    expect(deniedStatus.statusCode).toBe(403);
+    assertChineseError(deniedStatus.json(), 'plugin_read_denied');
+
+    for (const path of [
+      '/api/v1/plugin-harness/diagnostics',
+      '/api/v1/plugin-harness/platform-cleanup-tasks',
+      '/api/v1/plugin-harness/composition-owners'
+    ]) {
+      const response = await app.inject({ url: path });
+      expect(response.statusCode).toBe(403);
+      expect(response.json()).toEqual({
+        code: 'harness_diagnostics_forbidden',
+        message: expect.stringMatching(CHINESE)
+      });
+    }
+
+    const allowed = makeApp();
+    registerHarnessLifecycleStatusRoutes(allowed, {
+      pool: pool as never,
+      tenantIdOf: () => 'tenant-one'
+    });
+    const status = await allowed.inject({ url: '/api/v1/plugin-harness/lifecycle-status' });
+    expect(status.statusCode, status.body).toBe(200);
+  });
+
+  it('localizes runtime mode and UI plugin state authentication refusals', async () => {
+    const app = makeApp();
+    registerRuntimeModeRoutes(app, {
+      resolveReadiness: () => ({ satisfiedContracts: new Set() })
+    });
+    for (const url of ['/api/v1/runtime-modes', '/api/runtime/v1/runtime-modes']) {
+      const anonymous = await app.inject({ url });
+      expect(anonymous.statusCode).toBe(401);
+      assertChineseError(anonymous.json(), 'E100002');
+    }
+    const authed = makeApp();
+    authed.decorateRequest('localActor', null);
+    authed.addHook('onRequest', async (request) => {
+      request.localActor = {
+        tenantId: 'tenant-one',
+        userId: 'user-1',
+        ownerId: 'owner-1'
+      } as never;
+    });
+    registerRuntimeModeRoutes(authed, {
+      resolveReadiness: () => ({ satisfiedContracts: new Set() })
+    });
+    const modes = await authed.inject({ url: '/api/v1/runtime-modes' });
+    expect(modes.statusCode, modes.body).toBe(200);
+
+    const ui = makeApp();
+    registerUIPluginState(ui, {
+      authenticated: () => false,
+      snapshot: () => [] as never
+    });
+    const anonymousUi = await ui.inject({ url: '/api/v1/ui-plugins' });
+    expect(anonymousUi.statusCode).toBe(401);
+    assertChineseError(anonymousUi.json(), 'authentication_required');
+
+    const allowedUi = makeApp();
+    registerUIPluginState(allowedUi, {
+      authenticated: () => true,
+      snapshot: () => [] as never
+    });
+    const listed = await allowedUi.inject({ url: '/api/v1/ui-plugins' });
+    expect(listed.statusCode, listed.body).toBe(200);
+    expect(listed.json()).toEqual({ bindings: [] });
+  });
+
+  it('localizes session meeting host route refusals', async () => {
+    let actor: { tenantId: string; userId: string } | null = null;
+    let service:
+      | {
+          overview: () => Promise<unknown>;
+          catalog: () => Promise<unknown>;
+          get: () => Promise<unknown>;
+          command: () => Promise<unknown>;
+          withAction: () => Promise<unknown>;
+          notices: () => Promise<unknown>;
+          context: () => Promise<unknown>;
+        }
+      | undefined;
+    const meetings = sessionMeetings({ principal: () => actor } as never, () => service);
+    const app = makeApp();
+    meetings.mount(app);
+
+    const anonymousResearch = await app.inject({ url: '/api/v1/meeting-research' });
+    expect(anonymousResearch.statusCode).toBe(401);
+    expect(anonymousResearch.json().message).toMatch(CHINESE);
+
+    const anonymousMeetings = await app.inject({ url: '/api/v1/meetings' });
+    expect(anonymousMeetings.statusCode).toBe(401);
+    expect(anonymousMeetings.json().message).toMatch(CHINESE);
+
+    actor = { tenantId: 'tenant-one', userId: 'user-1' };
+    const unavailableResearch = await app.inject({ url: '/api/v1/meeting-research' });
+    expect(unavailableResearch.statusCode).toBe(503);
+    expect(unavailableResearch.json().message).toMatch(CHINESE);
+    expect(unavailableResearch.json().message).toContain('会议插件');
+
+    const unavailableMeetings = await app.inject({ url: '/api/v1/meetings' });
+    expect(unavailableMeetings.statusCode).toBe(503);
+    expect(unavailableMeetings.json().message).toMatch(CHINESE);
+
+    const invalidCursor = await app.inject({
+      url: '/api/v1/sessions/s-1/meeting?afterSource=abc'
+    });
+    expect(invalidCursor.statusCode).toBe(400);
+    expect(invalidCursor.json().message).toMatch(CHINESE);
+
+    const crossOrigin = await app.inject({
+      method: 'POST',
+      url: '/api/v1/sessions/s-1/meeting',
+      payload: {}
+    });
+    expect(crossOrigin.statusCode).toBe(403);
+    expect(crossOrigin.json().error.message).toMatch(CHINESE);
+
+    service = {
+      overview: async () => ({}),
+      catalog: async () => ({}),
+      get: async () => ({ meeting: null }),
+      command: async () => {
+        throw new DocumentError('document_not_found', 'missing document');
+      },
+      withAction: async () => ({}),
+      notices: async () => [],
+      context: async () => {
+        throw Object.assign(new Error('unavailable'), { statusCode: 503 });
+      }
+    };
+    const documentMissing = await app.inject({
+      method: 'POST',
+      url: '/api/v1/sessions/s-1/meeting',
+      headers: { host: 'localhost', origin: 'http://localhost' },
+      payload: {}
+    });
+    expect(documentMissing.statusCode).toBe(404);
+    expect(documentMissing.json().message).toMatch(CHINESE);
+
+    actor = null;
+    await expect(
+      meetings.withAction({} as never, 's', {} as never, async () => undefined)
+    ).rejects.toMatchObject({ statusCode: 401, message: expect.stringMatching(CHINESE) });
+
+    service = undefined;
+    await expect(meetings.notices(actor, 's-1')).resolves.toEqual([]);
+    await expect(meetings.context(actor, 's-1')).resolves.toEqual([]);
+  });
+
+  it('localizes session event route refusals', async () => {
+    const store = new InMemorySessionStore(createMemorySessionCore());
+    const scope = { tenantId: 'tenant-stream' };
+    await store.createSession({
+      ...scope,
+      sessionId: 'stream-session',
+      workspaceId: 'ws',
+      ownerType: 'human',
+      ownerId: 'owner',
+      title: 'stream',
+      now: new Date()
+    });
+    await store.addMembership({
+      ...scope,
+      sessionId: 'stream-session',
+      principalType: 'human',
+      principalId: 'viewer',
+      role: 'viewer',
+      historyGrant: true,
+      now: new Date()
+    });
+    const reader = new SessionEventReader({ store });
+    const projection = new SessionItemProjection({ store });
+    const hub = new SessionPreviewHub();
+    let actor: { tenantId: string; userId: string } | null = null;
+    const app = makeApp();
+    registerSessionEventRoutes(app, {
+      application: allowedSessionApplication,
+      store,
+      reader,
+      projection,
+      hub,
+      resolveActor: () => actor,
+      pollIntervalMs: 10,
+      maxStreams: 0
+    });
+
+    const memoryAnonymous = await app.inject({
+      url: '/api/v1/sessions/stream-session/memory-calls/item-1'
+    });
+    expect(memoryAnonymous.statusCode).toBe(401);
+    assertChineseError(memoryAnonymous.json(), 'authentication_required');
+
+    const statsAnonymous = await app.inject({
+      url: '/api/v1/sessions/stream-session/context-statistics'
+    });
+    expect(statsAnonymous.statusCode).toBe(401);
+    assertChineseError(statsAnonymous.json(), 'authentication_required');
+
+    const attentionAnonymous = await app.inject({ url: '/api/v1/session-attention' });
+    expect(attentionAnonymous.statusCode).toBe(401);
+    assertChineseError(attentionAnonymous.json(), 'AUTHENTICATION_REQUIRED');
+
+    const eventsAnonymous = await app.inject({
+      url: '/api/v1/sessions/stream-session/events'
+    });
+    expect(eventsAnonymous.statusCode).toBe(401);
+    assertChineseError(eventsAnonymous.json(), 'AUTHENTICATION_REQUIRED');
+
+    const itemsAnonymous = await app.inject({
+      url: '/api/v1/sessions/stream-session/items'
+    });
+    expect(itemsAnonymous.statusCode).toBe(401);
+    assertChineseError(itemsAnonymous.json(), 'AUTHENTICATION_REQUIRED');
+
+    actor = { tenantId: 'tenant-stream', userId: 'viewer' };
+    const memoryUnavailable = await app.inject({
+      url: '/api/v1/sessions/stream-session/memory-calls/item-1'
+    });
+    expect(memoryUnavailable.statusCode).toBe(503);
+    assertChineseError(memoryUnavailable.json(), 'memory_call_unavailable');
+
+    const missingSession = await app.inject({
+      url: '/api/v1/sessions/missing/context-statistics'
+    });
+    expect(missingSession.statusCode).toBe(404);
+    assertChineseError(missingSession.json(), 'session_not_found');
+
+    const duplicateQuery = await app.inject({
+      url: '/api/v1/session-attention?cursor=1&cursor=2'
+    });
+    expect(duplicateQuery.statusCode).toBe(400);
+    assertChineseError(duplicateQuery.json(), 'invalid_query');
+
+    const tooMany = await app.inject({
+      url: `/api/v1/session-attention?sessionIds=${Array.from({ length: 201 }, (_, i) => `s${i}`).join(',')}`
+    });
+    expect(tooMany.statusCode).toBe(400);
+    assertChineseError(tooMany.json(), 'invalid_session_filter');
+
+    const badCursor = await app.inject({
+      url: '/api/v1/sessions/stream-session/events?previewSeq=abc'
+    });
+    expect(badCursor.statusCode).toBe(400);
+    assertChineseError(badCursor.json(), 'invalid_preview_cursor');
+
+    const streamLimit = await app.inject({
+      url: '/api/v1/sessions/stream-session/events?stream=1'
+    });
+    expect(streamLimit.statusCode).toBe(503);
+    assertChineseError(streamLimit.json(), 'STREAM_LIMIT');
+
+    const badItems = await app.inject({
+      url: '/api/v1/sessions/stream-session/items?limit=abc'
+    });
+    expect(badItems.statusCode).toBe(400);
+    assertChineseError(badItems.json(), 'invalid_query');
+
+    actor = { tenantId: 'tenant-stream', userId: 'stranger' };
+    const foreign = await app.inject({
+      url: '/api/v1/sessions/stream-session/context-statistics'
+    });
+    expect(foreign.statusCode).toBe(403);
+    assertChineseError(foreign.json(), 'permission_denied');
+  });
+
+  it('localizes console graph refusals', async () => {
+    expect(() => memoryConsoleGraphEndpoint('ftp://keeco.tlaic.ac.cn/mcp/linkeemem', 'ws')).toThrow(
+      CHINESE
+    );
+    expect(() =>
+      memoryConsoleGraphEndpoint('https://user:pass@keeco.tlaic.ac.cn/mcp/linkeemem', 'ws')
+    ).toThrow(CHINESE);
+    expect(() =>
+      memoryConsoleGraphEndpoint('https://keeco.tlaic.ac.cn/mcp/linkeemem', '../bad')
+    ).toThrow(CHINESE);
+    expect(() => memoryConsoleGraphEndpoint('https://keeco.tlaic.ac.cn/other', 'ws')).toThrow(
+      CHINESE
+    );
+    expect(
+      memoryConsoleGraphEndpoint('https://keeco.tlaic.ac.cn/mcp/linkeemem-enterprise', 'ws')
+    ).toBe('https://keeco.tlaic.ac.cn/linkeemem-admin/api/workspaces/ws/view/graph?full=1');
+    expect(memoryConsoleGraphEndpoint('https://keeco.tlaic.ac.cn/mcp/linkeemem', 'ws')).toBe(
+      'https://keeco.tlaic.ac.cn/linkeemem/admin/graph?full=1&workspace=ws'
+    );
+    expect(memoryConsoleGraphEndpoint('https://keeco.tlaic.ac.cn/mcp', 'ws')).toBe(
+      'https://keeco.tlaic.ac.cn/admin/graph?full=1&workspace=ws'
+    );
+
+    await expect(
+      fetchConsoleGraph(
+        {
+          endpoint: 'https://keeco.tlaic.ac.cn/admin/graph?full=1&workspace=other',
+          profile: 'ws',
+          addresses: [],
+          allowPrivateNetwork: false
+        },
+        async () => 'token'
+      )
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'console_graph_unavailable',
+      message: expect.stringMatching(CHINESE)
+    });
+  });
+
+  it('localizes interaction resource use guard refusals', async () => {
+    const app = makeApp();
+    const services = await mountInteractionServices({
+      accountParticipation: null,
+      app,
+      applicationPolicy: undefined,
+      artifacts: null,
+      composition: { mount: vi.fn() } as never,
+      computerUseComposable: null,
+      computerUseDriverFailure: null,
+      config: {
+        artifacts: {},
+        browserUse: null,
+        computerUse: null,
+        runtime: { workspaceId: 'ws' }
+      },
+      documentStore: null,
+      fileReadPolicy: null,
+      hasTenantPermission: () => false,
+      installedMcp: null,
+      installedMcpStore: null,
+      interactionPermissionBoundary: null,
+      mcpInputDecisions: null,
+      monitor: { record: vi.fn() } as never,
+      notifications: null,
+      pool: null,
+      product: {
+        mcpAdmin: vi.fn(),
+        files: vi.fn(),
+        documentCollaboration: vi.fn()
+      },
+      runStore: null,
+      runtime: { harness: { capabilityCatalog: { list: vi.fn() } } }
+    } as never);
+    await expect(
+      services.resourceUseGuard({ subjectId: 'user-1', resourceId: 'missing-resource' })
+    ).resolves.toEqual({
+      refused: {
+        code: 'authorization_revoked',
+        message: expect.stringMatching(CHINESE),
+        recovery: 'stop'
+      }
+    });
+  });
+});
+
+describe('localized gateway and model catalog API messages', () => {
+  const gatewayKeys = (overrides: Record<string, unknown> = {}) => ({
+    verify: vi.fn(async (token: string) => {
+      if (token !== 'gk_valid') throw new Error('gateway_key_invalid');
+      return {
+        id: 'key_1',
+        tenantId: 'tenant-a',
+        name: 'test key',
+        tokenPreview: 'gk_test…',
+        status: 'active',
+        userId: 'user-1',
+        serviceAccountId: null,
+        scopes: {},
+        recoverable: true,
+        ...overrides
+      };
+    })
+  });
+  const authz = { authorization: 'Bearer gk_valid' };
+
+  it('localizes gateway key policy helpers', () => {
+    const thrown = (fn: () => unknown) => {
+      try {
+        fn();
+      } catch (error) {
+        return error as { code?: string; httpStatus?: number; message?: string };
+      }
+      return undefined;
+    };
+    expect(() => assertGatewayKeyAddress({}, null)).not.toThrow();
+    const deniedAddress = thrown(() =>
+      assertGatewayKeyAddress({ ipAllowlist: ['10.0.0.0/8'] }, '192.0.2.1')
+    );
+    expect(deniedAddress).toMatchObject({ code: 'gateway_scope_denied', httpStatus: 403 });
+    expect(deniedAddress?.message).toMatch(CHINESE);
+    expect(() => assertGatewayKeyAddress({ ipAllowlist: 'bad' }, '10.0.0.1')).toThrow(CHINESE);
+
+    expect(gatewayKeyScopeAllows({}, 'models', ['m'])).toBe(true);
+    expect(gatewayKeyScopeAllows({ models: ['*'] }, 'models', ['m'])).toBe(true);
+    expect(gatewayKeyScopeAllows({ models: ['other'] }, 'models', ['m'])).toBe(false);
+    const deniedScope = thrown(() =>
+      assertGatewayKeyScope({ models: ['other'] }, 'openai.chat', 'm')
+    );
+    expect(deniedScope).toMatchObject({ code: 'gateway_scope_denied', httpStatus: 403 });
+    expect(deniedScope?.message).toMatch(CHINESE);
+    expect(() =>
+      assertGatewayKeyScope({ models: ['m'], endpoints: ['chat'] }, 'openai.chat', 'm')
+    ).not.toThrow();
+    expect(() =>
+      assertGatewayKeyScope({ models: ['m'], endpoints: ['messages'] }, 'openai.chat', 'm')
+    ).toThrow(CHINESE);
+  });
+
+  it('localizes API key admission refusals', async () => {
+    const noKey = makeApp();
+    registerGatewayRoutes(noKey, {
+      keys: null,
+      modelCall: null,
+      listAuthorizedModels: async () => []
+    });
+    const missing = await noKey.inject({ url: '/api/llm/v1/models' });
+    expect(missing.statusCode).toBe(401);
+    assertChineseError(missing.json(), 'invalid_api_key');
+
+    const app = makeApp();
+    const keys = gatewayKeys();
+    let access:
+      | ((
+          key: { tenantId: string },
+          peer: string | null,
+          protocol?: string,
+          model?: string
+        ) => Promise<Array<{ id: string; modelId: string; name: string }>>)
+      | undefined;
+    registerGatewayRoutes(app, {
+      keys: keys as never,
+      keyAccess: async (key, peer, protocol, model) =>
+        access ? access(key, peer, protocol, model) : [],
+      modelCall: vi.fn(async () => ({ content: 'ok' })),
+      listAuthorizedModels: async () => [{ id: 'keeco/test', name: 'Test Model' }]
+    });
+    const badKey = await app.inject({
+      url: '/api/llm/v1/models',
+      headers: { authorization: 'Bearer gk_wrong' }
+    });
+    expect(badKey.statusCode).toBe(401);
+    assertChineseError(badKey.json(), 'invalid_api_key');
+
+    keys.verify.mockResolvedValueOnce({
+      id: 'key_1',
+      tenantId: 'tenant-a',
+      name: 'test key',
+      tokenPreview: 'gk_test…',
+      status: 'active',
+      userId: 'user-1',
+      serviceAccountId: null,
+      scopes: { ipAllowlist: ['10.0.0.0/8'] },
+      recoverable: true
+    } as never);
+    const addressDenied = await app.inject({
+      url: '/api/llm/v1/models',
+      headers: authz
+    });
+    expect(addressDenied.statusCode).toBe(403);
+    assertChineseError(addressDenied.json(), 'gateway_scope_denied');
+
+    keys.verify.mockResolvedValueOnce({
+      id: 'key_1',
+      tenantId: 'tenant-a',
+      name: 'test key',
+      tokenPreview: 'gk_test…',
+      status: 'active',
+      userId: '',
+      serviceAccountId: null,
+      scopes: {},
+      recoverable: true
+    } as never);
+    const noSubject = await app.inject({ url: '/api/llm/v1/models', headers: authz });
+    expect(noSubject.statusCode).toBe(401);
+    assertChineseError(noSubject.json(), 'invalid_api_key');
+
+    access = async () => [{ id: 'uuid-model-1', modelId: 'keeco/test', name: 'Test Model' }];
+    const scoped = await app.inject({ url: '/api/llm/v1/models', headers: authz });
+    expect(scoped.statusCode, scoped.body).toBe(200);
+    expect(scoped.json().data).toEqual([
+      { id: 'keeco/test', object: 'model', owned_by: 'keeco', created: 0 }
+    ]);
+
+    access = async () => [];
+    const notGranted = await app.inject({ url: '/api/llm/v1/models', headers: authz });
+    expect(notGranted.statusCode).toBe(200);
+    expect(notGranted.json().data).toEqual([]);
+    access = async () => [{ id: 'uuid-model-1', modelId: 'keeco/test', name: 'Test Model' }];
+
+    keys.verify.mockRejectedValueOnce(new Error('revoked'));
+    const chat = await app.inject({
+      method: 'POST',
+      url: '/api/llm/v1/chat/completions',
+      headers: authz,
+      payload: { model: 'keeco/test', messages: [{ role: 'user', content: 'hi' }] }
+    });
+    expect(chat.statusCode).toBe(401);
+    assertChineseError(chat.json(), 'invalid_api_key');
+
+    keys.verify.mockResolvedValueOnce({
+      id: 'key_other',
+      tenantId: 'tenant-a',
+      name: 'test key',
+      tokenPreview: 'gk_test…',
+      status: 'active',
+      userId: 'user-1',
+      serviceAccountId: null,
+      scopes: {},
+      recoverable: true
+    } as never);
+    const changedOwner = await app.inject({
+      method: 'POST',
+      url: '/api/llm/v1/chat/completions',
+      headers: authz,
+      payload: { model: 'keeco/test', messages: [{ role: 'user', content: 'hi' }] }
+    });
+    expect(changedOwner.statusCode).toBe(401);
+    assertChineseError(changedOwner.json(), 'invalid_api_key');
+
+    const scopedKey = {
+      id: 'key_1',
+      tenantId: 'tenant-a',
+      name: 'test key',
+      tokenPreview: 'gk_test…',
+      status: 'active',
+      userId: 'user-1',
+      serviceAccountId: null,
+      scopes: { models: ['other'] },
+      recoverable: true
+    };
+    keys.verify.mockResolvedValueOnce(scopedKey as never);
+    keys.verify.mockResolvedValueOnce(scopedKey as never);
+    const scopeDenied = await app.inject({
+      method: 'POST',
+      url: '/api/llm/v1/chat/completions',
+      headers: authz,
+      payload: { model: 'keeco/test', messages: [{ role: 'user', content: 'hi' }] }
+    });
+    expect(scopeDenied.statusCode).toBe(403);
+    assertChineseError(scopeDenied.json(), 'gateway_scope_denied');
+
+    keys.verify.mockResolvedValueOnce({
+      id: 'key_1',
+      tenantId: 'tenant-a',
+      name: 'test key',
+      tokenPreview: 'gk_test…',
+      status: 'active',
+      userId: 'user-1',
+      serviceAccountId: null,
+      scopes: {},
+      recoverable: true
+    } as never);
+    access = async () => [];
+    const accessRevoked = await app.inject({
+      method: 'POST',
+      url: '/api/llm/v1/chat/completions',
+      headers: authz,
+      payload: { model: 'keeco/test', messages: [{ role: 'user', content: 'hi' }] }
+    });
+    expect(accessRevoked.statusCode).toBe(403);
+    assertChineseError(accessRevoked.json(), 'gateway_scope_denied');
+  });
+
+  it('localizes API-key gateway inference route refusals', async () => {
+    const keys = gatewayKeys();
+    const app = makeApp();
+    registerGatewayRoutes(app, {
+      keys: keys as never,
+      modelCall: null,
+      listAuthorizedModels: async () => [{ id: 'keeco/test', name: 'Test Model' }]
+    });
+    const unavailable = await app.inject({
+      method: 'POST',
+      url: '/api/llm/v1/chat/completions',
+      headers: authz,
+      payload: { model: 'keeco/test', messages: [{ role: 'user', content: 'hi' }] }
+    });
+    expect(unavailable.statusCode).toBe(503);
+    assertChineseError(unavailable.json(), 'model_dispatch_unavailable');
+
+    const methodNotAllowed = await app.inject({
+      url: '/api/llm/v1/chat/completions',
+      headers: authz
+    });
+    expect(methodNotAllowed.statusCode).toBe(405);
+    assertChineseError(methodNotAllowed.json(), 'method_not_allowed');
+
+    const geminiGet = await app.inject({
+      url: '/api/llm/v1/models/gemini-pro',
+      headers: authz
+    });
+    expect(geminiGet.statusCode).toBe(405);
+    assertChineseError(geminiGet.json(), 'method_not_allowed');
+
+    const badGemini = await app.inject({
+      method: 'POST',
+      url: '/api/llm/v1/models/gemini-pro',
+      headers: authz,
+      payload: {}
+    });
+    expect(badGemini.statusCode).toBe(400);
+    assertChineseError(badGemini.json(), 'invalid_request');
+
+    for (const url of ['/api/llm/anthropic', '/api/llm/anthropic/v1']) {
+      const missing = await app.inject({ url, headers: authz });
+      expect(missing.statusCode).toBe(404);
+      assertChineseError(missing.json(), 'not_found');
+    }
+    const mediaUnavailable = await app.inject({
+      method: 'POST',
+      url: '/api/llm/v1/images/generations',
+      headers: authz,
+      payload: {}
+    });
+    expect(mediaUnavailable.statusCode).toBe(503);
+    assertChineseError(mediaUnavailable.json(), 'gateway_protocol_unavailable');
+    const responses = await app.inject({
+      method: 'POST',
+      url: '/api/llm/v1/responses',
+      headers: authz,
+      payload: { model: 'keeco/test' }
+    });
+    expect(responses.statusCode).toBe(503);
+    assertChineseError(responses.json(), 'gateway_protocol_unavailable');
+
+    const modelCall = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValue({ content: 'secret reply' });
+    const policy = gatewaySecurityPolicySchema.parse({ systemPrompt: '' });
+    const strictPolicy = gatewaySecurityPolicySchema.parse({
+      systemPrompt: '',
+      dlpEnabled: true,
+      dlpRules: [{ name: 'r', pattern: 'secret', kind: 'contains' }]
+    });
+    let activePolicy: unknown = null;
+    const callable = makeApp();
+    registerGatewayRoutes(callable, {
+      keys: keys as never,
+      modelCall,
+      securityPolicies: {
+        get: async () => activePolicy
+      } as never,
+      listAuthorizedModels: async () => [{ id: 'keeco/test', name: 'Test Model' }]
+    });
+    const missingModel = await callable.inject({
+      method: 'POST',
+      url: '/api/llm/v1/chat/completions',
+      headers: authz,
+      payload: { messages: [{ role: 'user', content: 'hi' }] }
+    });
+    expect(missingModel.statusCode).toBe(400);
+    assertChineseError(missingModel.json(), 'invalid_request');
+
+    const missingMessages = await callable.inject({
+      method: 'POST',
+      url: '/api/llm/v1/chat/completions',
+      headers: authz,
+      payload: { model: 'keeco/test', messages: [] }
+    });
+    expect(missingMessages.statusCode).toBe(400);
+    assertChineseError(missingMessages.json(), 'invalid_request');
+
+    activePolicy = { tenantId: 'tenant-a', ...strictPolicy };
+    const policyDenied = await callable.inject({
+      method: 'POST',
+      url: '/api/llm/v1/chat/completions',
+      headers: authz,
+      payload: { model: 'keeco/test', messages: [{ role: 'user', content: 'secret' }] }
+    });
+    expect(policyDenied.statusCode).toBe(403);
+    assertChineseError(policyDenied.json(), 'security_rule_denied');
+    activePolicy = null;
+
+    const stream = await callable.inject({
+      method: 'POST',
+      url: '/api/llm/v1/chat/completions',
+      headers: authz,
+      payload: { model: 'keeco/test', messages: [{ role: 'user', content: 'hi' }], stream: true }
+    });
+    expect(stream.statusCode).toBe(503);
+    assertChineseError(stream.json(), 'gateway_protocol_unavailable');
+
+    const failed = await callable.inject({
+      method: 'POST',
+      url: '/api/llm/v1/chat/completions',
+      headers: authz,
+      payload: { model: 'keeco/test', messages: [{ role: 'user', content: 'hi' }] }
+    });
+    expect(failed.statusCode).toBe(502);
+    assertChineseError(failed.json(), 'model_dispatch_failed');
+
+    activePolicy = { tenantId: 'tenant-a', ...strictPolicy };
+    const outputDenied = await callable.inject({
+      method: 'POST',
+      url: '/api/llm/v1/chat/completions',
+      headers: authz,
+      payload: { model: 'keeco/test', messages: [{ role: 'user', content: 'hi' }] }
+    });
+    expect(outputDenied.statusCode).toBe(403);
+    assertChineseError(outputDenied.json(), 'security_rule_denied');
+    activePolicy = { tenantId: 'tenant-a', ...policy };
+
+    const refusedByKey = vi
+      .fn()
+      .mockRejectedValue(
+        Object.assign(new Error('scope'), { httpStatus: 403, code: 'gateway_scope_denied' })
+      );
+    const refusedApp = makeApp();
+    registerGatewayRoutes(refusedApp, {
+      keys: keys as never,
+      modelCall: refusedByKey,
+      listAuthorizedModels: async () => [{ id: 'keeco/test', name: 'Test Model' }]
+    });
+    const keyRefusal = await refusedApp.inject({
+      method: 'POST',
+      url: '/api/llm/v1/chat/completions',
+      headers: authz,
+      payload: { model: 'keeco/test', messages: [{ role: 'user', content: 'hi' }] }
+    });
+    expect(keyRefusal.statusCode).toBe(403);
+    assertChineseError(keyRefusal.json(), 'gateway_scope_denied');
+  });
+
+  it('localizes native gateway inference and media refusals', async () => {
+    const app = makeApp();
+    const actor = {
+      tenantId: 'tenant-a',
+      userId: 'user-1',
+      authorizeModel: async () => undefined
+    };
+    app.post('/test/native', async (request, reply) => {
+      const target = (request.query as { protocol?: string }).protocol ?? 'openai.chat';
+      return nativeGatewayInference(request, reply, actor, { nativeCall: null }, target);
+    });
+    const unavailable = await app.inject({
+      method: 'POST',
+      url: '/test/native',
+      payload: { model: 'm' }
+    });
+    expect(unavailable.statusCode).toBe(503);
+    assertChineseError(unavailable.json(), 'gateway_protocol_unavailable');
+
+    const media = makeApp();
+    registerNativeMediaRoutes(media, '/api/test', async () => actor, { nativeCall: null });
+    const mediaUnavailable = await media.inject({
+      method: 'POST',
+      url: '/api/test/images/generations',
+      payload: { model: 'm' }
+    });
+    expect(mediaUnavailable.statusCode).toBe(503);
+    assertChineseError(mediaUnavailable.json(), 'gateway_protocol_unavailable');
+
+    const nativeCall = vi
+      .fn()
+      .mockRejectedValueOnce(
+        Object.assign(new Error('quota'), { code: 'monthly_quota_exceeded', httpStatus: 429 })
+      )
+      .mockRejectedValueOnce(
+        Object.assign(new Error('bad'), { httpStatus: 400, code: 'bad_request' })
+      )
+      .mockRejectedValueOnce(Object.assign(new Error('plain'), { httpStatus: 500 }))
+      .mockImplementation(async () => ({
+        status: 200,
+        headers: {},
+        body: new Response('secret output').body!
+      }));
+    const policy = gatewaySecurityPolicySchema.parse({ systemPrompt: '' });
+    const dlp = gatewaySecurityPolicySchema.parse({
+      systemPrompt: '',
+      dlpEnabled: true,
+      dlpRules: [{ name: 'r', pattern: 'secret', kind: 'contains' }]
+    });
+    let activePolicy: unknown = null;
+    const callable = makeApp();
+    callable.post('/test/native', async (request, reply) =>
+      nativeGatewayInference(
+        request,
+        reply,
+        actor,
+        { nativeCall, securityPolicies: { get: async () => activePolicy } as never },
+        'openai.chat'
+      )
+    );
+    const missingModel = await callable.inject({
+      method: 'POST',
+      url: '/test/native',
+      payload: {}
+    });
+    expect(missingModel.statusCode).toBe(400);
+    assertChineseError(missingModel.json(), 'invalid_request');
+
+    const invalidBody = await callable.inject({
+      method: 'POST',
+      url: '/test/native',
+      headers: { 'content-type': 'text/plain' },
+      payload: 'not-json'
+    });
+    expect(invalidBody.statusCode).toBe(400);
+    assertChineseError(invalidBody.json(), 'invalid_request');
+
+    const quota = await callable.inject({
+      method: 'POST',
+      url: '/test/native',
+      payload: { model: 'm' }
+    });
+    expect(quota.statusCode).toBe(429);
+    assertChineseError(quota.json(), 'monthly_quota_exceeded');
+    expect(quota.headers['retry-after']).toBeUndefined();
+
+    const bad = await callable.inject({
+      method: 'POST',
+      url: '/test/native',
+      payload: { model: 'm' }
+    });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().error.code).toBe('bad_request');
+    expect(bad.json().error.message).toMatch(CHINESE);
+
+    const plain = await callable.inject({
+      method: 'POST',
+      url: '/test/native',
+      payload: { model: 'm' }
+    });
+    expect(plain.statusCode).toBe(500);
+    assertChineseError(plain.json(), 'model_dispatch_failed');
+
+    activePolicy = { tenantId: 'tenant-a', ...dlp };
+    const outputDenied = await callable.inject({
+      method: 'POST',
+      url: '/test/native',
+      payload: { model: 'm' }
+    });
+    expect(outputDenied.statusCode).toBe(403);
+    assertChineseError(outputDenied.json(), 'security_rule_denied');
+
+    activePolicy = { tenantId: 'tenant-a', ...policy };
+    const policyDenied = await callable.inject({
+      method: 'POST',
+      url: '/test/native',
+      payload: { model: 'm', messages: [{ role: 'user', content: 'secret' }] }
+    });
+    expect(policyDenied.statusCode).toBe(200);
+  });
+
+  it('localizes native video route refusals', async () => {
+    const actor = { tenantId: 'tenant-a', userId: 'user-1' };
+    const unavailable = makeApp();
+    registerNativeVideoRoutes(unavailable, '/api/test', async () => actor, {});
+    const missing = await unavailable.inject({
+      method: 'POST',
+      url: '/api/test/videos',
+      payload: { model: 'm' }
+    });
+    expect(missing.statusCode).toBe(503);
+    assertChineseError(missing.json(), 'video_gateway_unavailable');
+
+    const create = vi
+      .fn()
+      .mockRejectedValueOnce(new VideoJobError('invalid_video_request', 400))
+      .mockRejectedValueOnce(new VideoJobError('video_not_found', 404));
+    const app = makeApp();
+    registerNativeVideoRoutes(app, '/api/test', async () => actor, {
+      videoGateway: {
+        create,
+        list: async () => [],
+        get: async () => {
+          throw new VideoJobError('video_not_found', 404);
+        },
+        cancel: async () => {
+          throw new VideoJobError('video_not_found', 404);
+        },
+        content: async () => {
+          throw new VideoJobError('video_not_found', 404);
+        }
+      } as never
+    });
+    const invalid = await app.inject({
+      method: 'POST',
+      url: '/api/test/videos',
+      payload: { model: 'm' }
+    });
+    expect(invalid.statusCode).toBe(400);
+    assertChineseError(invalid.json(), 'invalid_video_request');
+
+    const missingJob = await app.inject({
+      method: 'POST',
+      url: '/api/test/videos',
+      payload: { model: 'm' }
+    });
+    expect(missingJob.statusCode).toBe(404);
+    expect(missingJob.json().error.code).toBe('video_not_found');
+    expect(missingJob.json().error.message).toMatch(CHINESE);
+
+    const notFound = await app.inject({ url: '/api/test/videos/job-1' });
+    expect(notFound.statusCode).toBe(404);
+    expect(notFound.json().error.code).toBe('video_not_found');
+    expect(notFound.json().error.message).toMatch(CHINESE);
+  });
+
+  it('localizes self-service gateway session refusals', async () => {
+    const app = makeApp();
+    let actor: { tenantId: string; userId: string } | null = null;
+    registerSelfGatewayRoutes(app, {
+      pool: null as never,
+      keys: null,
+      modelCall: null,
+      listAuthorizedModels: async () => [],
+      resolveActor: () => actor
+    });
+    const anonymous = await app.inject({ url: '/api/self/v1/gateway/models' });
+    expect(anonymous.statusCode).toBe(401);
+    assertChineseError(anonymous.json(), 'authentication_required');
+
+    const history = await app.inject({ url: '/api/self/v1/gateway/chat/completions' });
+    expect(history.statusCode).toBe(503);
+    assertChineseError(history.json(), 'gateway_history_unavailable');
+
+    actor = { tenantId: 'tenant-a', userId: 'user-1' };
+    const unavailable = await app.inject({
+      method: 'POST',
+      url: '/api/self/v1/gateway/chat/completions',
+      payload: { model: 'm', messages: [{ role: 'user', content: 'hi' }] }
+    });
+    expect(unavailable.statusCode).toBe(503);
+    assertChineseError(unavailable.json(), 'model_dispatch_unavailable');
+
+    for (const url of [
+      '/api/self/v1/gateway',
+      '/api/self/v1/gateway/anthropic/messages',
+      '/api/self/v1/gateway/responses'
+    ]) {
+      const response = await app.inject({ url });
+      expect(response.statusCode).toBe(405);
+      assertChineseError(response.json(), 'method_not_allowed');
+    }
+    const modelGet = await app.inject({ url: '/api/self/v1/gateway/models/m1' });
+    expect(modelGet.statusCode).toBe(405);
+    assertChineseError(modelGet.json(), 'method_not_allowed');
+    const badGemini = await app.inject({
+      method: 'POST',
+      url: '/api/self/v1/gateway/models/m1',
+      payload: {}
+    });
+    expect(badGemini.statusCode).toBe(400);
+    assertChineseError(badGemini.json(), 'invalid_request');
+    const nativeUnavailable = await app.inject({
+      method: 'POST',
+      url: '/api/self/v1/gateway/responses',
+      payload: { model: 'm' }
+    });
+    expect(nativeUnavailable.statusCode).toBe(503);
+    assertChineseError(nativeUnavailable.json(), 'gateway_protocol_unavailable');
+
+    const keyless = makeApp();
+    registerSelfGatewayRoutes(keyless, {
+      pool: { query: async () => ({ rows: [] }) } as never,
+      keys: null,
+      modelCall: null,
+      listAuthorizedModels: async () => [],
+      resolveActor: () => ({ tenantId: 'tenant-a', userId: 'user-1' })
+    });
+    const ownerUnavailable = await keyless.inject({ url: '/api/self/v1/gateway/api-keys' });
+    expect(ownerUnavailable.statusCode).toBe(403);
+    assertChineseError(ownerUnavailable.json(), 'gateway_unavailable');
+
+    const redeem = await keyless.inject({
+      method: 'POST',
+      url: '/api/llm/v1/key-transfer/redeem',
+      payload: {}
+    });
+    expect(redeem.statusCode).toBe(410);
+    assertChineseError(redeem.json(), 'gateway_key_transfer_unavailable');
+  });
+
+  it('localizes self-service gateway chat and key management refusals', async () => {
+    const keys = {
+      verify: vi.fn(async () => {
+        throw new Error('unused');
+      }),
+      canSeal: true,
+      list: vi.fn(async () => []),
+      create: vi.fn(async () => ({ key: { id: 'k', name: 'n', status: 'active' } })),
+      issueTransfer: vi.fn(async () => ({ ticket: 't' })),
+      cancelTransfer: vi.fn(async () => true),
+      copy: vi.fn(async () => 'token'),
+      revoke: vi.fn(async () => ({ id: 'k', name: 'n', status: 'revoked' })),
+      rotate: vi.fn(async () => ({ key: { id: 'k', name: 'n', status: 'active' } })),
+      redeemTransfer: vi.fn(async () => {
+        throw new GatewayKeyError('gateway_key_not_found', 'missing');
+      })
+    };
+    const pool = {
+      query: async (sql: string) => ({
+        rows: sql.includes('AS account_id')
+          ? [{ account_id: 'account-a', owner_user_id: 'user-1', authentication_mode: 'account' }]
+          : []
+      })
+    };
+    const modelCall = vi.fn(async () => ({ content: 'ok' }));
+    const app = makeApp();
+    registerSelfGatewayRoutes(app, {
+      pool: pool as never,
+      keys: keys as never,
+      keyCatalog: async () => [{ id: 'm-id', modelId: 'model-a', name: 'Model A', provider: 'p' }],
+      modelCall,
+      listAuthorizedModels: async () => [{ id: 'model-a', name: 'Model A' }],
+      resolveActor: () => ({ tenantId: 'tenant-a', userId: 'user-1' }),
+      auditCopy: async () => undefined
+    });
+    const invalidKeyBody = await app.inject({
+      method: 'POST',
+      url: '/api/self/v1/gateway/api-keys',
+      payload: {}
+    });
+    expect(invalidKeyBody.statusCode).toBe(400);
+    assertChineseError(invalidKeyBody.json(), 'invalid_key_scopes');
+
+    const missingModel = await app.inject({
+      method: 'POST',
+      url: '/api/self/v1/gateway/chat/completions',
+      payload: { messages: [{ role: 'user', content: 'hi' }] }
+    });
+    expect(missingModel.statusCode).toBe(400);
+    assertChineseError(missingModel.json(), 'invalid_request');
+    const missingMessages = await app.inject({
+      method: 'POST',
+      url: '/api/self/v1/gateway/chat/completions',
+      payload: { model: 'model-a', messages: [] }
+    });
+    expect(missingMessages.statusCode).toBe(400);
+    assertChineseError(missingMessages.json(), 'invalid_request');
+
+    const stream = await app.inject({
+      method: 'POST',
+      url: '/api/self/v1/gateway/chat/completions',
+      payload: { model: 'model-a', messages: [{ role: 'user', content: 'hi' }], stream: true }
+    });
+    expect(stream.statusCode).toBe(503);
+    assertChineseError(stream.json(), 'gateway_protocol_unavailable');
+
+    const dlp = gatewaySecurityPolicySchema.parse({
+      systemPrompt: '',
+      dlpEnabled: true,
+      dlpRules: [{ name: 'r', pattern: 'secret', kind: 'contains' }]
+    });
+    const dlpApp = makeApp();
+    registerSelfGatewayRoutes(dlpApp, {
+      pool: pool as never,
+      keys: keys as never,
+      keyCatalog: async () => [],
+      securityPolicies: { get: async () => ({ tenantId: 'tenant-a', ...dlp }) } as never,
+      modelCall: async () => ({ content: 'secret reply' }),
+      listAuthorizedModels: async () => [],
+      resolveActor: () => ({ tenantId: 'tenant-a', userId: 'user-1' })
+    });
+    const outputDenied = await dlpApp.inject({
+      method: 'POST',
+      url: '/api/self/v1/gateway/chat/completions',
+      payload: { model: 'model-a', messages: [{ role: 'user', content: 'hi' }] }
+    });
+    expect(outputDenied.statusCode).toBe(403);
+    assertChineseError(outputDenied.json(), 'security_rule_denied');
+    const requestDenied = await dlpApp.inject({
+      method: 'POST',
+      url: '/api/self/v1/gateway/chat/completions',
+      payload: { model: 'model-a', messages: [{ role: 'user', content: 'secret' }] }
+    });
+    expect(requestDenied.statusCode).toBe(403);
+    assertChineseError(requestDenied.json(), 'security_rule_denied');
+
+    const failingApp = makeApp();
+    registerSelfGatewayRoutes(failingApp, {
+      pool: pool as never,
+      keys: keys as never,
+      keyCatalog: async () => [],
+      modelCall: async () => {
+        throw new Error('boom');
+      },
+      listAuthorizedModels: async () => [],
+      resolveActor: () => ({ tenantId: 'tenant-a', userId: 'user-1' })
+    });
+    const dispatchFailed = await failingApp.inject({
+      method: 'POST',
+      url: '/api/self/v1/gateway/chat/completions',
+      payload: { model: 'model-a', messages: [{ role: 'user', content: 'hi' }] }
+    });
+    expect(dispatchFailed.statusCode).toBe(502);
+    assertChineseError(dispatchFailed.json(), 'model_dispatch_failed');
+
+    const badId = await app.inject({
+      method: 'POST',
+      url: '/api/self/v1/gateway/api-keys/delete?id=not-a-uuid',
+      payload: {}
+    });
+    expect(badId.statusCode).toBe(400);
+    assertChineseError(badId.json(), 'invalid_request');
+
+    const badOrigin = await app.inject({
+      method: 'POST',
+      url: '/api/self/v1/gateway/api-keys/transfer?id=018f4a50-0000-7000-8000-000000000001',
+      headers: { host: 'keeco.example', origin: 'http://evil.example' },
+      payload: {}
+    });
+    expect(badOrigin.statusCode).toBe(403);
+    assertChineseError(badOrigin.json(), 'origin_mismatch');
+
+    const badTransferBody = await app.inject({
+      method: 'POST',
+      url: '/api/self/v1/gateway/api-keys/transfer?id=018f4a50-0000-7000-8000-000000000001',
+      headers: { host: 'keeco.example', origin: 'https://keeco.example' },
+      payload: { unexpected: 1 }
+    });
+    expect(badTransferBody.statusCode).toBe(400);
+    assertChineseError(badTransferBody.json(), 'invalid_request');
+
+    const badTicket = await app.inject({
+      method: 'POST',
+      url: '/api/self/v1/gateway/api-keys/transfer/cancel?id=018f4a50-0000-7000-8000-000000000001',
+      headers: { host: 'keeco.example', origin: 'https://keeco.example' },
+      payload: {}
+    });
+    expect(badTicket.statusCode).toBe(400);
+    assertChineseError(badTicket.json(), 'invalid_request');
+
+    const keyNotFound = await app.inject({
+      method: 'POST',
+      url: '/api/self/v1/gateway/api-keys/delete?id=018f4a50-0000-7000-8000-000000000001',
+      payload: {}
+    });
+    expect(keyNotFound.statusCode).toBe(404);
+    assertChineseError(keyNotFound.json(), 'gateway_key_not_found');
+
+    const rotatedWithoutSeal = makeApp();
+    keys.canSeal = false;
+    registerSelfGatewayRoutes(rotatedWithoutSeal, {
+      pool: pool as never,
+      keys: keys as never,
+      keyCatalog: async () => [
+        {
+          id: '018f4a50-0000-7000-8000-000000000001',
+          modelId: 'model-a',
+          name: 'Model A',
+          provider: 'p'
+        }
+      ],
+      modelCall,
+      listAuthorizedModels: async () => [],
+      resolveActor: () => ({ tenantId: 'tenant-a', userId: 'user-1' }),
+      auditCopy: async () => undefined
+    });
+    const createUnavailable = await rotatedWithoutSeal.inject({
+      method: 'POST',
+      url: '/api/self/v1/gateway/api-keys',
+      payload: {
+        name: 'Key',
+        modelScope: ['018f4a50-0000-7000-8000-000000000001'],
+        expiresAt: null
+      }
+    });
+    expect(createUnavailable.statusCode).toBe(503);
+    assertChineseError(createUnavailable.json(), 'gateway_unavailable');
+    keys.canSeal = true;
+
+    const scopeDenied = makeApp();
+    registerSelfGatewayRoutes(scopeDenied, {
+      pool: pool as never,
+      keys: keys as never,
+      keyCatalog: async () => [],
+      modelCall,
+      listAuthorizedModels: async () => [],
+      resolveActor: () => ({ tenantId: 'tenant-a', userId: 'user-1' })
+    });
+    const scopeRefused = await scopeDenied.inject({
+      method: 'POST',
+      url: '/api/self/v1/gateway/api-keys',
+      payload: {
+        name: 'Key',
+        modelScope: ['018f4a50-0000-7000-8000-000000000001'],
+        expiresAt: null
+      }
+    });
+    expect(scopeRefused.statusCode).toBe(403);
+    assertChineseError(scopeRefused.json(), 'gateway_scope_denied');
+
+    const redeemApp = makeApp();
+    registerSelfGatewayRoutes(redeemApp, {
+      pool: pool as never,
+      keys: keys as never,
+      keyCatalog: async () => [],
+      modelCall,
+      listAuthorizedModels: async () => [],
+      resolveActor: () => ({ tenantId: 'tenant-a', userId: 'user-1' }),
+      auditCopy: async () => undefined
+    });
+    const redeemInvalid = await redeemApp.inject({
+      method: 'POST',
+      url: '/api/llm/v1/key-transfer/redeem',
+      payload: { ticket: 'not-a-ticket' }
+    });
+    expect(redeemInvalid.statusCode).toBe(410);
+    assertChineseError(redeemInvalid.json(), 'gateway_key_transfer_unavailable');
+  });
+
+  it('localizes model catalog route refusals', async () => {
+    const store = new InMemoryModelCatalogStore();
+    const credentials = new ProviderCredentialResolver(
+      new SecretsBox({ masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' })
+    );
+    const probe = new ProviderProbe({ store, credentials });
+    const service = new ModelCatalogService(
+      store,
+      credentials,
+      probe,
+      new TenantScopeModelAccessPolicy(store)
+    );
+    const graphs = {
+      get: vi.fn(async () => null),
+      set: vi.fn(async () => false)
+    };
+    const app = makeApp();
+    registerModelCatalogRoutes(app, {
+      service,
+      graphs: graphs as never,
+      canEnableProviderModels: async () => false,
+      validateGrantSubject: async () => false,
+      resolveActor: (request) => {
+        const userId = request.headers['x-test-user'] as string | undefined;
+        return {
+          tenantId: 't1',
+          userId: userId ?? 'admin-1',
+          admin: (userId ?? 'admin-1') === 'admin-1'
+        };
+      }
+    });
+    const admin = { 'x-test-user': 'admin-1' };
+    const member = { 'x-test-user': 'user-a' };
+
+    const invalidScope = await app.inject({
+      url: '/api/v1/models/detail?modelId=m&scope=other',
+      headers: admin
+    });
+    expect(invalidScope.statusCode).toBe(400);
+    assertChineseError(invalidScope.json(), 'modelhub_invalid_request');
+
+    const forbiddenAdmin = await app.inject({
+      url: '/api/v1/models/catalog-default',
+      headers: member
+    });
+    expect(forbiddenAdmin.statusCode).toBe(403);
+    assertChineseError(forbiddenAdmin.json(), 'modelhub_unauthorized');
+
+    const providerExtraQuery = await app.inject({
+      method: 'POST',
+      url: '/api/v1/model-providers/usage?id=p&query=q&extra=1',
+      headers: admin,
+      payload: {}
+    });
+    expect(providerExtraQuery.statusCode).toBe(400);
+    assertChineseError(providerExtraQuery.json(), 'modelhub_invalid_request');
+
+    const providerMemberDenied = await app.inject({
+      url: '/api/v1/model-providers/interfaces',
+      headers: member
+    });
+    expect(providerMemberDenied.statusCode).toBe(403);
+    assertChineseError(providerMemberDenied.json(), 'modelhub_unauthorized');
+
+    const providerMissingId = await app.inject({
+      url: '/api/v1/model-providers/interfaces',
+      headers: admin
+    });
+    expect(providerMissingId.statusCode).toBe(400);
+    expect(providerMissingId.json().error.message).toContain('id');
+
+    const providerMissingQuery = await app.inject({
+      url: '/api/v1/model-providers/models?id=p',
+      headers: admin
+    });
+    expect(providerMissingQuery.statusCode).toBe(400);
+    expect(providerMissingQuery.json().error.message).toContain('query');
+
+    const enableInvalid = await app.inject({
+      method: 'POST',
+      url: '/api/v1/model-providers/enable?enterpriseId=t1',
+      headers: admin,
+      payload: {}
+    });
+    expect(enableInvalid.statusCode).toBe(400);
+    assertChineseError(enableInvalid.json(), 'modelhub_invalid_request');
+
+    const enableDenied = await app.inject({
+      method: 'POST',
+      url: '/api/v1/model-providers/enable?enterpriseId=t1',
+      headers: admin,
+      payload: { providerId: 'p', protocol: 'openai.chat', upstreamModelIds: ['m'] }
+    });
+    expect(enableDenied.statusCode).toBe(403);
+    assertChineseError(enableDenied.json(), 'modelhub_unauthorized');
+
+    const enableTeamInvalid = await app.inject({
+      method: 'POST',
+      url: '/api/v1/model-providers/enable-for-team?enterpriseId=t1',
+      headers: admin,
+      payload: { providerId: 'p', protocol: 'openai.chat', upstreamModelIds: ['m'] }
+    });
+    expect(enableTeamInvalid.statusCode).toBe(400);
+    assertChineseError(enableTeamInvalid.json(), 'modelhub_invalid_request');
+
+    const deleteMissing = await app.inject({
+      method: 'POST',
+      url: '/api/v1/model-providers/delete',
+      headers: admin,
+      payload: {}
+    });
+    expect(deleteMissing.statusCode).toBe(400);
+    expect(deleteMissing.json().error.message).toContain('id');
+
+    const protocolCheckMissing = await app.inject({
+      method: 'POST',
+      url: '/api/v1/model-providers/protocols/check?id=p',
+      headers: admin,
+      payload: {}
+    });
+    expect(protocolCheckMissing.statusCode).toBe(400);
+    expect(protocolCheckMissing.json().error.message).toContain('protocol');
+
+    const testConnectionInvalid = await app.inject({
+      method: 'POST',
+      url: '/api/self/v1/maas/providers/test-connection',
+      headers: member,
+      payload: {}
+    });
+    expect(testConnectionInvalid.statusCode).toBe(400);
+    assertChineseError(testConnectionInvalid.json(), 'modelhub_invalid_request');
+
+    const catalogDefaultBody = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/catalog-default',
+      headers: admin,
+      payload: {}
+    });
+    expect(catalogDefaultBody.statusCode).toBe(400);
+    expect(catalogDefaultBody.json().error.code).toBe('modelhub_invalid_request');
+
+    const graphMissing = await app.inject({
+      url: '/api/v1/models/protocol-route-graph',
+      headers: admin
+    });
+    expect(graphMissing.statusCode).toBe(400);
+    expect(graphMissing.json().error.message).toContain('id');
+
+    const selfGraphMissing = await app.inject({
+      url: '/api/self/v1/models/protocol-route-graph',
+      headers: member
+    });
+    expect(selfGraphMissing.statusCode).toBe(400);
+    expect(selfGraphMissing.json().error.message).toContain('modelId');
+
+    const verifyInvalid = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/protocol-route-graph/verify',
+      headers: admin,
+      payload: {}
+    });
+    expect(verifyInvalid.statusCode).toBe(400);
+    assertChineseError(verifyInvalid.json(), 'modelhub_invalid_request');
+
+    const upsertMissing = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/protocol-route-graph/upsert',
+      headers: admin,
+      payload: {}
+    });
+    expect(upsertMissing.statusCode).toBe(400);
+    expect(upsertMissing.json().error.message).toContain('id');
+
+    const graphBody = {
+      modelId: 'm1',
+      protocols: ['openai.chat'],
+      edges: [
+        { ingressProtocol: 'openai.chat', upstreamProtocol: 'openai.chat', strategy: 'native' }
+      ]
+    };
+    const mismatch = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/protocol-route-graph/upsert?id=other',
+      headers: admin,
+      payload: graphBody
+    });
+    expect(mismatch.statusCode).toBe(400);
+    assertChineseError(mismatch.json(), 'modelhub_invalid_request');
+
+    const modelDeleteMissing = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/delete',
+      headers: admin,
+      payload: {}
+    });
+    expect(modelDeleteMissing.statusCode).toBe(400);
+    expect(modelDeleteMissing.json().error.message).toContain('id');
+
+    const routesMissing = await app.inject({
+      url: '/api/v1/models/routes',
+      headers: admin
+    });
+    expect(routesMissing.statusCode).toBe(400);
+    expect(routesMissing.json().error.message).toContain('id');
+
+    const routeUpdateMissing = await app.inject({
+      method: 'POST',
+      url: '/api/v1/model-routes/update',
+      headers: admin,
+      payload: {}
+    });
+    expect(routeUpdateMissing.statusCode).toBe(400);
+    expect(routeUpdateMissing.json().error.message).toContain('routeId');
+
+    const routeUpdateInvalid = await app.inject({
+      method: 'POST',
+      url: '/api/v1/model-routes/update?routeId=r1',
+      headers: admin,
+      payload: { priority: 'bad' }
+    });
+    expect(routeUpdateInvalid.statusCode).toBe(400);
+    assertChineseError(routeUpdateInvalid.json(), 'modelhub_invalid_request');
+
+    const grantsDenied = await app.inject({
+      url: '/api/v1/model-grants',
+      headers: member
+    });
+    expect(grantsDenied.statusCode).toBe(403);
+    assertChineseError(grantsDenied.json(), 'modelhub_unauthorized');
+
+    const grantInvalid = await app.inject({
+      method: 'POST',
+      url: '/api/v1/model-grants',
+      headers: admin,
+      payload: {}
+    });
+    expect(grantInvalid.statusCode).toBe(400);
+    assertChineseError(grantInvalid.json(), 'modelhub_invalid_request');
+
+    const grantSubjectInvalid = await app.inject({
+      method: 'POST',
+      url: '/api/v1/model-grants',
+      headers: admin,
+      payload: { modelCatalogId: 'm1', scope: 'user', subjectId: 'u1' }
+    });
+    expect(grantSubjectInvalid.statusCode).toBe(400);
+    assertChineseError(grantSubjectInvalid.json(), 'modelhub_invalid_request');
+
+    const grantDeleteMissing = await app.inject({
+      method: 'POST',
+      url: '/api/v1/model-grants/delete',
+      headers: admin,
+      payload: {}
+    });
+    expect(grantDeleteMissing.statusCode).toBe(400);
+    expect(grantDeleteMissing.json().error.message).toContain('id');
+
+    const detailMissing = await app.inject({
+      url: '/api/v1/models/detail',
+      headers: admin
+    });
+    expect(detailMissing.statusCode).toBe(400);
+    expect(detailMissing.json().error.message).toContain('modelId');
+
+    const noRevisions = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/m1/publication-revisions',
+      headers: admin,
+      payload: {}
+    });
+    expect(noRevisions.statusCode).toBe(503);
+    assertChineseError(noRevisions.json(), 'modelhub_unavailable');
+  });
+
+  it('localizes model catalog protocol graph and validation messages', async () => {
+    const store = new InMemoryModelCatalogStore();
+    const credentials = new ProviderCredentialResolver(
+      new SecretsBox({ masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' })
+    );
+    const probe = new ProviderProbe({ store, credentials });
+    const service = new ModelCatalogService(
+      store,
+      credentials,
+      probe,
+      new TenantScopeModelAccessPolicy(store)
+    );
+    const provider = await service.createProvider(
+      { tenantId: 't1', userId: 'admin-1', admin: true, managementScope: 'platform' },
+      {
+        providerKey: 'test-provider',
+        name: 'Test Provider',
+        baseUrl: 'https://example.invalid/v1',
+        apiKey: 'sk-test'
+      }
+    );
+    const model = await service.createModel(
+      { tenantId: 't1', userId: 'admin-1', admin: true, managementScope: 'platform' },
+      {
+        providerId: provider.id,
+        modelId: 'test-model',
+        upstreamModelId: 'upstream',
+        name: 'Test Model',
+        modelTypes: ['chat']
+      }
+    );
+    const graphs = {
+      get: vi.fn(async () => null),
+      set: vi.fn(async () => false)
+    };
+    const app = makeApp();
+    registerModelCatalogRoutes(app, {
+      service,
+      graphs: graphs as never,
+      resolveActor: (request) => ({
+        tenantId: 't1',
+        userId: (request.headers['x-test-user'] as string | undefined) ?? 'admin-1',
+        admin: ((request.headers['x-test-user'] as string | undefined) ?? 'admin-1') === 'admin-1'
+      })
+    });
+    const admin = { 'x-test-user': 'admin-1' };
+    const graphBody = {
+      modelId: model.id,
+      protocols: ['openai.chat'],
+      edges: [
+        { ingressProtocol: 'openai.chat', upstreamProtocol: 'openai.chat', strategy: 'native' }
+      ]
+    };
+    const verified = await app.inject({
+      method: 'POST',
+      url: '/api/v1/models/protocol-route-graph/verify',
+      headers: admin,
+      payload: graphBody
+    });
+    expect(verified.statusCode, verified.body).toBe(200);
+    expect(verified.json().edges[0].message).toBe('配置有效；尚未进行供应商实调用验证');
+    expect(verified.json().edges[0].status).toBe('ok');
+    expect(verified.json().edges[0].message).toMatch(CHINESE);
+
+    const graphMissing = await app.inject({
+      url: `/api/v1/models/protocol-route-graph?id=${model.id}`,
+      headers: admin
+    });
+    expect(graphMissing.statusCode).toBe(404);
+    assertChineseError(graphMissing.json(), 'modelhub_not_found');
+
+    const upsertNotStored = await app.inject({
+      method: 'POST',
+      url: `/api/v1/models/protocol-route-graph/upsert?id=${model.id}`,
+      headers: admin,
+      payload: graphBody
+    });
+    expect(upsertNotStored.statusCode).toBe(404);
+    assertChineseError(upsertNotStored.json(), 'modelhub_not_found');
+
+    const noUser = makeApp();
+    registerModelCatalogRoutes(noUser, {
+      service,
+      graphs: graphs as never,
+      resolveActor: () => ({ tenantId: 't1', userId: '', admin: true })
+    });
+    const upsertNoUser = await noUser.inject({
+      method: 'POST',
+      url: `/api/v1/models/protocol-route-graph/upsert?id=${model.id}`,
+      headers: admin,
+      payload: graphBody
+    });
+    expect(upsertNoUser.statusCode).toBe(403);
+    assertChineseError(upsertNoUser.json(), 'model_not_authorized');
+
+    const revisionsApp = makeApp();
+    registerModelCatalogRoutes(revisionsApp, {
+      service,
+      revisions: {
+        capture: async () => ({
+          modelId: 'm',
+          catalogId: 'c',
+          ingressProtocol: 'openai.chat',
+          revisionDigest: 'r',
+          routeRevisionDigest: 'rr',
+          policyDigest: 'p'
+        })
+      } as never,
+      resolveActor: (request) => ({
+        tenantId: 't1',
+        userId: (request.headers['x-test-user'] as string | undefined) ?? 'admin-1',
+        admin: true
+      })
+    });
+    const badRevisionBody = await revisionsApp.inject({
+      method: 'POST',
+      url: '/api/v1/models/m1/publication-revisions',
+      payload: { extra: true }
+    });
+    expect(badRevisionBody.statusCode).toBe(400);
+    assertChineseError(badRevisionBody.json(), 'modelhub_invalid_request');
+    const noUserRevision = await revisionsApp.inject({
+      method: 'POST',
+      url: '/api/v1/models/m1/publication-revisions',
+      payload: {},
+      headers: { 'x-test-user': '' }
+    });
+    expect(noUserRevision.statusCode).toBe(401);
+    assertChineseError(noUserRevision.json(), 'modelhub_unauthorized');
+  });
+
+  it('localizes model-catalog-http helpers directly', () => {
+    const makeReply = () => {
+      const reply = {
+        statusCode: 0,
+        body: undefined as unknown,
+        code(status: number) {
+          this.statusCode = status;
+          return this;
+        },
+        send(body: unknown) {
+          this.body = body;
+          return this;
+        }
+      };
+      return reply;
+    };
+    const request = { id: 'req-1', query: {}, body: {} };
+    const reply = makeReply();
+    invalidBody(request as never, reply as never);
+    expect(reply.statusCode).toBe(400);
+    expect((reply.body as { error: { message: string } }).error.message).toMatch(CHINESE);
+
+    const queryReply = makeReply();
+    invalidQuery(request as never, queryReply as never, 'modelId');
+    expect(queryReply.statusCode).toBe(400);
+    expect((queryReply.body as { error: { message: string } }).error.message).toContain('modelId');
+    expect((queryReply.body as { error: { message: string } }).error.message).toMatch(CHINESE);
+
+    const requireReply = makeReply();
+    expect(requireQueryId(request as never, requireReply as never, 'id')).toBeNull();
+    expect(requireReply.statusCode).toBe(400);
+    expect(
+      requireQueryId({ ...request, query: { id: 'x' } } as never, makeReply() as never, 'id')
+    ).toBe('x');
+
+    const parsed = parseBody(
+      z.object({ a: z.string() }),
+      { ...request, body: {} } as never,
+      makeReply() as never
+    );
+    expect(parsed).toBeNull();
+    expect(
+      parseBody(
+        z.object({ a: z.string() }),
+        { ...request, body: { a: 'x' } } as never,
+        makeReply() as never
+      )
+    ).toEqual({ a: 'x' });
+
+    const errorReply = makeReply();
+    expect(
+      sendCatalogError(
+        new CatalogError('modelhub_not_found', 404, '未找到该模型。'),
+        request as never,
+        errorReply as never
+      )
+    ).toBe(true);
+    expect(errorReply.statusCode).toBe(404);
+    expect((errorReply.body as { error: { message: string } }).error.message).toMatch(CHINESE);
+    expect(sendCatalogError(new Error('x'), request as never, makeReply() as never)).toBe(false);
+  });
+});
+
+describe('localized agent, workflow and standard plugin API messages', () => {
+  const actor = { tenantId: 'tenant-one', userId: 'user-1' };
+  const adminActor = { tenantId: 'tenant-one', userId: 'admin-1', admin: true };
+
+  it('localizes agent authoring route refusals', async () => {
+    const app = makeApp();
+    registerAgentPlatformRoutes(app, {
+      service: {
+        listAgents: vi.fn(async () => []),
+        getDraft: vi.fn(async () => null),
+        previewDeletion: vi.fn(async () => ({ releases: 0, installations: 0 })),
+        getAgent: vi.fn(async () => null),
+        getEditorDocument: vi.fn(async () => null),
+        validateDraft: vi.fn(async () => []),
+        listRevisions: vi.fn(async () => []),
+        getRevision: vi.fn(async () => null)
+      } as never,
+      resolveActor: () => actor
+    });
+    const invalidCursor = await app.inject({ url: '/api/v1/agents?beforeId=x' });
+    expect(invalidCursor.statusCode).toBe(400);
+    assertChineseError(invalidCursor.json(), 'agent_invalid');
+
+    const missingAgent = await app.inject({ url: '/api/v1/agents/deletion-preview' });
+    expect(missingAgent.statusCode).toBe(400);
+    assertChineseError(missingAgent.json(), 'agent_invalid');
+
+    const missingDelete = await app.inject({ method: 'DELETE', url: '/api/v1/agents' });
+    expect(missingDelete.statusCode).toBe(400);
+    assertChineseError(missingDelete.json(), 'agent_invalid');
+
+    const missingDetail = await app.inject({ url: '/api/v1/agents/detail' });
+    expect(missingDetail.statusCode).toBe(400);
+    assertChineseError(missingDetail.json(), 'agent_invalid');
+
+    const missingDraft = await app.inject({ url: '/api/v1/agents/draft' });
+    expect(missingDraft.statusCode).toBe(400);
+    assertChineseError(missingDraft.json(), 'agent_invalid');
+
+    const missingVersion = await app.inject({
+      method: 'POST',
+      url: '/api/v1/agents/draft/update?agentId=a1',
+      payload: {}
+    });
+    expect(missingVersion.statusCode).toBe(400);
+    assertChineseError(missingVersion.json(), 'agent_invalid');
+
+    const missingEditor = await app.inject({ url: '/api/v1/agents/draft/editor-document' });
+    expect(missingEditor.statusCode).toBe(400);
+    assertChineseError(missingEditor.json(), 'agent_invalid');
+
+    const missingEditorUpdate = await app.inject({
+      method: 'POST',
+      url: '/api/v1/agents/draft/editor-document/update?agentId=a1',
+      payload: {}
+    });
+    expect(missingEditorUpdate.statusCode).toBe(400);
+    assertChineseError(missingEditorUpdate.json(), 'agent_invalid');
+
+    const missingValidation = await app.inject({ url: '/api/v1/agents/draft/validation' });
+    expect(missingValidation.statusCode).toBe(400);
+    assertChineseError(missingValidation.json(), 'agent_invalid');
+
+    const missingRevisions = await app.inject({ url: '/api/v1/agents/revisions' });
+    expect(missingRevisions.statusCode).toBe(400);
+    assertChineseError(missingRevisions.json(), 'agent_invalid');
+
+    const missingRevision = await app.inject({ url: '/api/v1/agents/revisions/detail' });
+    expect(missingRevision.statusCode).toBe(400);
+    assertChineseError(missingRevision.json(), 'agent_invalid');
+
+    const missingPin = await app.inject({
+      method: 'POST',
+      url: '/api/v1/agents/revisions/pin',
+      payload: {}
+    });
+    expect(missingPin.statusCode).toBe(400);
+    assertChineseError(missingPin.json(), 'agent_invalid');
+
+    const noIdentity = makeApp();
+    registerAgentPlatformRoutes(noIdentity, {
+      service: {} as never,
+      resolveActor: () => actor,
+      creationPrincipalOf: () => null
+    });
+    const noPrincipal = await noIdentity.inject({
+      method: 'POST',
+      url: '/api/v1/agents',
+      payload: { name: 'A' }
+    });
+    expect(noPrincipal.statusCode).toBe(503);
+    assertChineseError(noPrincipal.json(), 'agent_creation_identity_unavailable');
+
+    const localMissing = makeApp();
+    registerAgentPlatformRoutes(localMissing, {
+      service: { getDraft: vi.fn(async () => null) } as never,
+      resolveActor: () => actor,
+      localFiles: () => new Map([['a1', { state: 'missing', path: '/tmp/a1' }]]) as never
+    });
+    const draftMissing = await localMissing.inject({ url: '/api/v1/agents/draft?agentId=a1' });
+    expect(draftMissing.statusCode).toBe(404);
+    assertChineseError(draftMissing.json(), 'agent_draft_not_found');
+  });
+
+  it('localizes agent construction route refusals', async () => {
+    const app = makeApp();
+    registerAgentConstructionRoutes(app, {
+      construction: {
+        listConstructions: vi.fn(async () => []),
+        getConstruction: vi.fn(async () => ({ id: 'run-1' })),
+        listResolutionItems: vi.fn(async () => []),
+        getArtifactInspection: vi.fn(async () => null),
+        getConstructionSource: vi.fn(async () => null),
+        startConstruction: vi.fn(async () => ({ run: { id: 'run-1' }, replayed: false }))
+      } as never,
+      nativeBuild: {
+        construct: vi.fn(async () => ({ run: { id: 'run-1' }, replayed: false }))
+      } as never,
+      resolveActor: () => actor
+    });
+    const missingSource = await app.inject({
+      method: 'POST',
+      url: '/api/v1/agents/construction-runs?agentId=a1',
+      payload: {}
+    });
+    expect(missingSource.statusCode).toBe(400);
+    assertChineseError(missingSource.json(), 'construction_invalid');
+
+    const unknownSource = await app.inject({
+      method: 'POST',
+      url: '/api/v1/agents/construction-runs?agentId=a1',
+      payload: { expectedDraftVersion: 1, source: { kind: 'bogus' } }
+    });
+    expect(unknownSource.statusCode).toBe(422);
+    assertChineseError(unknownSource.json(), 'construction_source_invalid');
+
+    const badNative = await app.inject({
+      method: 'POST',
+      url: '/api/v1/agents/construction-runs?agentId=a1',
+      payload: {
+        expectedDraftVersion: 1,
+        source: { kind: 'native', version: 'native/v1', native: { extra: true } }
+      }
+    });
+    expect(badNative.statusCode).toBe(422);
+    assertChineseError(badNative.json(), 'construction_source_invalid');
+
+    const externalForbidden = await app.inject({
+      method: 'POST',
+      url: '/api/v1/agents/construction-runs?agentId=a1',
+      payload: { expectedDraftVersion: 1, source: { kind: 'git', version: 'git/v1' } }
+    });
+    expect(externalForbidden.statusCode).toBe(403);
+    assertChineseError(externalForbidden.json(), 'construction_unauthorized');
+
+    const badLimit = await app.inject({
+      method: 'POST',
+      url: '/api/v1/agents/construction-runs/list?agentId=a1&limit=abc'
+    });
+    expect(badLimit.statusCode).toBe(400);
+    assertChineseError(badLimit.json(), 'construction_invalid');
+
+    const missingAgent = await app.inject({
+      method: 'POST',
+      url: '/api/v1/agents/construction-runs/list'
+    });
+    expect(missingAgent.statusCode).toBe(400);
+    expect(missingAgent.json().error.message).toContain('agentId');
+
+    const missingRun = await app.inject({
+      url: '/api/v1/agents/construction-runs/detail?agentId=a1'
+    });
+    expect(missingRun.statusCode).toBe(400);
+    expect(missingRun.json().error.message).toContain('runId');
+
+    const outputUnavailable = await app.inject({
+      url: '/api/v1/agents/construction-runs/output?agentId=a1&runId=r1'
+    });
+    expect(outputUnavailable.statusCode).toBe(503);
+    assertChineseError(outputUnavailable.json(), 'construction_output_unavailable');
+
+    const diagnostics = await app.inject({
+      method: 'POST',
+      url: '/api/v1/build-environment/diagnostics',
+      payload: {}
+    });
+    expect(diagnostics.statusCode).toBe(503);
+    assertChineseError(diagnostics.json(), 'build_environment_diagnostics_unavailable');
+  });
+
+  it('localizes agent candidate evidence route refusals', async () => {
+    const app = makeApp();
+    registerAgentCandidateEvidenceRoutes(app, {
+      evidence: { listEvidence: vi.fn(async () => []) } as never,
+      resolveActor: () => actor
+    });
+    const listed = await app.inject({
+      url: '/api/v1/agents/candidates/evidence?agentId=a1&candidateId=c1'
+    });
+    expect(listed.statusCode, listed.body).toBe(200);
+    expect(listed.json()).toEqual([]);
+
+    const missingAgent = await app.inject({
+      method: 'POST',
+      url: '/api/v1/agents/candidates/validations?candidateId=c1',
+      payload: {}
+    });
+    expect(missingAgent.statusCode).toBe(400);
+    assertChineseError(missingAgent.json(), 'agent_invalid');
+
+    const missingCandidate = await app.inject({
+      method: 'POST',
+      url: '/api/v1/agents/candidates/validations?agentId=a1',
+      payload: {}
+    });
+    expect(missingCandidate.statusCode).toBe(400);
+    assertChineseError(missingCandidate.json(), 'agent_invalid');
+
+    const unavailable = await app.inject({
+      method: 'POST',
+      url: '/api/v1/agents/candidates/validations?agentId=a1&candidateId=c1',
+      payload: {}
+    });
+    expect(unavailable.statusCode).toBe(503);
+    assertChineseError(unavailable.json(), 'agent_validation_unavailable');
+  });
+
+  it('localizes run route refusals', async () => {
+    const monitor = new MonitorService(new Context(), { capacity: 16 });
+    const principal = {
+      tenantId: 'local',
+      workspaceId: 'default',
+      subject: { kind: 'user' as const, id: 'usr_harnessuser01' },
+      source: 'http-session' as const,
+      delegatedBy: null
+    };
+    const run = {
+      id: '018f4a50-0000-7000-8000-000000000001',
+      tenantId: 'local',
+      workspaceId: 'default',
+      idempotencyKey: 'key-12345678',
+      idempotencyDigest: 'd',
+      binding: null,
+      authority: 'user',
+      status: 'running',
+      input: { prompt: 'hi', tools: [], principal },
+      output: null,
+      failure: null,
+      budget: { maxCalls: null, maxAttemptsPerCall: null, runDeadlineMs: null },
+      usage: { callsCreated: 0, attemptsCreated: 0 },
+      leaseGeneration: 1,
+      barrier: { active: false, reason: null, targetCheckpointId: null },
+      sessionId: '018f4a50-0000-7000-8000-0000000000aa',
+      runRole: 'root',
+      createdAt: new Date(0),
+      updatedAt: new Date(0)
+    };
+    const store = {
+      getRun: vi.fn(async (id: string) => (id === run.id ? run : null)),
+      listCalls: vi.fn(async () => []),
+      listEvents: vi.fn(async () => ({
+        events: [],
+        cursor: 0,
+        gap: false,
+        snapshotRequired: false
+      })),
+      listCheckpoints: vi.fn(async () => []),
+      listRuns: vi.fn(async () => [])
+    };
+    const service = {
+      submit: vi.fn(async () => ({
+        outcome: 'refused',
+        reason: 'unknown_capability',
+        message: 'x'
+      })),
+      cancel: vi.fn(async () => ({ outcome: 'rejected', reason: 'run-missing' })),
+      rewind: vi.fn(async () => ({ outcome: 'rejected', reason: 'checkpoint-missing' }))
+    };
+    const app = makeApp();
+    registerRunRoutes(app, {
+      service: service as never,
+      store: store as never,
+      scope: { tenantId: 'local', workspaceId: 'default' },
+      monitor,
+      kickExecution: vi.fn(),
+      principalOf: () => principal,
+      bindInteractions: false
+    });
+    const badSubmit = await app.inject({
+      method: 'POST',
+      url: '/api/v1/runs',
+      payload: {}
+    });
+    expect(badSubmit.statusCode).toBe(400);
+    assertChineseError(badSubmit.json(), 'INVALID_SUBMISSION');
+
+    const refused = await app.inject({
+      method: 'POST',
+      url: '/api/v1/runs',
+      payload: { idempotencyKey: 'key-12345678', prompt: 'hi' }
+    });
+    expect(refused.statusCode).toBe(400);
+    assertChineseError(refused.json(), 'RUN_REFUSED');
+
+    service.submit.mockResolvedValueOnce({ outcome: 'conflict' } as never);
+    const conflict = await app.inject({
+      method: 'POST',
+      url: '/api/v1/runs',
+      payload: { idempotencyKey: 'key-12345678', prompt: 'hi' }
+    });
+    expect(conflict.statusCode).toBe(409);
+    assertChineseError(conflict.json(), 'IDEMPOTENCY_CONFLICT');
+
+    for (const url of [
+      `/api/v1/runs/missing`,
+      `/api/v1/runs/missing/events`,
+      `/api/v1/runs/missing/checkpoints`,
+      `/api/v1/runs/missing/calls/c1/progress`
+    ]) {
+      const response = await app.inject({ url });
+      expect(response.statusCode).toBe(404);
+      assertChineseError(response.json(), 'RUN_NOT_FOUND');
+    }
+
+    const sessionRequestsNoInteraction = await app.inject({
+      url: '/api/v1/sessions/s-1/connection-requests'
+    });
+    expect(sessionRequestsNoInteraction.statusCode).toBe(503);
+    assertChineseError(sessionRequestsNoInteraction.json(), 'CONNECTION_INTERACTIONS_UNAVAILABLE');
+
+    const runRequestsNoInteraction = await app.inject({
+      url: `/api/v1/runs/${run.id}/connection-requests`
+    });
+    expect(runRequestsNoInteraction.statusCode).toBe(503);
+    assertChineseError(runRequestsNoInteraction.json(), 'CONNECTION_INTERACTIONS_UNAVAILABLE');
+
+    const invalidConnection = await app.inject({
+      method: 'POST',
+      url: `/api/v1/genui/runs/${run.id}/connection-requests/r1`,
+      payload: {}
+    });
+    expect(invalidConnection.statusCode).toBe(400);
+    assertChineseError(invalidConnection.json(), 'INVALID_CONNECTION_RESPONSE');
+
+    const approvalMissing = await app.inject({
+      url: `/api/v1/runs/${run.id}/approvals/c1/task-authorization`
+    });
+    expect(approvalMissing.statusCode).toBe(404);
+    expect(approvalMissing.json().error.code).toBe('NOT_FOUND');
+
+    const retired = await app.inject({
+      url: `/api/v1/runs/${run.id}/approvals/c1/persistent-offer`
+    });
+    expect(retired.statusCode).toBe(410);
+
+    const badRetry = await app.inject({
+      method: 'POST',
+      url: `/api/v1/runs/${run.id}/retry-model`,
+      payload: {}
+    });
+    expect(badRetry.statusCode).toBe(400);
+    assertChineseError(badRetry.json(), 'INVALID_MODEL_RETRY');
+
+    const retryNotFound = await app.inject({
+      method: 'POST',
+      url: `/api/v1/runs/${run.id}/retry-model`,
+      payload: {
+        sessionId: '018f4a50-0000-7000-8000-0000000000aa',
+        attemptId: 'att_12345678',
+        modelId: 'm1'
+      }
+    });
+    expect(retryNotFound.statusCode).toBe(404);
+    assertChineseError(retryNotFound.json(), 'RUN_NOT_FOUND');
+
+    const cancelMissing = await app.inject({
+      method: 'POST',
+      url: `/api/v1/runs/${run.id}/cancel`
+    });
+    expect(cancelMissing.statusCode).toBe(404);
+    assertChineseError(cancelMissing.json(), 'RUN_NOT_FOUND');
+
+    service.cancel.mockResolvedValueOnce({ outcome: 'rejected', reason: 'terminal' } as never);
+    const cancelTerminal = await app.inject({
+      method: 'POST',
+      url: `/api/v1/runs/${run.id}/cancel`
+    });
+    expect(cancelTerminal.statusCode).toBe(409);
+    assertChineseError(cancelTerminal.json(), 'RUN_TERMINAL');
+
+    const badRewind = await app.inject({
+      method: 'POST',
+      url: `/api/v1/runs/${run.id}/rewind`,
+      payload: {}
+    });
+    expect(badRewind.statusCode).toBe(400);
+    assertChineseError(badRewind.json(), 'INVALID_REWIND');
+
+    const missingRewind = await app.inject({
+      method: 'POST',
+      url: '/api/v1/runs/missing/rewind',
+      payload: { checkpointId: 'cp-1' }
+    });
+    expect(missingRewind.statusCode).toBe(404);
+    assertChineseError(missingRewind.json(), 'RUN_NOT_FOUND');
+
+    const approvalMode = await app.inject({
+      url: `/api/v1/runs/${run.id}/approval-mode`
+    });
+    expect(approvalMode.statusCode, approvalMode.body).toBe(200);
+    const badApprovalMode = await app.inject({
+      method: 'POST',
+      url: `/api/v1/runs/${run.id}/approval-mode`,
+      payload: {}
+    });
+    expect(badApprovalMode.statusCode).toBe(400);
+    assertChineseError(badApprovalMode.json(), 'INVALID_APPROVAL_MODE');
+
+    const badApproval = await app.inject({
+      method: 'POST',
+      url: `/api/v1/runs/${run.id}/approvals/c1`,
+      payload: {}
+    });
+    expect(badApproval.statusCode).toBe(400);
+    assertChineseError(badApproval.json(), 'INVALID_APPROVAL');
+  });
+
+  it('localizes run approval activity refresh failure recording', async () => {
+    const monitor = new MonitorService(new Context(), { capacity: 16 });
+    const recordSpy = vi.spyOn(monitor, 'record');
+    closers.push(async () => recordSpy.mockRestore());
+    const principal = {
+      tenantId: 'local',
+      workspaceId: 'default',
+      subject: { kind: 'user' as const, id: 'usr_harnessuser01' },
+      source: 'http-session' as const,
+      delegatedBy: null
+    };
+    const run = {
+      id: '018f4a50-0000-7000-8000-000000000002',
+      tenantId: 'local',
+      workspaceId: 'default',
+      idempotencyKey: 'key-12345678',
+      idempotencyDigest: 'd',
+      binding: null,
+      authority: 'user',
+      status: 'running',
+      input: { prompt: 'hi', tools: [], principal },
+      output: null,
+      failure: null,
+      budget: { maxCalls: null, maxAttemptsPerCall: null, runDeadlineMs: null },
+      usage: { callsCreated: 0, attemptsCreated: 0 },
+      leaseGeneration: 1,
+      barrier: { active: false, reason: null, targetCheckpointId: null },
+      createdAt: new Date(0),
+      updatedAt: new Date(0)
+    };
+    const app = makeApp();
+    registerRunRoutes(app, {
+      service: { submit: vi.fn(), cancel: vi.fn(), rewind: vi.fn() } as never,
+      store: {
+        getRun: vi.fn(async () => run),
+        listCalls: vi.fn(async () => [])
+      } as never,
+      capabilityPermissions: {
+        approveTask: vi.fn(async () => ({ ok: true }))
+      } as never,
+      onApprovalDecided: vi.fn(async () => {
+        throw 'not-an-error';
+      }),
+      scope: { tenantId: 'local', workspaceId: 'default' },
+      monitor,
+      kickExecution: vi.fn(),
+      principalOf: () => principal,
+      bindInteractions: false
+    });
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/v1/runs/${run.id}/approvals/call_12345678/task-authorization`,
+      payload: { requestDigest: 'a'.repeat(64), offerDigest: 'b'.repeat(64) }
+    });
+    expect(response.statusCode, response.body).toBe(200);
+    expect(recordSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'run.approval_activity_refresh_failed',
+        message: expect.stringMatching(CHINESE)
+      })
+    );
+  });
+
+  it('localizes workflow authoring and production route refusals', async () => {
+    const debugRevision = {
+      id: 'rev-1',
+      tenantId: 'tenant-one',
+      workflowId: 'wf-1',
+      snapshotId: 's',
+      behaviorDigest: 'd',
+      revisionDigest: 'd',
+      planDigest: 'd',
+      triggers: [{ triggerId: 'tr-1', kind: 'manual' }],
+      environmentId: 'env',
+      createdBy: 'u',
+      createdAt: new Date(),
+      expiresAt: new Date(Date.now() + 60_000)
+    };
+    const debug = {
+      createDebugSnapshot: vi.fn(async () => ({ snapshot: {}, created: true })),
+      compileDebugRuntimeRevision: vi.fn(async () => ({ revision: debugRevision, created: true })),
+      getDebugRuntimeRevision: vi.fn(async () => debugRevision)
+    };
+    const app = makeApp();
+    registerWorkflowRoutes(app, {
+      service: {
+        listWorkflows: vi.fn(async () => []),
+        createWorkflow: vi.fn(async () => ({ workflow: {}, replayed: false })),
+        importWorkflow: vi.fn(async () => ({ status: 'imported' })),
+        getWorkflow: vi.fn(async () => ({ id: 'wf-1' })),
+        renameWorkflow: vi.fn(async () => ({ id: 'wf-1' })),
+        getDraft: vi.fn(async () => null),
+        saveDraft: vi.fn(async () => ({})),
+        getEditorDocument: vi.fn(async () => ({})),
+        saveEditorDocument: vi.fn(async () => ({})),
+        validateDraft: vi.fn(async () => []),
+        listRevisions: vi.fn(async () => []),
+        getRevision: vi.fn(async () => ({})),
+        pinRevision: vi.fn(async () => ({})),
+        bindWorkflow: vi.fn(async () => ({})),
+        unbindWorkflow: vi.fn(async () => ({}))
+      } as never,
+      lifecycle: {} as never,
+      debug: debug as never,
+      authorizationMode: {
+        current: () => 'observe',
+        set: vi.fn()
+      } as never,
+      authorize: async () => true,
+      resolveActor: () => actor
+    });
+
+    const approvers = await app.inject({ url: '/api/v1/workflows/approvers' });
+    expect(approvers.statusCode).toBe(501);
+    assertChineseError(approvers.json(), 'host_capability_unavailable');
+
+    const mode = await app.inject({ url: '/api/v1/workflows/authorization-mode' });
+    expect(mode.statusCode).toBe(200);
+
+    const forbiddenMode = await app.inject({
+      method: 'POST',
+      url: '/api/v1/workflows/authorization-mode',
+      payload: { mode: 'observe' }
+    });
+    expect(forbiddenMode.statusCode).toBe(403);
+    assertChineseError(forbiddenMode.json(), 'workflow_unauthorized');
+
+    const adminApp = makeApp();
+    registerWorkflowRoutes(adminApp, {
+      service: {} as never,
+      lifecycle: {} as never,
+      debug: debug as never,
+      authorizationMode: { current: () => 'observe', set: vi.fn() } as never,
+      authorize: async () => true,
+      resolveActor: () => adminActor
+    });
+    const invalidMode = await adminApp.inject({
+      method: 'POST',
+      url: '/api/v1/workflows/authorization-mode',
+      payload: { mode: 1 }
+    });
+    expect(invalidMode.statusCode).toBe(400);
+    assertChineseError(invalidMode.json(), 'workflow_authorization_mode_invalid');
+
+    const invalidImport = await app.inject({
+      method: 'POST',
+      url: '/api/v1/workflows/imports',
+      payload: {}
+    });
+    expect(invalidImport.statusCode).toBe(400);
+    assertChineseError(invalidImport.json(), 'agent_invalid');
+
+    const invalidRename = await app.inject({
+      method: 'POST',
+      url: '/api/v1/workflows/rename?workflowId=wf-1',
+      payload: {}
+    });
+    expect(invalidRename.statusCode).toBe(400);
+    assertChineseError(invalidRename.json(), 'agent_invalid');
+
+    const missingWorkflow = await app.inject({
+      method: 'POST',
+      url: '/api/v1/workflows/releases',
+      payload: { revisionId: 'r', channel: 'stable', environmentId: 'env' }
+    });
+    expect(missingWorkflow.statusCode).toBe(400);
+    expect(missingWorkflow.json().error.message).toContain('workflowId');
+
+    const missingBindWorkflow = await app.inject({
+      method: 'POST',
+      url: '/api/v1/agents/bound-workflow/upsert?agentId=a1',
+      payload: {}
+    });
+    expect(missingBindWorkflow.statusCode).toBe(400);
+    assertChineseError(missingBindWorkflow.json(), 'agent_invalid');
+
+    const missingBindAgent = await app.inject({
+      method: 'POST',
+      url: '/api/v1/agents/bound-workflow/upsert',
+      payload: { workflowId: 'wf-1' }
+    });
+    expect(missingBindAgent.statusCode).toBe(400);
+    expect(missingBindAgent.json().error.message).toContain('agentId');
+
+    const missingUnbind = await app.inject({
+      method: 'POST',
+      url: '/api/v1/agents/bound-workflow/delete',
+      payload: {}
+    });
+    expect(missingUnbind.statusCode).toBe(400);
+    expect(missingUnbind.json().error.message).toContain('agentId');
+
+    const missingCandidate = await app.inject({
+      method: 'POST',
+      url: '/api/v1/workflows/candidates/validations?workflowId=wf-1',
+      payload: {}
+    });
+    expect(missingCandidate.statusCode).toBe(400);
+    assertChineseError(missingCandidate.json(), 'agent_invalid');
+
+    const missingDecision = await app.inject({
+      method: 'POST',
+      url: '/api/v1/workflows/candidates/admission-decisions?workflowId=wf-1',
+      payload: {}
+    });
+    expect(missingDecision.statusCode).toBe(400);
+    assertChineseError(missingDecision.json(), 'agent_invalid');
+
+    const missingRevoke = await app.inject({
+      method: 'POST',
+      url: '/api/v1/workflows/candidates/admission-decisions/revocations?workflowId=wf-1',
+      payload: {}
+    });
+    expect(missingRevoke.statusCode).toBe(400);
+    assertChineseError(missingRevoke.json(), 'agent_invalid');
+
+    const missingRelease = await app.inject({
+      method: 'POST',
+      url: '/api/v1/workflows/releases?workflowId=wf-1',
+      payload: {}
+    });
+    expect(missingRelease.statusCode).toBe(400);
+    assertChineseError(missingRelease.json(), 'agent_invalid');
+
+    const missingReleaseRevoke = await app.inject({
+      method: 'POST',
+      url: '/api/v1/workflows/releases/revocations?workflowId=wf-1',
+      payload: {}
+    });
+    expect(missingReleaseRevoke.statusCode).toBe(400);
+    assertChineseError(missingReleaseRevoke.json(), 'agent_invalid');
+
+    const missingRuntimeRevision = await app.inject({
+      url: '/api/v1/workflows/runtime-revisions/detail'
+    });
+    expect(missingRuntimeRevision.statusCode).toBe(400);
+    assertChineseError(missingRuntimeRevision.json(), 'agent_invalid');
+
+    const missingSnapshot = await app.inject({
+      method: 'POST',
+      url: '/api/v1/workflows/debug-snapshots',
+      payload: {}
+    });
+    expect(missingSnapshot.statusCode).toBe(400);
+    expect(missingSnapshot.json().error.message).toContain('workflowId');
+
+    const missingCompileSnapshot = await app.inject({
+      method: 'POST',
+      url: '/api/v1/workflows/debug-snapshots/runtime-revisions?workflowId=wf-1',
+      payload: {}
+    });
+    expect(missingCompileSnapshot.statusCode).toBe(400);
+    assertChineseError(missingCompileSnapshot.json(), 'agent_invalid');
+
+    const missingPayload = await app.inject({
+      method: 'POST',
+      url: '/api/v1/workflows/debug-runtime-revisions/executions?workflowId=wf-1&workflowDebugRuntimeRevisionId=rev-1',
+      payload: {}
+    });
+    expect(missingPayload.statusCode).toBe(400);
+    assertChineseError(missingPayload.json(), 'agent_invalid');
+
+    const badDeliveryKey = await app.inject({
+      method: 'POST',
+      url: '/api/v1/workflows/debug-runtime-revisions/executions?workflowId=wf-1&workflowDebugRuntimeRevisionId=rev-1',
+      payload: { payload: {}, deliveryKey: 5 }
+    });
+    expect(badDeliveryKey.statusCode).toBe(400);
+    assertChineseError(badDeliveryKey.json(), 'agent_invalid');
+
+    const wrongWorkflow = await app.inject({
+      method: 'POST',
+      url: '/api/v1/workflows/debug-runtime-revisions/executions?workflowId=other&workflowDebugRuntimeRevisionId=rev-1',
+      payload: { payload: {} }
+    });
+    expect(wrongWorkflow.statusCode).toBe(404);
+    assertChineseError(wrongWorkflow.json(), 'workflow_debug_revision_not_found');
+
+    debug.getDebugRuntimeRevision.mockResolvedValueOnce({
+      ...debugRevision,
+      expiresAt: new Date(Date.now() - 60_000)
+    } as never);
+    const expired = await app.inject({
+      method: 'POST',
+      url: '/api/v1/workflows/debug-runtime-revisions/executions?workflowId=wf-1&workflowDebugRuntimeRevisionId=rev-1',
+      payload: { payload: {} }
+    });
+    expect(expired.statusCode).toBe(422);
+    assertChineseError(expired.json(), 'workflow_debug_revision_expired');
+
+    const badTrigger = await app.inject({
+      method: 'POST',
+      url: '/api/v1/workflows/debug-runtime-revisions/executions?workflowId=wf-1&workflowDebugRuntimeRevisionId=rev-1',
+      payload: { payload: {}, triggerId: 'missing' }
+    });
+    expect(badTrigger.statusCode).toBe(422);
+    assertChineseError(badTrigger.json(), 'workflow_debug_trigger_not_admissible');
+
+    const mismatchedTrigger = await app.inject({
+      method: 'POST',
+      url: '/api/v1/workflows/debug-runtime-revisions/executions?workflowId=wf-1&workflowDebugRuntimeRevisionId=rev-1',
+      payload: { payload: {}, kind: 'http' }
+    });
+    expect(mismatchedTrigger.statusCode).toBe(422);
+    assertChineseError(mismatchedTrigger.json(), 'workflow_debug_trigger_not_admissible');
+
+    const noExecutor = await app.inject({
+      method: 'POST',
+      url: '/api/v1/workflows/debug-runtime-revisions/executions?workflowId=wf-1&workflowDebugRuntimeRevisionId=rev-1',
+      payload: { payload: {} }
+    });
+    expect(noExecutor.statusCode).toBe(501);
+    assertChineseError(noExecutor.json(), 'host_capability_unavailable');
+
+    const executionApp = makeApp();
+    registerWorkflowRoutes(executionApp, {
+      service: {} as never,
+      lifecycle: {} as never,
+      debug: debug as never,
+      authorizationMode: { current: () => 'observe', set: vi.fn() } as never,
+      executions: {
+        create: vi.fn(async () => {
+          throw Object.assign(new Error('工作流执行器暂不可用。'), {
+            code: 'workflow_runtime_unavailable'
+          });
+        })
+      },
+      authorize: async () => true,
+      resolveActor: () => actor
+    });
+    const refused = await executionApp.inject({
+      method: 'POST',
+      url: '/api/v1/workflows/debug-runtime-revisions/executions?workflowId=wf-1&workflowDebugRuntimeRevisionId=rev-1',
+      payload: { payload: {} }
+    });
+    expect(refused.statusCode).toBe(503);
+    expect(refused.json().error.code).toBe('workflow_runtime_unavailable');
+    expect(refused.json().error.message).toBe('工作流执行器暂不可用。');
+
+    const executionAppNonError = makeApp();
+    registerWorkflowRoutes(executionAppNonError, {
+      service: {} as never,
+      lifecycle: {} as never,
+      debug: debug as never,
+      authorizationMode: { current: () => 'observe', set: vi.fn() } as never,
+      executions: {
+        create: vi.fn(async () => {
+          throw { code: 'workflow_admission_failed' };
+        })
+      },
+      authorize: async () => true,
+      resolveActor: () => actor
+    });
+    const admissionFailed = await executionAppNonError.inject({
+      method: 'POST',
+      url: '/api/v1/workflows/debug-runtime-revisions/executions?workflowId=wf-1&workflowDebugRuntimeRevisionId=rev-1',
+      payload: { payload: {} }
+    });
+    expect(admissionFailed.statusCode).toBe(500);
+    assertChineseError(admissionFailed.json(), 'workflow_admission_failed');
+  });
+
+  it('localizes workflow authorization denial and approver listing', async () => {
+    const denied = makeApp();
+    registerWorkflowRoutes(denied, {
+      service: {} as never,
+      lifecycle: {} as never,
+      debug: {} as never,
+      authorizationMode: { current: () => 'observe', set: vi.fn() } as never,
+      authorize: async () => false,
+      resolveActor: () => adminActor
+    });
+    const refused = await denied.inject({ url: '/api/v1/workflows/approvers' });
+    expect(refused.statusCode).toBe(403);
+    assertChineseError(refused.json(), 'workflow_unauthorized');
+
+    const listed = makeApp();
+    registerWorkflowRoutes(listed, {
+      service: {} as never,
+      lifecycle: {} as never,
+      debug: {} as never,
+      authorizationMode: { current: () => 'observe', set: vi.fn() } as never,
+      listApprovers: async () => [{ id: 'u1', email: 'a@example.com', displayName: 'A' }],
+      authorize: async () => true,
+      resolveActor: () => adminActor
+    });
+    const ok = await listed.inject({ url: '/api/v1/workflows/approvers' });
+    expect(ok.statusCode, ok.body).toBe(200);
+    expect(ok.json().members).toEqual([
+      { id: 'u1', email: 'a@example.com', displayName: 'A', status: 'active' }
+    ]);
+  });
+
+  it('localizes standard plugin import route refusals', async () => {
+    const service = {
+      durability: 'postgres',
+      assertAction: vi.fn(async () => undefined),
+      listRevisions: vi.fn(async () => []),
+      listInstallations: vi.fn(async () => []),
+      isCatalogOwner: vi.fn(async () => false),
+      importPackage: vi.fn(async () => {
+        throw new StandardPluginError('conflict', '缺少所需能力', 'manifest_dependency_unresolved');
+      })
+    };
+    const app = makeApp();
+    registerStandardPluginRoutes(app, {
+      service: service as never,
+      resolveActor: () => ({ tenantId: 'tenant-one', subjectId: 'reviewer', subjectKind: 'user' })
+    });
+    const skill = {
+      format: 'skill',
+      idempotencyKey: 'k1',
+      files: [
+        {
+          path: 'SKILL.md',
+          contentBase64: Buffer.from(
+            '---\nname: test-skill\ndescription: d\n---\n\n# Test\n'
+          ).toString('base64')
+        }
+      ]
+    };
+    const dependencyRefused = await app.inject({
+      method: 'POST',
+      url: '/api/v1/standard-plugins/imports',
+      payload: skill
+    });
+    expect(dependencyRefused.statusCode).toBe(409);
+    expect(dependencyRefused.json()).toMatchObject({
+      error: {
+        code: 'conflict',
+        reason: 'manifest_dependency_unresolved',
+        message: expect.stringMatching(CHINESE)
+      }
+    });
+
+    const invalidBody = await app.inject({
+      method: 'POST',
+      url: '/api/v1/standard-plugins/imports',
+      payload: {}
+    });
+    expect(invalidBody.statusCode).toBe(400);
+    expect(invalidBody.json().error.code).toBe('invalid_request');
+
+    const memoryApp = makeApp();
+    registerStandardPluginRoutes(memoryApp, {
+      service: { durability: 'memory' } as never,
+      resolveActor: () => ({ tenantId: 'tenant-one', subjectId: 'reviewer', subjectKind: 'user' })
+    });
+    const memory = await memoryApp.inject({
+      method: 'POST',
+      url: '/api/v1/standard-plugins/imports',
+      payload: skill
+    });
+    expect(memory.statusCode).toBe(503);
+    expect(memory.json().error.code).toBe('persistent_platform_required');
+
+    const anonymousApp = makeApp();
+    registerStandardPluginRoutes(anonymousApp, {
+      service: service as never,
+      resolveActor: () => null
+    });
+    const anonymous = await anonymousApp.inject({
+      method: 'POST',
+      url: '/api/v1/standard-plugins/imports',
+      payload: skill
+    });
+    expect(anonymous.statusCode).toBe(401);
+    expect(anonymous.json().error.code).toBe('unauthenticated');
+
+    const duplicateApp = makeApp();
+    expect(() =>
+      registerStandardPluginRoutes(duplicateApp, {
+        service: service as never,
+        resolveActor: () => null,
+        mcpRegistry: {
+          contributions: [
+            { registrations: { integration: 'dup', list: async () => ({ connections: [] }) } },
+            { registrations: { integration: 'dup', list: async () => ({ connections: [] }) } }
+          ]
+        } as never
+      })
+    ).toThrow(CHINESE);
+  });
+});
+
+describe('localized notification, interaction and mobile module messages', () => {
+  it('localizes notification store, service and validation failures', async () => {
+    const sqlStore = new SqlNotificationStore({
+      query: async () => ({ rows: [], changes: 0 })
+    } as never);
+    await expect(sqlStore.markRead('t', 'u', 'x')).rejects.toThrow(NotificationError);
+    await expect(sqlStore.markRead('t', 'u', 'x')).rejects.toThrow('通知不存在或无权访问。');
+    await expect(
+      sqlStore.create({
+        tenantId: 't',
+        userId: 'u',
+        title: 'T',
+        body: 'B',
+        level: 'info',
+        actionLabel: '',
+        actionRoute: ''
+      })
+    ).rejects.toThrow('通知归属账号不可用。');
+
+    const memory = new InMemoryNotificationStore();
+    await expect(memory.markRead('t', 'u', 'missing')).rejects.toThrow('通知不存在或无权访问。');
+
+    const service = new NotificationService(memory);
+    for (const call of [
+      () => service.list('', 'u', 10),
+      () => service.list('t', '', 10),
+      () =>
+        service.create({
+          tenantId: '',
+          userId: 'u',
+          title: 'T',
+          body: 'B',
+          level: 'info',
+          actionLabel: '',
+          actionRoute: ''
+        }),
+      () => service.list('t ', 'u', 10)
+    ]) {
+      await expect(call()).rejects.toThrow('缺少通知归属账号。');
+    }
+    await expect(service.markRead('t', 'u', '')).rejects.toThrow('缺少通知标识。');
+    await expect(service.markRead('t', 'u', '   ')).rejects.toThrow('缺少通知标识。');
+
+    const base = {
+      tenantId: 't',
+      userId: 'u',
+      title: '标题',
+      body: '正文',
+      level: 'info',
+      actionLabel: '查看',
+      actionRoute: '/x'
+    };
+    expect(() => validateCreateNotification({ ...base, sourceKey: '   ' })).toThrow(
+      '通知来源标识无效。'
+    );
+    expect(() => validateCreateNotification({ ...base, sourceKey: 's'.repeat(257) })).toThrow(
+      '通知来源标识无效。'
+    );
+    expect(() => validateCreateNotification({ ...base, title: '   ' })).toThrow('请填写通知标题。');
+    expect(() => validateCreateNotification({ ...base, title: '标'.repeat(161) })).toThrow(
+      '请填写通知标题。'
+    );
+    expect(() => validateCreateNotification({ ...base, level: 'bogus' })).toThrow('通知级别无效。');
+    expect(() => validateCreateNotification({ ...base, body: '文'.repeat(2001) })).toThrow(
+      '通知内容过长。'
+    );
+    expect(() => validateCreateNotification({ ...base, actionLabel: '看'.repeat(41) })).toThrow(
+      '通知操作配置无效。'
+    );
+    expect(() =>
+      validateCreateNotification({ ...base, actionRoute: '/' + 'a'.repeat(512) })
+    ).toThrow('通知操作配置无效。');
+  });
+
+  it('localizes notification route refusals', async () => {
+    const actor = { tenantId: newEntityId(), userId: newEntityId() };
+    const app = makeApp();
+    registerNotificationRoutes(app, {
+      service: new NotificationService(new InMemoryNotificationStore()),
+      resolveActor: (request) => (request.headers['x-test-account'] ? actor : null),
+      hasPushAccountSession: (request) => Boolean(request.headers['x-test-account'])
+    });
+
+    expect((await app.inject({ url: '/api/self/v1/notifications/push' })).statusCode).toBe(401);
+    for (const action of ['subscribe', 'unsubscribe']) {
+      const post = {
+        method: 'POST' as const,
+        url: `/api/self/v1/notifications/push/${action}`,
+        payload: {}
+      };
+      expect(
+        (await app.inject({ ...post, headers: { origin: 'https://other.test' } })).statusCode
+      ).toBe(403);
+      expect(
+        (await app.inject({ ...post, headers: { origin: 'http://localhost' } })).statusCode
+      ).toBe(401);
+      const unavailable = await app.inject({
+        ...post,
+        headers: { origin: 'http://localhost', 'x-test-account': actor.userId }
+      });
+      expect(unavailable.statusCode).toBe(503);
+      expect(unavailable.json().error).toEqual({
+        code: 'push_unavailable',
+        message: '推送服务暂不可用。'
+      });
+    }
+
+    const anonymous = await app.inject({ url: '/api/self/v1/notifications' });
+    expect(anonymous.statusCode).toBe(401);
+    expect(anonymous.json().error).toMatchObject({
+      code: 'authentication_required',
+      message: '请先验证账号身份。'
+    });
+
+    const invalid = await app.inject({
+      method: 'POST',
+      url: '/api/self/v1/notifications/read/update?id=a&id=b',
+      headers: { 'x-test-account': actor.userId }
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json().error).toMatchObject({
+      code: 'notification_invalid',
+      message: '通知请求无效，请刷新后重试。'
+    });
+
+    const missing = await app.inject({
+      method: 'POST',
+      url: '/api/self/v1/notifications/read/update?id=missing',
+      headers: { 'x-test-account': actor.userId }
+    });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json().error).toMatchObject({
+      code: 'notification_not_found',
+      message: '通知不存在或无权访问。'
+    });
+
+    const brokenApp = makeApp();
+    registerNotificationRoutes(brokenApp, {
+      service: {
+        list: async () => {
+          throw new Error('store down');
+        },
+        markRead: async () => {
+          throw new Error('store down');
+        }
+      } as never,
+      resolveActor: () => actor
+    });
+    const failure = await brokenApp.inject({ url: '/api/self/v1/notifications' });
+    expect(failure.statusCode).toBe(503);
+    expect(failure.json().error).toMatchObject({
+      code: 'notification_unavailable',
+      message: '通知服务暂不可用，请稍后重试。'
+    });
+  });
+
+  it('localizes mobile runtime mode entries', async () => {
+    const payload = {
+      safeParse: (raw: unknown) =>
+        raw === null || raw === undefined
+          ? { success: true as const, data: {} }
+          : { success: false as const }
+    };
+    const makeEntry = (options: { owner?: unknown; modelAvailable?: boolean } = {}) =>
+      mobileRuntimeContribution.value
+        .modelEntries({
+          payload,
+          failure: () => ({ ok: false as const, status: 500, code: 'failed', message: 'failed' }),
+          resolveOwner: async () => options.owner as never,
+          modelAvailable: async () => options.modelAvailable ?? true
+        })
+        .get('runtime.modes')!;
+
+    expect(await makeEntry()(1)).toEqual({
+      ok: false,
+      status: 400,
+      code: 'invalid_request',
+      message: '请求内容无效，请检查后重试。'
+    });
+    expect(await makeEntry()(null)).toEqual({
+      ok: false,
+      status: 401,
+      code: 'E100002',
+      message: '请先登录。'
+    });
+
+    const owner = { ownerId: 'o', scope: { tenantId: 't', userId: 'u' } };
+    const unavailable = (await makeEntry({ owner, modelAvailable: false })(null)) as {
+      defaultId: string;
+      items: { available: boolean; reasonCode: string; reason: string }[];
+    };
+    expect(unavailable.defaultId).toBe('');
+    const missingContracts = unavailable.items.filter(
+      (item) => item.reasonCode === 'mode_contract_unsatisfied'
+    );
+    expect(missingContracts.length).toBeGreaterThan(0);
+    expect(missingContracts.every((item) => CHINESE.test(item.reason))).toBe(true);
+    expect(missingContracts.some((item) => item.reason.includes('harness.model.v1'))).toBe(true);
+    expect(missingContracts.some((item) => item.reason.includes('harness.planner.v1'))).toBe(true);
+    expect(missingContracts.some((item) => item.reason.includes('harness.workflow.v1'))).toBe(true);
+
+    const available = (await makeEntry({ owner, modelAvailable: true })(null)) as {
+      defaultId: string;
+      items: { available: boolean; reasonCode: string; reason: string }[];
+    };
+    expect(available.defaultId).not.toBe('');
+    expect(available.items.some((item) => item.available)).toBe(true);
+    const noExecutor = available.items.filter(
+      (item) => item.reasonCode === 'mode_executor_unavailable'
+    );
+    expect(noExecutor.length).toBeGreaterThan(0);
+    for (const item of noExecutor) expect(item.reason).toMatch(CHINESE);
+  });
+
+  it('localizes mobile profile and runtime assembly conflicts', () => {
+    expect(assembleMobileProfiles({}, []).profiles.size).toBe(0);
+    expect(() => assembleMobileProfiles({}, [{ domain: 'missing' } as never])).toThrow(
+      '无效的移动端宿主域：missing'
+    );
+    expect(() =>
+      assembleMobileProfiles({ a: {} }, [{ domain: 'a' } as never, { domain: 'a' } as never])
+    ).toThrow('无效的移动端宿主域：a');
+    expect(() =>
+      assembleMobileProfiles({ a: {}, b: {} }, [
+        { domain: 'a', fileReads: ['x'] } as never,
+        { domain: 'b', connection: { capabilities: ['x'] } } as never
+      ])
+    ).toThrow('重复的移动端能力标识：x');
+    expect(() =>
+      assembleMobileProfiles({ a: {}, b: {} }, [
+        { domain: 'a', sessionStorage: {} } as never,
+        { domain: 'b', sessionStorage: {} } as never
+      ])
+    ).toThrow('重复的移动端提供方：sessionStorage');
+    expect(() =>
+      assembleMobileProfiles({ a: {}, b: {} }, [
+        { domain: 'a', projectStorage: true } as never,
+        { domain: 'b', projectStorage: true } as never
+      ])
+    ).toThrow('重复的移动端提供方：projectStorage');
+
+    const runtime = assembleMobileRuntime([
+      { modelEntries: () => new Map([['x', async () => 1]]) as never },
+      { modelEntries: () => new Map([['x', async () => 2]]) as never }
+    ]);
+    expect(() => runtime.runtimeEntries((entry) => entry.modelEntries?.({} as never))).toThrow(
+      '移动端入口重复：x'
+    );
+  });
+
+  it('localizes data query target failures', async () => {
+    const target = createDataQueryTarget({ owner: () => ({}) as never, runs: {} as never });
+    const receipt = await target.execute({
+      callId: 'call_aaaaaaaa',
+      attemptId: 'att_aaaaaaaa',
+      leaseGeneration: 1,
+      capabilityId: 'data.query',
+      capabilityVersion: '1.0.0',
+      input: {},
+      idempotencyKey: 'key',
+      deadlineMs: 1000,
+      authorization: {
+        tenantId: 'tenant',
+        workspaceId: 'workspace',
+        subject: 'user:subject',
+        grants: []
+      },
+      target: { id: 'keeco-unified-data', kind: 'local-trusted' }
+    });
+    expect(receipt).toMatchObject({
+      attemptId: 'att_aaaaaaaa',
+      leaseGeneration: 1,
+      outcome: 'failed',
+      error: { code: 'data_query_failed', message: expect.stringMatching(CHINESE) },
+      effectReport: { sideEffect: 'none', completed: false }
+    });
+    expect(receipt.error?.message).toContain('数据查询未完成');
+    expect(receipt.error?.message).toContain('data_capability_mismatch');
+  });
+
+  it('localizes browser tool access refusals', async () => {
+    const invoke = createBrowserUseToolAccess({} as never);
+    const context = { scope: testScope(), run: {} as never };
+    expect(
+      await invoke('browser.open', { url: 'http://127.0.0.1/', temporary: true }, context)
+    ).toEqual({
+      opened: false,
+      dispatchRefused: true,
+      error: {
+        code: 'invalid_request',
+        message: '临时页面需要使用不含凭据的公开 HTTP(S) 网址。',
+        recovery: 'reconfigure'
+      }
+    });
+    await expect(invoke('browser.observe', {}, context)).rejects.toThrow(
+      'browser_resource_required: 请先打开浏览器资源。'
+    );
+  });
+
+  it('localizes browser use service refusals', async () => {
+    const capabilities = {
+      protocolVersion: { major: 1, minor: 0 },
+      providerId: 'deterministic',
+      providerVersion: '0.1.0',
+      surfaceKinds: ['web'],
+      observationModes: ['dom'],
+      actions: ['activate', 'set_text'],
+      executionModes: ['foreground'],
+      backgroundActions: [],
+      viewTransports: [],
+      fileTransfer: { download: false, upload: false },
+      inputModalities: ['mouse', 'keyboard'],
+      platform: { os: 'other', arch: 'other' },
+      permissionStates: [],
+      available: true
+    };
+    const observationOf = (resourceId: string) => ({
+      observationId: newEntityId(),
+      resourceId,
+      activationId: newEntityId(),
+      generation: 1,
+      capturedAt: new Date().toISOString(),
+      revision: 1,
+      targetRef: 'frame:stub',
+      parts: [
+        {
+          mode: 'dom',
+          frameRef: 'frame:stub',
+          url: 'https://site.test/',
+          nodes: [
+            {
+              ref: 'b1',
+              role: 'link',
+              name: 'Story',
+              href: 'https://site.test/story',
+              actionable: true
+            }
+          ],
+          truncated: false
+        }
+      ],
+      truncated: false
+    });
+    const makeProvider = (overrides: Record<string, unknown> = {}) => {
+      const opened = new Set<string>();
+      return {
+        opened,
+        describe: async () => capabilities,
+        open: async (spec: {
+          resourceId: string;
+          nodeId: string;
+          providerId: string;
+          providerVersion: string;
+        }) => {
+          opened.add(spec.resourceId);
+          return {
+            binding: {
+              resourceId: spec.resourceId,
+              activationId: '00000000-0000-7000-8000-000000000000',
+              generation: 1,
+              nodeId: spec.nodeId,
+              providerId: spec.providerId,
+              providerVersion: spec.providerVersion
+            },
+            handleRef: `handle:${spec.resourceId}`
+          };
+        },
+        close: async (binding: { resourceId: string; activationId: string }, reason: string) => {
+          opened.delete(binding.resourceId);
+          return {
+            resourceId: binding.resourceId,
+            activationId: binding.activationId,
+            reason,
+            cleanedUp: true,
+            leftovers: []
+          };
+        },
+        observe: async (binding: { resourceId: string }) => observationOf(binding.resourceId),
+        navigate: async (_binding: unknown, url: string) => ({ url, revision: 1 }),
+        noteBinding: () => undefined,
+        registeredAttachRefs: () => [],
+        sessionCount: () => opened.size,
+        act: async (_validated: unknown, envelope: { operationId: string }) => ({
+          operationId: envelope.operationId,
+          execution: 'completed',
+          effect: 'none',
+          verification: 'not_checked',
+          attachmentIds: []
+        }),
+        ...overrides
+      };
+    };
+    const nodeId = newEntityId();
+    const makeService = (deps: Partial<ConstructorParameters<typeof BrowserUseService>[0]> = {}) =>
+      new BrowserUseService({
+        store: new InMemoryInteractionStore(),
+        provider: makeProvider() as never,
+        authority: new InteractionAuthority({ source: new FakeAuthoritySource() }),
+        node: { nodeId, authorityDomain: 'localized-browser-test' },
+        ...deps
+      });
+    const runContext = () => ({
+      runId: newEntityId(),
+      subjectId: FAKE_AUTHORITY_ACCOUNT,
+      policyRevision: 'policy',
+      grantRef: 'grant'
+    });
+    const openScope = () => ({
+      scope: { tenantId: newEntityId(), workspaceId: newEntityId() },
+      context: runContext()
+    });
+
+    const service = makeService();
+    expect(
+      await service.open({ ...openScope(), temporary: true, attachRef: 'host' })
+    ).toMatchObject({
+      opened: false,
+      error: {
+        code: 'invalid_request',
+        message: '临时页面需要使用公开网址和隔离的本地浏览器。'
+      }
+    });
+    expect(await service.open({ ...openScope(), providerId: 'remote' })).toMatchObject({
+      opened: false,
+      error: {
+        code: 'capability_unavailable',
+        message: '当前设备未注册该浏览器提供方：remote'
+      }
+    });
+    expect(
+      await makeService({
+        provider: makeProvider({
+          describe: async () => ({ ...capabilities, available: false })
+        }) as never
+      }).open(openScope())
+    ).toMatchObject({
+      opened: false,
+      error: { code: 'capability_unavailable', message: '浏览器提供方暂不可用。' }
+    });
+    expect(
+      await service.open({
+        scope: testScope(),
+        context: { ...runContext(), subjectId: newEntityId() }
+      })
+    ).toMatchObject({
+      opened: false,
+      error: {
+        code: 'authorization_revoked',
+        message: '运行所属账号与当前调用身份不一致。'
+      }
+    });
+    const remoteNode = 'node-remote';
+    expect(
+      await makeService({
+        remoteNodeOf: () => remoteNode,
+        remoteNodeEntitlement: { entitledNodeIds: async () => [] }
+      }).open(openScope())
+    ).toMatchObject({
+      opened: false,
+      error: {
+        code: 'authorization_revoked',
+        message: `远程节点 ${remoteNode} 已不再属于当前账号（企业成员、设备登记或节点凭据已变化）。`
+      }
+    });
+    expect(
+      await makeService({
+        provider: makeProvider({
+          close: async (binding: { resourceId: string; activationId: string }, reason: string) => ({
+            resourceId: binding.resourceId,
+            activationId: binding.activationId,
+            reason,
+            cleanedUp: false,
+            leftovers: [{ kind: 'other', ref: 'x' }]
+          })
+        }) as never
+      }).open({ ...openScope(), url: 'https://site.test/', temporary: true })
+    ).toMatchObject({
+      opened: false,
+      error: {
+        code: 'resource_busy',
+        message: '无法确认临时浏览器已清理完成。',
+        recovery: 'stop'
+      }
+    });
+
+    const guardService = makeService();
+    expect(
+      await guardService.resourceUseGuard({
+        subjectId: newEntityId(),
+        resourceId: newEntityId()
+      })
+    ).toMatchObject({
+      refused: {
+        code: 'authorization_revoked',
+        message: '无法确认资源归属，请重新打开资源后继续。'
+      }
+    });
+
+    const guardStore = new InMemoryInteractionStore();
+    const opened = await makeService({ store: guardStore }).open(openScope());
+    if (!opened.opened) throw new Error(opened.error.message);
+    const mismatchService = new BrowserUseService({
+      store: guardStore,
+      provider: makeProvider() as never,
+      authority: new InteractionAuthority({ source: new FakeAuthoritySource() }),
+      node: { nodeId, authorityDomain: 'localized-browser-test' },
+      remoteNodeOf: () => 'node-x'
+    });
+    expect(
+      await mismatchService.resourceUseGuard({
+        subjectId: FAKE_AUTHORITY_ACCOUNT,
+        resourceId: opened.resourceId
+      })
+    ).toMatchObject({
+      refused: {
+        code: 'authorization_revoked',
+        message: '执行节点已与资源绑定不一致，请重新授权后打开资源。'
+      }
+    });
+
+    // observe: the same run's lease with a different caller subject.
+    const observeStore = new InMemoryInteractionStore();
+    const observeService = makeService({ store: observeStore });
+    const scope = openScope();
+    const page = await observeService.open(scope);
+    if (!page.opened) throw new Error(page.error.message);
+    expect(
+      await observeService.observe({
+        context: { ...scope.context, subjectId: newEntityId() },
+        resourceId: page.resourceId,
+        request: { modes: ['dom'] }
+      })
+    ).toMatchObject({
+      error: {
+        code: 'authorization_revoked',
+        message: '无法确认资源归属，请重新打开资源后继续。'
+      }
+    });
+
+    // requireLease: missing resource, lost lease, human controller, missing activation.
+    expect(
+      await observeService.observe({
+        context: scope.context,
+        resourceId: newEntityId(),
+        request: { modes: ['dom'] }
+      })
+    ).toMatchObject({ error: { code: 'target_changed', message: '未找到该资源。' } });
+    const leaseStore = new InMemoryInteractionStore();
+    const leaseService = makeService({ store: leaseStore });
+    const leasePage = await leaseService.open(scope);
+    if (!leasePage.opened) throw new Error(leasePage.error.message);
+    const lostLease = vi.spyOn(leaseStore, 'listActiveLeases').mockResolvedValueOnce([]);
+    vi.spyOn(leaseStore, 'listResourceLeases').mockResolvedValueOnce([]);
+    expect(
+      await leaseService.observe({
+        context: scope.context,
+        resourceId: leasePage.resourceId,
+        request: { modes: ['dom'] }
+      })
+    ).toMatchObject({
+      error: {
+        code: 'resource_busy',
+        message:
+          '此浏览器连接没有有效的租约。请将连接恢复到当前标签页，或在任务可使用其他标签页时打开新资源；在连接变化前不要重复相同调用。',
+        recovery: 'restore_browser_connection'
+      }
+    });
+    lostLease.mockRestore();
+
+    const humanStore = new InMemoryInteractionStore();
+    const humanService = makeService({ store: humanStore });
+    const humanPage = await humanService.open(scope);
+    if (!humanPage.opened) throw new Error(humanPage.error.message);
+    const taken = await new LeaseManager({ store: humanStore }).takeover({
+      resourceId: humanPage.resourceId,
+      subjectId: FAKE_AUTHORITY_ACCOUNT,
+      ttlMs: 60_000
+    });
+    expect(taken.status).toBe('granted');
+    expect(
+      await humanService.act({
+        context: scope.context,
+        resourceId: humanPage.resourceId,
+        invocationId: newEntityId(),
+        action: activateAction()
+      })
+    ).toMatchObject({
+      error: {
+        code: 'resource_busy',
+        message: '人工正在控制此浏览器，请其交还后再继续页面输入；只读观察仍可使用。',
+        recovery: 'wait_for_browser_handback'
+      }
+    });
+    expect(
+      await humanService.stop({ resourceId: humanPage.resourceId, reason: 'model_stop' })
+    ).toMatchObject({
+      error: {
+        code: 'resource_busy',
+        message: '人工正在控制此浏览器，请其交还后再关闭该资源。',
+        recovery: 'wait_for_browser_handback'
+      }
+    });
+
+    const activationStore = new InMemoryInteractionStore();
+    const activationService = makeService({ store: activationStore });
+    const activationPage = await activationService.open(scope);
+    if (!activationPage.opened) throw new Error(activationPage.error.message);
+    vi.spyOn(activationStore, 'currentActivation').mockResolvedValueOnce(null);
+    expect(
+      await activationService.observe({
+        context: scope.context,
+        resourceId: activationPage.resourceId,
+        request: { modes: ['dom'] }
+      })
+    ).toMatchObject({
+      error: { code: 'target_changed', message: '当前没有可用的激活。' }
+    });
+  });
+});
+
+describe('localized interaction service, human port and publication messages', () => {
+  it('localizes browser act ledger refusals', async () => {
+    const capabilities = {
+      protocolVersion: { major: 1, minor: 0 },
+      providerId: 'deterministic',
+      providerVersion: '0.1.0',
+      surfaceKinds: ['web'],
+      observationModes: ['dom'],
+      actions: ['activate', 'set_text'],
+      executionModes: ['foreground'],
+      backgroundActions: [],
+      viewTransports: [],
+      fileTransfer: { download: false, upload: false },
+      inputModalities: ['mouse', 'keyboard'],
+      platform: { os: 'other', arch: 'other' },
+      permissionStates: [],
+      available: true
+    };
+    const observationOf = (resourceId: string) => ({
+      observationId: newEntityId(),
+      resourceId,
+      activationId: newEntityId(),
+      generation: 1,
+      capturedAt: new Date().toISOString(),
+      revision: 1,
+      targetRef: 'frame:stub',
+      parts: [
+        {
+          mode: 'dom',
+          frameRef: 'frame:stub',
+          url: 'https://site.test/',
+          nodes: [
+            {
+              ref: 'b1',
+              role: 'link',
+              name: 'Story',
+              href: 'https://site.test/story',
+              actionable: true
+            }
+          ],
+          truncated: false
+        }
+      ],
+      truncated: false
+    });
+    const provider = {
+      describe: async () => capabilities,
+      open: async (spec: {
+        resourceId: string;
+        nodeId: string;
+        providerId: string;
+        providerVersion: string;
+      }) => ({
+        binding: {
+          resourceId: spec.resourceId,
+          activationId: '00000000-0000-7000-8000-000000000000',
+          generation: 1,
+          nodeId: spec.nodeId,
+          providerId: spec.providerId,
+          providerVersion: spec.providerVersion
+        },
+        handleRef: `handle:${spec.resourceId}`
+      }),
+      close: async (binding: { resourceId: string; activationId: string }, reason: string) => ({
+        resourceId: binding.resourceId,
+        activationId: binding.activationId,
+        reason,
+        cleanedUp: true,
+        leftovers: []
+      }),
+      observe: async (binding: { resourceId: string }) => observationOf(binding.resourceId),
+      navigate: async (_binding: unknown, url: string) => ({ url, revision: 1 }),
+      noteBinding: () => undefined,
+      registeredAttachRefs: () => [],
+      sessionCount: () => 0,
+      act: async (_validated: unknown, envelope: { operationId: string }) => ({
+        operationId: envelope.operationId,
+        execution: 'completed',
+        effect: 'none',
+        verification: 'not_checked',
+        attachmentIds: []
+      })
+    };
+    const make = () => {
+      const store = new InMemoryInteractionStore();
+      const service = new BrowserUseService({
+        store,
+        provider: provider as never,
+        authority: new InteractionAuthority({ source: new FakeAuthoritySource() }),
+        node: { nodeId: newEntityId(), authorityDomain: 'localized-browser-act-test' }
+      });
+      const context = {
+        runId: newEntityId(),
+        subjectId: FAKE_AUTHORITY_ACCOUNT,
+        policyRevision: 'policy',
+        grantRef: 'grant'
+      };
+      const scope = { tenantId: newEntityId(), workspaceId: newEntityId() };
+      return { store, service, context, scope };
+    };
+    const openPage = async (setup: ReturnType<typeof make>) => {
+      const page = await setup.service.open({ scope: setup.scope, context: setup.context });
+      if (!page.opened) throw new Error(page.error.message);
+      return page;
+    };
+
+    // Same invocation key bound to different arguments.
+    {
+      const setup = make();
+      const page = await openPage(setup);
+      const invocationId = newEntityId();
+      await setup.service.act({
+        context: setup.context,
+        resourceId: page.resourceId,
+        invocationId,
+        action: activateAction()
+      });
+      expect(
+        await setup.service.act({
+          context: setup.context,
+          resourceId: page.resourceId,
+          invocationId,
+          action: {
+            kind: 'set_text',
+            target: { observationId: newEntityId(), targetRef: 'b1', revision: 1 },
+            text: 'hi',
+            mode: 'replace'
+          }
+        })
+      ).toMatchObject({
+        error: {
+          code: 'operation_unknown',
+          message: '该调用标识已绑定到不同的参数。',
+          recovery: 'reobserve'
+        }
+      });
+    }
+
+    // Duplicate accepted key whose earlier attempt is not settled.
+    {
+      const setup = make();
+      const page = await openPage(setup);
+      vi.spyOn(setup.store, 'enqueueOperation').mockResolvedValueOnce({
+        outcome: 'duplicate',
+        operation: { state: 'unknown', receipt: null }
+      } as never);
+      expect(
+        await setup.service.act({
+          context: setup.context,
+          resourceId: page.resourceId,
+          invocationId: newEntityId(),
+          action: activateAction()
+        })
+      ).toMatchObject({
+        error: {
+          code: 'operation_unknown',
+          message: '之前的调用可能已执行，不会重复执行。',
+          recovery: 'reobserve'
+        }
+      });
+    }
+
+    // Dequeue digest mismatch.
+    {
+      const setup = make();
+      const page = await openPage(setup);
+      const realClaim = setup.store.claimNextOperation.bind(setup.store);
+      vi.spyOn(setup.store, 'claimNextOperation').mockImplementationOnce(
+        async (resourceId, input) => {
+          const claim = await realClaim(resourceId, input);
+          if (claim === null || 'stalled' in claim) return claim;
+          return { ...claim, operation: { ...claim.operation, argsDigest: 'f'.repeat(64) } };
+        }
+      );
+      expect(
+        await setup.service.act({
+          context: setup.context,
+          resourceId: page.resourceId,
+          invocationId: newEntityId(),
+          action: activateAction()
+        })
+      ).toMatchObject({
+        error: {
+          code: 'result_too_large',
+          message: '请求摘要不匹配：相同幂等键对应了不同的参数。',
+          recovery: 'reconfigure'
+        }
+      });
+    }
+
+    // Empty queue.
+    {
+      const setup = make();
+      const page = await openPage(setup);
+      vi.spyOn(setup.store, 'claimNextOperation').mockResolvedValueOnce(null);
+      expect(
+        await setup.service.act({
+          context: setup.context,
+          resourceId: page.resourceId,
+          invocationId: newEntityId(),
+          action: activateAction()
+        })
+      ).toMatchObject({
+        error: {
+          code: 'resource_busy',
+          message: '队列未能处理该操作。',
+          recovery: 'retry'
+        }
+      });
+    }
+
+    // Settled receipt that cannot be parsed back.
+    {
+      const setup = make();
+      const page = await openPage(setup);
+      const act = provider.act;
+      provider.act = async () => ({}) as never;
+      try {
+        expect(
+          await setup.service.act({
+            context: setup.context,
+            resourceId: page.resourceId,
+            invocationId: newEntityId(),
+            action: activateAction()
+          })
+        ).toMatchObject({
+          error: {
+            code: 'operation_unknown',
+            message: '已结算的操作回执在写入账本后无法还原。',
+            recovery: 'reobserve'
+          }
+        });
+      } finally {
+        provider.act = act;
+      }
+    }
+  });
+
+  it('localizes computer use service refusals', async () => {
+    const capabilities = {
+      protocolVersion: { major: 1, minor: 0 },
+      providerId: 'cua-stub',
+      providerVersion: '0.34.1',
+      surfaceKinds: ['native-window'],
+      observationModes: ['ax', 'image'],
+      actions: ['activate', 'set_text', 'select', 'scroll', 'key', 'pointer', 'drag'],
+      executionModes: ['foreground'],
+      backgroundActions: [],
+      viewTransports: [],
+      fileTransfer: { download: false, upload: false },
+      inputModalities: ['mouse', 'keyboard'],
+      platform: { os: 'macos', arch: 'arm64' },
+      permissionStates: [],
+      available: true
+    };
+    const observationOf = (resourceId: string) => ({
+      observationId: newEntityId(),
+      resourceId,
+      activationId: newEntityId(),
+      generation: 1,
+      capturedAt: new Date().toISOString(),
+      revision: 1,
+      targetRef: 'win:1:1',
+      parts: [
+        {
+          mode: 'ax',
+          windowRef: 'win:1:1',
+          nodes: [{ ref: 'el:1', axRole: 'button', label: 'Go' }],
+          truncated: false
+        }
+      ],
+      truncated: false
+    });
+    const provider = {
+      describe: async () => capabilities,
+      open: async (spec: {
+        resourceId: string;
+        nodeId: string;
+        providerId: string;
+        providerVersion: string;
+      }) => ({
+        binding: {
+          resourceId: spec.resourceId,
+          activationId: newEntityId(),
+          generation: 1,
+          nodeId: spec.nodeId,
+          providerId: spec.providerId,
+          providerVersion: spec.providerVersion
+        },
+        handleRef: `handle:${spec.resourceId}`
+      }),
+      observe: async (binding: { resourceId: string }) => observationOf(binding.resourceId),
+      act: async (_validated: unknown, envelope: { operationId: string }) => ({
+        operationId: envelope.operationId,
+        execution: 'completed',
+        effect: 'possible',
+        verification: 'not_checked',
+        attachmentIds: []
+      }),
+      close: async (binding: { resourceId: string; activationId: string }, reason: string) => ({
+        resourceId: binding.resourceId,
+        activationId: binding.activationId,
+        reason,
+        cleanedUp: true,
+        leftovers: []
+      })
+    };
+    const make = () => {
+      const store = new InMemoryInteractionStore();
+      const service = new ComputerUseService({
+        store,
+        provider: provider as never,
+        authority: new InteractionAuthority({ source: new FakeAuthoritySource() }),
+        node: { nodeId: 'node-cu', authorityDomain: 'localized-computer-test' }
+      });
+      return {
+        store,
+        service,
+        leases: new LeaseManager({ store }),
+        context: {
+          runId: newEntityId(),
+          subjectId: FAKE_AUTHORITY_ACCOUNT,
+          policyRevision: 'policy',
+          grantRef: 'grant'
+        }
+      };
+    };
+    const openApp = async (setup: ReturnType<typeof make>) => {
+      const page = await setup.service.open({
+        scope: testScope(),
+        context: setup.context,
+        appRef: 'com.apple.calculator'
+      });
+      if (!page.opened) throw new Error(page.error.message);
+      return page;
+    };
+
+    const setup = make();
+    expect(
+      await setup.service.resourceUseGuard({
+        subjectId: newEntityId(),
+        resourceId: newEntityId()
+      })
+    ).toMatchObject({
+      refused: {
+        code: 'authorization_revoked',
+        message: '该原生资源的所有权或可用性已失效。',
+        recovery: 'stop'
+      }
+    });
+    expect(
+      await setup.service.observe({
+        context: setup.context,
+        resourceId: newEntityId(),
+        request: { modes: ['ax'] }
+      })
+    ).toMatchObject({ error: { code: 'target_changed', message: '未找到该资源。' } });
+
+    // Missing active lease.
+    {
+      const leaseSetup = make();
+      const page = await openApp(leaseSetup);
+      vi.spyOn(leaseSetup.store, 'listActiveLeases').mockResolvedValueOnce([]);
+      expect(
+        await leaseSetup.service.observe({
+          context: leaseSetup.context,
+          resourceId: page.resourceId,
+          request: { modes: ['ax'] }
+        })
+      ).toMatchObject({
+        error: { code: 'resource_busy', message: '该资源当前没有有效的租约。', recovery: 'retry' }
+      });
+    }
+
+    // Human controller blocks input and stop.
+    {
+      const humanSetup = make();
+      const page = await openApp(humanSetup);
+      const taken = await humanSetup.leases.takeover({
+        resourceId: page.resourceId,
+        subjectId: FAKE_AUTHORITY_ACCOUNT,
+        ttlMs: 60_000
+      });
+      expect(taken.status).toBe('granted');
+      expect(
+        await humanSetup.service.act({
+          context: humanSetup.context,
+          resourceId: page.resourceId,
+          invocationId: newEntityId(),
+          action: activateAction()
+        })
+      ).toMatchObject({
+        error: {
+          code: 'resource_busy',
+          message: '人工 controller 正持有该资源，交还后智能体输入会自动恢复。',
+          recovery: 'retry'
+        }
+      });
+      expect(
+        await humanSetup.service.stop({ resourceId: page.resourceId, reason: 'user_stop' })
+      ).toMatchObject({
+        error: {
+          code: 'resource_busy',
+          message: '人工 controller 正持有该资源，交还后才会执行关闭。',
+          recovery: 'retry'
+        }
+      });
+    }
+
+    // Missing current activation.
+    {
+      const activationSetup = make();
+      const page = await openApp(activationSetup);
+      vi.spyOn(activationSetup.store, 'currentActivation').mockResolvedValueOnce(null);
+      expect(
+        await activationSetup.service.observe({
+          context: activationSetup.context,
+          resourceId: page.resourceId,
+          request: { modes: ['ax'] }
+        })
+      ).toMatchObject({ error: { code: 'target_changed', message: '当前没有可用的激活。' } });
+    }
+
+    // act ledger refusals.
+    {
+      const actSetup = make();
+      const page = await openApp(actSetup);
+      const invocationId = newEntityId();
+      await actSetup.service.act({
+        context: actSetup.context,
+        resourceId: page.resourceId,
+        invocationId,
+        action: activateAction()
+      });
+      expect(
+        await actSetup.service.act({
+          context: actSetup.context,
+          resourceId: page.resourceId,
+          invocationId,
+          action: {
+            kind: 'set_text',
+            target: { observationId: newEntityId(), targetRef: 'el:1', revision: 1 },
+            text: 'hi',
+            mode: 'replace'
+          }
+        })
+      ).toMatchObject({
+        error: {
+          code: 'operation_unknown',
+          message: '该调用标识已绑定到不同的参数。',
+          recovery: 'reobserve'
+        }
+      });
+    }
+    {
+      const duplicateSetup = make();
+      const page = await openApp(duplicateSetup);
+      vi.spyOn(duplicateSetup.store, 'enqueueOperation').mockResolvedValueOnce({
+        outcome: 'duplicate',
+        operation: { state: 'unknown', receipt: null }
+      } as never);
+      expect(
+        await duplicateSetup.service.act({
+          context: duplicateSetup.context,
+          resourceId: page.resourceId,
+          invocationId: newEntityId(),
+          action: activateAction()
+        })
+      ).toMatchObject({
+        error: {
+          code: 'operation_unknown',
+          message: '之前的调用可能已执行，不会重复执行。',
+          recovery: 'reobserve'
+        }
+      });
+    }
+    {
+      const mismatchSetup = make();
+      const page = await openApp(mismatchSetup);
+      const realClaim = mismatchSetup.store.claimNextOperation.bind(mismatchSetup.store);
+      vi.spyOn(mismatchSetup.store, 'claimNextOperation').mockImplementationOnce(
+        async (resourceId, input) => {
+          const claim = await realClaim(resourceId, input);
+          if (claim === null || 'stalled' in claim) return claim;
+          return { ...claim, operation: { ...claim.operation, argsDigest: 'f'.repeat(64) } };
+        }
+      );
+      expect(
+        await mismatchSetup.service.act({
+          context: mismatchSetup.context,
+          resourceId: page.resourceId,
+          invocationId: newEntityId(),
+          action: activateAction()
+        })
+      ).toMatchObject({
+        error: {
+          code: 'result_too_large',
+          message: '请求摘要不匹配：相同幂等键对应了不同的参数。',
+          recovery: 'reconfigure'
+        }
+      });
+    }
+    {
+      const emptySetup = make();
+      const page = await openApp(emptySetup);
+      vi.spyOn(emptySetup.store, 'claimNextOperation').mockResolvedValueOnce(null);
+      expect(
+        await emptySetup.service.act({
+          context: emptySetup.context,
+          resourceId: page.resourceId,
+          invocationId: newEntityId(),
+          action: activateAction()
+        })
+      ).toMatchObject({
+        error: {
+          code: 'resource_busy',
+          message: '队列未能处理该操作。',
+          recovery: 'retry'
+        }
+      });
+    }
+    {
+      const receiptSetup = make();
+      const page = await openApp(receiptSetup);
+      const act = provider.act;
+      provider.act = async () => ({}) as never;
+      try {
+        expect(
+          await receiptSetup.service.act({
+            context: receiptSetup.context,
+            resourceId: page.resourceId,
+            invocationId: newEntityId(),
+            action: activateAction()
+          })
+        ).toMatchObject({
+          error: {
+            code: 'operation_unknown',
+            message: '已结算的操作回执在写入账本后无法还原。',
+            recovery: 'reobserve'
+          }
+        });
+      } finally {
+        provider.act = act;
+      }
+    }
+  });
+
+  it('localizes browser human port refusals', async () => {
+    const target = { observationId: newEntityId(), targetRef: 'dom:x', revision: 1 };
+    const makeStore = async () => {
+      const store = new InMemoryInteractionStore();
+      const resourceId = newEntityId();
+      await store.openResource({
+        resourceId,
+        scope: testScope(),
+        ownerSubjectId: FAKE_AUTHORITY_ACCOUNT,
+        nodeId: newEntityId(),
+        kind: 'browser',
+        exclusivityKey: null,
+        launchSpec: makeSpec({ resourceId }),
+        now: new Date()
+      });
+      return { store, resourceId };
+    };
+    const token = (resourceId: string, leaseId: string = newEntityId()) => ({
+      token: 'token',
+      leaseId,
+      subjectId: FAKE_AUTHORITY_ACCOUNT,
+      resourceId,
+      fence: 0
+    });
+
+    // Missing activation.
+    {
+      const { store, resourceId } = await makeStore();
+      const port = new BrowserHumanPort({ store, provider: {} as never });
+      await expect(port.observeLive(resourceId, ['dom'])).rejects.toThrow(
+        '该资源当前没有可用的激活。'
+      );
+    }
+
+    const started = async () => {
+      const { store, resourceId } = await makeStore();
+      await store.startActivation({
+        activationId: newEntityId(),
+        resourceId,
+        now: new Date()
+      });
+      return { store, resourceId };
+    };
+
+    // Native window wheel has one axis only.
+    {
+      const { store, resourceId } = await started();
+      const port = new BrowserHumanPort({ store, provider: {} as never, native: true });
+      expect(
+        await port.execute({
+          action: {
+            kind: 'scroll',
+            target,
+            axis: 'y',
+            delta: 10,
+            deltaX: 1,
+            at: { frameRef: 'f', transformRevision: 1, x: 0, y: 0 }
+          } as never,
+          controllerToken: token(resourceId)
+        })
+      ).toEqual({
+        refused: { code: 'capability_unavailable', message: '原生窗口滚动仅支持单轴。' }
+      });
+    }
+
+    // Live drag needs the driver's streaming drag channel.
+    {
+      const { store, resourceId } = await started();
+      const port = new BrowserHumanPort({ store, provider: {} as never });
+      expect(
+        await port.execute({
+          action: {
+            kind: 'drag',
+            target,
+            frameRef: 'f',
+            transformRevision: 1,
+            from: { x: 0, y: 0 },
+            to: { x: 1, y: 1 },
+            stream: { key: 'k', phase: 'start' }
+          } as never,
+          controllerToken: token(resourceId)
+        })
+      ).toEqual({
+        refused: { code: 'capability_unavailable', message: '实时浏览器拖拽暂不可用。' }
+      });
+    }
+
+    // Unknown controller lease.
+    {
+      const { store, resourceId } = await started();
+      const port = new BrowserHumanPort({ store, provider: {} as never });
+      expect(
+        await port.execute({
+          action: activateAction() as never,
+          controllerToken: token(resourceId)
+        })
+      ).toEqual({
+        refused: { code: 'not_controller', message: '控制权已改变，请重新接管。' }
+      });
+    }
+
+    // Enterprise use guard refuses before touching the page.
+    {
+      const { store, resourceId } = await started();
+      const port = new BrowserHumanPort({
+        store,
+        provider: {} as never,
+        useGuard: async () => ({
+          refused: { code: 'revoked', message: '企业资源已撤销。', recovery: 'stop' }
+        })
+      });
+      expect(
+        await port.execute({
+          action: activateAction() as never,
+          controllerToken: token(resourceId)
+        })
+      ).toEqual({
+        refused: { code: 'authorization_revoked', message: '企业资源已撤销。' }
+      });
+      await expect(port.observeLive(resourceId, ['dom'])).rejects.toThrow('企业资源已撤销。');
+    }
+  });
+
+  it('localizes agent publication ownership and release refusals', async () => {
+    const owner = { kind: 'account' as const, id: 'acct:me' };
+    const principal = {
+      kind: 'account' as const,
+      accountId: 'acct:me',
+      scope: { tenantId: 't', userId: 'u' },
+      proof: { kind: 'session' as const, sessionId: newEntityId() }
+    };
+    const baseStore = () => ({
+      getAgent: async () => ({ id: 'a', tenantId: 't' }),
+      getCreationEvidence: async () => ({}),
+      getRelease: async () => null,
+      getRevision: async () => null,
+      getCandidate: async () => null
+    });
+    const makeSource = (
+      store: Record<string, unknown> = {},
+      options: { ownerValue?: unknown; authorize?: boolean } = {}
+    ) => {
+      const merged = { ...baseStore(), ...store };
+      const authority = {
+        authorize: async () => options.authorize ?? true,
+        owner: async () => ('ownerValue' in options ? options.ownerValue : owner)
+      };
+      return new AgentPublicationSource(
+        { listItems: async () => [] } as never,
+        merged as never,
+        authority as never
+      );
+    };
+    const messageOf = async (work: () => Promise<unknown>): Promise<string> => {
+      try {
+        await work();
+      } catch (error) {
+        expect(error).toBeInstanceOf(AgentPlatformError);
+        return (error as Error).message;
+      }
+      throw new Error('expected refusal');
+    };
+
+    expect(
+      await messageOf(() =>
+        makeSource({ getAgent: async () => null }).authorizeResource(principal, 't', 'a', owner)
+      )
+    ).toBe('缺少来源所有权，需要完成所有权迁移（ownership migration is required）。');
+    expect(
+      await messageOf(() =>
+        makeSource({ getCreationEvidence: async () => null }).authorizeResource(
+          principal,
+          't',
+          'a',
+          owner
+        )
+      )
+    ).toBe('缺少来源所有权，需要完成所有权迁移（ownership migration is required）。');
+    expect(
+      await messageOf(() =>
+        makeSource().authorizeResource(
+          { ...principal, scope: { tenantId: 'other', userId: 'u' } },
+          't',
+          'a',
+          owner
+        )
+      )
+    ).toBe('需要当前的 Agent 编写权限。');
+    expect(
+      await messageOf(() =>
+        makeSource({}, { authorize: false }).authorizeResource(principal, 't', 'a', owner)
+      )
+    ).toBe('需要当前的 Agent 编写权限。');
+    expect(
+      await messageOf(() =>
+        makeSource({}, { ownerValue: null }).authorizeResource(principal, 't', 'a', owner)
+      )
+    ).toBe('无法确认来源所有权，需要完成所有权迁移（ownership migration is required）。');
+    expect(
+      await messageOf(() =>
+        makeSource({}, { ownerValue: { kind: 'local-owner', id: 'acct:me' } }).authorizeResource(
+          principal,
+          't',
+          'a',
+          owner
+        )
+      )
+    ).toBe('无法确认来源所有权，需要完成所有权迁移（ownership migration is required）。');
+    expect(
+      await messageOf(() =>
+        makeSource({}, { ownerValue: { kind: 'account', id: 'acct:other' } }).authorizeResource(
+          principal,
+          't',
+          'a',
+          owner
+        )
+      )
+    ).toBe('发布不能转移来源所有权。');
+    expect(
+      await messageOf(() =>
+        makeSource().authorizeResource({ ...principal, accountId: 'acct:other' }, 't', 'a', owner)
+      )
+    ).toBe('需要已认证的来源所有者。');
+
+    const baseRelease = {
+      id: 'rel',
+      tenantId: 't',
+      agentId: 'a',
+      revisionId: 'r',
+      revisionDigest: DIGEST,
+      channel: 'stable' as const,
+      audience: 'store' as const,
+      releaseNotes: '',
+      rolloutConstraints: [],
+      createdBy: 'u',
+      createdAt: new Date(0)
+    };
+    const release = { ...baseRelease, releaseDigest: releaseDigest(baseRelease) };
+    const publish = (store: Record<string, unknown> = {}) =>
+      makeSource(store).publish({
+        principal,
+        owner,
+        release: release as never,
+        visibility: 'owner'
+      });
+
+    expect(await messageOf(() => publish())).toBe(
+      '需要明确的商店发布版本（explicit store release）。'
+    );
+    expect(
+      await messageOf(() =>
+        publish({ getRelease: async () => ({ ...release, audience: 'private' }) })
+      )
+    ).toBe('需要明确的商店发布版本（explicit store release）。');
+    expect(
+      await messageOf(() =>
+        publish({ getRelease: async () => ({ ...release, releaseDigest: DIGEST }) })
+      )
+    ).toBe('需要明确的商店发布版本（explicit store release）。');
+    expect(await messageOf(() => publish({ getRelease: async () => release }))).toBe(
+      '需要确切通过准入的修订版本。'
+    );
+    const revision = {
+      agentId: 'a',
+      revisionDigest: release.revisionDigest,
+      behaviorDigest: DIGEST,
+      candidateId: 'cand',
+      decisionId: 'dec'
+    };
+    expect(
+      await messageOf(() =>
+        publish({ getRelease: async () => release, getRevision: async () => revision })
+      )
+    ).toBe('候选版本绑定无效。');
+    expect(
+      await messageOf(() =>
+        publish({
+          getRelease: async () => release,
+          getRevision: async () => revision,
+          getCandidate: async () => ({
+            id: 'cand',
+            agentId: 'a',
+            candidateDigest: release.revisionDigest,
+            behaviorDigest: 'b'.repeat(64)
+          })
+        })
+      )
+    ).toBe('候选版本绑定无效。');
+  });
+});

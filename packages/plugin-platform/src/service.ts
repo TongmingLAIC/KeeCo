@@ -91,7 +91,7 @@ export class PluginPlatformService {
   private withLifecycleAdmission<T>(operation: () => Promise<T>): Promise<T> {
     if (this.stopping)
       return Promise.reject(
-        new PluginPlatformError('plugin_invalid_state', 'plugin lifecycle is stopping')
+        new PluginPlatformError('plugin_invalid_state', '插件生命周期正在停止。')
       );
     let finish!: () => void;
     const pending = new Promise<void>((resolve) => {
@@ -145,7 +145,7 @@ export class PluginPlatformService {
       if (usesPinnedPackage || usesLegacyDeclaration)
         throw new PluginPlatformError(
           'plugin_dependency_conflict',
-          `active plugin ${pkg.sourceNamespace}/${pkg.packageKey}@${pkg.version} requires this installation`
+          `生效中的插件 ${pkg.sourceNamespace}/${pkg.packageKey}@${pkg.version} 需要此安装（requires this installation）。`
         );
     }
   }
@@ -157,13 +157,10 @@ export class PluginPlatformService {
   ): Promise<void> {
     const lock = installation.dependencyLock;
     if (!lock?.length)
-      throw new PluginPlatformError(
-        'plugin_invalid_state',
-        'installation has no pinned dependency closure'
-      );
+      throw new PluginPlatformError('plugin_invalid_state', '此插件安装缺少锁定的依赖闭包。');
     const root = lock.at(-1);
     if (root?.packageId !== pkg.id || root.version !== pkg.version || root.digest !== pkg.digest)
-      throw new PluginPlatformError('plugin_invalid_state', 'installation dependency lock drifted');
+      throw new PluginPlatformError('plugin_invalid_state', '插件安装的依赖锁定已变化。');
     const installations = await this.store.listInstallations(tenantId);
     for (const entry of lock) {
       const pinned = await this.requirePackage(tenantId, entry.packageId);
@@ -173,9 +170,9 @@ export class PluginPlatformService {
         pinned.version !== entry.version ||
         pinned.digest !== entry.digest
       )
-        throw new PluginPlatformError('plugin_invalid_state', 'pinned dependency package drifted');
+        throw new PluginPlatformError('plugin_invalid_state', '锁定的依赖包已变化。');
       if (pinned.status !== 'available')
-        throw new PluginPlatformError('plugin_withdrawn', 'pinned dependency was withdrawn');
+        throw new PluginPlatformError('plugin_withdrawn', '锁定的依赖包已下线。');
       if (entry.packageId === pkg.id) continue;
       const live = installations.find(
         (candidate) =>
@@ -189,7 +186,7 @@ export class PluginPlatformService {
       if (!live)
         throw new PluginPlatformError(
           'plugin_dependency_missing',
-          `dependency ${entry.sourceNamespace}/${entry.packageKey}@${entry.version} is not active in this scope`
+          `依赖 ${entry.sourceNamespace}/${entry.packageKey}@${entry.version} 在当前作用域未生效（is not active in this scope）。`
         );
     }
   }
@@ -202,8 +199,7 @@ export class PluginPlatformService {
     this.ownerStore = options.ownerStore ?? null;
     this.ownerId = options.ownerId ?? null;
     this.ownerLeaseTtlMs = options.ownerLeaseTtlMs ?? 60_000;
-    if (this.ownerStore && !this.ownerId)
-      throw new Error('Plugin owner store requires an owner ID');
+    if (this.ownerStore && !this.ownerId) throw new Error('插件所有者存储需要提供所有者标识。');
   }
 
   private async claimOwner(tenantId: string, id: string): Promise<void> {
@@ -222,12 +218,9 @@ export class PluginPlatformService {
     const claim = this.ownerClaims.get(id);
     if (!this.ownerStore || !claim) return;
     if (!(await this.ownerStore.ready(claim, this.now())))
-      throw new PluginPlatformError('plugin_invalid_state', 'plugin owner readiness was rejected');
+      throw new PluginPlatformError('plugin_invalid_state', '插件所有者就绪检查未通过。');
     if (this.ownerClaims.get(id)?.fence !== claim.fence || !this.handles.has(id))
-      throw new PluginPlatformError(
-        'plugin_invalid_state',
-        'plugin owner was released during preparation'
-      );
+      throw new PluginPlatformError('plugin_invalid_state', '插件所有者在准备过程中已被释放。');
     this.readyOwners.add(id);
   }
 
@@ -235,7 +228,7 @@ export class PluginPlatformService {
     const claim = this.ownerClaims.get(id);
     if (!claim || !this.ownerStore) return;
     if (!(await this.ownerStore.released(claim, this.now())))
-      throw new PluginPlatformError('plugin_release_failed', 'plugin owner receipt was rejected');
+      throw new PluginPlatformError('plugin_release_failed', '插件所有者回执被拒绝。');
     this.ownerClaims.delete(id);
     this.readyOwners.delete(id);
   }
@@ -270,8 +263,7 @@ export class PluginPlatformService {
       const now = this.now();
       const renewed = await this.ownerStore.renew(claim, now, this.ownerLeaseTtlMs);
       if (this.ownerClaims.get(claim.installationId) !== claim) continue;
-      if (!renewed)
-        throw new PluginPlatformError('plugin_invalid_state', 'plugin owner lease was lost');
+      if (!renewed) throw new PluginPlatformError('plugin_invalid_state', '插件所有者租约已丢失。');
       this.ownerClaims.set(claim.installationId, {
         ...claim,
         leaseExpiresAt: new Date(now.getTime() + this.ownerLeaseTtlMs)
@@ -359,18 +351,18 @@ export class PluginPlatformService {
       installation.observedState !== 'active' ||
       installation.revokedAt !== null
     ) {
-      throw new PluginPlatformError('plugin_invalid_state', 'installation is not active');
+      throw new PluginPlatformError('plugin_invalid_state', '插件安装未处于生效状态。');
     }
     if (this.handles.has(id)) {
       if (!this.isReadyForUse(id))
-        throw new PluginPlatformError('plugin_invalid_state', 'plugin owner is not ready');
+        throw new PluginPlatformError('plugin_invalid_state', '插件所有者尚未就绪。');
       return installation;
     }
     const pkg = await this.requirePackage(tenantId, installation.packageId);
     try {
       assertCompatiblePeers(pkg, this.hostVersions);
       if (pkg.trust !== 'trusted' || pkg.status !== 'available' || !this.activator)
-        throw new Error('active installation cannot be reassembled in this process');
+        throw new Error('无法在此进程中重新装配生效中的插件安装。');
       await this.assertPinnedDependenciesReady(tenantId, installation, pkg);
       await this.claimOwner(tenantId, id);
       this.handles.set(id, await this.activator.activate(pkg, installation));
@@ -394,10 +386,7 @@ export class PluginPlatformService {
           if (this.ownerStore) {
             const claim = this.ownerClaims.get(id);
             if (claim) await this.ownerStore.failed(claim);
-            throw new PluginPlatformError(
-              'plugin_release_failed',
-              'reassembled plugin resources could not be released'
-            );
+            throw new PluginPlatformError('plugin_release_failed', '无法释放重新装配的插件资源。');
           }
           const current = await this.requireInstallation(tenantId, id);
           await this.store.updateInstallation(tenantId, id, current.controlVersion, {
@@ -405,10 +394,7 @@ export class PluginPlatformService {
             lastError: 'release_error',
             updatedAt: this.now().toISOString()
           });
-          throw new PluginPlatformError(
-            'plugin_release_failed',
-            'reassembled plugin resources could not be released'
-          );
+          throw new PluginPlatformError('plugin_release_failed', '无法释放重新装配的插件资源。');
         }
       }
       if (!acquired) await this.acknowledgeReleased(id);
@@ -418,7 +404,7 @@ export class PluginPlatformService {
         if (error instanceof PluginPlatformError) throw error;
         throw new PluginPlatformError(
           'plugin_activation_failed',
-          'active installation could not be assembled in this process'
+          '无法在此进程中装配生效中的插件安装。'
         );
       }
       if (error instanceof PluginPlatformError && error.code === 'plugin_control_version_conflict')
@@ -438,7 +424,7 @@ export class PluginPlatformService {
         throw error;
       throw new PluginPlatformError(
         'plugin_activation_failed',
-        'active installation reassembly failed; installation is marked failed'
+        '生效中的插件安装重新装配失败，已标记为失败。'
       );
     }
   }
@@ -446,7 +432,7 @@ export class PluginPlatformService {
   /** Import metadata. No code runs, no bytes are fetched (P13 owns bytes). */
   async registerPackage(input: RegisterPackageInput): Promise<PluginPackageRecord> {
     if (['agent-plugins', 'keeco-manifest'].includes(input.sourceNamespace))
-      throw new PluginPlatformError('plugin_invalid_state', 'Use the standard package service');
+      throw new PluginPlatformError('plugin_invalid_state', '请使用标准插件包服务。');
     assertValidDigest(input.digest);
     assertValidVersion(input.version);
     const existing = await this.store.findPackageVersion(
@@ -458,7 +444,7 @@ export class PluginPlatformService {
     if (existing) {
       throw new PluginPlatformError(
         'plugin_conflict',
-        `package ${input.sourceNamespace}/${input.packageKey}@${input.version} already imported`
+        `插件包 ${input.sourceNamespace}/${input.packageKey}@${input.version} 已导入（already imported）。`
       );
     }
     const record: PluginPackageRecord = {
@@ -503,13 +489,13 @@ export class PluginPlatformService {
     if (pkg.status === 'withdrawn') {
       throw new PluginPlatformError(
         'plugin_withdrawn',
-        `package ${pkg.sourceNamespace}/${pkg.packageKey}@${pkg.version} was withdrawn`
+        `插件包 ${pkg.sourceNamespace}/${pkg.packageKey}@${pkg.version} 已下线。`
       );
     }
     if (input.scopeKind !== 'tenant' && !input.scopeId) {
       throw new PluginPlatformError(
         'plugin_invalid_state',
-        `scope ${input.scopeKind} requires a scopeId`
+        `作用域 ${input.scopeKind} 需要提供 scopeId。`
       );
     }
     // Dependency resolution runs before any write: a failed resolve leaves
@@ -532,7 +518,7 @@ export class PluginPlatformService {
     if (duplicate) {
       throw new PluginPlatformError(
         'plugin_conflict',
-        `${pkg.sourceNamespace}/${pkg.packageKey} is already installed (${duplicate.entry.id})`
+        `插件 ${pkg.sourceNamespace}/${pkg.packageKey} 已安装（${duplicate.entry.id}）。`
       );
     }
 
@@ -592,42 +578,36 @@ export class PluginPlatformService {
   ): Promise<PluginInstallationRecord> {
     const installation = await this.requireInstallation(tenantId, id);
     if (installation.observedState === 'tombstoned') {
-      throw new PluginPlatformError('plugin_invalid_state', 'installation was uninstalled');
+      throw new PluginPlatformError('plugin_invalid_state', '插件安装已卸载。');
     }
     if (installation.controlVersion !== expectedControlVersion)
       this.throwConflict(id, expectedControlVersion);
     if (installation.observedState === 'activating' || installation.observedState === 'releasing')
-      throw new PluginPlatformError(
-        'plugin_invalid_state',
-        'installation has an unfinished transition'
-      );
+      throw new PluginPlatformError('plugin_invalid_state', '插件安装存在未完成的状态变更。');
     if (installation.observedState === 'active') {
       if (!this.activator)
         throw new PluginPlatformError(
           'plugin_activation_failed',
-          'active installation has no runtime activator'
+          '生效中的插件安装没有运行时激活器。'
         );
       return this.resumeActiveOwned(tenantId, id);
     }
     if (this.handles.has(id))
-      throw new PluginPlatformError(
-        'plugin_invalid_state',
-        'installation still owns resources from a failed transition'
-      );
+      throw new PluginPlatformError('plugin_invalid_state', '插件安装仍持有失败变更留下的资源。');
     const pkg = await this.requirePackage(tenantId, installation.packageId);
     assertCompatiblePeers(pkg, this.hostVersions);
     if (pkg.status !== 'available')
-      throw new PluginPlatformError('plugin_withdrawn', 'package was withdrawn');
+      throw new PluginPlatformError('plugin_withdrawn', '插件包已下线。');
     if (pkg.trust !== 'trusted') {
       throw new PluginPlatformError(
         'plugin_untrusted_activation',
-        'untrusted packages cannot activate in the API process; isolated hosting is P07 scope'
+        '未受信任的插件包不能在 API 进程中激活，需要隔离宿主。'
       );
     }
     if (!this.activator)
       throw new PluginPlatformError(
         'plugin_activation_failed',
-        'no Cordis activator is configured; installation remains disabled'
+        '未配置 Cordis 激活器，插件安装保持停用。'
       );
     await this.assertPinnedDependenciesReady(tenantId, installation, pkg);
     const applied = await this.store.reserveEnable(
@@ -680,7 +660,7 @@ export class PluginPlatformService {
               });
             throw new PluginPlatformError(
               'plugin_release_failed',
-              'plugin activation failed and acquired resources could not be released'
+              '插件激活失败，且无法释放已获取的资源。'
             );
           }
         }
@@ -692,10 +672,7 @@ export class PluginPlatformService {
             lastError: error instanceof Error ? error.name : 'activation_error',
             updatedAt: this.now().toISOString()
           });
-        throw new PluginPlatformError(
-          'plugin_activation_failed',
-          'plugin assembly failed; the installation is marked failed'
-        );
+        throw new PluginPlatformError('plugin_activation_failed', '插件装配失败，已标记为失败。');
       }
     }
     return await this.requireInstallation(tenantId, id);
@@ -720,10 +697,7 @@ export class PluginPlatformService {
         installation.observedState === 'active' ||
         (installation.observedState === 'failed' && installation.lastError === 'release_error')
       )
-        throw new PluginPlatformError(
-          'plugin_release_failed',
-          'plugin resources may still be owned by another process'
-        );
+        throw new PluginPlatformError('plugin_release_failed', '插件资源可能仍被其他进程持有。');
       return;
     }
     try {
@@ -732,10 +706,7 @@ export class PluginPlatformService {
       const claim = this.ownerClaims.get(installation.id);
       if (this.ownerStore && claim) await this.ownerStore.failed(claim);
       if (this.ownerStore)
-        throw new PluginPlatformError(
-          'plugin_release_failed',
-          'plugin owner failed to release resources'
-        );
+        throw new PluginPlatformError('plugin_release_failed', '插件所有者未能释放资源。');
       const current = await this.requireInstallation(tenantId, installation.id);
       await this.store.updateInstallation(tenantId, installation.id, current.controlVersion, {
         observedState: 'failed',
@@ -744,7 +715,7 @@ export class PluginPlatformService {
       });
       throw new PluginPlatformError(
         'plugin_release_failed',
-        'plugin resources were not released; the installation is marked failed and stays active'
+        '插件资源未释放，已标记为失败并保持生效。'
       );
     }
   }
@@ -766,16 +737,13 @@ export class PluginPlatformService {
   ): Promise<PluginInstallationRecord> {
     const installation = await this.requireInstallation(tenantId, id);
     if (installation.observedState === 'tombstoned') {
-      throw new PluginPlatformError('plugin_invalid_state', 'installation was uninstalled');
+      throw new PluginPlatformError('plugin_invalid_state', '插件安装已卸载。');
     }
     if (installation.controlVersion !== expectedControlVersion) {
       this.throwConflict(id, expectedControlVersion);
     }
     if (installation.observedState === 'activating' || installation.observedState === 'releasing')
-      throw new PluginPlatformError(
-        'plugin_invalid_state',
-        'installation has an unfinished transition'
-      );
+      throw new PluginPlatformError('plugin_invalid_state', '插件安装存在未完成的状态变更。');
     if (installation.observedState === 'active' || this.handles.has(id))
       await this.assertNoActiveDependents(tenantId, installation);
     if (
@@ -844,10 +812,7 @@ export class PluginPlatformService {
       this.throwConflict(id, expectedControlVersion);
     }
     if (installation.observedState === 'activating' || installation.observedState === 'releasing')
-      throw new PluginPlatformError(
-        'plugin_invalid_state',
-        'installation has an unfinished transition'
-      );
+      throw new PluginPlatformError('plugin_invalid_state', '插件安装存在未完成的状态变更。');
     if (installation.observedState === 'active' || this.handles.has(id))
       await this.assertNoActiveDependents(tenantId, installation);
     if (
@@ -902,15 +867,15 @@ export class PluginPlatformService {
   async ownerStatus(tenantId: string, id: string): Promise<PluginOwnerStatus> {
     await this.requireInstallation(tenantId, id);
     if (!this.ownerStore)
-      throw new PluginPlatformError('plugin_invalid_state', 'plugin owner ledger is unavailable');
+      throw new PluginPlatformError('plugin_invalid_state', '插件所有者记录暂不可用。');
     return this.ownerStore.status(tenantId, id, this.now());
   }
 
   private async requirePackage(tenantId: string, id: string): Promise<PluginPackageRecord> {
     const pkg = await this.store.findPackage(tenantId, id);
-    if (!pkg) throw new PluginPlatformError('plugin_not_found', `package ${id} not found`);
+    if (!pkg) throw new PluginPlatformError('plugin_not_found', `未找到插件包 ${id}。`);
     if (['agent-plugins', 'keeco-manifest'].includes(pkg.sourceNamespace))
-      throw new PluginPlatformError('plugin_invalid_state', 'Use the standard package lifecycle');
+      throw new PluginPlatformError('plugin_invalid_state', '请使用标准插件包生命周期。');
     return pkg;
   }
 
@@ -920,7 +885,7 @@ export class PluginPlatformService {
   ): Promise<PluginInstallationRecord> {
     const installation = await this.store.findInstallation(tenantId, id);
     if (!installation) {
-      throw new PluginPlatformError('plugin_not_found', `installation ${id} not found`);
+      throw new PluginPlatformError('plugin_not_found', `未找到插件安装 ${id}。`);
     }
     await this.requirePackage(tenantId, installation.packageId);
     return installation;
@@ -929,7 +894,7 @@ export class PluginPlatformService {
   private throwConflict(id: string, expected: number): never {
     throw new PluginPlatformError(
       'plugin_control_version_conflict',
-      `installation ${id} control_version is no longer ${expected}; refetch and retry`
+      `插件安装 ${id} 的控制版本已不再是 ${expected}，请刷新后重试。`
     );
   }
 }

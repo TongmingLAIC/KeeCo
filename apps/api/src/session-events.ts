@@ -115,7 +115,7 @@ export function registerSessionEventRoutes(
   mountHostRoutes(app, [memoryCallRoute], {
     context(request) {
       const actor = resolveActor(request);
-      if (!actor) throw new RouteError(401, 'authentication_required', 'Authentication required.');
+      if (!actor) throw new RouteError(401, 'authentication_required', '请先登录。');
       const refuse = (denied: RouteFailure | undefined) => {
         if (denied) throw new RouteError(denied.status, denied.code, denied.message);
       };
@@ -134,7 +134,7 @@ export function registerSessionEventRoutes(
         }
       };
     },
-    invalid: () => new RouteError(400, 'invalid_request', 'Invalid request.'),
+    invalid: () => new RouteError(400, 'invalid_request', '请求内容无效，请检查后重试。'),
     failure(error) {
       const application = sessionApplicationFailureOf(error);
       if (!application) throw error;
@@ -585,7 +585,11 @@ export function registerSessionEventRoutes(
   ): Promise<FastifyReply> => {
     if (streams.size >= maxStreams) {
       return reply.code(503).send({
-        error: { code: 'STREAM_LIMIT', message: 'Stream limit reached', requestId: request.id }
+        error: {
+          code: 'STREAM_LIMIT',
+          message: '实时连接数量已达上限，请稍后重试。',
+          requestId: request.id
+        }
       });
     }
     let access: SessionEventAccess = initialAccess;

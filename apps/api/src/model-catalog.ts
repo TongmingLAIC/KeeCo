@@ -112,7 +112,7 @@ function requireAdmin(actor: CatalogActor, request: FastifyRequest, reply: Fasti
   reply.code(403).send({
     error: {
       code: 'modelhub_unauthorized',
-      message: 'Tenant admin scope required',
+      message: '需要企业管理员权限。',
       requestId: request.id
     }
   });
@@ -205,7 +205,7 @@ export function registerModelCatalogRoutes(
         return reply.code(400).send({
           error: {
             code: 'modelhub_invalid_request',
-            message: 'scope must be own or platform',
+            message: 'scope 只能是 own 或 platform。',
             requestId: request.id
           }
         });
@@ -276,9 +276,9 @@ export function registerModelCatalogRoutes(
   app.post('/api/v1/models/:id/publication-revisions', async (request, reply) => {
     const who = await resolveActor(request);
     return handle(request, reply, async () => {
-      if (!who.userId) throw new CatalogError('modelhub_unauthorized', 401, 'Login required');
+      if (!who.userId) throw new CatalogError('modelhub_unauthorized', 401, '请先登录。');
       if (!options.revisions)
-        throw new CatalogError('modelhub_unavailable', 503, 'Model revision authority unavailable');
+        throw new CatalogError('modelhub_unavailable', 503, '模型版本服务暂不可用。');
       if (
         request.body !== undefined &&
         (request.body === null ||
@@ -550,7 +550,7 @@ export function registerModelCatalogRoutes(
             ? await service.getAvailableModel(who, id)
             : await service.getModel({ ...who, managementScope: 'platform' }, id);
           const row = await graphs.get(model.tenantId, model.id);
-          if (!row) throw new CatalogError('modelhub_not_found', 404, 'Model not found');
+          if (!row) throw new CatalogError('modelhub_not_found', 404, '未找到该模型。');
           return row.graph ?? { modelId: model.id, protocols: [], edges: [] };
         });
       };
@@ -618,13 +618,9 @@ export function registerModelCatalogRoutes(
           }
         };
         if (!who.userId)
-          throw new CatalogError(
-            'model_not_authorized',
-            403,
-            'A user identity is required to change model routing'
-          );
+          throw new CatalogError('model_not_authorized', 403, '修改模型路由需要用户身份。');
         if (!(await graphs.set(model.tenantId, model.id, persisted, who.userId)))
-          throw new CatalogError('modelhub_not_found', 404, 'Model not found');
+          throw new CatalogError('modelhub_not_found', 404, '未找到该模型。');
         return persisted;
       });
     });

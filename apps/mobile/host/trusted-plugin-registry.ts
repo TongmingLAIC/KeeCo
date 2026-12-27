@@ -90,11 +90,11 @@ export function assembleMobileProfiles<Domain extends string>(
   for (const profile of declarations) {
     const domain = profile.domain as Domain;
     if (!Object.hasOwn(factories, domain) || profiles.has(domain))
-      throw new Error('Invalid mobile host domain ' + domain);
+      throw new Error('无效的移动端宿主域：' + domain);
     profiles.set(domain, profile);
     for (const id of profile.fileReads ?? []) fileReads.add(id);
     for (const id of [...(profile.fileReads ?? []), ...(profile.connection?.capabilities ?? [])]) {
-      if (reserved.has(id)) throw new Error('Duplicate mobile capability ' + id);
+      if (reserved.has(id)) throw new Error('重复的移动端能力标识：' + id);
       reserved.set(id, domain);
     }
   }
@@ -103,7 +103,7 @@ export function assembleMobileProfiles<Domain extends string>(
     for (const [domain, profile] of profiles) {
       const feature = profile[name];
       if (feature == null) continue;
-      if (match) throw new Error('Duplicate mobile provider for ' + name);
+      if (match) throw new Error('重复的移动端提供方：' + name);
       match = { domain, feature };
     }
     return match;
@@ -292,7 +292,7 @@ export async function openTrustedPluginRegistry(input: {
     const key = installationKey(actor, domain);
     let pending = installations.get(key);
     if (reinstallAfter && pending && pending !== reinstallAfter)
-      throw new StandardPluginError('conflict', 'Plugin installation changed');
+      throw new StandardPluginError('conflict', '插件安装已变化，请刷新后重试。');
     if (!pending || reinstallAfter) {
       pending = initializeHostBundle(
         service,
@@ -449,7 +449,7 @@ export async function openTrustedPluginRegistry(input: {
       await restore(domain);
       // A stale task must not implicitly install a replacement over a stop.
       if (mobileReviewDomains.some((key) => key === domain) && !(await uiAvailability())(domain))
-        throw new StandardPluginError('conflict', 'Plugin contribution is unavailable');
+        throw new StandardPluginError('conflict', '插件贡献暂不可用。');
     }
     if (typeof installed !== 'string')
       await (installed ?? ensureInstallation(identity.actor, domain));
@@ -461,7 +461,7 @@ export async function openTrustedPluginRegistry(input: {
       undefined,
       typeof installed === 'string' ? { kind: 'local-owner', id: identity.live.ownerId } : undefined
     );
-    if (!admitted) throw new StandardPluginError('conflict', 'Plugin contribution is unavailable');
+    if (!admitted) throw new StandardPluginError('conflict', '插件贡献暂不可用。');
     const { binding } = admitted;
     const { installationId } = binding;
     if (host.requiresCapabilities(installationId, binding.resourceId))
@@ -934,21 +934,21 @@ export async function openTrustedPluginRegistry(input: {
               (item) => item.packageId === targetPackageId
             );
             if (!target || !host.binding(target))
-              throw new StandardPluginError('conflict', 'No compatible native plugin');
+              throw new StandardPluginError('conflict', '没有兼容的原生插件版本。');
             return control(raw);
           }
           const { builtin, digest, reinstallAfter } = request.data;
           const domain = domains.find((key) => key === builtin);
           const bundle = domain && available.get(domain);
           if (!domain || !bundle || bundle.supply.digest !== digest || !hosts.get(domain)?.active())
-            throw new StandardPluginError('conflict', 'Plugin offer unavailable');
+            throw new StandardPluginError('conflict', '当前插件不可用，请刷新后重试。');
           await service.assertAction(actor, 'install', {
             scopeKind: 'user',
             scopeId: actor.subjectId
           });
           const existing = await service.listInstallations(actor, 'bundle-host');
           if (installationHistory(actor, existing).get(bundle.supply.packageKey) !== reinstallAfter)
-            throw new StandardPluginError('conflict', 'Plugin installation changed');
+            throw new StandardPluginError('conflict', '插件安装已变化，请刷新后重试。');
           await restore(domain);
           const id = await ensureInstallation(actor, domain, reinstallAfter);
           return (await service.inspect(actor, id)).installation;

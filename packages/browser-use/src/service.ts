@@ -266,7 +266,7 @@ export class BrowserUseService {
         dispatchRefused: true,
         error: {
           code: 'invalid_request',
-          message: 'Temporary pages require a public URL and the isolated local browser.',
+          message: '临时页面需要使用公开网址和隔离的本地浏览器。',
           recovery: 'reconfigure'
         }
       };
@@ -280,7 +280,7 @@ export class BrowserUseService {
         dispatchRefused: true,
         error: {
           code: 'capability_unavailable',
-          message: `provider alias not registered on this host: ${input.providerId}`,
+          message: `当前设备未注册该浏览器提供方：${input.providerId}`,
           recovery: 'reconfigure'
         }
       };
@@ -291,7 +291,7 @@ export class BrowserUseService {
         dispatchRefused: true,
         error: {
           code: 'capability_unavailable',
-          message: capabilities.availabilityReason ?? 'provider unavailable',
+          message: capabilities.availabilityReason ?? '浏览器提供方暂不可用。',
           recovery: 'reconfigure'
         }
       };
@@ -308,7 +308,7 @@ export class BrowserUseService {
         dispatchRefused: true,
         error: {
           code: 'authorization_revoked',
-          message: 'Run account does not match the caller identity',
+          message: '运行所属账号与当前调用身份不一致。',
           recovery: 'stop'
         }
       };
@@ -481,7 +481,7 @@ export class BrowserUseService {
         opened: false,
         error: {
           code: 'resource_busy',
-          message: 'Temporary browser cleanup could not be confirmed.',
+          message: '无法确认临时浏览器已清理完成。',
           recovery: 'stop'
         }
       };
@@ -668,7 +668,7 @@ export class BrowserUseService {
     return {
       refused: {
         code: 'authorization_revoked',
-        message: `remote node ${nodeId} is no longer entitled to this account (enterprise membership, device registration or node credential changed)`,
+        message: `远程节点 ${nodeId} 已不再属于当前账号（企业成员、设备登记或节点凭据已变化）。`,
         recovery: 'stop'
       }
     };
@@ -681,7 +681,7 @@ export class BrowserUseService {
       return {
         refused: {
           code: 'authorization_revoked',
-          message: 'Resource ownership is unavailable',
+          message: '无法确认资源归属，请重新打开资源后继续。',
           recovery: 'stop'
         }
       };
@@ -692,8 +692,7 @@ export class BrowserUseService {
       return {
         refused: {
           code: 'authorization_revoked',
-          message:
-            'Execution node no longer matches the resource binding; reopen after authorization',
+          message: '执行节点已与资源绑定不一致，请重新授权后打开资源。',
           recovery: 'stop'
         }
       };
@@ -736,7 +735,7 @@ export class BrowserUseService {
       return {
         error: {
           code: 'authorization_revoked',
-          message: 'Run account does not match the caller identity',
+          message: '运行所属账号与当前调用身份不一致。',
           recovery: 'stop'
         }
       };
@@ -811,7 +810,7 @@ export class BrowserUseService {
       return {
         error: {
           code: 'authorization_revoked',
-          message: 'Run account does not match the caller identity',
+          message: '运行所属账号与当前调用身份不一致。',
           recovery: 'stop'
         }
       };
@@ -841,7 +840,7 @@ export class BrowserUseService {
       return {
         error: {
           code: 'operation_unknown',
-          message: 'Invocation identity is bound to different arguments',
+          message: '该调用标识已绑定到不同的参数。',
           recovery: 'reobserve'
         }
       };
@@ -852,7 +851,7 @@ export class BrowserUseService {
       return {
         error: {
           code: 'operation_unknown',
-          message: 'An earlier dispatch may have executed; it will not be replayed',
+          message: '之前的调用可能已执行，不会重复执行。',
           recovery: 'reobserve'
         }
       };
@@ -891,7 +890,7 @@ export class BrowserUseService {
       return {
         error: {
           code: 'result_too_large',
-          message: 'digest mismatch; same key different args',
+          message: '请求摘要不匹配：相同幂等键对应了不同的参数。',
           recovery: 'reconfigure'
         }
       };
@@ -899,7 +898,7 @@ export class BrowserUseService {
       return {
         error: {
           code: 'resource_busy',
-          message: 'queue did not serve the operation',
+          message: '队列未能处理该操作。',
           recovery: 'retry'
         }
       };
@@ -927,7 +926,7 @@ export class BrowserUseService {
           // Canonical operation_unknown → reobserve pair: the settled state
           // cannot be re-read, so the caller reobserves before retrying.
           code: 'operation_unknown',
-          message: 'settled receipt did not survive the ledger round-trip',
+          message: '已结算的操作回执在写入账本后无法还原。',
           recovery: 'reobserve'
         }
       };
@@ -1092,8 +1091,7 @@ export class BrowserUseService {
       return {
         error: {
           code: 'resource_busy',
-          message:
-            'A human is controlling this browser. Ask them to hand it back before closing the resource.',
+          message: '人工正在控制此浏览器，请其交还后再关闭该资源。',
           recovery: 'wait_for_browser_handback'
         }
       };
@@ -1185,7 +1183,7 @@ export class BrowserUseService {
     return {
       code: 'resource_busy',
       message:
-        'This browser connection has no active lease. Restore the connection to the current tab, or open a fresh resource if the task can use a different tab. Do not repeat the same call until the connection changes.',
+        '此浏览器连接没有有效的租约。请将连接恢复到当前标签页，或在任务可使用其他标签页时打开新资源；在连接变化前不要重复相同调用。',
       recovery: 'restore_browser_connection'
     };
   }
@@ -1234,7 +1232,7 @@ export class BrowserUseService {
     const resource = await this.deps.store.getResource(resourceId);
     if (!resource)
       return {
-        error: { code: 'target_changed', message: 'unknown resource', recovery: 'reobserve' }
+        error: { code: 'target_changed', message: '未找到该资源。', recovery: 'reobserve' }
       };
     let active = (await this.deps.store.listActiveLeases()).find(
       (lease) => lease.resourceId === resourceId && lease.mode !== 'paused'
@@ -1287,15 +1285,14 @@ export class BrowserUseService {
       return {
         error: {
           code: 'resource_busy',
-          message:
-            'A human is controlling this browser. Ask them to hand it back before continuing page input. Read-only observation is still available.',
+          message: '人工正在控制此浏览器，请其交还后再继续页面输入；只读观察仍可使用。',
           recovery: 'wait_for_browser_handback'
         }
       };
     const activation = await this.deps.store.currentActivation(resourceId);
     if (!activation)
       return {
-        error: { code: 'target_changed', message: 'no current activation', recovery: 'reobserve' }
+        error: { code: 'target_changed', message: '当前没有可用的激活。', recovery: 'reobserve' }
       };
     return {
       binding: {

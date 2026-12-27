@@ -47,7 +47,7 @@ export function assertBoundGraph(graph: BoundGraph, checkModel: (model: BoundMod
     graph.models.length > 1024 ||
     graph.nodes.length > 1024
   )
-    throw new Error('execution binding: invalid graph closure');
+    throw new Error('执行绑定：Graph 闭包无效。');
   if (
     graph.fragment &&
     (graph.fragment.version !== 'session-fragment/v1' ||
@@ -63,14 +63,14 @@ export function assertBoundGraph(graph: BoundGraph, checkModel: (model: BoundMod
   const dependencies = new Set<string>();
   for (const pin of graph.models) {
     if (!id(pin.dependencyId) || dependencies.has(pin.dependencyId) || !digest(pin.revisionDigest))
-      throw new Error('execution binding: invalid graph model dependency');
+      throw new Error('执行绑定：Graph 模型依赖无效。');
     dependencies.add(pin.dependencyId);
     checkModel(pin.model);
   }
   const nodes = new Set<string>();
   for (const node of graph.nodes) {
     if (!id(node.nodeId) || nodes.has(node.nodeId) || !dependencies.has(node.dependencyId))
-      throw new Error('execution binding: invalid graph model node');
+      throw new Error('执行绑定：Graph 模型节点无效。');
     nodes.add(node.nodeId);
     if (node.parameters !== undefined)
       compileGenerationParameters(
@@ -94,10 +94,10 @@ export function modelForBoundCall(
   if (capabilityId !== 'model.generate') return null;
   const request = call.input?.graphRequest;
   if (!request || typeof request !== 'object' || Array.isArray(request))
-    throw new Error('Graph model call has no sealed node identity');
+    throw new Error('Graph 模型调用缺少封存的节点标识。');
   const row = request as Record<string, unknown>;
   if (row.version !== 'keeco-graph-driver/v1' || row.planDigest !== binding.graph.planDigest)
-    throw new Error('Graph model call belongs to another plan');
+    throw new Error('Graph 模型调用属于其他计划。');
   if (
     !runId ||
     !Number.isSafeInteger(call.generation) ||
@@ -119,7 +119,7 @@ export function modelForBoundCall(
       );
     })
   )
-    throw new Error('Graph model call path identity is invalid');
+    throw new Error('Graph 模型调用路径标识无效。');
   const key = graphNodeRequestKey({
     runId,
     generation: call.generation!,
@@ -131,12 +131,12 @@ export function modelForBoundCall(
   const callKey =
     row.sequence === undefined ? key : graphSequenceCallKey(key, Number(row.sequence));
   if (row.sequence !== undefined && typeof row.sequence !== 'number')
-    throw new Error('Graph model call sequence is invalid');
+    throw new Error('Graph 模型调用顺序无效。');
   if (row.key !== key || call.idempotencyKey !== callKey)
-    throw new Error('Graph model call path does not match its ledger key');
+    throw new Error('Graph 模型调用路径与其账本键不匹配。');
   const node = binding.graph.nodes.find((entry) => entry.nodeId === row.nodeId);
   const pin =
     node && binding.graph.models.find((entry) => entry.dependencyId === node.dependencyId);
-  if (!pin) throw new Error('Graph model node has no sealed model dependency');
+  if (!pin) throw new Error('Graph 模型节点缺少封存的模型依赖。');
   return node?.parameters ? { ...pin.model, generationParameters: node.parameters } : pin.model;
 }

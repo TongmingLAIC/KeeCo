@@ -18,13 +18,13 @@ export function validateArchiveEntries(names: readonly string[]): void {
   if (names.length > MAX_ENTRIES) {
     throw new PluginPlatformError(
       'plugin_conflict',
-      `archive has ${names.length} entries; limit is ${MAX_ENTRIES}`
+      `压缩包包含 ${names.length} 个条目，超过上限 ${MAX_ENTRIES}。`
     );
   }
   const seen = new Map<string, string>(); // lowercase → original
   for (const name of names) {
     if (name.length === 0 || name.length > MAX_NAME_LENGTH) {
-      throw new PluginPlatformError('plugin_conflict', 'archive entry name length out of bounds');
+      throw new PluginPlatformError('plugin_conflict', '压缩包条目名称长度超出限制。');
     }
     if (
       name.startsWith('/') ||
@@ -34,14 +34,14 @@ export function validateArchiveEntries(names: readonly string[]): void {
     ) {
       throw new PluginPlatformError(
         'plugin_conflict',
-        `archive entry ${JSON.stringify(name)} is not a clean relative POSIX path`
+        `压缩包条目 ${JSON.stringify(name)} 不是规范的相对 POSIX 路径。`
       );
     }
     const segments = name.split('/');
     if (segments.some((segment) => segment.length === 0 || FORBIDDEN_SEGMENT.test(segment))) {
       throw new PluginPlatformError(
         'plugin_conflict',
-        `archive entry ${JSON.stringify(name)} contains traversal or empty segments`
+        `压缩包条目 ${JSON.stringify(name)} 包含越级路径或空路径段。`
       );
     }
     const folded = name.toLowerCase();
@@ -49,7 +49,7 @@ export function validateArchiveEntries(names: readonly string[]): void {
     if (prior !== undefined && prior !== name) {
       throw new PluginPlatformError(
         'plugin_conflict',
-        `archive entries ${JSON.stringify(prior)} and ${JSON.stringify(name)} differ only by case`
+        `压缩包条目 ${JSON.stringify(prior)} 与 ${JSON.stringify(name)} 仅大小写不同。`
       );
     }
     if (prior === undefined) seen.set(folded, name);

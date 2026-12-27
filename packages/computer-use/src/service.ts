@@ -354,7 +354,7 @@ export class ComputerUseService {
       return {
         error: {
           code: 'operation_unknown',
-          message: 'Invocation identity is bound to different arguments',
+          message: '该调用标识已绑定到不同的参数。',
           recovery: 'reobserve'
         }
       };
@@ -365,7 +365,7 @@ export class ComputerUseService {
       return {
         error: {
           code: 'operation_unknown',
-          message: 'An earlier dispatch may have executed; it will not be replayed',
+          message: '之前的调用可能已执行，不会重复执行。',
           recovery: 'reobserve'
         }
       };
@@ -400,7 +400,7 @@ export class ComputerUseService {
       return {
         error: {
           code: 'result_too_large',
-          message: 'digest mismatch; same key different args',
+          message: '请求摘要不匹配：相同幂等键对应了不同的参数。',
           recovery: 'reconfigure'
         }
       };
@@ -408,7 +408,7 @@ export class ComputerUseService {
       return {
         error: {
           code: 'resource_busy',
-          message: 'queue did not serve the operation',
+          message: '队列未能处理该操作。',
           recovery: 'retry'
         }
       };
@@ -426,7 +426,7 @@ export class ComputerUseService {
       return {
         error: {
           code: 'operation_unknown',
-          message: 'settled receipt did not survive the ledger round-trip',
+          message: '已结算的操作回执在写入账本后无法还原。',
           recovery: 'reobserve'
         }
       };
@@ -460,7 +460,7 @@ export class ComputerUseService {
       return {
         error: {
           code: 'resource_busy',
-          message: 'a human controller holds this resource; close resumes after handback',
+          message: '人工 controller 正持有该资源，交还后才会执行关闭。',
           recovery: 'retry'
         }
       };
@@ -488,7 +488,7 @@ export class ComputerUseService {
       return {
         refused: {
           code: 'authorization_revoked',
-          message: 'Native resource ownership or availability is no longer valid',
+          message: '该原生资源的所有权或可用性已失效。',
           recovery: 'stop'
         }
       };
@@ -516,7 +516,7 @@ export class ComputerUseService {
     const resource = await this.deps.store.getResource(resourceId);
     if (!resource)
       return {
-        error: { code: 'target_changed', message: 'unknown resource', recovery: 'reobserve' }
+        error: { code: 'target_changed', message: '未找到该资源。', recovery: 'reobserve' }
       };
     const active = (await this.deps.store.listActiveLeases()).find(
       (lease) =>
@@ -530,7 +530,7 @@ export class ComputerUseService {
       return {
         error: {
           code: 'resource_busy',
-          message: 'no active lease on the resource',
+          message: '该资源当前没有有效的租约。',
           recovery: 'retry'
         }
       };
@@ -541,14 +541,14 @@ export class ComputerUseService {
       return {
         error: {
           code: 'resource_busy',
-          message: 'a human controller holds this resource; agent input resumes after handback',
+          message: '人工 controller 正持有该资源，交还后智能体输入会自动恢复。',
           recovery: 'retry'
         }
       };
     const activation = await this.deps.store.currentActivation(resourceId);
     if (!activation)
       return {
-        error: { code: 'target_changed', message: 'no current activation', recovery: 'reobserve' }
+        error: { code: 'target_changed', message: '当前没有可用的激活。', recovery: 'reobserve' }
       };
     return {
       binding: {

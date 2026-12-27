@@ -127,7 +127,7 @@ function toRevisionView(revision: AgentRevisionRecord) {
 function agentIdOf(request: FastifyRequest): string {
   const query = request.query as Record<string, string | undefined>;
   const agentId = query['agentId']?.trim();
-  if (!agentId) throw new AgentPlatformError('agent_invalid', 'agentId query is required');
+  if (!agentId) throw new AgentPlatformError('agent_invalid', '缺少查询参数 agentId。');
   return agentId;
 }
 
@@ -152,7 +152,7 @@ export function registerAgentPlatformRoutes(
         !query.beforeId.length ||
         query.beforeId.length > 256)
     )
-      return fail(reply, request, 400, 'agent_invalid', 'Invalid authored agent cursor');
+      return fail(reply, request, 400, 'agent_invalid', '排序游标无效，请刷新列表后重试。');
     const files = await options.localFiles?.(who);
     const agents = (
       await service.listAgents(
@@ -193,7 +193,7 @@ export function registerAgentPlatformRoutes(
         request,
         503,
         'agent_creation_identity_unavailable',
-        'Creation identity is unavailable'
+        '创建身份服务暂不可用，请稍后重试。'
       );
     const body = (request.body ?? {}) as {
       name?: import('@keeco/contracts').AssetText;
@@ -307,7 +307,7 @@ export function registerAgentPlatformRoutes(
     };
     try {
       if (typeof body.expectedVersion !== 'number')
-        throw new AgentPlatformError('agent_invalid', 'expectedVersion is required');
+        throw new AgentPlatformError('agent_invalid', '请提供 expectedVersion。');
       const agentId = agentIdOf(request);
       await assertLocalDraft(who, agentId);
       const draft = await service.updateDraft({
@@ -344,7 +344,7 @@ export function registerAgentPlatformRoutes(
     const body = (request.body ?? {}) as { expectedVersion?: number; document?: EditorDocument };
     try {
       if (typeof body.expectedVersion !== 'number' || body.document === undefined)
-        throw new AgentPlatformError('agent_invalid', 'expectedVersion and document are required');
+        throw new AgentPlatformError('agent_invalid', '请提供 expectedVersion 和 document。');
       const editor = await service.updateEditorDocument({
         tenantId: who.tenantId,
         agentId: agentIdOf(request),
@@ -388,7 +388,7 @@ export function registerAgentPlatformRoutes(
     const query = request.query as Record<string, string | undefined>;
     try {
       const revisionId = query['revisionId']?.trim();
-      if (!revisionId) throw new AgentPlatformError('agent_invalid', 'revisionId is required');
+      if (!revisionId) throw new AgentPlatformError('agent_invalid', '请提供 revisionId。');
       const revision = await service.getRevision(who.tenantId, revisionId);
       return { ...toRevisionView(revision), canonicalSpec: revision.canonicalSpec };
     } catch (error) {
@@ -402,7 +402,7 @@ export function registerAgentPlatformRoutes(
     const body = (request.body ?? {}) as { agentId?: string };
     try {
       const agentId = body.agentId?.trim();
-      if (!agentId) throw new AgentPlatformError('agent_invalid', 'agentId is required');
+      if (!agentId) throw new AgentPlatformError('agent_invalid', '请提供 agentId。');
       const revision = await service.pinRevision({
         tenantId: who.tenantId,
         agentId,

@@ -23,7 +23,7 @@ export function registerNativeVideoRoutes(
         return reply.code(503).send({
           error: {
             code: 'video_gateway_unavailable',
-            message: 'Video gateway or artifact storage is unavailable.'
+            message: '视频生成服务或产物存储暂不可用。'
           }
         });
       try {
@@ -35,7 +35,7 @@ export function registerNativeVideoRoutes(
           });
           if (refusal)
             return reply.code(refusal === 'body_too_large' ? 413 : 403).send({
-              error: { code: refusal, message: 'Gateway security policy denied the request.' }
+              error: { code: refusal, message: '网关安全策略拒绝此请求。' }
             });
         }
         const gateway = options.videoGateway;
@@ -98,7 +98,7 @@ export function registerNativeVideoRoutes(
         return reply.code(status >= 400 && status <= 599 ? status : 503).send({
           error: {
             code: known.code ?? 'video_gateway_unavailable',
-            message: 'Video request could not be completed.'
+            message: '视频请求未能完成，请稍后重试。'
           }
         });
       }

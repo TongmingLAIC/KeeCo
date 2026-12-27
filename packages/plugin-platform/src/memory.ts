@@ -103,7 +103,10 @@ export class InMemoryPluginPlatformStore implements PluginPlatformStore, Standar
   ): Promise<T> {
     const key = `${tenantId}\0${installationId}`;
     if (this.standardTransitionLocks.has(key))
-      throw new StandardPluginError('operation_pending', 'Transition is owned by another process');
+      throw new StandardPluginError(
+        'operation_pending',
+        '该状态变更正由其他进程处理，请稍后重试。'
+      );
     this.standardTransitionLocks.add(key);
     try {
       return await run();
@@ -127,7 +130,7 @@ export class InMemoryPluginPlatformStore implements PluginPlatformStore, Standar
           old.idempotencyKey === row.idempotencyKey &&
           old.id !== row.id
       );
-      if (collision) throw new Error('Installation idempotency collision');
+      if (collision) throw new Error('插件安装幂等键冲突。');
     }
     for (const row of committed.packages) this.packages.set(row.id, row);
     for (const row of committed.installations) this.installations.set(row.id, row);
@@ -166,7 +169,7 @@ export class InMemoryPluginPlatformStore implements PluginPlatformStore, Standar
     if (!record || record.tenantId !== tenantId)
       throw new PluginPlatformError(
         'plugin_not_found',
-        `plugin package ${packageId} not found for content sealing`
+        `未找到插件包 ${packageId}，无法封存内容。`
       );
     this.packages.set(packageId, { ...record, contentDigest });
   }
@@ -258,7 +261,7 @@ export class InMemoryPluginPlatformStore implements PluginPlatformStore, Standar
       if (!live)
         throw new PluginPlatformError(
           'plugin_dependency_missing',
-          `dependency ${entry.sourceNamespace}/${entry.packageKey}@${entry.version} is not active in this scope`
+          `依赖 ${entry.sourceNamespace}/${entry.packageKey}@${entry.version} 在当前范围内未生效。`
         );
     }
     this.installations.set(
@@ -314,7 +317,7 @@ export class InMemoryPluginPlatformStore implements PluginPlatformStore, Standar
       if (pinned || legacy)
         throw new PluginPlatformError(
           'plugin_dependency_conflict',
-          `plugin ${pkg?.sourceNamespace}/${pkg?.packageKey} requires this installation`
+          `插件 ${pkg?.sourceNamespace}/${pkg?.packageKey} 依赖此安装。`
         );
     }
     this.installations.set(

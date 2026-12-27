@@ -108,14 +108,14 @@ export class BrowserHumanPort implements ControlExecutor, TransformLookup {
         return {
           refused: {
             code: 'capability_unavailable',
-            message: 'Native window scroll requires a single axis'
+            message: '原生窗口滚动仅支持单轴。'
           }
         };
       const liveDrag =
         input.action.kind === 'drag' && 'stream' in input.action ? input.action : null;
       if (liveDrag && (this.deps.native || !this.deps.provider.humanDrag))
         return {
-          refused: { code: 'capability_unavailable', message: 'Live browser drag unavailable' }
+          refused: { code: 'capability_unavailable', message: '实时浏览器拖拽暂不可用。' }
         };
       const action =
         liveDrag ?? (await this.deps.prepareAction?.(input.action, envelope)) ?? input.action;
@@ -273,7 +273,7 @@ export class BrowserHumanPort implements ControlExecutor, TransformLookup {
     const activation = await this.deps.store.currentActivation(resourceId);
     if (!activation)
       return {
-        refused: { code: 'activation_missing', message: 'resource has no current activation' }
+        refused: { code: 'activation_missing', message: '该资源当前没有可用的激活。' }
       };
     return {
       binding: {

@@ -98,7 +98,7 @@ function requireAdmin(
   reply: FastifyReply
 ): boolean {
   if (actor.admin) return true;
-  fail(reply, request, 403, 'plugin_unauthorized', 'Tenant admin scope required');
+  fail(reply, request, 403, 'plugin_unauthorized', '需要企业管理员权限才能管理插件。');
   return false;
 }
 
@@ -147,18 +147,12 @@ export function registerPluginPlatformRoutes(
           request,
           503,
           'plugin_content_store_unavailable',
-          'Content acquisition is not assembled in this deployment'
+          '当前部署未装配插件内容存储。'
         );
       const id = (request.params as { id?: string }).id ?? '';
       const body = request.body as { files?: { path?: unknown; contentBase64?: unknown }[] } | null;
       if (!Array.isArray(body?.files) || body.files.length === 0)
-        return fail(
-          reply,
-          request,
-          400,
-          'plugin_invalid_request',
-          'Content acquisition requires a non-empty files list'
-        );
+        return fail(reply, request, 400, 'plugin_invalid_request', '请提供要导入的文件列表。');
       const files: { path: string; bytes: Uint8Array }[] = [];
       for (const file of body.files) {
         if (typeof file?.path !== 'string' || typeof file.contentBase64 !== 'string')
@@ -167,11 +161,17 @@ export function registerPluginPlatformRoutes(
             request,
             400,
             'plugin_invalid_request',
-            'Each file needs a path and base64 content'
+            '每个文件都需要路径和 base64 内容。'
           );
         const bytes = Buffer.from(file.contentBase64, 'base64');
         if (bytes.toString('base64') !== file.contentBase64)
-          return fail(reply, request, 400, 'plugin_invalid_request', 'Non-canonical base64');
+          return fail(
+            reply,
+            request,
+            400,
+            'plugin_invalid_request',
+            '文件内容不是规范的 base64 编码。'
+          );
         files.push({ path: file.path, bytes: Uint8Array.from(bytes) });
       }
       return handle(request, reply, async () => {
@@ -193,7 +193,7 @@ export function registerPluginPlatformRoutes(
     if (!requireAdmin(who, request, reply)) return reply;
     const parsed = pluginPackageRegisterSchema.safeParse(request.body);
     if (!parsed.success) {
-      return fail(reply, request, 400, 'plugin_invalid_request', 'Request body failed validation');
+      return fail(reply, request, 400, 'plugin_invalid_request', '请求内容无效，请检查后重试。');
     }
     return handle(request, reply, async () => {
       const record = await service.registerPackage({
@@ -244,17 +244,11 @@ export function registerPluginPlatformRoutes(
     if (!requireAdmin(who, request, reply)) return reply;
     const idempotencyKey = request.headers['idempotency-key'];
     if (typeof idempotencyKey !== 'string' || idempotencyKey.length === 0) {
-      return fail(
-        reply,
-        request,
-        400,
-        'plugin_invalid_request',
-        'Idempotency-Key header is required'
-      );
+      return fail(reply, request, 400, 'plugin_invalid_request', '请求缺少 Idempotency-Key。');
     }
     const parsed = pluginInstallSchema.safeParse(request.body);
     if (!parsed.success) {
-      return fail(reply, request, 400, 'plugin_invalid_request', 'Request body failed validation');
+      return fail(reply, request, 400, 'plugin_invalid_request', '请求内容无效，请检查后重试。');
     }
     return handle(request, reply, async () => {
       const result = await service.install({
@@ -275,10 +269,7 @@ export function registerPluginPlatformRoutes(
       if (!requireAdmin(who, request, reply)) return reply;
       return handle(request, reply, async () => {
         if (!options.nativeManagement)
-          throw new PluginPlatformError(
-            'plugin_invalid_state',
-            'Native plugin management is unavailable'
-          );
+          throw new PluginPlatformError('plugin_invalid_state', '当前部署未启用原生插件管理。');
         return options.nativeManagement.versions(who, request.params.id);
       });
     }
@@ -290,10 +281,7 @@ export function registerPluginPlatformRoutes(
       if (!requireAdmin(who, request, reply)) return reply;
       return handle(request, reply, async () => {
         if (!options.nativeManagement)
-          throw new PluginPlatformError(
-            'plugin_invalid_state',
-            'Native plugin management is unavailable'
-          );
+          throw new PluginPlatformError('plugin_invalid_state', '当前部署未启用原生插件管理。');
         return options.nativeManagement.changeVersion(
           who,
           request.params.id,
@@ -315,7 +303,7 @@ export function registerPluginPlatformRoutes(
           request,
           400,
           'plugin_invalid_request',
-          'Request body failed validation (id + expectedControlVersion required)'
+          '请求内容无效：需要提供插件标识和当前控制版本号。'
         );
       }
       return handle(request, reply, async () => {
@@ -334,7 +322,7 @@ export function registerPluginPlatformRoutes(
                 request,
                 400,
                 'plugin_invalid_request',
-                'Idempotency-Key is required for Cordis lifecycle operations'
+                '插件生命周期操作需要提供 Idempotency-Key。'
               );
             if (action === 'uninstall')
               return {
@@ -356,7 +344,7 @@ export function registerPluginPlatformRoutes(
         if (action !== 'uninstall')
           throw new PluginPlatformError(
             'plugin_invalid_state',
-            'Executable lifecycle operations require the Harness runtime endpoint'
+            '可执行插件生命周期操作需要通过 Harness 运行时端点完成。'
           );
         const existing = (await service.listInstallations(who.tenantId)).find(
           (row) => row.id === id
@@ -364,7 +352,7 @@ export function registerPluginPlatformRoutes(
         if (existing?.desiredState === 'enabled' || existing?.observedState === 'active')
           throw new PluginPlatformError(
             'plugin_invalid_state',
-            'Disable the installation through Harness before uninstalling'
+            '卸载前请先通过 Harness 停用此安装。'
           );
         const record = await service.uninstall(
           who.tenantId,
