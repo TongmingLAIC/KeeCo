@@ -170,6 +170,7 @@ export async function synthesizeDashscopeTts(
   options: {
     baseUrl: string;
     apiKey: string;
+    fetchImpl?: typeof fetch;
     /** The host's public-network channel for downloading the audio the upstream names. */
     fetchMedia: typeof fetch;
   }
@@ -185,10 +186,11 @@ export async function synthesizeDashscopeTts(
     Object.assign(new Error(code, cause === undefined ? undefined : { cause }), {
       speechDiagnostic: { url: url.toString(), ...facts, reason: 'unknown', ...detail }
     });
-  const response = await fetch(url, {
+  const response = await (options.fetchImpl ?? fetch)(url, {
     method: 'POST',
     headers: request.headers,
     body: request.body,
+    redirect: 'error',
     signal: input.signal
   }).catch((cause: unknown) => {
     if (input.signal.aborted) throw cause;

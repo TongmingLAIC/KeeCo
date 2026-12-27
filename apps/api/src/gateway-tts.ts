@@ -944,6 +944,7 @@ function synthesizeDashscopeTtsRoute(
           {
             baseUrl: provider.baseUrl,
             apiKey: options.credentials.resolve(provider),
+            ...(options.fetchImpl && { fetchImpl: options.fetchImpl }),
             fetchMedia: options.fetchMedia ?? fetch
           }
         );

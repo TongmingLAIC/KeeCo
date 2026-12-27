@@ -397,4 +397,44 @@ describe('volcengine synthesis', () => {
     expect((error as Error).name).toBe('AbortError');
     expect(speechDiagnosticOf(error)).toBeUndefined();
   });
+
+  it('disables redirect following on credentialed synthesis requests', async () => {
+    const mockFetch = vi.fn(
+      async () =>
+        new Response(streamOf(audioFrame([1, 2, 3]) + '\n' + FINISH + '\n'), { status: 200 })
+    );
+    await synthesizeVolcengineTts(input(), { ...options, fetchImpl: mockFetch });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const init = (mockFetch.mock.calls[0] as unknown[] | undefined)?.[1] as RequestInit | undefined;
+    expect(init?.redirect).toBe('error');
+  });
+
+  it('rejects a non-audio stream that exceeds the total stream byte ceiling', async () => {
+    const pad = ': ' + 'a'.repeat(65532) + '\n';
+    let sent = 0;
+    let cancelled = false;
+    const flood = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent >= 26 * 1024 * 1024) {
+          controller.enqueue(
+            new TextEncoder().encode(audioFrame([1, 2, 3]) + '\n' + FINISH + '\n')
+          );
+          controller.close();
+          return;
+        }
+        sent += pad.length;
+        controller.enqueue(new TextEncoder().encode(pad));
+      },
+      cancel() {
+        cancelled = true;
+      }
+    });
+    const mockFetch = vi.fn(async () => new Response(flood, { status: 200 }));
+    const error = await synthesizeVolcengineTts(input(), {
+      ...options,
+      fetchImpl: mockFetch
+    }).catch((cause: unknown) => cause);
+    expect((error as Error).message).toBe('app_host_speech_upstream_invalid');
+    expect(cancelled).toBe(true);
+  });
 });

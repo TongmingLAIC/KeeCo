@@ -1613,6 +1613,71 @@ describe('gateway TTS media synthesis for Alibaba Cloud', () => {
     expect(error.userGuidance).toContain('不要用「连接/模型 ID」的写法');
   });
 
+  it('routes both DashScope TTS protocols through the host-supplied fetchImpl', async () => {
+    const globalFetch = vi.fn(async () => {
+      throw new Error('global fetch must not be called when fetchImpl is provided');
+    });
+    vi.stubGlobal('fetch', globalFetch);
+
+    const tts = port('dashscope.tts.http', 'input_character');
+    const ttsFetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            output: {
+              finish_reason: 'stop',
+              audio: { data: Buffer.from([1, 2, 3]).toString('base64') }
+            },
+            usage: { characters: 2 }
+          }),
+          { status: 200 }
+        )
+    );
+    tts.options.fetchImpl = ttsFetch;
+    const ttsResult = await gatewayTtsMediaSynthesis(tts.options, {
+      protocol: 'dashscope.tts.http',
+      modelIdentifier: '',
+      text: '你好',
+      voice: 'Cherry',
+      signal: new AbortController().signal
+    });
+    expect([...ttsResult.audio]).toEqual([1, 2, 3]);
+    expect(ttsFetch).toHaveBeenCalledTimes(1);
+
+    const audioTts = port('dashscope.audio-tts.http', 'token');
+    const audioStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          new TextEncoder().encode(
+            `event:result\ndata:${JSON.stringify({
+              output: {
+                type: 'sentence-synthesis',
+                audio: { data: Buffer.from([4, 5, 6]).toString('base64') },
+                finish_reason: 'null'
+              }
+            })}\n\n` +
+              `event:result\ndata:${JSON.stringify({
+                output: { finish_reason: 'stop', audio: { data: '' } }
+              })}\n\n`
+          )
+        );
+        controller.close();
+      }
+    });
+    const audioFetch = vi.fn(async () => new Response(audioStream, { status: 200 }));
+    audioTts.options.fetchImpl = audioFetch;
+    const audioResult = await gatewayTtsMediaSynthesis(audioTts.options, {
+      protocol: 'dashscope.audio-tts.http',
+      modelIdentifier: '',
+      text: '你好',
+      voice: 'longanhuan_v3.1',
+      signal: new AbortController().signal
+    });
+    expect([...audioResult.audio]).toEqual([4, 5, 6]);
+    expect(audioFetch).toHaveBeenCalledTimes(1);
+    expect(globalFetch).not.toHaveBeenCalled();
+  });
+
   it('lists every synthesis protocol a catalog route may speak', () => {
     expect(GATEWAY_TTS_PROTOCOLS).toEqual([
       'openai.audio.speech',

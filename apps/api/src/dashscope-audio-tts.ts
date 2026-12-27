@@ -10,7 +10,8 @@ import {
   decodeAudioFrame,
   readSpeechStream,
   UpstreamRejected,
-  type SpeechStreamState
+  type SpeechStreamState,
+  type VolcengineTransport
 } from './volcengine-tts-stream.js';
 import {
   dashscopeEndpoint,
@@ -110,14 +111,13 @@ function readResult(line: Record<string, unknown>, state: SpeechStreamState): 'f
  */
 export async function synthesizeDashscopeAudioTts(
   input: DashscopeAudioTtsInput,
-  options: { baseUrl: string; apiKey: string }
+  options: VolcengineTransport
 ): Promise<SpeechTtsResult> {
   const url = dashscopeAudioTtsEndpoint(options.baseUrl);
   const request = dashscopeAudioTtsRequest(input, options.apiKey);
   const state = await readSpeechStream({
     options: {
-      baseUrl: options.baseUrl,
-      apiKey: options.apiKey,
+      ...options,
       text: input.text,
       signal: input.signal,
       model: input.model,
