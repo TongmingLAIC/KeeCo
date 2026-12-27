@@ -83,6 +83,7 @@ export function validCodeArchive(content: Buffer): boolean {
   )
     return false;
 
+  const budget = documentByteBudget();
   const names = new Set<string>();
   let total = 0;
   let cursor = directoryOffset;
@@ -119,25 +120,34 @@ export function validCodeArchive(content: Buffer): boolean {
     const unixMode = externalAttributes >>> 16;
     if (unixMode !== 0 && (unixMode & 0o170000) !== 0o100000) return false;
     names.add(name);
-    if (uncompressedSize > documentByteBudget()) return false;
+    if (uncompressedSize > budget) return false;
     total += uncompressedSize;
-    if (total > documentByteBudget()) return false;
+    if (total > budget) return false;
 
-    // Read the local header to locate the entry bytes, then verify size+CRC
-    // exactly like Go's archive/zip checksum reader.
-    if (localOffset + 30 > content.length || content.readUInt32LE(localOffset) !== LOCAL_SIGNATURE)
+    // Read the local header to locate the entry bytes, verify it agrees with
+    // the central directory, and bound synchronous decompression to the
+    // declared size so spoofed headers cannot expand beyond the byte budget.
+    if (localOffset + 30 > directoryOffset || content.readUInt32LE(localOffset) !== LOCAL_SIGNATURE)
       return false;
+    const localFlags = content.readUInt16LE(localOffset + 6);
+    const localMethod = content.readUInt16LE(localOffset + 8);
     const localNameLength = content.readUInt16LE(localOffset + 26);
     const localExtraLength = content.readUInt16LE(localOffset + 28);
+    if ((localFlags & 1) !== 0 || localMethod !== method || localNameLength !== nameLength)
+      return false;
     const dataStart = localOffset + 30 + localNameLength + localExtraLength;
-    if (dataStart + compressedSize > content.length) return false;
+    if (dataStart + compressedSize > directoryOffset) return false;
+    if (!content.subarray(localOffset + 30, localOffset + 30 + localNameLength).equals(nameBytes))
+      return false;
     const compressed = content.subarray(dataStart, dataStart + compressedSize);
     let data: Buffer;
     if (method === 0) {
       data = compressed;
     } else {
       try {
-        data = inflateRawSync(compressed);
+        // Node's zlib requires maxOutputLength >= 1; data.length !== uncompressedSize
+        // still rejects any non-empty output when uncompressedSize === 0.
+        data = inflateRawSync(compressed, { maxOutputLength: Math.max(1, uncompressedSize) });
       } catch {
         return false;
       }
