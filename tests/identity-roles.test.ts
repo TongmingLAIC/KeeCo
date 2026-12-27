@@ -1252,15 +1252,20 @@ describe('review round R6: transaction and concurrency guarantees', () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
     const first = stack.transactor.within(async () => {
       order.push('first-start');
+      markStarted();
       await gate;
       order.push('first-end');
     });
     const second = stack.transactor.within(async () => {
       order.push('second-start');
     });
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await started;
     // The queued transaction has not started while the first is open.
     expect(order).toEqual(['first-start']);
     release();
