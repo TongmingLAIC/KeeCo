@@ -2171,7 +2171,12 @@ describe('ecosystem import, A2A peer and run operation error code translations',
     ['agent_attachment_parse_failed', '附件解析失败或格式不受支持。'],
     ['CONNECTION_INTERACTIONS_UNAVAILABLE', '连接交互暂不可用。'],
     ['INVALID_CONNECTION_RESPONSE', '连接答复无效。'],
-    ['CONNECTION_RESPONSE_REFUSED', '连接请求或授权已变化，请刷新后重试。']
+    ['CONNECTION_RESPONSE_REFUSED', '连接请求或授权已变化，请刷新后重试。'],
+    ['INVALID_MODEL_RETRY', '切换模型请求无效。'],
+    ['gateway_key_forbidden', '服务账号已停用。'],
+    ['invalid_model_scope', '请选择可用的企业模型。'],
+    ['artifact_retained', '文件已被使用，保留了原件读取权限。'],
+    ['agent_validation_policy_mismatch', '服务端校验要求与当前请求不一致，请稍后重试。']
   ])('translates %s instead of leaking the English server message', async (code, phrase) => {
     const i18n = setupI18n('zh-CN');
     await i18n.changeLanguage('zh-CN');
