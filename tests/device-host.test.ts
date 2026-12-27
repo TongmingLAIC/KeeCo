@@ -1071,3 +1071,50 @@ describe('gateway link adapter', () => {
     });
   });
 });
+
+describe('DeviceHostServer framing and pending queue bounds', () => {
+  it('closes with device_limit_exceeded when pipelined TCP requests exceed maxPendingRequests', async () => {
+    const slowPairing: DevicePairingPort = {
+      verify: async (deviceId, token) => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        return deviceId === 'band-001' && token === 'pairing-token-0123456789';
+      }
+    };
+    const server = await DeviceHostServer.start({
+      capabilities: CAPABILITIES,
+      pairing: slowPairing,
+      sensors: { read: async () => [] },
+      actions: { execute: async () => ({ ok: true }) },
+      transport: { host: '127.0.0.1', port: 0 },
+      maxPendingRequests: 4
+    });
+    try {
+      const addr = server.address();
+      if (addr.kind !== 'tcp') throw new Error('expected tcp address');
+      const replies: DeviceReply[] = [];
+      await new Promise<void>((resolve, reject) => {
+        const socket: Socket = connectSocket(addr.port, addr.host);
+        let buf = '';
+        socket.on('error', reject);
+        socket.on('data', (chunk) => {
+          buf += chunk.toString('utf8');
+          let nl = buf.indexOf('\n');
+          while (nl >= 0) {
+            replies.push(JSON.parse(buf.slice(0, nl)) as DeviceReply);
+            buf = buf.slice(nl + 1);
+            nl = buf.indexOf('\n');
+          }
+        });
+        socket.on('close', () => resolve());
+        let burst = JSON.stringify(hello()) + '\n' + JSON.stringify(request('negotiate')) + '\n';
+        for (let i = 0; i < 6; i++) {
+          burst += JSON.stringify(request('buffer.status', { id: `st-${i}` })) + '\n';
+        }
+        socket.write(burst);
+      });
+      expect(replies.some((r) => !r.ok && r.error?.code === 'device_limit_exceeded')).toBe(true);
+    } finally {
+      await server.close();
+    }
+  });
+});

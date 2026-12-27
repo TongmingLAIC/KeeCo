@@ -37,6 +37,8 @@ export interface DeviceHostOptions {
   /** A connection with no complete line for this long is dropped. */
   idleTimeoutMs?: number;
   maxLineBytes?: number;
+  /** Maximum queued complete lines per connection awaiting dispatch; defaults to 64. */
+  maxPendingRequests?: number;
 }
 
 export type DeviceHostAddress =
@@ -44,6 +46,8 @@ export type DeviceHostAddress =
 
 const DEFAULT_MAX_CONNECTIONS = 16;
 const DEFAULT_IDLE_TIMEOUT_MS = 60_000;
+/** Default cap on pipelined complete lines awaiting sequential dispatch per socket. */
+export const DEFAULT_MAX_PENDING_REQUESTS = 64;
 
 export class DeviceHostServer {
   private readonly options: DeviceHostOptions;
@@ -58,6 +62,14 @@ export class DeviceHostServer {
   }
 
   static async start(options: DeviceHostOptions): Promise<DeviceHostServer> {
+    const maxLineBytes = options.maxLineBytes ?? DEVICE_MAX_LINE_BYTES;
+    if (!Number.isSafeInteger(maxLineBytes) || maxLineBytes <= 0) {
+      throw new RangeError('maxLineBytes must be a positive safe integer.');
+    }
+    const maxPendingRequests = options.maxPendingRequests ?? DEFAULT_MAX_PENDING_REQUESTS;
+    if (!Number.isSafeInteger(maxPendingRequests) || maxPendingRequests <= 0) {
+      throw new RangeError('maxPendingRequests must be a positive safe integer.');
+    }
     const server = createServer();
     const host = new DeviceHostServer(options, server);
 
@@ -130,11 +142,14 @@ export class DeviceHostServer {
     );
     socket.setEncoding('utf8');
 
+    const maxBytes = this.options.maxLineBytes ?? DEVICE_MAX_LINE_BYTES;
+    const maxPending = this.options.maxPendingRequests ?? DEFAULT_MAX_PENDING_REQUESTS;
     const session = new DeviceSession({
       capabilities: this.options.capabilities,
       pairing: this.options.pairing,
       sensors: this.options.sensors,
       actions: this.options.actions,
+      maxLineBytes: maxBytes,
       ...(this.options.now === undefined ? {} : { now: this.options.now }),
       ...(this.options.log === undefined ? {} : { log: this.options.log })
     });
@@ -144,7 +159,7 @@ export class DeviceHostServer {
     // FIFO: replies keep request order even when a port is asynchronous.
     let chain: Promise<void> = Promise.resolve();
     let stopped = false;
-    const maxBytes = this.options.maxLineBytes ?? DEVICE_MAX_LINE_BYTES;
+    let pendingRequests = 0;
 
     const stop = (reply?: DeviceReply): void => {
       if (stopped) return;
@@ -154,7 +169,10 @@ export class DeviceHostServer {
       this.sessions.delete(session);
     };
 
-    const fail = (code: 'device_line_too_large' | 'device_host_failed', message: string): void => {
+    const fail = (
+      code: 'device_line_too_large' | 'device_limit_exceeded' | 'device_host_failed',
+      message: string
+    ): void => {
       stop({ v: 1, id: null, ok: false, error: { code, message } });
     };
 
@@ -165,13 +183,21 @@ export class DeviceHostServer {
       while (newline >= 0 && !stopped) {
         const line = pending.slice(0, newline);
         pending = pending.slice(newline + 1);
+        if (Buffer.byteLength(line, 'utf8') > maxBytes) {
+          pending = '';
+          fail('device_line_too_large', 'Request line exceeds the channel limit.');
+          return;
+        }
+        if (pendingRequests >= maxPending) {
+          pending = '';
+          fail('device_limit_exceeded', 'Pending request queue limit exceeded.');
+          return;
+        }
+        pendingRequests += 1;
+        if (pendingRequests >= maxPending) socket.pause();
         chain = chain
           .then(async () => {
             if (stopped) return;
-            if (Buffer.byteLength(line, 'utf8') > maxBytes) {
-              fail('device_line_too_large', 'Request line exceeds the channel limit.');
-              return;
-            }
             const { reply, close } = await session.receive(line);
             if (stopped) return;
             if (close) stop(reply);
@@ -179,12 +205,16 @@ export class DeviceHostServer {
           })
           .catch(() => {
             fail('device_host_failed', 'The device host failed to handle the request.');
+          })
+          .finally(() => {
+            pendingRequests = Math.max(0, pendingRequests - 1);
+            if (!stopped && pendingRequests < maxPending) socket.resume();
           });
         newline = pending.indexOf('\n');
       }
       // Only the incomplete tail can grow without bound; complete lines were
-      // already queued above, so a legitimate burst is never mistaken for one
-      // oversized line.
+      // already checked and queued above, so a legitimate burst is never
+      // mistaken for one oversized line.
       if (!stopped && Buffer.byteLength(pending, 'utf8') > maxBytes) {
         pending = '';
         fail('device_line_too_large', 'Request line exceeds the channel limit.');

@@ -224,4 +224,50 @@ describe('gateway link adapter', () => {
     });
     expect(secondLink.closed).toBe(false);
   });
+
+  it('closes the link when a complete newline-terminated line exceeds maxFrameBytes', async () => {
+    const device = session();
+    const sink = capture();
+    const link = attachGatewayLink(device, {
+      send: (frame) => sink.send(frame),
+      maxFrameBytes: 256
+    });
+    const oversizedHello =
+      JSON.stringify({
+        ...HELLO,
+        device: { model: 'M'.repeat(400), firmware: '1.2.3' }
+      }) + '\n';
+    link.receiveFrame(oversizedHello + line(NEGOTIATE));
+    await waitFor(() => sink.replies.length >= 1);
+    expect(link.closed).toBe(true);
+    expect(sink.replies).toHaveLength(1);
+    expect(sink.replies[0]).toMatchObject({
+      ok: false,
+      error: { code: 'device_line_too_large' }
+    });
+  });
+
+  it('closes the link with device_limit_exceeded when pipelined frames exceed maxPendingFrames', async () => {
+    const slowPairing: DevicePairingPort = {
+      verify: async (deviceId, token) => {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        return deviceId === 'band-001' && token === 'pairing-token-0123456789';
+      }
+    };
+    const device = new DeviceSession({
+      capabilities: CAPABILITIES,
+      pairing: slowPairing,
+      sensors: SENSORS,
+      actions: ACTIONS,
+      now: () => 1_000_000
+    });
+    const sink = capture();
+    const link = attachGatewayLink(device, {
+      send: (frame) => sink.send(frame),
+      maxPendingFrames: 3
+    });
+    link.receiveFrame(line(HELLO) + line(NEGOTIATE) + line(COLLECT) + line(COLLECT));
+    await waitFor(() => link.closed);
+    expect(sink.replies.some((r) => !r.ok && r.error?.code === 'device_limit_exceeded')).toBe(true);
+  });
 });
