@@ -140,9 +140,9 @@ it('fences failed dependency cleanup until explicit recovery without withdrawing
     expect(consumer.state).toBe(FiberState.FAILED);
     const replacement = { value: 2 };
     root.provide('lifecycleDependency', replacement);
-    await expect(consumer.await()).rejects.toThrow('效果清理失败');
+    await expect(consumer.await()).rejects.toThrow('Fiber 清理失败。');
     consumer.update({ revision: 2 });
-    await expect(consumer.await()).rejects.toThrow('效果清理失败');
+    await expect(consumer.await()).rejects.toThrow('Fiber 清理失败。');
     expect({ starts, live }).toEqual({ starts: 1, live: 1 });
     failing = false;
     await withdraw();

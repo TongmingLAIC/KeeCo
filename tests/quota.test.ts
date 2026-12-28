@@ -87,11 +87,11 @@ describe('in-memory rate window (unit)', () => {
     now += 501; // window expired: the bucket restarts
     expect((await window.consume('b', 1, 500)).allowed).toBe(true);
     await expect(window.consume('b', 0, 500)).rejects.toThrow(/正整数/);
-    await expect(window.consume('b', 1, 0)).rejects.toThrow(/positive ms/);
+    await expect(window.consume('b', 1, 0)).rejects.toThrow(/正的毫秒数/);
     await expect(window.status('b', 0, 500)).rejects.toThrow(/正整数/);
-    await expect(window.status('b', 1, 0)).rejects.toThrow(/positive ms/);
-    await expect(window.status('b', 1, -100)).rejects.toThrow(/positive ms/);
-    await expect(window.status('b', 1, Number.NaN)).rejects.toThrow(/positive ms/);
+    await expect(window.status('b', 1, 0)).rejects.toThrow(/正的毫秒数/);
+    await expect(window.status('b', 1, -100)).rejects.toThrow(/正的毫秒数/);
+    await expect(window.status('b', 1, Number.NaN)).rejects.toThrow(/正的毫秒数/);
   });
 
   it('sweeps expired buckets on access and enforces a bounded bucket cap', async () => {
@@ -292,9 +292,9 @@ describe('QuotaGuard.peekRequest amount awareness and safe-integer bounds', () =
   it('rejects unsafe integer limits/windows and saturates in-memory consumed counts at MAX_SAFE_INTEGER', async () => {
     const window = new InMemoryRateWindow(() => 1_000);
     await expect(window.consume('b', 1e20, 1_000)).rejects.toThrow(/正整数/);
-    await expect(window.consume('b', 10, 1e20)).rejects.toThrow(/positive ms/);
+    await expect(window.consume('b', 10, 1e20)).rejects.toThrow(/正的毫秒数/);
     await expect(window.status('b', 1e20, 1_000)).rejects.toThrow(/正整数/);
-    await expect(window.status('b', 10, 1e20)).rejects.toThrow(/positive ms/);
+    await expect(window.status('b', 10, 1e20)).rejects.toThrow(/正的毫秒数/);
     expect(() => new InMemoryRateWindow(() => 1_000, 1e20)).toThrow(/正整数/);
 
     await window.consume('huge', 10, 60_000, Number.MAX_SAFE_INTEGER - 5);
