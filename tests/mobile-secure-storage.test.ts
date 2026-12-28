@@ -42,7 +42,7 @@ describe('secure storage shape', () => {
       openMobileSecureStorage({ get: () => null } as unknown as SecureStorageBinding)
     ).toThrow(/缺少 set\(\)/);
     expect(() => openMobileSecureStorage(undefined as unknown as SecureStorageBinding)).toThrow(
-      /must be an object/u
+      '安全存储绑定必须是对象。'
     );
   });
 });
