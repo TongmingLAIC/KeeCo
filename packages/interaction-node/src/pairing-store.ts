@@ -87,25 +87,16 @@ export class SqlPairingStore implements PairingStore {
     };
   }
 
-  async saveCredential(record: StoredCredentialRecord, secret: string): Promise<void> {
+  async saveCredential(record: StoredCredentialRecord, secret: string): Promise<boolean> {
     const claims = record.claims;
     const now = new Date().toISOString();
-    await this.engine.query(
+    const { rows } = await this.engine.query(
       `INSERT INTO interaction_node_credentials
          (node_id, account_id, device_id, kinds, providers, authority_domain,
           secret_digest, sealed_secret, revoked_at, revocation_reason, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (node_id) DO UPDATE SET
-         account_id = excluded.account_id,
-         device_id = excluded.device_id,
-         kinds = excluded.kinds,
-         providers = excluded.providers,
-         authority_domain = excluded.authority_domain,
-         secret_digest = excluded.secret_digest,
-         sealed_secret = excluded.sealed_secret,
-         revoked_at = excluded.revoked_at,
-         revocation_reason = excluded.revocation_reason,
-         updated_at = excluded.updated_at`,
+       ON CONFLICT (node_id) DO NOTHING
+       RETURNING node_id`,
       [
         claims.nodeId,
         claims.accountId,
@@ -121,6 +112,7 @@ export class SqlPairingStore implements PairingStore {
         now
       ]
     );
+    return rows.length === 1;
   }
 
   async getCredential(nodeId: string): Promise<StoredCredentialRecord | null> {

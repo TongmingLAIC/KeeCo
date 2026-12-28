@@ -260,6 +260,122 @@ describe('node admin routes — WP10 pairing surface', () => {
     expect(nodes.length).toBe(1);
     expect(nodes[0]!.nodeId).toBe(ownNodeId);
   });
+
+  it('refuses cross-account nodeId overwrite with 409 without mutating the owner credential or leaking foreign claims', async () => {
+    const victimDevice = newEntityId();
+    const attackerDevice = newEntityId();
+    const sharedNodeId = newEntityId();
+
+    const ownIssued = await issue({
+      deviceId: victimDevice,
+      kinds: ['browser'],
+      providers: ['playwright']
+    });
+    const ownConsumed = await server.inject({
+      method: 'POST',
+      url: '/api/v1/interactions/node-pairings/consume',
+      payload: { code: ownIssued.json().code, nodeId: sharedNodeId }
+    });
+    expect(ownConsumed.statusCode).toBe(200);
+
+    // Foreign account issues its own valid pairing code and attempts to bind the same nodeId.
+    principal = {
+      user: { id: 'user_foreign_1' },
+      accountId: FOREIGN
+    } as unknown as SessionPrincipal;
+    const foreignIssued = await issue({
+      deviceId: attackerDevice,
+      kinds: ['computer'],
+      providers: ['desktop']
+    });
+    const hijack = await server.inject({
+      method: 'POST',
+      url: '/api/v1/interactions/node-pairings/consume',
+      payload: { code: foreignIssued.json().code, nodeId: sharedNodeId }
+    });
+    expect(hijack.statusCode).toBe(409);
+    expect(hijack.json().error.code).toBe('node_id_conflict');
+
+    // Foreign account must not own the node.
+    const foreignNodes = (
+      await server.inject({ method: 'GET', url: '/api/v1/interactions/nodes' })
+    ).json().nodes as Array<{ nodeId: string }>;
+    expect(foreignNodes).toEqual([]);
+
+    // Original owner keeps its exact claims and can still revoke the node.
+    principal = { user: { id: 'user_own_1' }, accountId: OWN } as unknown as SessionPrincipal;
+    const ownNodes = (
+      await server.inject({ method: 'GET', url: '/api/v1/interactions/nodes' })
+    ).json().nodes as Array<{ nodeId: string; deviceId: string; providers: string[] }>;
+    expect(ownNodes).toHaveLength(1);
+    expect(ownNodes[0]!.nodeId).toBe(sharedNodeId);
+    expect(ownNodes[0]!.deviceId).toBe(victimDevice);
+    expect(ownNodes[0]!.providers).toEqual(['playwright']);
+  });
+
+  it('refuses reusing a revoked nodeId with 409 instead of resurrecting it', async () => {
+    const nodeId = newEntityId();
+    const first = await issue();
+    expect(
+      (
+        await server.inject({
+          method: 'POST',
+          url: '/api/v1/interactions/node-pairings/consume',
+          payload: { code: first.json().code, nodeId }
+        })
+      ).statusCode
+    ).toBe(200);
+    expect(
+      (
+        await server.inject({
+          method: 'POST',
+          url: `/api/v1/interactions/nodes/${nodeId}/revoke`,
+          payload: { reason: 'device_blocked' }
+        })
+      ).statusCode
+    ).toBe(200);
+
+    const second = await issue();
+    const retry = await server.inject({
+      method: 'POST',
+      url: '/api/v1/interactions/node-pairings/consume',
+      payload: { code: second.json().code, nodeId }
+    });
+    expect(retry.statusCode).toBe(409);
+    expect(retry.json().error.code).toBe('node_id_conflict');
+
+    const nodes = (await server.inject({ method: 'GET', url: '/api/v1/interactions/nodes' })).json()
+      .nodes as Array<{
+      nodeId: string;
+      revokedAt: number | null;
+      revocationReason: string | null;
+    }>;
+    const entry = nodes.find((node) => node.nodeId === nodeId);
+    expect(entry?.revokedAt).not.toBeNull();
+    expect(entry?.revocationReason).toBe('device_blocked');
+  });
+
+  it('does not leak nodeId existence when an invalid pairing code is presented', async () => {
+    const nodeId = newEntityId();
+    const issued = await issue();
+    expect(
+      (
+        await server.inject({
+          method: 'POST',
+          url: '/api/v1/interactions/node-pairings/consume',
+          payload: { code: issued.json().code, nodeId }
+        })
+      ).statusCode
+    ).toBe(200);
+
+    const probe = await server.inject({
+      method: 'POST',
+      url: '/api/v1/interactions/node-pairings/consume',
+      payload: { code: 'ZZZZZZZZ', nodeId }
+    });
+    expect(probe.statusCode).toBe(404);
+    expect(probe.json().error.code).toBe('pairing_mismatch');
+  });
 });
 
 describe('revokePairedNodesOfDevice — block ↔ credential linkage', () => {

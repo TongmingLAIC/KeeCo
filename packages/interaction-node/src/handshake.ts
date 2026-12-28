@@ -129,7 +129,11 @@ export class InMemoryCredentialSecretStore implements CredentialSecretStore {
 }
 
 export type HandshakeRefusal =
-  'pairing_mismatch' | 'pairing_expired' | 'credential_unknown' | 'credential_revoked';
+  | 'pairing_mismatch'
+  | 'pairing_expired'
+  | 'node_id_conflict'
+  | 'credential_unknown'
+  | 'credential_revoked';
 
 export interface StoredCredentialRecord {
   readonly claims: NodeCredentialClaims;
@@ -158,7 +162,8 @@ export interface PairingStore {
   saveChallenge(record: PairingChallengeRecord): Promise<void>;
   /** Delete-on-sight the challenge matching the digest; null when none ever matched. */
   consumeChallenge(digest: string): Promise<PairingChallengeRecord | null>;
-  saveCredential(record: StoredCredentialRecord, secret: string): Promise<void>;
+  /** Insert a new credential atomically; false when nodeId already exists (never overwrites). */
+  saveCredential(record: StoredCredentialRecord, secret: string): Promise<boolean>;
   getCredential(nodeId: string): Promise<StoredCredentialRecord | null>;
   /** Patch claims/revocation on an existing record; false when the node is unknown. */
   updateCredential(
@@ -192,9 +197,11 @@ export class InMemoryPairingStore implements PairingStore {
     if (record !== null) this.challenges.delete(id);
     return record;
   }
-  async saveCredential(record: StoredCredentialRecord, secret: string): Promise<void> {
+  async saveCredential(record: StoredCredentialRecord, secret: string): Promise<boolean> {
+    if (this.credentials.has(record.claims.nodeId)) return false;
     this.credentials.set(record.claims.nodeId, record);
     this.secrets.set(record.claims.nodeId, secret);
+    return true;
   }
   async getCredential(nodeId: string): Promise<StoredCredentialRecord | null> {
     return this.credentials.get(nodeId) ?? null;
@@ -323,9 +330,13 @@ export class PairingAuthority {
       revokedAt: null,
       revocationReason: null
     };
+    if (this.credentials.has(input.nodeId))
+      return { status: 'refused', reason: 'node_id_conflict' };
     // Durable first: a node holding a secret the store never recorded could
-    // never re-authenticate after a restart (revocation-by-crash).
-    await this.store.saveCredential(stored, secret);
+    // never re-authenticate after a restart (revocation-by-crash), and an
+    // existing nodeId (foreign, active, or revoked) must never be overwritten.
+    if (!(await this.store.saveCredential(stored, secret)))
+      return { status: 'refused', reason: 'node_id_conflict' };
     this.secrets.save(input.nodeId, secret);
     this.credentials.set(input.nodeId, stored);
     const owned = this.nodesByAccount.get(claims.accountId) ?? new Set<string>();

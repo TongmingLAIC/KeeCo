@@ -123,10 +123,24 @@ describeInteractionPg('WP10 pg pairing store: durability across processes', () =
       providers: ['playwright'],
       authorityDomain: AUTHORITY_DOMAIN
     };
-    await storeA.saveCredential(
-      { claims, secretDigest: 'digest-' + nodeId, revokedAt: null, revocationReason: null },
-      'plain-secret-' + nodeId
-    );
+    expect(
+      await storeA.saveCredential(
+        { claims, secretDigest: 'digest-' + nodeId, revokedAt: null, revocationReason: null },
+        'plain-secret-' + nodeId
+      )
+    ).toBe(true);
+    // A second saveCredential for the same nodeId (even from another account) must fail closed.
+    expect(
+      await storeB.saveCredential(
+        {
+          claims: { ...claims, accountId: newEntityId() },
+          secretDigest: 'digest-attacker',
+          revokedAt: null,
+          revocationReason: null
+        },
+        'attacker-secret'
+      )
+    ).toBe(false);
     const reopened = await storeB.openSealedSecret(nodeId);
     expect(reopened).toBe('plain-secret-' + nodeId);
     // Swapping the sealed value onto ANOTHER node's row (AAD = old nodeId)

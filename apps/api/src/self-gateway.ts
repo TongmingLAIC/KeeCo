@@ -390,7 +390,7 @@ export function registerSelfGatewayRoutes(
             total_tokens: response.usage?.totalTokens ?? 0
           }
         });
-      } catch (error) {
+      } catch {
         return reply.code(502).send({
           error: {
             code: 'model_dispatch_failed',
