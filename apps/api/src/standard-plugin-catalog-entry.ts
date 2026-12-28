@@ -29,7 +29,7 @@ import { isShippedSessionCommand, shippedSessionCommand } from './session-comman
 const catalog = new Map<string, CatalogDetails>();
 const sealedComponents = new Map<string, string>();
 for (const value of (details as readonly CatalogDetails[][]).flat()) {
-  if (catalog.has(value.packageKey)) throw new Error('Duplicate catalog entry ' + value.packageKey);
+  if (catalog.has(value.packageKey)) throw new Error('目录条目重复：' + value.packageKey);
   if (value.sealedAliases)
     for (const key of value.sealedAliases.packages) {
       if (sealedComponents.has(key)) throw Error('Ambiguous historical package key ' + key);

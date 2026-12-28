@@ -19,17 +19,17 @@ export class OfficeEditorRegistry extends Service {
   }
 
   register<K extends OfficeEditorKind>(ctx: Context, contribution: OfficeEditorContribution<K>) {
-    if (contribution.contractVersion !== 1) throw new Error('Unsupported Office editor contract');
+    if (contribution.contractVersion !== 1) throw new Error('不支持的 Office 编辑器契约。');
     if (
       !contribution.pluginKey ||
       !/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(contribution.version)
     )
-      throw new Error('Office editor requires an explicit plugin key and version');
+      throw new Error('Office 编辑器需要显式的插件标识和版本。');
     const previous = this.entries.get(contribution.kind);
     if (previous && previous.pluginKey !== contribution.pluginKey)
-      throw new Error(`Office editor ${contribution.kind} already has an owner`);
+      throw new Error(`Office 编辑器 ${contribution.kind} 已有归属。`);
     if (previous?.version === contribution.version)
-      throw new Error('An Office editor release cannot be replaced without changing its version');
+      throw new Error('Office 编辑器版本未变化时不能替换发布。');
     // A new release of the same owner atomically replaces the admission target.
     // Existing React bindings retain their resolved module and document session.
     const entry = Object.freeze({ ...contribution });
@@ -43,7 +43,7 @@ export class OfficeEditorRegistry extends Service {
 
   resolve<K extends OfficeEditorKind>(kind: K): OfficeEditorContribution<K> {
     const entry = this.entries.get(kind);
-    if (!entry) throw new Error(`Office editor ${kind} is unavailable`);
+    if (!entry) throw new Error(`Office 编辑器 ${kind} 不可用。`);
     return entry as OfficeEditorContribution<K>;
   }
 }

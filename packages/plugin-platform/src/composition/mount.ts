@@ -15,7 +15,7 @@ import { controlledPluginIsActive } from './control.js';
 /** Reject executable-looking JSON at every publication boundary, before any Loader work. */
 export function assertLiteralCompositionConfig(value: unknown): void {
   if (!value || typeof value !== 'object') return;
-  if ('__jsExpr' in value) throw new Error('Composition JSON cannot contain __jsExpr');
+  if ('__jsExpr' in value) throw new Error('组合 JSON 不能包含 __jsExpr。');
   for (const child of Object.values(value)) assertLiteralCompositionConfig(child);
 }
 
@@ -120,7 +120,7 @@ export function openComposition(
 
     override import(name: string): Plugin {
       const plugin = modules.get(name);
-      if (!plugin) throw new Error(`No trusted plugin registered for ${name}`);
+      if (!plugin) throw new Error(`未找到为 ${name} 注册的受信任插件。`);
       return installedPlugin(plugin, ports, name);
     }
   }
@@ -136,13 +136,12 @@ export function openComposition(
         entry.name === registration.name &&
         (registration.id === undefined || entry.id === registration.id)
     );
-    if (!candidates.length) throw new Error(`Plugin ${registration.name} is not in this profile`);
-    if (candidates.length !== 1)
-      throw new Error(`Plugin ${registration.name} requires an instance id`);
+    if (!candidates.length) throw new Error(`插件 ${registration.name} 不在此配置中。`);
+    if (candidates.length !== 1) throw new Error(`插件 ${registration.name} 需要实例标识。`);
     return candidates[0]!;
   };
   const enqueue = <T>(operation: () => Promise<T>): Promise<T> => {
-    if (closed) return Promise.reject(new Error('Composition is closed'));
+    if (closed) return Promise.reject(new Error('组合已关闭。'));
     const job = tail.then(operation);
     tail = job.then(
       () => {},
@@ -162,7 +161,7 @@ export function openComposition(
     for (const { projection } of selected) {
       if (!projection) continue;
       if (projectionKeys.has(projection.key))
-        throw new Error(`Duplicate runtime plugin key ${projection.key}`);
+        throw new Error(`运行时插件键 ${projection.key} 重复。`);
       projectionKeys.add(projection.key);
     }
     const ids = new Set<string>();
@@ -171,11 +170,11 @@ export function openComposition(
     for (const { registration, entry } of selected) {
       assertLiteralCompositionConfig(registration.config);
       if (ids.has(entry.id) || mounted.has(entry.id))
-        throw new Error(`Composition instance ${entry.id} is already mounted`);
+        throw new Error(`组合实例 ${entry.id} 已挂载。`);
       ids.add(entry.id);
       const existing = additions.get(registration.name) ?? modules.get(registration.name);
       if (existing && existing !== registration.plugin)
-        throw new Error(`Trusted plugin ${registration.name} cannot change within a composition`);
+        throw new Error(`受信任插件 ${registration.name} 不能在同一组合内变更。`);
       requestedCapabilities(registration.plugin, ports, registration.name);
       additions.set(registration.name, registration.plugin);
     }
@@ -204,11 +203,11 @@ export function openComposition(
       await loader.await();
       for (const { entry } of enabled) {
         const fiber = loader.resolve(entry.id).fiber;
-        if (!fiber) throw new Error(`Plugin ${entry.name} did not activate`);
+        if (!fiber) throw new Error(`插件 ${entry.name} 未激活。`);
         await fiber;
         // Cordis may settle a Fiber while its required services are still absent.
         if (fiber.state !== FiberState.ACTIVE)
-          throw new Error(`Plugin ${entry.name} is not active (check required services)`);
+          throw new Error(`插件 ${entry.name} 未处于激活状态（请检查所需服务）。`);
         result.set(entry.id, fiber);
       }
       for (const [id, fiber] of result) {
@@ -234,7 +233,7 @@ export function openComposition(
         closed = true;
         throw new AggregateError(
           [cause, ...cleanupErrors],
-          'Composition candidate failed and its resources were not fully released',
+          '组合候选启动失败，且其资源未完全释放。',
           { cause }
         );
       }
@@ -276,7 +275,7 @@ export function openComposition(
         entryIds.map((id) => {
           const fiber = fibers.get(id);
           if (!fiber || fiber.state !== FiberState.ACTIVE)
-            throw new Error(`Inactive Bundle entry: ${id}`);
+            throw new Error(`Bundle 条目 ${id} 未激活。`);
           return fiber;
         }),
         (name) => modules.get(name)?.session?.capabilities ?? []
@@ -365,8 +364,7 @@ export function openComposition(
     mount(registration) {
       return enqueue(async () => {
         const entry = select(registration);
-        if (entry.disabled)
-          throw new Error(`Plugin ${registration.name} is disabled in this profile`);
+        if (entry.disabled) throw new Error(`插件 ${registration.name} 在此配置中已禁用。`);
         return (await mountBatch([registration])).get(entry.id)!;
       });
     },
@@ -376,7 +374,7 @@ export function openComposition(
     setEnabled(id, enabled) {
       return enqueue(async () => {
         const index = profile.findIndex((entry) => entry.id === id);
-        if (index < 0 || !mounted.has(id)) throw new Error(`Host entry ${id} is not registered`);
+        if (index < 0 || !mounted.has(id)) throw new Error(`宿主条目 ${id} 未注册。`);
         const current = loader.resolve(id);
         if (enabled && !current.disabled && current.fiber?.state === FiberState.ACTIVE) return;
         // Await real disposal before reporting a disabled contribution. Loader's
@@ -387,10 +385,9 @@ export function openComposition(
         await loader.await();
         if (enabled) {
           const fiber = current.fiber;
-          if (!fiber) throw new Error(`Host entry ${id} did not activate`);
+          if (!fiber) throw new Error(`宿主条目 ${id} 未激活。`);
           await fiber;
-          if (fiber.state !== FiberState.ACTIVE)
-            throw new Error(`Host entry ${id} has missing services`);
+          if (fiber.state !== FiberState.ACTIVE) throw new Error(`宿主条目 ${id} 缺少所需服务。`);
           fibers.set(id, fiber);
         } else fibers.delete(id);
       });

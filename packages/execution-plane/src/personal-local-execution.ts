@@ -134,7 +134,7 @@ export function createPersonalLocalModelClient(
     principal: ModelPrincipal
   ): Promise<string> => {
     const identifier = await resolveDefaultModelIdentifier(store, policy, principal);
-    if (!identifier) throw new Error('No authorized default model');
+    if (!identifier) throw new Error('没有已授权的默认模型。');
     return identifier;
   };
   const deps = {

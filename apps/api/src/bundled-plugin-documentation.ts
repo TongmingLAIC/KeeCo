@@ -44,11 +44,11 @@ const numbered = new Map<string, DocumentationEntry>();
 const groups: readonly (readonly DocumentationEntry[])[] = contributions;
 for (const entry of groups.flat()) {
   for (const key of [entry.key, ...(entry.aliases ?? [])]) {
-    if (entries.has(segment(key))) throw new Error('duplicate_documentation_key: ' + key);
+    if (entries.has(segment(key))) throw new Error('文档键重复：' + key);
     entries.set(key, entry);
   }
   for (const prefix of entry.numberedAliases ?? []) {
-    if (numbered.has(segment(prefix))) throw new Error('duplicate_documentation_prefix: ' + prefix);
+    if (numbered.has(segment(prefix))) throw new Error('文档前缀重复：' + prefix);
     numbered.set(prefix, entry);
   }
 }

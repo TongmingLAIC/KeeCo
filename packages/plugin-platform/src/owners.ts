@@ -97,7 +97,7 @@ export class SqlPluginOwnerStore implements PluginOwnerStore {
           ]
         )
       ).rows[0];
-      if (!row) throw new Error('Plugin owner still holds resources');
+      if (!row) throw new Error('插件所有者仍持有资源。');
       return claimOf(row);
     });
   }

@@ -197,7 +197,7 @@ describe('native reference retrieval isolation', () => {
         }
       );
       await expect(h.prompt.assemble(assembleContextFor(h.first.agent))).rejects.toThrow(
-        'required context contributor memory failed'
+        '必需的上下文贡献者 memory 失败。'
       );
       expect(contribute).not.toHaveBeenCalled();
     } finally {
@@ -231,7 +231,7 @@ describe('native reference retrieval isolation', () => {
         const controller = new AbortController();
         const assembled = h.prompt.assemble(assembleContextFor(h.first.agent, controller.signal));
         const refused = expect(assembled).rejects.toThrow(
-          mode === 'cancel' ? 'stopped' : 'Context contributor released'
+          mode === 'cancel' ? 'stopped' : '上下文贡献者已释放。'
         );
         await started;
         if (mode === 'cancel') controller.abort(new Error('stopped'));

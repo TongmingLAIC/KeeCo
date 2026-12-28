@@ -26,7 +26,7 @@ export function readRuntimeProjection(value: RuntimePluginProjection): RuntimePl
       (value.uiLifecycle !== 'activation' || value.uiService !== undefined)) ||
     (value.uiService !== undefined && !/^[a-zA-Z][a-zA-Z0-9]{0,127}$/.test(value.uiService))
   )
-    throw new Error('Invalid runtime plugin projection');
+    throw new Error('运行时插件投影无效。');
   if (
     value.management &&
     (!value.management.name ||
@@ -34,7 +34,7 @@ export function readRuntimeProjection(value: RuntimePluginProjection): RuntimePl
       !value.management.href.startsWith('/') ||
       value.management.href.startsWith('//'))
   )
-    throw new Error('Invalid runtime plugin management projection');
+    throw new Error('运行时插件管理投影无效。');
   return {
     key: value.key,
     version: value.version,

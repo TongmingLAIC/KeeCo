@@ -8,5 +8,5 @@ type Classifier = (input: {
   sideEffect: 'none' | 'idempotent' | 'external-unknown';
 }) => OperationRisk;
 const classifiers: readonly Classifier[] = contributions;
-if (classifiers.length > 1) throw new Error('Conflicting tool risk classifiers');
+if (classifiers.length > 1) throw new Error('工具风险分类器冲突。');
 export const operationRisk: Classifier = classifiers[0] ?? (() => 'unknown');

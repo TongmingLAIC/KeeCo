@@ -46,7 +46,7 @@ export class InMemoryGatewayKeyTransactor implements GatewayKeyTransactor {
   }
 
   private async runOne<T>(work: (tx: GatewayKeyTx) => Promise<T>): Promise<T> {
-    if (this.closedFlag) throw new Error('transactor closed');
+    if (this.closedFlag) throw new Error('事务器已关闭。');
     const snapshot = this.store.snapshot();
     const auditLength = this.audit?.entries.length ?? 0;
     try {
@@ -65,7 +65,7 @@ export class InMemoryGatewayKeyAuditLog implements GatewayKeyAuditWriter {
 
   async record(entry: GatewayKeyAuditEntry, tx: GatewayKeyTx): Promise<void> {
     if (!(tx instanceof InMemoryGatewayKeyTx)) {
-      throw new Error('transaction handle required by InMemoryGatewayKeyAuditLog');
+      throw new Error('InMemoryGatewayKeyAuditLog 需要事务句柄。');
     }
     this.entries.push(entry);
   }
@@ -81,7 +81,7 @@ export class InMemoryGovernedKeyStore implements GovernedKeyStore {
 
   private ownTx(tx: GatewayKeyTx): InMemoryGatewayKeyTx {
     if (!(tx instanceof InMemoryGatewayKeyTx)) {
-      throw new Error('transaction handle required by InMemoryGovernedKeyStore');
+      throw new Error('InMemoryGovernedKeyStore 需要事务句柄。');
     }
     return tx;
   }

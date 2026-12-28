@@ -147,7 +147,7 @@ export const pluginPackagePathSchema = z
 const pluginExportSchema = z.string().regex(/^\.\/[a-z0-9][a-z0-9-]*$/);
 export function profileBundlePackageName(selection: string): string {
   const match = pluginPackageSelection.exec(selection);
-  if (!match) throw new Error('Invalid Profile Bundle selection');
+  if (!match) throw new Error('Profile Bundle 选择无效。');
   return match[1]!;
 }
 
@@ -155,7 +155,7 @@ export function profileBundlePackageName(selection: string): string {
 export function profileBundleManifestPath(selection: string, manifest: unknown): string {
   const metadata = parsePluginPackageMetadata(manifest);
   if (metadata.name !== profileBundlePackageName(selection))
-    throw new Error('Profile selection does not belong to the pinned package');
+    throw new Error('Profile 选择不属于固定的包。');
   if (selection === metadata.packageKey || selection === metadata.name) return 'package.json';
   const exports = record(record(manifest, 'package.json').exports, 'package.json.exports');
   const key = '.' + selection.slice(metadata.name.length) + '/package.json';
@@ -339,10 +339,10 @@ export interface PluginPackageMetadata {
 
 function record(value: unknown, path: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value))
-    throw new Error(`${path} must be an object`);
+    throw new Error(`${path} 必须是对象。`);
   const prototype = Object.getPrototypeOf(value);
   if (prototype !== Object.prototype && prototype !== null)
-    throw new Error(`${path} must be a plain object`);
+    throw new Error(`${path} 必须是普通对象。`);
   return value as Record<string, unknown>;
 }
 
@@ -360,7 +360,7 @@ export function parsePluginPackageMetadata(value: unknown): PluginPackageMetadat
   if (manifest.dsh !== undefined) {
     const dsh = record(manifest.dsh, 'dsh');
     if (dsh.manifestVersion !== undefined && dsh.manifestVersion !== 1)
-      throw new Error('Unsupported dsh.manifestVersion');
+      throw new Error('不支持的 dsh.manifestVersion。');
     if (dsh.bundle !== undefined || dsh.profile !== undefined) {
       // DSH owns its other metadata fields. Only the assembly fields are normalized here.
       const bundle = dsh.bundle === undefined ? undefined : record(dsh.bundle, 'dsh.bundle');
@@ -387,13 +387,13 @@ export function parsePluginPackageMetadata(value: unknown): PluginPackageMetadat
         upstream[field] !== undefined &&
         JSON.stringify(native[field]) !== JSON.stringify(upstream[field])
       )
-        throw new Error(`Conflicting keeco.runtime.${field} and dsh.${field}`);
+        throw new Error(`keeco.runtime.${field} 与 dsh.${field} 冲突。`);
     }
   }
   const runtime = native && upstream ? { ...upstream, ...native } : (native ?? upstream);
   const entry = runtime?.bundle?.entry;
   if (entry && (!name || !Object.hasOwn(record(manifest.exports, 'package.json.exports'), entry)))
-    throw new Error('Bundle entry must be an export of the named npm package');
+    throw new Error('Bundle 条目必须是指定 npm 包的导出。');
   return {
     ...(name === undefined ? {} : { name }),
     ...(name && runtime ? { packageKey: entry ? name + entry.slice(1) : name } : {}),

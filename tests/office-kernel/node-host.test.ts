@@ -86,9 +86,7 @@ describe('Node host inflate is bounded during decompression', () => {
   });
 
   test('unsupported compression methods are refused', () => {
-    expect(() => testHost.inflate(utf8Encode('x'), 12)).toThrow(
-      /Unsupported zip compression method/
-    );
+    expect(() => testHost.inflate(utf8Encode('x'), 12)).toThrow(/不支持的 zip 压缩方式/);
   });
 });
 

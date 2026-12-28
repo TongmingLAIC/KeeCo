@@ -63,7 +63,7 @@ export class DesktopAgentRpc {
                   ...(this.jsonrpc ? { jsonrpc: '2.0' } : {}),
                   id: message.id,
                   ...(result === undefined
-                    ? { error: { code: -32601, message: 'Unsupported host operation' } }
+                    ? { error: { code: -32601, message: '不支持该宿主操作。' } }
                     : { result })
                 });
               })
@@ -72,7 +72,7 @@ export class DesktopAgentRpc {
                   this.write({
                     jsonrpc: '2.0',
                     id: message.id,
-                    error: { code: -32000, message: 'KeeCo resource access denied' }
+                    error: { code: -32000, message: 'KeeCo 资源访问被拒绝。' }
                   });
                 else this.fail();
               });

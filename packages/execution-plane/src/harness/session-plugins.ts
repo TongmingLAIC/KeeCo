@@ -139,7 +139,7 @@ export async function sessionPluginComposition(
     for (const registration of registrations) {
       const previous = modules.get(registration.name);
       if (previous && previous.plugin !== registration.plugin)
-        throw new Error('Conflicting Cordis module versions in one session');
+        throw new Error('同一会话中的 Cordis 模块版本冲突。');
       modules.set(registration.name, registration);
     }
     const preset = createCompositionPlugin(

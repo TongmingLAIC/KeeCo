@@ -381,7 +381,7 @@ describe('V52 — context contributor 超时（确定必需/可选处理，不�
         },
         { requestFor, timeoutMs: 20, required: true }
       );
-      expect(await promptJson(ctx)).toMatch(/required context contributor v52-required failed/);
+      expect(await promptJson(ctx)).toMatch(/必需的上下文贡献者 v52-required 失败/);
       disposeRequired();
       disposeOptional();
       expect(await promptJson(ctx)).not.toContain('keeco-context:v52-optional');

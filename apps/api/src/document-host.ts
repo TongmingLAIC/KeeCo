@@ -587,7 +587,7 @@ export function registerDocumentHostRoutes(
           try {
             done(null, JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown);
           } catch {
-            done(Object.assign(new Error('invalid JSON body'), { statusCode: 400 }));
+            done(Object.assign(new Error('JSON 请求体无效。'), { statusCode: 400 }));
           }
         });
       };
@@ -633,7 +633,7 @@ export function registerDocumentHostRoutes(
             return null;
           }
         } catch {
-          writeHostError(reply, new Error('Document subject authority unavailable'));
+          writeHostError(reply, new Error('文档主体授权不可用。'));
           return null;
         }
         return claims;

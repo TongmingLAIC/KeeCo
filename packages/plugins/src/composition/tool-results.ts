@@ -11,11 +11,11 @@ const entries: readonly {
   aliases?: readonly string[];
 }[] = contributions;
 for (const { module, provider, aliases: legacy } of entries) {
-  if (providers.has(module)) throw new Error('Duplicate tool result provider: ' + module);
+  if (providers.has(module)) throw new Error('工具结果提供方重复：' + module);
   providers.set(module, provider);
   for (const id of legacy ?? []) {
     if (builtinCapabilityOwner(currentCapabilityId(id)) || aliases.has(id))
-      throw new Error('Conflicting result alias: ' + id);
+      throw new Error('结果别名冲突：' + id);
     aliases.set(id, provider);
   }
 }

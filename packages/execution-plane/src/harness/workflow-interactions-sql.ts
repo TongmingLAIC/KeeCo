@@ -364,7 +364,7 @@ export class SqlWorkflowInteractionStore implements WorkflowInteractionStore {
   }
   async pendingHumanWaits(tenantId: string, userId: string, executionIds: string[], now: Date) {
     if (!executionIds.length) return [];
-    if (executionIds.length > 100) throw new Error('Workflow attention batch exceeds page size');
+    if (executionIds.length > 100) throw new Error('工作流待办批次超过页大小。');
     await this.ready();
     const result = await this.engine.query(
       `SELECT ${waitColumns('w.')},e.id AS execution_id,r.status AS run_status,r.lease_generation,

@@ -35,18 +35,18 @@ export class MemoryTagsTx implements TagsTx {
   private settled = false;
 
   stage(op: () => void): void {
-    if (this.settled) throw new Error('memory tags transaction already settled');
+    if (this.settled) throw new Error('内存标签事务已结算。');
     this.ops.push(op);
   }
 
   commit(): void {
-    if (this.settled) throw new Error('memory tags transaction already settled');
+    if (this.settled) throw new Error('内存标签事务已结算。');
     this.settled = true;
     for (const op of this.ops) op();
   }
 
   discard(): void {
-    if (this.settled) throw new Error('memory tags transaction already settled');
+    if (this.settled) throw new Error('内存标签事务已结算。');
     this.settled = true;
     this.ops.length = 0;
   }
@@ -54,7 +54,7 @@ export class MemoryTagsTx implements TagsTx {
 
 function requireMemoryTx(tx: TagsTx): MemoryTagsTx {
   if (!(tx instanceof MemoryTagsTx)) {
-    throw new Error('foreign transaction handle passed to the in-memory tag store');
+    throw new Error('外部事务句柄被传给内存标签存储。');
   }
   return tx;
 }

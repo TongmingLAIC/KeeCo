@@ -257,7 +257,7 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
       models: speechModels,
       resolveActor: async (request) => {
         const principal = request.sessionPrincipal;
-        if (!principal) throw new Error('ASR route reached without a session principal');
+        if (!principal) throw new Error('ASR 路由到达时缺少会话主体。');
         return {
           tenantId: principal.user.tenantId,
           userId: principal.user.id,
@@ -275,7 +275,7 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
       service: matter,
       resolveActor: (request) => {
         const principal = request.sessionPrincipal;
-        if (!principal) throw new Error('Matter route reached without a session principal');
+        if (!principal) throw new Error('Matter 路由到达时缺少会话主体。');
         return { tenantId: principal.user.tenantId, userId: principal.user.id };
       }
     });
@@ -339,7 +339,7 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
       creationPrincipalOf: agentAuthoringPrincipal,
       resolveActor: (request) => {
         const principal = request.sessionPrincipal;
-        if (!principal) throw new Error('Agent platform route reached without a session principal');
+        if (!principal) throw new Error('Agent 平台路由到达时缺少会话主体。');
         return {
           tenantId: principal.user.tenantId,
           userId: principal.user.id
@@ -415,8 +415,7 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
         : {}),
       resolveActor: (request) => {
         const principal = request.sessionPrincipal;
-        if (!principal)
-          throw new Error('Agent lifecycle route reached without a session principal');
+        if (!principal) throw new Error('Agent 生命周期路由到达时缺少会话主体。');
         return {
           tenantId: principal.user.tenantId,
           userId: principal.user.id
@@ -454,8 +453,7 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
       nativeBuild: nativeAgentBuild,
       resolveActor: async (request) => {
         const principal = request.sessionPrincipal;
-        if (!principal)
-          throw new Error('Agent construction route reached without a session principal');
+        if (!principal) throw new Error('Agent 构造路由到达时缺少会话主体。');
         return {
           tenantId: principal.user.tenantId,
           userId: principal.user.id,
@@ -503,8 +501,7 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
       },
       resolveActor: async (request) => {
         const principal = request.sessionPrincipal;
-        if (!principal)
-          throw new Error('Agent plugin resolution route reached without a session principal');
+        if (!principal) throw new Error('Agent 插件解析路由到达时缺少会话主体。');
         return {
           tenantId: principal.user.tenantId,
           userId: principal.user.id,
@@ -523,8 +520,7 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
       admission: agentAdmission,
       resolveActor: async (request) => {
         const principal = request.sessionPrincipal;
-        if (!principal)
-          throw new Error('Agent candidate evidence route reached without a session principal');
+        if (!principal) throw new Error('Agent 候选证据路由到达时缺少会话主体。');
         return {
           tenantId: principal.user.tenantId,
           userId: principal.user.id,
@@ -573,7 +569,7 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
       ),
       resolveActor: async (request) => {
         const principal = request.sessionPrincipal;
-        if (!principal) throw new Error('Workflow route reached without a session principal');
+        if (!principal) throw new Error('工作流路由到达时缺少会话主体。');
         return {
           tenantId: principal.user.tenantId,
           userId: principal.user.id,
@@ -594,8 +590,7 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
         liveCapabilityOf: livePluginCapabilityOf,
         resolveActor: async (request) => {
           const principal = request.sessionPrincipal;
-          if (!principal)
-            throw new Error('Workflow resolution route reached without a session principal');
+          if (!principal) throw new Error('工作流解析路由到达时缺少会话主体。');
           return {
             tenantId: principal.user.tenantId,
             userId: principal.user.id

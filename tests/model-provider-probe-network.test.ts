@@ -288,7 +288,7 @@ it('requires pinned addresses for a private provider hostname and checks the act
   const probe = new ProviderProbe({ store, credentials });
   expect(() =>
     createWebModelProviderTransport(store, [{ ...grant, baseUrl: 'http://169.254.1.1/v1' }])
-  ).toThrow('Private model provider addresses must be permitted private IPs');
+  ).toThrow('私有模型提供方地址必须是允许的私有 IP');
   const catalog = new ModelCatalogService(store, credentials, probe, policy);
   const provider = await catalog.createProvider(admin, {
     providerKey: 'private-inference',

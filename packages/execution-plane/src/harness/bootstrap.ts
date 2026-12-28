@@ -133,7 +133,7 @@ export function assembleExecutionTargets(input: ExecutionAssemblyInput): Executi
       target.canExecute('model.generate') ||
       targets.some((mounted) => mounted.id === target.id)
     )
-      throw new Error(`Published execution target ${target.id} is not a distinct trusted target`);
+      throw new Error(`已发布的执行目标 ${target.id} 不是独立的受信任目标。`);
     targets.push(target);
   }
   if (!input.scheduler) return targets;
@@ -577,7 +577,7 @@ export class HarnessBootstrap {
     request: HarnessMountRequest,
     candidate: boolean
   ): Promise<HarnessGeneration> {
-    if (this.closing) throw new Error(`harness bootstrap (${this.role}) is closing`);
+    if (this.closing) throw new Error(`harness 引导（${this.role}）正在关闭。`);
     const existing = this.generations.get(key);
     const pending = this.mounting.get(key);
     const held = existing ?? pending;
@@ -852,10 +852,9 @@ export class HarnessBootstrap {
     readonly kind: 'tool' | 'model' | 'agent' | 'background';
     readonly generationId?: string;
   }): Promise<ExecutionLease> {
-    if (this.closing) throw new Error(`harness bootstrap (${this.role}) is closing`);
+    if (this.closing) throw new Error(`harness 引导（${this.role}）正在关闭。`);
     const generationId = request.generationId ?? this.activeGeneration?.id;
-    if (!generationId)
-      throw new Error(`harness bootstrap (${this.role}) has no mounted generation`);
+    if (!generationId) throw new Error(`harness 引导（${this.role}）没有已挂载的代次。`);
     return this.host.acquire({ ...request, generationId });
   }
 
@@ -869,7 +868,7 @@ export class HarnessBootstrap {
     const generation = options.generationId
       ? this.host.generation(options.generationId)
       : this.generations.get('default');
-    if (!generation) throw new Error(`harness bootstrap (${this.role}) has no generation to drain`);
+    if (!generation) throw new Error(`harness 引导（${this.role}）没有可排空的代次。`);
     return this.host.drain(generation, options);
   }
 
@@ -912,7 +911,7 @@ export class HarnessBootstrap {
     if (failed.length)
       throw new AggregateError(
         failed.map(
-          (report) => new Error(`generation ${report.generationId}: ${report.errors.join(', ')}`)
+          (report) => new Error(`代次 ${report.generationId}：${report.errors.join(', ')}`)
         ),
         '运行时世代清理未确认'
       );

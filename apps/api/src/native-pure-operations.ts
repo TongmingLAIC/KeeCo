@@ -4,7 +4,7 @@ export type { PureOperation };
 export const pureOperations: readonly PureOperation[] = declarations;
 for (const key of ['operation', 'entryId', 'packageKey', 'packageName'] as const)
   if (new Set(pureOperations.map((adapter) => adapter[key])).size !== pureOperations.length)
-    throw new Error('ambiguous_native_operation: ' + key);
+    throw new Error('原生操作不唯一：' + key);
 export function pureOperationFor(pkg: Parameters<PureOperation['matchesPackage']>[0]) {
   const matches = pureOperations.filter(
     (adapter) =>

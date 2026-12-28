@@ -118,7 +118,7 @@ it.skipIf(!existsSync(configPath))(
           publishedTargets: [target],
           trustedLocal: true
         })
-      ).rejects.toThrow('require an exact fenced composition owner');
+      ).rejects.toThrow('需要精确且带栅栏的组合所有者');
       await publications.save(locked);
       apiOwner = await publications.claim(
         scope,
@@ -131,7 +131,7 @@ it.skipIf(!existsSync(configPath))(
       expect(await publications.ready(apiOwner, new Date())).toBe(true);
       await expect(
         publications.publish(scope, 0, locked.publicationId, verifyArtifact, apiOwner)
-      ).rejects.toThrow('no ready execution owner');
+      ).rejects.toThrow('没有就绪的执行所有者');
       candidate = await composePublishedExecutionWorker({
         workerOptions: {
           mountOffice: cordisOfficeMount(),

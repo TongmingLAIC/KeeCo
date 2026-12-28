@@ -65,7 +65,7 @@ export async function readHostBundle(
   name: keyof typeof hostBundles,
   options?: { deferFileDecoding?: boolean }
 ): Promise<HostBundle> {
-  if (!Object.hasOwn(hostBundles, name)) throw new Error('Unknown host Bundle');
+  if (!Object.hasOwn(hostBundles, name)) throw new Error('未知的宿主 Bundle。');
   return decodeBundle(hostBundles[name], options?.deferFileDecoding);
 }
 

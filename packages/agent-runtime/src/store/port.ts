@@ -735,7 +735,7 @@ export interface RunStore {
 
 /** Shared validation used by both store implementations. */
 export function assertTransition(from: RunStatus, to: RunStatus): void {
-  if (!canTransitionRun(from, to)) throw new Error(`Illegal run transition ${from} -> ${to}`);
+  if (!canTransitionRun(from, to)) throw new Error(`非法的运行状态转换 ${from} -> ${to}`);
 }
 
 /** Identical admission for both stores, evaluated while holding the run write lock. */

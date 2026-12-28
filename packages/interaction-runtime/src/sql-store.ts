@@ -951,7 +951,7 @@ export class SqlInteractionStore implements InteractionStore {
       );
       if (inserted) return { outcome: 'accepted' as const, operation: inserted };
       const winner = await byKey(tx);
-      if (!winner) throw new Error('enqueueOperation: conflict vanished before re-select');
+      if (!winner) throw new Error('enqueueOperation：重新选择前冲突已消失。');
       return winner.argsDigest === input.argsDigest
         ? { outcome: 'duplicate' as const, operation: winner }
         : { outcome: 'digest-conflict' as const, operation: winner };
@@ -1024,7 +1024,7 @@ export class SqlInteractionStore implements InteractionStore {
   }): Promise<SettleResult> {
     return this.engine.transact(async (tx) => {
       const operation = await holdOperation(tx, input.operationId);
-      if (!operation) throw new Error(`settleOperation: unknown operation ${input.operationId}`);
+      if (!operation) throw new Error(`settleOperation：未知操作 ${input.operationId}。`);
       if (operation.state === 'settled') return { outcome: 'duplicate' as const, operation };
       if (!input.journalEvidence) {
         const lease = await one(
@@ -1176,7 +1176,7 @@ export class SqlInteractionStore implements InteractionStore {
       let resourceFence = 0n;
       if (input.resourceId) {
         const resource = await holdResource(tx, input.resourceId);
-        if (!resource) throw new Error(`writeTombstone: unknown resource ${input.resourceId}`);
+        if (!resource) throw new Error(`writeTombstone：未知资源 ${input.resourceId}。`);
         resourceFence = resource.fence;
         // A resource-scoped stone records the epoch it kills and raises the
         // fence in the same transaction, so a later grant is fresh work.

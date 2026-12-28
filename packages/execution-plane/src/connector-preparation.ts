@@ -42,7 +42,7 @@ export class ConnectorToolPreparation implements BridgeToolPreparation {
       this.timeoutMs < 1 ||
       this.timeoutMs > 2147483647
     )
-      throw new Error('Invalid connection wait timing');
+      throw new Error('连接等待时序无效。');
   }
 
   async prepare(input: Input): Promise<Result> {

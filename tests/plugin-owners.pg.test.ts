@@ -98,7 +98,7 @@ it.skipIf(!existsSync(configPath))(
     });
     await expect(
       owners.claim(tenantId, active.id, 'process-two', new Date(Date.now() + 3_600_000), 60_000)
-    ).rejects.toThrow('still holds resources');
+    ).rejects.toThrow('仍持有资源');
     expect(await owners.outstanding(active.id)).toBe(2);
     now = new Date(now.getTime() + 61_000);
     expect(first.isReadyForUse(active.id)).toBe(false);

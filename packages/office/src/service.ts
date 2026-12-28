@@ -1434,13 +1434,13 @@ export class OfficeService {
   async close(): Promise<void> {
     this.closed = true;
     for (const controller of this.invocations)
-      controller.abort(new OfficeServiceError('unavailable', 'office: service is closed'));
+      controller.abort(new OfficeServiceError('unavailable', 'office：服务已关闭。'));
     const compute = this.options.compute as unknown as { dispose?: () => Promise<void> };
     if (typeof compute?.dispose === 'function') await compute.dispose();
   }
 
   private assertActive(): void {
-    if (this.closed) throw new OfficeServiceError('unavailable', 'office: service is closed');
+    if (this.closed) throw new OfficeServiceError('unavailable', 'office：服务已关闭。');
   }
 
   private templateCatalog(context: OfficeInvocationContext) {
@@ -1801,7 +1801,7 @@ export class OfficeService {
     // caller's signal and its own window timer; the caller's signal is never
     // mutated. Cancellation means no later store commit can happen.
     if (context.signal?.aborted)
-      throw new OfficeServiceError('compute_unavailable', 'office: invocation aborted');
+      throw new OfficeServiceError('compute_unavailable', 'office：调用已中止。');
     const deadlineMs =
       context.deadlineMs ??
       (operation === 'export' && context.source === 'model' && this.options.reviewPublication
@@ -1810,11 +1810,11 @@ export class OfficeService {
     const controller = new AbortController();
     this.invocations.add(controller);
     const windowTimer = setTimeout(() => {
-      controller.abort(new Error('office: service window exceeded'));
+      controller.abort(new Error('office：服务窗口已超时。'));
     }, deadlineMs);
     windowTimer.unref?.();
     const onCallerAbort = (): void => {
-      controller.abort(new Error('office: invocation aborted'));
+      controller.abort(new Error('office：调用已中止。'));
     };
     if (context.signal) {
       context.signal.addEventListener('abort', onCallerAbort, { once: true });
@@ -3480,7 +3480,7 @@ export class OfficeService {
         }
         if (bytesEqual(p, c)) continue;
         // True three-way divergence on one part: fall back to command replay.
-        throw new Error('office: proposal merge needs command replay');
+        throw new Error('office：提案合并需要命令重放。');
       }
       const mergedBytes = zipFromParts(currentParts);
       const inspect = await compute({ operation: 'inspect', content: mergedBytes });
@@ -4188,7 +4188,7 @@ function partMap(content: Uint8Array): Record<string, Uint8Array> {
             officePlatform().inflate(entry.compressedData, MAX_PART_BYTES, entry.uncompressedSize)
           );
     total += raw.length;
-    if (total > MAX_MERGE_PART_BYTES) throw new Error('office: merge budget exceeded');
+    if (total > MAX_MERGE_PART_BYTES) throw new Error('office：合并预算已超限。');
     parts[entry.name] = officeBytes(raw);
   }
   return parts;

@@ -152,7 +152,7 @@ export function registerChannelHostRoutes(
       let input: unknown;
       try {
         if (!Buffer.isBuffer(body) || body.length === 0 || body.length > MAX_CHANNEL_EVENT_BYTES)
-          throw new Error('bad body');
+          throw new Error('请求体无效。');
         input = JSON.parse(body.toString('utf8'));
       } catch {
         return writeChannelHost(reply, 400, 'code', 'invalid_request');
@@ -168,11 +168,10 @@ export function registerChannelHostRoutes(
 
       const authorize = async () => {
         if (!options.captureInstallation) return undefined;
-        if (!claims.tenantId || !claims.authorizationKey)
-          throw new Error('Unscoped host capability');
+        if (!claims.tenantId || !claims.authorizationKey) throw new Error('宿主能力缺少作用域。');
         const check = await options.captureInstallation(claims.provider, claims.tenantId);
         if (claims.installationId !== check.installationId || claims.authorizationKey !== check.key)
-          throw new Error('Host installation changed');
+          throw new Error('宿主安装已变化。');
         await check();
         return check;
       };

@@ -50,7 +50,7 @@ type DeclaredOperation<T, Role extends string> = T extends {
   : never;
 export function resourceOperation<Role extends string>(role: Role) {
   const operation = operations.get(role);
-  if (!operation) throw new Error('Missing resource operation: ' + role);
+  if (!operation) throw new Error('缺少资源操作：' + role);
   return operation as DeclaredOperation<(typeof contributions)[number], Role>;
 }
 
@@ -61,34 +61,34 @@ const domains: Readonly<Record<string, readonly string[]>> = shippedApplicationD
 const host = new Map<string, readonly string[]>();
 const entries: readonly ResourcePolicy[] = contributions;
 const sources = entries.flatMap((entry) => entry.workspaceSources ?? []);
-if (sources.length > 1) throw new Error('Conflicting workspace source policies');
+if (sources.length > 1) throw new Error('工作区来源策略冲突。');
 export const workspaceSources = sources[0];
 for (const policy of entries) {
   const { module, hostPermissions } = policy;
-  if (policies.has(module)) throw new Error('Duplicate resource policy: ' + module);
+  if (policies.has(module)) throw new Error('资源策略重复：' + module);
   policies.set(module, policy);
   if (hostPermissions) {
     if (
       Object.hasOwn(domains, module) ||
       hostPermissions.some((id) => !id.startsWith(module + '.'))
     )
-      throw new Error('Conflicting host permissions: ' + module);
+      throw new Error('宿主权限冲突：' + module);
     host.set(module, hostPermissions);
   }
   const permissions = hostPermissions ?? domains[module] ?? [];
   for (const [role, id] of Object.entries(policy.operations ?? {})) {
-    if (operations.has(role)) throw new Error('Duplicate resource operation: ' + role);
+    if (operations.has(role)) throw new Error('资源操作重复：' + role);
     if (builtinCapabilityOwner(id) !== module && !permissions.includes(id))
-      throw new Error('Resource operation owner mismatch: ' + id);
+      throw new Error('资源操作所有者不匹配：' + id);
     operations.set(role, id);
   }
   for (const id of [...(policy.boundReads ?? []), ...Object.keys(policy.dependencies ?? {})]) {
     if (builtinCapabilityOwner(id) !== module && !permissions.includes(id))
-      throw new Error('Resource policy owner mismatch: ' + id);
+      throw new Error('资源策略所有者不匹配：' + id);
   }
   for (const id of policy.boundReads ?? []) reads.add(id);
   for (const [id, resolve] of Object.entries(policy.dependencies ?? {})) {
-    if (dependencies.has(id)) throw new Error('Duplicate dependency declaration: ' + id);
+    if (dependencies.has(id)) throw new Error('依赖声明重复：' + id);
     dependencies.set(id, resolve);
   }
 }

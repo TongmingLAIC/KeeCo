@@ -202,18 +202,17 @@ export async function workerCommand(
     else if (arg === '--once') once = true;
     else if (arg === '--config') {
       if (!args[index + 1] || args[index + 1]?.startsWith('--'))
-        throw new Error('--config requires a YAML file path');
+        throw new Error('--config 需要 YAML 文件路径。');
       index += 1;
     } else if (arg === '--publication') {
       const value = args[index + 1];
       if (publicationId !== null || !value || !/^sha256:[0-9a-f]{64}$/.test(value))
-        throw new Error('--publication requires one exact SHA-256 publication ID');
+        throw new Error('--publication 需要精确的 SHA-256 发布标识。');
       publicationId = value;
       index += 1;
-    } else throw new Error(`Unknown worker option: ${arg}`);
+    } else throw new Error(`未知的 worker 选项：${arg}。`);
   }
-  if (publicationId && once)
-    throw new Error('Published Worker requires continuous operation to drain bound Runs');
+  if (publicationId && once) throw new Error('已发布的 Worker 需要持续运行以排空绑定的任务。');
   const onObservation = (observation: ServiceObservation) =>
     console.error(
       JSON.stringify({
@@ -880,7 +879,7 @@ export async function workerCommand(
                     put: async (input) => {
                       const { record } = await sessionArtifacts.put(input);
                       if (!record.digest || record.status !== 'available')
-                        throw new Error('export owner acknowledgement unavailable');
+                        throw new Error('导出所有者确认不可用。');
                       return {
                         record: { id: record.id, digest: record.digest, status: record.status }
                       };
@@ -1090,10 +1089,10 @@ export async function workerCommand(
   try {
     if (publicationId) {
       if (!bootstrapPool || !config.artifacts)
-        throw new Error('Published Worker requires database and artifact storage in YAML');
+        throw new Error('已发布的 Worker 需要在 YAML 中配置数据库和产物存储。');
       if (!lifecycleSurface || !config.artifacts.directory)
         throw new Error(
-          'Published Worker archive recovery requires a local package store root (artifacts.directory) in YAML'
+          '已发布 Worker 的归档恢复需要在 YAML 中配置本地包存储根目录（artifacts.directory）。'
         );
       const blobStore = config.artifacts.s3
         ? new S3ArtifactBlobStore(config.artifacts.s3)
@@ -1109,7 +1108,7 @@ export async function workerCommand(
         postgresEngine(bootstrapPool, { detached: true })
       );
       const publishedProfile = await publications.get(publicationId);
-      if (!publishedProfile) throw new Error('Unknown composition publication');
+      if (!publishedProfile) throw new Error('未找到该组合发布。');
       // R07.4: recover the publication's MOUNTED code from its pinned
       // retained bytes. Every plugin object this Worker mounts — Monitor and
       // the five capability rows — is constructed from the staged archive, so
@@ -1185,7 +1184,7 @@ export async function workerCommand(
               candidate.version === pin.version &&
               candidate.digest === pin.digest
           );
-          if (!module) throw new Error(`Trusted Worker module ${pin.name} is unavailable`);
+          if (!module) throw new Error(`受信任 Worker 模块 ${pin.name} 不可用。`);
           return module;
         });
       const candidate = await composePublishedExecutionWorker({

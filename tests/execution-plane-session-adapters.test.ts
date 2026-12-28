@@ -317,7 +317,7 @@ describe('SessionResourceAuthority (neutral document/artifact port)', () => {
         resourceId: 'document:doc-1',
         versionRef: 'v2'
       })
-    ).rejects.toThrow('unknown version document:doc-1@v2');
+    ).rejects.toThrow('未知版本 document:doc-1@v2');
 
     const close = { calls: 0 };
     const chunks = [new Uint8Array([1, 2]), new Uint8Array([3])];

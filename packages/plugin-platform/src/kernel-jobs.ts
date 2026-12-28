@@ -76,7 +76,7 @@ const standing = (job: string) => `@${job}`;
 const after = (now: string, milliseconds: number) =>
   new Date(Date.parse(now) + milliseconds).toISOString();
 const minutes = (value: number) => {
-  if (!Number.isInteger(value) || value < 1) throw new TypeError('A job repeats in whole minutes.');
+  if (!Number.isInteger(value) || value < 1) throw new TypeError('任务重复周期以整分钟计。');
   return value;
 };
 
@@ -88,7 +88,7 @@ export class KernelJobs implements KernelPort<'jobs'> {
   constructor(private readonly transactions: OpenTransactions) {}
 
   connect(target: KernelJobsTarget): void {
-    if (this.target) throw new Error('kernel jobs are already connected');
+    if (this.target) throw new Error('内核任务已连接。');
     this.target = target;
   }
 
@@ -128,7 +128,7 @@ export class KernelJobs implements KernelPort<'jobs'> {
           throw new KernelRefusal('denied', '使用账号的任务需要用户指定账号和执行时间。');
         const id = JSON.stringify([plugin, job]);
         return installation.entry.effect(() => {
-          if (this.defined.has(id)) throw new Error(`job ${job} is already defined`);
+          if (this.defined.has(id)) throw new Error(`任务 ${job} 已定义。`);
           this.defined.set(id, { plugin, job, installation, options, handler });
           return () => this.defined.delete(id);
         }, `kernel job ${job}`);
@@ -136,11 +136,11 @@ export class KernelJobs implements KernelPort<'jobs'> {
       schedule: async (call, requested) => {
         const plan = { ...requested };
         const defined = this.defined.get(JSON.stringify([plugin, plan.job]));
-        if (!defined) throw new TypeError(`job ${plan.job} is not defined`);
+        if (!defined) throw new TypeError(`任务 ${plan.job} 未定义。`);
         if (!plan.key || plan.key.length > 200 || plan.key.startsWith('@'))
-          throw new TypeError('A plan key has 1 to 200 characters and does not start with @.');
+          throw new TypeError('计划键需为 1 到 200 个字符，且不能以 @ 开头。');
         const first = 'at' in plan.when ? Date.parse(plan.when.at) : null;
-        if (Number.isNaN(first)) throw new TypeError('A job is due at an ISO-8601 instant.');
+        if (Number.isNaN(first)) throw new TypeError('任务到期时间必须是 ISO-8601 时刻。');
         const every = 'everyMinutes' in plan.when ? minutes(plan.when.everyMinutes) : null;
         const digest = planAccount(installation, call, defined.options.permission, plan.account);
         const source = installation.calls.sourceOf(call);

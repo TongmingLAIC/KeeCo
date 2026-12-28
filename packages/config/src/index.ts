@@ -1540,7 +1540,7 @@ export function configurationDeprecations(config: AppConfig): string[] {
 export function configPath(args: string[]): string {
   const flag = args.indexOf('--config');
   if (flag >= 0 && (!args[flag + 1] || args[flag + 1]?.startsWith('--'))) {
-    throw new Error('--config requires a YAML file path');
+    throw new Error('--config 需要 YAML 文件路径。');
   }
   return resolve(flag >= 0 ? args[flag + 1]! : 'config/local.yaml');
 }
@@ -1653,13 +1653,13 @@ export async function loadConfig(filename: string): Promise<AppConfig> {
   try {
     content = await readFile(filename, 'utf8');
   } catch {
-    throw new Error('Configuration unavailable. Run npm run setup or supply --config <file>.');
+    throw new Error('配置不可用。请运行 npm run setup 或提供 --config <file>。');
   }
   let data: unknown;
   try {
     data = parse(content, { maxAliasCount: 20 });
   } catch {
-    throw new Error('Invalid YAML configuration. Check syntax; values are not logged.');
+    throw new Error('YAML 配置无效。请检查语法；不会记录配置值。');
   }
   // Only the trusted operator's config can name this file. Production uses
   // systemd LoadCredentialEncrypted and a read-only credential mount; key
@@ -1668,7 +1668,7 @@ export async function loadConfig(filename: string): Promise<AppConfig> {
     const raw = data as Record<string, unknown>;
     const filename = raw.credentialsFile;
     if (typeof filename !== 'string' || !isAbsolute(filename))
-      throw new Error('Invalid configuration fields: credentialsFile');
+      throw new Error('配置字段无效：credentialsFile');
     try {
       const info = await stat(filename);
       if (!info.isFile() || info.size > 16384 || (info.mode & 0o077) !== 0)
@@ -1685,7 +1685,7 @@ export async function loadConfig(filename: string): Promise<AppConfig> {
       const gateway = raw.gateway as Record<string, unknown> | undefined;
       const identity = raw.identity as Record<string, unknown> | undefined;
       if (existing?.masterKey || gateway?.legacyKeyPepper || identity?.legacyPasswordPepper)
-        throw new Error('ambiguous key sources');
+        throw new Error('密钥来源不明确。');
       raw.secrets = {
         ...existing,
         masterKey: credentials.masterKey,
@@ -1704,7 +1704,7 @@ export async function loadConfig(filename: string): Promise<AppConfig> {
       };
       delete raw.credentialsFile;
     } catch {
-      throw new Error('Runtime credentials unavailable or invalid; values are not logged.');
+      throw new Error('运行时凭据不可用或无效；不会记录配置值。');
     }
   }
   const result = configSchema.safeParse(
@@ -1712,7 +1712,7 @@ export async function loadConfig(filename: string): Promise<AppConfig> {
   );
   if (!result.success) {
     const fields = result.error.issues.map((i) => i.path.join('.') || 'root').join(', ');
-    throw new Error(`Invalid configuration fields: ${fields}`);
+    throw new Error(`配置字段无效：${fields}`);
   }
   return new PlatformPluginConfiguration(
     result.data.pluginConfigurationFile ?? `${filename}.plugins.enc`,

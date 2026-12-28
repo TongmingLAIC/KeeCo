@@ -136,7 +136,7 @@ describe('authoritative twelve-decimal model charges', () => {
         ],
         'openai.images.generations'
       )
-    ).toThrow('Duplicate model usage unit');
+    ).toThrow('模型用量单位重复');
 
     expect(
       computeUnitCostPicos({ currency: 'CNY', units: { image: '0.1' } }, [

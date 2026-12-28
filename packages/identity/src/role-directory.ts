@@ -403,7 +403,7 @@ export function directoryStorage(tx: unknown, owner: string): StorageTransaction
     typeof (tx as Partial<DirectoryTx>).storage !== 'object' ||
     (tx as Partial<DirectoryTx>).storage === null
   )
-    throw new Error(`transaction handle required by ${owner}`);
+    throw new Error(`${owner} 需要事务句柄。`);
   return (tx as DirectoryTx).storage;
 }
 

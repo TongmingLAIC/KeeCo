@@ -32,12 +32,12 @@ for (const { application, connectorChannel, createPlugin } of entries) {
     entryIds.has(entryId) ||
     (connectorChannel && createPlugin)
   )
-    throw new Error('Conflicting messaging application: ' + id);
+    throw new Error('消息应用冲突：' + id);
   byId.set(id, application);
   packages.add(packageName);
   entryIds.add(entryId);
   for (const key of catalogKeys) {
-    if (!key || byKey.has(key)) throw new Error('Conflicting messaging catalog key: ' + key);
+    if (!key || byKey.has(key)) throw new Error('消息目录键冲突：' + key);
     byKey.set(key, application);
   }
 }
@@ -48,7 +48,7 @@ export const channelProvider = (key: string) => messagingApplicationByKey(key)?.
 export const channelConfigurationVersion = messagingConfigurationVersion;
 export function publicChannel(provider: string, payload: unknown, writable: boolean) {
   const application = messagingApplicationById(provider);
-  if (!application) throw new Error('Unknown messaging application');
+  if (!application) throw new Error('未知的消息应用。');
   return messagingConfigurationView(application, payload, writable);
 }
 export function mergeChannel(

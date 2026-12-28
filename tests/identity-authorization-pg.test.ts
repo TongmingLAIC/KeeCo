@@ -461,7 +461,7 @@ describePg('P01b PostgreSQL authority rehearsal', () => {
         // native TypeError here would disguise a mis-wired caller as a crash.
         await expect(
           world.directory.replaceUserRoles({ tenantId: TENANT, userId: 'target', roleIds: [], tx })
-        ).rejects.toThrow('transaction handle required by SqlRoleDirectoryStore');
+        ).rejects.toThrow('SqlRoleDirectoryStore 需要事务句柄。');
         await expect(
           world.directory.defineTenantRole(
             {
@@ -473,7 +473,7 @@ describePg('P01b PostgreSQL authority rehearsal', () => {
             },
             tx
           )
-        ).rejects.toThrow('transaction handle required by SqlRoleDirectoryStore');
+        ).rejects.toThrow('SqlRoleDirectoryStore 需要事务句柄。');
         await expect(
           world.directory.assignTenantRole(
             {
@@ -485,7 +485,7 @@ describePg('P01b PostgreSQL authority rehearsal', () => {
             },
             tx
           )
-        ).rejects.toThrow('transaction handle required by SqlRoleDirectoryStore');
+        ).rejects.toThrow('SqlRoleDirectoryStore 需要事务句柄。');
       }
       // The audit writer constructs with NO pool and only rides transactions.
       const entry: IdentityAuditEntry = {
@@ -499,7 +499,7 @@ describePg('P01b PostgreSQL authority rehearsal', () => {
       };
       for (const [, tx] of badHandles) {
         await expect(new SqlIdentityAuditWriter().record(entry, tx)).rejects.toThrow(
-          'transaction handle required by SqlIdentityAuditWriter'
+          'SqlIdentityAuditWriter 需要事务句柄。'
         );
       }
       expect(await boundCodes('target')).toEqual(['api_admin', 'member']);

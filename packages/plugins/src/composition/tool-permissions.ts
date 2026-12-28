@@ -79,12 +79,11 @@ for (const entry of entries) {
   ]);
   for (const id of ids) {
     if (!id || claimed.has(id) || builtinCapabilityOwner(id) !== entry.module)
-      throw new Error('Conflicting tool permission owner: ' + id);
+      throw new Error('工具权限所有者冲突：' + id);
     claimed.add(id);
   }
   for (const definition of entry.definitions ?? []) {
-    if (definitions.has(definition.id))
-      throw new Error('Duplicate tool permission: ' + definition.id);
+    if (definitions.has(definition.id)) throw new Error('工具权限重复：' + definition.id);
     definitions.set(definition.id, definition);
   }
   for (const id of entry.delegated ?? []) delegated.add(id);
@@ -92,11 +91,11 @@ for (const entry of entries) {
   if (entry.automation)
     for (const id of Object.keys(entry.automation.effects)) automation.set(id, entry.automation);
   if (entry.approval) {
-    if (approval) throw new Error('Duplicate tool approval policy');
+    if (approval) throw new Error('工具审批策略重复。');
     approval = entry.approval;
   }
   if (entry.documentTask) {
-    if (documentTask) throw new Error('Duplicate document task policy');
+    if (documentTask) throw new Error('文档任务策略重复。');
     documentTask = entry.documentTask;
   }
   for (const resource of entry.resources ?? []) {
@@ -116,7 +115,7 @@ for (const entry of entries) {
           (executor && executor.key === other.executor?.key)
       )
     )
-      throw new Error('Conflicting tool resource permission: ' + setting);
+      throw new Error('工具资源权限冲突：' + setting);
     resources.push(resource);
   }
 }

@@ -476,7 +476,7 @@ it('reports checked progress and the first confirmed correction on a timed-out p
     const ids = payload.claims.map((claim: { claimId: string }) => claim.claimId);
     if (payload.candidateEvidence && ids.includes('p1/20')) {
       if (!expireWindow) throw new Error('provider disconnected');
-      signal.abort(new Error('office: service window exceeded'));
+      signal.abort(new Error('office：服务窗口已超时。'));
       throw signal.signal.reason;
     }
     const verdicts = related(ids);

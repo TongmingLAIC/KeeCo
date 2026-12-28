@@ -41,18 +41,18 @@ export class MemoryConversionTx implements ConversionTx {
   private settled = false;
 
   stage(op: () => void): void {
-    if (this.settled) throw new Error('memory conversion transaction already settled');
+    if (this.settled) throw new Error('内存转换事务已结算。');
     this.ops.push(op);
   }
 
   commit(): void {
-    if (this.settled) throw new Error('memory conversion transaction already settled');
+    if (this.settled) throw new Error('内存转换事务已结算。');
     this.settled = true;
     for (const op of this.ops) op();
   }
 
   discard(): void {
-    if (this.settled) throw new Error('memory conversion transaction already settled');
+    if (this.settled) throw new Error('内存转换事务已结算。');
     this.settled = true;
     this.ops.length = 0;
   }
@@ -60,7 +60,7 @@ export class MemoryConversionTx implements ConversionTx {
 
 function requireMemoryTx(tx: ConversionTx): MemoryConversionTx {
   if (!(tx instanceof MemoryConversionTx)) {
-    throw new Error('foreign transaction handle passed to the in-memory conversion store');
+    throw new Error('外部事务句柄被传给内存转换存储。');
   }
   return tx;
 }

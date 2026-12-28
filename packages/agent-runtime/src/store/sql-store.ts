@@ -369,7 +369,7 @@ export const toEvent = (row: Row): RunEventRow => ({
 
 function readSteers(value: unknown): { inputId: string; text: string }[] {
   if (value == null) return [];
-  if (!Array.isArray(value)) throw new Error('Invalid stored steer list');
+  if (!Array.isArray(value)) throw new Error('已存储的 steer 列表无效。');
   return value.map((entry: unknown) => {
     if (
       !entry ||
@@ -379,7 +379,7 @@ function readSteers(value: unknown): { inputId: string; text: string }[] {
       !('text' in entry) ||
       typeof entry.text !== 'string'
     )
-      throw new Error('Invalid stored steer');
+      throw new Error('已存储的 steer 无效。');
     return { inputId: entry.inputId, text: entry.text };
   });
 }
@@ -542,7 +542,7 @@ export class SqlRunStore {
       composition?.localPublicationId != null &&
       (!composition.scope.trim() || !composition.scopeFor)
     )
-      throw new Error('Published RunStore requires an exact scope resolver');
+      throw new Error('已发布的 RunStore 需要精确的作用域解析器。');
     this.composition = composition;
   }
 
@@ -556,7 +556,7 @@ export class SqlRunStore {
       admission.owner ||
       owner.role !== 'api'
     )
-      throw new Error('Published API owner cannot be bound to this RunStore');
+      throw new Error('已发布的 API 所有者不能绑定到此 RunStore。');
     this.composition = { ...admission, owner };
   }
 
@@ -1348,7 +1348,7 @@ export class SqlRunStore {
     ).rows[0];
     if (!inserted) {
       const concurrent = await replay();
-      if (!concurrent) throw new Error('Run idempotency conflict without a Run');
+      if (!concurrent) throw new Error('运行幂等冲突但没有对应的运行。');
       return concurrent;
     }
     await tx.query(
@@ -1907,11 +1907,11 @@ export class SqlRunStore {
     now: Date;
   }): Promise<ApplyReceiptResult> {
     const runId = await this.attemptRunId(input.attemptId);
-    if (!runId) throw new Error('Attempt not found');
+    if (!runId) throw new Error('未找到该尝试。');
     return this.writeRun(runId, async (tx): Promise<ApplyReceiptResult> => {
       // Attempt, call, then run: the order every settling writer locks in.
       const attemptRow = await this.lockRow(tx, 'agent_attempts', input.attemptId);
-      if (!attemptRow) throw new Error('Attempt not found');
+      if (!attemptRow) throw new Error('未找到该尝试。');
       const attempt = toAttempt(attemptRow);
       if (attempt.status !== 'in-flight') {
         // An identical redelivery is a duplicate; a later different outcome is archived.
@@ -1930,7 +1930,7 @@ export class SqlRunStore {
         );
         const late = (await tx.query('SELECT * FROM agent_calls WHERE id = ?', [attempt.callId]))
           .rows[0];
-        if (!late) throw new Error('Ledger references missing records');
+        if (!late) throw new Error('账本引用了缺失的记录。');
         return { result: 'archived', attempt, reason: 'attempt-settled', call: toCall(late) };
       }
       const settled = toAttempt(
@@ -1943,7 +1943,7 @@ export class SqlRunStore {
       );
       const callRow = await this.lockRow(tx, 'agent_calls', attempt.callId);
       const runRow = await this.lockRun(tx, attempt.runId);
-      if (!callRow || !runRow) throw new Error('Ledger references missing records');
+      if (!callRow || !runRow) throw new Error('账本引用了缺失的记录。');
       const call = toCall(callRow);
       const run = toRun(runRow);
       const archived =
@@ -1999,11 +1999,11 @@ export class SqlRunStore {
           break;
         case 'failed':
           callStatus = 'failed';
-          callError = input.receipt.error ?? { code: 'unknown', message: 'Failed' };
+          callError = input.receipt.error ?? { code: 'unknown', message: '执行失败。' };
           break;
         case 'timed-out':
           callStatus = 'failed';
-          callError = { code: 'timed_out', message: 'Attempt timed out' };
+          callError = { code: 'timed_out', message: '尝试已超时。' };
           break;
         case 'canceled':
           callStatus = 'canceled';
@@ -2013,7 +2013,7 @@ export class SqlRunStore {
           callStatus = 'unknown';
           callError = input.receipt.error ?? {
             code: 'external_unknown',
-            message: 'No terminal evidence for the external effect'
+            message: '没有该外部效果的最终证据。'
           };
           break;
       }
@@ -2179,7 +2179,7 @@ export class SqlRunStore {
     const attempt = toAttempt(attemptRow);
     const callRow = await this.lockRow(tx, 'agent_calls', attempt.callId);
     const runRow = await this.lockRun(tx, attempt.runId);
-    if (!callRow || !runRow) throw new Error('Ledger references missing run');
+    if (!callRow || !runRow) throw new Error('账本引用了缺失的运行。');
     const call = toCall(callRow);
     const run = toRun(runRow);
     const runId = run.id;
@@ -2222,7 +2222,7 @@ export class SqlRunStore {
     if (call.approval?.status === 'rejected') {
       const error = {
         code: 'tool_approval_rejected',
-        message: call.approval.refusal ?? 'Tool call was rejected'
+        message: call.approval.refusal ?? '工具调用被拒绝。'
       };
       await tx.query('UPDATE agent_calls SET status = ?, error = ?, updated_at = ? WHERE id = ?', [
         run.status === 'canceling' ? 'canceled' : 'failed',
@@ -2254,7 +2254,7 @@ export class SqlRunStore {
         return { action: 'call-failed', runId, callId: call.id, code: 'unknown_side_effect' };
       return failRun({
         code: 'unknown_side_effect',
-        message: `Call ${call.id} expired with unknown external side effect`
+        message: `调用 ${call.id} 已过期，其外部副作用未知。`
       });
     }
     if (run.status === 'canceling') {
@@ -2270,18 +2270,17 @@ export class SqlRunStore {
     if (decision === 'fail-run') {
       await tx.query(
         "UPDATE agent_calls SET status = 'failed', error = ?, updated_at = ? WHERE id = ?",
-        [json({ code: 'deadline_exceeded', message: 'Run deadline exceeded' }), now, call.id]
+        [json({ code: 'deadline_exceeded', message: '运行已超过时限。' }), now, call.id]
       );
       return failRun({
         code: 'budget_exhausted',
-        message:
-          'Run deadline exceeded; declare a larger submission.budget.runDeadlineMs for this lane to continue longer'
+        message: '运行已超过时限；请为此通道声明更大的 submission.budget.runDeadlineMs 以继续运行。'
       });
     }
     if (!checkAttemptBudget(run, call, input.now).ok) {
       await tx.query(
         "UPDATE agent_calls SET status = 'failed', error = ?, updated_at = ? WHERE id = ?",
-        [json({ code: 'attempt_budget', message: 'Attempt budget exhausted' }), now, call.id]
+        [json({ code: 'attempt_budget', message: '尝试预算已耗尽。' }), now, call.id]
       );
       await this.emit(tx, runId, 'call.settled', { callId: call.id, outcome: 'failed' }, input.now);
       return { action: 'call-failed', runId, callId: call.id, code: 'attempt_budget' };
@@ -2611,7 +2610,7 @@ export class SqlRunStore {
         input.runId
       ])
     ).rows[0];
-    if (!task) throw new Error(`Run ${input.runId} has no task`);
+    if (!task) throw new Error(`运行 ${input.runId} 没有任务。`);
     if (input.businessOperation && !input.preDispatchError) {
       try {
         await prepareBusinessOperation(tx, {

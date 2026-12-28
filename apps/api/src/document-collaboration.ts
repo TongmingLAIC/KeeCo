@@ -200,7 +200,7 @@ export function registerDocumentCollaborationRoutes(
       });
     });
     const context = (request: FastifyRequest) => {
-      if (!options.store) throw new Error('document collaboration unavailable');
+      if (!options.store) throw new Error('文档协作不可用。');
       return { store: options.store, actor: options.resolveActor(request) };
     };
     const comparisonContext = (request: FastifyRequest) => {

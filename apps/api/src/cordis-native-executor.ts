@@ -251,7 +251,7 @@ export function governedNativeExecutorResolver(options: {
                 return externalEffectUnknown('Native tool did not confirm its external outcome.');
               throw new Error('native_plugin_execution_failed', { cause: error });
             } finally {
-              invocationLifetime.abort(new Error('Native invocation finished'));
+              invocationLifetime.abort(new Error('原生调用已结束。'));
               await lease.release();
             }
           }

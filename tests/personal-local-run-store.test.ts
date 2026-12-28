@@ -280,7 +280,7 @@ describe('personal-local run store (SQLite owner)', () => {
     // the calling writer holds the current version.
     await expect(
       store.advanceDriver(run.id, running!.driverVersion + 1, { status: 'running' }, later(4))
-    ).rejects.toThrow(/Illegal run transition/);
+    ).rejects.toThrow(/非法的运行状态转换/);
   });
 
   it('claims, renews and releases dispatch leases with generation fencing', async () => {
@@ -435,7 +435,7 @@ describe('personal-local run store (SQLite owner)', () => {
         action: 'run-failed',
         runId: unknownRun.id,
         code: 'unknown_side_effect',
-        message: 'Call call_unknown2 expired with unknown external side effect'
+        message: '调用 call_unknown2 已过期，其外部副作用未知。'
       }
     ]);
     // The unknown call was never re-queued for execution.

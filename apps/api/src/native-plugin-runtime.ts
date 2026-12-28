@@ -22,7 +22,7 @@ export async function nativePluginHostPeers(): Promise<RuntimeHostPeer[]> {
         if (manifest?.name === name && typeof manifest.version === 'string')
           return { name, version: manifest.version, directory };
         const parent = dirname(directory);
-        if (parent === directory) throw new Error(`Host package identity unavailable: ${name}`);
+        if (parent === directory) throw new Error(`宿主包标识不可用：${name}`);
         directory = parent;
       }
     })

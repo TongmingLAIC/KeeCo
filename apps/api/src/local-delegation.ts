@@ -182,7 +182,7 @@ export function createHostDelegationDirectory(
               credential: async () =>
                 (await source.credentialFor(targetScope)) ?? {
                   kind: 'unavailable' as const,
-                  reason: 'no outbound enrollment toward this target'
+                  reason: '没有面向该目标的出站登记。'
                 }
             };
       if (targetScope.startsWith(deviceScopePrefix)) {
@@ -728,7 +728,7 @@ export async function mountLocalDelegation(host: LocalDelegationHost): Promise<v
       }),
       resolvePrincipal: (request) => {
         const actor = request.localActor;
-        if (!actor) throw new Error('Delegation transport reached without a local session');
+        if (!actor) throw new Error('委托传输到达时缺少本地会话。');
         return { tenantId: actor.tenantId };
       }
     });
@@ -747,7 +747,7 @@ export async function mountLocalDelegation(host: LocalDelegationHost): Promise<v
       usage,
       resolvePrincipal: (request) => {
         const actor = request.localActor;
-        if (!actor) throw new Error('Delegation view reached without a local session');
+        if (!actor) throw new Error('委托视图到达时缺少本地会话。');
         return { tenantId: actor.tenantId };
       }
     });

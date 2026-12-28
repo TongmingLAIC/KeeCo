@@ -718,7 +718,7 @@ export class NativeAgentTools implements ExecutionTarget {
           ? { executionTimeoutMs: tool.executionTimeoutMs }
           : {}),
         async run() {
-          throw new Error('Native tools require sealed dispatch');
+          throw new Error('原生工具需要封存派发。');
         }
       };
       cached = { tool, capability };
@@ -745,7 +745,7 @@ export class NativeAgentTools implements ExecutionTarget {
       }
     }
     for (const controller of this.controllers)
-      controller.abort(new Error('Native tool owner closed'));
+      controller.abort(new Error('原生工具所有者已关闭。'));
     await Promise.allSettled([...this.jobs]);
     for (const release of this.ownerReleases) {
       try {

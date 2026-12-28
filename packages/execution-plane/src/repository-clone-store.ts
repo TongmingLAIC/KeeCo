@@ -48,7 +48,7 @@ export class SqlRepositoryCloneStore {
     private readonly leaseMs = 30_000
   ) {
     if (!Number.isInteger(leaseMs) || leaseMs < 1000 || leaseMs > 300_000)
-      throw new Error('Invalid repository clone owner lease');
+      throw new Error('仓库克隆所有者租约无效。');
   }
   /** The actor's account owner; a clone job belongs to an account. */
   private async owner(actor: ProjectActor): Promise<ProjectOwner> {
@@ -413,7 +413,7 @@ export class SqlRepositoryCloneStore {
   }
   async save(record: RepositoryCloneView) {
     if (record.status === 'queued' || record.status === 'completed')
-      throw new Error('Clone admission and publication require their owning transactions');
+      throw new Error('克隆准入与发布需要其所属事务。');
     const result = await this.leased(
       `UPDATE repository_clone_jobs SET record=?,terminal=?
        WHERE id=? AND owner_id=? AND NOT terminal AND lease_expires_at>?

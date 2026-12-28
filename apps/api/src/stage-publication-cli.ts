@@ -12,7 +12,7 @@ import { stageFirstPartyApiPublication } from './stage-publication.js';
 async function main(): Promise<void> {
   const config = await loadConfig(configPath(process.argv.slice(2)));
   if (!config.database || !config.artifacts)
-    throw new Error('Publication staging requires database and artifact storage in YAML');
+    throw new Error('发布暂存需要在 YAML 中配置数据库和产物存储。');
   const pool = createPool(config.database, () => undefined);
   try {
     const blobStore = config.artifacts.s3

@@ -10,8 +10,7 @@ export async function importLegacyMonthlyQuotas(
   pool: Pool,
   options: { sourceSchema: string; apply?: boolean }
 ) {
-  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(options.sourceSchema))
-    throw new Error('Invalid source schema');
+  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(options.sourceSchema)) throw new Error('源 schema 无效。');
   const source = `"${options.sourceSchema}"`;
   const client = await pool.connect();
   const report = {
@@ -31,7 +30,7 @@ export async function importLegacyMonthlyQuotas(
     if (
       (await client.query('SELECT current_schema() AS name')).rows[0].name === options.sourceSchema
     )
-      throw new Error('Source and target must differ');
+      throw new Error('源与目标不能相同。');
     await client.query(
       "SELECT pg_advisory_xact_lock(hashtext(current_schema()),hashtext('production-monthly-quota-import'))"
     );
@@ -60,14 +59,13 @@ export async function importLegacyMonthlyQuotas(
     );
     const tenant = (id: string): string => {
       const target = tenants.get(id);
-      if (!target) throw new Error('Unmapped quota tenant');
+      if (!target) throw new Error('配额租户未映射。');
       return target;
     };
     const subject = (tenantId: string, kind: string, id: string): string => {
       if (kind === 'tenant' && tenants.get(id) === tenantId) return tenantId;
       const row = kind === 'user' ? users.get(id) : kind === 'team' ? teams.get(id) : null;
-      if (!row || row.tenant_id !== tenantId)
-        throw new Error('Unmapped or mismatched quota subject');
+      if (!row || row.tenant_id !== tenantId) throw new Error('配额主体未映射或不匹配。');
       return row.id;
     };
     const mapped = async (table: string, id: string): Promise<boolean> => {
@@ -136,7 +134,7 @@ export async function importLegacyMonthlyQuotas(
       const tenantId = tenant(row.tenant_id);
       const subjectId = subject(tenantId, row.subject_type, row.subject_id);
       const updatedBy = row.updated_by ? users.get(row.updated_by)?.id : null;
-      if (row.updated_by && !updatedBy) throw new Error('Unmapped quota policy author');
+      if (row.updated_by && !updatedBy) throw new Error('配额策略作者未映射。');
       const id = newEntityId();
       await client.query(
         `INSERT INTO monthly_quota_policies(id,tenant_id,subject_type,subject_id,token_limit,cost_limit,warning_thresholds,

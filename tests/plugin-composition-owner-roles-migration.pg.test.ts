@@ -54,7 +54,7 @@ it.skipIf(!existsSync(configPath))(
       expect(await store.released(claim, new Date())).toBe(true);
       await expect(
         store.claim(scope, publicationId, ownerId, new Date(), 60_000, 'api')
-      ).rejects.toThrow('role cannot change');
+      ).rejects.toThrow('组合所有者角色不能更改');
     } finally {
       await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
       await pool.end();

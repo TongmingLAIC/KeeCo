@@ -5,7 +5,7 @@ import { hashPassword, newSessionToken } from './password.js';
 import { normalizeEmail } from './store.js';
 
 function identifier(value: string): string {
-  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(value)) throw new Error('Invalid migration schema');
+  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(value)) throw new Error('迁移 schema 无效。');
   return `"${value}"`;
 }
 interface Tenant extends QueryResultRow {
@@ -63,12 +63,9 @@ export async function migrateProductionIdentity(
       (await client.query("SELECT to_regprocedure('preserve_account_identity()') AS guard")).rows[0]
         ?.guard
     )
-      throw new Error(
-        'Production account import is frozen after the unified-account upgrade; an audited P5 migration is required'
-      );
+      throw new Error('统一账号升级后生产账号导入已冻结，需要经过审计的 P5 迁移。');
     const scope = await client.query<{ schema: string }>('SELECT current_schema() AS schema');
-    if (scope.rows[0]?.schema === options.sourceSchema)
-      throw new Error('Source and target must differ');
+    if (scope.rows[0]?.schema === options.sourceSchema) throw new Error('源与目标不能相同。');
     await client.query(
       "SELECT pg_advisory_xact_lock(hashtext(current_schema()), hashtext('production-identity-migration'))"
     );
@@ -86,8 +83,7 @@ export async function migrateProductionIdentity(
         (r) => r.code
       )
     );
-    if (roles.some((r) => !catalog.has(r.code)))
-      throw new Error('Unmapped source role; migration refused');
+    if (roles.some((r) => !catalog.has(r.code))) throw new Error('未映射的源角色，迁移已拒绝。');
     const tenantMap = new Map<string, string>();
     const userMap = new Map<string, string>();
     const teamMap = new Map<string, string>();
@@ -95,8 +91,7 @@ export async function migrateProductionIdentity(
     const sourceUsers = new Map(users.map((row) => [row.id, row]));
     const sourceTeams = new Map(teams.map((row) => [row.id, row]));
     for (const row of tenants) {
-      if (!['active', 'suspended'].includes(row.status))
-        throw new Error('Unsupported tenant state');
+      if (!['active', 'suspended'].includes(row.status)) throw new Error('不支持的租户状态。');
       const existing = await client.query<{ identity_tenant_id: string }>(
         'SELECT identity_tenant_id FROM identity_tenant_migration_map WHERE source_schema=$1 AND legacy_tenant_id=$2',
         [options.sourceSchema, row.id]
@@ -121,15 +116,15 @@ export async function migrateProductionIdentity(
       // Null legacy tenant is the explicit platform-administrator scope,
       // represented by the existing empty-scope sentinel, not a new tenant.
       const tenantId = row.tenant_id === null ? '' : tenantMap.get(row.tenant_id);
-      if (tenantId === undefined) throw new Error('Unmapped user tenant');
+      if (tenantId === undefined) throw new Error('用户租户未映射。');
       if (
         tenantId === '' &&
         !roles.some((role) => role.user_id === row.id && role.code === 'system_admin')
       ) {
-        throw new Error('Unscoped non-administrator user');
+        throw new Error('非管理员用户缺少作用域。');
       }
       if (!['active', 'suspended', 'archived'].includes(row.status))
-        throw new Error('Unsupported user state');
+        throw new Error('不支持的用户状态。');
       const existing = await client.query<{ identity_user_id: string; tenant_id: string }>(
         'SELECT m.identity_user_id,u.tenant_id FROM identity_migration_map m LEFT JOIN identity_users u ON u.id=m.identity_user_id WHERE m.legacy_user_id=$1',
         [row.id]
@@ -137,7 +132,7 @@ export async function migrateProductionIdentity(
       if (existing.rowCount) {
         const target = existing.rows[0]!;
         if (!target.identity_user_id || target.tenant_id !== tenantId)
-          throw new Error('Conflicting existing user migration; explicit repair required');
+          throw new Error('与已有用户迁移冲突，需要显式修复。');
         userMap.set(row.id, target.identity_user_id);
         report.alreadyMapped++;
         continue;
@@ -151,12 +146,12 @@ export async function migrateProductionIdentity(
           ])
         ).rowCount
       ) {
-        throw new Error('Email collision requires verified identity resolution');
+        throw new Error('邮箱冲突需要通过已验证的身份解析处理。');
       }
       let password = row.password_hash;
       if (password) {
         if (!isPbkdf2Record(password) && !/^[0-9a-f]{64}$/.test(password))
-          throw new Error('Unsupported legacy password hash');
+          throw new Error('不支持的旧式密码哈希。');
         report.passwordsPreserved++;
       } else {
         password = await hashPassword(newSessionToken());
@@ -205,16 +200,16 @@ export async function migrateProductionIdentity(
     }
     for (const row of teams) {
       const tenantId = tenantMap.get(row.tenant_id);
-      if (!tenantId) throw new Error('Unmapped team tenant');
+      if (!tenantId) throw new Error('团队租户未映射。');
       if (!['active', 'suspended', 'archived'].includes(row.status))
-        throw new Error('Unsupported team state');
+        throw new Error('不支持的团队状态。');
       // Reject cycles and cross-tenant parents before projecting any hierarchy.
       const seen = new Set([row.id]);
       let parent = row.parent_team_id;
       while (parent) {
         const ancestor = sourceTeams.get(parent);
         if (!ancestor || ancestor.tenant_id !== row.tenant_id || seen.has(parent))
-          throw new Error('Invalid team hierarchy');
+          throw new Error('团队层级无效。');
         seen.add(parent);
         parent = ancestor.parent_team_id;
       }
@@ -263,7 +258,7 @@ export async function migrateProductionIdentity(
         !teamId ||
         sourceUsers.get(row.user_id)?.tenant_id !== sourceTeams.get(row.team_id)?.tenant_id
       )
-        throw new Error('Invalid team membership reference');
+        throw new Error('团队成员关系引用无效。');
       const mapped = await client.query(
         'INSERT INTO identity_membership_migration_map VALUES ($1,$2,$3) ON CONFLICT DO NOTHING RETURNING legacy_user_id',
         [source.slice(1, -1), row.team_id, row.user_id]
@@ -300,14 +295,13 @@ async function importExternalIdentities(
   ).rows;
   for (const row of bindings) {
     const userId = users.get(row.user_id);
-    if (!userId) throw new Error('Unmapped external identity user');
+    if (!userId) throw new Error('外部身份用户未映射。');
     const previous = await client.query<{ identity_user_id: string }>(
       'SELECT identity_user_id FROM identity_external_identities WHERE provider=$1 AND open_id=$2',
       [row.provider, row.open_id]
     );
     if (previous.rowCount) {
-      if (previous.rows[0]!.identity_user_id !== userId)
-        throw new Error('External identity collision');
+      if (previous.rows[0]!.identity_user_id !== userId) throw new Error('外部身份冲突。');
       continue;
     }
     await client.query(

@@ -432,7 +432,7 @@ export class CuaProvider implements Provider {
           )
         );
       pid = numberOr(body['pid'], null);
-      if (pid === null) throw new Error('launch_app returned no pid');
+      if (pid === null) throw new Error('launch_app 未返回 pid。');
       launched = true;
       const windows = Array.isArray(body['windows']) ? (body['windows'] as unknown[]) : [];
       for (const entry of windows) {
@@ -458,7 +458,7 @@ export class CuaProvider implements Provider {
     } else {
       const size = await this.expect('get_screen_size', {}, 'desktop probe refused');
       if (numberOr(unwrap(size)['width'], null) === null)
-        throw new Error('get_screen_size returned no width');
+        throw new Error('get_screen_size 未返回宽度。');
     }
     const session: ResourceSession = {
       desktop,
@@ -567,7 +567,7 @@ export class CuaProvider implements Provider {
         { kind: 'pointer', target: action.target, ...action.at, action: 'click' },
         envelope
       );
-      if (grounded.kind !== 'pointer') throw new Error('coordinate grounding failed');
+      if (grounded.kind !== 'pointer') throw new Error('坐标定位失败。');
       return {
         ...action,
         target: grounded.target,
@@ -839,7 +839,7 @@ export class CuaProvider implements Provider {
         ? await session
             .closeOwnedApplication()
             .then(() => ({ ok: true as const }))
-            .catch(() => ({ ok: false as const, message: 'owned application cleanup failed' }))
+            .catch(() => ({ ok: false as const, message: '已归属应用的清理失败。' }))
         : await this.deps.client.call('kill_app', { pid: session.pid });
       if (!kill.ok)
         leftovers.push({

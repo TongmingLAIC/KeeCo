@@ -196,7 +196,7 @@ class PptxEngine implements FormatEngine {
       ...host,
       asset(id: string): Uint8Array {
         const bytes = assets.get(id);
-        if (!bytes) throw new Error(`office: asset ${id} is not authorized for this invocation`);
+        if (!bytes) throw new Error(`office：产物 ${id} 未获本次调用授权。`);
         return bytes;
       }
     };
@@ -229,7 +229,7 @@ class PptxEngine implements FormatEngine {
     if (deck.reuseTemplateSlides && Array.isArray(deck.slides)) {
       for (const spec of deck.slides) {
         const source = opened.model.slides.find((slide) => slide.slideId === spec.templateSlideId);
-        if (!source) throw new Error('Template page is missing; inspect the current document.');
+        if (!source) throw new Error('模板页缺失，请检查当前文档。');
         if (spec.slots !== undefined) continue;
         const editable = source.elements.filter(
           (item) =>
@@ -245,9 +245,7 @@ class PptxEngine implements FormatEngine {
           : (editable.find((item) => item !== title && /(body|content|text)/i.test(item.name)) ??
             editable.find((item) => item !== title));
         if (!title || (spec.bullets !== undefined && (!body || body === title)))
-          throw new Error(
-            'Template text elements must belong to this page and title/body must be distinct.'
-          );
+          throw new Error('模板文本元素必须属于此页，且标题与正文必须不同。');
         spec.titleElementId = title.elementId;
         if (spec.textBodies !== undefined) {
           if (
@@ -259,9 +257,7 @@ class PptxEngine implements FormatEngine {
                 !editable.some((item) => item.elementId === target.elementId)
             )
           )
-            throw new Error(
-              'Every textBodies target must be an inspected body frame on this template page, distinct from its title.'
-            );
+            throw new Error('每个 textBodies 目标都必须是此模板页上已检查的正文框，且不同于标题。');
         } else if (body) spec.bodyElementId = body.elementId;
       }
     }
@@ -316,7 +312,7 @@ class PptxEngine implements FormatEngine {
     // an unknown slide is targetMissing, never a silent empty vector.
     const slideId = target !== '' ? target : (opened.model.slides[0]?.slideId ?? '');
     if (slideId === '' || !opened.model.slides.some((slide) => slide.slideId === slideId))
-      throw new OfficeError('targetMissing', 'Slide not found.');
+      throw new OfficeError('targetMissing', '未找到该幻灯片。');
     const list = displayList(opened.model, slideId, opened.parts);
     return {
       svg: renderSvg(list),
@@ -348,7 +344,7 @@ export function engineForFormat(
   if (format === 'xlsx') return xlsxEngine;
   if (format === 'pdf') return getPdfEngine();
   if (isSourceFormat(format)) return new TextFormatEngine(format);
-  throw new Error(`office: format ${format} engine is pending P14-5c`);
+  throw new Error(`office：格式 ${format} 的引擎尚未接入（P14-5c）。`);
 }
 
 function inspectView(content: Uint8Array): unknown {

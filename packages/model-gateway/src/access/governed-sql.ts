@@ -23,7 +23,7 @@ function transactionOf(tx: unknown, owner: string): StorageTransaction {
     (tx as Partial<GatewayKeyTx>).gatewayKeyTx !== 'gateway-key-tx' ||
     !('storage' in tx)
   )
-    throw new Error(`transaction handle required by ${owner}`);
+    throw new Error(`${owner} 需要事务句柄。`);
   return (tx as SqlGatewayKeyTx).storage;
 }
 

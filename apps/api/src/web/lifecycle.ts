@@ -270,7 +270,7 @@ export async function composeLifecycle(d: DispatchScope) {
           Promise.resolve().then(work),
           new Promise<never>((_, reject) => {
             timer = setTimeout(
-              () => reject(new Error(`Pre-close phase ${name} exceeded shutdown deadline`)),
+              () => reject(new Error(`关闭前阶段 ${name} 超过关闭时限。`)),
               remaining
             );
           })
@@ -335,7 +335,7 @@ export async function composeLifecycle(d: DispatchScope) {
     });
     await settlePhase('agent-plugin', async () => {
       await agentRunFiber.dispose();
-      if (!agentRunHost.released) throw new Error('Agent run cleanup was not acknowledged');
+      if (!agentRunHost.released) throw new Error('Agent 运行清理未得到确认。');
     });
     app.log.info(
       {
@@ -361,7 +361,7 @@ export async function composeLifecycle(d: DispatchScope) {
           Promise.resolve().then(release),
           new Promise<never>((_, reject) => {
             timer = setTimeout(
-              () => reject(new Error(`Resource owner ${owner} exceeded shutdown deadline`)),
+              () => reject(new Error(`资源所有者 ${owner} 超过关闭时限。`)),
               remaining
             );
           })
@@ -411,14 +411,14 @@ export async function composeLifecycle(d: DispatchScope) {
       releaseOwner('skills-fiber', async () => {
         await d.skillsFiber?.dispose();
         if (d.skillsHost && !d.skillsHost.released)
-          throw new Error('Skills Cordis resource release was not acknowledged');
+          throw new Error('技能 Cordis 资源释放未得到确认。');
       }),
       releaseOwner('installed-mcp', () => installedMcp?.close()),
       releaseOwner('plugin-platform', () => pluginPlatform?.close()),
       releaseOwner('office-fiber', async () => {
         await d.officeFiber?.dispose();
         if (d.officeHost && !d.officeHost.released)
-          throw new Error('Office Cordis resource release was not acknowledged');
+          throw new Error('Office Cordis 资源释放未得到确认。');
       }),
       releaseOwner('team-space-fiber', () => teamSpaceFiber?.dispose()),
       releaseOwner('account-identity-fiber', async () => {

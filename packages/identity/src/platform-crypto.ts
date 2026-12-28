@@ -99,7 +99,7 @@ export function identityCryptoConformanceChecks(): IdentityCryptoConformanceChec
       run(crypto) {
         const expect = (actual: string, expected: string, label: string) => {
           if (actual !== expected) {
-            throw new Error(`${label}: expected ${expected}, got ${actual}`);
+            throw new Error(`${label}：预期 ${expected}，实际 ${actual}。`);
           }
         };
         expect(crypto.sha256Hex(''), SHA256_EMPTY, "sha256Hex('')");
@@ -113,10 +113,10 @@ export function identityCryptoConformanceChecks(): IdentityCryptoConformanceChec
       run(crypto) {
         const token = crypto.randomUrlSafeToken();
         if (token.length !== 43 || !/^[A-Za-z0-9_-]+$/.test(token)) {
-          throw new Error(`randomUrlSafeToken produced malformed material: ${token}`);
+          throw new Error(`randomUrlSafeToken 生成了格式错误的材料：${token}`);
         }
         if (crypto.randomUrlSafeToken() === token) {
-          throw new Error('randomUrlSafeToken repeated material — not a secure RNG');
+          throw new Error('randomUrlSafeToken 重复了材料——不是安全随机源。');
         }
       }
     }

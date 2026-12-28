@@ -55,8 +55,7 @@ export class AccountPrincipalFacet implements PrincipalFacet {
   }
 
   async view(principal: Principal): Promise<PrincipalView> {
-    if (principal.kind !== 'account')
-      throw new Error('account principal facet can only describe account principals');
+    if (principal.kind !== 'account') throw new Error('账号主体 facet 只能描述账号主体。');
     const [profile, memberships] = await Promise.all([
       this.directory.profile(principal.accountId),
       this.directory.memberships(principal.accountId)

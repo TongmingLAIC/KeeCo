@@ -12,7 +12,7 @@ type Guard = (
 
 const providers = new Map<string, Guard>();
 for (const entry of contributions as readonly { module: string; guards: Guard }[]) {
-  if (providers.has(entry.module)) throw new Error('Duplicate application guards: ' + entry.module);
+  if (providers.has(entry.module)) throw new Error('应用守卫重复：' + entry.module);
   providers.set(entry.module, entry.guards);
 }
 

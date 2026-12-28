@@ -110,7 +110,7 @@ describe('sqlite composition publication store', () => {
     // An unknown publication cannot be claimed; the message names the fact.
     await expect(
       store.claim(scope, 'pub-unknown', 'owner-1', new Date(), 60_000, 'api')
-    ).rejects.toThrow(/Unknown composition publication/);
+    ).rejects.toThrow(/未找到该组合发布/);
 
     const apiOwner = await store.claim(
       scope,
@@ -128,7 +128,7 @@ describe('sqlite composition publication store', () => {
     // The owner role is immutable across fences and re-claims.
     await expect(
       store.claim(scope, revision.publicationId, 'owner-api', new Date(), 60_000, 'worker')
-    ).rejects.toThrow(/role/i);
+    ).rejects.toThrow(/角色/);
 
     const workerOwner = await store.claim(
       scope,

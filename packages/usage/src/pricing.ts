@@ -44,10 +44,9 @@ export function parsePriceToNanos(value: unknown): bigint | null {
 
 export function parsePriceToPicos(value: unknown): bigint | null {
   if (value == null) return null;
-  if (typeof value !== 'string' && typeof value !== 'number')
-    throw new Error('Invalid price for settlement');
+  if (typeof value !== 'string' && typeof value !== 'number') throw new Error('结算价格无效。');
   const price = decimalToPicos(decimalPriceText(value));
-  if (price < 0n) throw new Error('Invalid price for settlement');
+  if (price < 0n) throw new Error('结算价格无效。');
   return price;
 }
 
@@ -68,7 +67,7 @@ const record = (value: unknown): value is Record<string, unknown> =>
 /** The catalog supplies a bounded, verified calendar; runtime never guesses future holidays. */
 function pricingCalendarDay(calendar: unknown, date: string): string {
   const invalid = (): never => {
-    throw new Error('Invalid pricing calendar');
+    throw new Error('计价日历无效。');
   };
   const day = (value: unknown): string => {
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return invalid();
@@ -106,7 +105,7 @@ export function resolvePricingAt(
 ): Record<string, unknown> | null {
   if (!pricing || pricing.timeOfDayPricing === undefined) return pricing;
   const invalid = (): never => {
-    throw new Error('Invalid time-of-day pricing');
+    throw new Error('分时计价无效。');
   };
   const schedule = pricing.timeOfDayPricing;
   if (
@@ -207,8 +206,7 @@ export function computeCostPicos(
   context: { protocol?: string; providerKey?: string } = {}
 ): { currency: string; picos: bigint } | null {
   if (!pricing) return null;
-  if (pricing.timeOfDayPricing !== undefined)
-    throw new Error('Time-of-day pricing requires an admission-time snapshot');
+  if (pricing.timeOfDayPricing !== undefined) throw new Error('分时计价需要准入时的快照。');
   const input = parsePriceToPicos(pricing['inputPer1k']);
   const output = parsePriceToPicos(pricing['outputPer1k']);
   if (input === null && output === null) return null;
@@ -225,7 +223,7 @@ export function computeCostPicos(
         typeof pricing[field] === 'string' && pricing[field] !== '' && pricing[field] !== currency
     )
   )
-    throw new Error('Mixed currencies require explicit model pricing conversion');
+    throw new Error('混合币种需要显式的模型计价换算。');
   const optionalCounts = [
     usage.cacheReadTokens,
     usage.cacheWriteTokens,
@@ -242,13 +240,13 @@ export function computeCostPicos(
       ...optionalCounts.filter((n) => n !== undefined)
     ].every((n) => Number.isSafeInteger(n) && n! >= 0)
   ) {
-    throw new Error('Invalid token counts for settlement');
+    throw new Error('结算的令牌数量无效。');
   }
   const price = (field: string, fallback = 0n): bigint => {
     const raw = pricing[field];
     if (raw == null) return fallback;
     const parsed = parsePriceToPicos(raw);
-    if (parsed === null) throw new Error('Invalid price for settlement');
+    if (parsed === null) throw new Error('结算价格无效。');
     return parsed === 0n ? fallback : parsed;
   };
   const inputRate = input ?? 0n;
@@ -303,7 +301,7 @@ export function computeUnitCostPicos(
 ): { currency: string; picos: bigint } | null {
   const seen = new Set<string>();
   for (const measurement of measurements) {
-    if (seen.has(measurement.unit)) throw new Error('Duplicate model usage unit');
+    if (seen.has(measurement.unit)) throw new Error('模型用量单位重复。');
     seen.add(measurement.unit);
   }
   // Reuse the management page's existing per-protocol pricing contract.

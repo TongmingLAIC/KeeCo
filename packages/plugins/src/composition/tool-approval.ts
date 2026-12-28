@@ -30,16 +30,16 @@ for (const entry of entries) {
         (other) => prefix.startsWith(other.prefix) || other.prefix.startsWith(prefix)
       )
     )
-      throw new Error('Conflicting cancellation policy: ' + prefix);
+      throw new Error('取消策略冲突：' + prefix);
     cancellations.push(entry);
     continue;
   }
-  if (policies.has(entry.module)) throw new Error('Duplicate approval policy: ' + entry.module);
+  if (policies.has(entry.module)) throw new Error('审批策略重复：' + entry.module);
   policies.set(entry.module, entry);
 }
 for (const { module, capabilities } of builtinModuleDeclarations) {
   if (policies.has(module) && capabilities.some((name) => toolCancellation(name, name)))
-    throw new Error('Conflicting repeat policy: ' + module);
+    throw new Error('重复策略冲突：' + module);
 }
 
 // A native operation may have no catalog entry. An alias cannot claim its cancellation history.

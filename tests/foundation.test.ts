@@ -32,7 +32,7 @@ describe('YAML configuration', () => {
   it('rejects unknown fields and invalid budgets', () => {
     expect(configSchema.safeParse({ secretEnvironment: 'ignored?' }).success).toBe(false);
     expect(configSchema.safeParse({ monitor: { capacity: 0 } }).success).toBe(false);
-    expect(() => configPath(['--config'])).toThrow('requires');
+    expect(() => configPath(['--config'])).toThrow('需要 YAML 文件路径');
   });
   it('accepts ordered trusted startup patches and refuses YAML code replacement', () => {
     const parsed = configSchema.parse({
@@ -68,7 +68,7 @@ describe('YAML configuration', () => {
     cleanup.push(() => rm(directory, { recursive: true }));
     const filename = join(directory, 'config.yaml');
     await writeFile(filename, 'web:\n  port: 5190\n');
-    await expect(loadConfig(filename)).rejects.toThrow('Invalid configuration');
+    await expect(loadConfig(filename)).rejects.toThrow('配置字段无效');
   });
 });
 
@@ -234,7 +234,7 @@ describe('official Cordis integration', () => {
       expect(error).toBeInstanceOf(AggregateError);
       expect((error as AggregateError).errors).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ message: 'Agent context service release was not acknowledged' })
+          expect.objectContaining({ message: 'Agent 上下文服务释放未得到确认。' })
         ])
       );
       expect(runtime.released).toBe(true);
@@ -284,7 +284,7 @@ describe('API and lifecycle', () => {
             composition: { api: [{ id: 'keeco-budget', disabled: true }] }
           })
         )
-      ).rejects.toThrow(/disabled/);
+      ).rejects.toThrow(/已禁用/);
       expect(contextRelease).toHaveBeenCalledTimes(1);
       expect(monitorRelease).toHaveBeenCalledTimes(1);
     } finally {

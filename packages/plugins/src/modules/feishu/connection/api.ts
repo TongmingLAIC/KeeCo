@@ -67,7 +67,7 @@ export function createFeishuApi(
       });
       if (response.status === 401)
         throw new ConnectorInvokeError('feishu_token_expired', '飞书授权已过期', true, true);
-      if (!response.ok || !response.body) throw new Error('upstream unavailable');
+      if (!response.ok || !response.body) throw new Error('上游不可用。');
       const reader = response.body.getReader();
       let size = 0;
       const parts: Uint8Array[] = [];
@@ -76,7 +76,7 @@ export function createFeishuApi(
           const item = await reader.read();
           if (item.done) break;
           size += item.value.byteLength;
-          if (size > 2 * 1024 * 1024) throw new Error('response too large');
+          if (size > 2 * 1024 * 1024) throw new Error('响应过大。');
           parts.push(item.value);
         }
       } finally {
@@ -89,7 +89,7 @@ export function createFeishuApi(
         // instance_view over 1000 instances must stay recognizable so the
         // shared calendar protocol can bisect the window.
         if (Number(data['code']) === 193104) throw feishuCalendarTooManyInstances();
-        throw new Error('provider refused');
+        throw new Error('提供方拒绝了请求。');
       }
       return data;
     } catch (cause) {
@@ -130,7 +130,7 @@ export function createFeishuApi(
         },
         body: new URLSearchParams(body).toString()
       });
-      if (!response.body) throw new Error('empty response');
+      if (!response.body) throw new Error('响应为空。');
       const reader = response.body.getReader();
       const chunks: Uint8Array[] = [];
       let size = 0;
@@ -139,7 +139,7 @@ export function createFeishuApi(
           const item = await reader.read();
           if (item.done) break;
           size += item.value.byteLength;
-          if (size > 64 * 1024) throw new Error('response too large');
+          if (size > 64 * 1024) throw new Error('响应过大。');
           chunks.push(item.value);
         }
       } finally {
@@ -147,7 +147,7 @@ export function createFeishuApi(
       }
       const raw = object.parse(JSON.parse(decodeResponse(chunks, size)));
       if (!raw['error'] && (!response.ok || (raw['code'] !== undefined && raw['code'] !== 0)))
-        throw new Error('provider refused');
+        throw new Error('提供方拒绝了请求。');
       return raw;
     } catch {
       throw new Error('无法连接飞书授权服务，请重试');

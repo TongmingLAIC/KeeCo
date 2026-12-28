@@ -240,7 +240,7 @@ it.skipIf(!existsSync(configPath))(
       ]);
       await expect(
         secondProcess.claim(scope, revision1.publicationId, staleOwner.ownerId, new Date(), 60_000)
-      ).rejects.toThrow('still holds resources');
+      ).rejects.toThrow('仍持有资源');
       const crashReplacementOwner = await secondProcess.claim(
         scope,
         revision1.publicationId,
@@ -274,7 +274,7 @@ it.skipIf(!existsSync(configPath))(
       expect(activeFibers).toBe(1);
       await expect(
         firstProcess.publish(scope, 0, revision1.publicationId, verifyArtifact, oldApiOwner)
-      ).rejects.toThrow('no ready execution owner');
+      ).rejects.toThrow('没有就绪的执行所有者');
       // Cross-node wall clock skew must not expire or resurrect a DB lease.
       const skewedClock = new Date('2099-01-01T00:00:00.000Z');
       expect(await firstProcess.ready(oldOwner, skewedClock)).toBe(true);
@@ -398,7 +398,7 @@ it.skipIf(!existsSync(configPath))(
       expect(await firstProcess.beginRelease(oldOwner, new Date())).toBe(false);
       await queueCall(firstRuns, firstRun.run.id, 'old-call');
       await expect(assertUnpublishedComposition(secondProcess, scope)).rejects.toThrow(
-        'not prepared on this execution node'
+        '未在此执行节点上准备就绪'
       );
       const storedSecond = await secondProcess.get(revision2.publicationId);
       if (!storedSecond) throw new Error('Second publication was not retained');
@@ -491,7 +491,7 @@ it.skipIf(!existsSync(configPath))(
       });
       await expect(
         secondProcess.publish(scope, 2, revision2.publicationId, verifyArtifact, newApiOwner)
-      ).rejects.toThrow('no ready execution owner');
+      ).rejects.toThrow('没有就绪的执行所有者');
       await expect(submit(secondRuns, 'draining-node')).rejects.toBeInstanceOf(
         RunCompositionAdmissionError
       );

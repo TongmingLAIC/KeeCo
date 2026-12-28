@@ -7,11 +7,11 @@ import type { PlatformRuntime } from './runtime.js';
 type SkillProvider = Provider<SkillService, SkillRecord>;
 const providers: readonly SkillProvider[] = contributions;
 if (new Set(providers.map((provider) => provider.packageKey)).size !== providers.length)
-  throw new Error('Duplicate skills provider');
+  throw new Error('技能提供方重复。');
 
 export const skillGuides = providers.flatMap(({ guide, packageKey }) => {
   if (!guide) return [];
-  if (guide.supply.packageKey !== packageKey) throw new Error('Skill guide owner mismatch');
+  if (guide.supply.packageKey !== packageKey) throw new Error('技能指南所有者不匹配。');
   return [guide];
 });
 export const installedSkillProviders = providers.flatMap(({ installed }) =>

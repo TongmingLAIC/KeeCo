@@ -61,7 +61,7 @@ async function loadTool(entry: string): Promise<ToolRun> {
         : typeof loaded.default?.run === 'function'
           ? loaded.default.run
           : null;
-    if (!candidate) throw new Error(`tool module exports no run()`);
+    if (!candidate) throw new Error('工具模块未导出 run()。');
     run = candidate as ToolRun;
     modules.set(entry, run);
   }
@@ -98,7 +98,7 @@ async function handle(raw: string): Promise<void> {
       outcome: 'failed',
       error: {
         code: 'capability_not_registered',
-        message: `Capability ${message.capabilityId} is not registered in the isolated host`
+        message: `能力 ${message.capabilityId} 未在隔离宿主中注册。`
       }
     });
     return;
@@ -116,7 +116,7 @@ async function handle(raw: string): Promise<void> {
         outcome: 'failed',
         error: {
           code: 'output_too_large',
-          message: `tool output exceeded ${maxOutputBytes} bytes and was not delivered`
+          message: `工具输出超过 ${maxOutputBytes} 字节，未送达。`
         }
       });
       return;
@@ -128,7 +128,7 @@ async function handle(raw: string): Promise<void> {
       outcome: 'failed',
       error: {
         code: 'tool_failed',
-        message: error instanceof Error ? error.message.slice(0, 200) : 'tool failed'
+        message: error instanceof Error ? error.message.slice(0, 200) : '工具失败'
       }
     });
   }

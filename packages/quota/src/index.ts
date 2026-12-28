@@ -68,7 +68,7 @@ export class InMemoryRateWindow implements RateWindow {
     maxBuckets = DEFAULT_MAX_BUCKETS
   ) {
     if (!Number.isSafeInteger(maxBuckets) || maxBuckets < 1) {
-      throw new Error('quota maxBuckets must be a positive integer');
+      throw new Error('quota maxBuckets 必须是正整数。');
     }
     this.maxBuckets = maxBuckets;
   }
@@ -97,13 +97,13 @@ export class InMemoryRateWindow implements RateWindow {
     amount = 1
   ): Promise<RateWindowResult> {
     if (!Number.isSafeInteger(limit) || limit < 1) {
-      throw new Error('quota limit must be a positive integer');
+      throw new Error('quota 限额必须是正整数。');
     }
     if (!Number.isSafeInteger(windowMs) || windowMs < 1) {
-      throw new Error('quota window must be a positive ms');
+      throw new Error('quota 窗口必须是正的毫秒数。');
     }
     if (!Number.isSafeInteger(amount) || amount < 1) {
-      throw new Error('quota consume amount must be a safe positive integer');
+      throw new Error('quota 消耗量必须是安全正整数。');
     }
     const now = this.now();
     this.sweepExpired(now);
@@ -130,10 +130,10 @@ export class InMemoryRateWindow implements RateWindow {
 
   async status(bucket: string, limit: number, windowMs: number): Promise<RateWindowStatus> {
     if (!Number.isSafeInteger(limit) || limit < 1) {
-      throw new Error('quota limit must be a positive integer');
+      throw new Error('quota 限额必须是正整数。');
     }
     if (!Number.isSafeInteger(windowMs) || windowMs < 1) {
-      throw new Error('quota window must be a positive ms');
+      throw new Error('quota 窗口必须是正的毫秒数。');
     }
     const now = this.now();
     this.sweepExpired(now);
@@ -257,7 +257,7 @@ export class QuotaGuard {
   async peekRequest(request: QuotaRequest): Promise<QuotaDecision | null> {
     const amount = request.amount ?? 1;
     if (!Number.isSafeInteger(amount) || amount < 1) {
-      throw new Error('quota consume amount must be a safe positive integer');
+      throw new Error('quota 消耗量必须是安全正整数。');
     }
     const window = this.windows.forTenant(request.tenantId);
     if (typeof window.status !== 'function') return null;

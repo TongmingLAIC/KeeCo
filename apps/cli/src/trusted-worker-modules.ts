@@ -91,10 +91,9 @@ async function archivedWorkerModules(
     );
   const push = async (name: string, plugin: unknown, config?: unknown): Promise<void> => {
     const pin = recovery.pinOf(name);
-    if (!pin)
-      throw new Error(`Publication does not pin ${name}; the Worker cannot mount it from archive`);
+    if (!pin) throw new Error(`发布未固定 ${name}；Worker 无法从归档挂载它。`);
     if (!recovery.isStaged(name))
-      throw new Error(`Pinned module ${name} has no staged archive bytes; refusing to mount`);
+      throw new Error(`固定的模块 ${name} 没有暂存的归档字节；拒绝挂载。`);
     modules.push({
       name,
       version: pin.version,

@@ -272,12 +272,11 @@ export async function mountRealtime(d: ProductRoutesScope) {
       : {}),
     resolveSubjectId: (request) => {
       const principal = request.raw.sessionPrincipal;
-      if (!principal) throw new Error('Interaction view route reached without a session principal');
+      if (!principal) throw new Error('交互视图路由到达时缺少会话主体。');
       // AGENTS.md accountId 边界: lanes admit by the authoritative account
       // the session layer resolved — never the legacy user id. Refuse
       // explicitly when absent.
-      if (!principal.accountId)
-        throw new Error('Interaction view route reached without an authoritative accountId');
+      if (!principal.accountId) throw new Error('交互视图路由到达时缺少权威 accountId。');
       return principal.accountId;
     }
   });

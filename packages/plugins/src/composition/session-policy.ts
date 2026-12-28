@@ -74,7 +74,7 @@ const roles = new Map<string, string>();
 const byRole = new Map<string, string>();
 const policies: readonly SessionPolicy[] = contributions;
 for (const policy of policies) {
-  if (owners.has(policy.module)) throw new Error('Duplicate Session policy: ' + policy.module);
+  if (owners.has(policy.module)) throw new Error('会话策略重复：' + policy.module);
   owners.set(policy.module, policy);
   for (const id of [
     ...(policy.snapshot ? [policy.snapshot.tool] : []),
@@ -92,17 +92,16 @@ for (const policy of policies) {
     ...(policy.roles ?? []).map((role) => role.id)
   ]) {
     if (builtinCapabilityOwner(id) !== policy.module)
-      throw new Error('Session policy owner mismatch: ' + id);
+      throw new Error('会话策略所有者不匹配：' + id);
   }
   for (const role of policy.roles ?? []) {
     if (!role.sessionRole || roles.has(role.id) || byRole.has(role.sessionRole))
-      throw new Error('Duplicate Session role: ' + role.id);
+      throw new Error('会话角色重复：' + role.id);
     roles.set(role.id, role.sessionRole);
     byRole.set(role.sessionRole, role.id);
   }
   for (const id of policy.aliases ?? []) {
-    if (aliases.has(id) || builtinCapabilityOwner(id))
-      throw new Error('Conflicting Session alias: ' + id);
+    if (aliases.has(id) || builtinCapabilityOwner(id)) throw new Error('会话别名冲突：' + id);
     aliases.set(id, policy);
   }
 }

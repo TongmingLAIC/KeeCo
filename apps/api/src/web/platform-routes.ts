@@ -287,7 +287,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
                 );
                 return allowed
                   ? { allowed: true }
-                  : { allowed: false, reason: 'a2a.manage permission is required' };
+                  : { allowed: false, reason: '需要 a2a.manage 权限。' };
               }
             },
             scope
@@ -667,7 +667,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
       usage: usageLedger,
       resolveActor: async (request) => {
         const principal = request.sessionPrincipal;
-        if (!principal) throw new Error('Gateway admin route reached without a session principal');
+        if (!principal) throw new Error('网关管理路由到达时缺少会话主体。');
         return {
           tenantId: principal.user.tenantId,
           userId: principal.user.id,
@@ -724,8 +724,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
         : {}),
       resolveActor: async (request) => {
         const principal = request.sessionPrincipal;
-        if (!principal)
-          throw new Error('Plugin platform route reached without a session principal');
+        if (!principal) throw new Error('插件平台路由到达时缺少会话主体。');
         return {
           tenantId: principal.user.tenantId,
           userId: principal.user.id,
@@ -746,8 +745,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
         store: installationLifecycle.store,
         resolveActor: async (request) => {
           const principal = request.sessionPrincipal;
-          if (!principal)
-            throw new Error('Plugin runtime lifecycle route reached without a session principal');
+          if (!principal) throw new Error('插件运行时生命周期路由到达时缺少会话主体。');
           return {
             tenantId: principal.user.tenantId,
             userId: principal.user.id,

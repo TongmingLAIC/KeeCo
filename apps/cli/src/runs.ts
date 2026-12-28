@@ -134,7 +134,7 @@ function numberOption(
   if (raw === undefined) return fallback;
   const value = Number(raw);
   if (!Number.isInteger(value) || value < min || value > max)
-    throw new Error(`${flag} expects an integer between ${min} and ${max}`);
+    throw new Error(`${flag} 需要 ${min} 到 ${max} 之间的整数。`);
   return value;
 }
 
@@ -160,7 +160,7 @@ export async function runsCommand(argv: string[], store: RunStore, scope: RunSco
   const runId = positional[0];
   if (!runId) throw new Error(USAGE);
   const run = await store.getRun(runId);
-  if (!run) throw new Error(`Run ${runId} not found`);
+  if (!run) throw new Error(`未找到运行 ${runId}。`);
   if (subcommand === 'show') {
     const calls = await store.listCalls(runId);
     const checkpoints = await store.listCheckpoints(runId, 50);

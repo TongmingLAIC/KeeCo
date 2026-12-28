@@ -124,7 +124,7 @@ export class OfficeHost extends Service implements DocumentRuntimeHost {
   ) {
     super(ctx, 'office');
     if (!options.store || !options.attachments || !options.installationAuthorizer)
-      throw new Error('Office Cordis plugin requires Document, attachments and authorization');
+      throw new Error('Office Cordis 插件需要 Document、附件与授权。');
     this.compute = options.computeFactory();
     this.service = new OfficeService({
       store: options.store,
@@ -153,7 +153,7 @@ export class OfficeHost extends Service implements DocumentRuntimeHost {
   }
 
   private enter<T>(work: () => Promise<T>): Promise<T> {
-    if (this.closing) return Promise.reject(new Error('Office Cordis plugin is closed'));
+    if (this.closing) return Promise.reject(new Error('Office Cordis 插件已关闭。'));
     const operation = Promise.resolve().then(work);
     this.inFlight.add(operation);
     void operation.finally(() => this.inFlight.delete(operation)).catch(() => {});
@@ -277,7 +277,7 @@ export class OfficeHost extends Service implements DocumentRuntimeHost {
       const attachment = await this.options.attachments.read(actor, attachmentId);
       const extension = attachment.name.split('.').at(-1)?.toLowerCase();
       if (!extension || !['pdf', 'docx', 'xlsx', 'pptx'].includes(extension))
-        throw new Error('Unsupported attachment format');
+        throw new Error('不支持的附件格式。');
       const format = extension as OfficeFormat;
       if (target && format !== 'pdf' && format !== 'xlsx')
         throw new Error(

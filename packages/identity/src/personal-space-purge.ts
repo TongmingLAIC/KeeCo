@@ -159,7 +159,7 @@ export async function purgePersonalBusinessData(
     if (table === 'mcp_intents') return `${alias}.facts->'scope'->>0 = $1`;
     if (table === 'usage_outbox') return `${alias}.event->>'tenantId' = $1`;
     if (tenantTables.has(table)) return `${alias}.tenant_id = $1`;
-    if (path.includes(table)) throw new Error(`Cyclic deletion ownership: ${table}`);
+    if (path.includes(table)) throw new Error(`删除归属存在循环：${table}`);
     const parents = foreignKeys.filter(
       (fk) => fk.child === table && selected.has(fk.parent) && fk.child !== fk.parent
     );
@@ -176,7 +176,7 @@ export async function purgePersonalBusinessData(
   const visiting = new Set<string>();
   const visit = (table: string) => {
     if (order.includes(table)) return;
-    if (visiting.has(table)) throw new Error(`Cyclic deletion dependency: ${table}`);
+    if (visiting.has(table)) throw new Error(`删除依赖存在循环：${table}`);
     visiting.add(table);
     for (const fk of foreignKeys)
       if (fk.parent === table && fk.child !== table && selected.has(fk.child)) visit(fk.child);

@@ -202,7 +202,7 @@ describe('Agent execution context integration', () => {
 
   it.each([
     ['context provider unavailable: private content', 'context_assembly_failed'],
-    ['Context assembly timed out', 'context_timeout'],
+    ['上下文组装超时。', 'context_timeout'],
     ['office_working_context_revision_mismatch', 'office_working_context_revision_mismatch']
   ])(
     'persists safe context diagnostics for %s without dispatching a model',
@@ -233,7 +233,7 @@ describe('Agent execution context integration', () => {
 
       const run = await store.getRun(runOf(submitted).id);
       expect(run?.status).toBe('failed');
-      expect(run?.failure).toEqual({ code: 'internal_error', message: 'Context assembly failed' });
+      expect(run?.failure).toEqual({ code: 'internal_error', message: '上下文组装失败。' });
       expect(await store.listCalls(runOf(submitted).id)).toEqual([]);
       const events = await store.listEvents(runOf(submitted).id, 0, 100);
       expect(events.events.find((event) => event.type === 'run.failed')?.payload).toEqual({

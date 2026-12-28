@@ -1321,7 +1321,7 @@ export class SqlRunLedger implements RunLedgerPort {
       );
       if (inserted.changes !== 1) {
         const existing = await this.readCorrelation(tx, ownership.runId, input.callId);
-        if (!existing) throw new Error(`correlation ${input.callId} vanished mid-transaction`);
+        if (!existing) throw new Error(`关联 ${input.callId} 在事务中途消失。`);
         return this.mapExisting(existing, ownership.writerFence, input);
       }
       const replaced = superseded?.intent as ModelDispatchInput | null | undefined;
@@ -2189,7 +2189,7 @@ export class SqlRunLedger implements RunLedgerPort {
           [input.runId, input.inputId]
         )
       ).rows[0];
-      if (!row) throw new Error(`run input ${input.inputId} vanished mid-transaction`);
+      if (!row) throw new Error(`运行输入 ${input.inputId} 在事务中途消失。`);
       const recorded = runInput(row);
       if (inserted.changes === 1)
         return {

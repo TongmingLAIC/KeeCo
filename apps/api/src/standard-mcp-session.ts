@@ -190,7 +190,7 @@ export class StandardMcpSession {
       principal.subject.kind !== 'user' ||
       principal.workspaceId !== this.workspaceId
     )
-      throw new Error('MCP session principal or selection invalid');
+      throw new Error('MCP 会话主体或选择无效。');
     const actor = {
       tenantId: principal.tenantId,
       subjectId: principal.subject.id,
@@ -202,12 +202,12 @@ export class StandardMcpSession {
           (row) => row.installation.id === installationId
         )
       : await this.service.inspect(actor, selection.installationId);
-    if (!snapshot) throw new Error('MCP installation unavailable');
+    if (!snapshot) throw new Error('MCP 安装不可用。');
     if (
       selection.versionPolicy === 'pinned' &&
       selection.controlVersion !== snapshot.installation.controlVersion
     )
-      throw new Error('MCP installation selection changed');
+      throw new Error('MCP 安装选择已变化。');
     selection = {
       ...selection,
       controlVersion: snapshot.installation.controlVersion,
@@ -217,7 +217,7 @@ export class StandardMcpSession {
       !selection.operations.length ||
       new Set(selection.operations).size !== selection.operations.length
     )
-      throw new Error('MCP operations required');
+      throw new Error('需要 MCP 操作。');
     const components = (
       await this.components(
         {
@@ -266,7 +266,7 @@ export class StandardMcpSession {
             a.principal.workspaceId === principal.workspaceId
         )
       );
-      if (!approval) throw new Error('MCP approval unavailable');
+      if (!approval) throw new Error('MCP 审批不可用。');
       const capability = `plugin.${standardMcpPluginKey(component.packageKey, component.componentId)}`;
       const declaration = describeMcpPluginCapability(component);
       const schema = mcpInterfaceSchemaDigest(component.tools);
@@ -302,7 +302,7 @@ export class StandardMcpSession {
     }
     const granted = components.flatMap((c) => c.tools.map((t) => `${c.componentId}#${t.name}`));
     if (selection.operations.some((op) => !granted.includes(op)) || !tools.length)
-      throw new Error('MCP selected tool unavailable');
+      throw new Error('MCP 所选工具不可用。');
     return tools;
   }
 }

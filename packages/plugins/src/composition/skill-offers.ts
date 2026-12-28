@@ -17,20 +17,19 @@ export function readSkillOffers(packageFile: URL): SkillOffer[] {
     if (!name.startsWith('./skill-offers/')) return [];
     const key = name.slice('./skill-offers/'.length);
     if (!/^[a-z0-9-]+$/.test(key) || target !== './src/modules/' + key + '/keeco.yaml')
-      throw new Error('Invalid skill offer path: ' + name);
+      throw new Error('技能提供路径无效：' + name);
     try {
       const manifest = new URL(target, packageFile);
       const content = readFileSync(manifest);
       const { root, resources } = parseManifest(content.toString('utf8'));
-      if (root !== 'Plugin/' + key) throw new Error('Unexpected skill offer root: ' + root);
+      if (root !== 'Plugin/' + key) throw new Error('意外的技能提供根目录：' + root);
       const paths = new Set<string>();
       for (const resource of resources.values()) {
         const icon = parseResourceIcon(resource.metadata.icon);
         if (icon && 'path' in icon) paths.add(icon.path);
         if (resource.kind === 'Skill') {
           const path = 'skills/' + resource.metadata.name + '/SKILL.md';
-          if (resource.spec.path !== path)
-            throw new Error('Unexpected skill path: ' + resource.spec.path);
+          if (resource.spec.path !== path) throw new Error('意外的技能路径：' + resource.spec.path);
           paths.add(path);
         }
       }
@@ -43,7 +42,7 @@ export function readSkillOffers(packageFile: URL): SkillOffer[] {
         !supply.components.length ||
         supply.components.some((part) => part.kind !== 'agent-skill')
       )
-        throw new Error('Expected a skill-only package: ' + name);
+        throw new Error('预期为仅含技能的包：' + name);
       return [{ key, scope: async () => 'user' as const, agentPlugin: supply }];
     } catch (error) {
       // Some host distributions omit optional plugin assets. Never offer a partial release.

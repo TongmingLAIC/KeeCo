@@ -99,7 +99,7 @@ export function bindAccountTool(
   const map = handlers.get(calls) ?? new Map<string, Handler>();
   handlers.set(calls, map);
   return entry.effect(() => {
-    if (map.has(permission.id)) throw new Error('Duplicate account operation: ' + id);
+    if (map.has(permission.id)) throw new Error('账号操作重复：' + id);
     map.set(permission.id, handler);
     return () => map.delete(permission.id);
   }, 'account tool ' + id);

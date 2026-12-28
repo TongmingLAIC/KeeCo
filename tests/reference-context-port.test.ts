@@ -329,9 +329,7 @@ it.each(['ordinary', 'native'] as const)(
       });
       const assembled = path === 'ordinary' ? h.service.assemble(fullRequest()) : h.native();
       const refusal = expect(assembled).rejects.toThrow(
-        path === 'ordinary'
-          ? 'Context contributor released'
-          : 'required context contributor references failed'
+        path === 'ordinary' ? '上下文贡献者已释放。' : '必需的上下文贡献者 references 失败。'
       );
       await started.promise;
       withdraw();
@@ -369,7 +367,7 @@ it.each(['identity', 'digest', 'duplicate', 'version'] as const)(
     });
     try {
       await expect(h.service.assemble(fullRequest())).rejects.toThrow(/reference_assembly/);
-      await expect(h.native()).rejects.toThrow('required context contributor references failed');
+      await expect(h.native()).rejects.toThrow('必需的上下文贡献者 references 失败。');
     } finally {
       await h.close();
     }
@@ -388,7 +386,7 @@ it('isolates identity from a mutating replacement composer and refuses the chang
       'reference_assembly_identity_mismatch'
     );
     expect(request.principal!.subject.id).toBe('user');
-    await expect(h.native()).rejects.toThrow('required context contributor references failed');
+    await expect(h.native()).rejects.toThrow('必需的上下文贡献者 references 失败。');
   } finally {
     await h.close();
   }
@@ -430,9 +428,7 @@ it('release cancels a replacement composer that ignores cancellation', async () 
   });
   try {
     const assembling = h.native();
-    const refusal = expect(assembling).rejects.toThrow(
-      'required context contributor references failed'
-    );
+    const refusal = expect(assembling).rejects.toThrow('必需的上下文贡献者 references 失败。');
     await started.promise;
     h.service.release();
     await refusal;
@@ -456,7 +452,7 @@ it('does not expose transcript data to an injected composer and requires sources
     ]);
     expect(() =>
       h.service.addContributor({ id: 'ignored', version: '1', contribute: async () => 'never' })
-    ).toThrow('Reference sources belong to the configured composer');
+    ).toThrow('引用来源属于已配置的组装器');
   } finally {
     await h.close();
   }
@@ -503,7 +499,7 @@ it('rejects a registration withdrawn while its adoption check is still pending',
     await entered.promise;
     dispose();
     finish.resolve();
-    await expect(validation).rejects.toThrow('Context reference registrations changed');
+    await expect(validation).rejects.toThrow('组装期间上下文引用注册已变化');
   } finally {
     finish.resolve();
     await h.close();
@@ -549,7 +545,7 @@ it('withdrawal also cancels ordinary composition while a historical strategy is 
       }
     });
     const assembling = service.assemble(fullRequest());
-    const refused = expect(assembling).rejects.toThrow('Context contributor released');
+    const refused = expect(assembling).rejects.toThrow('上下文贡献者已释放。');
     await entered.promise;
     withdraw();
     await refused;

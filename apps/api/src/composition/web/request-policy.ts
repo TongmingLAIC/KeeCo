@@ -12,7 +12,7 @@ export const webLoginProviders: readonly WebLoginProvider[] = loginProviders;
 const ids = new Set<string>();
 for (const { provider, mode, complete } of webLoginProviders) {
   if (!/^[a-z][a-z0-9-]*$/.test(provider) || ids.has(provider) || (complete && mode !== 'browser'))
-    throw new Error('Invalid web login provider: ' + provider);
+    throw new Error('Web 登录提供方无效：' + provider);
   ids.add(provider);
 }
 

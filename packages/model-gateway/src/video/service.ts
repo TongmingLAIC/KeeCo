@@ -864,7 +864,7 @@ export function startVideoGatewayPump(
     maxMs < baseMs ||
     maxMs > 86_400_000
   ) {
-    throw new Error('Invalid video gateway pump intervals');
+    throw new Error('视频网关泵间隔无效。');
   }
   let closed = false;
   let active: Promise<unknown> | undefined;

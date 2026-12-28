@@ -617,7 +617,7 @@ export function feishuProviderDefinition(
         const response = await fetch('https://open.feishu.cn/open-apis/authen/v1/user_info', {
           headers: { accept: 'application/json' }
         });
-        if (!response.ok) throw new Error(`feishu user_info returned ${response.status}`);
+        if (!response.ok) throw new Error(`飞书 user_info 返回 ${response.status}。`);
         const body = (await response.json()) as {
           code?: unknown;
           data?: { open_id?: unknown; name?: unknown; tenant_key?: unknown };
@@ -632,7 +632,7 @@ export function feishuProviderDefinition(
           typeof data.tenant_key !== 'string' ||
           !data.tenant_key
         )
-          throw new Error('feishu user_info returned no verified identity');
+          throw new Error('飞书 user_info 未返回已验证身份。');
         return {
           subject: data.open_id,
           label: typeof data.name === 'string' && data.name ? data.name : '飞书用户',

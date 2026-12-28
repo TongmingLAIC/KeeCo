@@ -122,7 +122,7 @@ describe('publication revisions', () => {
         ...captured,
         revisionDigest: `sha256:${hex('c')}`
       })
-    ).rejects.toThrow('Model publication revision integrity failure');
+    ).rejects.toThrow('模型发布修订完整性校验失败');
   });
 
   it('refuses a snapshot whose content no longer derives the stored digest', async () => {
@@ -133,7 +133,7 @@ describe('publication revisions', () => {
       [JSON.stringify({ ...pin(), catalogId: 'm_swapped' }), 'tenant-a', captured.revisionDigest]
     );
     await expect(store.read('tenant-a', captured.revisionDigest)).rejects.toThrow(
-      'Model publication revision integrity failure'
+      '模型发布修订完整性校验失败'
     );
   });
 
@@ -169,7 +169,7 @@ describe('publication revisions', () => {
       ]);
       const legacyStore = await openSqliteModelPublicationRevisionStore(legacy);
       await expect(legacyStore.read('tenant-a', captured.revisionDigest)).rejects.toThrow(
-        'Model publication revision integrity failure'
+        '模型发布修订完整性校验失败'
       );
     } finally {
       await legacy.close();

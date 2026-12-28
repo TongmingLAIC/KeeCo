@@ -14,11 +14,11 @@ export default {
           authorization: 'Bearer ' + config.token, ...(session ? { 'mcp-session-id': session } : {}) },
         body: JSON.stringify({ jsonrpc: '2.0', ...(notification ? {} : { id: ++sequence }), method, params })
       });
-      if (!response.ok) throw new Error('KeeCo resource access denied');
+      if (!response.ok) throw new Error('KeeCo 资源访问被拒绝。');
       session = response.headers.get('mcp-session-id') || session;
       if (notification) return;
       const value = await response.json();
-      if (value.error) throw new Error('KeeCo resource request failed');
+      if (value.error) throw new Error('KeeCo 资源请求失败。');
       return value.result;
     }
     function ready() {

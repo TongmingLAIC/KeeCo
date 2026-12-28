@@ -73,9 +73,9 @@ export async function acpCommand(args: string[], config: AppConfig): Promise<voi
   const configValue = flagValue(args.slice(1), 'value');
   const historySession = flagValue(args.slice(1), 'configuration-history');
   if (configId && (!cwd || configValue === undefined))
-    throw new Error('--set-config requires --cwd and --value');
+    throw new Error('--set-config 需要 --cwd 和 --value。');
   if (historySession && (cwd || configId || configValue))
-    throw new Error('--configuration-history cannot change configuration');
+    throw new Error('--configuration-history 不能修改配置。');
   const serveConfig = config.acp?.serve;
   if (!serveConfig) {
     throw new Error(

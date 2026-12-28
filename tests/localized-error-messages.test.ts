@@ -117,7 +117,19 @@ import { parseAgentSkill, parseStandaloneSkillPackage } from '@keeco/imports';
 import { SyncWatermarkWindow, decodeCursor, normalizeSyncSelection } from '@keeco/session';
 import { AutomationDispatcher, nextOccurrence } from '@keeco/automation';
 import { FakeKnowledgeEngine, RagflowKnowledgeEngine } from '@keeco/knowledge';
-import { decodePluginFiles } from '@keeco/plugin-platform/composition';
+import {
+  decodePluginFiles,
+  decodeCodeArchive,
+  stripCodeArchivePackage
+} from '@keeco/plugin-platform/composition';
+import { directoryStorage } from '@keeco/identity';
+import { parsePluginPackageMetadata } from '@keeco/contracts';
+import { composeToolCatalog } from '../packages/plugins/src/modules/catalog.js';
+import { readGraphResponse } from '../packages/plugins/src/modules/memory/client/useLibraryGraph.js';
+import { runOfficeCompute } from '../packages/office/src/compute.js';
+import { customMcpSupply } from '../apps/api/src/custom-mcp-connector.js';
+import { DesktopAgentRpc } from '../packages/plugins/src/modules/external-agents/desktop-rpc.js';
+import { transactionScope } from '../packages/storage/src/engine.js';
 import { runtimeGraph } from '../packages/plugin-platform/src/runtime-capabilities.js';
 import { assertRuntimeDependencies } from '../packages/plugin-platform/src/runtime-capabilities.js';
 import {
@@ -5190,7 +5202,7 @@ describe('localized plugin composition, harness and host route messages', () => 
 
     const saveSpy = vi
       .spyOn(SqlCompositionPublicationStore.prototype, 'save')
-      .mockRejectedValueOnce(new Error('Executable artifact pkg-a drifted'));
+      .mockRejectedValueOnce(new Error('可执行产物 pkg-a 已发生变化。'));
     closers.push(async () => saveSpy.mockRestore());
     const drifted = await app.inject({
       method: 'POST',
@@ -5305,9 +5317,9 @@ describe('localized plugin composition, harness and host route messages', () => 
       .mockResolvedValue(true);
     const publishSpy = vi
       .spyOn(SqlCompositionPublicationStore.prototype, 'publish')
-      .mockRejectedValueOnce(new Error('Published composition has no ready execution owner'))
-      .mockRejectedValueOnce(new Error('Published composition has no ready API admission owner'))
-      .mockRejectedValueOnce(new Error('Executable artifact pkg-a bytes changed'))
+      .mockRejectedValueOnce(new Error('已发布的组合没有就绪的执行所有者。'))
+      .mockRejectedValueOnce(new Error('已发布的组合没有就绪的 API 准入所有者。'))
+      .mockRejectedValueOnce(new Error('可执行产物 pkg-a 的字节内容已变化。'))
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({
         scope,
@@ -9509,5 +9521,112 @@ describe('localized skills, artifacts, sync, automation, channels and knowledge 
     expect(
       () => new RagflowKnowledgeEngine({ baseUrl: 'ftp://rag.local', apiKey: '', timeoutMs: 1 })
     ).toThrow('ragflow：base url 必须是绝对的 http(s) 端点。');
+  });
+});
+
+describe('localized remaining module messages', () => {
+  it('localizes trusted code archive and package identity failures', () => {
+    expect(() => decodeCodeArchive(Buffer.from('not-an-archive'))).toThrow(
+      '受信任代码归档缺少头部。'
+    );
+    expect(() => stripCodeArchivePackage([])).toThrow('代码归档路径未以包根为基准。');
+    expect(() =>
+      parsePluginPackageMetadata({
+        keeco: { runtime: { schemaVersion: 1, bundle: { patch: 'one.yml' } } },
+        dsh: { bundle: { patch: 'two.yml' } }
+      })
+    ).toThrow('keeco.runtime.bundle 与 dsh.bundle 冲突。');
+    expect(() => directoryStorage(undefined, 'SqlRoleDirectoryStore')).toThrow(
+      'SqlRoleDirectoryStore 需要事务句柄。'
+    );
+  });
+
+  it('localizes tool catalog and graph stream failures', async () => {
+    expect(() =>
+      composeToolCatalog([
+        { module: 'bad', entrypoint: 'not-a-package', owner: 'x', status: 'migrated', groups: [] }
+      ] as never)
+    ).toThrow('内置模块无效或重复：bad');
+    const response = new Response(null, {
+      status: 200,
+      headers: { 'content-type': 'application/json' }
+    });
+    await expect(
+      readGraphResponse(response, new AbortController().signal, () => {})
+    ).rejects.toThrow('缺少图谱响应。');
+  });
+
+  it('localizes office compute, custom MCP and desktop RPC refusals', async () => {
+    await expect(runOfficeCompute({ operation: 'validate-image' })).rejects.toThrow(
+      'office：需要图片内容。'
+    );
+    await expect(runOfficeCompute({ operation: 'inspect', format: 'pptx' })).rejects.toThrow(
+      'office：需要文档内容。'
+    );
+    await expect(
+      runOfficeCompute({
+        operation: 'render-pages',
+        format: 'pptx',
+        content: new Uint8Array([1])
+      })
+    ).rejects.toThrow('页面图片渲染需要 PDF 文档。');
+    const actor = {
+      tenantId: newEntityId(),
+      subjectId: newEntityId(),
+      subjectKind: 'user' as const
+    };
+    expect(() =>
+      customMcpSupply(actor, {
+        idempotencyKey: 'two-servers',
+        mcpServers: {
+          one: { type: 'streamable-http', url: 'https://one.invalid/mcp' },
+          two: { type: 'streamable-http', url: 'https://two.invalid/mcp' }
+        }
+      })
+    ).toThrow('需要恰好一个 MCP 服务器。');
+    expect(() =>
+      customMcpSupply(actor, {
+        idempotencyKey: 'sse',
+        mcpServers: { one: { type: 'sse', url: 'https://one.invalid/mcp' } }
+      })
+    ).toThrow('仅支持 Streamable HTTP 或 stdio 传输。');
+    const lines: string[] = [];
+    const stdin = { write: (line: string) => lines.push(line), on: () => {} };
+    const listeners: Array<(chunk: Buffer) => void> = [];
+    const stdout = {
+      on: (event: string, listener: (chunk: Buffer) => void) => {
+        if (event === 'data') listeners.push(listener);
+      }
+    };
+    void new DesktopAgentRpc({ stdin, stdout, wait: () => new Promise(() => {}) } as never, true);
+    for (const listener of listeners)
+      listener(
+        Buffer.from(
+          JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'host/unsupported', params: {} }) + '\n'
+        )
+      );
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(JSON.parse(lines[0]!)).toMatchObject({
+      id: 7,
+      error: { code: -32601, message: '不支持该宿主操作。' }
+    });
+  });
+
+  it('localizes ended storage transactions and invalid Cordis effects', async () => {
+    let leaked!: Parameters<Parameters<typeof transactionScope>[1]>[0];
+    await transactionScope(
+      {
+        now: async () => '2026-01-01T00:00:00.000Z',
+        query: async () => ({ rows: [], changes: 0 }),
+        batch: async () => [],
+        lock: async () => {},
+        guard: async () => []
+      },
+      async (tx) => {
+        leaked = tx;
+      }
+    );
+    await expect(leaked.query('SELECT 1')).rejects.toThrow('事务已结束。');
+    expect(() => new Context().effect(() => 123 as never)).toThrow('效果无效。');
   });
 });

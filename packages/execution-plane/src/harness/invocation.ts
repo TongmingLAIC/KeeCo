@@ -59,10 +59,7 @@ export function composeSignals(
   };
   for (const source of sources) forward(source);
   if (deadlineMs !== undefined) {
-    const timer = setTimeout(
-      () => controller.abort(new Error('invocation deadline exceeded')),
-      deadlineMs
-    );
+    const timer = setTimeout(() => controller.abort(new Error('调用超过时限。')), deadlineMs);
     controller.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
   }
   return controller.signal;

@@ -65,7 +65,5 @@ it('rejects credentialed, non-HTTP, and path-bearing proxy origins', async () =>
     'http://proxy.example.com:3128?query=1',
     'not a url'
   ])
-    await expect(load(base + `  proxy:\n    url: '${url}'\n`)).rejects.toThrow(
-      'Invalid configuration fields'
-    );
+    await expect(load(base + `  proxy:\n    url: '${url}'\n`)).rejects.toThrow('配置字段无效');
 });

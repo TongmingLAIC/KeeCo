@@ -364,7 +364,7 @@ describe('typed non-model recovery using the existing outbox flusher', () => {
     await closing;
     expect(writes).toBe(1);
     expect(await first).toBe(1);
-    await expect(flusher.flushOnce()).rejects.toThrow('closed');
+    await expect(flusher.flushOnce()).rejects.toThrow('已关闭');
   });
   it('normalizes before fingerprinting and refuses unknown authority/pricing fields', () => {
     expect(
@@ -452,8 +452,8 @@ describe('non-model metering assembly unit', () => {
       outcome: 'duplicate',
       state: 'recorded'
     });
-    await expect(metering.flusher.flushOnce()).rejects.toThrow('closed');
-    expect(() => metering.start()).toThrow('closed');
+    await expect(metering.flusher.flushOnce()).rejects.toThrow('已关闭');
+    expect(() => metering.start()).toThrow('已关闭');
   });
   it('shares one identity authority between the domain adapter path and replay, and rejects non-ledgers', async () => {
     const ledger = new InMemoryUsageStore();
@@ -472,7 +472,7 @@ describe('non-model metering assembly unit', () => {
         } as unknown as NonModelUsageLedger)
     ).toThrow(NonModelUsageError);
     expect(() => new NonModelUsageMetering(ledger, { batchSize: 0 })).toThrow(
-      'invalid usage outbox bounds'
+      '用量发件箱边界无效。'
     );
   });
 });

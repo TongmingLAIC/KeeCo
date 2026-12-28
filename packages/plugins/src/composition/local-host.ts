@@ -29,7 +29,7 @@ export function sessionPluginSelectionPolicy(packageKey: string) {
   for (const resolve of policies) {
     const policy = resolve(packageKey);
     if (!policy) continue;
-    if (selected) throw new Error('Duplicate Session selection policy: ' + packageKey);
+    if (selected) throw new Error('会话选择策略重复：' + packageKey);
     selected = policy;
   }
   return selected;

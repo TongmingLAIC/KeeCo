@@ -80,7 +80,7 @@ export async function assemblePluginPlatform(
         'SELECT tenant_id FROM plugin_installations WHERE id=$1 AND revoked_at IS NULL',
         [request.installationId]
       );
-      if (!row.rows[0]) throw new Error('installation services require a live installation');
+      if (!row.rows[0]) throw new Error('安装服务需要存活的安装记录。');
       const tenantId = row.rows[0].tenant_id;
       const installationId = request.installationId!;
       const name = 'plugin.' + nativePluginKey(installationId);

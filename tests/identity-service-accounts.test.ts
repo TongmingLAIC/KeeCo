@@ -208,10 +208,10 @@ describe('service account governance (C1)', () => {
       const handle = tx as unknown as Parameters<typeof world.store.create>[1];
       await expect(
         world.store.create({ ...baseInput, ownerUserId: 'manager' }, handle)
-      ).rejects.toThrow('transaction handle required by SqlServiceAccountStore');
+      ).rejects.toThrow('SqlServiceAccountStore 需要事务句柄。');
       await expect(
         world.store.update('id0000000000', { ...baseInput, ownerUserId: 'manager' }, handle)
-      ).rejects.toThrow('transaction handle required by SqlServiceAccountStore');
+      ).rejects.toThrow('SqlServiceAccountStore 需要事务句柄。');
     }
     expect(await world.store.list(TENANT)).toEqual([]);
   });

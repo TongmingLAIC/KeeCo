@@ -72,7 +72,7 @@ export class LocalOwnerPrincipalFacet implements PrincipalFacet {
 
   async view(principal: Principal): Promise<PrincipalView> {
     if (principal.kind !== 'local-owner')
-      throw new Error('local-owner principal facet can only describe local-owner principals');
+      throw new Error('本地所有者主体 facet 只能描述本地所有者主体。');
     const owners = (await this.ownerFacts()) ?? {
       ownerId: principal.ownerId,
       deviceId: principal.deviceId,

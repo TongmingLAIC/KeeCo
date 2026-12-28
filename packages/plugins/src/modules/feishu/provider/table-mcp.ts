@@ -107,7 +107,7 @@ async function writeSheet(
         receipt.updatedColumns !== columns ||
         receipt.updatedCells !== rows * columns
       )
-        throw new Error('Unconfirmed Feishu sheet write');
+        throw new Error('飞书表格写入未确认。');
       return receipt;
     }
   };
@@ -214,7 +214,7 @@ function checkRecords(value: unknown, count: number, expected?: string[], deleti
     .parse(value);
   const actual = new Set(receipt.records.map((r) => r.record_id));
   if (actual.size !== count || expected?.some((id) => !actual.has(id)))
-    throw new Error('Unconfirmed Feishu batch write');
+    throw new Error('飞书批量写入未确认。');
   return receipt;
 }
 

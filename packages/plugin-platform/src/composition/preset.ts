@@ -18,8 +18,8 @@ function freezeData(value: unknown, ancestors = new Set<object>()): void {
       Object.getPrototypeOf(value) !== Object.prototype &&
       Object.getPrototypeOf(value) !== null)
   )
-    throw new Error('Composition revisions require plain serializable configuration');
-  if (ancestors.has(value)) throw new Error('Composition revisions cannot contain cycles');
+    throw new Error('组合修订需要可序列化的普通配置。');
+  if (ancestors.has(value)) throw new Error('组合修订不能包含循环引用。');
   ancestors.add(value);
   for (const child of Object.values(value)) freezeData(child, ancestors);
   ancestors.delete(value);
@@ -32,7 +32,7 @@ export function createCompositionRevision(
   base: readonly CompositionEntry[],
   patches: readonly CompositionPatch[] = []
 ): CompositionRevision {
-  if (!id.trim() || id.length > 160) throw new Error('Composition revision requires an id');
+  if (!id.trim() || id.length > 160) throw new Error('组合修订需要标识。');
   const revision = { id, entries: composeProfile(base, patches) };
   freezeData(revision);
   return revision;
@@ -52,10 +52,8 @@ export function createCompositionPlugin(
   const snapshot = createCompositionRevision(revision.id, revision.entries);
   const modules = new Map<string, PluginRegistration>();
   for (const registration of registrations) {
-    if (registration.id !== undefined)
-      throw new Error('Preset registrations describe modules, not instances');
-    if (modules.has(registration.name))
-      throw new Error(`Duplicate trusted module ${registration.name}`);
+    if (registration.id !== undefined) throw new Error('预设注册描述的是模块，不是实例。');
+    if (modules.has(registration.name)) throw new Error(`受信任模块 ${registration.name} 重复。`);
     modules.set(registration.name, {
       name: registration.name,
       plugin: registration.plugin,
@@ -66,9 +64,9 @@ export function createCompositionPlugin(
     .filter((entry) => !entry.disabled)
     .map((entry) => {
       const registration = modules.get(entry.name);
-      if (!registration) throw new Error(`No trusted plugin registered for ${entry.name}`);
+      if (!registration) throw new Error(`未找到为 ${entry.name} 注册的受信任插件。`);
       if (registration.config !== undefined && !('config' in entry))
-        throw new Error(`Preset config must be declared in the revision: ${entry.id}`);
+        throw new Error(`预设配置必须在修订中声明：${entry.id}。`);
       return { ...registration, id: entry.id };
     });
   return {

@@ -339,7 +339,7 @@ export function ownsExecution(
   engine: Pick<StorageEngine, 'executionScope'>,
   column: string
 ): { sql: string; params: EngineValue[] } {
-  if (!SCOPED_COLUMN.test(column)) throw new Error(`Invalid storage identifier: ${column}`);
+  if (!SCOPED_COLUMN.test(column)) throw new Error(`存储标识符无效：${column}`);
   return engine.executionScope === null
     ? { sql: `(${column} IS NULL)`, params: [] }
     : { sql: `(${column} IS NOT NULL AND ${column} = ?)`, params: [engine.executionScope] };
@@ -510,21 +510,21 @@ export function defineTable<const T extends TableDefinition>(table: T): T {
     ...indexes.map((index) => index.name),
     ...referenced
   ])
-    if (!IDENTIFIER.test(name)) throw new Error(`Invalid storage identifier: ${name}`);
+    if (!IDENTIFIER.test(name)) throw new Error(`存储标识符无效：${name}`);
   for (const column of referenced)
     if (!Object.hasOwn(table.columns, column))
-      throw new Error(`${table.name} constrains or indexes an undeclared column: ${column}`);
+      throw new Error(`${table.name} 约束或索引了未声明的列：${column}`);
   for (const index of indexes)
-    if (index.columns.length === 0) throw new Error(`Index ${index.name} names no column`);
+    if (index.columns.length === 0) throw new Error(`索引 ${index.name} 未指定列。`);
   if (new Set(indexes.map((index) => index.name)).size !== indexes.length)
-    throw new Error(`${table.name} declares two indexes with one name`);
+    throw new Error(`${table.name} 声明了两个同名索引。`);
   for (const [name, column] of Object.entries(table.columns)) {
     const { precision, scale } = column;
     const sized = precision !== undefined || scale !== undefined;
     if (column.type !== 'decimal' ? sized : !validDecimal(precision, scale))
-      throw new Error(`Invalid precision and scale on ${table.name}.${name}`);
+      throw new Error(`${table.name}.${name} 的精度和标度无效。`);
     if (column.generated && column.primaryKey)
-      throw new Error(`${table.name}.${name} cannot be both generated and a primary key`);
+      throw new Error(`${table.name}.${name} 不能同时是生成列和主键。`);
   }
   return table;
 }
@@ -696,7 +696,7 @@ export async function transactionScope<T>(
       );
     const result = tail.then(async () => {
       if (state === 'ended')
-        throw new StorageEngineError('engine_transaction_ended', 'The transaction has ended');
+        throw new StorageEngineError('engine_transaction_ended', '事务已结束。');
       if (failed)
         throw new StorageEngineError(
           'engine_transaction_aborted',
@@ -969,9 +969,9 @@ export function sqliteEngine(driver: SqliteEngineDriver): StorageEngine {
     tryCoordinate: (key, work) =>
       driver.tryCoordinate
         ? driver.tryCoordinate(key, work)
-        : Promise.reject(new Error('This SQLite driver cannot try a key without waiting')),
+        : Promise.reject(new Error('此 SQLite 驱动无法在不等待的情况下尝试键。')),
     async describe(table) {
-      if (!IDENTIFIER.test(table)) throw new Error(`Invalid storage identifier: ${table}`);
+      if (!IDENTIFIER.test(table)) throw new Error(`存储标识符无效：${table}`);
       // Hidden 2 and 3 are virtual and stored generated columns; 1 is a virtual table's hidden column.
       const { rows } = await query(
         `SELECT name, type, "notnull", pk, hidden FROM pragma_table_xinfo(?) WHERE hidden <> 1`,
@@ -986,7 +986,7 @@ export function sqliteEngine(driver: SqliteEngineDriver): StorageEngine {
       }));
     },
     async indexes(table, options) {
-      if (!IDENTIFIER.test(table)) throw new Error(`Invalid storage identifier: ${table}`);
+      if (!IDENTIFIER.test(table)) throw new Error(`存储标识符无效：${table}`);
       const { rows } = await query(
         `SELECT l.name, l."unique" AS is_unique, l.partial, i.name AS column_name
            FROM pragma_index_list(?) AS l, pragma_index_info(l.name) AS i

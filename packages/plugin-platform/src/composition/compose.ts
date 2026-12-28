@@ -8,29 +8,28 @@ export type CompositionPatch = Omit<ProfileLayer['patches'][number], 'insert'> &
 };
 
 function validateEntry(entry: CompositionEntry): void {
-  if (typeof entry.id !== 'string' || entry.id === '')
-    throw new Error('Composition entry requires an id');
+  if (typeof entry.id !== 'string' || entry.id === '') throw new Error('组合条目需要标识。');
   if (entry.id.includes(':') || Object.hasOwn(Object.prototype, entry.id))
-    throw new Error(`Composition entry ${entry.id} is not a local Loader instance id`);
+    throw new Error(`组合条目 ${entry.id} 不是本地 Loader 实例标识。`);
   if (typeof entry.name !== 'string' || entry.name === '')
-    throw new Error(`Composition entry ${entry.id} requires a package name`);
+    throw new Error(`组合条目 ${entry.id} 需要包名。`);
   if (entry.name.startsWith('cordis:'))
-    throw new Error(`Composition entry ${entry.id} cannot use a cordis: name`);
+    throw new Error(`组合条目 ${entry.id} 不能使用 cordis: 名称。`);
   if (entry.disabled != null && typeof entry.disabled !== 'boolean')
-    throw new Error(`Composition entry ${entry.id} requires a boolean disabled flag`);
+    throw new Error(`组合条目 ${entry.id} 的 disabled 必须是布尔值。`);
   if (entry.isolate != null) {
     if (!entry.isolate || typeof entry.isolate !== 'object' || Array.isArray(entry.isolate))
-      throw new Error(`Composition entry ${entry.id} requires an isolation map`);
+      throw new Error(`组合条目 ${entry.id} 需要隔离映射。`);
     for (const [key, value] of Object.entries(entry.isolate)) {
       if (!key || !(value === true || (typeof value === 'string' && value.length > 0)))
-        throw new Error(`Composition entry ${entry.id} has invalid service isolation`);
+        throw new Error(`组合条目 ${entry.id} 的服务隔离无效。`);
     }
   }
   for (const key of Object.keys(entry)) {
     if (
       !['id', 'name', 'config', 'disabled', 'isolate', 'group', 'inject', 'intercept'].includes(key)
     )
-      throw new Error(`Unsupported composition entry field ${key}`);
+      throw new Error(`不支持的组合条目字段 ${key}。`);
   }
 }
 
@@ -54,7 +53,7 @@ export function composeProfile(
   ]);
   if (compiled.diagnostics.length)
     throw new Error(
-      `Composition patch refused: ${compiled.diagnostics.map((item) => item.message).join('; ')}`
+      `组合补丁被拒绝：${compiled.diagnostics.map((item) => item.message).join('; ')}`
     );
   return compiled.entries.map((entry) => {
     const result: CompositionEntry = {

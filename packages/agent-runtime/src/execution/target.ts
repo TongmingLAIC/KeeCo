@@ -402,7 +402,7 @@ export class LocalTrustedTarget implements ExecutionTarget {
             },
             error: {
               code: 'provider_truncated',
-              message: 'model provider truncated the completion'
+              message: '模型提供方截断了补全内容。'
             }
           });
         const output: Record<string, unknown> = { ...response };
@@ -439,7 +439,7 @@ export class LocalTrustedTarget implements ExecutionTarget {
             : {}),
           error: {
             code: isProviderHttpError(error) ? error.code : 'model_error',
-            message: error instanceof Error ? error.message : 'model failed'
+            message: error instanceof Error ? error.message : '模型失败'
           }
         });
       } finally {
@@ -455,7 +455,7 @@ export class LocalTrustedTarget implements ExecutionTarget {
       return receipt(command, 'failed', {
         error: {
           code: 'capability_not_executable',
-          message: `Capability ${command.capabilityId} is not executable on ${this.id}; untrusted execution requires the isolated host`
+          message: `能力 ${command.capabilityId} 不能在 ${this.id} 上执行；不受信任的执行需要隔离宿主。`
         }
       });
     const sideEffect = capabilitySideEffect(capability, command.input);
@@ -469,7 +469,7 @@ export class LocalTrustedTarget implements ExecutionTarget {
       return receipt(command, 'failed', {
         error: {
           code: error instanceof Error ? error.message.slice(0, 60) : 'tool_failed',
-          message: error instanceof Error ? error.message : 'tool failed'
+          message: error instanceof Error ? error.message : '工具失败'
         },
         effectReport: { sideEffect, completed: false }
       });

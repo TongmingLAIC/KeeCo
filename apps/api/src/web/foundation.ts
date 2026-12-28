@@ -39,9 +39,9 @@ export async function composeFoundation(d: Entry) {
     options.publishedCompositionId &&
     !/^sha256:[0-9a-f]{64}$/.test(options.publishedCompositionId)
   )
-    throw new Error('Published API requires an exact SHA-256 publication ID');
+    throw new Error('已发布的 API 需要精确的 SHA-256 发布标识。');
   if (options.publishedCompositionId && (!config.database || !config.artifacts))
-    throw new Error('Published API requires database and artifact storage');
+    throw new Error('已发布的 API 需要数据库和产物存储。');
   // The process entrypoint has a ten-second final watchdog. Resource owners
   // receive a smaller shared budget so app.close() can identify the exact
   // overdue owner and fail before the process-level fence fires.
@@ -110,7 +110,7 @@ export async function composeFoundation(d: Entry) {
             level: 'error',
             component: 'storage',
             name: 'connection.failed',
-            message: 'Database connection failed; details withheld'
+            message: '数据库连接失败；详情已隐去。'
           });
         },
         config.runtime.authority

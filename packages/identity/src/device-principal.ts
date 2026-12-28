@@ -54,9 +54,8 @@ export class DevicePrincipalFacet implements PrincipalFacet {
   }
 
   async view(principal: Principal): Promise<never> {
-    if (principal.kind !== 'device')
-      throw new Error('device principal facet can only describe device principals');
-    throw new Error('device principal has no user-facing view');
+    if (principal.kind !== 'device') throw new Error('设备主体 facet 只能描述设备主体。');
+    throw new Error('设备主体没有面向用户的视图。');
   }
 }
 

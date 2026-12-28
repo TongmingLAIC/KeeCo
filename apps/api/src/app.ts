@@ -97,7 +97,7 @@ const MOUNT_STAGES: ReadonlySet<Stage> = new Set([
 export async function buildApp(config: AppConfig, options: BuildAppOptions = {}) {
   if (config.database || config.personal || config.storage) {
     if (selectApplicationStorage(config).engine !== 'postgresql')
-      throw new Error('This composition requires the PostgreSQL adapter');
+      throw new Error('此组合需要 PostgreSQL 适配器。');
   }
   const startupCleanup = new ApiStartupCleanup();
   return startHost({

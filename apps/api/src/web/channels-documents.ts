@@ -45,7 +45,7 @@ export async function composeChannelsAndDocuments(d: CatalogsScope) {
           attachments: documentAttachments,
           authorizeActor: async (actor: DocumentActor): Promise<boolean> => {
             if (!identity || !roleDirectory) {
-              throw new Error('Document subject authority unavailable');
+              throw new Error('文档主体授权不可用。');
             }
             // The current Host wire actor is explicitly a USER. Do not guess a
             // service identity or substitute the operator if that user is absent.

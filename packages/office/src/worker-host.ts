@@ -98,14 +98,14 @@ const MAX_PART_BYTES = 64 * 1024 * 1024;
 const baseHost = {
   sha256(data) { return createHash('sha256').update(data).digest('hex'); },
   inflate(data, method) {
-    if (method !== 8) throw new Error('Unsupported zip compression method ' + method + '.');
+    if (method !== 8) throw new Error('不支持的 zip 压缩方式 ' + method + '。');
     return new Uint8Array(inflateRawSync(data, { maxOutputLength: MAX_PART_BYTES }));
   }
 };
 function withAssets(host, assets) {
   return { ...host, asset(id) {
     const bytes = assets[id];
-    if (!bytes) throw new Error('office: asset ' + id + ' is not authorized for this invocation');
+    if (!bytes) throw new Error('office：产物 ' + id + ' 未获本次调用授权。');
     return bytes;
   } };
 }
@@ -191,23 +191,22 @@ export class ComputeHost {
 
   /** Runs one pure kernel computation on a first-party worker thread. */
   run<T>(job: ComputeJob, signal?: AbortSignal): Promise<T> {
-    if (this.disposed) return Promise.reject(new Error('office: compute host is disposed'));
-    if (signal?.aborted)
-      return Promise.reject(new Error('office: compute aborted before admission'));
+    if (this.disposed) return Promise.reject(new Error('office：计算宿主已释放。'));
+    if (signal?.aborted) return Promise.reject(new Error('office：计算在准入前已中止。'));
     if (this.queue.length >= this.queueLimit)
-      return Promise.reject(new Error('office: compute queue is full'));
+      return Promise.reject(new Error('office：计算队列已满。'));
     const startedAt = Date.now();
     const perCompute = this.computeTimeoutMs;
     const window = this.serviceWindowMs;
     return new Promise<T>((resolve, reject) => {
       const executeNow = (): void => {
         if (this.disposed) {
-          reject(new Error('office: compute host is disposed'));
+          reject(new Error('office：计算宿主已释放。'));
           return;
         }
         const remaining = Math.min(perCompute, startedAt + window - Date.now());
         if (remaining <= 0) {
-          reject(new Error('office: compute deadline expired while queued'));
+          reject(new Error('office：排队期间计算时限已过。'));
           return;
         }
         this.execute(
@@ -223,7 +222,7 @@ export class ComputeHost {
         const index = this.queue.findIndex((entry) => entry.run === executeNow);
         if (index >= 0) {
           this.queue.splice(index, 1);
-          reject(new Error('office: compute aborted while queued'));
+          reject(new Error('office：计算在排队时已中止。'));
         }
       };
       if (this.live.size < this.maxWorkers) executeNow();
@@ -241,13 +240,13 @@ export class ComputeHost {
     if (this.drainPromise) return this.drainPromise;
     this.disposed = true;
     const queued = this.queue.splice(0);
-    for (const entry of queued) entry.reject(new Error('office: compute host is disposed'));
+    for (const entry of queued) entry.reject(new Error('office：计算宿主已释放。'));
     const exits: Promise<void>[] = [];
     for (const entry of this.live) {
       exits.push(this.terminateEntry(entry));
     }
     for (const job of this.active.values()) {
-      job.reject(new Error('office: compute host is disposed'));
+      job.reject(new Error('office：计算宿主已释放。'));
       clearTimeout(job.timer);
       job.signal?.removeEventListener('abort', job.onAbort);
     }
@@ -295,8 +294,8 @@ export class ComputeHost {
         const aborted = job.signal?.aborted === true;
         if (this.disposed || aborted) {
           const reason = this.disposed
-            ? new Error('office: compute host is disposed')
-            : new Error('office: compute aborted');
+            ? new Error('office：计算宿主已释放。')
+            : new Error('office：计算已中止。');
           void exit.then(() => job.reject(reason));
         } else if (message.ok) {
           void exit.then(() => job.resolve(message.result));
@@ -304,7 +303,7 @@ export class ComputeHost {
           const error =
             typeof message.code === 'string' && message.code !== ''
               ? new KernelComputeError(message.code, String(message.message ?? 'unknown'))
-              : new Error(`office: kernel compute failed: ${String(message.message ?? 'unknown')}`);
+              : new Error(`office：内核计算失败：${String(message.message ?? '未知')}`);
           void exit.then(() => job.reject(error));
         }
       }
@@ -320,7 +319,7 @@ export class ComputeHost {
         owned.push(job);
       }
       const exit = this.terminateEntry(entry);
-      const failure = new Error(`office: compute worker crashed: ${error.message}`);
+      const failure = new Error(`office：计算 worker 崩溃：${error.message}`);
       void exit.then(() => {
         for (const job of owned) job.reject(failure);
       });
@@ -331,7 +330,7 @@ export class ComputeHost {
         this.active.delete(id);
         clearTimeout(job.timer);
         job.signal?.removeEventListener('abort', job.onAbort);
-        job.reject(new Error('office: compute worker exited unexpectedly'));
+        job.reject(new Error('office：计算 worker 意外退出。'));
       }
       this.live.delete(entry);
       resolveExited();
@@ -365,16 +364,15 @@ export class ComputeHost {
       });
     };
     const onTimeout = (): void => {
-      finish(new Error('office: compute exceeded its time budget and was terminated'));
+      finish(new Error('office：计算超出时间预算，已被终止。'));
     };
     const timer = setTimeout(() => {
-      if (Date.now() >= windowDeadline)
-        finish(new Error('office: compute exceeded the service window and was terminated'));
+      if (Date.now() >= windowDeadline) finish(new Error('office：计算超出服务窗口，已被终止。'));
       else onTimeout();
     }, remaining);
     timer.unref();
     const onAbort = (): void => {
-      finish(new Error('office: compute aborted'));
+      finish(new Error('office：计算已中止。'));
     };
     signal?.addEventListener('abort', onAbort, { once: true });
     this.active.set(id, {

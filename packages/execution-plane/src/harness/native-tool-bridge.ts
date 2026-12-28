@@ -769,7 +769,7 @@ export function registerNativeTools(
 ): () => void {
   const tools = ctx.get('tools') as
     { register(definition: ToolDefinition): () => void } | undefined;
-  if (!tools) throw new Error('generation has no live tool runtime for native tools');
+  if (!tools) throw new Error('代次没有用于原生工具的活跃工具运行时。');
   const disposers: (() => void)[] = [];
   try {
     for (const definition of definitions) disposers.push(tools.register(definition));

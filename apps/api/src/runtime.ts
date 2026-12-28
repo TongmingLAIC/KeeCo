@@ -122,7 +122,7 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
             level: 'info',
             component: 'cordis',
             name: 'scope.activated',
-            message: 'Official Cordis foundation scope activated'
+            message: '官方 Cordis 基础作用域已激活。'
           });
           return () => {
             released = true;
@@ -131,7 +131,7 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
               level: 'info',
               component: 'cordis',
               name: 'scope.released',
-              message: 'Foundation effect release acknowledged'
+              message: '基础效果释放已确认。'
             });
           };
         }, 'keeco-foundation-observer');
@@ -161,7 +161,7 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
     agentContextFiber = fibers.get('keeco-agent-context');
     for (const id of start.extraFiberIds) {
       const fiber = fibers.get(id);
-      if (!fiber) throw new Error(`Platform runtime module ${id} did not mount`);
+      if (!fiber) throw new Error(`平台运行时模块 ${id} 未挂载。`);
       extraFibers.push(fiber);
     }
     const monitor = context.monitor;
@@ -223,18 +223,16 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
           };
           await release(() => foundationFiber!.dispose());
           // Official Fiber disposal can resolve even when an effect failed.
-          if (!released)
-            failures.push(new Error('Foundation resource release was not acknowledged'));
+          if (!released) failures.push(new Error('基础资源释放未得到确认。'));
           await release(() => agentContextFiber!.dispose());
-          if (!agentContext.released)
-            failures.push(new Error('Agent context service release was not acknowledged'));
+          if (!agentContext.released) failures.push(new Error('Agent 上下文服务释放未得到确认。'));
           await release(() => monitorFiber!.dispose());
           // Reverse mount order: domain adapters before the storage owner,
           // so the single SQLite database closes after its borrowers.
           for (const fiber of [...extraFibers].reverse()) await release(() => fiber.dispose());
           await release(() => composition!.dispose());
           await release(() => context.fiber.dispose());
-          if (failures.length) throw new AggregateError(failures, 'Platform Cordis cleanup failed');
+          if (failures.length) throw new AggregateError(failures, '平台 Cordis 清理失败。');
         })().catch((error) => {
           closing = undefined;
           throw error;
@@ -265,7 +263,7 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
     if (releaseFailures.length || loaderFailures.length)
       throw new AggregateError(
         [error, ...releaseFailures, ...loaderFailures.map((result) => result.reason)],
-        'Platform Cordis activation failed and cleanup was incomplete',
+        '平台 Cordis 激活失败且清理不完整。',
         { cause: error }
       );
     throw error;
@@ -339,7 +337,7 @@ export async function createLocalPlatformRuntime(
     extraModules: registrations,
     local: true,
     extraFiberIds: registrations.map((registration) => {
-      if (!registration.id) throw new Error(`Missing Cordis fiber id: ${registration.name}`);
+      if (!registration.id) throw new Error(`缺少 Cordis fiber 标识：${registration.name}。`);
       return registration.id;
     }),
     monitorCapacity: options.monitorCapacity,

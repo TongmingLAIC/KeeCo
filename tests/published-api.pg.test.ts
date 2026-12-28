@@ -99,7 +99,7 @@ it.skipIf(!existsSync(resolve('.local/test-database.yaml')))(
       await publications.save(drifted);
       await expect(
         buildApp(config, { publishedCompositionId: drifted.publicationId })
-      ).rejects.toThrow('does not match the published entries');
+      ).rejects.toThrow('与已发布条目不匹配');
       const scope = executionCompositionScope(config.runtime.tenantId, config.runtime.workspaceId);
       expect(
         (

@@ -76,7 +76,7 @@ export class KernelRoutes implements KernelPort<'routes'> {
   }
 
   connect(target: KernelRouteTarget): void {
-    if (this.target) throw new Error('kernel routes are already connected');
+    if (this.target) throw new Error('内核路由已连接。');
     for (const entry of this.mounted) entry.withdraw = target.add(entry.route);
     this.target = target;
   }
@@ -86,7 +86,7 @@ export class KernelRoutes implements KernelPort<'routes'> {
     if (!path.startsWith('/api/v1/')) throw new Error(`route ${path} is outside /api/v1/`);
     for (const { route } of this.mounted)
       if (route.operation === operation || shape(route) === shape(contract))
-        throw new Error(`route ${contract.method} ${path} is already mounted`);
+        throw new Error(`路由 ${contract.method} ${path} 已挂载。`);
     const route: ServedRoute = {
       ...contract,
       handler: async (source, input) => {
@@ -138,8 +138,7 @@ export class KernelRoutes implements KernelPort<'routes'> {
                 );
               const serving = { calls, handler };
               if (stated.get(operation) === shape(contract)) {
-                if (this.serving.has(operation))
-                  throw new Error(`route ${operation} is already mounted`);
+                if (this.serving.has(operation)) throw new Error(`路由 ${operation} 已挂载。`);
                 this.serving.set(operation, serving);
                 undo.push(() => this.serving.delete(operation));
               } else {

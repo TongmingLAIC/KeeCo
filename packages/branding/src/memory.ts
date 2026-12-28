@@ -69,18 +69,18 @@ export class MemoryBrandingTx implements BrandingTx {
   private settled = false;
 
   stage(op: () => void): void {
-    if (this.settled) throw new Error('memory branding transaction already settled');
+    if (this.settled) throw new Error('内存品牌事务已结算。');
     this.ops.push(op);
   }
 
   commit(): void {
-    if (this.settled) throw new Error('memory branding transaction already settled');
+    if (this.settled) throw new Error('内存品牌事务已结算。');
     this.settled = true;
     for (const op of this.ops) op();
   }
 
   discard(): void {
-    if (this.settled) throw new Error('memory branding transaction already settled');
+    if (this.settled) throw new Error('内存品牌事务已结算。');
     this.settled = true;
     this.ops.length = 0;
   }
@@ -88,7 +88,7 @@ export class MemoryBrandingTx implements BrandingTx {
 
 function requireMemoryTx(tx: BrandingTx): MemoryBrandingTx {
   if (!(tx instanceof MemoryBrandingTx)) {
-    throw new Error('foreign transaction handle passed to the in-memory branding store');
+    throw new Error('外部事务句柄被传给内存品牌存储。');
   }
   return tx;
 }

@@ -399,7 +399,7 @@ describe('createHostDelegationDirectory credential mapping (unit)', () => {
     if (!endpoint?.credential) throw new Error('credential provider missing on routed endpoint');
     expect(await endpoint.credential.credential()).toEqual({
       kind: 'unavailable',
-      reason: 'no outbound enrollment toward this target'
+      reason: '没有面向该目标的出站登记。'
     });
   });
 

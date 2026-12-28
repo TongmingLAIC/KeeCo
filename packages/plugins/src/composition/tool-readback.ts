@@ -16,9 +16,9 @@ for (const entry of entries) {
     !Number.isSafeInteger(entry.maxCharacters) ||
     entry.maxCharacters < entry.defaultCharacters
   )
-    throw new Error('Invalid readback limits');
+    throw new Error('回读限制无效。');
   for (const tool of entry.tools) {
-    if (pages.has(tool)) throw new Error('Duplicate tool readback: ' + tool);
+    if (pages.has(tool)) throw new Error('工具回读重复：' + tool);
     pages.set(tool, entry);
   }
 }

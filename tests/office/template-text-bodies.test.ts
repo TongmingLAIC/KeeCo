@@ -66,7 +66,7 @@ it('fills all body frames of an actual template page atomically without changing
   ]) {
     const invalid = structuredClone(plan);
     invalid.slides[0]!.textBodies![0]!.elementId = elementId;
-    expect(() => pptxEngine.compose(content, invalid, host)).toThrow('textBodies target');
+    expect(() => pptxEngine.compose(content, invalid, host)).toThrow('textBodies 目标');
   }
   const duplicate = structuredClone(plan);
   duplicate.slides[0]!.textBodies![1]!.elementId = issues.elementId;

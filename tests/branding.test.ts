@@ -683,7 +683,7 @@ describe('memory transaction boundary', () => {
       store.updateProfile('host-a', profileCommand(), ACTOR.userId, {
         brandingTx: 'branding-tx'
       } as never)
-    ).rejects.toThrow('foreign transaction handle');
+    ).rejects.toThrow('外部事务句柄');
   });
 });
 

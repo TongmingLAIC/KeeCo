@@ -30,11 +30,10 @@ export function writeNodeCredential(
   box: SecretsBox
 ): void {
   const claims = nodeCredentialClaimsSchema.parse(credential.claims);
-  if (credential.secret.length < 32) throw new Error('Malformed node credential');
+  if (credential.secret.length < 32) throw new Error('节点凭据格式错误。');
   const aad = aadFor(claims);
   const ciphertext = box.encrypt(credential.secret, aad);
-  if (box.decrypt(ciphertext, aad) !== credential.secret)
-    throw new Error('Credential sealing failed');
+  if (box.decrypt(ciphertext, aad) !== credential.secret) throw new Error('凭据封存失败。');
   const temp = `${path}.${randomBytes(12).toString('hex')}.tmp`;
   let fd: number | undefined;
   try {
@@ -67,7 +66,7 @@ export function readNodeCredential(path: string, box: SecretsBox): NodeCredentia
   if (file['version'] === 1 && typeof file['ciphertext'] === 'string') {
     const opened = box.decryptWithKeyInfo(file['ciphertext'], aadFor(claims));
     const credential = { claims, secret: opened.plaintext };
-    if (credential.secret.length < 32) throw new Error('Malformed node credential');
+    if (credential.secret.length < 32) throw new Error('节点凭据格式错误。');
     if (opened.keyId !== box.activeKeyId) writeNodeCredential(path, credential, box);
     return credential;
   }
@@ -76,7 +75,7 @@ export function readNodeCredential(path: string, box: SecretsBox): NodeCredentia
     typeof file['secret'] !== 'string' ||
     file['secret'].length < 32
   )
-    throw new Error('Malformed node credential; original file preserved');
+    throw new Error('节点凭据格式错误；原文件已保留。');
   const credential = { claims, secret: file['secret'] };
   writeNodeCredential(path, credential, box);
   return credential;

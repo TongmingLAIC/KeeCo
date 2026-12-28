@@ -4,7 +4,7 @@ const METHOD_DEFLATE = 8;
 export const nodeZipHost: ZipHost = {
   inflate(data, method, expectedBytes) {
     if (method !== METHOD_DEFLATE) {
-      throw new Error(`Unsupported zip compression method ${method}.`);
+      throw new Error(`不支持的 zip 压缩方式 ${method}。`);
     }
     const maxOutputLength =
       expectedBytes !== undefined && Number.isSafeInteger(expectedBytes) && expectedBytes >= 0

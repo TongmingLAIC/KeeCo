@@ -334,7 +334,7 @@ it('distinguishes two installation scopes and rejects ambiguous concurrent selec
     described
   );
   await expect(session.compose(user, metadata[0]!.sessionExecution!.selection)).rejects.toThrow(
-    'MCP selected tool unavailable'
+    'MCP 所选工具不可用。'
   );
   h.mcpPermission.allowed = true;
   const selections = documents.map((document) => document.sessionExecution!.selection);

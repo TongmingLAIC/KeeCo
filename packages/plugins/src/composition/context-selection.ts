@@ -17,7 +17,7 @@ const providers = new Map<string, ContextSelection>();
 const selectors: readonly ContextSelection[] = contributions;
 for (const selector of selectors) {
   if (!/^[\w.-]+$/.test(selector.id) || providers.has(selector.id))
-    throw new Error('Invalid or duplicate reference selector: ' + selector.id);
+    throw new Error('引用选择器无效或重复：' + selector.id);
   providers.set(selector.id, selector);
 }
 

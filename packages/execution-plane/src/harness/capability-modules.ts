@@ -152,8 +152,7 @@ function deferPort<T extends object>(): { port: T; resolve(value: T): void } {
   let current: T | undefined;
   const port = new Proxy({} as T, {
     get(_target: T, property: string | symbol): unknown {
-      if (!current)
-        throw new Error(`deferred capability port ${String(property)} used before binding`);
+      if (!current) throw new Error(`延迟能力端口 ${String(property)} 在绑定前被使用。`);
       const value = Reflect.get(current as object, property, current);
       return typeof value === 'function'
         ? (value as (...args: unknown[]) => unknown).bind(current)

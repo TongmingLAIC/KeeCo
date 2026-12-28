@@ -35,8 +35,7 @@ export function loginEventWriter(pool: Pool): LoginEventWriter {
       [event.userId ?? null, event.accountId ?? null, event.email?.trim().toLowerCase() ?? '']
     );
     const subject = subjects.rows.length === 1 ? subjects.rows[0] : undefined;
-    if (event.result === 'success' && !subject)
-      throw new Error('Authenticated login audit subject is unavailable');
+    if (event.result === 'success' && !subject) throw new Error('已认证登录审计主体不可用。');
     await pool.query(
       `INSERT INTO login_events(id,tenant_id,user_id,account_id,email,outcome,method,surface,reason,ip,user_agent,request_id,failure_count,remaining_attempts)
        VALUES($1,$2,$3,$4,$5,$6,$7,'app',$8,$9,$10,$11,$12,$13)`,

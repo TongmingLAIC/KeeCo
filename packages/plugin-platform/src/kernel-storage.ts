@@ -51,7 +51,7 @@ export class KernelStorage implements KernelPort<'storage'> {
   ) {}
 
   connect(target: KernelStorageTarget): void {
-    if (this.target) throw new Error('kernel storage is already connected');
+    if (this.target) throw new Error('内核存储已连接。');
     this.target = target;
   }
 
@@ -100,7 +100,7 @@ export class KernelStorage implements KernelPort<'storage'> {
       },
       collection: <T extends JsonObject>(name: string): Collection<T> => {
         if (!/^[a-z][a-z0-9-]{0,63}$/.test(name))
-          throw new TypeError(`collection ${name} is not a lower-case name`);
+          throw new TypeError(`集合 ${name} 不是小写名称。`);
         const aad = (owner: string, id: string, revision: number) =>
           new TextEncoder().encode(
             JSON.stringify(['kernel-plugin-record', plugin, owner, name, id, revision])
@@ -151,10 +151,9 @@ export class KernelStorage implements KernelPort<'storage'> {
             }),
           put: (call, id, value, revision) =>
             sealed(call, async (query, owner, vault) => {
-              if (!id || id.length > 200)
-                throw new TypeError('A record id has 1 to 200 characters.');
+              if (!id || id.length > 200) throw new TypeError('记录标识需为 1 到 200 个字符。');
               const text = JSON.stringify(value);
-              if (text.length > MAX_RECORD) throw new TypeError('A record holds at most 1 MB.');
+              if (text.length > MAX_RECORD) throw new TypeError('单条记录最多 1 MB。');
               const next = (revision ?? 0) + 1;
               const ciphertext = vault.encrypt(text, aad(owner.id, id, next));
               const now = new Date().toISOString();

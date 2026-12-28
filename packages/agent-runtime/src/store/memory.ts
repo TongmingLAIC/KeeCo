@@ -581,7 +581,7 @@ export class InMemoryRunStore implements RunStore {
         return { outcome: 'rejected', reason: 'duplicate' };
       if (driverCommitBudgetExceeded(run, input)) return { outcome: 'rejected', reason: 'budget' };
       if (input.checkpoint && this.checkpoints.has(input.checkpoint.id))
-        throw new Error(`Checkpoint ${input.checkpoint.id} already exists`);
+        throw new Error(`检查点 ${input.checkpoint.id} 已存在。`);
       const { patch, now } = input;
       if (patch.status) run.status = patch.status;
       if (patch.driverState !== undefined) run.driverState = patch.driverState;
@@ -782,7 +782,7 @@ export class InMemoryRunStore implements RunStore {
 
   private taskIdForRun(runId: string): string {
     for (const task of this.tasks.values()) if (task.runId === runId) return task.id;
-    throw new Error(`Run ${runId} has no task`);
+    throw new Error(`运行 ${runId} 没有任务。`);
   }
 
   async listCalls(
@@ -1074,7 +1074,7 @@ export class InMemoryRunStore implements RunStore {
   }): Promise<ApplyReceiptResult> {
     return this.transaction(() => {
       const attempt = this.attempts.get(input.attemptId);
-      if (!attempt) throw new Error('Attempt not found');
+      if (!attempt) throw new Error('未找到该尝试。');
       const call = this.calls.get(attempt.callId)!;
       const run = this.runs.get(attempt.runId)!;
       if (attempt.status !== 'in-flight') {
@@ -1132,11 +1132,11 @@ export class InMemoryRunStore implements RunStore {
           call.status = 'failed';
           call.error = input.receipt.error
             ? { ...input.receipt.error }
-            : { code: 'unknown', message: 'Failed' };
+            : { code: 'unknown', message: '执行失败。' };
           break;
         case 'timed-out':
           call.status = 'failed';
-          call.error = { code: 'timed_out', message: 'Attempt timed out' };
+          call.error = { code: 'timed_out', message: '尝试已超时。' };
           break;
         case 'canceled':
           call.status = 'canceled';
@@ -1148,7 +1148,7 @@ export class InMemoryRunStore implements RunStore {
           call.status = 'unknown';
           call.error = input.receipt.error
             ? { ...input.receipt.error }
-            : { code: 'external_unknown', message: 'No terminal evidence for the external effect' };
+            : { code: 'external_unknown', message: '没有该外部效果的最终证据。' };
           break;
       }
       call.updatedAt = input.now;
@@ -1389,7 +1389,7 @@ export class InMemoryRunStore implements RunStore {
           call.status = run.status === 'canceling' ? 'canceled' : 'failed';
           call.error = {
             code: 'tool_approval_rejected',
-            message: call.approval.refusal ?? 'Tool call was rejected'
+            message: call.approval.refusal ?? '工具调用被拒绝。'
           };
           call.updatedAt = input.now;
           this.emit(run.id, 'call.failed', { callId: call.id, code: call.error.code }, input.now);
@@ -1431,7 +1431,7 @@ export class InMemoryRunStore implements RunStore {
           run.status = 'failed';
           run.failure = {
             code: 'unknown_side_effect',
-            message: `Call ${call.id} expired with unknown external side effect`
+            message: `调用 ${call.id} 已过期，其外部副作用未知。`
           };
           run.updatedAt = input.now;
           this.emit(run.id, 'run.failed', { code: run.failure.code }, input.now);
@@ -1459,14 +1459,14 @@ export class InMemoryRunStore implements RunStore {
         }
         if (decision === 'fail-run') {
           call.status = 'failed';
-          call.error = { code: 'deadline_exceeded', message: 'Run deadline exceeded' };
+          call.error = { code: 'deadline_exceeded', message: '运行已超过时限。' };
           call.updatedAt = input.now;
           assertTransition(run.status, 'failed');
           run.status = 'failed';
           run.failure = {
             code: 'budget_exhausted',
             message:
-              'Run deadline exceeded; declare a larger submission.budget.runDeadlineMs for this lane to continue longer'
+              '运行已超过时限；请为此通道声明更大的 submission.budget.runDeadlineMs 以继续运行。'
           };
           run.updatedAt = input.now;
           this.emit(run.id, 'run.failed', { code: run.failure.code }, input.now);
@@ -1479,7 +1479,7 @@ export class InMemoryRunStore implements RunStore {
         }
         if (!checkAttemptBudget(run, call, input.now).ok) {
           call.status = 'failed';
-          call.error = { code: 'attempt_budget', message: 'Attempt budget exhausted' };
+          call.error = { code: 'attempt_budget', message: '尝试预算已耗尽。' };
           call.updatedAt = input.now;
           this.emit(run.id, 'call.settled', { callId: call.id, outcome: 'failed' }, input.now);
           return {

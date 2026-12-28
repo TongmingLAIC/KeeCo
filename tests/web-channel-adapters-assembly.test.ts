@@ -106,7 +106,7 @@ describe('assembleChannelAdapters', () => {
     expect(h.mountedAll).toEqual([[]]);
     await expect(
       harness({ pool: null, channelAdapters: [adapter, adapter] }).assemble()
-    ).rejects.toThrow('Duplicate connector channel');
+    ).rejects.toThrow('连接器渠道重复');
   });
 
   it('replaces production plugins with explicit test adapters', async () => {

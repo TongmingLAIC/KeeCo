@@ -22,7 +22,7 @@ it('refuses to report an unresolved Cordis dependency as an active installation'
     digest
   } as PluginPackageRecord;
   await expect(activator.activate(pkg, {} as PluginInstallationRecord)).rejects.toThrow(
-    'did not reach active state'
+    '未达到激活状态'
   );
   expect(root.registry.size).toBe(0);
 });

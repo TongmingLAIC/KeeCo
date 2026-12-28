@@ -89,7 +89,7 @@ export function createExecutionScopedTarget(
       let releaseFailure: unknown;
       try {
         await fiber.dispose();
-        if (!released) throw new Error('Execution plugin Cordis scope was not released');
+        if (!released) throw new Error('执行插件 Cordis 作用域未释放。');
         emit({ kind: 'released', scope: scopeName, capabilityId: command.capabilityId });
       } catch (cause) {
         releaseFailure = cause;

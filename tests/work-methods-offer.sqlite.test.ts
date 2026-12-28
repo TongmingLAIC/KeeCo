@@ -35,7 +35,7 @@ it('can start without optional skill bundles and rejects aliases outside the dec
     await declare('./src/modules/absent/keeco.yaml');
     expect(readSkillOffers(file)).toEqual([]);
     await declare('./src/modules/other/keeco.yaml');
-    expect(() => readSkillOffers(file)).toThrow('Invalid skill offer path');
+    expect(() => readSkillOffers(file)).toThrow('技能提供路径无效');
   } finally {
     await rm(root, { recursive: true, force: true });
   }

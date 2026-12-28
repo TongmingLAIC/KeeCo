@@ -141,7 +141,7 @@ export function registerPluginCompositionPublicationRoutes(
       try {
         await store.save(locked);
       } catch (cause) {
-        if (cause instanceof Error && cause.message.includes('Executable artifact'))
+        if (cause instanceof Error && cause.message.includes('可执行产物'))
           throw pluginFail.conflict('可执行产物元数据已变化。');
         throw cause;
       }
@@ -184,11 +184,11 @@ export function registerPluginCompositionPublicationRoutes(
           apiOwner
         );
       } catch (cause) {
-        if (cause instanceof Error && cause.message.includes('no ready execution owner'))
+        if (cause instanceof Error && cause.message.includes('没有就绪的执行所有者'))
           throw pluginFail.conflict('此发布版本没有就绪的执行节点。');
-        if (cause instanceof Error && cause.message.includes('no ready API admission owner'))
+        if (cause instanceof Error && cause.message.includes('没有就绪的 API 准入所有者'))
           throw pluginFail.conflict('API 准入节点尚未准备好此发布版本。');
-        if (cause instanceof Error && cause.message.includes('Executable artifact'))
+        if (cause instanceof Error && cause.message.includes('可执行产物'))
           throw pluginFail.conflict('可执行产物字节校验失败。');
         throw cause;
       }

@@ -7,7 +7,7 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
  * inspect/render extras under `result` (capabilities reads `view.result`).
  */
 export function officeHttpEnvelope(payload: unknown): Record<string, unknown> {
-  if (!isPlainRecord(payload)) throw new Error('office: service returned a non-object result');
+  if (!isPlainRecord(payload)) throw new Error('office：服务返回了非对象结果。');
   const { documentId, version, digest, format, sourceName, metadata, proposals, ...rest } = payload;
   const inspect = isPlainRecord(metadata) ? metadata : undefined;
   const generation = rest['generation'] ?? inspect?.['generation'];

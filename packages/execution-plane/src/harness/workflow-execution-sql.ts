@@ -126,7 +126,7 @@ export class SqlWorkflowExecutionStore implements WorkflowExecutionStore {
     filter: WorkflowExecutionListFilter = {}
   ) {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)
-      throw new Error('Invalid workflow list limit');
+      throw new Error('工作流列表上限无效。');
     const values: EngineValue[] = [tenantId, userId];
     const predicates = ['e.tenant_id=?', 'e.created_by=?'];
     if (filter.beforeId) {

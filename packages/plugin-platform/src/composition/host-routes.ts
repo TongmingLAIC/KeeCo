@@ -145,8 +145,7 @@ export function serveKernelRoutes(app: FastifyInstance, routes: KernelRoutes): v
   });
   routes.connect({
     add({ method, path }) {
-      if (app.hasRoute({ method, url: path }))
-        throw new Error(`route ${method} ${path} belongs to the host`);
+      if (app.hasRoute({ method, url: path })) throw new Error(`路由 ${method} ${path} 属于宿主。`);
       return () => {};
     }
   });

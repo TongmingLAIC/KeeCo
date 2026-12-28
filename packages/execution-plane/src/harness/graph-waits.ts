@@ -95,7 +95,7 @@ export class GraphWaitInteractions {
     const timeoutAt = now.getTime() + config.timeoutSeconds * 1000;
     const notBeforeAt = now.getTime() + (duration ?? 0) * 1000;
     if (!(timeoutAt <= 8.64e15) || !(notBeforeAt <= 8.64e15))
-      throw new Error('workflow time limit is not a valid date');
+      throw new Error('工作流时限不是有效日期。');
     const deadline = new Date(
       Math.min(
         timeoutAt,

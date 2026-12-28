@@ -405,8 +405,7 @@ export class TeamSpaceService {
       SELECT $1,id FROM identity_roles WHERE code=$2 AND NOT deleted`,
       [userId, owner ? 'tenant_admin' : 'member']
     );
-    if (result.rowCount !== 1)
-      throw new Error('Role directory changed during team membership update');
+    if (result.rowCount !== 1) throw new Error('团队成员更新期间角色目录已变化。');
     await client.query(
       `UPDATE identity_users u SET roles=(SELECT jsonb_agg(r.code ORDER BY r.code)
       FROM identity_user_roles ur JOIN identity_roles r ON r.id=ur.role_id WHERE ur.user_id=u.id) WHERE u.id=$1`,

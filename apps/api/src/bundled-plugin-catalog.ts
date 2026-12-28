@@ -67,7 +67,7 @@ export function bundledPluginCatalog(
   const pins = new Map(published?.profile.artifacts.map((pin) => [pin.name, pin]) ?? []);
   return rows.map((row) => {
     const key = bundledProductKey(row.id);
-    if (seen.has(key)) throw new Error(`Duplicate market projection for ${key}`);
+    if (seen.has(key)) throw new Error(`市场投影重复：${key}`);
     seen.add(key);
     const display = bundledPluginMetadata.get(key) ?? {
       name: '未命名插件',

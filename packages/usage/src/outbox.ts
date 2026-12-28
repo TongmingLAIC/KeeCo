@@ -148,14 +148,14 @@ export class UsageOutboxFlusher<Event = UsageEventInput> {
       this.batchSize < 1 ||
       this.batchSize > 1000
     )
-      throw new Error('invalid usage outbox bounds');
+      throw new Error('用量发件箱边界无效。');
   }
 
   private readonly onError: ((message: string) => void) | undefined;
 
   /** One replay pass. Returns the number of entries delivered. */
   flushOnce(): Promise<number> {
-    if (this.closed) return Promise.reject(new Error('usage outbox closed'));
+    if (this.closed) return Promise.reject(new Error('用量发件箱已关闭。'));
     if (this.inFlight) return this.inFlight;
     const task = this.flushBatch().finally(() => {
       if (this.inFlight === task) this.inFlight = null;
@@ -207,9 +207,9 @@ export class UsageOutboxFlusher<Event = UsageEventInput> {
   }
 
   start(intervalMs = 5_000): void {
-    if (this.closed) throw new Error('usage outbox closed');
+    if (this.closed) throw new Error('用量发件箱已关闭。');
     if (!Number.isInteger(intervalMs) || intervalMs < 1 || intervalMs > 3600000)
-      throw new Error('invalid usage outbox interval');
+      throw new Error('用量发件箱间隔无效。');
     if (this.timer) return;
     this.timer = setInterval(() => {
       if (this.running) return;

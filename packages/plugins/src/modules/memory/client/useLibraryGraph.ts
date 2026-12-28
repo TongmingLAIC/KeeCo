@@ -24,14 +24,14 @@ export async function readGraphResponse(
   const streamed =
     response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() === mediaType;
   const reader = response.body?.getReader();
-  if (!reader) throw new Error('Missing graph response');
+  if (!reader) throw new Error('缺少图谱响应。');
   const decoder = new TextDecoder('utf-8', { fatal: true });
   let pending = '';
   let lineBytes = 0;
   let received = 0;
   let result: Overview | undefined;
   const accept = async (line: string) => {
-    if (result) throw new Error('Unexpected frame after graph result');
+    if (result) throw new Error('图谱结果之后出现意外帧。');
     const message = frame.parse(JSON.parse(line));
     if ('error' in message)
       throw await apiErrorFromResponse(
@@ -51,14 +51,13 @@ export async function readGraphResponse(
       signal.throwIfAborted();
       if (done) break;
       received += value.byteLength;
-      if (received > (streamed ? streamLimit : frameLimit))
-        throw new Error('Graph response exceeds limit');
+      if (received > (streamed ? streamLimit : frameLimit)) throw new Error('图谱响应超出上限。');
       let start = 0;
       while (start < value.byteLength) {
         const end = streamed ? value.indexOf(10, start) : -1;
         const next = end < 0 ? value.byteLength : end;
         lineBytes += next - start;
-        if (lineBytes > frameLimit) throw new Error('Graph frame exceeds limit');
+        if (lineBytes > frameLimit) throw new Error('图谱帧超出上限。');
         pending += decoder.decode(value.subarray(start, next), { stream: end < 0 });
         if (end < 0) break;
         if (pending.trim()) await accept(pending);
@@ -71,7 +70,7 @@ export async function readGraphResponse(
     signal.throwIfAborted();
     if (!streamed) return overview.parse(JSON.parse(pending));
     if (pending.trim()) await accept(pending);
-    if (!result) throw new Error('Graph stream ended before its result');
+    if (!result) throw new Error('图谱流在结果返回前结束。');
     return result;
   } finally {
     signal.removeEventListener('abort', abort);

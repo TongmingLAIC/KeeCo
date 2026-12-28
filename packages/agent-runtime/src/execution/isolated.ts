@@ -229,7 +229,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
       sideEffect: 'external-unknown',
       ...(entry.description ? { description: entry.description } : {}),
       run: () => {
-        throw new Error('sandbox capabilities execute through the isolated host');
+        throw new Error('沙箱能力需通过隔离宿主执行。');
       }
     };
   }
@@ -251,7 +251,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
       return baseReceipt(command, 'failed', {
         error: {
           code: 'capability_not_registered',
-          message: `Capability ${command.capabilityId} is not registered on ${this.id}`
+          message: `能力 ${command.capabilityId} 未在 ${this.id} 上注册。`
         },
         effectReport: { sideEffect: 'external-unknown', completed: false }
       });
@@ -260,7 +260,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
       return baseReceipt(command, 'failed', {
         error: {
           code: 'capability_version_mismatch',
-          message: `Capability ${command.capabilityId} was dispatched at ${command.capabilityVersion} but ${this.id} registered ${version}`
+          message: `能力 ${command.capabilityId} 以版本 ${command.capabilityVersion} 派发，但 ${this.id} 注册的是 ${version}。`
         },
         effectReport: { sideEffect: 'external-unknown', completed: false }
       });
@@ -276,10 +276,8 @@ export class IsolatedProcessTarget implements ExecutionTarget {
           error: {
             code: 'isolation_unavailable',
             message:
-              `Untrusted capability ${command.capabilityId} was not executed: the configured ` +
-              `isolation mode '${this.isolation}' is a same-user process boundary, not a security ` +
-              `sandbox. Register first-party code with trust: 'trusted', or run on a platform ` +
-              `with OS isolation support (macOS) using sandbox.isolation: 'os'.`
+              `不受信任的能力 ${command.capabilityId} 未执行：配置的隔离模式 '${this.isolation}' 只是同用户进程边界，` +
+              `不是安全沙箱（process boundary）。请以 trust: 'trusted' 注册一方代码，或在支持 OS 隔离的平台（macOS）上使用 sandbox.isolation: 'os'。`
           },
           effectReport: { sideEffect: 'external-unknown', completed: false }
         });
@@ -295,7 +293,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
       return baseReceipt(command, 'failed', {
         error: {
           code: 'sandbox_protocol',
-          message: `call input exceeds the ${this.maxMessageBytes}-byte protocol limit`
+          message: `调用输入超过 ${this.maxMessageBytes} 字节的协议限制。`
         },
         effectReport: { sideEffect: 'external-unknown', completed: false }
       });
@@ -320,7 +318,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
       return baseReceipt(command, 'failed', {
         error: {
           code: 'sandbox_unavailable',
-          message: error instanceof Error ? clip(error.message, 160) : 'isolated host unavailable'
+          message: error instanceof Error ? clip(error.message, 160) : '隔离宿主不可用。'
         },
         effectReport: { sideEffect: 'external-unknown', completed: false }
       });
@@ -368,7 +366,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
       return baseReceipt(command, 'failed', {
         error: {
           code: 'sandbox_unavailable',
-          message: error instanceof Error ? clip(error.message, 160) : 'isolated host unavailable'
+          message: error instanceof Error ? clip(error.message, 160) : '隔离宿主不可用。'
         },
         effectReport: { sideEffect: 'external-unknown', completed: false }
       });
@@ -405,7 +403,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
     return baseReceipt(command, 'canceled', {
       error: {
         code: 'sandbox_canceled',
-        message: `sandbox call for ${command.capabilityId} was canceled before completion; its effect is unknown and it must not be blindly repeated`
+        message: `${command.capabilityId} 的沙箱调用在完成前被取消，其效果未知，不能盲目重试。`
       },
       effectReport: { sideEffect: 'external-unknown', completed: false }
     });
@@ -428,12 +426,12 @@ export class IsolatedProcessTarget implements ExecutionTarget {
     const session = this.trustedSession;
     this.trustedSession = null;
     if (session) {
-      this.failPending(session, 'sandbox_interrupted', 'isolated host shut down');
+      this.failPending(session, 'sandbox_interrupted', '隔离宿主已关闭。');
       session.tearingDown = true;
       const cleanup = await this.killTree(session.child, 'shutdown');
       if (!cleanup.released) {
         throw new Error(
-          `isolated host close did not confirm containment (${cleanup.reason ?? 'unknown'}) remaining=${cleanup.remainingPids.join(',')}`
+          `隔离宿主关闭时未能确认隔离（${cleanup.reason ?? 'unknown'}），剩余进程=${cleanup.remainingPids.join(',')}`
         );
       }
     }
@@ -498,7 +496,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
     if (!channel) {
       this.onChildDead(session, 'spawn_failed', 'fd 3 was not piped to the isolated host');
       void this.killTree(child, 'spawn_failed');
-      throw new Error('fd 3 was not piped to the isolated host');
+      throw new Error('文件描述符 3 未管道到隔离宿主。');
     }
     channel.setEncoding('utf8');
     channel.on('data', (chunk: string) => this.onChannelData(session, chunk));
@@ -674,7 +672,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
         return {
           id: record.id,
           outcome: 'failed',
-          error: { code: 'output_limit_exceeded', message: 'Host refused an oversized tool result' }
+          error: { code: 'output_limit_exceeded', message: '宿主拒绝了过大的工具结果。' }
         };
       return {
         id: record.id,
@@ -717,7 +715,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
         outcome: 'failed',
         error: {
           code: 'sandbox_protocol',
-          message: `call input exceeds the ${this.maxMessageBytes}-byte protocol limit`
+          message: `调用输入超过 ${this.maxMessageBytes} 字节的协议限制。`
         }
       });
     return new Promise<CallResponse>((resolve) => {
@@ -732,7 +730,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
             outcome: 'failed',
             error: {
               code: 'sandbox_timeout',
-              message: `isolated execution exceeded ${timeoutMs}ms and was killed`
+              message: `隔离执行超过 ${timeoutMs}ms 已被终止。`
             }
           });
         });
@@ -746,7 +744,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
         resolve({
           id,
           outcome: 'failed',
-          error: { code: 'sandbox_unavailable', message: 'isolated host stopped accepting calls' }
+          error: { code: 'sandbox_unavailable', message: '隔离宿主已停止接受调用。' }
         });
       }
     });
@@ -778,7 +776,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
   private onChildDead(session: HostSession, reason: string, detail: string): void {
     if (session.tearingDown) return; // expected around kills; exit was awaited there
     session.tearingDown = true;
-    session.rejectReady?.(new Error(`isolated host unavailable (${reason}): ${detail}`));
+    session.rejectReady?.(new Error(`隔离宿主不可用（${reason}）：${detail}`));
     this.clearReady(session);
     this.failPending(session, 'sandbox_crashed', clip(`(${reason}) ${detail}`, 160));
     if (this.trustedSession === session) this.trustedSession = null;

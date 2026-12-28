@@ -55,7 +55,7 @@ it('keeps a prompt stream open while returning a host denial on a separate POST,
       for (let i = 0; i < frame.length; i += 113) events!.write(frame.subarray(i, i + 113));
     } else {
       expect(message.id).toBe(0);
-      expect(message.error).toEqual({ code: -32000, message: 'KeeCo resource access denied' });
+      expect(message.error).toEqual({ code: -32000, message: 'KeeCo 资源访问被拒绝。' });
       res.writeHead(202);
       res.end();
       prompt!.end(

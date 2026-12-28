@@ -161,7 +161,7 @@ describe.skipIf(!hasDatabase)('O06 execution worker (PostgreSQL)', () => {
         config: { ...config, database: null },
         trustedLocal: true
       })
-    ).rejects.toThrow(/requires database/);
+    ).rejects.toThrow(/需要.*数据库/);
   });
 
   it('refuses a published worker without an exact fenced owner before opening resources', async () => {
@@ -190,7 +190,7 @@ describe.skipIf(!hasDatabase)('O06 execution worker (PostgreSQL)', () => {
             ExecutionWorkerOptions['compositionAdmission']
           >
         })
-      ).rejects.toThrow('Published execution worker requires an exact fenced composition owner');
+      ).rejects.toThrow('已发布的执行 worker 需要精确且带栅栏的组合所有者。');
     }
   });
 
@@ -200,7 +200,7 @@ describe.skipIf(!hasDatabase)('O06 execution worker (PostgreSQL)', () => {
       artifacts: { directory: '/tmp/keeco-cordis-required' }
     });
     await expect(composeExecutionWorker({ context: new Context(), config })).rejects.toThrow(
-      /Cordis Office mount/u
+      /Cordis Office 挂载/u
     );
   });
 

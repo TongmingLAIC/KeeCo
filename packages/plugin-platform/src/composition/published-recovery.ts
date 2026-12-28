@@ -219,7 +219,7 @@ export class PublishedCodeRecovery {
         if (deploymentPinPackages.has(dependencyPackage)) continue;
         if (!this.staged.has(dependencyPackage))
           throw new Error(
-            `Publication ${this.options.publicationId} is missing pinned first-party package ${dependencyPackage} required by ${staged.packageName}; re-stage the publication with its full closure`
+            `发布 ${this.options.publicationId} 缺少 ${staged.packageName} 所需的锁定一方包 ${dependencyPackage}；请以完整闭包重新暂存该发布。`
           );
       }
     }
@@ -242,7 +242,7 @@ export class PublishedCodeRecovery {
           const existing = this.staged.get(packageName)!;
           if (existing.digest !== pin.digest)
             throw new Error(
-              `Publication ${this.options.publicationId} pins ${packageName} at two digests (${existing.digest.slice(0, 18)}, ${pin.digest.slice(0, 18)}); the closure is inconsistent`
+              `发布 ${this.options.publicationId} 以两个不同摘要（${existing.digest.slice(0, 18)}、${pin.digest.slice(0, 18)}）锁定 ${packageName}，闭包不一致。`
             );
           continue;
         }
@@ -298,9 +298,7 @@ export class PublishedCodeRecovery {
           if (dependency.startsWith('@keeco/')) continue;
           const previous = ambient.get(dependency)?.version;
           if (previous !== undefined && previous !== version)
-            throw new Error(
-              `Publication declares incompatible host dependencies ${dependency}@${previous} and ${version}`
-            );
+            throw new Error(`发布声明了不兼容的宿主依赖 ${dependency}@${previous} 与 ${version}。`);
           ambient.set(dependency, { version, dependent: packageName });
         }
       }
@@ -313,7 +311,7 @@ export class PublishedCodeRecovery {
         const expected = exactDependency(dependency, declared)!;
         if (hostManifest.name !== expected.name || hostManifest.version !== expected.version)
           throw new Error(
-            `Host provides ${dependency}@${String(hostManifest.version)}; the publication pins bytes built against ${declared}. The host instance is incompatible — refuse rather than substitute.`
+            `宿主提供 ${dependency}@${String(hostManifest.version)}，但发布锁定的是针对 ${declared} 构建的字节，宿主实例不兼容，拒绝替换。`
           );
         const link = join(nodeModules, ...dependency.split('/'));
         await mkdir(dirname(link), { recursive: true });
@@ -363,9 +361,9 @@ export class PublishedCodeRecovery {
     }
     const bytes = Buffer.concat(chunks);
     if (record.digest !== null && record.digest !== pin.digest)
-      throw new Error(`Executable artifact ${pin.name} drifted`);
+      throw new Error(`可执行产物 ${pin.name} 已发生变化。`);
     if (`sha256:${hash.digest('hex')}` !== pin.digest || bytes.byteLength !== record.sizeBytes)
-      throw new Error(`Executable artifact ${pin.name} bytes changed`);
+      throw new Error(`可执行产物 ${pin.name} 的字节内容已变化。`);
     return bytes;
   }
 
@@ -381,11 +379,11 @@ export class PublishedCodeRecovery {
     const staged = this.staged.get(packageName);
     if (!staged) {
       const reason = this.unstageable.has(packageName)
-        ? `${name} is a legacy raw-file pin without a package manifest; re-stage the publication under the full-closure discipline`
-        : `${name} is not a staged first-party package of this publication`;
-      return Promise.reject(new Error(`Cannot load ${name} from the published archive: ${reason}`));
+        ? `${name} 是不带包清单的旧式原始文件锁定项；请按完整闭包规范重新暂存该发布`
+        : `${name} 不是此发布已暂存的一方包`;
+      return Promise.reject(new Error(`无法从已发布归档加载 ${name}：${reason}`));
     }
-    if (!this.stageDir) throw new Error('Published code recovery has not been staged');
+    if (!this.stageDir) throw new Error('已发布代码恢复尚未暂存。');
     const promise = (async () => {
       const entryUrl = await resolvePackageEntry(
         join(this.stageDir!, 'node_modules', ...packageName.split('/')),
@@ -415,7 +413,7 @@ export class PublishedCodeRecovery {
    * descriptor can collide with a host-peer version check.
    */
   async moduleResolver(options?: { mode?: 'release' | 'development' }): Promise<ModuleResolver> {
-    if (!this.stageDir) throw new Error('Published code recovery has not been staged');
+    if (!this.stageDir) throw new Error('已发布代码恢复尚未暂存。');
     const resolver = new ModuleResolver({ mode: options?.mode ?? 'release' });
     for (const staged of this.staged.values()) {
       await resolver.add(
@@ -440,7 +438,7 @@ export class PublishedCodeRecovery {
   /** Re-stream a pin's retained artifact bytes (verification input). */
   async *readCode(name: string): AsyncGenerator<Uint8Array> {
     const pin = this.pinByName.get(name);
-    if (!pin) throw new Error(`No pinned artifact for ${name} in this publication`);
+    if (!pin) throw new Error(`此发布中没有 ${name} 的锁定产物。`);
     const { stream } = await this.options.source.open(pin.tenantId, pin.artifactId);
     for await (const chunk of stream) yield chunk;
   }
@@ -457,22 +455,22 @@ function packageManifestFacts(
 } {
   if (manifest.name !== packageName)
     throw new Error(
-      `Pinned artifact ${pin.name} holds package ${String(manifest.name)}, not ${packageName}`
+      `锁定产物 ${pin.name} 包含的包是 ${String(manifest.name)}，而不是 ${packageName}。`
     );
   if (typeof manifest.version !== 'string' || manifest.version !== pin.version)
     throw new Error(
-      `Pinned artifact ${pin.name} declares version ${String(manifest.version)}; the pin says ${pin.version}`
+      `锁定产物 ${pin.name} 声明版本 ${String(manifest.version)}，锁定项要求 ${pin.version}。`
     );
   const dependencies: Record<string, string> = {};
   if (manifest.dependencies !== undefined && manifest.dependencies !== null) {
     if (typeof manifest.dependencies !== 'object' || Array.isArray(manifest.dependencies))
-      throw new Error(`Pinned package ${packageName} has an invalid dependency map`);
+      throw new Error(`锁定包 ${packageName} 的依赖映射无效。`);
     for (const [dependency, version] of Object.entries(
       manifest.dependencies as Record<string, unknown>
     )) {
       if (typeof version !== 'string' || !exactDependency(dependency, version))
         throw new Error(
-          `Pinned package ${packageName} declares ${dependency}@${String(version)}; a recovery closure requires exact versions`
+          `锁定包 ${packageName} 声明了 ${dependency}@${String(version)}，恢复闭包需要精确版本。`
         );
       dependencies[dependency] = version;
     }
@@ -501,8 +499,7 @@ function hostPackageDirectory(name: string, dependent: string): string {
     // CommonJS/ESM format markers inside a package may contain only "type".
     if (existsSync(manifest) && JSON.parse(readFileSync(manifest, 'utf8')).name) return dir;
     const parent = dirname(dir);
-    if (parent === dir)
-      throw new Error(`Host dependency ${name} has no package directory; it cannot be staged`);
+    if (parent === dir) throw new Error(`宿主依赖 ${name} 没有包目录，无法暂存。`);
     dir = parent;
   }
 }

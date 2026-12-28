@@ -31,9 +31,9 @@ export function validNativeReferenceRevision(
     const unpack = (request: Readonly<Record<string, unknown>>) => {
       const { messages, contextEvidence, ...metadata } = request;
       if (!Array.isArray(messages) || !Array.isArray(contextEvidence))
-        throw new Error('missing input');
+        throw new Error('缺少输入。');
       const receipts = contextEvidence.filter((entry) => entry.kind === 'keeco.references');
-      if (receipts.length !== 1) throw new Error('ambiguous references');
+      if (receipts.length !== 1) throw new Error('引用不唯一。');
       const references = receipts[0].value as AgentReferenceAssembly;
       const text = projectReferenceAssembly(references.request, references)
         .transcript.map((entry) => entry.content)
@@ -87,7 +87,7 @@ export function validNativeReferenceRevision(
       return false;
     const sectionName = 'keeco-context:references';
     const checkSnapshot = (message: Message | undefined, referenceText: string) => {
-      if (!message) throw new Error('missing snapshot');
+      if (!message) throw new Error('缺少快照。');
       const sections = message.source?.sections ?? [];
       const referenceSections = sections.filter((section) => section.name === sectionName);
       if (
@@ -95,13 +95,13 @@ export function validNativeReferenceRevision(
           ? referenceSections.length !== 1 || referenceSections[0]!.text !== referenceText
           : referenceSections.length !== 0
       )
-        throw new Error('reference snapshot mismatch');
+        throw new Error('引用快照不匹配。');
       const body = sections.map((section) => section.text).join('\n\n');
       const text = body
         ? `Current runtime context. This snapshot supersedes earlier runtime-context snapshots.\n\n${body}`
         : 'Current runtime context: none. Earlier runtime-context snapshots no longer apply.';
       if (!isDeepStrictEqual(message.content, [{ type: 'text', text }]))
-        throw new Error('snapshot content mismatch');
+        throw new Error('快照内容不匹配。');
       return sections.filter((section) => section.name !== sectionName);
     };
     const unchanged = checkSnapshot(old.contexts.at(-1), old.text);

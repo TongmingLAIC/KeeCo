@@ -69,7 +69,7 @@ export function githubProviderDefinition(
           body: params.toString()
         });
         if (response.status >= 500 || response.status === 429)
-          throw new Error('GitHub token refresh unavailable');
+          throw new Error('GitHub 令牌刷新不可用。');
         const body = (await response.json()) as Record<string, unknown>;
         if (body['error'] === 'bad_refresh_token' || body['error'] === 'invalid_grant')
           return { kind: 'expired' };
@@ -80,7 +80,7 @@ export function githubProviderDefinition(
           typeof body['refresh_token'] !== 'string' ||
           !body['refresh_token']
         )
-          throw new Error('GitHub token refresh unavailable');
+          throw new Error('GitHub 令牌刷新不可用。');
         const expiresIn = body['expires_in'];
         const refreshExpiresIn = body['refresh_token_expires_in'];
         const now = Date.now();
@@ -96,7 +96,7 @@ export function githubProviderDefinition(
           !(expiresAt <= 8.64e15) ||
           !(refreshExpiresAt <= 8.64e15)
         )
-          throw new Error('GitHub token refresh unavailable');
+          throw new Error('GitHub 令牌刷新不可用。');
         return {
           kind: 'refreshed',
           credential: {
@@ -120,17 +120,17 @@ export function githubProviderDefinition(
             'x-github-api-version': '2022-11-28'
           }
         });
-        if (!response.ok) throw new Error(`github user endpoint returned ${response.status}`);
+        if (!response.ok) throw new Error(`GitHub 用户接口返回 ${response.status}。`);
         const data = (await response.json()) as {
           id?: unknown;
           login?: unknown;
           name?: unknown;
         };
         if (!data || typeof data.login !== 'string' || !data.login)
-          throw new Error('github user endpoint returned no login');
+          throw new Error('GitHub 用户接口未返回登录名。');
         // 数字 id 是稳定主体（登录名可改）；login 作展示标签。
         if (typeof data.id !== 'number' || !Number.isSafeInteger(data.id) || data.id <= 0)
-          throw new Error('github user endpoint returned no stable account id');
+          throw new Error('GitHub 用户接口未返回稳定账号标识。');
         return { subject: String(data.id), label: data.login };
       },
       buildCredential(credential, info) {

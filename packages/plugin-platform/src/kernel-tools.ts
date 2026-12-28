@@ -84,12 +84,11 @@ export class KernelTools implements KernelPort<'tools'> {
   ) {}
 
   connect(target: KernelToolTarget): void {
-    if (this.target) throw new Error('kernel tools are already connected');
+    if (this.target) throw new Error('内核工具已连接。');
     const shipped = this.installations.shipped.flatMap(({ packageKey, tools = [] }) =>
       tools.filter((tool) => this.offered(tool)).map((tool) => this.shippedTool(packageKey, tool))
     );
-    if (shipped.length && !target.proved)
-      throw new Error('this host cannot prove the calls to its shipped tools');
+    if (shipped.length && !target.proved) throw new Error('此宿主无法证明对其内置工具的调用。');
     const tools = [...shipped, ...this.bound.keys()];
     if (tools.length) target.registerOwnedContributions(tools);
     this.target = target;
@@ -142,7 +141,7 @@ export class KernelTools implements KernelPort<'tools'> {
         const release = this.installations.release(pluginOf(installation));
         if (release?.tools?.some((tool) => tool.id === id))
           return entry.effect(() => {
-            if (this.serving.has(id)) throw new Error(`tool ${id} is already bound`);
+            if (this.serving.has(id)) throw new Error(`工具 ${id} 已绑定。`);
             this.serving.set(id, handler);
             return () => this.serving.delete(id);
           }, `kernel tool ${id}`);
@@ -185,7 +184,7 @@ export class KernelTools implements KernelPort<'tools'> {
         };
         return entry.effect(() => {
           if ([...this.bound.keys()].some((other) => other.id === id))
-            throw new Error(`tool ${id} is already bound`);
+            throw new Error(`工具 ${id} 已绑定。`);
           this.target?.registerOwnedContributions([tool]);
           this.bound.set(tool, { owner: entry.fiber, declared });
           return () => {

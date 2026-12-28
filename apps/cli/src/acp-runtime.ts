@@ -121,7 +121,7 @@ function yamlCredentialInjector(values: Readonly<Record<string, string>>): Crede
       for (const name of names) {
         const value = values[name];
         if (value === undefined || value.length === 0)
-          throw new Error(`isolation credential ${name} has no configured value`);
+          throw new Error(`隔离凭据 ${name} 没有配置值。`);
         out[name] = value;
       }
       return out;
@@ -707,7 +707,6 @@ export async function createAcpCliRuntime(
 }
 
 export function isolationAdapterFromRuntime(runtime: AcpCliRuntime) {
-  if (!runtime.isolationHost)
-    throw new Error('acp.isolation is not configured; untrusted peers cannot be spawned');
+  if (!runtime.isolationHost) throw new Error('未配置 acp.isolation；无法启动不受信任的对端。');
   return acpHostFromOsIsolatedPort(runtime.isolationHost);
 }

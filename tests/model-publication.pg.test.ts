@@ -266,7 +266,7 @@ describePg('personal model publication revisions', () => {
       "UPDATE model_publication_revisions SET snapshot=jsonb_set(snapshot, '{baseUrl}', '\"https://tampered.example.invalid/v1\"'::jsonb) WHERE tenant_id=$1 AND revision_digest=$2",
       [team.id, digest]
     );
-    await expect(revisions.read(team.id, digest)).rejects.toThrow('integrity failure');
+    await expect(revisions.read(team.id, digest)).rejects.toThrow('完整性校验失败');
     await expect(
       modelPublicationResolver(service).resolveModelRevision(
         { tenantId: team.id, userId: team.contextId },

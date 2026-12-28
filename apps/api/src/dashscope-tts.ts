@@ -216,7 +216,7 @@ export async function synthesizeDashscopeTts(
   let received = 0;
   try {
     const reader = response.body?.getReader();
-    if (!reader) throw new Error('no body');
+    if (!reader) throw new Error('响应体为空。');
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;

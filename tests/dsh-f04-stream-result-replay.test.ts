@@ -880,10 +880,10 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
       };
       await bridgeRun('g');
       const outcome = await collect(streamOptions('g'));
-      expect((outcome.error as Error | undefined)?.message).toMatch(/ended without a finish chunk/);
+      expect((outcome.error as Error | undefined)?.message).toMatch(/缺少 finish 块/);
       const row = rowOf('g', dispatchCallId(streamOptions('g')));
       expect(row?.receipt?.outcome).toBe('failed');
-      expect(row?.receipt?.reason).toContain('ended without a finish chunk');
+      expect(row?.receipt?.reason).toContain('流在 finish 块之前结束');
       expect((row?.receipt?.result as { text?: string } | undefined)?.text).toBe('unterminated');
     } finally {
       swallowFinish = false;

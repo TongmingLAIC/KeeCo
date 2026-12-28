@@ -308,9 +308,9 @@ export async function composeUsageAndModels(d: SessionCatalogScope) {
     store: ModelCatalogStore,
     principal: ModelPrincipal
   ): Promise<string> => {
-    if (!modelPolicy) throw new Error('Model authority unavailable');
+    if (!modelPolicy) throw new Error('模型授权不可用。');
     const identifier = await resolveDefaultModelIdentifier(store, modelPolicy, principal);
-    if (!identifier) throw new Error('No authorized default model');
+    if (!identifier) throw new Error('没有已授权的默认模型。');
     return identifier;
   };
   const contextBudget = { ...config.modelGateway?.contextBudget, ...options.contextBudget };

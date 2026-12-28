@@ -72,7 +72,7 @@ export function automationSignals(
   ];
   const signals: Record<string, OwnerSignalSource> = {};
   for (const [key, source] of groups.flatMap((group) => Object.entries(group))) {
-    if (Object.hasOwn(signals, key)) throw new Error('Duplicate owner signal ' + key);
+    if (Object.hasOwn(signals, key)) throw new Error('所有者信号重复：' + key);
     signals[key] = source;
   }
   const snapshot = async (

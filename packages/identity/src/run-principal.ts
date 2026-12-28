@@ -34,10 +34,9 @@ export class RunPrincipalFacet implements PrincipalFacet {
   }
 
   async view(principal: Principal): Promise<PrincipalView> {
-    if (principal.kind !== 'agent-run')
-      throw new Error('run principal facet can only describe agent-run principals');
+    if (principal.kind !== 'agent-run') throw new Error('运行主体 facet 只能描述 Agent 运行主体。');
     // 运行主体没有面向人的 /me 视图；需要展示时由宿主提供描述器。
-    if (!this.describe) throw new Error('run principal has no user-facing view');
+    if (!this.describe) throw new Error('运行主体没有面向用户的视图。');
     return this.describe(principal);
   }
 }

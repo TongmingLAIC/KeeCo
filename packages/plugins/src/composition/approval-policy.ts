@@ -3,7 +3,7 @@ import services, { type PlatformService } from './bindings/platform.service.js';
 
 export function approvalProvider(providers: readonly PlatformService[] = services) {
   const approvals = providers.filter((provider) => provider.role === 'approval');
-  if (approvals.length > 1) throw new Error('Duplicate approval service');
+  if (approvals.length > 1) throw new Error('审批服务重复。');
   return approvals[0];
 }
 

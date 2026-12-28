@@ -59,10 +59,9 @@ function officeContextOf(
   key: string;
 } {
   const { invocation, installation, attempt } = context;
-  if (!installation)
-    throw new Error('office: plugin operation requires the sealed installation pin');
+  if (!installation) throw new Error('office：插件操作需要封存的安装固定项。');
   if (invocation.principal.subjectKind !== 'user' && invocation.principal.subjectKind !== 'service')
-    throw new Error('office: plugin invocation has no verifiable principal');
+    throw new Error('office：插件调用没有可验证的主体。');
   const actor: DocumentActor = {
     tenantId: invocation.principal.tenantId,
     userId: invocation.principal.subjectId
@@ -92,15 +91,15 @@ async function runOfficeOperation(
 ): Promise<Record<string, unknown>> {
   const { office, key } = officeContextOf(operation, context);
   const args = context.input['arguments'];
-  if (!isPlainObject(args)) throw new Error('office: operation arguments must be an object');
+  if (!isPlainObject(args)) throw new Error('office：操作参数必须是对象。');
   const body = JSON.stringify(args);
   const result = await service.invokeWithContext(office, operation, body, key);
-  if (!isPlainObject(result)) throw new Error('office: service returned a non-object result');
+  if (!isPlainObject(result)) throw new Error('office：服务返回了非对象结果。');
   return result;
 }
 
 export function createOfficePluginExecutor(options: OfficeExecutorOptions): OfficeExecutorRuntime {
-  if (!options.store) throw new Error('office: executor requires the real DocumentStore');
+  if (!options.store) throw new Error('office：执行器需要真实的 DocumentStore。');
   const service = new OfficeService({
     store: options.store,
     attachments: options.attachments,

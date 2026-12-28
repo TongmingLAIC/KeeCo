@@ -36,9 +36,9 @@ export function compositionArtifactVerifier(source: {
       size += chunk.byteLength;
       hash.update(chunk);
     }
-    if (record.digest !== pin.digest) throw new Error(`Executable artifact ${pin.name} drifted`);
+    if (record.digest !== pin.digest) throw new Error(`可执行产物 ${pin.name} 已发生变化。`);
     if (`sha256:${hash.digest('hex')}` !== pin.digest || size !== record.sizeBytes)
-      throw new Error(`Executable artifact ${pin.name} bytes changed`);
+      throw new Error(`可执行产物 ${pin.name} 的字节内容已变化。`);
   };
 }
 
@@ -111,20 +111,20 @@ function cloneProfile(profile: LockedProfile): LockedProfile {
 /** Recompute the sealed publicationId. */
 export function assertPublicationIntegrity(profile: LockedProfile): void {
   if (lockProfile(profile, profile.artifacts).publicationId !== profile.publicationId)
-    throw new Error('Composition publication failed integrity validation');
+    throw new Error('组合发布完整性校验失败。');
 }
 
 function validateScope(scope: string): void {
-  if (!scope.trim() || scope.length > 160) throw new Error('Composition scope is invalid');
+  if (!scope.trim() || scope.length > 160) throw new Error('组合作用域无效。');
 }
 
 function validateOwner(ownerId: string): void {
-  if (!ownerId.trim() || ownerId.length > 160) throw new Error('Composition owner ID is invalid');
+  if (!ownerId.trim() || ownerId.length > 160) throw new Error('组合所有者标识无效。');
 }
 
 function validateTtl(ttlMs: number): void {
   if (!Number.isSafeInteger(ttlMs) || ttlMs < 1_000 || ttlMs > 300_000)
-    throw new Error('Composition owner lease TTL is invalid');
+    throw new Error('组合所有者租约时长无效。');
 }
 
 type OwnerState = 'preparing' | 'active' | 'draining' | 'releasing' | 'released' | 'release_failed';
@@ -149,7 +149,7 @@ export class InMemoryCompositionPublicationStore implements CompositionPublicati
     assertPublicationIntegrity(profile);
     const existing = this.profiles.get(profile.publicationId);
     if (existing && JSON.stringify(existing) !== JSON.stringify(profile))
-      throw new Error('Composition publication ID collision');
+      throw new Error('组合发布标识冲突。');
     // The timestamp of the FIRST save survives identical re-saves, matching
     // the PostgreSQL column whose ON CONFLICT update never touches created_at.
     if (!existing) this.firstSavedAt.set(profile.publicationId, new Date().toISOString());
@@ -181,13 +181,11 @@ export class InMemoryCompositionPublicationStore implements CompositionPublicati
     validateScope(scope);
     validateOwner(ownerId);
     validateTtl(ttlMs);
-    if (!this.profiles.has(publicationId)) throw new Error('Unknown composition publication');
+    if (!this.profiles.has(publicationId)) throw new Error('未找到该组合发布。');
     const key = ownerKey(scope, publicationId, ownerId);
     const previous = this.owners.get(key);
-    if (previous && previous.claim.role !== role)
-      throw new Error('Composition owner role cannot change');
-    if (previous && previous.state !== 'released')
-      throw new Error('Composition owner still holds resources');
+    if (previous && previous.claim.role !== role) throw new Error('组合所有者角色不能更改。');
+    if (previous && previous.state !== 'released') throw new Error('组合所有者仍持有资源。');
     const claim = {
       scope,
       publicationId,
@@ -288,16 +286,15 @@ export class InMemoryCompositionPublicationStore implements CompositionPublicati
   ): Promise<CompositionPublicationHead | null> {
     validateScope(scope);
     const profile = this.profiles.get(publicationId);
-    if (!profile) throw new Error('Unknown composition publication');
-    if (!profile.deployment)
-      throw new Error('Published composition requires API and Worker deployment entries');
+    if (!profile) throw new Error('未找到该组合发布。');
+    if (!profile.deployment) throw new Error('已发布的组合需要 API 和 Worker 部署条目。');
     for (const pin of profile.artifacts) await verifyArtifact(pin);
     if (
       requiredOwner.scope !== scope ||
       requiredOwner.publicationId !== publicationId ||
       requiredOwner.role !== 'api'
     )
-      throw new Error('Published composition has no ready API admission owner');
+      throw new Error('已发布的组合没有就绪的 API 准入所有者。');
     if (
       ![...this.owners.values()].some(
         (owner) =>
@@ -308,9 +305,9 @@ export class InMemoryCompositionPublicationStore implements CompositionPublicati
           owner.claim.leaseExpiresAt > new Date()
       )
     )
-      throw new Error('Published composition has no ready execution owner');
+      throw new Error('已发布的组合没有就绪的执行所有者。');
     if (!(await this.isReady(requiredOwner, new Date())))
-      throw new Error('Published composition has no ready API admission owner');
+      throw new Error('已发布的组合没有就绪的 API 准入所有者。');
     const current = await this.head(scope);
     if (current.generation !== expectedGeneration) return null;
     const next = { scope, generation: expectedGeneration + 1, publicationId };
@@ -450,7 +447,7 @@ export class SqlCompositionPublicationStore implements CompositionPublicationSto
           ]);
         } catch (error) {
           if (!expectationFailed(error)) throw error;
-          throw new Error(`Executable artifact ${pin.name} is unavailable or has changed`, {
+          throw new Error(`可执行产物 ${pin.name} 不可用或已发生变化。`, {
             cause: error
           });
         }
@@ -467,7 +464,7 @@ export class SqlCompositionPublicationStore implements CompositionPublicationSto
         )
       ).rows[0];
       if (!stored || canonicalProfile(String(stored['profile'])) !== canonicalProfile(body))
-        throw new Error('Composition publication ID collision');
+        throw new Error('组合发布标识冲突。');
       for (const pin of profile.artifacts)
         await tx.query(
           `INSERT INTO plugin_composition_artifact_pins
@@ -489,7 +486,7 @@ export class SqlCompositionPublicationStore implements CompositionPublicationSto
     if (!row) return null;
     const profile = JSON.parse(String(row['profile'])) as LockedProfile;
     if (profile.publicationId !== String(row['publication_id']))
-      throw new Error('Stored composition publication ID drift');
+      throw new Error('已存储的组合发布标识发生漂移。');
     assertPublicationIntegrity(profile);
     const pins = (
       await this.engine.query(
@@ -512,7 +509,7 @@ export class SqlCompositionPublicationStore implements CompositionPublicationSto
         );
       })
     )
-      throw new Error('Stored composition artifact pins drifted from the publication');
+      throw new Error('已存储的组合产物锁定信息与发布不一致。');
     return profile;
   }
 
@@ -559,7 +556,7 @@ export class SqlCompositionPublicationStore implements CompositionPublicationSto
         'SELECT publication_id FROM plugin_composition_publications WHERE publication_id = ?',
         [publicationId]
       );
-      if (known.rows.length !== 1) throw new Error('Unknown composition publication');
+      if (known.rows.length !== 1) throw new Error('未找到该组合发布。');
       const now = await tx.now();
       const row = (
         await tx.query(
@@ -587,8 +584,8 @@ export class SqlCompositionPublicationStore implements CompositionPublicationSto
         )
       ).rows[0];
       if (existing && String(existing['role']) !== role)
-        throw new Error('Composition owner role cannot change');
-      throw new Error('Composition owner still holds resources');
+        throw new Error('组合所有者角色不能更改。');
+      throw new Error('组合所有者仍持有资源。');
     });
   }
 
@@ -740,17 +737,16 @@ export class SqlCompositionPublicationStore implements CompositionPublicationSto
   ): Promise<CompositionPublicationHead | null> {
     validateScope(scope);
     if (!Number.isSafeInteger(expectedGeneration) || expectedGeneration < 0)
-      throw new Error('Expected composition generation is invalid');
+      throw new Error('预期的组合代次无效。');
     const profile = await this.get(publicationId);
-    if (!profile) throw new Error('Unknown composition publication');
-    if (!profile.deployment)
-      throw new Error('Published composition requires API and Worker deployment entries');
+    if (!profile) throw new Error('未找到该组合发布。');
+    if (!profile.deployment) throw new Error('已发布的组合需要 API 和 Worker 部署条目。');
     if (
       requiredOwner.scope !== scope ||
       requiredOwner.publicationId !== publicationId ||
       requiredOwner.role !== 'api'
     )
-      throw new Error('Published composition has no ready API admission owner');
+      throw new Error('已发布的组合没有就绪的 API 准入所有者。');
     for (const pin of profile.artifacts) await verifyArtifact(pin);
     return this.engine.coordinate(compositionScopeKey(scope), () =>
       this.engine.transact(async (tx) => {
@@ -766,7 +762,7 @@ export class SqlCompositionPublicationStore implements CompositionPublicationSto
             [scope, publicationId, now]
           ))
         )
-          throw new Error('Published composition has no ready execution owner');
+          throw new Error('已发布的组合没有就绪的执行所有者。');
         if (
           !(await holdOwner(
             tx,
@@ -775,7 +771,7 @@ export class SqlCompositionPublicationStore implements CompositionPublicationSto
             [scope, publicationId, requiredOwner.ownerId, requiredOwner.fence, now]
           ))
         )
-          throw new Error('Published composition has no ready API admission owner');
+          throw new Error('已发布的组合没有就绪的 API 准入所有者。');
         if (expectedGeneration === 0) {
           const inserted = await tx.query(
             `INSERT INTO plugin_composition_heads (scope, generation, publication_id, updated_at)

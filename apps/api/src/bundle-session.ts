@@ -219,7 +219,7 @@ export class BundleSession {
     metadataOnly = false
   ) {
     if (principal.subject.kind !== 'user' || 'cordis' in selection)
-      throw new Error('Bundle selection requires a user and installation');
+      throw new Error('Bundle 选择需要用户和安装信息。');
     const owned = await this.owned(
       { tenantId: principal.tenantId, subjectId: principal.subject.id, subjectKind: 'user' },
       selection.installationId,
@@ -230,7 +230,7 @@ export class BundleSession {
       (selection.versionPolicy === 'pinned' &&
         selection.controlVersion !== owned.installation.controlVersion)
     )
-      throw new Error('Bundle installation changed');
+      throw new Error('Bundle 安装已变化。');
     const native = nativeCapability(this.options, owned.installation.id);
     if (
       new Set(selection.operations).size !== selection.operations.length ||
@@ -238,7 +238,7 @@ export class BundleSession {
         (operation) => !native?.operations.some((row) => row.name === operation)
       )
     )
-      throw new Error('Bundle operation unavailable');
+      throw new Error('Bundle 操作不可用。');
     const pinned = {
       ...selection,
       controlVersion: owned.installation.controlVersion,
@@ -248,7 +248,7 @@ export class BundleSession {
     if (selection.operations.length) {
       const capabilityId = `plugin.${nativePluginKey(owned.installation.id)}`;
       const capability = this.target.describeCapability(capabilityId);
-      if (!capability) throw new Error('Bundle executor unavailable');
+      if (!capability) throw new Error('Bundle 执行器不可用。');
       tools.push({
         sessionPlugin: pinned,
         capability: capabilityId,

@@ -141,7 +141,7 @@ export class BudgetHost extends Service {
   }
 
   start(): void {
-    if (this.closing) throw new Error('Budget plugin is closed');
+    if (this.closing) throw new Error('预算插件已关闭。');
     this.flusher?.start();
     this.nonModel?.start();
     this.reconciler?.start();
@@ -171,7 +171,7 @@ export class BudgetHost extends Service {
   }
 
   private enter<T>(work: () => Promise<T>): Promise<T> {
-    if (this.closing) return Promise.reject(new Error('Budget plugin is closed'));
+    if (this.closing) return Promise.reject(new Error('预算插件已关闭。'));
     const task = Promise.resolve().then(work);
     this.pending.add(task);
     void task.finally(() => this.pending.delete(task)).catch(() => {});

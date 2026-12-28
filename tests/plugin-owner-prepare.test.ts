@@ -81,7 +81,7 @@ it('claims, verifies, activates and acknowledges a published owner before admiss
   expect(await store.isReady(owner.claim, new Date())).toBe(false);
   await expect(
     store.publish(scope, 0, profile.publicationId, async () => undefined, apiOwner)
-  ).rejects.toThrow('no ready execution owner');
+  ).rejects.toThrow('没有就绪的执行所有者');
   expect(await owner.acknowledgeReady()).toBe(true);
   expect(await store.isReady(owner.claim, new Date())).toBe(true);
   expect(

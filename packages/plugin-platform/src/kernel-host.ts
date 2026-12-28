@@ -57,7 +57,7 @@ class KernelNotifications implements KernelPort<'notifications'> {
     private readonly prefix: (installation: KernelInstallation) => string
   ) {}
   connect(target: KernelNotificationTarget): void {
-    if (this.target) throw new Error('kernel notifications are already connected');
+    if (this.target) throw new Error('内核通知已连接。');
     this.target = target;
   }
   open(installation: KernelInstallation): Notifications {
@@ -66,10 +66,9 @@ class KernelNotifications implements KernelPort<'notifications'> {
       send: async (call, { key, title, body, level = 'info', open }) => {
         if (!this.target)
           throw new KernelRefusal('unavailable', 'Notifications have no store here.');
-        if (this.transactions.of(call))
-          throw new TypeError('Send a notification after the transaction it reports on.');
+        if (this.transactions.of(call)) throw new TypeError('通知必须在其所报告的事务之后发送。');
         if (open && !/^\/(?!\/)/.test(open.route))
-          throw new TypeError('A notification opens a page of this application.');
+          throw new TypeError('通知用于打开此应用的页面。');
         const { tenantId, userId } = notificationOwner(call.principal);
         await this.target.create({
           tenantId,

@@ -90,7 +90,7 @@ export function registerInteractionNodeBrokerRoute(
         try {
           done(null, JSON.parse(body as string));
         } catch {
-          done(new Error('malformed json body'), undefined);
+          done(new Error('JSON 请求体格式错误。'), undefined);
         }
       }
     );

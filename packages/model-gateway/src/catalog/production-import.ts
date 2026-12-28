@@ -13,8 +13,7 @@ export async function importProductionModelCatalog(
   pool: Pool,
   options: { sourceSchema: string; apply?: boolean }
 ) {
-  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(options.sourceSchema))
-    throw new Error('Invalid source schema');
+  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(options.sourceSchema)) throw new Error('源 schema 无效。');
   const snapshot = await new PgLegacyImportStore(pool).captureSnapshot(options.sourceSchema);
   const client = await pool.connect();
   const report = {
@@ -28,7 +27,7 @@ export async function importProductionModelCatalog(
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
     const targetSchema = (await client.query('SELECT current_schema() AS schema')).rows[0].schema;
-    if (targetSchema === options.sourceSchema) throw new Error('Source and target must differ');
+    if (targetSchema === options.sourceSchema) throw new Error('源与目标不能相同。');
     await client.query(
       "SELECT pg_advisory_xact_lock(hashtext(current_schema()),hashtext('production-model-import'))"
     );
@@ -37,7 +36,7 @@ export async function importProductionModelCatalog(
       { providers: new Map(), models: new Map(), routes: new Map(), grants: new Map() },
       targetSchema
     );
-    if (plan.applyBlocked) throw new Error('Legacy catalog references or values are inconsistent');
+    if (plan.applyBlocked) throw new Error('旧目录的引用或值不一致。');
     const tenants = new Map(
       (
         await client.query(
@@ -64,13 +63,13 @@ export async function importProductionModelCatalog(
     const tenant = (id: unknown): string => {
       if (id === '') return '';
       const mapped = tenants.get(id);
-      if (!mapped) throw new Error('Unmapped model tenant');
+      if (!mapped) throw new Error('模型租户未映射。');
       return mapped;
     };
     const owner = (id: unknown, tenantId: string): string | null => {
       if (id === null || id === undefined || id === '') return null;
       const user = users.get(id);
-      if (!user || user.tenant_id !== tenantId) throw new Error('Unmapped or foreign model owner');
+      if (!user || user.tenant_id !== tenantId) throw new Error('模型所有者未映射或属于其他租户。');
       return user.id;
     };
     const groups = [
@@ -111,7 +110,7 @@ export async function importProductionModelCatalog(
       }
     const reference = (table: string, id: unknown): string => {
       const mapped = ids.get(`${table}/${String(id)}`);
-      if (!mapped) throw new Error('Unmapped model reference');
+      if (!mapped) throw new Error('模型引用未映射。');
       return mapped;
     };
     const jsonFields = new Set(['pricing', 'protocol_capabilities', 'parameter_policy']);
@@ -121,7 +120,7 @@ export async function importProductionModelCatalog(
         const id = reference(group.table, row.id);
         if (previous.has(key)) {
           if (!(await client.query(`SELECT 1 FROM ${group.table} WHERE id=$1`, [id])).rowCount)
-            throw new Error('Mapped model row missing');
+            throw new Error('映射后的模型记录缺失。');
           report.alreadyMapped++;
           continue;
         }
@@ -153,14 +152,14 @@ export async function importProductionModelCatalog(
             value.subject_id = owner(grant.subject_id, String(value.tenant_id));
           else if (grant.scope === 'team') {
             const team = teams.get(grant.subject_id);
-            if (!team || team.tenant_id !== value.tenant_id) throw new Error('Unmapped grant team');
+            if (!team || team.tenant_id !== value.tenant_id) throw new Error('授权团队未映射。');
             value.subject_id = team.id;
-          } else throw new Error('Unknown grant scope');
+          } else throw new Error('未知的授权范围。');
           if (
             value.subject_id === null ||
             (grant.scope === 'tenant' && value.subject_id !== value.tenant_id)
           )
-            throw new Error('Invalid model grant subject');
+            throw new Error('模型授权主体无效。');
         }
         const columns = Object.keys(value);
         await client.query(

@@ -38,16 +38,16 @@ export function giteeProviderDefinition(
       injectCredential: injectUnmanagedRepositoryCredential,
       async accountInfo(fetch) {
         const response = await fetch('https://gitee.com/api/v5/user');
-        if (!response.ok) throw new Error(`gitee user endpoint returned ${response.status}`);
+        if (!response.ok) throw new Error(`Gitee 用户接口返回 ${response.status}。`);
         const data = (await response.json()) as {
           id?: unknown;
           login?: unknown;
           name?: unknown;
         };
         if (!data || typeof data.login !== 'string' || !data.login)
-          throw new Error('gitee user endpoint returned no login');
+          throw new Error('Gitee 用户接口未返回登录名。');
         if (typeof data.id !== 'number' || !Number.isSafeInteger(data.id) || data.id <= 0)
-          throw new Error('gitee user endpoint returned no stable account id');
+          throw new Error('Gitee 用户接口未返回稳定账号标识。');
         return { subject: String(data.id), label: data.login };
       },
       buildCredential(credential, info) {

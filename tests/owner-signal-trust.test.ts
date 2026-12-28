@@ -21,7 +21,7 @@ it('never rates a record above the trust its source declares', () => {
       async () => null,
       { 'sessions.goal-state@1': { trust: 'owner', read: async () => [] } }
     )
-  ).toThrow('Duplicate owner signal sessions.goal-state@1');
+  ).toThrow('所有者信号重复：sessions.goal-state@1');
 });
 
 it('grants an owner-review run tools only over content the owner wrote', () => {

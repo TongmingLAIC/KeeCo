@@ -44,7 +44,7 @@ export async function prepareOwnedPublishedComposition(options: {
 }): Promise<PreparedCompositionOwner> {
   const { store } = options;
   const profile = await store.get(options.publicationId);
-  if (!profile) throw new Error('Unknown composition publication');
+  if (!profile) throw new Error('未找到该组合发布。');
   const claim = await store.claim(
     options.scope,
     profile.publicationId,
@@ -107,19 +107,17 @@ export async function prepareOwnedPublishedComposition(options: {
     try {
       if (cause instanceof PublishedPreparationCleanupError) {
         if (!(await store.releaseFailed(claim)))
-          throw new Error('Failed composition cleanup was not recorded', { cause });
+          throw new Error('组合清理失败未被记录。', { cause });
       } else {
         if (!(await store.beginRelease(claim, new Date())))
-          throw new Error('Failed composition claim could not be fenced', { cause });
+          throw new Error('失败的组合领取无法被隔离。', { cause });
         if (!(await store.released(claim, new Date())))
-          throw new Error('Failed composition claim was not released', { cause });
+          throw new Error('失败的组合领取未被释放。', { cause });
       }
     } catch (receiptError) {
-      throw new AggregateError(
-        [cause, receiptError],
-        'Published composition preparation and owner recovery both failed',
-        { cause: receiptError }
-      );
+      throw new AggregateError([cause, receiptError], '已发布组合的准备与所有者恢复均失败。', {
+        cause: receiptError
+      });
     }
     throw cause;
   }
