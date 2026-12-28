@@ -194,7 +194,7 @@ export class AgentContextService
   }
 
   async assemble(request: AgentContextAssemblyRequest): Promise<AgentContextAssembly> {
-    if (!this.active) throw new Error('Agent context service has been released');
+    if (!this.active) throw new Error('Agent 上下文服务已释放。');
     request.signal?.throwIfAborted();
     const controller = new AbortController();
     this.assemblies.add(controller);
@@ -206,7 +206,7 @@ export class AgentContextService
     const abort = () => controller.abort(upstream.reason);
     upstream.addEventListener('abort', abort, { once: true });
     const timer = setTimeout(
-      () => controller.abort(new Error('Context assembly timed out')),
+      () => controller.abort(new Error('上下文组装超时。')),
       this.config.contributorTimeoutMs
     );
     timer.unref();
@@ -235,7 +235,7 @@ export class AgentContextService
           ({ id }) => this.contributors.get(id) !== sourceRegistrations.get(id)
         )
       )
-        throw new Error('Context reference registrations changed during assembly');
+        throw new Error('组装期间上下文引用注册已变化。');
       const count = () =>
         estimateContextTokens({
           transcript: result.transcript,
@@ -273,7 +273,7 @@ export class AgentContextService
   }
 
   async assembleReferences(request: AgentReferenceRequest): Promise<AgentReferenceAssembly> {
-    if (!this.active) throw new Error('Agent context service has been released');
+    if (!this.active) throw new Error('Agent 上下文服务已释放。');
     request.signal?.throwIfAborted();
     const facts = referenceRequestFacts(request);
     const controller = new AbortController();
@@ -290,7 +290,7 @@ export class AgentContextService
       ...(request.signal ? [request.signal] : [])
     ]);
     const timer = setTimeout(
-      () => controller.abort(new Error('Context assembly timed out')),
+      () => controller.abort(new Error('上下文组装超时。')),
       this.config.contributorTimeoutMs
     );
     timer.unref();
@@ -428,11 +428,11 @@ export class AgentContextService
     assembly: AgentReferenceAssembly,
     readDraft?: ReadDraftSource
   ): Promise<void> {
-    if (!this.active) throw new Error('Context composer released');
+    if (!this.active) throw new Error('上下文组装器已释放。');
     projectReferenceAssembly(request, assembly);
     if (this.referenceComposer) {
       await validateReferenceAdoption(this.referenceComposer, request, assembly);
-      if (!this.active) throw new Error('Context composer released');
+      if (!this.active) throw new Error('上下文组装器已释放。');
       return;
     }
     const selected = assembly.references.map((reference) => this.contributors.get(reference.id));
@@ -440,7 +440,7 @@ export class AgentContextService
       assembly.references.map(async (reference) => {
         const source = this.contributors.get(reference.id);
         if (!source || source.contributor.version !== reference.version)
-          throw new Error('Context reference registrations changed during assembly');
+          throw new Error('组装期间上下文引用注册已变化。');
         try {
           const validate = async (signal?: AbortSignal) =>
             source.contributor.validate?.(
@@ -456,13 +456,13 @@ export class AgentContextService
         }
       })
     );
-    if (!this.active) throw new Error('Context composer released');
+    if (!this.active) throw new Error('上下文组装器已释放。');
     if (
       assembly.references.some(
         (reference, index) => this.contributors.get(reference.id) !== selected[index]
       )
     )
-      throw new Error('Context reference registrations changed during assembly');
+      throw new Error('组装期间上下文引用注册已变化。');
     request.signal?.throwIfAborted();
     const failures = validations.flatMap((result) =>
       result.status === 'rejected' ? [result.reason as unknown] : []
@@ -476,7 +476,7 @@ export class AgentContextService
 
   /** Shared policy projection; reference retrieval remains a separate port. */
   async projectHistory(request: AgentContextAssemblyRequest): Promise<AgentContextAssembly> {
-    if (!this.active) throw new Error('Context composer released');
+    if (!this.active) throw new Error('上下文组装器已释放。');
     request.signal?.throwIfAborted();
     const controller = new AbortController();
     this.assemblies.add(controller);
@@ -485,7 +485,7 @@ export class AgentContextService
     upstream?.throwIfAborted();
     upstream?.addEventListener('abort', abort, { once: true });
     const timer = setTimeout(
-      () => controller.abort(new Error('Context history projection timed out')),
+      () => controller.abort(new Error('上下文历史投影超时。')),
       this.config.contributorTimeoutMs
     );
     timer.unref();
@@ -513,7 +513,7 @@ export class AgentContextService
             : 'full';
       if (selectedStrategy !== 'full') {
         const strategy = this.strategies.get(selectedStrategy);
-        if (!strategy) throw new Error(`Context strategy unavailable: ${selectedStrategy}`);
+        if (!strategy) throw new Error(`上下文策略不可用：${selectedStrategy}`);
         const facts = { ...request };
         delete facts.signal;
         const replacements = await this.withAbort(controller.signal, () =>
@@ -556,7 +556,7 @@ export class AgentContextService
             matches[0]!.content !== replacement.expectedContent ||
             replaced.has(replacement.toolCallId)
           )
-            throw new Error('Context strategy returned an unbound historical replacement');
+            throw new Error('上下文策略返回了未绑定的历史替换内容。');
           const calls = result.transcript
             .flatMap((entry) => entry.toolCalls ?? [])
             .filter((call) => call.id === replacement.toolCallId);
@@ -565,7 +565,7 @@ export class AgentContextService
             calls[0]!.name !== evidence[0]!.tool ||
             calls[0]!.arguments !== evidence[0]!.arguments
           )
-            throw new Error('Context strategy returned an unbound historical invocation');
+            throw new Error('上下文策略返回了未绑定的历史调用。');
           const fact =
             replacement.projection === 'historical-fact'
               ? renderHistoricalToolFact(
@@ -637,7 +637,7 @@ export class AgentContextService
     request: AgentReferenceRequest,
     adoption: AgentHistoryAdoption
   ): Promise<void> {
-    if (!this.active) throw new Error('Context composer released');
+    if (!this.active) throw new Error('上下文组装器已释放。');
     assertHistoryAdoption(request, adoption);
     const strategy = this.strategies.get(adoption.strategy.id);
     if (!strategy?.validate || strategy.version !== adoption.strategy.version)
@@ -649,7 +649,7 @@ export class AgentContextService
       ...(request.signal ? [request.signal] : [])
     ]);
     const timer = setTimeout(
-      () => controller.abort(new Error('Context history validation timed out')),
+      () => controller.abort(new Error('上下文历史校验超时。')),
       this.config.contributorTimeoutMs
     );
     timer.unref();
@@ -675,7 +675,7 @@ export class AgentContextService
       !strategy.version ||
       this.strategies.has(strategy.id)
     )
-      throw new Error(`Invalid or duplicate context strategy: ${strategy.id}`);
+      throw new Error(`上下文策略无效或重复：${strategy.id}`);
     this.strategies.set(strategy.id, strategy);
     return () => {
       if (this.strategies.get(strategy.id) === strategy) this.strategies.delete(strategy.id);
@@ -714,7 +714,7 @@ export class AgentContextService
     required: readonly AgentInputValidatorIdentity[],
     timeoutMs: number
   ): Promise<readonly AgentInputValidatorIdentity[]> {
-    if (!this.active) throw new Error('Context composer released');
+    if (!this.active) throw new Error('上下文组装器已释放。');
     request.signal?.throwIfAborted();
     const selected = [...this.inputGuards.values()];
     for (const expected of required) {
@@ -763,11 +763,10 @@ export class AgentContextService
 
   /** The calling Cordis plugin must register this disposer with ctx.effect(). */
   addContributor(contributor: AgentContextContributor): () => void {
-    if (!this.active) throw new Error('Agent context service has been released');
+    if (!this.active) throw new Error('Agent 上下文服务已释放。');
     if (!contributor.id || !contributor.version || this.contributors.has(contributor.id))
-      throw new Error(`Invalid or duplicate context contributor: ${contributor.id}`);
-    if (this.referenceComposer)
-      throw new Error('Reference sources belong to the configured composer');
+      throw new Error(`上下文贡献者无效或重复：${contributor.id}`);
+    if (this.referenceComposer) throw new Error('引用来源属于已配置的组装器。');
     const id = contributor.id;
     const registration = {
       contributor: {
@@ -783,7 +782,7 @@ export class AgentContextService
     this.contributors.set(id, registration);
     return () => {
       if (this.contributors.get(id) !== registration) return;
-      registration.lifetime.abort(new Error('Context contributor released'));
+      registration.lifetime.abort(new Error('上下文贡献者已释放。'));
       this.contributors.delete(id);
     };
   }
@@ -809,7 +808,7 @@ export class AgentContextService
     this.strategies.clear();
     this.inputGuards.clear();
     for (const controller of this.assemblies)
-      controller.abort(new Error('Agent context service released'));
+      controller.abort(new Error('Agent 上下文服务已释放。'));
   }
 
   get released(): boolean {

@@ -175,9 +175,9 @@ export class AuthorizationPortService extends Service {
    */
   evaluator(resourceType: string, evaluator: ResourceEvaluator): () => void {
     if (!resourceType || typeof resourceType !== 'string')
-      throw new Error('authorization evaluator resource type must be a non-empty string');
+      throw new Error('授权评估器资源类型必须是非空字符串。');
     if (this.evaluators.has(resourceType))
-      throw new Error(`authorization evaluator conflict for resource type "${resourceType}"`);
+      throw new Error(`资源类型 "${resourceType}" 的授权评估器冲突。`);
     const token = {};
     this.evaluators.set(resourceType, { evaluator, token });
     return () => {

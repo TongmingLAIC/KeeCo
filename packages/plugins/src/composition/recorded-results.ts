@@ -6,7 +6,7 @@ import { sessionToolRole } from './session-policy.js';
 
 const owners: readonly RecordedResultOwner[] = contributions;
 if (new Set(owners.map(({ kind }) => kind)).size !== owners.length)
-  throw new Error('Duplicate owner of recorded results');
+  throw new Error('记录结果的所有者重复。');
 
 export const recordedResultProducts = owners.flatMap(({ products }) =>
   products ? [products] : []

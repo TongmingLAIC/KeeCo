@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-12-28T07:32:15.042Z",
+  "updatedAt": "2026-12-28T12:43:34.899Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -898,7 +898,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:301",
+        "locator": "apps/api/src/community-model-hub.ts:300",
         "route": "GET /api/center/v1/model-specs"
       },
       "evidence": [
@@ -939,7 +939,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:319",
+        "locator": "apps/api/src/community-model-hub.ts:318",
         "route": "POST /api/center/v1/model-specs"
       },
       "evidence": [
@@ -980,7 +980,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:321",
+        "locator": "apps/api/src/community-model-hub.ts:320",
         "route": "POST /api/center/v1/model-specs/delete"
       },
       "evidence": [],
@@ -1012,7 +1012,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:320",
+        "locator": "apps/api/src/community-model-hub.ts:319",
         "route": "POST /api/center/v1/model-specs/update"
       },
       "evidence": [],
@@ -7927,7 +7927,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:303",
+        "locator": "apps/api/src/community-model-hub.ts:302",
         "route": "GET /api/self/v1/maas/model-specs"
       },
       "evidence": [
@@ -8159,7 +8159,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:305",
+        "locator": "apps/api/src/community-model-hub.ts:304",
         "route": "GET /api/self/v1/maas/protocol-specs"
       },
       "evidence": [
@@ -20833,7 +20833,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/interaction-node-admin.ts:192",
+        "locator": "apps/api/src/interaction-node-admin.ts:200",
         "route": "GET /api/v1/interactions/nodes"
       },
       "evidence": [
@@ -20872,10 +20872,15 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/interaction-node-admin.ts:215",
+        "locator": "apps/api/src/interaction-node-admin.ts:223",
         "route": "POST /api/v1/interactions/nodes/:nodeId/revoke"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/interaction/node-admin-routes.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -23990,7 +23995,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:300",
+        "locator": "apps/api/src/community-model-hub.ts:299",
         "route": "GET /api/v1/model-hub"
       },
       "evidence": [
@@ -24567,7 +24572,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:302",
+        "locator": "apps/api/src/community-model-hub.ts:301",
         "route": "GET /api/v1/model-specs"
       },
       "evidence": [
@@ -29506,7 +29511,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-model-hub.ts:304",
+        "locator": "apps/api/src/community-model-hub.ts:303",
         "route": "GET /api/v1/protocol-specs"
       },
       "evidence": [
@@ -38924,7 +38929,7 @@
         },
         {
           "file": "packages/plugins/src/modules/memory/client/useLibraryGraph.ts",
-          "line": 96,
+          "line": 95,
           "group": "response",
           "anchor": "/api/v1/standard-plugins/mcp-registrations/"
         }

@@ -106,7 +106,7 @@ function scanExperience(raw: EngineValue | undefined): ExperienceSnapshot | null
     parsed = undefined;
   }
   if (typeof parsed !== 'object' || parsed === null) {
-    throw new ConversionError('internal', 'conversion_job_write', 'stored experience is corrupt');
+    throw new ConversionError('internal', 'conversion_job_write', '已存储的经验数据已损坏。');
   }
   const stored = parsed as Record<string, unknown>;
   const acceptance = (stored.acceptance ?? {}) as Record<string, unknown>;
@@ -150,7 +150,7 @@ function scanExperience(raw: EngineValue | undefined): ExperienceSnapshot | null
     }
   };
   if (!isValidExperience(snapshot)) {
-    throw new ConversionError('internal', 'conversion_job_write', 'stored experience is corrupt');
+    throw new ConversionError('internal', 'conversion_job_write', '已存储的经验数据已损坏。');
   }
   return snapshot;
 }
@@ -225,7 +225,7 @@ function scanEvent(row: Row): ConversionEvent {
 function marshalExperience(snapshot: ExperienceSnapshot | null): string | null {
   if (snapshot === null) return null;
   if (!isValidExperience(snapshot)) {
-    throw new ConversionError('internal', 'conversion_job_write', 'invalid experience snapshot');
+    throw new ConversionError('internal', 'conversion_job_write', '经验快照无效。');
   }
   return encodeExperienceJson(snapshot, 'camel');
 }
@@ -287,8 +287,7 @@ interface SqlConversionTx extends ConversionTx {
 }
 
 function storage(tx: ConversionTx): StorageTransaction {
-  if (!('storage' in tx))
-    throw new Error('foreign transaction handle passed to a conversion store');
+  if (!('storage' in tx)) throw new Error('外部事务句柄被传给转换存储。');
   return (tx as SqlConversionTx).storage;
 }
 

@@ -13,7 +13,7 @@ export function registerDocumentationRedirects(
     origin.hash ||
     origin.pathname !== '/'
   ) {
-    throw new Error('The documentation site must be an HTTP(S) origin.');
+    throw new Error('文档站点必须是 HTTP(S) 源。');
   }
 
   const forward = (request: FastifyRequest, reply: FastifyReply) => {

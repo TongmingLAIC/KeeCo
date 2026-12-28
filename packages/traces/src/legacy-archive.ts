@@ -89,7 +89,7 @@ interface SnapshotSummary {
 }
 
 function quoteIdent(name: string): string {
-  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(name)) throw new Error(`Invalid identifier: ${name}`);
+  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(name)) throw new Error(`标识符无效：${name}`);
   return `"${name}"`;
 }
 

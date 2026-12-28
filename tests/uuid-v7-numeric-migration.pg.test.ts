@@ -22,10 +22,10 @@ describePg('UUID v7 numeric-ID migration with retained rows', () => {
     try {
       await expect(
         migrate(pool, resolve('migrations'), schemaName, { throughVersion: '011x' })
-      ).rejects.toThrow('existing four-digit version');
+      ).rejects.toThrow('迁移 throughVersion 必须指向已存在的四位版本号');
       await expect(
         migrate(pool, resolve('migrations'), schemaName, { throughVersion: '9999' })
-      ).rejects.toThrow('existing four-digit version');
+      ).rejects.toThrow('迁移 throughVersion 必须指向已存在的四位版本号');
       await migrate(pool, resolve('migrations'), schemaName, { throughVersion: '0109' });
       expect(
         await migrate(pool, resolve('migrations'), schemaName, { throughVersion: '0112' })
@@ -36,7 +36,7 @@ describePg('UUID v7 numeric-ID migration with retained rows', () => {
       ]);
       await expect(
         migrate(pool, resolve('migrations'), schemaName, { throughVersion: '0111' })
-      ).rejects.toThrow('newer than the requested throughVersion');
+      ).rejects.toThrow('新于请求的 throughVersion');
       await pool.query(
         `INSERT INTO usage_outbox (event, attempts, last_error)
          VALUES ('{"requestId":"preserve-me"}', 2, 'temporary outage')`
@@ -65,7 +65,7 @@ describePg('UUID v7 numeric-ID migration with retained rows', () => {
          VALUES ('actor', 'tag.create', 'resource')`
       );
       await expect(migrate(pool, resolve('migrations'), schemaName)).rejects.toThrow(
-        'UUID v7 data rewrite requires'
+        'UUID v7 数据重写需要'
       );
       await migrate(pool, resolve('migrations'), schemaName, {
         allowUuidV7DataRewrite: true,

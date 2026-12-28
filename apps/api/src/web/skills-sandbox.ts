@@ -82,8 +82,7 @@ export async function composeSkillsAndSandbox(d: UsageAndModelsScope) {
       ? skillUpgradeAdmin(skillsHost, pgSessionStore(pool), authorizeSkill, canApproveSkillUpgrade)
       : null;
   // Both ordinary and debug runs consume the Cordis-owned sandbox target.
-  if (config.sandbox && config.opensandbox)
-    throw new Error('Configure only one agent sandbox backend');
+  if (config.sandbox && config.opensandbox) throw new Error('只能配置一个 Agent 沙箱后端。');
   const sandboxFiber =
     config.opensandbox || config.sandbox
       ? await composition.mount({
@@ -153,7 +152,7 @@ export async function composeSkillsAndSandbox(d: UsageAndModelsScope) {
         level: 'error',
         component: 'sandbox',
         name: 'sandbox.unavailable',
-        message: 'Sandbox startup verification failed; sandbox runs remain unavailable'
+        message: '沙箱启动校验失败；沙箱运行仍不可用。'
       });
     }
   }

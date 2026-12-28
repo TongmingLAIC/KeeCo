@@ -821,7 +821,7 @@ export function useCreateAgentRelease(
 }
 
 function requireID(value?: string) {
-  if (!value) throw new Error('Agent Lifecycle resource ID is required.');
+  if (!value) throw new Error('需要 Agent 生命周期资源标识。');
   return value;
 }
 

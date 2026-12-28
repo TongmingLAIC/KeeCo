@@ -128,7 +128,7 @@ it('commits a plugin transaction whole, and only on tables the plugin declares',
     'SELECT 1; SELECT 2',
     'DROP TABLE conformance_notes'
   ])
-    await expect(query(sql), sql).rejects.toThrow(/plugin SQL/);
+    await expect(query(sql), sql).rejects.toThrow(/插件 SQL/);
 
   const kept = await call(async (call) => call);
   await expect(storage.transaction(kept, async () => {})).rejects.toMatchObject({
@@ -224,7 +224,7 @@ it('runs a plan once when due, retries a failure and makes up a missed run', asy
   await call((call) => jobs.cancel(call, 'often'));
   await pass('2026-12-25T18:00:00Z');
   expect(ran).toHaveLength(2);
-  await expect(plan('@note.check', '2026-12-25T00:00:00Z')).rejects.toThrow('plan key');
+  await expect(plan('@note.check', '2026-12-25T00:00:00Z')).rejects.toThrow('计划键');
 });
 
 it('waits while the plugin is disabled, and leaves a plan replaced during its run alone', async () => {

@@ -397,7 +397,7 @@ export class SessionResourceAuthority implements ResourceAuthority {
     if (input.resourceId.startsWith(DOCUMENT_PREFIX)) {
       const version = VERSION_REF.exec(input.versionRef);
       if (!version || !this.sources.documents)
-        throw new Error(`unknown version ${input.resourceId}@${input.versionRef}`);
+        throw new Error(`未知版本 ${input.resourceId}@${input.versionRef}。`);
       const bytes = await this.document(input, input.purpose ?? 'read', () =>
         this.sources.documents!.read({
           tenantId: input.tenantId,
@@ -406,7 +406,7 @@ export class SessionResourceAuthority implements ResourceAuthority {
           ownerUserId: input.actor!.id
         })
       );
-      if (!bytes) throw new Error(`unknown version ${input.resourceId}@${input.versionRef}`);
+      if (!bytes) throw new Error(`未知版本 ${input.resourceId}@${input.versionRef}。`);
       return bytes;
     }
     const artifactId = input.resourceId.startsWith(ARTIFACT_PREFIX)

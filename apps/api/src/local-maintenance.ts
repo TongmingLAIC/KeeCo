@@ -241,7 +241,7 @@ export class LocalMaintenanceSweep {
   private lastError: string | null = null;
 
   constructor(options: LocalMaintenanceSweepOptions) {
-    if (!options.backupsDir.trim()) throw new Error('Maintenance sweep needs a backups directory');
+    if (!options.backupsDir.trim()) throw new Error('维护清理需要备份目录。');
     this.database = options.database;
     this.backupsDir = options.backupsDir;
     this.intervalMs = options.intervalMs ?? DEFAULT_MAINTENANCE_INTERVAL_MS;

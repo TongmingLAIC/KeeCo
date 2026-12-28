@@ -71,7 +71,7 @@ export class SqlExternalIdentityBindingRepository implements ExternalIdentityBin
       }
     ]);
     const row = inserted?.rows[0];
-    if (row === undefined) throw new Error('identity: channel binding insert returned no row');
+    if (row === undefined) throw new Error('identity：渠道绑定插入未返回行。');
     return { ...binding, boundAt: new Date(String(row['bound_at'])) };
   }
 }

@@ -56,7 +56,7 @@ export function coreMemoryRunEvidenceAuthorizer(
             !('text' in envelope) ||
             typeof envelope.text !== 'string'
           )
-            throw new Error('invalid memory receipt');
+            throw new Error('记忆回执无效。');
           text = envelope.text;
         }
         recorded = text === '' ? null : parseResourceMemoryMaterials(JSON.parse(text));

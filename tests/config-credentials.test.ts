@@ -26,15 +26,13 @@ it('loads OS-managed credentials separately, rejects exposed/ambiguous files, an
       gateway: { legacyKeyPepper: 'p'.repeat(32) }
     });
     await chmod(secret, 0o644);
-    await expect(loadConfig(config)).rejects.toThrow('Runtime credentials unavailable');
+    await expect(loadConfig(config)).rejects.toThrow('运行时凭据不可用');
     await chmod(secret, 0o600);
     await writeFile(config, `credentialsFile: ${secret}\nsecrets:\n  masterKey: ${masterKey}\n`);
-    await expect(loadConfig(config)).rejects.toThrow('Runtime credentials unavailable');
+    await expect(loadConfig(config)).rejects.toThrow('运行时凭据不可用');
     await writeFile(config, `credentialsFile: ${secret}\n`);
     await writeFile(secret, JSON.stringify({ masterKey, unexpectedSecret: 'sensitive-value' }));
-    await expect(loadConfig(config)).rejects.toThrow(
-      'Runtime credentials unavailable or invalid; values are not logged.'
-    );
+    await expect(loadConfig(config)).rejects.toThrow('运行时凭据不可用或无效；不会记录配置值。');
   } finally {
     await rm(root, { recursive: true, force: true });
   }

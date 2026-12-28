@@ -361,7 +361,7 @@ import { assembleModelClient } from './model-governance.js';
  */
 function replacePluginTarget(targets: ExecutionTarget[], next: ExecutionTarget): void {
   const index = targets.findIndex((target) => target.id === next.id);
-  if (index === -1) throw new Error(`cannot replace missing plugin target ${next.id}`);
+  if (index === -1) throw new Error(`无法替换缺失的插件目标 ${next.id}。`);
   targets[index] = next;
 }
 import { createExecutionScopedTarget } from './execution-plugin-scope.js';
@@ -640,7 +640,7 @@ export const resolveDefaultIdentifier = async (
   policy: ModelAccessPolicy = new TenantScopeModelAccessPolicy(store)
 ): Promise<string> => {
   const identifier = await resolveDefaultModelIdentifier(store, policy, principal);
-  if (!identifier) throw new Error('No authorized default model');
+  if (!identifier) throw new Error('没有已授权的默认模型。');
   return identifier;
 };
 
@@ -650,7 +650,7 @@ export async function composeExecutionWorker(
   const { config } = options;
   if (!config.database)
     throw new Error(
-      'The execution worker requires database configuration in YAML; without the shared ledger it would be a second in-process runtime, not a worker'
+      '执行 worker 需要在 YAML 中配置数据库；缺少共享账本时它只是第二个进程内运行时，而不是 worker。'
     );
   const admission = options.compositionAdmission;
   if (
@@ -665,13 +665,13 @@ export async function composeExecutionWorker(
       !admission.scopeFor ||
       admission.scopeFor(config.runtime.tenantId, config.runtime.workspaceId) !== admission.scope)
   )
-    throw new Error('Published execution worker requires an exact fenced composition owner');
+    throw new Error('已发布的执行 worker 需要精确且带栅栏的组合所有者。');
   if (options.publishedTargets?.length && (!admission || admission.localPublicationId === null))
-    throw new Error('Published execution targets require an exact fenced composition owner');
+    throw new Error('已发布的执行目标需要精确且带栅栏的组合所有者。');
   const databaseConfig = config.database;
   if (documentRuntime && config.artifacts && !options.mountOffice)
-    throw new Error('Execution worker requires the application Cordis Office mount');
-  if (!options.context) throw new Error('Execution worker requires the application Cordis Context');
+    throw new Error('执行 worker 需要应用的 Cordis Office 挂载。');
+  if (!options.context) throw new Error('执行 worker 需要应用的 Cordis Context。');
   const log = options.onLog ?? (() => undefined);
   const ownsPool = options.pool === undefined;
   const pool =
@@ -1045,8 +1045,7 @@ async function composeExecutionWorkerWithPool(
       name: 'office-cordis-fiber',
       close: async () => {
         await officeMount.release();
-        if (!officeMount.host.released)
-          throw new Error('Office Cordis resource release was not acknowledged');
+        if (!officeMount.host.released) throw new Error('Office Cordis 资源释放未得到确认。');
       }
     });
   const office = officeMount && documentRuntime ? documentRuntime.bind(officeMount.host) : null;
@@ -1070,8 +1069,7 @@ async function composeExecutionWorkerWithPool(
             }
             try {
               await mounted.release();
-              if (!mounted.host.released)
-                throw new Error('Collaboration Office Cordis scope was not released');
+              if (!mounted.host.released) throw new Error('协作 Office Cordis 作用域未释放。');
               report({ resource: 'office-cordis-scope', released: true });
             } catch (cause) {
               report({
@@ -1376,12 +1374,12 @@ async function composeExecutionWorkerWithPool(
         platform: {
           inspect: (actor, id) => {
             const service = standardPluginsRef.current;
-            if (!service) throw new Error('Standard plugin service is not assembled');
+            if (!service) throw new Error('标准插件服务未完成组装。');
             return service.inspect(actor, id);
           },
           authorizeComponent: (actor, id, componentId, expected, digest) => {
             const service = standardPluginsRef.current;
-            if (!service) throw new Error('Standard plugin service is not assembled');
+            if (!service) throw new Error('标准插件服务未完成组装。');
             return service.authorizeComponent(actor, id, componentId, expected, digest);
           }
         },
@@ -2182,7 +2180,7 @@ async function composeExecutionWorkerWithPool(
     name: 'agent-runs',
     close: async () => {
       await agentRunFiber.dispose();
-      if (!agentRunHost.released) throw new Error('Agent run cleanup not confirmed');
+      if (!agentRunHost.released) throw new Error('Agent 运行清理未得到确认。');
     }
   };
   const service = agentRunHost.runs;
@@ -2375,7 +2373,7 @@ async function composeExecutionWorkerWithPool(
         throw Object.assign(new Error('账号认证或成员关系已失效。'), { statusCode: 403 });
     },
     verifyAudio: async () => {
-      throw new Error('Worker does not accept audio uploads');
+      throw new Error('Worker 不接受音频上传。');
     },
     tasks: {
       service: () => nativeSessions,
@@ -2671,7 +2669,7 @@ async function composeExecutionWorkerWithPool(
       name: 'workflow-runs',
       close: async () => {
         await workflowRunFiber!.dispose();
-        if (!workflowRunsHost!.released) throw new Error('Workflow run cleanup not confirmed');
+        if (!workflowRunsHost!.released) throw new Error('工作流运行清理未得到确认。');
       }
     };
   }
@@ -2800,7 +2798,7 @@ async function composeExecutionWorkerWithPool(
     })();
   };
   const enqueuePass = (drain = false): Promise<number> => {
-    if (closed) return Promise.reject(new Error('Execution worker is closed'));
+    if (closed) return Promise.reject(new Error('执行 worker 已关闭。'));
     const next = pass.then(async () => {
       let admitNewWork = true;
       try {

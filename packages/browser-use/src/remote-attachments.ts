@@ -12,24 +12,22 @@ export class RemoteAttachmentBridge implements OwnedAttachmentPort {
   }
   private async request(request: unknown): Promise<Record<string, unknown>> {
     const invocationId = this.invocation.getStore();
-    if (!invocationId) throw new Error('Attachment access requires an admitted invocation');
+    if (!invocationId) throw new Error('附件访问需要已准入的调用。');
     const outcome = await this.broker.attachment({ invocationId, request });
     if (outcome.status !== 'ok' || !outcome.value || typeof outcome.value !== 'object')
-      throw new Error('Remote attachment transfer refused');
+      throw new Error('远程附件传输被拒绝。');
     return outcome.value as Record<string, unknown>;
   }
   async write(
     input: Parameters<OwnedAttachmentPort['write']>[0]
   ): Promise<{ attachmentId: string }> {
-    if (input.bytes.byteLength > 6 * 1024 * 1024)
-      throw new Error('Remote attachment exceeds 6 MiB transfer budget');
+    if (input.bytes.byteLength > 6 * 1024 * 1024) throw new Error('远程附件超过 6 MiB 传输上限。');
     const result = await this.request({
       op: 'write',
       ...input,
       bytes: Buffer.from(input.bytes).toString('base64')
     });
-    if (typeof result['attachmentId'] !== 'string')
-      throw new Error('Attachment write did not produce an authoritative reference');
+    if (typeof result['attachmentId'] !== 'string') throw new Error('附件写入未生成权威引用。');
     return { attachmentId: result['attachmentId'] };
   }
   async open(
@@ -42,11 +40,11 @@ export class RemoteAttachmentBridge implements OwnedAttachmentPort {
       typeof result['digest'] !== 'string' ||
       typeof result['mimeType'] !== 'string'
     )
-      throw new Error('Malformed remote attachment');
+      throw new Error('远程附件格式无效。');
     const bytes = Buffer.from(result['bytes'], 'base64');
     const digest = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
     if (bytes.length > 6 * 1024 * 1024 || digest !== result['digest'])
-      throw new Error('Remote attachment integrity check failed');
+      throw new Error('远程附件完整性校验失败。');
     return { bytes, digest, mimeType: result['mimeType'] };
   }
 }

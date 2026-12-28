@@ -47,7 +47,7 @@ export function pluginControlKeys(
   for (const { key, aliases } of controls) {
     const keys = [key, ...aliases];
     for (const name of keys) {
-      if (!name || seen.has(name)) throw Error('Conflicting control key: ' + name);
+      if (!name || seen.has(name)) throw Error('控制键冲突：' + name);
       seen.add(name);
     }
     known.set(key, keys);
@@ -146,8 +146,7 @@ export class RuntimePluginControls {
     registration: PluginRegistration,
     lifecycle?: RuntimePluginLifecycle
   ): PluginRegistration {
-    if (typeof registration.plugin !== 'object')
-      throw new Error('Controlled entry must declare an object plugin');
+    if (typeof registration.plugin !== 'object') throw new Error('受控条目必须声明对象插件。');
     return { ...registration, plugin: this.wrap(key, registration.plugin, lifecycle) };
   }
 
@@ -161,7 +160,7 @@ export class RuntimePluginControls {
       name: `${plugin.name}-control`,
       apply: async (ctx, config) => {
         lifecycle?.initialize?.(ctx);
-        if (this.entries.has(key)) throw new Error('Duplicate runtime plugin control');
+        if (this.entries.has(key)) throw new Error('运行时插件控制重复。');
         let fiber: Fiber | undefined;
         const entry = {
           current: () => fiber,

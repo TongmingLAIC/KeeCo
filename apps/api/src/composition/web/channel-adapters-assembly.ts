@@ -117,7 +117,7 @@ export async function assembleChannelAdapters(
       };
       if (companions.some(({ provider }) => provider === adapter.provider)) {
         if (connectorChannels.has(adapter.provider))
-          throw new Error('Duplicate connector channel: ' + adapter.provider);
+          throw new Error('连接器渠道重复：' + adapter.provider);
         connectorChannels.set(adapter.provider, entry);
       } else channelPlugins.push(entry);
     }

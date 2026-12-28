@@ -119,7 +119,7 @@ describe('Loader ownership', () => {
       await fiber.await();
       expect(observed).toEqual([{ value: 1 }, { value: 2 }]);
       expect(() => fiber.update({ value: { __jsExpr: '1 + 2' } })).toThrow(
-        'cannot contain __jsExpr'
+        '组合 JSON 不能包含 __jsExpr。'
       );
       await fiber.await();
       expect(fiber.state).toBe(FiberState.ACTIVE);

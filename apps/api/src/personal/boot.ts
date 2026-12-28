@@ -211,7 +211,7 @@ export async function composeBoot(d: Entry) {
   // inherit the SQLite commit guards of the request that wakes it.
   const runInHostContext = AsyncLocalStorage.snapshot();
   if (selectApplicationStorage(config).engine !== 'sqlite')
-    throw new Error('Trusted host requires its configured SQLite storage adapter');
+    throw new Error('受信任宿主需要其配置的 SQLite 存储适配器。');
   assertPersonalLocalConfig(config);
   options.onStartupStage?.('local-data');
   const layout = resolvePersonalDataRoot(config.personal!.dataRoot!);

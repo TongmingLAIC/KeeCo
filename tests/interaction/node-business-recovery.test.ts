@@ -60,7 +60,9 @@ describe('node journal to business operation recovery', () => {
       if (part === 'invocation') corrupted.key.invocationId = newEntityId();
       if (part === 'digest') corrupted.business!.actionDigest = 'b'.repeat(64);
       if (part === 'receipt') corrupted.business!.receipt.effect = 'none';
-      await expect(reconcileNodeBusinessEffect(store, corrupted)).rejects.toThrow('does not match');
+      await expect(reconcileNodeBusinessEffect(store, corrupted)).rejects.toThrow(
+        '节点日志与权威业务操作不匹配。'
+      );
       expect(calls.settleOperation).not.toHaveBeenCalled();
       expect(calls.markUnknown).not.toHaveBeenCalled();
     }

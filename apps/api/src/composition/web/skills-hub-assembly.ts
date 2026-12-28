@@ -46,7 +46,7 @@ type SkillArtifacts = NonNullable<SkillHubRouteOptions['contributions']>['artifa
 type TenantHub = { client: Client; acquisitions: Acquisitions };
 
 function exclusive<T>(providers: readonly T[], slot: string): T | undefined {
-  if (providers.length > 1) throw new Error('Ambiguous provider for ' + slot);
+  if (providers.length > 1) throw new Error('插槽 ' + slot + ' 的提供方不唯一。');
   return providers[0];
 }
 

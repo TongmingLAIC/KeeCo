@@ -85,7 +85,7 @@ export async function mountInteractionServices(d: PlatformRoutesScope) {
       workspaceId: config.runtime.workspaceId,
       resolveActor: async (request) => {
         const principal = request.sessionPrincipal;
-        if (!principal) throw new Error('MCP admin route reached without a session principal');
+        if (!principal) throw new Error('MCP 管理路由到达时缺少会话主体。');
         return {
           tenantId: principal.user.tenantId,
           userId: principal.user.id
@@ -115,7 +115,7 @@ export async function mountInteractionServices(d: PlatformRoutesScope) {
       service: artifacts,
       resolveActor: (request) => {
         const principal = request.sessionPrincipal;
-        if (!principal) throw new Error('Artifact route reached without a session principal');
+        if (!principal) throw new Error('产物路由到达时缺少会话主体。');
         return {
           tenantId: principal.user.tenantId,
           userId: principal.user.id
@@ -162,7 +162,7 @@ export async function mountInteractionServices(d: PlatformRoutesScope) {
     catalog: webFileCatalog,
     resolveActor: (request) => {
       const principal = request.sessionPrincipal;
-      if (!principal) throw new Error('File route reached without a session principal');
+      if (!principal) throw new Error('文件路由到达时缺少会话主体。');
       return { tenantId: principal.user.tenantId, userId: principal.user.id };
     }
   });
@@ -186,7 +186,7 @@ export async function mountInteractionServices(d: PlatformRoutesScope) {
     },
     resolveActor: (request) => {
       const principal = request.sessionPrincipal;
-      if (!principal) throw new Error('Document route reached without a session principal');
+      if (!principal) throw new Error('文档路由到达时缺少会话主体。');
       return { tenantId: principal.user.tenantId, userId: principal.user.id };
     }
   });
@@ -734,7 +734,7 @@ export async function mountInteractionServices(d: PlatformRoutesScope) {
       return {
         refused: {
           code: 'provider_missing',
-          message: 'no interaction provider composed in this profile'
+          message: '此配置未组合交互提供方。'
         }
       };
     }

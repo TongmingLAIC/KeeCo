@@ -342,7 +342,7 @@ export function startMcpDshToolSync(options: McpDshSyncOptions): {
         const value = resolve(component.packageKey, component.componentId);
         if (value === undefined) continue;
         if (prefix !== undefined || !/^[a-zA-Z0-9_-]{1,41}$/.test(value))
-          throw new Error('Invalid or conflicting MCP tool prefix');
+          throw new Error('MCP 工具前缀无效或冲突。');
         prefix = value;
       }
       for (const tool of component.tools) {

@@ -407,7 +407,7 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
     status: syncRuntime.status,
     resolvePrincipal: (request) => {
       const actor = request.localActor;
-      if (!actor) throw new Error('Sync transport reached without a local session');
+      if (!actor) throw new Error('同步传输到达时缺少本地会话。');
       return {
         tenantId: actor.tenantId,
         principal: { type: 'user', id: actor.userId }

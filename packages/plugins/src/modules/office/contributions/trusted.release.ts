@@ -11,8 +11,7 @@ const value: TrustedRelease = {
   version: OFFICE_PACKAGE_VERSION,
   digest: OFFICE_PACKAGE_DIGEST,
   activate(root) {
-    if (!root.office || root.office.released)
-      throw new Error('Cordis Office service is unavailable');
+    if (!root.office || root.office.released) throw new Error('Cordis Office 服务不可用。');
     // The shared service is owned by the bootstrap scope, not by an installation.
     return { release: async () => {} };
   }

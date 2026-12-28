@@ -49,13 +49,13 @@ export async function prepareMountedPublishedApiAdmission(options: {
   );
   try {
     if (!(await options.store.ready(claim, new Date())))
-      throw new Error('Published API owner lost its lease before readiness');
+      throw new Error('已发布 API 所有者在就绪前失去了租约。');
   } catch (cause) {
     try {
       if (!(await options.store.beginRelease(claim, new Date())))
-        throw new Error('Failed API claim could not be fenced', { cause });
+        throw new Error('失败的 API 领取无法被隔离。', { cause });
       if (!(await options.store.released(claim, new Date())))
-        throw new Error('Failed API claim was not released', { cause });
+        throw new Error('失败的 API 领取未被释放。', { cause });
     } catch (cleanupError) {
       throw new AggregateError([cause, cleanupError], 'Published API preparation cleanup failed', {
         cause: cleanupError
@@ -136,7 +136,7 @@ export async function prepareMountedPublishedApiAdmission(options: {
         await renewal;
         if (!draining) await options.store.drain(claim, new Date());
         if (!(await options.store.beginRelease(claim, new Date())))
-          throw new Error('Published API owner could not enter release');
+          throw new Error('已发布 API 所有者无法进入释放流程。');
       })();
       return beginClose;
     },
@@ -146,9 +146,9 @@ export async function prepareMountedPublishedApiAdmission(options: {
         if (released) {
           await beginClose;
           if (!(await options.store.released(claim, new Date())))
-            throw new Error('Published API owner cleanup receipt was not accepted');
+            throw new Error('已发布 API 所有者的清理回执未被接受。');
         } else if (!(await options.store.releaseFailed(claim))) {
-          throw new Error('Published API owner cleanup failure was not recorded');
+          throw new Error('已发布 API 所有者的清理失败未被记录。');
         }
       })();
       return receipt;

@@ -69,13 +69,13 @@ export function prepareToolInput(
   } catch {
     return refused({
       code: 'invalid_tool_arguments',
-      message: 'Tool arguments are not valid JSON'
+      message: '工具参数不是有效的 JSON。'
     });
   }
   if (!isPlainObject(parsed)) {
     return refused({
       code: 'invalid_tool_arguments',
-      message: 'Tool arguments must be a JSON object'
+      message: '工具参数必须是 JSON 对象。'
     });
   }
   const properties = inputSchema?.properties;
@@ -86,7 +86,7 @@ export function prepareToolInput(
   if (reserved.length > 0) {
     return refused({
       code: 'reserved_tool_argument',
-      message: `Tool arguments may not set reserved key(s): ${reserved.join(', ')}`
+      message: `工具参数不能设置保留键：${reserved.join(', ')}`
     });
   }
   // The target's schema may declare a business name. Keep it separate from

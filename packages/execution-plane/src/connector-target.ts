@@ -188,7 +188,7 @@ export class ConnectorToolTarget implements ExecutionTarget {
         }),
         ...(native.outputSchema ? { outputSchema: native.outputSchema } : {}),
         async run() {
-          throw new Error('Connector operations require sealed dispatch');
+          throw new Error('连接器操作需要封存派发。');
         }
       };
     return adapter && operation ? describePersonalCapability(adapter, operation) : null;
@@ -197,7 +197,7 @@ export class ConnectorToolTarget implements ExecutionTarget {
   async close(): Promise<void> {
     this.closed = true;
     for (const controller of this.controllers)
-      controller.abort(new Error('Connector execution target closed'));
+      controller.abort(new Error('连接器执行目标已关闭。'));
     await Promise.allSettled([...this.jobs]);
   }
 
@@ -712,7 +712,7 @@ function describePersonalCapability(
     ...(operation.activity ? { activity: operation.activity } : {}),
     ...(operation.inputSchema ? { inputSchema: operation.inputSchema } : {}),
     async run() {
-      throw new Error('Connector operations require sealed dispatch');
+      throw new Error('连接器操作需要封存派发。');
     }
   };
 }

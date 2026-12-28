@@ -72,28 +72,27 @@ export function dshTargetPath(input: HostTargetInput) {
 export function buildHostPluginTarget(input: HostTargetInput): HostTargetResult {
   pluginPackageNameSchema.parse(input.name);
   if (!/^\d/.test(input.version) || valid(input.version) === null)
-    throw new Error('Target requires an exact SemVer');
+    throw new Error('目标需要精确的 SemVer 版本。');
   const source = new Map<string, Uint8Array>();
   for (const file of input.files) {
     if (pluginPackagePathSchema.parse(file.path) !== file.path || source.has(file.path))
-      throw new Error('Target input contains a duplicate or non-normalized path');
+      throw new Error('目标输入包含重复或未规范化的路径。');
     if (file.path === 'node_modules' || file.path.startsWith('node_modules/'))
-      throw new Error('Target input cannot contain embedded dependencies');
+      throw new Error('目标输入不能包含内嵌依赖。');
     source.set(file.path, Uint8Array.from(file.content));
   }
   const manifestBytes = source.get('package.json');
-  if (!manifestBytes) throw new Error('Target input is missing package.json');
+  if (!manifestBytes) throw new Error('目标输入缺少 package.json。');
   const manifest = JSON.parse(
     new TextDecoder('utf-8', { fatal: true }).decode(manifestBytes)
   ) as Record<string, unknown>;
   const metadata = parsePluginPackageMetadata(manifest);
   if (!metadata.name || !metadata.version || !metadata.runtime?.bundle)
-    throw new Error('Target input requires a named, versioned Bundle');
-  if (metadata.format === input.target)
-    throw Error('Source Bundle already targets ' + input.target);
+    throw new Error('目标输入需要带名称和版本的 Bundle。');
+  if (metadata.format === input.target) throw Error('源 Bundle 的目标已是 ' + input.target);
   const sourceName = metadata.packageKey ?? metadata.name;
   if (metadata.name === input.name || sourceName === input.name)
-    throw new Error('Adapted target must use a distinct package coordinate');
+    throw new Error('适配目标必须使用不同的包坐标。');
   const path = dshTargetPath(input);
   if (path) {
     const prefix = path + '/';
@@ -101,7 +100,7 @@ export function buildHostPluginTarget(input: HostTargetInput): HostTargetResult 
       .filter((f) => f.path.startsWith(prefix))
       .map((f) => ({ ...f, path: f.path.slice(prefix.length) }));
     if (!files.some((f) => f.path === 'package.json') || files.some((f) => f.path === 'keeco.yaml'))
-      throw Error('Expected a self-contained compiled target package under ' + path);
+      throw Error('预期在 ' + path + ' 下存在自包含的已编译目标包。');
     const nested = buildHostPluginTarget({ ...input, files });
     const sourceDigest = pluginTargetDigest(input.files);
     if (!nested.targetDigest) return { ...nested, sourceDigest };
@@ -517,7 +516,7 @@ export function buildHostPluginTarget(input: HostTargetInput): HostTargetResult 
     const values = manifest[field];
     if (values === undefined) continue;
     if (!values || typeof values !== 'object' || Array.isArray(values))
-      throw new Error(`Invalid ${field}`);
+      throw new Error(`字段 ${field} 无效。`);
     for (const [name, range] of Object.entries(values)) {
       const contract = contracts.find(
         (item) =>

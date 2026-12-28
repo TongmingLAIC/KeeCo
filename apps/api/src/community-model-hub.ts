@@ -128,7 +128,7 @@ function verifiedSnapshot(wireCatalog: unknown, checkedAt: number): Snapshot {
   // The publisher hashes the full wire payload, including extensions. Expose only validated fields.
   const { revision, ...payload } = wireCatalog as Record<string, unknown>;
   if (createHash('sha256').update(canonical(payload)).digest('hex') !== revision)
-    throw new Error('Invalid catalog digest');
+    throw new Error('目录摘要无效。');
   return { catalog, wireCatalog, checkedAt };
 }
 
@@ -199,9 +199,9 @@ export class CommunityModelHub {
       if (response.status === 304 && this.snapshot) {
         this.snapshot = { ...this.snapshot, checkedAt: this.now() };
       } else {
-        if (!response.ok) throw new Error('Hub unavailable');
+        if (!response.ok) throw new Error('Hub 不可用。');
         const reader = response.body?.getReader();
-        if (!reader) throw new Error('Missing response');
+        if (!reader) throw new Error('缺少响应。');
         const chunks: Uint8Array[] = [];
         let size = 0;
         for (;;) {
@@ -210,7 +210,7 @@ export class CommunityModelHub {
           size += part.value.length;
           if (size > 16_777_216) {
             await reader.cancel();
-            throw new Error('Catalog too large');
+            throw new Error('目录过大。');
           }
           chunks.push(part.value);
         }
@@ -221,17 +221,16 @@ export class CommunityModelHub {
           !Number.isFinite(remoteChecked) ||
           remoteChecked > this.now() + 60_000
         )
-          throw new Error('Invalid freshness');
+          throw new Error('新鲜度信息无效。');
         const checkedAt =
           body.meta.state === 'live' ? this.now() : Math.min(remoteChecked, this.now());
-        if (this.now() - checkedAt > this.config.maxStaleMs)
-          throw new Error('Expired upstream cache');
+        if (this.now() - checkedAt > this.config.maxStaleMs) throw new Error('上游缓存已过期。');
         const snapshot = verifiedSnapshot(body.catalog, checkedAt);
         const models = snapshot.catalog.models;
         if (new Set(models.map((model) => model.id)).size !== models.length)
-          throw new Error('Duplicate asset identity');
+          throw new Error('资源标识重复。');
         this.snapshot = snapshot;
-        if (body.meta.state === 'stale') throw new Error('Upstream degraded');
+        if (body.meta.state === 'stale') throw new Error('上游已降级。');
       }
       this.failed = false;
       this.retryAt = 0;

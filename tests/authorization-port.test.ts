@@ -174,7 +174,7 @@ describe('unified authorization port (§4.2) — evaluator registry', () => {
         'connections.connection',
         evaluatorOf(async () => allowDecision())
       )
-    ).toThrow(/conflict/);
+    ).toThrow('授权评估器冲突');
     // 原评估器仍然生效。
     expect(await port.authorize(requestOf())).toMatchObject({ effect: 'allow' });
     dispose();

@@ -108,7 +108,7 @@ function availabilityText(reason: string | null | undefined): string | undefined
   if (reason.startsWith('cua-driver TCC gate:'))
     return '请在系统设置的「隐私与安全性」中为 KeeComputerUse 授予辅助功能和屏幕录制权限。';
   if (reason === 'driver transport failure') return '无法连接电脑操作驱动，请检查服务后刷新复检。';
-  if (reason === 'no interaction provider composed in this profile')
+  if (reason === '此配置未组合交互提供方。')
     return '当前部署尚未加载电脑操作能力，请检查服务配置。';
   return '电脑操作暂不可用，请检查系统权限后刷新复检。';
 }

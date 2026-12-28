@@ -108,7 +108,7 @@ export function nextAgentStepDecision(
       return {
         kind: 'unknown',
         code: call.error?.code ?? 'unknown_side_effect',
-        message: call.error?.message ?? 'Tool completion is unknown'
+        message: call.error?.message ?? '工具完成状态未知。'
       };
     if (!['succeeded', 'failed'].includes(call.status)) return { kind: 'waiting' };
     return null;
@@ -207,7 +207,7 @@ export function nextAgentStepDecision(
         return {
           kind: 'failed',
           code: call.error?.code ?? 'graph_call_failed',
-          message: call.error?.message ?? 'Model call failed'
+          message: call.error?.message ?? '模型调用失败。'
         };
       const response = call.result as unknown as ModelResponse | null;
       if (

@@ -56,7 +56,7 @@ async function readProjectContext(
     request.scope.tenantId !== principal.tenantId ||
     request.scope.workspaceId !== principal.workspaceId
   )
-    throw new Error('Project context scope does not match the submitting principal');
+    throw new Error('项目上下文作用域与提交主体不匹配。');
   if (!request.sessionId) return null;
   const visible = request.visibleProjectOperations;
   const snapshot = await source(
@@ -162,7 +162,7 @@ async function readProjectWorkspaceFacts(
     request.scope.tenantId !== principal.tenantId ||
     request.scope.workspaceId !== principal.workspaceId
   )
-    throw new Error('Project workspace scope does not match the submitting principal');
+    throw new Error('项目工作区作用域与提交主体不匹配。');
   if (!request.sessionId) return null;
   const snapshot = await source(
     { tenantId: principal.tenantId, userId: principal.subject.id },

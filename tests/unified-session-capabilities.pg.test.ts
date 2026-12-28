@@ -167,13 +167,13 @@ it.skipIf(!existsSync(configPath))(
       // untouched, as the SQLite store does.
       await expect(
         store.claim(scope, revision.publicationId, 'worker-node-a', new Date(), 60_000, 'api')
-      ).rejects.toThrow('Composition owner role cannot change');
+      ).rejects.toThrow('组合所有者角色不能更改');
       expect(await store.isReady(workerFirst, new Date())).toBe(true);
       // A restart may not silently resume a held identity: the dead
       // incarnation's claim still fences its own owner id.
       await expect(
         store.claim(scope, revision.publicationId, 'worker-node-a', new Date(), 60_000, 'worker')
-      ).rejects.toThrow('Composition owner still holds resources');
+      ).rejects.toThrow('组合所有者仍持有资源');
       // A recorded release is the only way the identity becomes reusable.
       expect(await store.drain(workerFirst, new Date())).toBe(true);
       expect(await store.isReady(workerFirst, new Date())).toBe(false);
@@ -184,7 +184,7 @@ it.skipIf(!existsSync(configPath))(
       // judge the role before the state, so the refusal names the role rule.
       await expect(
         store.claim(scope, revision.publicationId, 'worker-node-a', new Date(), 60_000, 'api')
-      ).rejects.toThrow('Composition owner role cannot change');
+      ).rejects.toThrow('组合所有者角色不能更改');
       const workerReclaimed = await claimOwner('worker-node-a', 'worker');
       expect(workerReclaimed.fence).toBe(workerFirst.fence + 1);
       expect(await store.ready(workerReclaimed, new Date())).toBe(true);
@@ -303,7 +303,7 @@ it.skipIf(!existsSync(configPath))(
       // The trial/unpublished exclusivity protection survives the whole
       // exercise: with a published head, the unpublished path still refuses.
       await expect(assertUnpublishedComposition(store, scope)).rejects.toThrow(
-        'not prepared on this execution node'
+        '未在此执行节点上准备就绪'
       );
     } finally {
       await pool.query('DELETE FROM agent_attempts');

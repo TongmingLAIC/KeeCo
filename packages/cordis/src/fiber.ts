@@ -65,7 +65,7 @@ export function resolveConfig(runtime: Plugin.Runtime, config: any) {
   // TODO: async validation
   const result = runtime.Config['~standard'].validate(config);
   if ('then' in result) {
-    throw new TypeError('Async config validation is not supported');
+    throw new TypeError('不支持异步配置校验。');
   }
   if (result.issues) {
     throw new ValidationError(result.issues);
@@ -353,7 +353,7 @@ export class Fiber {
 
   private _assertRestartable() {
     this.assertActive();
-    if (this.scopeLabel !== undefined) throw new Error('Cannot restart a namespace root');
+    if (this.scopeLabel !== undefined) throw new Error('不能重启命名空间根节点。');
   }
 
   private async _closeScope() {
@@ -403,7 +403,7 @@ export class Fiber {
         if (typeof dispose === 'function') {
           runner.collect(dispose);
         } else if (!isNullable(dispose)) {
-          throw new TypeError('Invalid effect');
+          throw new TypeError('效果无效。');
         }
       };
       const effect: Effect = runner.execute.call(this);
@@ -412,7 +412,7 @@ export class Fiber {
       } else if (isNullable(effect)) {
         // return
       } else if (!isObject(effect)) {
-        throw new TypeError('Invalid effect');
+        throw new TypeError('效果无效。');
       } else if ('then' in effect) {
         return effect.then(safeCollect);
       } else if (Symbol.iterator in effect) {
@@ -442,7 +442,7 @@ export class Fiber {
           }
         })();
       } else {
-        throw new TypeError('Invalid effect');
+        throw new TypeError('效果无效。');
       }
     }, runner.getOuterStack);
   }
@@ -532,7 +532,7 @@ export class Fiber {
         disposables.push(...failed.reverse());
         disposing = false;
         disposalTask = undefined;
-        throw new AggregateError(errors, `Effect cleanup failed: ${label}`);
+        throw new AggregateError(errors, `效果清理失败：${label}`);
       };
       let task!: void | Promise<void>;
       for (const disposable of disposables.splice(0).reverse()) {
@@ -825,7 +825,7 @@ export class Fiber {
     // Preserve that same order on a later retry.
     for (const dispose of retry.reverse()) this._disposables.push(dispose);
     this._cleanupError = failures.length
-      ? new AggregateError(failures, 'Fiber cleanup failed')
+      ? new AggregateError(failures, 'Fiber 清理失败。')
       : undefined;
     if (failures.length) this._runner.epoch = INACTIVE;
     // A retrying disposer may still need its original injected services.

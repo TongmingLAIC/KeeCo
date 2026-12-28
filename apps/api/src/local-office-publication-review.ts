@@ -824,7 +824,7 @@ export async function createLocalOfficePublicationReview(options: {
         const timedOut =
           signal.aborted &&
           signal.reason instanceof Error &&
-          signal.reason.message === 'office: service window exceeded';
+          signal.reason.message === 'office：服务窗口已超时。';
         const flagged = [...reviewChecks, ...relationChecks.values()].find(
           (check) => check.verdict === 'unsupported'
         );

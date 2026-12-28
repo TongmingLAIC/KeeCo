@@ -2121,7 +2121,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
               workflowExecutions: {
                 async create(input) {
                   if (!d.localWorkflows)
-                    throw Object.assign(new Error('Workflow execution unavailable'), {
+                    throw Object.assign(new Error('工作流执行不可用。'), {
                       code: 'workflow_runtime_unavailable'
                     });
                   return d.localWorkflows.debugExecutions.create(input);

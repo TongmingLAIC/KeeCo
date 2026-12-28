@@ -111,7 +111,7 @@ export async function openLocalStandardPlugins(options: {
   register: Parameters<typeof startMcpDshToolSync>[0]['register'];
 }) {
   const { app, database, config } = options;
-  if (!config.personal) throw new Error('Personal plugin data root required');
+  if (!config.personal) throw new Error('需要个人插件数据根目录。');
   const store = await openSqliteInstalledMcpStore(database);
   const memoryConsole =
     memoryHost && options.credentials
@@ -129,7 +129,7 @@ export async function openLocalStandardPlugins(options: {
   let box = await options.secrets();
   let service: StandardPluginService | undefined;
   const requireService = () => {
-    if (!service) throw new Error('Standard plugin service unavailable');
+    if (!service) throw new Error('标准插件服务不可用。');
     return service;
   };
   let catalogRevision = 0;

@@ -90,7 +90,7 @@ export async function mountInteractionRoutes(d: InteractionServicesScope) {
                 pageInfo: async (resourceId: string) => {
                   const resource = await interactionStore.getResource(resourceId),
                     activation = await interactionStore.currentActivation(resourceId);
-                  if (!resource || !activation) throw new Error('browser activation unavailable');
+                  if (!resource || !activation) throw new Error('浏览器激活不可用。');
                   if (browserUsePlugin.provider.navigationInfo)
                     return browserUsePlugin.provider.navigationInfo(
                       activationBinding(resource, activation)
@@ -107,7 +107,7 @@ export async function mountInteractionRoutes(d: InteractionServicesScope) {
                   const resource = await interactionStore.getResource(resourceId),
                     activation = await interactionStore.currentActivation(resourceId);
                   if (!resource || !activation || !browserUsePlugin.provider.resizeViewport)
-                    throw new Error('browser viewport unavailable');
+                    throw new Error('浏览器视口不可用。');
                   await browserUsePlugin.provider.resizeViewport(
                     activationBinding(resource, activation),
                     viewport
@@ -120,7 +120,7 @@ export async function mountInteractionRoutes(d: InteractionServicesScope) {
                   const resource = await interactionStore.getResource(resourceId),
                     activation = await interactionStore.currentActivation(resourceId);
                   if (!resource || !activation || !browserUsePlugin.provider.navigateHistory)
-                    throw new Error('browser history unavailable');
+                    throw new Error('浏览器历史不可用。');
                   await browserUsePlugin.provider.navigateHistory(
                     activationBinding(resource, activation),
                     command
@@ -129,7 +129,7 @@ export async function mountInteractionRoutes(d: InteractionServicesScope) {
                 navigate: async (resourceId: string, url: string) => {
                   const resource = await interactionStore.getResource(resourceId);
                   const activation = await interactionStore.currentActivation(resourceId);
-                  if (!resource || !activation) throw new Error('browser activation unavailable');
+                  if (!resource || !activation) throw new Error('浏览器激活不可用。');
                   await browserUsePlugin.provider.navigate(
                     activationBinding(resource, activation),
                     url,
@@ -182,7 +182,7 @@ export async function mountInteractionRoutes(d: InteractionServicesScope) {
                 viewFacts: async () => ({
                   viewTransports: [],
                   available: false,
-                  availabilityReason: 'no interaction provider composed in this profile',
+                  availabilityReason: '此配置未组合交互提供方。',
                   grantedPresentation: new Set<string>(),
                   fence: 0
                 })

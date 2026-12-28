@@ -55,7 +55,7 @@ export function composeToolCatalog(entries: readonly ToolCatalogContribution[]) 
         !/^@keeco\/[a-z0-9-]+(?:\/[a-z0-9-]+)*$/.test(entrypoint) ||
         modules.some((row) => row.module === module || row.entrypoint === entrypoint)
       )
-        throw new Error('Invalid or duplicate built-in module: ' + module);
+        throw new Error('内置模块无效或重复：' + module);
       modules.push({
         module,
         entrypoint,
@@ -68,13 +68,13 @@ export function composeToolCatalog(entries: readonly ToolCatalogContribution[]) 
     if (entry.executor) {
       const provider = entry.groups[0]?.provider;
       if (!provider || entry.groups.length !== 1 || executors.has(entry.executor))
-        throw new Error('Invalid or duplicate executor: ' + entry.executor);
+        throw new Error('执行器无效或重复：' + entry.executor);
       executors.set(entry.executor, provider);
     }
     for (const group of entry.groups)
       for (const capability of group.capabilities) {
         const id = capabilityId(capability);
-        if (!id || tools.has(id)) throw new Error('Invalid or duplicate tool: ' + id);
+        if (!id || tools.has(id)) throw new Error('工具无效或重复：' + id);
         tools.set(id, {
           owner: entry.module,
           provider: group.provider,
@@ -86,7 +86,7 @@ export function composeToolCatalog(entries: readonly ToolCatalogContribution[]) 
         });
       }
     for (const name of [...Object.keys(entry.zh ?? {}), ...Object.keys(entry.en ?? {})]) {
-      if (!capabilities.includes(name)) throw new Error('Undeclared tool presentation: ' + name);
+      if (!capabilities.includes(name)) throw new Error('工具展示未声明：' + name);
     }
   }
   return {

@@ -21,7 +21,7 @@ export async function reconcileNodeBusinessEffect(
     receipt.execution !== effect.execution ||
     receipt.effect !== effect.effect
   )
-    throw new Error('Node journal does not match the authoritative business operation');
+    throw new Error('节点日志与权威业务操作不匹配。');
   if (receipt.execution === 'unknown') {
     await store.markUnknown(operation.id, 'node-journal-effect-unknown', new Date());
     return;

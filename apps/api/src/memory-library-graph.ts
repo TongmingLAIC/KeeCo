@@ -164,7 +164,7 @@ async function discoverGraph(
         limit: extended ? Math.max(1, Math.min(500, 2 * summary.edges)) : 100
       })
     );
-    if (result.entity !== entity) throw new Error('Unexpected neighbor response');
+    if (result.entity !== entity) throw new Error('邻居响应不符合预期。');
     return result.edges.filter((edge) => edge.source === entity || edge.target === entity);
   }
 
@@ -317,7 +317,7 @@ export async function readLibraryNeighbors(invoke: LibraryCall, entity: string) 
     const result = libraryNeighborsSchema.parse(
       await invoke('graph_neighbors', { entity, direction, limit: 30 })
     );
-    if (result.entity !== entity) throw new Error('Unexpected neighbor response');
+    if (result.entity !== entity) throw new Error('邻居响应不符合预期。');
     return result;
   }
   const result = await page('both');

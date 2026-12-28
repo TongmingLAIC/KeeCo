@@ -242,7 +242,9 @@ it('joins duplicate candidate mounts and closes resources acquired during shutdo
   const two = bootstrap.mountCandidate(candidate);
   const closing = bootstrap.close();
   try {
-    await expect(bootstrap.mountCandidate(candidate)).rejects.toThrow('closing');
+    await expect(bootstrap.mountCandidate(candidate)).rejects.toThrow(
+      'harness 引导（api）正在关闭。'
+    );
   } finally {
     resume.resolve();
   }

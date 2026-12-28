@@ -221,16 +221,16 @@ describe('decodeCodeArchive', () => {
   });
 
   it('refuses a missing header, truncation, malformed lengths, reordering, path escapes, and empty bodies', () => {
-    expect(() => decodeCodeArchive(Buffer.from('not-an-archive'))).toThrow(/header is missing/);
+    expect(() => decodeCodeArchive(Buffer.from('not-an-archive'))).toThrow(/缺少头部/);
     expect(() => decodeCodeArchive(Buffer.concat([Buffer.from(ARCHIVE_HEADER)]))).toThrow(
-      /archive is empty/
+      /归档为空/
     );
     expect(() =>
       decodeCodeArchive(Buffer.concat([Buffer.from(ARCHIVE_HEADER), Buffer.from('a/b.js\0')]))
-    ).toThrow(/truncated/);
+    ).toThrow(/被截断/);
     expect(() =>
       decodeCodeArchive(Buffer.concat([Buffer.from(ARCHIVE_HEADER), Buffer.from('a.js\0x\0')]))
-    ).toThrow(/invalid length/);
+    ).toThrow(/长度无效/);
     expect(() =>
       decodeCodeArchive(
         Buffer.concat([
@@ -239,18 +239,18 @@ describe('decodeCodeArchive', () => {
           Buffer.from('a.js\u00001\u0000Y')
         ])
       )
-    ).toThrow(/out of order/);
+    ).toThrow(/顺序错误/);
     expect(() =>
       decodeCodeArchive(
         Buffer.concat([Buffer.from(ARCHIVE_HEADER), Buffer.from('../esc.js\u00001\u0000X')])
       )
-    ).toThrow(/escapes its root/);
+    ).toThrow(/逃出其根目录/);
     // A length that overruns the buffer is truncation, not a short read.
     expect(() =>
       decodeCodeArchive(
         Buffer.concat([Buffer.from(ARCHIVE_HEADER), Buffer.from('a.js\u000010\u0000ab')])
       )
-    ).toThrow(/exceeds its bytes/);
+    ).toThrow(/超出其字节数/);
   });
 });
 
@@ -273,12 +273,12 @@ describe('stripCodeArchivePackage', () => {
         file('packages/a/package.json', '{}'),
         file('packages/b/package.json', '{}')
       ])
-    ).toThrow(/exactly one package/);
+    ).toThrow(/恰好包含一个包/);
     expect(() => stripCodeArchivePackage([file('apps/api/index.js', '')])).toThrow(
-      /not package-rooted/
+      /未以包根为基准/
     );
     expect(() => stripCodeArchivePackage([file('packages/a/dist/index.js', '')])).toThrow(
-      /no package\.json/
+      /缺少 package\.json/
     );
   });
 
@@ -298,7 +298,7 @@ describe('stripCodeArchivePackage', () => {
           ...files,
           file(`${group}/skill-creator/dist/index.js`, 'export {};')
         ])
-      ).toThrow(/exactly one package/);
+      ).toThrow(/恰好包含一个包/);
     }
   );
 });
@@ -446,13 +446,13 @@ describe('PublishedCodeRecovery', () => {
       pins: fixture.pins.map((pin) => ({ ...pin, digest: `sha256:${'0'.repeat(64)}` }))
     });
     // The truthful record digest mismatches the tampered pin first.
-    await expect(tampered.stage()).rejects.toThrow(/drifted/);
+    await expect(tampered.stage()).rejects.toThrow(/已发生变化/);
   });
 
   it('refuses when the artifact record itself drifted from the pin', async () => {
     const drifting = new DriftingRecordSource();
     const fixture = await recoveryFixture([{ name: '@keeco/alpha', version: '1.0.0' }], drifting);
-    await expect(recovery(fixture).stage()).rejects.toThrow(/drifted/);
+    await expect(recovery(fixture).stage()).rejects.toThrow(/已发生变化/);
   });
 
   it('verifies the stream hash itself when the record carries no digest', async () => {
@@ -461,7 +461,7 @@ describe('PublishedCodeRecovery', () => {
     const mismatched = recovery(fixture, {
       pins: fixture.pins.map((pin) => ({ ...pin, digest: `sha256:${'7'.repeat(64)}` }))
     });
-    await expect(mismatched.stage()).rejects.toThrow(/bytes changed/);
+    await expect(mismatched.stage()).rejects.toThrow(/字节内容已变化/);
   });
 
   it('refuses a publication pinned without its first-party closure', async () => {
@@ -473,7 +473,7 @@ describe('PublishedCodeRecovery', () => {
       pins: fixture.pins.filter((pin) => pin.name === '@keeco/alpha')
     });
     await expect(incomplete.stage()).rejects.toThrow(
-      /missing pinned first-party package @keeco\/beta required by @keeco\/alpha/
+      /缺少 @keeco\/alpha 所需的锁定一方包 @keeco\/beta/
     );
   });
 
@@ -492,7 +492,7 @@ describe('PublishedCodeRecovery', () => {
       'export const hostTag = 2;\n'
     );
     const loader = recovery(fixture, { resolveHostPackage: async () => hostDir });
-    await expect(loader.stage()).rejects.toThrow(/host instance is incompatible/i);
+    await expect(loader.stage()).rejects.toThrow(/宿主实例不兼容/);
   });
 
   it('imports an exact npm alias using the pinned host package identity', async () => {
@@ -521,9 +521,9 @@ describe('PublishedCodeRecovery', () => {
   });
 
   it.each([
-    ['npm:@example/host-lib@^1.2.3', '@example/host-lib', '1.2.3', /requires exact versions/],
-    ['npm:@example/host-lib@1.2.3', '@example/other', '1.2.3', /host instance is incompatible/i],
-    ['npm:@example/host-lib@1.2.3', '@example/host-lib', '1.2.4', /host instance is incompatible/i]
+    ['npm:@example/host-lib@^1.2.3', '@example/host-lib', '1.2.3', /恢复闭包需要精确版本/],
+    ['npm:@example/host-lib@1.2.3', '@example/other', '1.2.3', /宿主实例不兼容/],
+    ['npm:@example/host-lib@1.2.3', '@example/host-lib', '1.2.4', /宿主实例不兼容/]
   ])(
     'refuses incompatible npm alias %s with host %s@%s',
     async (declared, name, version, error) => {
@@ -538,9 +538,9 @@ describe('PublishedCodeRecovery', () => {
   );
 
   it.each([
-    ['file:../../vendor/zod-3.25.76-keeco.1', '3.25.76', /host instance is incompatible/i],
-    ['file:../../vendor/zod-3.25.76-keeco.1.tgz', '3.25.76', /host instance is incompatible/i],
-    ['file:../../elsewhere/zod-3.25.76-keeco.1.tgz', '3.25.76-keeco.1', /requires exact versions/]
+    ['file:../../vendor/zod-3.25.76-keeco.1', '3.25.76', /宿主实例不兼容/],
+    ['file:../../vendor/zod-3.25.76-keeco.1.tgz', '3.25.76', /宿主实例不兼容/],
+    ['file:../../elsewhere/zod-3.25.76-keeco.1.tgz', '3.25.76-keeco.1', /恢复闭包需要精确版本/]
   ])(
     'refuses an unpinned vendored alias or host build (%s, %s)',
     async (declared, version, error) => {
@@ -569,7 +569,7 @@ describe('PublishedCodeRecovery', () => {
       'export const hostTag = 1;\n'
     );
     const loader = recovery(fixture, { resolveHostPackage: async () => hostDir });
-    await expect(loader.stage()).rejects.toThrow(/recovery closure requires exact versions/);
+    await expect(loader.stage()).rejects.toThrow(/恢复闭包需要精确版本/);
   });
 
   it('treats a legacy raw-file pin as verifiable but never mountable', async () => {
@@ -598,7 +598,7 @@ describe('PublishedCodeRecovery', () => {
     await loader.stage();
     expect(loader.isStaged('@keeco/monitor')).toBe(false);
     await expect(loader.importModule('@keeco/monitor')).rejects.toThrow(
-      /legacy raw-file pin .* re-stage the publication/
+      /旧式原始文件锁定项.*重新暂存该发布/
     );
   });
 
@@ -616,7 +616,7 @@ describe('PublishedCodeRecovery', () => {
     await loader.stage();
     expect(loader.isStaged('@keeco/foundation')).toBe(false);
     await expect(loader.importModule('@keeco/foundation')).rejects.toThrow(
-      /not a staged first-party package/
+      /不是此发布已暂存的一方包/
     );
   });
 
@@ -644,7 +644,7 @@ describe('PublishedCodeRecovery', () => {
         publicationId: PUBLICATION,
         recoveryRoot: join(root, 'recovery')
       }).stage()
-    ).rejects.toThrow(/holds package @keeco\/beta, not @keeco\/alpha/);
+    ).rejects.toThrow(/锁定产物 @keeco\/alpha 包含的包是 @keeco\/beta，而不是 @keeco\/alpha/);
 
     const mismatchedVersion: CompositionArtifactPin = {
       ...mismatchedName,
@@ -659,7 +659,7 @@ describe('PublishedCodeRecovery', () => {
         publicationId: PUBLICATION,
         recoveryRoot: join(root, 'recovery-2')
       }).stage()
-    ).rejects.toThrow(/the pin says 2\.0\.0/);
+    ).rejects.toThrow(/锁定项要求 2\.0\.0/);
   });
 
   it('refuses one package pinned at two digests in a single publication', async () => {
@@ -668,6 +668,6 @@ describe('PublishedCodeRecovery', () => {
     const loader = recovery(fixture, {
       pins: [pin!, { ...pin!, digest: `sha256:${'d'.repeat(64)}` }]
     });
-    await expect(loader.stage()).rejects.toThrow(/two digests/);
+    await expect(loader.stage()).rejects.toThrow(/两个不同摘要/);
   });
 });

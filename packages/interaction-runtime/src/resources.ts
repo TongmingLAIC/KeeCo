@@ -183,7 +183,7 @@ export class ResourceManager {
     reason: CloseReceipt['reason'];
   }): Promise<CloseOutcome> {
     const resource = await this.store.getResource(input.resourceId);
-    if (!resource) throw new Error(`close: unknown resource ${input.resourceId}`);
+    if (!resource) throw new Error(`close：未知资源 ${input.resourceId}。`);
     // An unavailable host may still own an activation (for example after a
     // restart). Let its provider confirm cleanup through the normal close
     // path; unavailable alone is neither proof of cleanup nor a reason to
@@ -226,7 +226,7 @@ export class ResourceManager {
     const activation = await this.store.currentActivation(resource.id);
     // Every accepted close owns a current activation — losing it mid-close
     // is an invariant breach.
-    if (!activation) throw new Error('close: no current activation in a closeable state');
+    if (!activation) throw new Error('close：没有处于可关闭状态的当前激活。');
     await this.store.updateActivationStatus(activation.id, 'draining', new Date());
 
     let receipt: CloseReceipt;
@@ -304,7 +304,7 @@ export class ResourceManager {
     reason: string
   ): Promise<ProvisionResult> {
     const resource = await this.store.getResource(resourceId);
-    if (!resource) throw new Error(`quarantine: unknown resource ${resourceId}`);
+    if (!resource) throw new Error(`quarantine：未知资源 ${resourceId}。`);
     if (activationId) await this.store.updateActivationStatus(activationId, 'failed', new Date());
     const quarantined =
       (await this.store.transitionResource(

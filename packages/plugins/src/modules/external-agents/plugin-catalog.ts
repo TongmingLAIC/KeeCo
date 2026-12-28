@@ -39,7 +39,7 @@ export const externalAgentPlugins = Object.values(hostBundles)
     const provider = parsed.data;
     const entry = entries[0];
     if (entries.length !== 1 || entry?.name !== '@keeco/plugins/' + provider)
-      throw new Error('Invalid shipped external agent entry: ' + provider);
+      throw new Error('内置外部 Agent 条目无效：' + provider);
     const { metadata } = resource;
     const display = manifestResourceDisplay(metadata);
     const annotations = metadata.annotations ?? {};
@@ -48,7 +48,7 @@ export const externalAgentPlugins = Object.values(hostBundles)
     const configuredProtocol = annotations['keeco.dev/configured-protocol'];
     const icon = shippedBundleIcon(entry.name);
     if (!metadata.source || !metadata.title || !metadata.description)
-      throw new Error('Incomplete external agent directory metadata: ' + provider);
+      throw new Error('外部 Agent 目录元数据不完整：' + provider);
     const definition: DirectoryEntry = {
       provider,
       namespace: metadata.namespace ?? 'default',

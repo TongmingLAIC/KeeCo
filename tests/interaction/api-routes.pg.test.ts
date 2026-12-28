@@ -56,7 +56,7 @@ describeInteractionPg('WP06 api routes over the PG store', () => {
         return {
           refused: {
             code: 'provider_missing',
-            message: 'no interaction provider composed in this profile'
+            message: '此配置未组合交互提供方。'
           }
         };
       }
@@ -82,7 +82,7 @@ describeInteractionPg('WP06 api routes over the PG store', () => {
             viewFacts: async () => ({
               viewTransports: [],
               available: false,
-              availabilityReason: 'no interaction provider composed in this profile',
+              availabilityReason: '此配置未组合交互提供方。',
               grantedPresentation: new Set<string>(),
               fence: 0
             })

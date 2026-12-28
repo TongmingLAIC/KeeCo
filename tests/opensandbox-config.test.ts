@@ -229,5 +229,5 @@ ${protocolLine}  apiKey: ${apiKey}
   image: python:3.12-slim
 `
     )
-  ).rejects.toThrow('Invalid configuration fields: opensandbox.domain');
+  ).rejects.toThrow('配置字段无效：opensandbox.domain');
 });

@@ -42,7 +42,7 @@ export async function managedMcpConnections(
     const selected = await contribution.managedConnection?.(actor, installations);
     if (!selected) continue;
     const { installationId, ...management } = selected;
-    if (connections.has(installationId)) throw new Error('Conflicting MCP connection owners');
+    if (connections.has(installationId)) throw new Error('MCP 连接所有者冲突。');
     connections.set(installationId, management);
   }
   return connections;

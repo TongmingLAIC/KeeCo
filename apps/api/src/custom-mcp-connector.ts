@@ -12,7 +12,7 @@ import { z } from 'zod';
 
 const presets: readonly McpPreset[] = providers;
 if (new Set(presets.map((item) => item.integration)).size !== presets.length)
-  throw new Error('Duplicate MCP preset');
+  throw new Error('MCP 预设重复。');
 export const customMcpSchema = mcpRegistrationDocumentSchema.extend({
   idempotencyKey: z.string().min(1).max(160),
   integration: z
@@ -88,21 +88,22 @@ export function customMcpSupply(
     .slice(0, 40);
   const packageKey = `custom-mcp-${suffix}`;
   const rows = Object.entries(input.mcpServers);
-  if (rows.length !== 1) throw new StandardPluginError('invalid_package', 'Expected one server');
+  if (rows.length !== 1)
+    throw new StandardPluginError('invalid_package', '需要恰好一个 MCP 服务器。');
   const [name, first] = rows[0]!;
   if (first.type === 'sse')
-    throw new StandardPluginError('invalid_package', 'Expected Streamable HTTP or stdio');
+    throw new StandardPluginError('invalid_package', '仅支持 Streamable HTTP 或 stdio 传输。');
   const matches = presets.filter((item) =>
     input.integration ? input.integration === item.integration : item.recognizes(name)
   );
-  if (matches.length > 1) throw new StandardPluginError('invalid_package', 'Ambiguous MCP preset');
+  if (matches.length > 1) throw new StandardPluginError('invalid_package', '匹配到多个 MCP 预设。');
   const preset = matches[0];
   const library = !!preset;
   if (library && (!('url' in first) || new URL(first.url).search))
-    throw new StandardPluginError('invalid_package', 'Expected one preset HTTP endpoint');
+    throw new StandardPluginError('invalid_package', '需要恰好一个预设 HTTP 端点。');
   if (input.includeSkill) {
     if (!library || !('url' in first) || documentDigest)
-      throw new StandardPluginError('invalid_package', 'A Skill requires a plugin preset');
+      throw new StandardPluginError('invalid_package', 'Skill 需要对应的插件预设。');
     return {
       supply: preset.configure(packageKey, name, first.url),
       packageKey,
@@ -156,9 +157,9 @@ export function customMcpSupply(
       }
     ]
   });
-  if (!parsed.ok) throw new StandardPluginError('invalid_package', 'Invalid MCP endpoint');
+  if (!parsed.ok) throw new StandardPluginError('invalid_package', 'MCP 端点无效。');
   const supply = toStandardPackageSupply(parsed.pkg);
   if (supply.components.length !== 1 || supply.components[0]?.kind !== 'mcp-server')
-    throw new StandardPluginError('invalid_package', 'Invalid MCP endpoint');
+    throw new StandardPluginError('invalid_package', 'MCP 端点无效。');
   return { supply, packageKey, name, library };
 }

@@ -817,7 +817,7 @@ export class BrowserToolTarget implements ExecutionTarget {
       ...(tool.isIsolatedRead ? { isIsolatedRead: tool.isIsolatedRead } : {}),
       ...(tool.activity ? { activity: tool.activity } : {}),
       async run() {
-        throw new Error('Browser tools require sealed dispatch');
+        throw new Error('浏览器工具需要封存派发。');
       }
     };
   }
@@ -1115,7 +1115,7 @@ export class ComputerToolTarget implements ExecutionTarget {
       description: tool.description,
       inputSchema: tool.schema,
       async run() {
-        throw new Error('Computer tools require sealed dispatch');
+        throw new Error('Computer 工具需要封存派发。');
       }
     };
   }

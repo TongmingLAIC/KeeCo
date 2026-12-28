@@ -438,14 +438,14 @@ describe('audit and transaction discipline (memory)', () => {
     for (const handle of [...bad, foreign]) {
       const tx = handle as GatewayKeyTx;
       await expect(stack.governedStore.insertKey(record({}), tx)).rejects.toThrow(
-        'transaction handle required'
+        'InMemoryGovernedKeyStore 需要事务句柄。'
       );
       await expect(
         stack.governedStore.revokeTenantKey(TENANT, ACCOUNT, 'gk_x', iso, tx)
-      ).rejects.toThrow('transaction handle required');
+      ).rejects.toThrow('InMemoryGovernedKeyStore 需要事务句柄。');
       await expect(
         stack.governedStore.markRotationDue(TENANT, ACCOUNT, 'gk_x', iso, 'gk_repl', tx)
-      ).rejects.toThrow('transaction handle required');
+      ).rejects.toThrow('InMemoryGovernedKeyStore 需要事务句柄。');
       await expect(
         new InMemoryGatewayKeyAuditLog().record(
           {
@@ -459,7 +459,7 @@ describe('audit and transaction discipline (memory)', () => {
           },
           tx
         )
-      ).rejects.toThrow('transaction handle required');
+      ).rejects.toThrow('InMemoryGatewayKeyAuditLog 需要事务句柄。');
     }
     // The store's own handle is accepted — rejection is about type, not mood.
     await expect(

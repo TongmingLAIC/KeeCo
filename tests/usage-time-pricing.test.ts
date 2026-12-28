@@ -87,7 +87,7 @@ describe('admission-time pricing', () => {
     ).toBe(5_000_000_000n);
     expect(() =>
       computeCostPicos(pricing, { promptTokens: 1, completionTokens: 1, totalTokens: 2 })
-    ).toThrow('admission-time snapshot');
+    ).toThrow('准入时的快照');
     await expect(
       new UsageMeter(new InMemoryUsageStore()).reserve({
         tenantId: 'unused',
@@ -254,6 +254,6 @@ describe('calendar-aware admission pricing', () => {
     };
     expect(() =>
       resolvePricingAt(overlappingSharedDayType, new Date('2026-11-07T10:00:00+08:00'))
-    ).toThrow('Invalid time-of-day pricing');
+    ).toThrow('分时计价无效');
   });
 });

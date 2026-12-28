@@ -33,7 +33,7 @@ const children = (node: Element, ns: string, name: string) =>
   );
 function one(node: Element, ns: string, name: string) {
   const result = children(node, ns, name);
-  if (result.length > 1) throw new Error('Duplicate DAV property');
+  if (result.length > 1) throw new Error('DAV 属性重复。');
   return result[0];
 }
 function text(node?: Element) {
@@ -44,13 +44,13 @@ const propfind = (properties: string) => `<?xml version="1.0" encoding="UTF-8"?>
 
 function onDavXmlDiagnostic(level: string, message: string): void {
   if (level === 'warning' && message.includes('deprecated')) return;
-  throw new Error('Invalid DAV XML');
+  throw new Error('DAV XML 无效。');
 }
 
 /** Namespace-aware, bounded XML; upstream text and parser diagnostics never escape to logs/UI. */
 function multistatus(xml: string) {
   if (/<!DOCTYPE|<!ENTITY/i.test(xml) || (xml.match(/</g)?.length ?? 0) > 60000)
-    throw new Error('Invalid DAV XML');
+    throw new Error('DAV XML 无效。');
   // Bound nesting before constructing a DOM. CDATA holds iCalendar text, never XML elements.
   let depth = 0;
   for (const match of xml
@@ -58,34 +58,34 @@ function multistatus(xml: string) {
     .matchAll(/<\/?[A-Za-z_][^>]*>/g)) {
     if (match[0].startsWith('</')) depth--;
     else if (!match[0].endsWith('/>')) depth++;
-    if (depth < 0 || depth > 32) throw new Error('Invalid DAV depth');
+    if (depth < 0 || depth > 32) throw new Error('DAV 深度无效。');
   }
   const root = new DOMParser({
     onError: onDavXmlDiagnostic,
     errorHandler: onDavXmlDiagnostic
   }).parseFromString(xml, 'application/xml').documentElement;
   if (!root || root.namespaceURI !== DAV || root.localName !== 'multistatus')
-    throw new Error('Invalid DAV response');
+    throw new Error('DAV 响应无效。');
   const rows = children(root, DAV, 'response');
-  if (rows.length > 5000 || one(root, DAV, 'error')) throw new Error('Incomplete DAV response');
+  if (rows.length > 5000 || one(root, DAV, 'error')) throw new Error('DAV 响应不完整。');
   return rows.map((row) => {
-    if (one(row, DAV, 'status') || one(row, DAV, 'error')) throw new Error('Failed DAV resource');
+    if (one(row, DAV, 'status') || one(row, DAV, 'error')) throw new Error('DAV 资源读取失败。');
     const href = text(one(row, DAV, 'href'));
-    if (!href) throw new Error('Missing DAV resource');
+    if (!href) throw new Error('缺少 DAV 资源。');
     const props: Element[] = [];
     for (const part of children(row, DAV, 'propstat')) {
       const status = text(one(part, DAV, 'status'));
       if (/^HTTP\/\d(?:\.\d)? 404(?: |$)/.test(status)) continue; // Optional properties absent.
-      if (!/^HTTP\/\d(?:\.\d)? 200(?: |$)/.test(status)) throw new Error('Failed DAV property');
+      if (!/^HTTP\/\d(?:\.\d)? 200(?: |$)/.test(status)) throw new Error('DAV 属性读取失败。');
       const prop = one(part, DAV, 'prop');
-      if (!prop) throw new Error('Missing DAV property');
+      if (!prop) throw new Error('缺少 DAV 属性。');
       props.push(prop);
     }
     return {
       href,
       get(ns: string, name: string) {
         const found = props.flatMap((prop) => children(prop, ns, name));
-        if (found.length > 1) throw new Error('Duplicate DAV property');
+        if (found.length > 1) throw new Error('DAV 属性重复。');
         return found[0];
       }
     };

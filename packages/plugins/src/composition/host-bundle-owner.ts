@@ -119,11 +119,9 @@ export class HostBundleOwner implements StandardResourceOwner {
   }
 
   private async current(context: StandardResourceContext) {
-    if (this.fenced.has(context.acquisitionKey))
-      throw new Error('Host Bundle acquisition was released');
+    if (this.fenced.has(context.acquisitionKey)) throw new Error('宿主 Bundle 领取已释放。');
     const state = await this.options.service().admitBundle(context);
-    if (this.fenced.has(context.acquisitionKey))
-      throw new Error('Host Bundle acquisition was released');
+    if (this.fenced.has(context.acquisitionKey)) throw new Error('宿主 Bundle 领取已释放。');
     return state;
   }
 
@@ -142,7 +140,7 @@ export class HostBundleOwner implements StandardResourceOwner {
     const existing = this.resources.get(context.acquisitionKey);
     if (existing) {
       if (!this.ready(context.installationId, existing.id))
-        throw new Error('Host Bundle has lost its services');
+        throw new Error('宿主 Bundle 已失去其服务。');
       return { resourceId: existing.id, acquisitionKey: context.acquisitionKey };
     }
     const { ownership } = this.options;
@@ -157,7 +155,7 @@ export class HostBundleOwner implements StandardResourceOwner {
           ? !snapshot.some((row) => row.id === entry.id && row.active)
           : this.claims.has(entry.id))
       )
-        throw new Error('Host Bundle entry is unavailable or already owned');
+        throw new Error('宿主 Bundle 条目不可用或已有归属。');
     }
     // Restoring the same durable acquisition preserves accepted Run references.
     // The process lifetime is new; stop/re-enable creates a different acquisition.
@@ -199,7 +197,7 @@ export class HostBundleOwner implements StandardResourceOwner {
           await this.options.composition.setEnabled(entry.id, true);
       await this.current(context);
       if (!this.ready(context.installationId, resource.id))
-        throw new Error('Host Bundle services are unavailable');
+        throw new Error('宿主 Bundle 服务不可用。');
       const declaration = releasePluginDeclaration(persisted.revision);
       if (declaration)
         this.options.composition.verifyCapabilities(
@@ -258,7 +256,7 @@ export class HostBundleOwner implements StandardResourceOwner {
     resource.listeners.clear();
     for (const entry of resource.shared ? [] : [...resource.bundle.entries].reverse()) {
       if (this.claims.get(entry.id) !== context.acquisitionKey)
-        throw new Error('Host Bundle resource ownership changed');
+        throw new Error('宿主 Bundle 资源归属已变化。');
       await this.options.composition.setEnabled(entry.id, false);
     }
     if (!resource.shared) for (const entry of resource.bundle.entries) this.claims.delete(entry.id);

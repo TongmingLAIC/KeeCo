@@ -357,7 +357,7 @@ export async function purgePersonalSpaceIn(
   const occupants = await tx.query('SELECT id FROM identity_users WHERE tenant_id = ?', [
     input.tenantId
   ]);
-  if (occupants.rows.length !== 1) throw new Error('Personal space ownership is inconsistent');
+  if (occupants.rows.length !== 1) throw new Error('个人空间归属不一致。');
   const account = (
     await tx.query(
       'SELECT a.id FROM identity_accounts a JOIN identity_account_memberships m ON m.account_id = a.id WHERE m.user_id = ?',
@@ -575,7 +575,7 @@ export class SqlIdentityStore implements IdentityStore {
 
   async purgePersonalSpace(input: PurgePersonalSpaceInput): Promise<PersonalSpaceDeletion> {
     const purgeHost = this.options.purgeHost;
-    if (!purgeHost) throw new Error('This host does not purge personal spaces');
+    if (!purgeHost) throw new Error('此宿主不支持清理个人空间。');
     return this.engine.transact((tx) => purgePersonalSpaceIn(tx, input, purgeHost));
   }
 }

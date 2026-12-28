@@ -5,10 +5,10 @@ import { createCompositionRevision } from './preset.js';
 export function canonical(value: unknown, ancestors = new Set<object>()): unknown {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
   if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value !== 'object') throw new Error('Composition profile requires JSON-like values');
-  if (ancestors.has(value)) throw new Error('Composition profile cannot contain cycles');
+  if (typeof value !== 'object') throw new Error('组合配置需要类 JSON 值。');
+  if (ancestors.has(value)) throw new Error('组合配置不能包含循环引用。');
   if (!Array.isArray(value) && Object.getPrototypeOf(value) !== Object.prototype)
-    throw new Error('Composition profile requires plain objects');
+    throw new Error('组合配置需要普通对象。');
   ancestors.add(value);
   const output = Array.isArray(value)
     ? value.map((child) => canonical(child, ancestors))
@@ -69,8 +69,7 @@ export function publishedEntriesForRole(
   profile: ResolvedProfile,
   role: PublishedCompositionRole
 ): readonly CompositionEntry[] {
-  if (!profile.deployment)
-    throw new Error('Published composition requires explicit API and Worker deployment entries');
+  if (!profile.deployment) throw new Error('已发布的组合需要显式的 API 和 Worker 部署条目。');
   const selected = new Set(
     role === 'api' ? profile.deployment.apiEntryIds : profile.deployment.workerEntryIds
   );
@@ -89,23 +88,21 @@ function validateDeployment(profile: ResolvedProfile): void {
     !apiEntryIds.length ||
     !workerEntryIds.length
   )
-    throw new Error('Published deployment requires API and Worker entries');
+    throw new Error('已发布的部署需要 API 和 Worker 条目。');
   const assigned = new Set<string>();
   for (const [role, ids] of [
     ['API', apiEntryIds],
     ['Worker', workerEntryIds]
   ] as const) {
     const unique = new Set(ids);
-    if (unique.size !== ids.length)
-      throw new Error(`Published deployment has duplicate ${role} entry IDs`);
+    if (unique.size !== ids.length) throw new Error(`已发布的部署存在重复的 ${role} 条目标识。`);
     for (const id of ids) {
-      if (!enabled.has(id))
-        throw new Error(`Published deployment ${role} entry ${id} is not enabled`);
+      if (!enabled.has(id)) throw new Error(`已发布的部署中 ${role} 条目 ${id} 未启用。`);
       assigned.add(id);
     }
   }
   if (assigned.size !== enabled.size)
-    throw new Error('Published deployment leaves an enabled entry without a process owner');
+    throw new Error('已发布的部署存在已启用但没有进程归属的条目。');
 }
 
 const digestPattern = /^sha256:[0-9a-f]{64}$/;
@@ -137,19 +134,19 @@ export function lockProfile(
     // so archive recovery never resolves a first-party edge against the
     // current deployment. Anything else is not part of this composition.
     if (!required.has(pin.name) && !/^@keeco\/[a-z0-9-]+(?:\/[a-z0-9-]+)?$/.test(pin.name))
-      throw new Error(`Artifact ${pin.name} is not enabled in this profile`);
-    if (byName.has(pin.name)) throw new Error(`Duplicate artifact pin ${pin.name}`);
+      throw new Error(`产物 ${pin.name} 未在此配置中启用。`);
+    if (byName.has(pin.name)) throw new Error(`产物锁定信息 ${pin.name} 重复。`);
     if (
       !pin.tenantId.trim() ||
       !pin.artifactId.trim() ||
       !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(pin.version)
     )
-      throw new Error(`Artifact ${pin.name} requires an ID and exact version`);
-    if (!digestPattern.test(pin.digest)) throw new Error(`Artifact ${pin.name} has invalid digest`);
+      throw new Error(`产物 ${pin.name} 需要标识和精确版本。`);
+    if (!digestPattern.test(pin.digest)) throw new Error(`产物 ${pin.name} 的摘要无效。`);
     byName.set(pin.name, Object.freeze({ ...pin }));
   }
   for (const name of required) {
-    if (!byName.has(name)) throw new Error(`Enabled module ${name} has no artifact pin`);
+    if (!byName.has(name)) throw new Error(`已启用模块 ${name} 缺少产物锁定信息。`);
   }
   const ordered = Object.freeze([...byName.values()].sort((a, b) => a.name.localeCompare(b.name)));
   const configuration = {
@@ -183,13 +180,13 @@ export function resolveProfile(
   const selected = new Set<string>();
   for (const bundle of bundles) {
     if (!bundle.id.trim() || !bundle.version.trim())
-      throw new Error('Composition bundle requires an id and version');
-    if (selected.has(bundle.id)) throw new Error(`Duplicate composition bundle ${bundle.id}`);
+      throw new Error('组合 Bundle 需要标识和版本。');
+    if (selected.has(bundle.id)) throw new Error(`组合 Bundle ${bundle.id} 重复。`);
     selected.add(bundle.id);
     for (const [name, expected] of Object.entries(bundle.peers)) {
       if (host[name] !== expected)
         throw new Error(
-          `Composition bundle ${bundle.id}@${bundle.version} requires ${name}@${expected}; host has ${host[name] ?? '(missing)'}`
+          `组合 Bundle ${bundle.id}@${bundle.version} 需要 ${name}@${expected}，当前宿主为 ${host[name] ?? '(缺失)'}。`
         );
     }
   }

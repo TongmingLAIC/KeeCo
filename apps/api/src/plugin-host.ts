@@ -26,7 +26,7 @@ async function main() {
   const publicationFlag = args.indexOf('--publication');
   const publicationId = publicationFlag >= 0 ? args[publicationFlag + 1] : undefined;
   if (publicationFlag >= 0 && (!publicationId || !/^sha256:[0-9a-f]{64}$/.test(publicationId)))
-    throw new Error('--publication requires one exact SHA-256 publication ID');
+    throw new Error('--publication 需要精确的 SHA-256 发布标识。');
   const admission = config.database
     ? await acquireRuntimeAdmission(
         config.database,

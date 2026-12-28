@@ -189,7 +189,7 @@ export class SqlModelPublicationRevisionStore implements ModelPublicationRevisio
       ]
     );
     const persisted = await this.read(tenantId, revisionDigest);
-    if (!persisted) throw new Error('Model publication revision persistence failed');
+    if (!persisted) throw new Error('模型发布修订持久化失败。');
   }
 
   async read(tenantId: string, revisionDigest: string): Promise<ModelPublicationRevision | null> {
@@ -204,14 +204,14 @@ export class SqlModelPublicationRevisionStore implements ModelPublicationRevisio
     try {
       snapshot = JSON.parse(String(row['snapshot']));
     } catch {
-      throw new Error('Model publication revision integrity failure');
+      throw new Error('模型发布修订完整性校验失败。');
     }
     const revision = revisionOf(tenantId, pinSchema.parse(snapshot));
     if (
       revision.revisionDigest !== revisionDigest ||
       revision.catalogId !== String(row['catalog_id'])
     ) {
-      throw new Error('Model publication revision integrity failure');
+      throw new Error('模型发布修订完整性校验失败。');
     }
     return revision;
   }

@@ -219,7 +219,7 @@ it.skipIf(!existsSync(configPath))(
           ...firstWorker.claim,
           role: 'api'
         })
-      ).rejects.toThrow('no ready API admission owner');
+      ).rejects.toThrow('没有就绪的 API 准入所有者');
       readyClaims.set(firstId, firstWorker.claim);
       apiAdmissionEnabled = true;
       expect((await publish(firstId, 0)).statusCode).toBe(409);
@@ -232,7 +232,7 @@ it.skipIf(!existsSync(configPath))(
           ...firstApi.claim,
           fence: firstApi.claim.fence + 1
         })
-      ).rejects.toThrow('no ready API admission owner');
+      ).rejects.toThrow('没有就绪的 API 准入所有者');
       expect((await store.head(scope)).generation).toBe(0);
       apiAdmissionEnabled = true;
       const firstPublished = await publish(firstId, 0);

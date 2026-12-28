@@ -20,7 +20,7 @@ export class DefaultGenerationContributions {
   }
 
   private attach(ctx: Context) {
-    if (this.live) throw new Error('default generation capabilities already mounted');
+    if (this.live) throw new Error('默认代次能力已挂载。');
     const handles = new Map<Registration, () => void>();
     const live = {
       mount(register: Registration) {

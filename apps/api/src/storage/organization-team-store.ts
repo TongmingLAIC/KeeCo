@@ -88,7 +88,7 @@ export class SqlOrganizationTeams implements OrganizationTeamStore<StorageTransa
         )
       ).rows.length
     )
-      throw Object.assign(new Error('Team name already exists'), {
+      throw Object.assign(new Error('团队名称已存在。'), {
         constraint: 'teams_sibling_name'
       });
   }

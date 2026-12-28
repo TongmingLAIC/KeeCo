@@ -111,7 +111,7 @@ describe('PrincipalHost composite resolution (§4.1)', () => {
         scope: { tenantId: 'tenant-1', userId: 'user-1' },
         proof: { kind: 'loopback', channel: 'loopback', verifiedAt: '2026-10-30T00:00:00Z' }
       })
-    ).rejects.toThrow(/no principal facet describes kind "local-owner"/);
+    ).rejects.toThrow('此宿主没有描述类型 "local-owner" 的主体 facet。');
   });
 
   it('exposes exactly one ctx.principal service and rejects a second registration', async () => {
@@ -192,7 +192,7 @@ describe('DevicePrincipalFacet fail-closed resolution (§4.1/§7.5, I07)', () =>
     const principal = await facet.resolve(
       requestOf({ headers: { authorization: 'Bearer device-key-1' } })
     );
-    await expect(facet.view(principal as Principal)).rejects.toThrow(/no user-facing view/);
+    await expect(facet.view(principal as Principal)).rejects.toThrow(/没有面向用户的视图/);
   });
 
   it('reads the first value of repeated headers leniently', () => {

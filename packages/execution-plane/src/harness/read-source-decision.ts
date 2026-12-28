@@ -17,7 +17,7 @@ const questions = new Map<string, { key: string; instructions: string }>();
 const keys = new Set<string>();
 for (const question of sources) {
   if (keys.has(question.key) || questions.has(question.tool))
-    throw new Error('Duplicate read source: ' + question.key);
+    throw new Error('读取来源重复：' + question.key);
   keys.add(question.key);
   questions.set(question.tool, question);
 }

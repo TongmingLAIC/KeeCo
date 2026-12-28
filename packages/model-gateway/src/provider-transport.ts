@@ -107,22 +107,22 @@ export function createWebModelProviderTransport(
   const grants = new Map<string, { baseUrl: string; origin: string; addresses: BlockList }>();
   for (const grant of privateProviders) {
     const baseUrl = normalizedProviderEndpoint(grant.baseUrl);
-    if (!baseUrl) throw new Error('Invalid private model provider base URL');
+    if (!baseUrl) throw new Error('私有模型提供方基础 URL 无效。');
     const url = new URL(baseUrl);
     if (!['http:', 'https:'].includes(url.protocol))
-      throw new Error('Invalid private model provider base URL');
+      throw new Error('私有模型提供方基础 URL 无效。');
     const hostname = url.hostname.replace(/^\[|\]$/g, '');
     const addresses = new BlockList();
     const allowed = grant.addresses ?? [hostname];
-    if (allowed.length === 0) throw new Error('A private model provider requires an IP address');
+    if (allowed.length === 0) throw new Error('私有模型提供方需要 IP 地址。');
     for (const address of allowed) {
       const family = isIP(address) === 4 ? 'ipv4' : 'ipv6';
       if (!modelProviderAddressAllowed(address, true) || !privateAddresses.check(address, family))
-        throw new Error('Private model provider addresses must be permitted private IPs');
+        throw new Error('私有模型提供方地址必须是允许的私有 IP。');
       addresses.addAddress(address, family);
     }
     const key = `${grant.tenantId}/${grant.providerId}`;
-    if (grants.has(key)) throw new Error('Duplicate private model provider grant');
+    if (grants.has(key)) throw new Error('私有模型提供方授权重复。');
     grants.set(key, { baseUrl, origin: url.origin, addresses });
   }
   return {

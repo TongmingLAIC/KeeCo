@@ -135,7 +135,7 @@ it.skipIf(!existsSync(filename))(
         alias
       ]);
       expect(await databaseStatus(pool, schema)).toBe('migration-required');
-      await expect(migrate(pool, directory, schema)).rejects.toThrow('Applied migration differs');
+      await expect(migrate(pool, directory, schema)).rejects.toThrow('已应用的迁移不一致或缺失');
       await pool.query('DELETE FROM keeco_schema_migrations WHERE name=$1', [alias]);
       const companion = '0383_personal_todo_details.sql';
       await pool.query(
@@ -146,7 +146,7 @@ it.skipIf(!existsSync(filename))(
       expect(await databaseStatus(pool, schema)).toBe('ready');
       const unexpected = join(directory, '0383_unrecognized.sql');
       await writeFile(unexpected, 'SELECT 1;');
-      await expect(migrate(pool, directory, schema)).rejects.toThrow('Duplicate migration version');
+      await expect(migrate(pool, directory, schema)).rejects.toThrow('迁移版本重复');
       await rm(unexpected);
       const nextVersion = Number(files.at(-1)!.slice(0, 4)) + 1;
       const failureName = `${String(nextVersion).padStart(4, '0')}_failure.sql`;
@@ -164,7 +164,7 @@ it.skipIf(!existsSync(filename))(
       ).toBeNull();
       await rm(join(directory, failureName));
       await writeFile(join(directory, files[0]!), 'SELECT 1;');
-      await expect(migrate(pool, directory, schema)).rejects.toThrow('differs');
+      await expect(migrate(pool, directory, schema)).rejects.toThrow('不一致');
     } finally {
       try {
         await dropTestSchema(pool, schema);
@@ -210,7 +210,7 @@ it.skipIf(!existsSync(filename))(
       expect(await migrate(pool, resolve('migrations'), schema, { throughVersion })).toEqual([]);
       await expect(
         migrate(pool, resolve('migrations'), schema, { throughVersion: '0215' })
-      ).rejects.toThrow('newer');
+      ).rejects.toThrow('新于请求的 throughVersion');
       expect((await pool.query('SHOW search_path')).rows[0].search_path).toBe(
         `${schema},${archive}`
       );

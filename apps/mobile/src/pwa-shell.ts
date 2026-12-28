@@ -63,7 +63,7 @@ export interface MobileWebManifest {
 }
 
 const assertPath = (value: string, field: string): string => {
-  if (!PATH.test(value)) throw new Error(`${field} must be an absolute same-origin path: ${value}`);
+  if (!PATH.test(value)) throw new Error(`${field} 必须是同源绝对路径：${value}`);
   if (value.includes('..')) throw new Error(`${field} must not traverse: ${value}`);
   return value;
 };
@@ -74,8 +74,8 @@ const assertPath = (value: string, field: string): string => {
  * them to the served manifest document, not to this typed core.
  */
 export function createMobileManifest(input: MobileManifestInput): MobileWebManifest {
-  if (input.name.trim().length === 0) throw new Error('manifest name is required');
-  if (input.shortName.trim().length === 0) throw new Error('manifest shortName is required');
+  if (input.name.trim().length === 0) throw new Error('manifest 需要 name。');
+  if (input.shortName.trim().length === 0) throw new Error('manifest 需要 shortName。');
   const startUrl = assertPath(input.startUrl ?? '/', 'startUrl');
   const scope =
     input.scope === undefined

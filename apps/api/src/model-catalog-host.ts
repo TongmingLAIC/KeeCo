@@ -32,7 +32,7 @@ function catalogActorOf(
 ) {
   return async (request: FastifyRequest): Promise<CatalogActor> => {
     const actor = host.actor(request);
-    if (!actor) throw new Error('Model catalog route reached without a signed-in actor');
+    if (!actor) throw new Error('模型目录路由到达时缺少已登录主体。');
     const authentication = host.principal(request)?.accountAuthentication;
     return {
       tenantId: actor.tenantId,

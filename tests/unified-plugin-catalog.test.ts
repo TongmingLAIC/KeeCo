@@ -122,7 +122,7 @@ describe('shared store/session plugin admission', () => {
         ],
         async () => catalog
       )
-    ).rejects.toThrow('unavailable');
+    ).rejects.toThrow('Cordis 会话适配器不可用。');
   });
   it('exposes real Office operations without legacy package or installation rows', () => {
     const catalog = withSessionExecutions(documents, [], [capability]);
@@ -196,10 +196,10 @@ describe('shared store/session plugin admission', () => {
     ]);
     await expect(
       resolve(['office.use#create'], withSessionExecutions(documents, [], []))
-    ).rejects.toThrow('unavailable');
-    await expect(resolve(['unknown'])).rejects.toThrow('unavailable');
+    ).rejects.toThrow('Cordis 会话适配器不可用。');
+    await expect(resolve(['unknown'])).rejects.toThrow('Cordis 会话适配器不可用。');
     await expect(resolve(['office.use#create', 'office.use#create'])).rejects.toThrow(
-      'unavailable'
+      'Cordis 会话适配器不可用。'
     );
     // A Cordis plugin may be composed without granting model-facing operations.
     await expect(resolve([])).resolves.toEqual([]);

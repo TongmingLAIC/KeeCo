@@ -40,7 +40,7 @@ function check(row: OwnerRow | undefined, fingerprint: string, key: string): Own
 const columns = ['state', 'skill_id', 'revision_id', 'manifest_digest', 'publication_digest'];
 function entries(patch: Patch) {
   return Object.entries(patch).map(([key, value]) => {
-    if (!columns.includes(key)) throw new Error('Invalid skill owner update');
+    if (!columns.includes(key)) throw new Error('技能所有者更新无效。');
     return [key, value] as const;
   });
 }

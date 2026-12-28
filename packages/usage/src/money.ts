@@ -4,7 +4,7 @@
  */
 export function decimalToPicos(value: string): bigint {
   const match = /^(-?)(\d+)(?:\.(\d{1,12}))?$/.exec(value);
-  if (!match) throw new Error('Amount must be a decimal string with at most 12 fractional digits');
+  if (!match) throw new Error('金额必须是最多 12 位小数的十进制字符串。');
   const amount = BigInt(match[2]!) * 1_000_000_000_000n + BigInt((match[3] ?? '').padEnd(12, '0'));
   return match[1] ? -amount : amount;
 }

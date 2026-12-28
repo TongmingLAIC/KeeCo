@@ -73,7 +73,7 @@ export function hashWithScheme(
       return legacySha256Hex(token);
     case 'legacy-hmac-sha256-b64':
       if (legacyPepper === null || legacyPepper.length < 32) {
-        throw new Error('legacy HMAC scheme requires a configured pepper of at least 32 bytes');
+        throw new Error('旧式 HMAC 方案需要至少 32 字节的已配置 pepper。');
       }
       return legacyHmacB64(token, legacyPepper);
   }

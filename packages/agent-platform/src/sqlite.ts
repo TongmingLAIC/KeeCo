@@ -163,19 +163,18 @@ async function moveCheckpoint(db: SqliteDatabase): Promise<void> {
             typeof chunk.bytes !== 'string' ||
             chunk.bytes.length > 256 * 1024
           )
-            throw new Error('Incomplete Agent platform checkpoint');
+            throw new Error('Agent 平台检查点不完整。');
           chunks.push(chunk.bytes);
-          if (chunks.length > 768)
-            throw new Error('Agent platform checkpoint exceeds host storage budget');
+          if (chunks.length > 768) throw new Error('Agent 平台检查点超出宿主存储预算。');
         }
         if (page.length < 16) break;
       }
-      if (!chunks.length) throw new Error('Incomplete Agent platform checkpoint');
+      if (!chunks.length) throw new Error('Agent 平台检查点不完整。');
       bytes = inflateRawSync(Buffer.from(chunks.join(''), 'base64'), {
         maxOutputLength: 128 * 1024 * 1024
       });
     } else if (row.state instanceof Uint8Array) bytes = Buffer.from(row.state);
-    else throw new Error('Invalid Agent platform storage');
+    else throw new Error('Agent 平台存储无效。');
     const stored = deserialize(bytes) as {
       schema: number;
       maps: Record<string, ReadonlyMap<string, unknown>>;
@@ -187,7 +186,7 @@ async function moveCheckpoint(db: SqliteDatabase): Promise<void> {
       !stored.maps ||
       typeof stored.maps !== 'object'
     )
-      throw new Error('Unsupported Agent platform storage');
+      throw new Error('不支持的 Agent 平台存储。');
     for (const mapName of ['agents', 'workflows']) {
       const records = stored.maps[mapName];
       if (!records) continue;
@@ -244,7 +243,7 @@ async function moveCheckpoint(db: SqliteDatabase): Promise<void> {
     for (const [mapName, insert] of Object.entries(relationalMaps)) {
       const records = stored.maps[mapName];
       if (!records) continue;
-      if (!(records instanceof Map)) throw new Error('Invalid Agent platform state');
+      if (!(records instanceof Map)) throw new Error('Agent 平台状态无效。');
       for (const record of records.values())
         for (const { sql, params = [] } of [insert(record as never)].flat())
           moved.push({ sql, params: [...params] });

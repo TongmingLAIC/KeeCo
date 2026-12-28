@@ -34,7 +34,7 @@ export class SandboxHost extends Service {
   }
 
   start(): Promise<void> {
-    if (this.closing) return Promise.reject(new Error('Sandbox plugin is closed'));
+    if (this.closing) return Promise.reject(new Error('沙箱插件已关闭。'));
     this.starting ??=
       this.target instanceof OpenSandboxExecutionTarget
         ? this.target.initialize()

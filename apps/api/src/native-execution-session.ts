@@ -87,7 +87,7 @@ export class SessionNativeExecutionProjection implements NativeExecutionSessionP
       // Three lost races with the slot freeing and refilling underneath —
       // not a real state, but fail honestly (replayable) instead of leaving
       // the run silently unprojected.
-      throw new Error('native execution run could not bind to its session');
+      throw new Error('原生执行运行无法绑定到其会话。');
     }
     // Parallel child run, never a queue — each trigger is an independent
     // pinned-publication execution.

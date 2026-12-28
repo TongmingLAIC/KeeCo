@@ -178,7 +178,7 @@ describe('isolated plugin host', () => {
     const capability = target.describeCapability('sbx.echo');
     expect(capability?.sideEffect).toBe('external-unknown');
     expect(capability?.description).toBe('echo fixture');
-    expect(() => capability?.run({})).toThrow(/isolated host/);
+    expect(() => capability?.run({})).toThrow(/隔离宿主/);
     expect(target.describeCapability('unknown.tool')).toBeNull();
   });
 
@@ -222,7 +222,7 @@ describe('isolated plugin host', () => {
     const receipt = await target.execute(makeCommand('sbx.echo', {}));
     expect(receipt.outcome).toBe('failed');
     expect(receipt.error?.code).toBe('isolation_unavailable');
-    expect(receipt.error?.message).toContain('process boundary');
+    expect(receipt.error?.message).toContain('进程边界');
     // The refusal must happen before any child exists — same-user code with
     // full file access is exactly what must not run.
     expect(events).toEqual(['sandbox.rejected']);
@@ -236,7 +236,7 @@ describe('isolated plugin host', () => {
     const receipt = await target.execute(makeCommand('sbx.echo', { text: 'x'.repeat(4_096) }));
     expect(receipt.outcome).toBe('failed');
     expect(receipt.error?.code).toBe('sandbox_protocol');
-    expect(receipt.error?.message).toContain('protocol limit');
+    expect(receipt.error?.message).toContain('协议限制');
   });
 
   it('fails calls whose result exceeds the output budget', async () => {

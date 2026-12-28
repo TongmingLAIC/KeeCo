@@ -47,7 +47,7 @@ export const automationApprovalMode = (
 
 function refuseAdmission(reason: string, review = false): never {
   if (reason === 'missing_service' || reason === 'unknown_capability')
-    throw new Error('Automation admission unavailable on this executor; leave work recoverable');
+    throw new Error('此执行器暂不可用，自动化任务保持可恢复状态。');
   throw new AutomationAdmissionRefused(reason, review && reason === 'model_unavailable');
 }
 
@@ -472,7 +472,7 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
       binding.agent.installationId !== installed.installation.id ||
       binding.agent.installationVersion !== installed.installation.version
     )
-      throw new Error('Publication changed during automation preparation; retry resolution');
+      throw new Error('自动化准备期间发布版本已变化，请重试解析。');
     if (
       work.input.modelId &&
       work.input.modelId !== 'auto' &&
@@ -509,7 +509,7 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
         ? Boolean(prepared.binding.agent) || !prepared.binding.pluginComposition?.length
         : !prepared.binding.agent)
     )
-      throw new Error('Automation handoff integrity mismatch');
+      throw new Error('自动化移交完整性不匹配。');
     return prepared;
   }
 
@@ -531,7 +531,7 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
       run.input.principal.subject.id !== principal.subject.id ||
       run.input.approvalMode !== prepared.submission.approvalMode
     )
-      throw new Error('Native Run does not match the frozen automation handoff');
+      throw new Error('原生运行与冻结的自动化移交不匹配。');
     return prepared;
   }
 
@@ -575,7 +575,7 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
     }
     await this.options.validateDelivery?.(work, 'start');
     const executor = prepared.binding.graph ? this.options.graphRuns : this.options.runs;
-    if (!executor) throw new Error('Automation graph executor unavailable; leave work recoverable');
+    if (!executor) throw new Error('自动化图执行器不可用，任务保持可恢复状态。');
     const entry = this.options.sessionEntry?.();
     if (this.options.sessionEntry && !entry) throw new Error('session_entry_unavailable');
     if (entry && work.prepared) {
@@ -629,7 +629,7 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
           existingBinding: prepared.binding
         });
     if (result.outcome === 'refused') refuseAdmission(result.reason);
-    if (result.outcome === 'conflict') throw new Error('Automation native idempotency conflict');
+    if (result.outcome === 'conflict') throw new Error('自动化原生幂等键冲突。');
     this.options.onAdmitted?.();
     // B08: after the durable ledger row exists, hand advancement to ONE
     // loop — the orchestrator's bridge when it holds this run, otherwise
@@ -652,7 +652,7 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
         ...(work.input.targetSessionId ? { targetSessionId: work.input.targetSessionId } : {}),
         ...prepared
       })) ?? (await this.options.ledger.getRunByIdempotency(principal, keyOf(work)));
-    if (!run) throw new Error('Admitted automation Run is missing');
+    if (!run) throw new Error('已准入的自动化运行缺失。');
     this.verifyRun(work, run);
     const execution = await this.records.get(run.tenantId, work.run.id);
     if (
@@ -662,7 +662,7 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
       execution.ownerUserId !== work.run.ownerUserId ||
       execution.workspaceId !== run.workspaceId
     )
-      throw new Error('Automation execution identity mismatch');
+      throw new Error('自动化执行标识不匹配。');
     const entry = this.options.sessionEntry?.();
     if (run.input.sessionContext && entry) {
       const requiredOperations = work.input.resources
@@ -711,7 +711,7 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
       if (dedicated) return dedicated;
     }
     const executor = native.binding?.graph ? this.options.graphRuns : this.options.runs;
-    if (!executor) throw new Error('Automation graph executor unavailable');
+    if (!executor) throw new Error('自动化图执行器不可用。');
     const result = await executor.cancel(nativeRunId);
     if (result.outcome === 'rejected') {
       // run-missing → nothing to cancel; terminal → already finished. A

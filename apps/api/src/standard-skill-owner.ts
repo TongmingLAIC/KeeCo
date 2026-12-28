@@ -94,7 +94,7 @@ export class StandardSkillOwner implements StandardResourceOwner {
   ) {
     this.store =
       'withKey' in source ? source : new SqlStandardSkillOwnerStore(postgresIsolatedEngine(source));
-    if (!publications && 'withKey' in source) throw new Error('Skill publications required');
+    if (!publications && 'withKey' in source) throw new Error('需要技能发布存储。');
     this.publications =
       publications ??
       new SkillPublicationService(

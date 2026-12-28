@@ -45,8 +45,7 @@ export class CordisPluginActivator implements PluginActivator {
       key
     );
     if (release) {
-      if (release.digest !== pkg.digest)
-        throw new Error('Package digest does not match the compiled first-party release');
+      if (release.digest !== pkg.digest) throw new Error('包摘要与已编译的一方发布不匹配。');
       return release.activate(this.root);
     }
     const plugin = this.registry[key];
@@ -59,7 +58,7 @@ export class CordisPluginActivator implements PluginActivator {
     try {
       await fiber;
       if (fiber.state !== 2 /* Cordis FiberState.ACTIVE */)
-        throw new Error(`trusted plugin ${key} did not reach active state`);
+        throw new Error(`受信任插件 ${key} 未达到激活状态。`);
     } catch (cause) {
       try {
         await fiber.dispose();

@@ -44,8 +44,7 @@ function credentialBox(config: AppConfig): SecretsBox {
 }
 
 function requireNodeConfig(config: AppConfig): NonNullable<AppConfig['interactionNode']> {
-  if (!config.interactionNode)
-    throw new Error('Configure the interactionNode section in YAML before running the node');
+  if (!config.interactionNode) throw new Error('请先在 YAML 中配置 interactionNode 再运行节点。');
   return config.interactionNode;
 }
 
@@ -81,10 +80,9 @@ async function pairCommand(args: string[], config: AppConfig): Promise<void> {
   const box = credentialBox(config);
   const codeIndex = args.indexOf('--code');
   if (codeIndex === -1 || args.lastIndexOf('--code') !== codeIndex)
-    throw new Error('Specify --code exactly once (the pairing code the account side issued)');
+    throw new Error('--code 必须指定一次（账号侧签发的配对码）。');
   const presented = args[codeIndex + 1];
-  if (!presented || presented.startsWith('--'))
-    throw new Error('--code requires the pairing code value');
+  if (!presented || presented.startsWith('--')) throw new Error('--code 需要配对码值。');
   const code = pairingCodeFromCarrier(presented);
   // A fresh node identity per pairing (re-pairing a device mints a new node);
   // the control plane binds it to the pairing's reused device identity.
@@ -110,7 +108,7 @@ async function pairCommand(args: string[], config: AppConfig): Promise<void> {
   const body = (await response.json()) as { claims?: unknown; secret?: unknown };
   const claims = nodeCredentialClaimsSchema.safeParse(body.claims);
   if (!claims.success || typeof body.secret !== 'string' || body.secret.length < 32)
-    throw new Error('Pairing response malformed (claims/secret); nothing was written');
+    throw new Error('配对响应格式错误（claims/secret）；未写入任何内容。');
   writeNodeCredential(nodeConfig.credentialFile, { claims: claims.data, secret: body.secret }, box);
   console.log(
     JSON.stringify(

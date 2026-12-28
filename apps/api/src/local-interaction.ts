@@ -120,7 +120,7 @@ export function mountLocalInteraction(
   const binding = async (id: string) => {
     const r = await store.getResource(id),
       a = await store.currentActivation(id);
-    if (!r || !a) throw new Error('browser activation unavailable');
+    if (!r || !a) throw new Error('浏览器激活不可用。');
     return activationBinding(r, a);
   };
   frames?.start();
@@ -275,11 +275,11 @@ export function mountLocalInteraction(
             await local.browserPages.location(id, next.url);
           },
           resizeViewport: async (id, viewport) => {
-            if (!provider?.resizeViewport) throw new Error('browser viewport unavailable');
+            if (!provider?.resizeViewport) throw new Error('浏览器视口不可用。');
             await provider.resizeViewport(await binding(id), viewport);
           },
           navigateHistory: async (id, command) => {
-            if (!provider?.navigateHistory) throw new Error('browser history unavailable');
+            if (!provider?.navigateHistory) throw new Error('浏览器历史不可用。');
             const bound = await binding(id);
             await provider.navigateHistory(bound, command);
             if (provider.navigationInfo)

@@ -136,7 +136,7 @@ describe('current Run core memory receipt authorization', () => {
       principal: { subjectKind: 'user', subjectId: 'owner', source: 'http-session' },
       collaborationId: f.materials.scope.sessionId!
     });
-    await expect(owner.authorize(f.run, f.evidence)).rejects.toThrow('owner mismatch');
+    await expect(owner.authorize(f.run, f.evidence)).rejects.toThrow('记忆上下文所有者不匹配。');
   });
 
   it('requires current Session revalidation even when material bytes are unchanged', async () => {
@@ -239,7 +239,7 @@ describe('current Run core memory receipt authorization', () => {
         kind === 'denied'
           ? 'memory_access_denied'
           : kind === 'scope'
-            ? 'scope mismatch'
+            ? '记忆材料作用域不匹配。'
             : 'source_changed_or_denied'
       );
     }

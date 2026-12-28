@@ -16,7 +16,7 @@ export async function openListener(d: AccountRoutesScope) {
     const origin = config.identity?.localOrigin;
     if (!origin) return 0;
     const parsed = URL.parse(origin);
-    if (!parsed) throw new Error('Invalid local origin URL');
+    if (!parsed) throw new Error('本地源 URL 无效。');
     return parsed.port === '' ? 0 : Number(parsed.port);
   })();
   if (originPort !== 0 && config.server?.port !== undefined && config.server.port !== originPort) {

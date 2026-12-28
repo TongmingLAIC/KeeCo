@@ -191,7 +191,7 @@ export async function mountCloudSync(
     },
     resolvePrincipal: (request) => {
       const principal = request.sessionPrincipal;
-      if (!principal) throw new Error('Sync transport route reached without a session principal');
+      if (!principal) throw new Error('同步传输路由到达时缺少会话主体。');
       return {
         tenantId: principal.user.tenantId,
         principal: { type: 'user', id: principal.user.id },
@@ -240,7 +240,7 @@ export async function mountCloudSync(
     }),
     resolvePrincipal: (request) => {
       const principal = request.sessionPrincipal;
-      if (!principal) throw new Error('Exit plan route reached without a session principal');
+      if (!principal) throw new Error('退出计划路由到达时缺少会话主体。');
       return {
         tenantId: principal.user.tenantId,
         principal: { type: 'user', id: principal.user.id }

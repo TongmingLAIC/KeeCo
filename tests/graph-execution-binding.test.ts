@@ -357,7 +357,7 @@ describe('graph execution binding authority', () => {
         { idempotencyKey: 'missing-artifact', prompt: '"hello"' },
         { principal: graphPrincipal, agent: graphAgent }
       )
-    ).rejects.toThrow(/fall back/);
+    ).rejects.toThrow('已封存的 Graph 不能回退到 Agent 循环。');
   });
 
   it('rejects a global default-model override at admission and inheritance', async () => {

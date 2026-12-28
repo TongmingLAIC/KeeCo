@@ -94,10 +94,10 @@ describe('versioned Cordis bundles', () => {
     };
     await expect(
       preparePublishedComposition(root, incompatibleHost, [firstModule], async () => undefined)
-    ).rejects.toThrow('requires @keeco/cordis@0.2.0');
+    ).rejects.toThrow('需要 @keeco/cordis@0.2.0');
     await expect(
       preparePublishedComposition(root, first, [secondModule], async () => undefined)
-    ).rejects.toThrow('does not match the published code pin');
+    ).rejects.toThrow('与已发布的代码锁定信息不匹配');
     await expect(
       preparePublishedComposition(
         root,
@@ -105,7 +105,7 @@ describe('versioned Cordis bundles', () => {
         [{ ...firstModule, readCode: secondModule.readCode }],
         async () => undefined
       )
-    ).rejects.toThrow('bytes do not match the publication');
+    ).rejects.toThrow('字节内容与发布不匹配');
     await expect(
       preparePublishedComposition(root, first, [firstModule], async () => {
         throw new Error('artifact bytes changed');
@@ -134,7 +134,7 @@ describe('versioned Cordis bundles', () => {
         ],
         async () => undefined
       )
-    ).rejects.toThrow(/is not active|candidate activation failed/);
+    ).rejects.toThrow(/未处于激活状态|candidate activation failed/);
     expect(active).toBe(1);
     const candidate = await preparePublishedComposition(
       root,
@@ -189,10 +189,10 @@ describe('versioned Cordis bundles', () => {
     const deployment = { apiEntryIds: ['api-entry'], workerEntryIds: ['worker-entry'] };
     expect(() =>
       lockProfile({ ...base, deployment: { ...deployment, workerEntryIds: [] } }, pins)
-    ).toThrow('requires API and Worker entries');
+    ).toThrow('需要 API 和 Worker 条目');
     expect(() =>
       lockProfile({ ...base, deployment: { ...deployment, apiEntryIds: ['missing'] } }, pins)
-    ).toThrow('is not enabled');
+    ).toThrow('未启用');
     expect(() =>
       lockProfile(
         {
@@ -201,7 +201,7 @@ describe('versioned Cordis bundles', () => {
         },
         pins
       )
-    ).toThrow('without a process owner');
+    ).toThrow('没有进程归属');
     const locked = lockProfile({ ...base, deployment }, pins);
     const shared = lockProfile(
       {
@@ -261,7 +261,7 @@ describe('versioned Cordis bundles', () => {
     const root = new Context();
     await expect(
       preparePublishedComposition(root, locked, [workerModule], verify, 'api')
-    ).rejects.toThrow('Trusted module @example/api is unavailable');
+    ).rejects.toThrow('受信任模块 @example/api 不可用');
     const api = await preparePublishedComposition(root, locked, [apiModule], verify, 'api');
     expect([apiActive, workerActive]).toEqual([1, 0]);
     expect(verified).toEqual(['@example/api']);
@@ -294,7 +294,7 @@ describe('versioned Cordis bundles', () => {
         verify,
         'api'
       )
-    ).rejects.toThrow('does not match the published entries');
+    ).rejects.toThrow('与已发布条目不匹配');
     await worker.composition.dispose();
     await api.composition.dispose();
     expect([apiActive, workerActive]).toEqual([0, 0]);
@@ -307,7 +307,7 @@ describe('versioned Cordis bundles', () => {
         verify,
         'api'
       )
-    ).rejects.toThrow('inactive or unexpected Fibers');
+    ).rejects.toThrow('未激活或意外的 Fiber');
   });
 
   it('refuses undeclared process ownership during preparation and publication', async () => {
@@ -334,7 +334,7 @@ describe('versioned Cordis bundles', () => {
     for (const role of ['api', 'worker'] as const)
       await expect(
         preparePublishedComposition(new Context(), legacy, [], async () => undefined, role)
-      ).rejects.toThrow('requires explicit API and Worker deployment entries');
+      ).rejects.toThrow('需要显式的 API 和 Worker 部署条目');
     const store = new InMemoryCompositionPublicationStore();
     await store.save(legacy);
     const worker = await store.claim('scope', legacy.publicationId, 'worker', new Date(), 60_000);
@@ -343,7 +343,7 @@ describe('versioned Cordis bundles', () => {
     expect(await store.ready(api, new Date())).toBe(true);
     await expect(
       store.publish('scope', 0, legacy.publicationId, async () => undefined, api)
-    ).rejects.toThrow('requires API and Worker deployment entries');
+    ).rejects.toThrow('需要 API 和 Worker 部署条目');
     expect((await store.head('scope')).generation).toBe(0);
   });
 
@@ -370,13 +370,13 @@ describe('versioned Cordis bundles', () => {
     await expect(compositionArtifactVerifier(source(bytes))(pin)).resolves.toBeUndefined();
     await expect(
       compositionArtifactVerifier(source(Buffer.from('altered package')))(pin)
-    ).rejects.toThrow('bytes changed');
+    ).rejects.toThrow('字节内容已变化');
     await expect(
       compositionArtifactVerifier(source(bytes, digest, bytes.length + 1))(pin)
-    ).rejects.toThrow('bytes changed');
+    ).rejects.toThrow('字节内容已变化');
     await expect(
       compositionArtifactVerifier(source(bytes, `sha256:${'0'.repeat(64)}`))(pin)
-    ).rejects.toThrow('drifted');
+    ).rejects.toThrow('已发生变化');
   });
 
   it('refuses static nodes when a durable execution publication appears', async () => {
@@ -427,12 +427,12 @@ describe('versioned Cordis bundles', () => {
     expect(await store.ready(apiOwner, new Date())).toBe(true);
     await expect(
       store.publish(scope, 0, locked.publicationId, async () => undefined, apiOwner)
-    ).rejects.toThrow('no ready execution owner');
+    ).rejects.toThrow('没有就绪的执行所有者');
     const owner = await store.claim(scope, locked.publicationId, 'test-node', new Date(), 60_000);
     expect(await store.ready(owner, new Date())).toBe(true);
     await store.publish(scope, 0, locked.publicationId, async () => undefined, apiOwner);
     await expect(assertUnpublishedComposition(store, scope)).rejects.toThrow(
-      'not prepared on this execution node'
+      '未在此执行节点上准备就绪'
     );
     await expect(
       assertUnpublishedComposition(
@@ -512,7 +512,7 @@ describe('versioned Cordis bundles', () => {
     ]);
     await expect(
       store.publish(scope, 0, profile.publicationId, async () => undefined, apiOwner)
-    ).rejects.toThrow('no ready execution owner');
+    ).rejects.toThrow('没有就绪的执行所有者');
     expect(await store.beginRelease(active, new Date())).toBe(true);
     expect(await store.renew(active, new Date(), 60_000)).toBe(false);
     expect(await store.released(active, new Date())).toBe(true);
@@ -534,10 +534,10 @@ describe('versioned Cordis bundles', () => {
 
   it('blocks peer drift, duplicate bundles, and duplicate plugin instances before loading', () => {
     expect(() => resolveProfile([apiBundle], { ...cordisHost, '@keeco/cordis': '0.0.9' })).toThrow(
-      'requires @keeco/cordis@0.1.0'
+      '需要 @keeco/cordis@0.1.0'
     );
     expect(() => resolveProfile([platformBundle, platformBundle], cordisHost)).toThrow(
-      'Duplicate composition bundle'
+      '组合 Bundle'
     );
     expect(() => resolveProfile([apiBundle, apiBundle], cordisHost)).toThrow();
     expect(() =>
@@ -607,9 +607,9 @@ describe('versioned Cordis bundles', () => {
       tenantId: 'test-tenant',
       artifactId: 'artifact-1'
     };
-    expect(() => lockProfile(profile, [])).toThrow('no artifact pin');
-    expect(() => lockProfile(profile, [{ ...pin, digest: 'latest' }])).toThrow('invalid digest');
-    expect(() => lockProfile(profile, [pin, pin])).toThrow('Duplicate artifact pin');
+    expect(() => lockProfile(profile, [])).toThrow('缺少产物锁定信息');
+    expect(() => lockProfile(profile, [{ ...pin, digest: 'latest' }])).toThrow('摘要无效');
+    expect(() => lockProfile(profile, [pin, pin])).toThrow('产物锁定信息');
     const deployable = {
       ...profile,
       deployment: { apiEntryIds: ['one'], workerEntryIds: ['one'] }
@@ -627,7 +627,7 @@ describe('versioned Cordis bundles', () => {
     await store.save(upgraded);
     const altered = structuredClone(first);
     (altered.entries[0] as { config?: unknown }).config = { tampered: true };
-    await expect(store.save(altered)).rejects.toThrow('integrity validation');
+    await expect(store.save(altered)).rejects.toThrow('完整性校验失败');
     const firstOwner = await store.claim('api', first.publicationId, 'node-a', new Date(), 60_000);
     expect(await store.ready(firstOwner, new Date())).toBe(true);
     const firstApiOwner = await store.claim(

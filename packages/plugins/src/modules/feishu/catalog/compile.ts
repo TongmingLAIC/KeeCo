@@ -5,7 +5,7 @@ import type { CatalogOperation } from './operations.generated.js';
 type Schema = Record<string, unknown>;
 const labels: Record<string, Record<string, string>> = translations;
 const invalid = (): never => {
-  throw new Error('Invalid Feishu API catalog');
+  throw new Error('飞书 API 目录无效。');
 };
 
 // Bound work before parsing recursive field definitions or building the sibling-route index.

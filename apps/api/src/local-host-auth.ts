@@ -49,7 +49,7 @@ export function registerLocalHostAuth(
 ) {
   const origin = new URL(options.origin);
   if (!loopback(options.host) || !loopback(origin.hostname))
-    throw new Error('local-host requires a loopback listener and origin');
+    throw new Error('本地宿主需要回环监听器和源。');
   const origins = [origin, ...(options.additionalOrigins ?? []).map((value) => new URL(value))];
   for (const item of origins) {
     if (
@@ -61,7 +61,7 @@ export function registerLocalHostAuth(
       item.username ||
       item.password
     )
-      throw new Error('Local origin aliases must be explicit loopback origins');
+      throw new Error('本地源别名必须是显式的回环源。');
   }
   const callbacks = (options.callbackOrigins ?? []).map((item) => ({
     ...item,
@@ -75,7 +75,7 @@ export function registerLocalHostAuth(
       item.url.origin !== item.origin ||
       !/^\/integrations\/meeting-agenda\/outlook\/callback$/.test(item.path)
     )
-      throw new Error('Invalid native OAuth callback alias');
+      throw new Error('原生 OAuth 回调别名无效。');
   }
   const requestOrigin = (request: FastifyRequest) =>
     origins.find((candidate) => candidate.host === request.headers.host) ??

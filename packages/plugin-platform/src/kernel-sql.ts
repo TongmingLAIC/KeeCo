@@ -4,7 +4,7 @@
  */
 export function assertOwnTables(sql: string, tables: ReadonlySet<string>): void {
   const refuse = (why: string): never => {
-    throw new TypeError(`plugin SQL ${why}: ${sql.slice(0, 80)}`);
+    throw new TypeError(`插件 SQL ${why}：${sql.slice(0, 80)}`);
   };
   const tokens: string[] = [];
   for (const [token, text, name] of sql.matchAll(/'(?:[^']|'')*'|([a-z_]\w*)|(\S)/gi)) {

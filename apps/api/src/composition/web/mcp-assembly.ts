@@ -129,12 +129,12 @@ export function assembleMcp(deps: McpAssemblyDeps): McpAssembly {
           platform: {
             inspect: (actor, id) => {
               const service = standardPluginsRef.current;
-              if (!service) throw new Error('Standard plugin service is not assembled');
+              if (!service) throw new Error('标准插件服务未完成组装。');
               return service.inspect(actor, id);
             },
             authorizeComponent: (actor, id, componentId, expected, digest) => {
               const service = standardPluginsRef.current;
-              if (!service) throw new Error('Standard plugin service is not assembled');
+              if (!service) throw new Error('标准插件服务未完成组装。');
               return service.authorizeComponent(actor, id, componentId, expected, digest);
             }
           },

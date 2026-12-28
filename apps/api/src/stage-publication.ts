@@ -34,8 +34,7 @@ export async function stageFirstPartyApiPublication(options: {
     webCompositionPatches(options.config)
   );
   const monitor = profile.entries.find((entry) => entry.id === 'keeco-monitor');
-  if (!monitor || monitor.disabled)
-    throw new Error('Published Worker requires the trusted Monitor entry');
+  if (!monitor || monitor.disabled) throw new Error('已发布的 Worker 需要受信任的 Monitor 条目。');
   // B01 consume-refactor: the Worker role mounts the rows whose single
   // instance the owner composition owns — Monitor plus the five
   // owner-mountable capability rows. The run-core rows (agent-driver,
@@ -58,9 +57,7 @@ export async function stageFirstPartyApiPublication(options: {
   const presentIds = new Set(profile.entries.map((entry) => entry.id));
   for (const required of ownerMountableIds) {
     if (required !== monitor.id && !presentIds.has(required))
-      throw new Error(
-        `Published Worker is missing the owner-mountable execution entry ${required}`
-      );
+      throw new Error(`已发布的 Worker 缺少可由所有者挂载的执行条目 ${required}。`);
   }
   // A disabled row is an explicit deployment policy, not a closure hole:
   // each capability name must be pinned (enabled) or consciously disabled.
@@ -71,7 +68,7 @@ export async function stageFirstPartyApiPublication(options: {
   const missingClosure = requiredClosure.filter((name) => !pinnedNames.has(name));
   if (missingClosure.length)
     throw new Error(
-      `Published Worker execution closure is incomplete: ${missingClosure.join(', ')} must be pinned as first-party code`
+      `已发布的 Worker 执行闭包不完整：${missingClosure.join(', ')} 必须作为一方代码锁定。`
     );
   // R07.4: stage the FULL first-party closure, not just the entry modules —
   // every transitive `@keeco/*` dependency of every pinned package gets its

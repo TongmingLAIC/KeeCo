@@ -11,8 +11,7 @@ export async function importProductionLoginHosts(
     rewrapSecret: (ciphertext: string, kind: 'oauth' | 'smtp') => string;
   }
 ) {
-  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(options.sourceSchema))
-    throw new Error('Invalid source schema');
+  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(options.sourceSchema)) throw new Error('源 schema 无效。');
   const source = `"${options.sourceSchema}"`;
   const client = await pool.connect();
   const report = { hosts: 0, providers: 0, alreadyMapped: 0, apply: options.apply ?? false };
@@ -21,7 +20,7 @@ export async function importProductionLoginHosts(
     if (
       (await client.query('SELECT current_schema() AS name')).rows[0].name === options.sourceSchema
     )
-      throw new Error('Source and target must differ');
+      throw new Error('源与目标不能相同。');
     await client.query(
       "SELECT pg_advisory_xact_lock(hashtext(current_schema()),hashtext('production-login-import'))"
     );

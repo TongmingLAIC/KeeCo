@@ -116,7 +116,7 @@ describe('assembleOffice', () => {
         target: null
       }));
       await expect(assembleOffice(deps, [install, install])).rejects.toThrow(
-        'Multiple web document providers'
+        '存在多个 Web 文档提供方。'
       );
       expect(install).not.toHaveBeenCalled();
       const assembly = await assembleOffice(deps, [install]);

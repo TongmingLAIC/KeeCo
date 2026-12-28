@@ -138,7 +138,7 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
   }
   const modules: readonly WebNativeContribution<SkillsAndSandboxScope>[] = providers;
   if (new Set(modules.map((entry) => entry.packageKey)).size !== modules.length)
-    throw new Error('Duplicate web native provider');
+    throw new Error('Web 原生提供方重复。');
   const lookup: WebNativeLookup<SkillsAndSandboxScope> = (key) => d[key];
   const separate = new Set(
     modules.filter((entry) => entry.separateAdmission).map((entry) => entry.packageKey)
@@ -366,8 +366,7 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
         `native_run_context_required: no KeeCo run is mapped to session ${input.runtimeSessionId}`
       );
     const run = await runStore.getRun(runId);
-    if (!run)
-      throw new Error(`native_run_context_required: mapped run ${runId} is not in the ledger`);
+    if (!run) throw new Error(`native_run_context_required：映射的运行 ${runId} 不在账本中。`);
     const principal = run.input.principal;
     if (
       principal?.accountAuthentication?.kind === 'device-resource' &&
@@ -406,7 +405,7 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
     if (!binding) continue;
     const { namePrefix, name, executor } = binding;
     if (!namePrefix || prefixes.has(namePrefix))
-      throw new Error('Invalid or duplicate native executor prefix: ' + namePrefix);
+      throw new Error('原生执行器前缀无效或重复：' + namePrefix);
     prefixes.add(namePrefix);
     runtime.harness.registerCapabilityTools(
       defineExecutorToolDefinitions(
@@ -476,7 +475,7 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
             level: 'warn',
             component: 'cordis',
             name: 'native.observer_failed',
-            message: `Plugin observer failed: ${installationId}`
+            message: `插件观察器失败：${installationId}`
           })
       ).catch(() =>
         monitor.record({
@@ -484,7 +483,7 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
           level: 'warn',
           component: 'cordis',
           name: 'native.observer_unavailable',
-          message: 'Native observation delivery unavailable'
+          message: '原生观察投递不可用。'
         })
       );
   };

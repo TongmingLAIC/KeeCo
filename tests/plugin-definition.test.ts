@@ -25,7 +25,7 @@ describe('Bundle/Profile package contracts', () => {
         keeco: { runtime: { schemaVersion: 1, bundle: { patch: 'one.yml' } } },
         dsh: { bundle: { patch: 'two.yml' } }
       })
-    ).toThrow('Conflicting keeco.runtime.bundle');
+    ).toThrow('keeco.runtime.bundle 与 dsh.bundle 冲突');
   });
 
   it.each(['../outside.yml', '/absolute.yml', 'a/../outside.yml', 'a\\b.yml', ''])(

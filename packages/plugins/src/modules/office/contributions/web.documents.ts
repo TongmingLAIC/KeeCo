@@ -127,8 +127,7 @@ const install: WebDocumentContribution<SkillService> = async (deps) => {
           }
           try {
             if (fiber) await fiber.dispose();
-            if (host && !host.released)
-              throw new Error('Collaboration Office Cordis scope was not released');
+            if (host && !host.released) throw new Error('协作 Office Cordis 作用域未释放。');
             await officeComposition.dispose();
             report({ resource: 'office-cordis-scope', released: true });
           } catch (cause) {

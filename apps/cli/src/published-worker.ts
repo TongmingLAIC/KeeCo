@@ -81,12 +81,10 @@ export async function composePublishedExecutionWorker(options: {
     options.harness?.activeGeneration &&
     options.harness.activeGeneration.publicationId !== options.publicationId
   )
-    throw new Error(
-      'Published execution worker harness generation does not match the publication being mounted'
-    );
+    throw new Error('已发布的执行 worker 的 harness 代次与正在挂载的发布不匹配。');
   const scope = executionCompositionScope(config.runtime.tenantId, config.runtime.workspaceId);
   const profile = await options.store.get(options.publicationId);
-  if (!profile) throw new Error('Unknown composition publication');
+  if (!profile) throw new Error('未找到该组合发布。');
   const enabledModules = new Set(
     publishedEntriesForRole(profile, 'worker')
       .filter((entry) => !entry.disabled)
@@ -151,7 +149,7 @@ export async function composePublishedExecutionWorker(options: {
           head.publicationId !== options.publicationId ||
           !(await options.store.isReady(owner.claim, new Date()))
         )
-          throw new Error('Published execution worker is not the ready admission owner');
+          throw new Error('已发布的执行 worker 不是就绪的准入所有者。');
       }
     });
     if (options.startBeforeReady) worker.start();
@@ -165,9 +163,7 @@ export async function composePublishedExecutionWorker(options: {
       .filter((row) => !row.active && enabledModules.has(row.name))
       .map((row) => `${row.name} (${row.id})`);
     if (inactive.length > 0)
-      throw new Error(
-        `Published worker readiness refused: role rows not active: ${inactive.join(', ')}`
-      );
+      throw new Error(`已发布 worker 的就绪检查被拒绝：角色条目未激活：${inactive.join(', ')}`);
     // R07.6: the ready receipt also requires an ACTIVE harness generation
     // running this exact publication. Candidate time tolerates a
     // not-yet-mounted generation (registrations queue before mount), but a
@@ -176,25 +172,21 @@ export async function composePublishedExecutionWorker(options: {
       options.harness &&
       options.harness.activeGeneration?.publicationId !== options.publicationId
     )
-      throw new Error(
-        'Published worker readiness refused: no active harness generation runs this publication'
-      );
+      throw new Error('已发布 worker 的就绪检查被拒绝：没有运行此发布的活动 harness 代次。');
     if (!(await owner.acknowledgeReady()))
-      throw new Error('Published execution owner lost its lease before worker readiness');
+      throw new Error('已发布执行所有者在 worker 就绪前失去了租约。');
   } catch (cause) {
     try {
       const released = await owner.dispose(() => worker?.close() ?? Promise.resolve());
-      if (!released) throw new Error('Failed worker candidate remains mounted', { cause });
+      if (!released) throw new Error('失败的 worker 候选仍处于挂载状态。', { cause });
     } catch (cleanupError) {
-      throw new AggregateError(
-        [cause, cleanupError],
-        'Published worker preparation and cleanup both failed',
-        { cause: cleanupError }
-      );
+      throw new AggregateError([cause, cleanupError], '已发布 worker 的准备与清理均失败。', {
+        cause: cleanupError
+      });
     }
     throw cause;
   }
-  if (!worker) throw new Error('Published worker was not assembled');
+  if (!worker) throw new Error('已发布 worker 未完成组装。');
   const readyWorker = worker;
   return {
     worker: readyWorker,

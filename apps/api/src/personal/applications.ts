@@ -256,7 +256,7 @@ export async function composeApplications(d: SessionResourcesScope) {
         })) ?? ''
       );
     const catalog = catalogServices.get()?.catalog;
-    if (!catalog || !secrets) throw new Error('Owner model unavailable');
+    if (!catalog || !secrets) throw new Error('所有者模型不可用。');
     const call = createGovernedAdHocModelCall({
       goalBudget: createGoalModelBudgetResolver({
         runs: {

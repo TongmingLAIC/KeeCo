@@ -62,7 +62,7 @@ export function utf8BytePrefix(
 }
 
 export function spawnOwned(argv: readonly string[], options: SpawnOptions): ChildProcess {
-  if (argv.length === 0) throw new Error('spawn argv must not be empty');
+  if (argv.length === 0) throw new Error('spawn argv 不能为空。');
   return spawn(argv[0]!, argv.slice(1), {
     ...options,
     detached: process.platform !== 'win32',

@@ -766,7 +766,7 @@ describe('AgentRunService scope accessor (P25c ACP contract)', () => {
     expect(refused).toMatchObject({
       ok: false,
       reason: 'principal_missing',
-      message: expect.stringContaining('scope')
+      message: '该主体不属于此运行服务的范围。'
     });
   });
 });

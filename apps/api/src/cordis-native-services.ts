@@ -83,7 +83,7 @@ export function registerNativeCapability(
   read: (name: string) => ToolCapability | null | undefined
 ) {
   const installationId = request.installationId;
-  if (!installationId) throw new Error('Installed capabilities require an installation');
+  if (!installationId) throw new Error('已安装能力需要安装记录。');
   const name = `plugin.native-${installationId}`;
   return bootstrap.capabilityCatalog.registerInstallation(name, () => {
     const generation = bootstrap.installationGeneration(installationId);
@@ -202,9 +202,9 @@ export function nativeHostServices(
           { keeco: { name: 'KeeCo authorized model' } },
           () => {
             const current = client();
-            if (!current) throw new Error('governed model client unavailable');
+            if (!current) throw new Error('受治理的模型客户端不可用。');
             const scope = nativeInvocation.getStore();
-            if (!scope) throw new Error('model calls require a governed native invocation');
+            if (!scope) throw new Error('模型调用需要受治理的原生调用。');
             return {
               id: current.id,
               generate: (input) =>
@@ -234,7 +234,7 @@ export function nativeHostServices(
         // The caller signal is mandatory even if package code forgets options.signal.
         ctx.on('llm/stream', async function* (_options, next) {
           const scope = nativeInvocation.getStore();
-          if (!scope) throw new Error('model calls require a governed native invocation');
+          if (!scope) throw new Error('模型调用需要受治理的原生调用。');
           scope.signal.throwIfAborted();
           yield* next();
         });

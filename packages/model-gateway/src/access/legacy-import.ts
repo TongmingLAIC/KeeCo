@@ -13,9 +13,8 @@ export async function importLegacyGatewayKeys(
     legacyPepper: Uint8Array;
   }
 ) {
-  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(options.sourceSchema))
-    throw new Error('Invalid source schema');
-  if (options.legacyPepper.length < 32) throw new Error('Original gateway pepper is required');
+  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(options.sourceSchema)) throw new Error('源 schema 无效。');
+  if (options.legacyPepper.length < 32) throw new Error('需要原始网关 pepper。');
   const client = await pool.connect();
   const report = {
     apply: options.apply ?? false,
@@ -32,7 +31,7 @@ export async function importLegacyGatewayKeys(
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
     const current = (await client.query('SELECT current_schema() AS name')).rows[0].name;
-    if (current === options.sourceSchema) throw new Error('Source and target must differ');
+    if (current === options.sourceSchema) throw new Error('源与目标不能相同。');
     await client.query(
       "SELECT pg_advisory_xact_lock(hashtext(current_schema()),hashtext('production-key-import'))"
     );
@@ -70,26 +69,25 @@ export async function importLegacyGatewayKeys(
       const user = users.get(row.user_id);
       const tenantId = tenants.get(row.tenant_id);
       if (!user || !tenantId || user.tenant_id !== tenantId)
-        throw new Error('Unmapped or mismatched key owner');
-      if (row.service_account_id)
-        throw new Error('Service account migration is required before importing its keys');
+        throw new Error('密钥所有者未映射或不匹配。');
+      if (row.service_account_id) throw new Error('导入其密钥前需要先迁移服务账号。');
       if (
         !['general', 'coding_agent'].includes(row.purpose) ||
         !['active', 'revoked'].includes(row.status)
       )
-        throw new Error('Unsupported legacy key state');
+        throw new Error('不支持的旧式密钥状态。');
       const scheme = /^[0-9a-f]{64}$/.test(row.token_hash)
         ? 'legacy-sha256-hex'
         : /^v2:[A-Za-z0-9+/]{43}$/.test(row.token_hash)
           ? 'legacy-hmac-sha256-b64'
           : null;
-      if (!scheme) throw new Error('Unsupported legacy token hash');
+      if (!scheme) throw new Error('不支持的旧式令牌哈希。');
       // Legacy [] / null means unrestricted. KeeCo uses omitted dimensions;
       // its explicit [] means deny-all, so direct JSON copying is incorrect.
       if (row.scopes !== null && !(Array.isArray(row.scopes) && row.scopes.length === 0))
-        throw new Error('Legacy custom scope requires an explicit mapping');
+        throw new Error('旧式自定义范围需要显式映射。');
       if (row.workspace_scope?.length || row.ip_allowlist?.length)
-        throw new Error('Legacy workspace/IP scope requires enforcement before migration');
+        throw new Error('旧式工作区/IP 范围需要先落实强制执行再迁移。');
       const scopes: Record<string, string[]> = {};
       if (row.endpoint_scope?.length) scopes.endpoints = row.endpoint_scope;
       if (row.model_scope?.length) scopes.models = row.model_scope;

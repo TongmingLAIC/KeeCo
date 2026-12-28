@@ -42,8 +42,8 @@ describe('P12/B04 — amount-aware quota windows (in-memory)', () => {
     // A single call larger than the whole limit refuses.
     const huge = await new InMemoryRateWindow().consume('b', 100, 60_000, 101);
     expect(huge.allowed).toBe(false);
-    await expect(window.consume('b', 10, 60_000, 0)).rejects.toThrow(/positive integer/);
-    await expect(window.consume('b', 10, 60_000, 1.5)).rejects.toThrow(/positive integer/);
+    await expect(window.consume('b', 10, 60_000, 0)).rejects.toThrow(/安全正整数/);
+    await expect(window.consume('b', 10, 60_000, 1.5)).rejects.toThrow(/安全正整数/);
   });
 
   it('status peeks without spending and reports the consumed total', async () => {

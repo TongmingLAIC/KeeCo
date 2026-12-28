@@ -94,10 +94,10 @@ describe('mobile shell entry: manifest', () => {
   it('refuses cross-origin or traversing start URLs and missing names', () => {
     expect(() =>
       createMobileManifest({ name: 'KeeCo', shortName: 'K', startUrl: 'https://example.com/' })
-    ).toThrow(/absolute same-origin/);
+    ).toThrow(/同源绝对路径/);
     expect(() =>
       createMobileManifest({ name: 'KeeCo', shortName: 'K', startUrl: '//other/' })
-    ).toThrow(/absolute same-origin/);
+    ).toThrow(/同源绝对路径/);
     expect(() =>
       createMobileManifest({ name: 'KeeCo', shortName: 'K', startUrl: '/a/../b' })
     ).toThrow(/traverse/);
@@ -234,7 +234,7 @@ describe('mobile shell entry: read surface', () => {
 
   it('refuses traversal in read paths', async () => {
     const surface = createMobileReadSurface(host());
-    await expect(surface.read('/../secret', parseNumber)).rejects.toThrow(/traverse|same-origin/);
+    await expect(surface.read('/../secret', parseNumber)).rejects.toThrow(/traverse|同源绝对路径/);
   });
 });
 

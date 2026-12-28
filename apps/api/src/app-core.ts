@@ -494,7 +494,7 @@ export function mountLocalArtifactRoutes(
   options: LocalArtifactRouteOptions
 ): void {
   const resolveActor: import('./artifacts.js').ArtifactRouteOptions['resolveActor'] = (request) => {
-    if (!request.localActor) throw new Error('Artifact route reached without a local session');
+    if (!request.localActor) throw new Error('产物路由到达时缺少本地会话。');
     return request.localActor;
   };
   registerReportRoutes(app, {

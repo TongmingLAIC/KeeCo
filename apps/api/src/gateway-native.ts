@@ -51,7 +51,7 @@ export async function nativeGatewayInference(
       }).formData();
     else if (request.body && typeof request.body === 'object' && !Array.isArray(request.body))
       body = { ...(request.body as Record<string, unknown>) };
-    else throw new Error('invalid body');
+    else throw new Error('请求体无效。');
   } catch {
     return reply.code(400).send({
       error: { code: 'invalid_request', message: '请求体必须是 JSON 对象或 multipart 表单。' }

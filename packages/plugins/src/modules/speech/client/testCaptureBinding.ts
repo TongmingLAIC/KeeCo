@@ -5,7 +5,7 @@ export function testCaptureBinding() {
   const leases = new Set<() => Promise<void>>();
   const binding: SpeechCaptureBinding = {
     assertActive() {
-      if (!active) throw new Error('Recording unavailable');
+      if (!active) throw new Error('录音不可用。');
     },
     acquire(close) {
       binding.assertActive();

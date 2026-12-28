@@ -164,7 +164,7 @@ describePg('P09.1/P09.2 — runtime identity migration shape and cutover gate', 
       // depends on the old names, so the rename is a cutover, never an
       // ordinary upgrade step.
       await expect(migrate(pinned.pool, resolve('migrations'), pinned.schema)).rejects.toThrow(
-        /identity rename|cutover/i
+        /运行时身份重命名|显式切换/
       );
       // Nothing was applied by the refused attempt.
       const stillPinned = await columnsOf(pinned.pool, pinned.schema, 'agent_session_mappings');

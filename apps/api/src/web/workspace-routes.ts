@@ -1465,7 +1465,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
       usage: delegationUsage,
       resolvePrincipal: (request) => {
         const principal = request.sessionPrincipal;
-        if (!principal) throw new Error('Delegation view reached without an authenticated session');
+        if (!principal) throw new Error('委托视图到达时缺少已认证会话。');
         return { tenantId: principal.user.tenantId };
       }
     });
@@ -1557,8 +1557,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
         }),
         resolvePrincipal: (request) => {
           const principal = request.sessionPrincipal;
-          if (!principal)
-            throw new Error('Delegation transport reached without an authenticated session');
+          if (!principal) throw new Error('委托传输到达时缺少已认证会话。');
           return { tenantId: principal.user.tenantId };
         }
       });

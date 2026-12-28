@@ -41,7 +41,7 @@ async function main() {
   }
   const config = await loadConfig(configPath(args));
   if (args[0] === 'users') {
-    if (!config.database) throw new Error('Configure database in YAML before managing users');
+    if (!config.database) throw new Error('请先在 YAML 中配置数据库再管理用户。');
     const pool = createPool(config.database, () => console.error('Database connection lost'));
     try {
       const identity = new IdentityService({
@@ -65,7 +65,7 @@ async function main() {
     return;
   }
   if (args[0] === 'runs') {
-    if (!config.database) throw new Error('Configure database in YAML before inspecting runs');
+    if (!config.database) throw new Error('请先在 YAML 中配置数据库再检查运行。');
     const pool = createPool(config.database, () => console.error('Database connection lost'));
     try {
       await runsCommand(args.slice(1), new PgRunStore(pool), {
@@ -78,21 +78,20 @@ async function main() {
     return;
   }
   if (args[0] === 'db' && args[1] === 'migrate') {
-    if (!config.database) throw new Error('Configure database in YAML before migrating');
+    if (!config.database) throw new Error('请先在 YAML 中配置数据库再执行迁移。');
     const throughIndex = args.indexOf('--through');
-    if (throughIndex !== args.lastIndexOf('--through'))
-      throw new Error('Specify --through only once');
+    if (throughIndex !== args.lastIndexOf('--through')) throw new Error('--through 只能指定一次。');
     const throughVersion = throughIndex < 0 ? undefined : args[throughIndex + 1];
     if (throughIndex >= 0 && (!throughVersion || throughVersion.startsWith('--')))
-      throw new Error('--through requires a migration version');
+      throw new Error('--through 需要迁移版本号。');
     // P09/0154: the runtime identity renames are a cutover migration (stopped
     // writers + verified backup + new build). The flag is the operator's
     // explicit acknowledgment of that order, mirroring the UUID v7 gate.
     const renameIndex = args.indexOf('--allow-runtime-identity-rename');
     if (renameIndex !== args.lastIndexOf('--allow-runtime-identity-rename'))
-      throw new Error('Specify --allow-runtime-identity-rename only once');
+      throw new Error('--allow-runtime-identity-rename 只能指定一次。');
     if (renameIndex >= 0 && throughVersion)
-      throw new Error('--allow-runtime-identity-rename applies the full head, not a prefix');
+      throw new Error('--allow-runtime-identity-rename 只作用于完整头部，不能用于前缀。');
     const admission = await acquireRuntimeAdmission(config.database, true, () => process.exit(1));
     const pool = createPool(config.database, () => console.error('Database connection lost'));
     try {
@@ -115,7 +114,7 @@ async function main() {
     return;
   }
   if (args[0] === 'db' && args[1] === 'migrate-identity') {
-    if (!config.database) throw new Error('Configure database in YAML before migrating identity');
+    if (!config.database) throw new Error('请先在 YAML 中配置数据库再迁移身份数据。');
     const pool = createPool(config.database, () => console.error('Database connection lost'));
     try {
       await migrateIdentityCommand(args.slice(2), pool, config.runtime.tenantId);
@@ -125,7 +124,7 @@ async function main() {
     return;
   }
   if (args[0] === 'db' && args[1] === 'restore-legacy-passwords') {
-    if (!config.database) throw new Error('Configure database in YAML before restoring passwords');
+    if (!config.database) throw new Error('请先在 YAML 中配置数据库再恢复密码。');
     const pool = createPool(config.database, () => console.error('Database connection lost'));
     try {
       await restoreLegacyPasswordsCommand(args.slice(2), pool);
@@ -176,12 +175,12 @@ async function main() {
     }
     return;
   }
-  if (args[0] !== 'doctor' && args[0] !== 'monitor') throw new Error('Unknown command; use --help');
+  if (args[0] !== 'doctor' && args[0] !== 'monitor') throw new Error('未知命令；请使用 --help。');
   const response = await fetch(
     `${apiOrigin(config)}/api/v1/${args[0] === 'doctor' ? 'system' : 'monitor/events'}`,
     { signal: AbortSignal.timeout(5000) }
   );
-  if (!response.ok) throw new Error(`API returned HTTP ${response.status}`);
+  if (!response.ok) throw new Error(`API 返回 HTTP ${response.status}。`);
   const data: unknown = await response.json();
   if (args[0] === 'doctor') {
     const status = systemStatusSchema.parse(data);

@@ -161,7 +161,7 @@ export function replayWorkflowExecution(
     execution.parentRunId !== (input.parentRunId ?? '') ||
     !isDeepStrictEqual(execution.input, JSON.parse(JSON.stringify(input.input ?? null)))
   )
-    throw Object.assign(new Error('Workflow delivery key belongs to a different request'), {
+    throw Object.assign(new Error('工作流投递键属于其他请求。'), {
       code: 'workflow_execution_idempotency_conflict'
     });
   return { execution, created: false };
@@ -181,5 +181,5 @@ export function assertWorkflowClaimOptions(input: {
     input.limit < 1 ||
     input.limit > 1000
   )
-    throw new Error('Invalid workflow claim options');
+    throw new Error('工作流领取选项无效。');
 }

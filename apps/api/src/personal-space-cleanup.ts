@@ -30,8 +30,7 @@ export class PersonalSpaceCleanup {
         failures.push(error);
       }
     }
-    if (failures.length)
-      throw new AggregateError(failures, 'Personal space cleanup remains pending');
+    if (failures.length) throw new AggregateError(failures, '个人空间清理仍未完成。');
   }
 
   async finish(id: string): Promise<void> {
@@ -50,9 +49,8 @@ export class PersonalSpaceCleanup {
         return;
       }
       if ((job.artifact_keys.length || job.staging_ids.length) && !this.blobs)
-        throw new Error('Artifact cleanup owner is unavailable');
-      if (job.trace_keys.length && !this.traces)
-        throw new Error('Trace cleanup owner is unavailable');
+        throw new Error('产物清理所有者不可用。');
+      if (job.trace_keys.length && !this.traces) throw new Error('追踪清理所有者不可用。');
       // Reference checks and byte deletion must not race a new logical owner.
       await client.query('LOCK TABLE artifacts, trace_archive_ledger IN SHARE ROW EXCLUSIVE MODE');
       for (const key of job.artifact_keys) {

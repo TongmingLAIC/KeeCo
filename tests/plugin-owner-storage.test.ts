@@ -93,9 +93,9 @@ it('persists a personal plugin under the real host owner and rejects reassignmen
       store.transactStandard(actor.tenantId, (state) => {
         state.installations[0]!.owner = { kind: 'enterprise', id: newEntityId() };
       })
-    ).rejects.toThrow('Cross-owner');
+    ).rejects.toThrow('插件记录属于其他所有者');
     await expect(store.transactStandard(newEntityId(), () => {})).rejects.toThrow(
-      'partition changed'
+      '插件所有者分区已变化'
     );
     const reopened = await openSqliteStandardPluginStore(db, async () => owner);
     expect(

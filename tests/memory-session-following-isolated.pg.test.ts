@@ -464,9 +464,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       await expect(
         composer.assemble({ ...activeRequest, iteration: 6, transcript: [] })
       ).rejects.toThrow();
-      await expect(prompt.assemble()).rejects.toThrow(
-        'required context contributor references failed'
-      );
+      await expect(prompt.assemble()).rejects.toThrow('必需的上下文贡献者 references 失败。');
     } finally {
       await host?.close();
       composer.release();

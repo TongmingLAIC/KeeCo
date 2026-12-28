@@ -396,7 +396,7 @@ function runStoreContract(
       ).resolves.toMatchObject({ status: 'succeeded' });
       await expect(
         store.advanceDriver(run.id, current!.driverVersion + 1, { status: 'running' }, later(3))
-      ).rejects.toThrow(/Illegal run transition/);
+      ).rejects.toThrow(/非法的运行状态转换/);
     });
 
     it('enforces call budgets, barrier and duplicate idempotency keys', async () => {
@@ -749,8 +749,7 @@ function runStoreContract(
         action: 'run-failed',
         runId: run.id,
         code: 'budget_exhausted',
-        message:
-          'Run deadline exceeded; declare a larger submission.budget.runDeadlineMs for this lane to continue longer'
+        message: '运行已超过时限；请为此通道声明更大的 submission.budget.runDeadlineMs 以继续运行。'
       });
       expect((await store.getRun(run.id))?.failure?.code).toBe('budget_exhausted');
     });

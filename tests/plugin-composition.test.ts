@@ -57,7 +57,7 @@ describe('Cordis composition profiles', () => {
     const composition = openComposition(new Context(), disabled);
     await expect(
       composition.mount({ name: '@keeco/plugins/documents', plugin: plugin('keeco-office') })
-    ).rejects.toThrow('disabled');
+    ).rejects.toThrow('已禁用');
     await composition.dispose();
     expect(composeProfile(disabled, [{ id: 'keeco-office', disabled: null }])[0]?.disabled).toBe(
       false
@@ -90,7 +90,7 @@ describe('Cordis composition profiles', () => {
         name: '@example/not-trusted',
         plugin: plugin('example')
       })
-    ).rejects.toThrow('not in this profile');
+    ).rejects.toThrow('不在此配置中');
     await fiber.dispose();
     await composition.dispose();
   });
@@ -108,7 +108,7 @@ describe('Cordis composition profiles', () => {
           }
         }
       })
-    ).rejects.toThrow(/is not active|activation failed/);
+    ).rejects.toThrow(/未处于激活状态|activation failed/);
     await composition.dispose();
   });
 
@@ -158,12 +158,12 @@ describe('Cordis composition profiles', () => {
             }
           }
         ])
-      ).rejects.toThrow('resources were not fully released');
+      ).rejects.toThrow('资源未完全释放');
       expect(released).toContain('first');
       expect(released).not.toContain('second');
       await expect(
         composition.mount({ name: '@test/first', plugin: good('retry') })
-      ).rejects.toThrow('closed');
+      ).rejects.toThrow('已关闭');
     } finally {
       restoreFiber?.();
       spy.mockRestore();
@@ -232,7 +232,7 @@ describe('Cordis composition profiles', () => {
     ]);
     expect(next.at(-1)).toEqual({ id: 'acme.search', name: '@acme/search' });
     expect(() => composeProfile(apiProfile, [{ id: 'missing', disabled: true }])).toThrow(
-      'Composition patch refused'
+      '组合补丁被拒绝'
     );
     expect(() =>
       composeProfile(apiProfile, [{ insert: [{ id: 'builtin', name: 'cordis:group' }] }])

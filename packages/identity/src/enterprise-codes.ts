@@ -325,7 +325,7 @@ export class EnterpriseCodeService {
         [userId]
       );
       if (bound.rowCount !== 1) {
-        throw new Error('role catalog changed under enterprise-code redemption');
+        throw new Error('企业码兑换期间角色目录已变化。');
       }
       await client.query(
         `UPDATE identity_users u

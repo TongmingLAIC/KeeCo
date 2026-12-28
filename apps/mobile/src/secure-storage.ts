@@ -68,11 +68,11 @@ function byteLength(value: string): number {
  */
 export function assertSecureStorageBindingShape(binding: SecureStorageBinding): void {
   if (binding === undefined || binding === null || typeof binding !== 'object') {
-    throw new TypeError('secure storage binding must be an object');
+    throw new TypeError('安全存储绑定必须是对象。');
   }
   for (const method of ['get', 'set', 'delete'] as const) {
     if (typeof binding[method] !== 'function') {
-      throw new TypeError(`secure storage binding is missing ${method}()`);
+      throw new TypeError(`安全存储绑定缺少 ${method}()`);
     }
   }
 }
@@ -81,16 +81,16 @@ function assertKey(key: string): void {
   // Keys are chosen by this module, never by callers or the network; a key
   // that could address another app's entry is refused rather than prefixed.
   if (!KEY_PATTERN.test(key) || byteLength(key) > MAX_KEY_BYTES) {
-    throw new TypeError(`secure storage key refused: ${JSON.stringify(key.slice(0, 32))}`);
+    throw new TypeError(`安全存储键被拒绝：${JSON.stringify(key.slice(0, 32))}`);
   }
 }
 
 function assertValue(value: string): void {
   if (typeof value !== 'string' || value.length === 0) {
-    throw new TypeError('secure storage value must be a non-empty string');
+    throw new TypeError('安全存储值必须是非空字符串。');
   }
   if (byteLength(value) > MAX_VALUE_BYTES) {
-    throw new TypeError(`secure storage value exceeds ${MAX_VALUE_BYTES} bytes`);
+    throw new TypeError(`安全存储值超过 ${MAX_VALUE_BYTES} 字节。`);
   }
 }
 

@@ -181,7 +181,7 @@ describe('ordinary Cordis presets, capability replacement and rollback', () => {
     const broken = createCompositionRevision('missing', [base[0]!]);
     const fiber = root.plugin(createCompositionPlugin(broken, registrations));
     cleanup.push(() => fiber.dispose());
-    await expect(fiber).rejects.toThrow('required services');
+    await expect(fiber).rejects.toThrow('未处于激活状态');
     await fiber.dispose();
     expect(root.registry.size).toBe(0);
   });
@@ -214,7 +214,7 @@ it('supports multiple instances of one package with official entry isolation', a
   cleanup.push(() => composition.dispose());
   await expect(
     composition.mount({ name: '@keeco/monitor', plugin: monitorPlugin })
-  ).rejects.toThrow('instance id');
+  ).rejects.toThrow('需要实例标识');
   const fibers = await composition.mountAll([
     { id: 'small', name: '@keeco/monitor', plugin: monitorPlugin },
     { id: 'large', name: '@keeco/monitor', plugin: monitorPlugin }
@@ -313,7 +313,7 @@ it('closes admission during an accepted asynchronous mount and waits for actual 
   const closing = composition.dispose();
   cleanup.push(() => closing);
   await expect(composition.mount({ name: '@test/slow', plugin: provider })).rejects.toThrow(
-    'closed'
+    '已关闭'
   );
   expect(released).toBe(false);
   finish();
@@ -325,7 +325,7 @@ it('closes admission during an accepted asynchronous mount and waits for actual 
 
 it('rejects unregistered modules and conflicting registrations before starting anything', async () => {
   const revision = createCompositionRevision('untrusted', [{ id: 'x', name: '@not/registered' }]);
-  expect(() => createCompositionPlugin(revision, registrations)).toThrow('No trusted plugin');
+  expect(() => createCompositionPlugin(revision, registrations)).toThrow('未找到为');
   const root = new Context();
   const composition = openComposition(root, [
     { id: 'a', name: '@example/provider-v1' },
@@ -337,7 +337,7 @@ it('rejects unregistered modules and conflicting registrations before starting a
       { id: 'a', name: '@example/provider-v1', plugin: provider },
       { id: 'b', name: '@example/provider-v1', plugin: consumer }
     ])
-  ).rejects.toThrow('cannot change');
+  ).rejects.toThrow('不能在同一组合内变更');
   expect(root.registry.size).toBe(0);
 });
 
@@ -348,7 +348,7 @@ it('does not activate disabled modules or silently satisfy required dependencies
     createCompositionPlugin(revision, [{ name: '@example/consumer', plugin: consumer }])
   );
   cleanup.push(() => fiber.dispose());
-  await expect(fiber).rejects.toThrow('required services');
+  await expect(fiber).rejects.toThrow('未处于激活状态');
   await fiber.dispose();
   expect(root.registry.size).toBe(0);
 });
@@ -369,7 +369,7 @@ it('cleans only the failed batch and permits retry without replacing a previousl
       { name: '@example/consumer', plugin: consumer },
       { name: '@example/bad', plugin: broken }
     ])
-  ).rejects.toThrow(/is not active|batch failed/);
+  ).rejects.toThrow(/未处于激活状态|batch failed/);
   expect(root.revisionProbe.instanceId).toBe(original);
   const repaired = await composition.mount({ name: '@example/consumer', plugin: consumer });
   expect(repaired.state).toBe(2);
@@ -441,5 +441,5 @@ it('requires effective operator config in the revision instead of mutable regist
     createCompositionPlugin(revision, [
       { name: '@keeco/monitor', plugin: monitorPlugin, config: { capacity: 10 } }
     ])
-  ).toThrow('config must be declared');
+  ).toThrow('必须在修订中声明');
 });

@@ -84,7 +84,7 @@ it('rejects colliding or invalid projections before any plugin in the batch acti
         { name: '@test/one', plugin, projection },
         { name: '@test/two', plugin, projection }
       ])
-    ).rejects.toThrow('Duplicate runtime plugin key');
+    ).rejects.toThrow('运行时插件键');
     await expect(
       composition.mount({
         name: '@test/one',
@@ -94,7 +94,7 @@ it('rejects colliding or invalid projections before any plugin in the batch acti
           management: { name: 'Unsafe', consequence: 'No effect', href: '//other-host' }
         }
       })
-    ).rejects.toThrow('Invalid runtime plugin management projection');
+    ).rejects.toThrow('运行时插件管理投影无效');
     expect(starts).toBe(0);
     expect(composition.snapshot().every((row) => !row.runtime)).toBe(true);
     await composition.mount({ name: '@test/one', plugin, projection });

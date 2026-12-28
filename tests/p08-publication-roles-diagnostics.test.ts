@@ -376,7 +376,7 @@ describe('V69 — drain 截止但资源未退出：不宣称 released，保留 o
     // claims released.
     const report = await host.releaseGeneration(live.id);
     expect(report?.released).toBe(false);
-    expect(report?.errors.join('\n')).toMatch(/refused to exit|dispose|Effect cleanup failed/i);
+    expect(report?.errors.join('\n')).toMatch(/refused to exit|dispose|效果清理失败/i);
     // 保留 owner/未知结果: the unconfirmed generation stays observable —
     // host state release-failed, bootstrap slot retiring — never silently
     // gone, never misreported as released.

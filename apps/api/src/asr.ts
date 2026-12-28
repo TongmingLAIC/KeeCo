@@ -283,11 +283,11 @@ export function registerAsrStreamRouteAt(
     const writeFrame = (frame: DownstreamFrame): Promise<void> =>
       new Promise((resolve, reject) => {
         if (socket.readyState !== socket.OPEN) {
-          reject(new Error('asr relay: downstream closed'));
+          reject(new Error('ASR 中继：下游已关闭。'));
           return;
         }
         const timer = setTimeout(
-          () => reject(new Error('asr relay: write timed out')),
+          () => reject(new Error('ASR 中继：写入超时。')),
           ASR_WRITE_WAIT_MS
         );
         socket.send(JSON.stringify(frame), (error) => {

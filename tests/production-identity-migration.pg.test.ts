@@ -177,7 +177,7 @@ run('production identity migration in isolated schemas', () => {
       ).toBe('user-changed-password-record');
       await pool.query(`UPDATE ${source}.teams SET parent_team_id='child' WHERE id='parent'`);
       await expect(migrateProductionIdentity(pool, { ...options, apply: true })).rejects.toThrow(
-        'Invalid team hierarchy'
+        '团队层级无效。'
       );
       expect((await pool.query('SELECT count(*)::int AS n FROM identity_users')).rows[0].n).toBe(4);
     } finally {

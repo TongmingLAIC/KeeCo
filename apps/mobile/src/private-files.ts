@@ -132,13 +132,13 @@ export function createMobilePrivateFileStore(
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
   const maxValueBytes = options.maxValueBytes ?? DEFAULT_MAX_VALUE_BYTES;
   if (!Number.isSafeInteger(maxFiles) || maxFiles < 1) {
-    throw new TypeError('maxFiles must be a positive safe integer');
+    throw new TypeError('maxFiles 必须是正安全整数。');
   }
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) {
-    throw new TypeError('maxBytes must be a positive safe integer');
+    throw new TypeError('maxBytes 必须是正安全整数。');
   }
   if (!Number.isSafeInteger(maxValueBytes) || maxValueBytes < 1) {
-    throw new TypeError('maxValueBytes must be a positive safe integer');
+    throw new TypeError('maxValueBytes 必须是正安全整数。');
   }
 
   const list = async (): Promise<readonly string[]> => {
@@ -271,7 +271,7 @@ export function createMobilePrivateReadCache(
 ): MobileReadCachePort {
   const prefix = options.prefix ?? 'read-';
   if (!NAME.test(`${prefix}0123456789abcdef`)) {
-    throw new TypeError('read-cache prefix must keep file names flat and alphanumeric-first');
+    throw new TypeError('read-cache 前缀必须保持文件名扁平且以字母数字开头。');
   }
   const fileName = (key: string): string => `${prefix}${hashKey(key)}`;
   const store = createMobilePrivateFileStore(binding, {

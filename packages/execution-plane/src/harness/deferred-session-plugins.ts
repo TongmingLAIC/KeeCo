@@ -126,7 +126,7 @@ export async function loadDiscoveredSessionPlugins(
     matches.map(async (tool) => {
       await deferred?.load(tool.capabilityId);
       if (agent.ctx.tools.get(tool.id, agent)?.executionPin?.capability !== tool.capabilityId)
-        throw new Error(`Requested tool unavailable: ${tool.id}`);
+        throw new Error(`请求的工具不可用：${tool.id}`);
       return tool.capabilityId;
     })
   );
@@ -134,8 +134,7 @@ export async function loadDiscoveredSessionPlugins(
     matches.filter((_, index) => outcomes[index]?.status === 'rejected').map((tool) => tool.id)
   );
   const loadedTools = result.loadedTools.filter((name) => !unavailable.has(name));
-  if (!loadedTools.length)
-    throw new Error(`Requested tools unavailable: ${[...unavailable].join(', ')}`);
+  if (!loadedTools.length) throw new Error(`请求的工具不可用：${[...unavailable].join(', ')}`);
   return {
     ...result,
     loadedTools,

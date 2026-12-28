@@ -106,7 +106,7 @@ it('rejects a lifetime that cannot be represented as a timestamp', async () => {
       grantedScopes: [],
       fetch
     })
-  ).rejects.toThrow('GitHub token refresh unavailable');
+  ).rejects.toThrow('GitHub 令牌刷新不可用');
   const overflowRefreshFetch = fetchOf(
     new Response(
       JSON.stringify({
@@ -125,7 +125,7 @@ it('rejects a lifetime that cannot be represented as a timestamp', async () => {
       grantedScopes: [],
       fetch: overflowRefreshFetch
     })
-  ).rejects.toThrow('GitHub token refresh unavailable');
+  ).rejects.toThrow('GitHub 令牌刷新不可用');
 });
 
 it('does not convert provider outages into expired grants', async () => {
@@ -138,5 +138,5 @@ it('does not convert provider outages into expired grants', async () => {
       grantedScopes: [],
       fetch
     })
-  ).rejects.toThrow('GitHub token refresh unavailable');
+  ).rejects.toThrow('GitHub 令牌刷新不可用');
 });

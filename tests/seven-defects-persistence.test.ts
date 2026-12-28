@@ -276,7 +276,7 @@ describePg('seven defects: durable business behavior', () => {
       pool.query('INSERT INTO usage_outbox (event) VALUES ($1)', [{ tenantId, prompt: 'late' }])
     ).rejects.toThrow('deleted');
     const unavailable = new PersonalSpaceCleanup(pool, null, null);
-    await expect(unavailable.finish(result.deletion.id)).rejects.toThrow('unavailable');
+    await expect(unavailable.finish(result.deletion.id)).rejects.toThrow('产物清理所有者不可用。');
     expect((await unavailable.status(result.deletion.id))?.status).toBe('pending_bytes');
     await expect(
       pool.query(
@@ -337,7 +337,7 @@ describePg('seven defects: durable business behavior', () => {
       release();
       await pass;
       await closing;
-      await expect(worker.runOnce()).rejects.toThrow('closed');
+      await expect(worker.runOnce()).rejects.toThrow('执行 worker 已关闭。');
     } finally {
       release();
       await worker.close();

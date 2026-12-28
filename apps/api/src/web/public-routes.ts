@@ -242,8 +242,7 @@ export async function mountPublicRoutes(d: LifecycleScope) {
     pluginPlatform,
     resolveActor: async (request) => {
       const principal = request.sessionPrincipal;
-      if (!principal)
-        throw new Error('Ecosystem register route reached without a session principal');
+      if (!principal) throw new Error('生态注册路由到达时缺少会话主体。');
       return {
         tenantId: principal.user.tenantId,
         userId: principal.user.id,
@@ -258,7 +257,7 @@ export async function mountPublicRoutes(d: LifecycleScope) {
       hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
     resolveActor: (request) => {
       const principal = request.sessionPrincipal;
-      if (!principal) throw new Error('Agent plugin route reached without a session principal');
+      if (!principal) throw new Error('Agent 插件路由到达时缺少会话主体。');
       return { tenantId: principal.user.tenantId, userId: principal.user.id, admin: false };
     }
   });

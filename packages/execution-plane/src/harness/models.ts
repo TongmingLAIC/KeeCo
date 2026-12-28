@@ -160,7 +160,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
     if (info) return info;
     if (this.boundNamespace && provider.startsWith(this.boundNamespace) && this.resolveInvocation)
       return { name: provider };
-    throw new Error(`route ${provider} is not governed by this adapter`);
+    throw new Error(`路由 ${provider} 不受此适配器治理。`);
   }
 
   override providerInfo(provider: string): LlmProviderInfo {

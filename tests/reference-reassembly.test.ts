@@ -193,7 +193,7 @@ describe('pre-adoption reference reassembly', () => {
       try {
         await expect(
           composer.assembleReferences({ ...facts, signal: controller.signal })
-        ).rejects.toThrow(reason === 'timeout' ? 'timed out' : 'cancelled');
+        ).rejects.toThrow(reason === 'timeout' ? '上下文组装超时。' : 'cancelled');
         expect(revision).toBeGreaterThan(1);
       } finally {
         composer.release();

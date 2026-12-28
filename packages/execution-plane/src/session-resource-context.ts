@@ -18,7 +18,7 @@ export async function readSessionArtifactContext(input: {
     relation: 'artifact_delivery',
     activeOnly: true
   });
-  if (!Array.isArray(links)) throw new Error('Session artifact context is no longer authorized');
+  if (!Array.isArray(links)) throw new Error('会话产物上下文不再获授权。');
   const seen = new Set<string>();
   const references: Record<string, unknown>[] = [];
   for (const link of [...links].sort((a, b) => b.linkedAt.localeCompare(a.linkedAt))) {

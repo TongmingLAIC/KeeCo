@@ -8,17 +8,16 @@ const accounts = new Map<string, Account>();
 const names = new Map<string, Account>();
 const directories = new Map<string, Account & { directory: NonNullable<Account['directory']> }>();
 const ids = new Set(webConnectors.map((entry) => entry.provider));
-if (ids.has('') || ids.size !== webConnectors.length)
-  throw new Error('Invalid web connector provider');
+if (ids.has('') || ids.size !== webConnectors.length) throw new Error('Web 连接器提供方无效。');
 for (const { provider, account } of webConnectors) {
   if (!account) continue;
   if (!account.packageKey || names.has(account.packageKey))
-    throw new Error('Duplicate web account package: ' + account.packageKey);
+    throw new Error('Web 账号包重复：' + account.packageKey);
   names.set(account.packageKey, account);
   accounts.set(provider, account);
   for (const alias of account.aliases ?? []) {
     if (!alias || ids.has(alias) || accounts.has(alias))
-      throw new Error('Duplicate web account alias: ' + alias);
+      throw new Error('Web 账号别名重复：' + alias);
     accounts.set(alias, account);
   }
   if (account.directory) directories.set(provider, { ...account, directory: account.directory });

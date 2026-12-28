@@ -54,7 +54,7 @@ describe('one capability plugin registration and permission boundary', () => {
       kind: 'plugin'
     });
     expect(() => composeToolCatalog([plugin('draw-a'), plugin('draw-b')])).toThrow(
-      /duplicate tool/
+      /工具无效或重复/
     );
     const [unknown] = capabilityPlugins([
       { ...definition('backoffice.example'), display: { provider: '会话管理', operation: '创建' } }

@@ -101,9 +101,9 @@ it('propagates failed disable and refuses overlapping reactivation until release
   try {
     await loader.create({ id: 'owned', name: 'owned' });
     await loader.await();
-    await expect(loader.update('owned', { disabled: true })).rejects.toThrow('cleanup failed');
-    await expect(loader.await()).rejects.toThrow('cleanup failed');
-    await expect(loader.update('owned', { disabled: false })).rejects.toThrow('cleanup failed');
+    await expect(loader.update('owned', { disabled: true })).rejects.toThrow('效果清理失败');
+    await expect(loader.await()).rejects.toThrow('效果清理失败');
+    await expect(loader.update('owned', { disabled: false })).rejects.toThrow('效果清理失败');
     expect({ starts, live }).toEqual({ starts: 1, live: 1 });
     failing = false;
     await loader.update('owned', { disabled: false });
@@ -131,7 +131,7 @@ it('retains failed group removals for retry and releases each resource only once
     const original = loader.resolve('owned');
     await expect(loader.root.update([])).rejects.toThrow('group update failed');
     expect(loader.resolve('owned')).toBe(original);
-    await expect(loader.await()).rejects.toThrow('cleanup failed');
+    await expect(loader.await()).rejects.toThrow('效果清理失败');
     failing = false;
     await loader.root.update([]);
     await loader.await();
@@ -201,7 +201,7 @@ it('retries a failed Include removal on unchanged desired configuration', async 
     expect(live).toBe(1);
     await writeFile(filename, '[]');
     await include.refresh();
-    await expect(loader.await()).rejects.toThrow('cleanup failed');
+    await expect(loader.await()).rejects.toThrow('效果清理失败');
     expect(live).toBe(1);
     failing = false;
     await include.refresh();

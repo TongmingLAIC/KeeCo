@@ -498,7 +498,7 @@ export class GraphRunDriver {
         ? run.createdAt.getTime() + graphWallTime * 1000 + graphApprovalWaitMs(run, calls, now())
         : Infinity;
     if (graphWallTime > 0 && !(wallAt <= 8.64e15))
-      throw new GraphDriverError('graph_state_invalid', 'Graph time limit is not a valid date');
+      throw new GraphDriverError('graph_state_invalid', '图谱时间上限不是有效日期。');
     const deadlineAtMs = Math.min(runDeadlineAt(run) ?? Infinity, wallAt);
     if (now().getTime() >= deadlineAtMs) {
       // An in-flight effect still needs its receipt/lease recovery. Do not
@@ -515,7 +515,7 @@ export class GraphRunDriver {
         nodeId: plan.entryNodeId,
         path: [],
         code: 'graph_deadline',
-        message: 'Graph execution deadline exceeded'
+        message: 'Graph 执行已超过时限。'
       });
       await store.commitDriver({
         runId,
@@ -594,7 +594,7 @@ export class GraphRunDriver {
     const ready = pending.find((request) => polled.get(request.key)?.kind === 'ready');
     if (ready) {
       const result = polled.get(ready.key)!;
-      if (result.kind !== 'ready') throw new Error('invalid graph poll result');
+      if (result.kind !== 'ready') throw new Error('图谱轮询结果无效。');
       const { kind: _kind, ...receipt } = result;
       const accepted = await driver.accept(state, {
         ...receipt,
@@ -627,7 +627,7 @@ export class GraphRunDriver {
             ...identity,
             outcome: 'failed',
             code: 'graph_receipt_invalid',
-            message: error instanceof Error ? error.message : 'Graph receipt could not be decoded'
+            message: error instanceof Error ? error.message : 'Graph 回执无法解码。'
           };
         }
       } else if (call.status === 'unknown')
@@ -635,14 +635,14 @@ export class GraphRunDriver {
           ...identity,
           outcome: 'unknown',
           code: call.error?.code ?? 'graph_call_failed',
-          message: call.error?.message ?? 'Graph call failed'
+          message: call.error?.message ?? 'Graph 调用失败。'
         };
       else
         receipt = {
           ...identity,
           outcome: 'failed',
           code: call.error?.code ?? 'graph_call_failed',
-          message: call.error?.message ?? 'Graph call failed',
+          message: call.error?.message ?? 'Graph 调用失败。',
           retryable:
             (call.sideEffect === 'none' || call.sideEffect === 'idempotent') &&
             request.attempt + call.attemptCount <= (run.budget.maxAttemptsPerCall ?? Infinity),
@@ -705,7 +705,7 @@ export class GraphRunDriver {
       const timeoutAtMs =
         nodeTimeout && nodeTimeout > 0 ? now().getTime() + nodeTimeout * 1000 : undefined;
       if (timeoutAtMs !== undefined && !(timeoutAtMs <= 8.64e15))
-        throw new GraphDriverError('graph_state_invalid', 'Graph time limit is not a valid date');
+        throw new GraphDriverError('graph_state_invalid', '图谱时间上限不是有效日期。');
       const deadlineAt = new Date(
         Math.min(deadlineAtMs, prepared.deadlineAt?.getTime() ?? Infinity, timeoutAtMs ?? Infinity)
       );
@@ -796,7 +796,7 @@ export class GraphRunDriver {
                   state.failures.at(-1)?.code === 'unknown_side_effect'
                     ? ('unknown_side_effect' as const)
                     : ('internal_error' as const),
-                message: state.failures.at(-1)?.message ?? 'Graph execution failed'
+                message: state.failures.at(-1)?.message ?? 'Graph 执行失败。'
               },
               event: {
                 type: 'run.failed',
@@ -866,7 +866,7 @@ export class GraphRunDriver {
         status: 'failed',
         failure:
           failure.code === 'graph_state_budget'
-            ? { code: 'budget_exhausted', message: 'Graph state storage budget exceeded' }
+            ? { code: 'budget_exhausted', message: 'Graph 状态存储预算已超限。' }
             : { code: 'internal_error', message: `${failure.code}: ${failure.message}` },
         event: { type: 'run.failed', payload: { code: failure.code } }
       },

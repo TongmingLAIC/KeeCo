@@ -9,7 +9,7 @@ export function routeInteractionHumanPort(
   const humanFor = async (resourceId: string) => {
     const resource = await store.getResource(resourceId);
     const port = resource?.launchSpec.kind === 'computer' ? computerHuman : browserHuman;
-    if (!port) throw new Error('Resource provider unavailable');
+    if (!port) throw new Error('资源提供方不可用。');
     return port;
   };
   return browserHuman || computerHuman

@@ -219,7 +219,7 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
           '会话未能解析到权威账号（accountId），交互资源面拒绝访问。'
         );
       const service = options.portFor(subjectId);
-      if (!service) throw new Error('interaction stack not composed');
+      if (!service) throw new Error('交互栈未完成组装。');
       return service;
     };
     const resourceIdOf = (request: FastifyRequest): string =>

@@ -180,7 +180,7 @@ export class WorkflowTaskTarget implements ExecutionTarget {
         required: ['operation']
       },
       async run() {
-        throw new Error('Workflow sub-tasks require sealed dispatch');
+        throw new Error('工作流子任务需要封存派发。');
       }
     };
   }
@@ -188,7 +188,7 @@ export class WorkflowTaskTarget implements ExecutionTarget {
   async close(): Promise<void> {
     this.closed = true;
     for (const controller of this.controllers)
-      controller.abort(new Error('Workflow sub-task target closed'));
+      controller.abort(new Error('工作流子任务目标已关闭。'));
     await Promise.allSettled([...this.jobs]);
   }
 

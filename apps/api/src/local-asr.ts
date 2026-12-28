@@ -25,8 +25,7 @@ export async function mountLocalAsr(
   };
   const resolveActor = (request: FastifyRequest) => {
     const actor = request.localActor;
-    if (!actor?.ownerId)
-      throw Object.assign(new Error('Local owner required'), { statusCode: 401 });
+    if (!actor?.ownerId) throw Object.assign(new Error('需要本地所有者。'), { statusCode: 401 });
     return { tenantId: actor.tenantId, userId: actor.userId, admin: false, modelPrincipal: actor };
   };
   registerLocalWebsocket(app, ASR_STREAM_PATH, ASR_STREAM_PROTOCOL);

@@ -43,7 +43,7 @@ async function filesUnder(root: string, directory: string): Promise<string[]> {
     if (entry.isDirectory() && consoleDirectories.has(path)) continue;
     if (entry.isDirectory()) files.push(...(await filesUnder(root, path)));
     else if (entry.isFile() && !/\.(?:d\.ts|map|tsbuildinfo)$/.test(entry.name)) files.push(path);
-    else if (entry.isSymbolicLink()) throw new Error('Trusted deployment contains a symlink');
+    else if (entry.isSymbolicLink()) throw new Error('受信任部署包含符号链接。');
   }
   return files;
 }
@@ -55,8 +55,7 @@ async function packageRuntimeFiles(root: string, packagePath: string, requireBui
       join(packagePath, file)
     );
     for (const path of paths)
-      if (!(await lstat(join(root, path))).isFile())
-        throw new Error('Expected a regular package file: ' + path);
+      if (!(await lstat(join(root, path))).isFile()) throw new Error('预期为常规包文件：' + path);
     return paths;
   }
   const dist = join(packagePath, 'dist');
@@ -131,35 +130,35 @@ export function decodeCodeArchive(bytes: Uint8Array): readonly DecodedCodeFile[]
   const view = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const header = Buffer.from(ARCHIVE_HEADER);
   if (view.length < header.length || !view.subarray(0, header.length).equals(header))
-    throw new Error('Trusted code archive header is missing');
+    throw new Error('受信任代码归档缺少头部。');
   const files: DecodedCodeFile[] = [];
   let offset = header.length;
   while (offset < view.length) {
     const pathEnd = view.indexOf(0, offset);
-    if (pathEnd === -1) throw new Error('Trusted code archive record is truncated');
+    if (pathEnd === -1) throw new Error('受信任代码归档记录被截断。');
     const path = view.toString('utf8', offset, pathEnd);
     const lengthEnd = view.indexOf(0, pathEnd + 1);
-    if (lengthEnd === -1) throw new Error('Trusted code archive record is truncated');
+    if (lengthEnd === -1) throw new Error('受信任代码归档记录被截断。');
     const lengthText = view.toString('utf8', pathEnd + 1, lengthEnd);
     if (!/^\d+$/.test(lengthText) || (lengthText.startsWith('0') && lengthText !== '0'))
-      throw new Error(`Trusted code archive record for ${path || '(empty)'} has an invalid length`);
+      throw new Error(`受信任代码归档记录 ${path || '(空)'} 长度无效。`);
     const length = Number(lengthText);
     const start = lengthEnd + 1;
     if (!Number.isSafeInteger(length) || start + length > view.length)
-      throw new Error(`Trusted code archive record for ${path || '(empty)'} exceeds its bytes`);
+      throw new Error(`受信任代码归档记录 ${path || '(空)'} 超出其字节数。`);
     if (
       path === '' ||
       path.startsWith('/') ||
       path.includes('\\') ||
       path.split('/').includes('..')
     )
-      throw new Error(`Trusted code archive record path escapes its root: ${path}`);
+      throw new Error(`受信任代码归档记录路径逃出其根目录：${path}`);
     if (files.length > 0 && !(files[files.length - 1]!.path < path))
-      throw new Error('Trusted code archive records are out of order');
+      throw new Error('受信任代码归档记录顺序错误。');
     files.push({ path, bytes: view.subarray(start, start + length) });
     offset = start + length;
   }
-  if (files.length === 0) throw new Error('Trusted code archive is empty');
+  if (files.length === 0) throw new Error('受信任代码归档为空。');
   return files;
 }
 
@@ -189,27 +188,27 @@ export interface StrippedCodePackage {
  */
 export function stripCodeArchivePackage(files: readonly DecodedCodeFile[]): StrippedCodePackage {
   if (!files.length || files.some((file) => !file.path.startsWith('packages/')))
-    throw new Error('Code archive paths are not package-rooted');
+    throw new Error('代码归档路径未以包根为基准。');
   const manifests = files
     .filter((file) => /^packages\/(?:[a-z0-9-]+\/)+package\.json$/.test(file.path))
     .sort((a, b) => a.path.length - b.path.length);
   const prefix = manifests[0]?.path.slice(0, -'/package.json'.length);
-  if (!prefix) throw new Error('Code archive package has no package.json');
+  if (!prefix) throw new Error('代码归档包缺少 package.json。');
   if (files.some((file) => !file.path.startsWith(prefix + '/')))
-    throw new Error('Code archive does not hold exactly one package');
+    throw new Error('代码归档必须恰好包含一个包。');
   const stripped = files.map((file) => ({
     path: file.path.slice(prefix.length + 1),
     bytes: file.bytes
   }));
   if (stripped.some((file) => file.path === '' || file.path.startsWith('/')))
-    throw new Error('Code archive record escaped its package prefix');
+    throw new Error('代码归档记录逃出其包前缀。');
   const manifestFile = stripped.find((file) => file.path === 'package.json');
-  if (!manifestFile) throw new Error('Code archive package has no package.json');
+  if (!manifestFile) throw new Error('代码归档包缺少 package.json。');
   let manifest: StrippedCodePackage['manifest'];
   try {
     manifest = JSON.parse(manifestFile.bytes.toString('utf8')) as StrippedCodePackage['manifest'];
   } catch (cause) {
-    throw new Error(`Code archive package.json is not valid JSON: ${String(cause)}`, { cause });
+    throw new Error(`代码归档 package.json 不是有效 JSON：${String(cause)}`, { cause });
   }
   return { prefix, files: stripped, manifest };
 }
@@ -256,7 +255,7 @@ export async function firstPartyCodeFor(
     return { version: manifest.version, digest: digestCodeBytes(bytes), bytes };
   }
   const match = /^@keeco\/([a-z0-9-]+)(?:\/[a-z0-9-]+)*$/.exec(name);
-  if (!match) throw new Error(`No trusted first-party code source for ${name}`);
+  if (!match) throw new Error(`没有 ${name} 的受信任一方代码源。`);
   const candidates: string[] = [];
   for (const path of await packagePaths(root)) {
     const manifest = JSON.parse(
@@ -264,14 +263,12 @@ export async function firstPartyCodeFor(
     ) as PackageManifest;
     if (manifest.name === `@keeco/${match[1]}`) candidates.push(path);
   }
-  if (candidates.length !== 1)
-    throw new Error(`Trusted package identity is missing or ambiguous for ${name}`);
+  if (candidates.length !== 1) throw new Error(`${name} 的受信任包标识缺失或不唯一。`);
   const packagePath = candidates[0]!;
   const manifest = JSON.parse(
     await readFile(join(root, packagePath, 'package.json'), 'utf8')
   ) as PackageManifest;
-  if (manifest.name !== `@keeco/${match[1]}`)
-    throw new Error(`Trusted package identity changed for ${name}`);
+  if (manifest.name !== `@keeco/${match[1]}`) throw new Error(`${name} 的受信任包标识已变化。`);
   // R07.4: every package — Monitor included — pins the standard archive form
   // (package.json + dist/**). The legacy single-file Monitor pin carried no
   // manifest, so its dependency edges were invisible to closure pinning and
@@ -340,7 +337,7 @@ export async function firstPartyClosure(
     const dependencies = stripped.manifest.dependencies;
     if (dependencies === undefined || dependencies === null) continue;
     if (typeof dependencies !== 'object' || Array.isArray(dependencies))
-      throw new Error(`Trusted package ${packageName} has an invalid dependency map`);
+      throw new Error(`受信任包 ${packageName} 的依赖映射无效。`);
     for (const dependency of Object.keys(dependencies as Record<string, unknown>)) {
       if (!dependency.startsWith('@keeco/')) continue;
       if (enqueued.has(dependency)) continue;

@@ -28,7 +28,7 @@ export function keeAttentionDefaults(
 ): TaskCommand[] {
   function skillInstruction(name: string) {
     const instruction = skills.find((skill) => skill.name === name)?.instruction.trim();
-    if (!instruction) throw new Error('Missing bundled skill ' + name);
+    if (!instruction) throw new Error('缺少内置技能 ' + name);
     return instruction;
   }
   const target = {

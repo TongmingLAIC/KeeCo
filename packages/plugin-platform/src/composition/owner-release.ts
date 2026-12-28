@@ -15,17 +15,15 @@ export async function disposePublishedComposition(
   } catch (cause) {
     try {
       if (!(await store.releaseFailed(claim)))
-        throw new Error('Published composition release failure was not recorded', { cause });
+        throw new Error('已发布组合的释放失败未被记录。', { cause });
     } catch (receiptError) {
-      throw new AggregateError(
-        [cause, receiptError],
-        'Published composition disposal and failure receipt both failed',
-        { cause: receiptError }
-      );
+      throw new AggregateError([cause, receiptError], '已发布组合的销毁与失败回执均失败。', {
+        cause: receiptError
+      });
     }
     throw cause;
   }
   if (!(await store.released(claim, new Date())))
-    throw new Error('Published composition disposal completed without a release receipt');
+    throw new Error('已发布组合的销毁完成但没有释放回执。');
   return true;
 }

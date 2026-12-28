@@ -32,7 +32,7 @@ export async function assembleOffice(
   deps: OfficeAssemblyDeps,
   providers: readonly WebDocumentContribution<Skills>[] = contributions
 ): Promise<OfficeAssembly> {
-  if (providers.length > 1) throw new Error('Multiple web document providers');
+  if (providers.length > 1) throw new Error('存在多个 Web 文档提供方。');
   const [install] = providers;
   const {
     documentStore,

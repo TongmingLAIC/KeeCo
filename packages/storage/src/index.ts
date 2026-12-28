@@ -131,7 +131,7 @@ export function createPool(
   executionScope?: string
 ): pg.Pool {
   if (executionScope !== undefined && !/^[a-zA-Z0-9._:-]{1,200}$/.test(executionScope))
-    throw new Error('Invalid logical execution authority');
+    throw new Error('逻辑执行权限标识无效。');
   const pool = new pg.Pool({
     connectionString: config.connectionString,
     max: config.maxConnections,
@@ -319,9 +319,7 @@ export async function assertReleaseSchema(config: DatabaseConfig): Promise<void>
   const pool = createPool(config, () => {});
   try {
     if ((await databaseStatus(pool, config.schema)) !== 'ready')
-      throw new Error(
-        'Database is incompatible with this release; apply its complete migration manifest before startup'
-      );
+      throw new Error('数据库与当前发布不兼容；请先执行完整的迁移清单再启动。');
   } finally {
     await pool.end();
   }
@@ -347,7 +345,7 @@ export async function releaseIdentity(): Promise<string> {
 }
 
 function quoteSchema(schema: string): string {
-  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(schema)) throw new Error('Invalid database schema name');
+  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(schema)) throw new Error('数据库 schema 名称无效。');
   return `"${schema}"`;
 }
 
@@ -369,7 +367,7 @@ export async function migrate(
   const names = (await readdir(directory))
     .filter((name) => /^\d{4}_[a-z0-9_]+\.sql$/.test(name))
     .sort();
-  if (!names.length) throw new Error('No migration files found');
+  if (!names.length) throw new Error('未找到迁移文件。');
   // Both 0383 migrations shipped independently. Their full names and checksums
   // identify them in the ledger, including hosts that applied just one of them.
   const parallel0383 = new Map([
@@ -398,7 +396,7 @@ export async function migrate(
     const legacy = allByName.get(legacyName);
     const current = allByName.get(currentName);
     if (!legacy || !current || legacy.checksum !== current.checksum)
-      throw new Error(`Migration compatibility copy differs: ${legacyName}`);
+      throw new Error(`迁移兼容副本不一致：${legacyName}。`);
   }
   const migrations = allMigrations.filter(({ name }) => !activeMigrationAliases.has(name));
   const shipped0383 = (migration: { name: string; checksum: string }) =>
@@ -410,7 +408,7 @@ export async function migrate(
       previous.name.slice(0, 4) === current.name.slice(0, 4) &&
       !(shipped0383(previous) && shipped0383(current))
     )
-      throw new Error('Duplicate migration version');
+      throw new Error('迁移版本重复。');
   }
   const throughVersion = options.throughVersion;
   if (
@@ -418,7 +416,7 @@ export async function migrate(
     (!/^\d{4}$/.test(throughVersion) ||
       !allMigrations.some(({ name }) => name.startsWith(`${throughVersion}_`)))
   )
-    throw new Error('Migration throughVersion must name an existing four-digit version');
+    throw new Error('迁移 throughVersion 必须指向已存在的四位版本号。');
   const aliasesThroughVersion = new Set(
     throughVersion === undefined
       ? []
@@ -445,10 +443,10 @@ export async function migrate(
       await client.query(`CREATE SCHEMA IF NOT EXISTS ${quoteSchema(schema)}`);
     } catch (error) {
       throw new Error(
-        `Cannot ensure schema "${schema}" on the target database. When reusing an ` +
-          'existing database whose user lacks CREATE privilege, ask its administrator ' +
-          `to run CREATE SCHEMA ${quoteSchema(schema)} once. ` +
-          `Underlying cause: ${error instanceof Error ? error.message : 'unknown'}`,
+        `无法在目标数据库上确保 schema "${schema}" 存在。复用已有数据库且其用户 ` +
+          '缺少 CREATE 权限时，请让管理员执行一次 ' +
+          `CREATE SCHEMA ${quoteSchema(schema)}。` +
+          `根本原因：${error instanceof Error ? error.message : '未知'}`,
         { cause: error }
       );
     }
@@ -465,7 +463,7 @@ export async function migrate(
     for (const row of applied.rows) {
       const migration = byName.get(currentMigrationName(row.name));
       if (!migration || !matchesMigration(migration, row.checksum))
-        throw new Error(`Applied migration differs or is missing: ${row.name}`);
+        throw new Error(`已应用的迁移不一致或缺失：${row.name}。`);
     }
     const existing = new Set(applied.rows.map((row) => currentMigrationName(row.name)));
     // Reviewed additive hotfixes may ship before an unrelated pending branch.
@@ -478,7 +476,7 @@ export async function migrate(
     const lastApplied = sequence.filter((name) => !independent(name)).at(-1);
     const head = sequence.at(-1);
     if (throughVersion !== undefined && head && head.slice(0, 4) > throughVersion)
-      throw new Error('Migration head is newer than the requested throughVersion');
+      throw new Error('迁移头版本新于请求的 throughVersion。');
     // The UUID v7 numeric-PK migrations rewrite existing rows. Never let an
     // ordinary migration invocation do that on an established schema before
     // the all-domain cutover has a verified backup and stopped writers.
@@ -489,9 +487,7 @@ export async function migrate(
         ({ name }) => (name.startsWith('0113_') || name.startsWith('0114_')) && !existing.has(name)
       )
     ) {
-      throw new Error(
-        'UUID v7 data rewrite requires an explicit, verified all-domain cutover; ordinary db migrate is blocked'
-      );
+      throw new Error('UUID v7 数据重写需要显式且已验证的全域切换；普通 db migrate 已被阻止。');
     }
     // P09/0154 renames the runtime identity columns and rewrites bridged
     // control rows: every still-running old binary fails closed on the missing
@@ -504,7 +500,7 @@ export async function migrate(
       selected.some(({ name }) => name.startsWith('0154_') && !existing.has(name))
     ) {
       throw new Error(
-        'Runtime identity rename (0154) requires an explicit cutover with stopped writers and a verified backup; ordinary db migrate is blocked (db migrate --through 0153 applies the safe prefix)'
+        '运行时身份重命名（0154）需要停止写入并完成备份验证的显式切换；普通 db migrate 已被阻止（db migrate --through 0153 可应用安全前缀）。'
       );
     }
     const executed: string[] = [];
@@ -516,7 +512,7 @@ export async function migrate(
         !independent(migration.name) &&
         !shipped0383(migration)
       )
-        throw new Error('Cannot insert a historical migration');
+        throw new Error('不能插入历史迁移。');
       // Historical migrations 0030–0036 include their own transaction envelope.
       // Execute the body inside our transaction so COMMIT cannot release the
       // advisory lock before the ledger records the migration. Hash the original file.

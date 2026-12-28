@@ -233,8 +233,7 @@ export function assertPersonalLocalConfig(config: AppConfig): void {
     throw new Error(
       'personal.dataRoot is required: this config does not describe a personal-local entry'
     );
-  if (!config.identity.localOrigin)
-    throw new Error('identity.localOrigin is required for the local-host boundary');
+  if (!config.identity.localOrigin) throw new Error('本地宿主边界需要配置 identity.localOrigin。');
 }
 
 /**

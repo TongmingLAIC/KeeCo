@@ -42,7 +42,7 @@ export function isSheetCellEditBatch(raw: unknown[]): boolean {
 
 function workbook(bytes: Uint8Array) {
   if (bytes.byteLength > OFFICE_EDIT_SUMMARY_DOCUMENT_LIMIT)
-    throw new Error('Workbook exceeds collaboration comparison limit');
+    throw new Error('工作簿超出协作对比上限。');
   const xmlBytes = parseZip(bytes).entries.reduce(
     (total, part) =>
       part.name.startsWith('xl/') && part.name.endsWith('.xml')
@@ -50,8 +50,7 @@ function workbook(bytes: Uint8Array) {
         : total,
     0
   );
-  if (xmlBytes > 4 * 1024 * 1024)
-    throw new Error('Workbook exceeds collaboration comparison limit');
+  if (xmlBytes > 4 * 1024 * 1024) throw new Error('工作簿超出协作对比上限。');
   const archive = new OoxmlPackage(bytes);
   const sheets = workbookSheets(archive);
   const strings = sharedStrings(archive);
@@ -70,7 +69,7 @@ function* sheetChanges(base: Uint8Array, head: Uint8Array) {
     current.protected ||
     JSON.stringify(old.sheets) !== JSON.stringify(current.sheets)
   )
-    throw new Error('Workbook structure changed or protected');
+    throw new Error('工作簿结构已变化或受保护。');
   for (const sheet of old.sheets) {
     const before = old.read(sheet);
     const after = current.read(sheet);

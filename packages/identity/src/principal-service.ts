@@ -55,8 +55,7 @@ export class PrincipalHost extends Service implements PrincipalService {
   }
   async view(principal: Principal): Promise<PrincipalView> {
     const facet = this.facets.find((entry) => entry.kinds.includes(principal.kind));
-    if (!facet)
-      throw new Error(`no principal facet describes kind "${principal.kind}" on this host`);
+    if (!facet) throw new Error(`此宿主没有描述类型 "${principal.kind}" 的主体 facet。`);
     return facet.view(principal);
   }
 }

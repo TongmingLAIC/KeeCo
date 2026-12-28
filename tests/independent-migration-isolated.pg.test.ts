@@ -34,16 +34,16 @@ run('independent additive hotfix migration', () => {
       expect((await pool.query('SELECT id FROM external_bindings')).rows).toEqual([{ id: 1 }]);
       expect(await migrate(pool, directory, schema)).toEqual([]);
       await expect(migrate(pool, directory, schema, { throughVersion: '0003' })).rejects.toThrow(
-        'newer'
+        '新于请求的 throughVersion'
       );
       await writeFile(
         join(directory, '0002_retroactive.sql'),
         'CREATE TABLE forbidden(id integer);'
       );
-      await expect(migrate(pool, directory, schema)).rejects.toThrow('historical migration');
+      await expect(migrate(pool, directory, schema)).rejects.toThrow('不能插入历史迁移');
       await rm(join(directory, '0002_retroactive.sql'));
       await writeFile(join(directory, '0004_hotfix.sql'), `${hotfix}\n-- changed`);
-      await expect(migrate(pool, directory, schema)).rejects.toThrow('differs');
+      await expect(migrate(pool, directory, schema)).rejects.toThrow('不一致');
     } finally {
       try {
         await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);

@@ -140,7 +140,7 @@ export function registerPluginToolRoutes(
         try {
           done(null, JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown);
         } catch {
-          done(Object.assign(new Error('invalid JSON body'), { statusCode: 400 }));
+          done(Object.assign(new Error('JSON 请求体无效。'), { statusCode: 400 }));
         }
       });
     };

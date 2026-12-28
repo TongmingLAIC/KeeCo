@@ -29,11 +29,11 @@ export async function nativeSessionModule(
   metadataOnly = false
 ) {
   const entry = generation.mountedEntries().find((row) => row.id === id && !row.disabled);
-  if (!entry) throw new Error('Cordis installation entry unavailable');
+  if (!entry) throw new Error('Cordis 安装条目不可用。');
   const loaded = metadataOnly
     ? generation.preparedModule(entry.name)
     : await generation.spec.moduleResolver.import(entry.name);
-  if (!loaded) throw new Error('Prepared Cordis entry unavailable');
+  if (!loaded) throw new Error('已准备的 Cordis 条目不可用。');
   const module = (
     loaded && typeof loaded === 'object' && 'default' in loaded ? loaded.default : loaded
   ) as Plugin;
@@ -56,11 +56,11 @@ export async function resolveSealedSessionModule(
   if (entry.native) {
     const generation = options?.bootstrap.host.generation(entry.native.generationId);
     if (!generation || generation.publicationId !== entry.version || generation.state !== 'active')
-      throw new Error('Sealed Cordis installation generation unavailable');
+      throw new Error('封存的 Cordis 安装代次不可用。');
     return { ...(await nativeSessionModule(generation, entry.native.entryId)), id: entry.entry.id };
   }
   const registration = application.sessionRegistration(entry.entry.id);
-  if (!registration) throw new Error('Sealed Cordis plugin unavailable');
+  if (!registration) throw new Error('封存的 Cordis 插件不可用。');
   return registration;
 }
 
@@ -113,10 +113,10 @@ export async function resolveSessionPluginComposition(
   ) => Promise<unknown>,
   metadataOnly = false
 ): Promise<SessionComposition> {
-  if (principal.subject.kind !== 'user') throw new Error('Session composition requires a user');
+  if (principal.subject.kind !== 'user') throw new Error('会话组合需要用户身份。');
   if (!selections.length) return { tools: [], composition: [] };
   if (new Set(selections.map(sessionPluginSelectionKey)).size !== selections.length)
-    throw new Error('Duplicate Cordis composition entries');
+    throw new Error('Cordis 组合条目重复。');
   let documents: readonly CordisPluginDocument[] | undefined;
   const selectedProducts = new Map<string, CordisPluginDocument['product']>();
   const composition: BoundSessionPlugin[] = [];
@@ -162,7 +162,7 @@ export async function resolveSessionPluginComposition(
     }
     moduleSelections.push(selection);
     if (!('cordis' in selection)) {
-      if (!options) throw new Error('Installed Cordis plugins are unavailable on this host');
+      if (!options) throw new Error('此宿主上已安装的 Cordis 插件不可用。');
       const owned = await ownedNativePlugin(options, principal.tenantId, selection.installationId);
       if (
         !owned ||
@@ -170,7 +170,7 @@ export async function resolveSessionPluginComposition(
           (row) => row.native?.installationId === selection.installationId && row.sessionExecution
         )
       )
-        throw new Error('Cordis installation unavailable');
+        throw new Error('Cordis 安装不可用。');
       for (const entry of owned.generation.mountedEntries().filter((row) => !row.disabled)) {
         const registration = await nativeSessionModule(owned.generation, entry.id);
         // An installation's tools and events already execute in its pinned generation.
@@ -209,20 +209,19 @@ export async function resolveSessionPluginComposition(
     const description = document?.sessionModule;
     const version = document?.sessionExecution?.version;
     const registration = description && application.sessionRegistration(description.entryId);
-    if (!description || !version || !registration)
-      throw new Error('Cordis session module unavailable');
+    if (!description || !version || !registration) throw new Error('Cordis 会话模块不可用。');
     const requested = selection.config ?? registration.config ?? {};
     const config = resolveConfig ? await resolveConfig(selection, requested) : requested;
     assertLiteralCompositionConfig(config);
     if (!metadataOnly && registration.plugin.Config) {
       const result = await registration.plugin.Config['~standard'].validate(config);
-      if (result.issues) throw new Error('Cordis plugin configuration invalid');
+      if (result.issues) throw new Error('Cordis 插件配置无效。');
     } else if (
       !metadataOnly &&
       !registration.plugin.Config &&
       Object.keys(config as object).length
     ) {
-      throw new Error('Cordis plugin does not declare session configuration');
+      throw new Error('Cordis 插件未声明会话配置。');
     }
     add(
       {
@@ -240,20 +239,19 @@ export async function resolveSessionPluginComposition(
     throw new Error('同一个 MCP 插件的多个安装不能同时加入当前会话。');
   for (const row of composition)
     for (const service of row.provide) {
-      if (providers.has(service))
-        throw new Error(`Cordis service ${service} has multiple providers`);
+      if (providers.has(service)) throw new Error(`Cordis 服务 ${service} 有多个提供方。`);
       providers.set(service, row.entry.id);
     }
   for (const row of composition)
     for (const service of row.inject) {
       if (!providers.has(service) && !offeredInSession(plugins.get(row)).includes(service))
-        throw new Error(`Cordis plugin ${row.entry.name} requires ${service}`);
+        throw new Error(`Cordis 插件 ${row.entry.name} 需要 ${service}。`);
     }
   const active = new Set<string>();
   const resolved = new Set<string>();
   const visit = (row: BoundSessionPlugin) => {
     if (resolved.has(row.entry.id)) return;
-    if (active.has(row.entry.id)) throw new Error('Cordis plugin dependency cycle');
+    if (active.has(row.entry.id)) throw new Error('Cordis 插件依赖存在循环。');
     active.add(row.entry.id);
     for (const service of row.inject) {
       const provider = composition.find(
@@ -289,8 +287,7 @@ export async function resolveSessionPlugins(
   selections: readonly SessionPluginSelection[],
   catalog?: CordisCatalogReader
 ): Promise<BoundTool[]> {
-  if (principal.subject.kind !== 'user')
-    throw new Error('Interactive plugin selection requires a user');
+  if (principal.subject.kind !== 'user') throw new Error('交互式插件选择需要用户身份。');
   const result: BoundTool[] = [];
   const documents = catalog
     ? await catalog({ tenantId: principal.tenantId, userId: principal.subject.id })
@@ -310,7 +307,7 @@ export async function resolveSessionPlugins(
         new Set(selection.operations).size !== selection.operations.length ||
         selection.operations.some((operation) => !live.selection.operations.includes(operation))
       )
-        throw new Error('Cordis session adapter unavailable');
+        throw new Error('Cordis 会话适配器不可用。');
       const capabilities = document.sessionModule!.capabilities.flatMap((id) => {
         const capability = targets.map((target) => target.describeCapability?.(id)).find(Boolean);
         return capability ? [capability] : [];
@@ -351,8 +348,8 @@ export async function resolveSessionPlugins(
         );
       })
     )
-      throw new Error('Selected installation unavailable in catalog');
-    if (!options) throw new Error('Installed Cordis plugins are unavailable on this host');
+      throw new Error('所选安装在目录中不可用。');
+    if (!options) throw new Error('此宿主上已安装的 Cordis 插件不可用。');
     const owned = await ownedNativePlugin(options, principal.tenantId, selection.installationId);
     const native = nativeCapability(options, selection.installationId);
     if (owned && !selection.operations.length) continue;
@@ -363,13 +360,13 @@ export async function resolveSessionPlugins(
       new Set(selection.operations).size !== selection.operations.length ||
       selection.operations.some((op) => !native.operations.some((v) => v.name === op))
     )
-      throw new Error('Native plugin or selected operation unavailable');
+      throw new Error('原生插件或所选操作不可用。');
     // New runs follow the installation's effective version. The browser's
     // observed controlVersion may predate an update; it is not a version pin.
     // The resulting binding seals this generation for the lifetime of the run.
     const capabilityId = `plugin.${nativePluginKey(selection.installationId)}`;
     const capability = targets.map((t) => t.describeCapability?.(capabilityId)).find(Boolean);
-    if (!capability) throw new Error('Native plugin executor unavailable');
+    if (!capability) throw new Error('原生插件执行器不可用。');
     result.push({
       sessionPlugin: selection,
       capability: capabilityId,

@@ -18,7 +18,7 @@ it('owns contributions through the Cordis plugin lifecycle', async () => {
   await plugin;
   expect(registry.resolve('docx').version).toBe('1.0.0');
   await plugin.dispose();
-  expect(() => registry.resolve('docx')).toThrow('unavailable');
+  expect(() => registry.resolve('docx')).toThrow('不可用');
 });
 it('admits a new release while existing bindings stay pinned and old cleanup cannot remove the new release', async () => {
   const root = new Context();
@@ -34,20 +34,20 @@ it('admits a new release while existing bindings stay pinned and old cleanup can
   await oldPlugin.dispose();
   expect(registry.resolve('docx').version).toBe('1.1.0');
   await updated.dispose();
-  expect(() => registry.resolve('docx')).toThrow('unavailable');
+  expect(() => registry.resolve('docx')).toThrow('不可用');
 });
 it('rejects incompatible contracts, duplicate versions and competing format owners', () => {
   const root = new Context();
   const registry = new OfficeEditorRegistry(root);
   expect(() => registry.register(root, { ...definition(), contractVersion: 2 } as never)).toThrow(
-    'contract'
+    '契约'
   );
-  expect(() => registry.register(root, { ...definition(), version: 'latest' })).toThrow('version');
+  expect(() => registry.register(root, { ...definition(), version: 'latest' })).toThrow('版本');
   const dispose = registry.register(root, definition());
-  expect(() => registry.register(root, definition())).toThrow('version');
+  expect(() => registry.register(root, definition())).toThrow('版本');
   expect(() =>
     registry.register(root, { ...definition('2.0.0'), pluginKey: 'different.owner' })
-  ).toThrow('owner');
+  ).toThrow('归属');
   void dispose();
 });
 it('registers all bundled editors without importing their UI and removes them on disposal', async () => {
@@ -61,5 +61,5 @@ it('registers all bundled editors without importing their UI and removes them on
     'keeco.office.source'
   ]);
   await runtime.dispose();
-  for (const kind of kinds) expect(() => runtime.editors.resolve(kind)).toThrow('unavailable');
+  for (const kind of kinds) expect(() => runtime.editors.resolve(kind)).toThrow('不可用');
 });

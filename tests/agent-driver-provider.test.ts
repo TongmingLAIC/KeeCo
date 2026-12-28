@@ -54,9 +54,7 @@ describe('versioned Agent decision provider', () => {
     });
     const submitted = await service.submit({ idempotencyKey: 'driver-error', prompt: 'hello' });
     if (submitted.outcome !== 'created') throw new Error('submission failed');
-    expect((await store.getRun(submitted.run.id))?.failure?.message).toBe(
-      'Agent driver decision failed'
-    );
+    expect((await store.getRun(submitted.run.id))?.failure?.message).toBe('Agent 驱动决策失败。');
     expect(await store.listCalls(submitted.run.id)).toHaveLength(0);
   });
   it('replaces decision policy while preserving the same ledger authority', async () => {

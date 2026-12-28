@@ -561,7 +561,7 @@ export async function composeHostServices(d: IdentityScope) {
   for (const service of applicationServices) {
     for (const key of Object.keys(service.shared ?? {}))
       if (Object.hasOwn(sharedApplicationServices, key))
-        throw new Error('Duplicate shared application service: ' + key);
+        throw new Error('共享应用服务重复：' + key);
     Object.assign(sharedApplicationServices, service.shared);
   }
   await applyNotificationsSchema(d.database);

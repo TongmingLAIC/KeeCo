@@ -229,7 +229,7 @@ describe('bounded compute worker host', () => {
     // Include worker startup and loading the three Office engines in this budget.
     // The spin still exceeds it by 40x; ordinary recovery must not race a 120ms cold start.
     const host = makeHost({ computeTimeoutMs: 1500 });
-    await expect(host.run({ operation: '__spin', spinMs: 60_000 })).rejects.toThrow(/time budget/);
+    await expect(host.run({ operation: '__spin', spinMs: 60_000 })).rejects.toThrow(/时间预算/);
     expect(host.liveWorkerCount).toBe(0);
     // The worker actually exited: the next compute still works.
     const again = await host.run<{ metadata: { slides: unknown[] } }>({
@@ -245,7 +245,7 @@ describe('bounded compute worker host', () => {
     const controller = new AbortController();
     const job = host.run({ operation: '__spin', spinMs: 30_000 }, controller.signal);
     setTimeout(() => controller.abort(), 50);
-    await expect(job).rejects.toThrow(/aborted/);
+    await expect(job).rejects.toThrow(/已中止/);
     expect(host.liveWorkerCount).toBe(0);
   });
 
@@ -254,7 +254,7 @@ describe('bounded compute worker host', () => {
     await host.dispose();
     await expect(
       host.run({ operation: 'inspect', content: createPresentation('x') })
-    ).rejects.toThrow(/disposed/);
+    ).rejects.toThrow(/已释放/);
     await expect(host.dispose()).resolves.toBeUndefined(); // double dispose is safe
   });
 
@@ -265,7 +265,7 @@ describe('bounded compute worker host', () => {
     const second = host.run({ operation: 'inspect', content });
     const third = host.run({ operation: 'inspect', content }).catch((error: Error) => error);
     const thirdResult = (await third) as Error;
-    expect(String(thirdResult.message ?? thirdResult)).toMatch(/queue is full/);
+    expect(String(thirdResult.message ?? thirdResult)).toMatch(/队列已满/);
     await Promise.all([first, second]).catch(() => undefined);
   });
 

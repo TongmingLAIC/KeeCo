@@ -11,7 +11,7 @@ const vocabulary: Record<string, string> = Object.create(null);
 for (const terms of tags as readonly CatalogTags[]) {
   for (const [tag, translation] of Object.entries(terms)) {
     if (Object.hasOwn(vocabulary, tag) && vocabulary[tag] !== translation)
-      throw new Error('Conflicting catalog tag translation: ' + tag);
+      throw new Error('目录标签翻译冲突：' + tag);
     vocabulary[tag] = translation;
   }
 }

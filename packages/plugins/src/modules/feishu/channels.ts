@@ -313,7 +313,7 @@ function normalize(event: FeishuEvent, credentials: FeishuCredentials): FeishuOu
   try {
     const parsed: unknown = JSON.parse(event.content);
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
-      throw new Error('not an object');
+      throw new Error('不是对象。');
     content = parsed as Record<string, unknown>;
   } catch {
     throw new ChannelError('channel_invalid', '飞书消息内容不是有效的 JSON。');
@@ -387,7 +387,7 @@ export function decodeFeishuEvent(
   try {
     const parsed: unknown = JSON.parse(payload.toString('utf8'));
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
-      throw new Error('not an object');
+      throw new Error('不是对象。');
     envelope = parsed as FeishuEnvelope;
   } catch {
     throw new ChannelError('channel_invalid', '飞书事件内容不是 JSON。');

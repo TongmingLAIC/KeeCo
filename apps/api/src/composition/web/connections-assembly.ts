@@ -60,8 +60,7 @@ const providerIds = [
   ...webConnectors.map((entry) => entry.provider),
   ...webRepositoryProviders.map((entry) => entry.id)
 ];
-if (new Set(providerIds).size !== providerIds.length)
-  throw new Error('Duplicate web connector provider');
+if (new Set(providerIds).size !== providerIds.length) throw new Error('Web 连接器提供方重复。');
 
 type RuntimePluginControls = Awaited<ReturnType<typeof openRuntimePluginControls>>;
 

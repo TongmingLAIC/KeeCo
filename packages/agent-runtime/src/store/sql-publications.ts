@@ -12,9 +12,9 @@ const toPublication = (row: PublicationRow): ExecutionPublication => {
   const id = String(row['publication_id']);
   const binding = JSON.parse(String(row['binding'])) as ExecutionBinding;
   if (!binding || !isBindingIntact(binding))
-    throw new Error(`execution publication ${id}: stored binding failed integrity`);
+    throw new Error(`执行发布 ${id}：已存储的绑定完整性校验失败。`);
   if (binding.closureDigest !== row['closure_digest'])
-    throw new Error(`execution publication ${id}: closure digest column drift`);
+    throw new Error(`执行发布 ${id}：闭包摘要列已漂移。`);
   return {
     publicationId: id,
     tenantId: String(row['tenant_id']),

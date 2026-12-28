@@ -12,8 +12,7 @@ export async function importProductionUsage(
     planDigest?: string;
   }
 ) {
-  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(options.sourceSchema))
-    throw new Error('Invalid source schema');
+  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(options.sourceSchema)) throw new Error('源 schema 无效。');
   const source = `"${options.sourceSchema}"`;
   const client = await pool.connect();
   const report = {
@@ -31,7 +30,7 @@ export async function importProductionUsage(
     if (
       (await client.query('SELECT current_schema() AS name')).rows[0].name === options.sourceSchema
     )
-      throw new Error('Source and target must differ');
+      throw new Error('源与目标不能相同。');
     await client.query(
       "SELECT pg_advisory_xact_lock(hashtext(current_schema()),hashtext('production-usage-import'))"
     );
@@ -41,7 +40,7 @@ export async function importProductionUsage(
       )
     ).rows[0].digest;
     if (options.apply && options.planDigest !== report.planDigest)
-      throw new Error('Usage source changed since dry-run');
+      throw new Error('用量源在试运行后已变化。');
     const tenants = new Map(
       (
         await client.query(
@@ -101,7 +100,7 @@ export async function importProductionUsage(
         }
         const tenant = tenants.get(raw.tenant_id);
         const user = users.get(raw.user_id);
-        if (!tenant || !user) throw new Error('Unmapped usage tenant or user');
+        if (!tenant || !user) throw new Error('用量租户或用户未映射。');
         const model = catalog.get(`models/${raw.model_catalog_id}`) ?? null;
         const provider = catalog.get(`model_providers/${raw.provider_id}`) ?? null;
         if (raw.model_catalog_id && !model) report.historicalModels++;
@@ -166,7 +165,7 @@ export async function importProductionUsage(
         [options.sourceSchema]
       )
     ).rows[0].n;
-    if (mismatch !== 0) throw new Error('Historical usage reconciliation failed');
+    if (mismatch !== 0) throw new Error('历史用量对账失败。');
     report.reconciled = true;
     await client.query(options.apply ? 'COMMIT' : 'ROLLBACK');
     return report;

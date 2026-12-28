@@ -41,7 +41,7 @@ export class StoredWorkflowGraphArtifacts implements WorkflowGraphArtifactPort {
 
   async execution(tenantId: string, executionId: string, runId: string) {
     if (!this.executions)
-      throw Object.assign(new Error('Workflow execution storage is unavailable'), {
+      throw Object.assign(new Error('工作流执行存储不可用。'), {
         code: 'workflow_storage_unavailable'
       });
     const record = await this.executions.get(tenantId, executionId);

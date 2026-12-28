@@ -33,7 +33,7 @@ export async function readAgentMemory(
     request.scope.tenantId !== principal.tenantId ||
     request.scope.workspaceId !== principal.workspaceId
   )
-    throw new Error('Memory context scope does not match the submitting principal');
+    throw new Error('记忆上下文作用域与提交主体不匹配。');
   const actor = { tenantId: principal.tenantId, userId: principal.subject.id };
   let sessionId: string | null = null;
   if (request.sessionId) {
@@ -49,7 +49,7 @@ export async function readAgentMemory(
       outer.principal?.subjectKind !== principal.subject.kind ||
       outer.principal.subjectId !== principal.subject.id
     )
-      throw new Error('Memory context owner mismatch');
+      throw new Error('记忆上下文所有者不匹配。');
     sessionId = outer.collaborationId;
   }
   const resource = {
@@ -75,7 +75,7 @@ export async function readAgentMemory(
     result.format !== 'keeco.resource-memory.v1' ||
     result.trust !== 'reference'
   )
-    throw new Error('Memory material scope mismatch');
+    throw new Error('记忆材料作用域不匹配。');
   return result.materials.length ? JSON.stringify(result) : null;
 }
 

@@ -124,7 +124,7 @@ import {
 } from './context.js';
 import type { ContextModelCapacity } from '@keeco/agent-protocol';
 
-const PROCESS_SHUTDOWN_ABORT = new Error('agent runtime process shutdown');
+const PROCESS_SHUTDOWN_ABORT = new Error('agent runtime 进程关闭。');
 
 /** One coalesced slice of model text for a collaboration run. */
 export interface ModelOutputPublication {
@@ -504,8 +504,7 @@ export class AgentRunService {
     this.modelCapacity = options.modelCapacity ?? null;
     this.modelCapacityTimeoutMs = Math.max(1, Math.floor(options.modelCapacityTimeoutMs ?? 5_000));
     this.driver = options.driver ?? defaultAgentDriver;
-    if (!this.driver.id || !this.driver.version)
-      throw new Error('Agent driver requires an identity and version');
+    if (!this.driver.id || !this.driver.version) throw new Error('Agent 驱动需要标识和版本。');
     this.resolver = options.resolver ?? null;
     this.revalidator = options.revalidator ?? null;
     this.instructions = options.instructions ?? null;
@@ -577,7 +576,7 @@ export class AgentRunService {
       return {
         ok: false,
         reason: 'principal_missing',
-        message: 'the principal does not belong to this run service scope'
+        message: '该主体不属于此运行服务的范围。'
       };
     return { ok: true };
   }
@@ -669,21 +668,21 @@ export class AgentRunService {
       return {
         outcome: 'refused',
         reason: 'history_invalid',
-        message: 'History references must be a list; run refused'
+        message: '历史引用必须是列表，已拒绝运行。'
       };
     if (requested.references.length === 0) return { outcome: 'accepted', history: null };
     if (!this.history)
       return {
         outcome: 'refused',
         reason: 'history_unavailable',
-        message: 'History references require a history reader; run refused (fail closed)'
+        message: '历史引用需要历史读取器，已拒绝运行（fail closed）。'
       };
     const principal = context.principal ?? null;
     if (!principal)
       return {
         outcome: 'refused',
         reason: 'principal_missing',
-        message: 'History references require a provable submitting principal'
+        message: '历史引用需要可验证的提交主体。'
       };
     let validated;
     try {
@@ -696,7 +695,7 @@ export class AgentRunService {
       return {
         outcome: 'refused',
         reason: 'history_unavailable',
-        message: 'History authority failed; run refused (fail closed)'
+        message: '历史授权失败，已拒绝运行（fail closed）。'
       };
     }
     if (!validated.ok) {
@@ -746,7 +745,7 @@ export class AgentRunService {
         return {
           outcome: 'refused',
           reason: 'history_unavailable',
-          message: 'Collaboration context unavailable or not authorized'
+          message: '协作上下文不可用或未授权。'
         };
       }
     }
@@ -822,7 +821,7 @@ export class AgentRunService {
       return {
         outcome: 'refused',
         reason: 'missing_service',
-        message: 'Graph execution adapter is unavailable'
+        message: 'Graph 执行适配器不可用。'
       };
     const budget = runBudgetSchema.parse({ ...this.defaultBudget, ...input.budget });
     // F02.1: seal the execution authority with the resolved binding, before
@@ -944,7 +943,7 @@ export class AgentRunService {
         return {
           outcome: 'refused',
           reason: 'missing_service',
-          message: 'Execution binding commit guard unavailable'
+          message: '执行绑定提交保护不可用。'
         };
       result =
         binding.binding && this.resolver?.withBindingCommitGuard
@@ -957,7 +956,7 @@ export class AgentRunService {
         return {
           outcome: 'refused',
           reason: 'missing_service',
-          message: 'The published plugin composition is not ready on this node'
+          message: '已发布的插件组合未在此节点上准备就绪。'
         };
       throw error;
     }
@@ -1035,7 +1034,7 @@ export class AgentRunService {
         return {
           outcome: 'refused',
           reason: 'missing_service',
-          message: 'Model selection requires an authorization resolver'
+          message: '模型选择需要授权解析器。'
         };
       return { outcome: 'resolved', binding: context.existingBinding ?? null };
     }
@@ -1065,7 +1064,7 @@ export class AgentRunService {
       return {
         outcome: 'refused',
         reason: 'missing_service',
-        message: 'Submission resolver failed; run refused (fail closed)'
+        message: '提交解析器失败，已拒绝运行（fail closed）。'
       };
     }
     if (!resolution.ok) {
@@ -1089,7 +1088,7 @@ export class AgentRunService {
       return {
         outcome: 'refused' as const,
         reason: 'missing_execution_binding',
-        message: 'No authorized execution binding'
+        message: '没有已授权的执行绑定。'
       };
     return { outcome: 'resolved' as const, binding: result.binding };
   }
@@ -1141,7 +1140,7 @@ export class AgentRunService {
       return {
         outcome: 'refused',
         reason: 'model_unavailable',
-        message: 'No authorized model binding'
+        message: '没有已授权的模型绑定。'
       };
     const thinkingEffort = input.thinkingEffort ?? context.model?.thinkingEffort;
     const speedPreference = input.speedPreference ?? context.model?.speedPreference;
@@ -1192,7 +1191,7 @@ export class AgentRunService {
       return;
     }
     if (this.graph && (await this.graph.initialize(run))) return;
-    if (run.binding?.graph) throw new Error('A sealed graph cannot fall back to the agent loop');
+    if (run.binding?.graph) throw new Error('已封存的 Graph 不能回退到 Agent 循环。');
     let initial: DriverState;
     try {
       // Published agent recipes keep their explicit execution contract. Discovery
@@ -1280,7 +1279,7 @@ export class AgentRunService {
         });
       }
     } catch {
-      await this.failRun(run, 'internal_error', 'Agent driver initialization failed');
+      await this.failRun(run, 'internal_error', 'Agent 驱动初始化失败。');
       return;
     }
     const started = await this.store.commitDriver({
@@ -1309,12 +1308,12 @@ export class AgentRunService {
       const run = await this.store.getRun(runId);
       if (run && !this.canServeRun(run)) return;
       if (run && hasGraphDriverState(run.driverState)) {
-        if (!this.graph) throw new Error('Persisted graph execution requires its graph adapter');
+        if (!this.graph) throw new Error('持久化的 Graph 执行需要其 Graph 适配器。');
         await this.graph.step(runId);
         return;
       }
       if (run?.binding?.graph && run.status === 'running')
-        throw new Error('A sealed graph requires versioned graph driver state');
+        throw new Error('已封存的 Graph 需要带版本的 Graph 驱动状态。');
       if (!run || run.status !== 'running' || !isDriverState(run.driverState)) return;
       if (!(await this.acceptDriver(run))) return;
       const state = run.driverState;
@@ -1324,7 +1323,7 @@ export class AgentRunService {
       try {
         action = this.driver.next(structuredClone(state));
       } catch {
-        await this.failRun(run, 'internal_error', 'Agent driver decision failed');
+        await this.failRun(run, 'internal_error', 'Agent 驱动决策失败。');
         return;
       }
       if (action.action === 'await-receipts') return;
@@ -1345,7 +1344,7 @@ export class AgentRunService {
           level: 'info',
           component: 'agent-runtime',
           name: 'run.succeeded',
-          message: 'Run completed',
+          message: '运行已完成。',
           runId
         });
         return;
@@ -1425,7 +1424,7 @@ export class AgentRunService {
           level: 'info',
           component: 'agent-runtime',
           name: 'call.created',
-          message: 'Model call intent recorded',
+          message: '已记录模型调用意图。',
           runId,
           callId: created.call.id
         });
@@ -1443,7 +1442,7 @@ export class AgentRunService {
       }
       if (action.action === 'create-tool-calls') {
         if (new Set(action.tools.map((tool) => tool.toolCallId)).size !== action.tools.length) {
-          await this.failRun(run, 'internal_error', 'Model returned duplicate tool call ids');
+          await this.failRun(run, 'internal_error', '模型返回了重复的工具调用标识。');
           return;
         }
         const existingKeys = new Set(
@@ -1795,11 +1794,7 @@ export class AgentRunService {
         );
       })
     ) {
-      await this.failRun(
-        run,
-        'internal_error',
-        'Graph node tool selection exceeds its sealed binding'
-      );
+      await this.failRun(run, 'internal_error', 'Graph 节点的工具选择超出了其封存绑定。');
       return;
     }
     const prepared = await this.assembleModelCall(run, transcript, round, tools, signal);
@@ -1924,7 +1919,7 @@ export class AgentRunService {
           level: 'error',
           component: 'agent-runtime',
           name: 'skill.instructions_unavailable',
-          message: 'No instruction provider is wired for a skill-pinned run',
+          message: '固定技能的运行未接入指令提供方。',
           runId
         });
         await this.failRun(run, 'model_unavailable', '技能指令授权服务暂不可用，已拒绝执行。');
@@ -1959,7 +1954,7 @@ export class AgentRunService {
           level: 'info',
           component: 'agent-runtime',
           name: 'skill.instructions_canceled',
-          message: 'Run canceled while assembling skill instructions; no model call created',
+          message: '组装技能指令期间运行已取消，未创建模型调用。',
           runId
         });
         return;
@@ -1976,7 +1971,7 @@ export class AgentRunService {
         await this.failRun(
           run,
           'model_unavailable',
-          `Skill instruction refusal (${resolved.reason}): ${resolved.message}`
+          `技能指令被拒绝（${resolved.reason}）：${resolved.message}`
         );
         return;
       }
@@ -1998,13 +1993,13 @@ export class AgentRunService {
           level: 'error',
           component: 'agent-runtime',
           name: 'run.history_unavailable',
-          message: 'No history reader is wired for a run carrying accepted history',
+          message: '携带已接受历史的运行未接入历史读取器。',
           runId
         });
         await this.failRun(
           run,
           'history_unavailable',
-          'Run history authority unavailable; run refused (fail closed)'
+          '运行历史授权不可用，已拒绝运行（fail closed）。'
         );
         return;
       }
@@ -2025,7 +2020,7 @@ export class AgentRunService {
         await this.failRun(
           run,
           'history_unavailable',
-          `Run history refused (${loaded.reason}): ${loaded.message}`
+          `运行历史被拒绝（${loaded.reason}）：${loaded.message}`
         );
         return;
       }
@@ -2041,11 +2036,7 @@ export class AgentRunService {
         sharedContext = view.transcript;
         projectionId = view.projectionId;
       } catch {
-        await this.failRun(
-          run,
-          'history_unavailable',
-          'Collaboration context unavailable or revoked'
-        );
+        await this.failRun(run, 'history_unavailable', '协作上下文不可用或已撤销。');
         return;
       }
     }
@@ -2118,7 +2109,7 @@ export class AgentRunService {
           level: 'warn',
           component: 'agent-runtime',
           name: 'context.model_capacity_unavailable',
-          message: error instanceof Error ? error.message : 'Model capacity unavailable',
+          message: error instanceof Error ? error.message : '模型容量不可用。',
           runId
         });
       }
@@ -2160,21 +2151,21 @@ export class AgentRunService {
         level: 'error',
         component: 'agent-runtime',
         name: 'context.assembly_failed',
-        message: error instanceof Error ? error.message : 'Context assembly failed',
+        message: error instanceof Error ? error.message : '上下文组装失败。',
         runId
       });
       const cause = error instanceof Error ? error.message : '';
       // Persist bounded host reason codes for restart-safe diagnostics, never
       // provider messages, URLs, document contents or arbitrary exception text.
       const reason =
-        cause === 'Context assembly timed out' || cause === 'Context history projection timed out'
+        cause === '上下文组装超时。' || cause === '上下文历史投影超时。'
           ? 'context_timeout'
           : /^(?:office_|working_state_|task_continuation_|session_evidence_|context_)[a-z0-9_]{1,100}$/.test(
                 cause
               )
             ? cause
             : 'context_assembly_failed';
-      await this.failRun(run, 'internal_error', 'Context assembly failed', {
+      await this.failRun(run, 'internal_error', '上下文组装失败。', {
         phase: 'context-assembly',
         reason
       });
@@ -2262,8 +2253,8 @@ export class AgentRunService {
   private budgetExhaustedMessage(run: RunRecord): string {
     const used = run.usage.callsCreated + (run.usage.childCallsReserved ?? 0);
     if (runDeadlineExceeded(run, this.now()))
-      return `Run deadline exceeded after ${used} call(s); declare a larger submission.budget.runDeadlineMs for this lane to continue longer`;
-    return `Call budget exhausted at ${used}/${run.budget.maxCalls ?? 'unbounded'} calls; declare a larger submission.budget.maxCalls (and runDeadlineMs if the lane needs more time) to continue longer`;
+      return `运行已超过时限，已调用 ${used} 次；请为此通道声明更大的 submission.budget.runDeadlineMs 以继续运行。`;
+    return `调用预算已耗尽（${used}/${run.budget.maxCalls ?? '无上限'} 次）；请声明更大的 submission.budget.maxCalls（如需更多时间也声明 runDeadlineMs）以继续运行。`;
   }
 
   private async failRun(
@@ -2445,7 +2436,7 @@ export class AgentRunService {
           level: 'error',
           component: 'agent-runtime',
           name: 'dispatch.attempt_failed',
-          message: error instanceof Error ? error.message : 'attempt failed'
+          message: error instanceof Error ? error.message : '尝试失败'
         })
       )
       .finally(() => {
@@ -2461,7 +2452,7 @@ export class AgentRunService {
               level: 'error',
               component: 'agent-runtime',
               name: 'dispatch.wake_failed',
-              message: error instanceof Error ? error.message : 'dispatch wake failed'
+              message: error instanceof Error ? error.message : '派发唤醒失败'
             });
           }
         }
@@ -2474,7 +2465,7 @@ export class AgentRunService {
               level: 'error',
               component: 'agent-runtime',
               name: 'dispatch.refill_failed',
-              message: error instanceof Error ? error.message : 'dispatch refill failed'
+              message: error instanceof Error ? error.message : '派发补充失败'
             })
           );
         }
@@ -2499,7 +2490,7 @@ export class AgentRunService {
           outcome: 'failed',
           error: {
             code: 'recovery_unavailable',
-            message: 'Restart-only checkpoint belongs to another executor lifetime'
+            message: '仅重启检查点属于另一个执行器生命周期。'
           }
         },
         now: this.now()
@@ -2507,7 +2498,7 @@ export class AgentRunService {
       await this.failRun(
         claim.run,
         'recovery_unavailable',
-        'Restart-only checkpoint belongs to another executor lifetime; the run ends here — continue from standard Session history in a new run'
+        '仅重启（restart-only）检查点属于另一个执行器生命周期，本次运行到此结束；请在标准会话历史中新建运行继续。'
       );
       return;
     }
@@ -2518,7 +2509,7 @@ export class AgentRunService {
           attemptId: claim.attempt.id,
           leaseGeneration: claim.attempt.generation,
           outcome: 'failed',
-          error: { code: 'driver_unavailable', message: 'Pinned decision strategy is unavailable' }
+          error: { code: 'driver_unavailable', message: '固定的决策策略不可用。' }
         },
         now: this.now()
       });
@@ -2652,7 +2643,7 @@ export class AgentRunService {
           attemptId: claim.attempt.id,
           leaseGeneration: claim.attempt.generation,
           outcome: 'failed',
-          error: { code: 'graph_deadline', message: 'Graph call expired before execution' }
+          error: { code: 'graph_deadline', message: 'Graph 调用在执行前已过期。' }
         },
         now: this.now()
       });
@@ -2800,7 +2791,7 @@ export class AgentRunService {
               level: 'warn',
               component: 'agent-runtime',
               name: 'attempt.lease_lost',
-              message: 'Dispatch lease renewal refused; aborting the orphaned attempt',
+              message: '派发租约续期被拒绝，正在中止孤立的尝试。',
               runId: claim.run.id,
               callId: claim.call.id
             });
@@ -2881,7 +2872,7 @@ export class AgentRunService {
             level: 'warn',
             component: 'agent-runtime',
             name: 'attempt.lease_release_failed',
-            message: 'Shutdown could not release the attempt lease; recovery will await expiry',
+            message: '关闭时无法释放尝试租约，恢复流程将等待其到期。',
             runId: claim.run.id,
             callId: claim.call.id
           });
@@ -2914,7 +2905,7 @@ export class AgentRunService {
             outcome: 'failed',
             error: {
               code: 'context_predispatch_refused',
-              message: 'Saved context requires a store with the model dispatch protocol'
+              message: '已保存的上下文需要支持模型派发协议的存储。'
             }
           };
     const savedPack = (claim.call.input.context as { pack?: ContextPackManifest } | undefined)
@@ -3331,7 +3322,7 @@ export class AgentRunService {
         return {
           ok: false,
           reason: 'workflow_execution_unavailable',
-          message: 'Workflow dispatch is no longer authorized'
+          message: '工作流派发已不再授权。'
         };
       if (claim.run.input.sessionContext) {
         if (!this.store.revalidateSessionRun)
@@ -3354,7 +3345,7 @@ export class AgentRunService {
       return {
         ok: false,
         reason: 'missing_service',
-        message: 'Dispatch revalidation failed; call refused (fail closed)'
+        message: '派发复核失败，调用被拒绝（fail closed）。'
       };
     }
   }
@@ -3364,7 +3355,7 @@ export class AgentRunService {
     principal: ExecutionPrincipal | null,
     scope: { tenantId: string; workspaceId: string }
   ) {
-    if (!this.contextReader) throw new Error('Context reader unavailable');
+    if (!this.contextReader) throw new Error('上下文读取器不可用。');
     return this.contextReader.load({ reference, principal, scope });
   }
 
@@ -3594,7 +3585,7 @@ export class AgentRunService {
   private async continueFromSettledCall(runId: string, settled: CallRecord): Promise<void> {
     const run = await this.store.getRun(runId);
     if (run && hasGraphDriverState(run.driverState)) {
-      if (!this.graph) throw new Error('Persisted graph execution requires its graph adapter');
+      if (!this.graph) throw new Error('持久化的 Graph 执行需要其 Graph 适配器。');
       await this.graph.step(runId);
       return;
     }
@@ -3675,12 +3666,12 @@ export class AgentRunService {
             : settled.result?.termination === 'max-tokens'
               ? 'provider_truncated'
               : 'model_unavailable';
-        await this.failRun(run, code, settled.error?.message ?? 'Model call failed');
+        await this.failRun(run, code, settled.error?.message ?? '模型调用失败。');
         return;
       }
       const response = this.parseModelResponse(settled.result);
       if (!response) {
-        await this.failRun(run, 'internal_error', 'Model receipt carried no parseable response');
+        await this.failRun(run, 'internal_error', '模型回执没有可解析的响应。');
         return;
       }
       await this.applyDriverTransition(state, run.driverVersion, runId, (current) => ({
@@ -3729,7 +3720,7 @@ export class AgentRunService {
       await this.failRun(
         run,
         'unknown_side_effect',
-        'Tool call settled with an unknown external effect; run failed instead of retrying'
+        '工具调用以未知外部效果结束，运行失败而非重试。'
       );
       return;
     }
@@ -3859,7 +3850,7 @@ export class AgentRunService {
 
   /** One optimistic driver-state write; a lost race means someone else advanced. */
   private pinDriver(state: DriverState): DriverState {
-    if (!isDriverState(state)) throw new Error('Agent driver returned invalid state');
+    if (!isDriverState(state)) throw new Error('Agent 驱动返回了无效状态。');
     return {
       ...state,
       strategy: {
@@ -3898,7 +3889,7 @@ export class AgentRunService {
       await this.failRun(
         run,
         'recovery_unavailable',
-        'Restart-only checkpoint belongs to another executor lifetime; the run ends here — continue from standard Session history in a new run'
+        '仅重启（restart-only）检查点属于另一个执行器生命周期，本次运行到此结束；请在标准会话历史中新建运行继续。'
       );
       return false;
     }
@@ -3906,7 +3897,7 @@ export class AgentRunService {
     await this.failRun(
       run,
       'internal_error',
-      'Agent driver version unavailable; refusing strategy drift'
+      'Agent 驱动版本不可用，拒绝策略漂移（strategy drift）。'
     );
     return false;
   }
@@ -3932,7 +3923,7 @@ export class AgentRunService {
     } catch {
       const run = await this.store.getRun(runId);
       if (run?.status === 'running' && run.driverVersion === expectedVersion)
-        await this.failRun(run, 'internal_error', 'Agent driver transition failed');
+        await this.failRun(run, 'internal_error', 'Agent 驱动状态转换失败。');
       return;
     }
     try {
@@ -3943,7 +3934,7 @@ export class AgentRunService {
         level: 'error',
         component: 'agent-runtime',
         name: 'driver.transition_rejected',
-        message: error instanceof Error ? error.message : 'driver transition rejected',
+        message: error instanceof Error ? error.message : '驱动状态转换被拒绝',
         runId
       });
     }
@@ -4111,7 +4102,7 @@ export class AgentRunService {
         level: 'info',
         component: 'agent-runtime',
         name: 'run.steered',
-        message: 'Supplementary input saved for the next tool invocation',
+        message: '已保存补充输入，供下一次工具调用使用。',
         runId
       });
       // Arrival must not advance the run or manufacture another model step.
@@ -4206,8 +4197,8 @@ export class AgentRunService {
             run,
             'recovery_unavailable',
             source === 'expired'
-              ? 'Executor declared restart-only recovery; the interrupted checkpoint is not resumable — continue from standard Session history in a new run'
-              : 'Restart-only checkpoint belongs to another executor lifetime; the run ends here — continue from standard Session history in a new run'
+              ? '执行器声明仅重启（restart-only）恢复，被中断的检查点不可恢复；请在标准会话历史中新建运行继续。'
+              : '仅重启（restart-only）检查点属于另一个执行器生命周期，本次运行到此结束；请在标准会话历史中新建运行继续。'
           );
         }
         return;
@@ -4218,7 +4209,7 @@ export class AgentRunService {
           level: 'warn',
           component: 'agent-runtime',
           name: 'lease.recovered',
-          message: 'Expired lease recovered from the ledger',
+          message: '已从账本恢复过期租约。',
           runId
         });
       }

@@ -14,7 +14,7 @@ import type { ComputeJob, ComputeResult } from './worker-host.js';
 /** One dispatcher for Node workers and native trusted compute hosts. */
 export async function runOfficeCompute(job: ComputeJob): Promise<ComputeResult> {
   if (job.operation === 'validate-image') {
-    if (!job.content) throw new Error('office: image content required');
+    if (!job.content) throw new Error('office：需要图片内容。');
     return { document: job.content, metadata: officePlatform().validateImage(job.content) };
   }
   const format = job.format ?? 'pptx';
@@ -27,7 +27,7 @@ export async function runOfficeCompute(job: ComputeJob): Promise<ComputeResult> 
   if (job.operation === 'create')
     return engine.create(job.title ?? '演示文稿', job.theme ?? '', job.variant);
   const content = job.content;
-  if (!content) throw new Error('office: document content required');
+  if (!content) throw new Error('office：需要文档内容。');
   if (job.operation === 'inspect') {
     if (format === 'pptx' && job.generationSlides)
       return { document: content, metadata: generationSlides(content, baseHost) };
@@ -57,7 +57,7 @@ export async function runOfficeCompute(job: ComputeJob): Promise<ComputeResult> 
       metadata: await engine.render(content, job.target ?? '', baseHost)
     };
   if (job.operation === 'render-pages') {
-    if (format !== 'pdf') throw new Error('Page image rendering requires PDF');
+    if (format !== 'pdf') throw new Error('页面图片渲染需要 PDF 文档。');
     return {
       document: null,
       metadata: await getPdfEngine().renderPages(content, JSON.parse(job.target ?? '{}'))
@@ -68,7 +68,7 @@ export async function runOfficeCompute(job: ComputeJob): Promise<ComputeResult> 
     ...baseHost,
     asset(id: string) {
       const bytes = assets.get(id);
-      if (!bytes) throw new Error('office: asset is not authorized for this invocation');
+      if (!bytes) throw new Error('office：产物未获本次调用授权。');
       return bytes;
     }
   };
@@ -87,5 +87,5 @@ export async function runOfficeCompute(job: ComputeJob): Promise<ComputeResult> 
       host,
       job.singleSlide === undefined ? {} : { singleSlide: job.singleSlide }
     );
-  throw new Error('office: unknown compute operation ' + job.operation);
+  throw new Error('office：未知计算操作 ' + job.operation);
 }

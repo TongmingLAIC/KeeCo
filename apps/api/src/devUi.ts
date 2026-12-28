@@ -40,7 +40,7 @@ function forwardHeaders(source: IncomingHttpHeaders): Record<string, string> {
 export function registerDevUiProxy(app: FastifyInstance, upstream: URL): void {
   const pending = new Set<ClientRequest>();
   app.addHook('preClose', async () => {
-    for (const request of pending) request.destroy(new Error('Development UI proxy closing'));
+    for (const request of pending) request.destroy(new Error('开发 UI 代理正在关闭。'));
   });
   app.route({
     method: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],

@@ -100,7 +100,7 @@ function page<T>(raw: unknown, item: z.ZodType<T>, previous?: string) {
     .object({ items: z.array(item), has_more: z.boolean(), page_token: z.string().optional() })
     .parse(raw);
   if (data.has_more && (!cursor.safeParse(data.page_token).success || data.page_token === previous))
-    throw new Error('invalid Feishu page token');
+    throw new Error('飞书页面 token 无效。');
   return { items: data.items, nextPageToken: data.has_more ? data.page_token! : null };
 }
 
@@ -226,7 +226,7 @@ const operations = [
               'wiki/v2/spaces/get_node?' + new URLSearchParams({ token: id })
             )
           );
-        if (node.node_token !== id) throw new Error('unexpected wiki node');
+        if (node.node_token !== id) throw new Error('意外的 wiki 节点。');
         return node;
       } catch (error) {
         if (error instanceof ConnectorInvokeError && error.code === 'feishu_folder_not_found')
@@ -385,7 +385,7 @@ const operations = [
               input.paragraphs[index]
         )
       )
-        throw new Error('unexpected created blocks');
+        throw new Error('意外的已创建块。');
       return {
         documentId,
         blockIds: result.children.map((block) => block.block_id),

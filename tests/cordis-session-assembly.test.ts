@@ -75,7 +75,7 @@ describe('Cordis session composition (no tool projection)', () => {
             publisher: 'Publisher'
           }
         })
-        .mockRejectedValueOnce(new Error('Bundle installation changed'))
+        .mockRejectedValueOnce(new Error('Bundle 安装已变化。'))
     };
     const resolve = () =>
       resolveSessionPluginComposition(
@@ -95,7 +95,7 @@ describe('Cordis session composition (no tool projection)', () => {
         packageKey: 'consult',
         name: 'Consult'
       });
-      await expect(resolve()).rejects.toThrow('Bundle installation changed');
+      await expect(resolve()).rejects.toThrow('Bundle 安装已变化。');
       expect(owner.compose).toHaveBeenCalledTimes(2);
       expect(catalog).not.toHaveBeenCalled();
     } finally {
@@ -443,7 +443,7 @@ describe('Cordis session composition (no tool projection)', () => {
       const result = await resolve({ value: 'local' });
       expect(result.tools).toEqual([]);
       expect(result.composition[0]?.entry.config).toEqual({ value: 'local' });
-      await expect(resolve({ value: 123 })).rejects.toThrow('configuration invalid');
+      await expect(resolve({ value: 123 })).rejects.toThrow('配置无效');
       expect(application.snapshot()[0]?.session?.config).toEqual({ value: 'default' });
     } finally {
       await application.dispose();

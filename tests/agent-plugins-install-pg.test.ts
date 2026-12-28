@@ -141,16 +141,14 @@ pgSuite('standard plugin PostgreSQL persistence and atomicity', () => {
           pgPluginPlatformStore(pool, () => Promise.resolve({ ...owner, id: newEntityId() })),
           options
         );
-        await expect(reassigned.inspect(actor, install.id)).rejects.toThrow(
-          'owner partition changed'
-        );
+        await expect(reassigned.inspect(actor, install.id)).rejects.toThrow('插件所有者分区已变化');
         const before = await reopened.inspect(actor, install.id);
         expect(before.installation.owner).toEqual(rev.owner);
         await expect(
           store.transactStandard(actor.tenantId, (state) => {
             state.installations[0]!.owner = { kind: 'account', id: newEntityId() };
           })
-        ).rejects.toThrow('Cross-owner');
+        ).rejects.toThrow('插件记录属于其他所有者');
         await expect(
           store.transactStandard(actor.tenantId, (state) => {
             state.installations[0]!.desiredState = 'enabled';

@@ -101,7 +101,7 @@ async function routesWithProvisionedResource(extra?: {
       return {
         refused: {
           code: 'provider_missing',
-          message: 'no interaction provider composed in this profile'
+          message: '此配置未组合交互提供方。'
         }
       };
     }
@@ -135,7 +135,7 @@ async function routesWithProvisionedResource(extra?: {
           viewFacts: async () => ({
             viewTransports: [],
             available: false,
-            availabilityReason: 'no interaction provider composed in this profile',
+            availabilityReason: '此配置未组合交互提供方。',
             grantedPresentation: new Set<string>(),
             fence: 0
           }),

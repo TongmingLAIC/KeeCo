@@ -34,7 +34,7 @@ export async function installedSkillGuide(
   const supply = provider.supply;
   const pkg = standardPluginCatalogEntry(supply, [], supply);
   const guide = pkg.contents?.skills.find((skill) => skill.linkComponent === provider.memberKey);
-  if (!guide?.instruction) throw new Error('Missing shipped skill guide: ' + provider.memberKey);
+  if (!guide?.instruction) throw new Error('缺少内置技能指南：' + provider.memberKey);
 
   const text = assetLocalization({
     name: { zh: guide.name['zh-CN'], en: guide.name.en },

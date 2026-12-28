@@ -29,7 +29,7 @@ for (const { id, name, owner } of companionEntries) {
   const root =
     Object.hasOwn(hostBundles, owner) && hostBundles[owner as keyof typeof hostBundles].entries[0];
   const key = coordinate(id, name);
-  if (!root || companionRoots.has(key)) throw new Error('Invalid companion entry: ' + id);
+  if (!root || companionRoots.has(key)) throw new Error('伴随条目无效：' + id);
   companionRoots.set(key, root);
 }
 

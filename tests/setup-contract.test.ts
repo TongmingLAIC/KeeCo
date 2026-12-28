@@ -123,7 +123,7 @@ it('selects the requested development profile before starting services', () => {
     expect(result.status).toBe(1);
     return result.stderr;
   };
-  expect(run(['web'])).toContain('Configuration unavailable');
+  expect(run(['web'])).toContain('配置不可用');
   expect(run(['web', '--config', 'config/web.local.yaml'])).toContain(
     'Configure an independent PostgreSQL database'
   );

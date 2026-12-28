@@ -424,7 +424,7 @@ describePg('automation durable owner-scoped work', () => {
       drained = true;
     });
     expect(dispatcher.close()).toBe(close);
-    await expect(dispatcher.runOnce()).rejects.toThrow('自动化服务已关闭。');
+    await expect(dispatcher.runOnce()).rejects.toThrow('自动化调度器已关闭。');
     expect(drained).toBe(false);
     unblock();
     await running;

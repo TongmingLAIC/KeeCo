@@ -603,7 +603,7 @@ export function registerReferenceContributor(
         ...(assembly.signal ? [assembly.signal] : [])
       ]);
       const timer = setTimeout(
-        () => deadline.abort(new Error('Context retrieval timed out')),
+        () => deadline.abort(new Error('上下文获取超时。')),
         options.timeoutMs ?? 10_000
       );
       let onAbort: (() => void) | undefined;
@@ -653,7 +653,7 @@ export function registerReferenceContributor(
           `context contributor ${contributor.id} (v${contributor.version}) failed; ${options.required ? 'required assembly refused' : 'reference skipped'}`
         );
         if (options.required)
-          throw new Error(`required context contributor ${contributor.id} failed`, {
+          throw new Error(`必需的上下文贡献者 ${contributor.id} 失败。`, {
             cause: error
           });
         // C-2: an optional skip is never a silent empty contribution — the
@@ -673,7 +673,7 @@ export function registerReferenceContributor(
   });
   return ctx.effect(
     () => () => {
-      lifetime.abort(new Error('Context contributor released'));
+      lifetime.abort(new Error('上下文贡献者已释放。'));
       dispose();
     },
     `context-retrieval:${contributor.id}`
@@ -819,7 +819,7 @@ export function measureAssembly(assembly: {
 
 function systemPrompt(ctx: Context): SystemPrompt {
   const systemPrompt = ctx.get('systemPrompt') as SystemPrompt | undefined;
-  if (!systemPrompt) throw new Error('generation has no live system prompt registry');
+  if (!systemPrompt) throw new Error('代次没有活跃的系统提示注册表。');
   return systemPrompt;
 }
 

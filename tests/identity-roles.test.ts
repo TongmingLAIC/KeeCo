@@ -1332,7 +1332,7 @@ describe('review round R6: transaction and concurrency guarantees', () => {
         roleIds: [await stack.roleId('member')],
         tx: foreign
       })
-    ).rejects.toThrow(/handle/);
+    ).rejects.toThrow('需要事务句柄');
     await expect(
       stack.audit.record(
         {
@@ -1346,7 +1346,7 @@ describe('review round R6: transaction and concurrency guarantees', () => {
         },
         foreign
       )
-    ).rejects.toThrow(/handle/);
+    ).rejects.toThrow('需要事务句柄');
     expect((await stack.users.getUser('alice'))?.roles).toEqual(['member']);
     expect(await stack.auditEntries()).toEqual([]);
   });

@@ -985,7 +985,7 @@ export class AgentRunBridge {
     try {
       if (this.closing) throw new Error('run_bridge_closed');
       const registry = this.generation.internalContext().get('agents') as AgentRegistry | undefined;
-      if (!registry) throw new Error('generation has no live agent registry');
+      if (!registry) throw new Error('代次没有活跃的 Agent 注册表。');
       // R01.2: run-scoped composition (skills) installs through the
       // unpublished setup — everything exists before either creation
       // announcement; a failed load rolls the scope back without publishing.
@@ -1746,7 +1746,7 @@ export class AgentRunBridge {
         if (input.sessionContext?.sections.length) {
           const prompt = agentCtx.get('systemPrompt') as
             import('@keeco/harness/runtime/context').SystemPrompt | undefined;
-          if (!prompt) throw new Error('Session context requires the native prompt registry');
+          if (!prompt) throw new Error('会话上下文需要原生提示注册表。');
           const snapshot = input.sessionContext;
           prompt.context({
             name:
@@ -1790,7 +1790,7 @@ export class AgentRunBridge {
         if (loaded.length === 0) return;
         const systemPrompt = agentCtx.get('systemPrompt') as
           import('@keeco/harness/runtime/context').SystemPrompt | undefined;
-        if (!systemPrompt) throw new Error('Pinned skills require the native prompt registry');
+        if (!systemPrompt) throw new Error('固定技能需要原生提示注册表。');
         const trusted: string[] = [];
         const references: {
           revisionId: string;
@@ -3669,7 +3669,7 @@ function attachDurableDispatch(
           throw new LlmError(failure.message, failure.code, failure);
         }
         if (receipt.outcome === 'failed' || receipt.outcome === 'external-unknown')
-          throw new Error(receipt.reason ?? 'replayed dispatch failure');
+          throw new Error(receipt.reason ?? '重放的派发失败');
         yield { type: 'finish', reason: result.finish ?? ({ kind: 'stop' } as FinishReason) };
         return;
       }
@@ -4136,13 +4136,13 @@ function attachDurableDispatch(
             receiptOf(
               'failed',
               assembler.result(),
-              'stream ended without a finish chunk',
+              '流在 finish 块之前结束。',
               usage !== undefined ? usageChunkToUsage(usage) : undefined,
               assembler.receiptBlocks()
             )
           );
           receiptRecorded = true;
-          throw new Error(`dispatch ${callId} ended without a finish chunk`);
+          throw new Error(`派发 ${callId} 结束时缺少 finish 块。`);
         }
       } catch (error) {
         streamThrew = true;
@@ -4263,7 +4263,7 @@ function attachDurableDispatch(
             receiptOf(
               options.signal?.aborted ? 'cancelled' : 'failed',
               assembler.result(),
-              'stream consumer closed before a finish chunk',
+              '流消费者在 finish 块之前关闭。',
               usage !== undefined ? usageChunkToUsage(usage) : undefined,
               assembler.receiptBlocks()
             )

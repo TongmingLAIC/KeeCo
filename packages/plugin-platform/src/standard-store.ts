@@ -306,7 +306,7 @@ function validateState(
       field !== 'audits' &&
       state[field].some((row) => !row.owner || pluginOwnerKey(row.owner) !== ownerKey)
     )
-      throw new StandardPluginError('conflict', 'Cross-owner plugin record');
+      throw new StandardPluginError('conflict', '插件记录属于其他所有者。');
     if (new Set(rows.map(recordId)).size !== rows.length)
       throw new StandardPluginError('conflict', '存在重复的插件标识。');
     if (
@@ -403,7 +403,7 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
         row['tenant_id'] !== tenantId ||
         (row['owner_key'] !== null && row['owner_key'] !== ownerKey)
       )
-        throw new StandardPluginError('conflict', 'Plugin owner partition changed');
+        throw new StandardPluginError('conflict', '插件所有者分区已变化。');
     const row = rows[0];
     return row && { ownerKey: text(row['owner_key']), revision: Number(row['revision']) };
   }
@@ -489,7 +489,7 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
     const ownerFor = (packageId: string): PluginOwner => {
       const owner = owners.get(packageId);
       if (!owner || pluginOwnerKey(owner) !== ownerKey)
-        throw new StandardPluginError('conflict', 'Plugin owner partition changed');
+        throw new StandardPluginError('conflict', '插件所有者分区已变化。');
       return owner;
     };
     const created = (a: Row, b: Row) =>
@@ -593,7 +593,7 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
         tenantId
       ]);
       const partition = await this.partition(tx, tenantId, ownerKey);
-      if (!partition) throw new StandardPluginError('conflict', 'Plugin owner partition changed');
+      if (!partition) throw new StandardPluginError('conflict', '插件所有者分区已变化。');
       if (partition.ownerKey === null)
         await tx.query(
           'UPDATE plugin_standard_tenants SET owner_key = ? WHERE tenant_id = ? AND owner_key IS NULL',
@@ -828,7 +828,7 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
     const ownerKey = pluginOwnerKey(await this.ownerOf(tenantId));
     const partition = await this.partition(this.engine, tenantId, ownerKey);
     if (partition?.ownerKey !== ownerKey)
-      throw new StandardPluginError('conflict', 'Plugin owner partition changed');
+      throw new StandardPluginError('conflict', '插件所有者分区已变化。');
     return {
       sql: `SELECT tenant_id FROM plugin_component_admissions WHERE tenant_id = ?
         AND installation_id = ? AND package_id = ? AND control_version = ? AND component_id = ?

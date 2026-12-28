@@ -99,7 +99,7 @@ describe('core capability plugins use existing authorities', () => {
     await started.promise;
     const closing = host.close();
     expect(host.released).toBe(false);
-    await expect(host.store.checkReady()).rejects.toThrow('closed');
+    await expect(host.store.checkReady()).rejects.toThrow('Document 插件已关闭。');
     finish.release();
     await work;
     await closing;
@@ -253,10 +253,10 @@ describe('core capability plugins use existing authorities', () => {
     expect(await outbox.pendingCount()).toBe(1);
     await host.close();
     expect(host.released).toBe(true);
-    await expect(host.meter!.record(event)).rejects.toThrow('closed');
+    await expect(host.meter!.record(event)).rejects.toThrow('预算插件已关闭。');
     await expect(
       host.quota.checkRequest({ tenantId: 'tenant', subject: 'model', limit: 1, windowMs: 1000 })
-    ).rejects.toThrow('closed');
+    ).rejects.toThrow('预算插件已关闭。');
   });
 
   it('drains admitted metering and enforces tenant-scoped atomic rate budgets', async () => {
@@ -324,7 +324,9 @@ describe('core capability plugins use existing authorities', () => {
     )) as { documentId: string };
     await document.dispose();
     await vi.waitFor(() => expect(original.released).toBe(true));
-    await expect(original.invoke(actor, 'capabilities', '{}', '')).rejects.toThrow('closed');
+    await expect(original.invoke(actor, 'capabilities', '{}', '')).rejects.toThrow(
+      'Office Cordis 插件已关闭。'
+    );
     await ctx.plugin(createDocumentPlugin(store));
     await vi.waitFor(() => expect(ctx.office).toBeDefined());
     expect((await ctx.document.store.readDocument(actor, created.documentId, 0)).version).toBe(1);

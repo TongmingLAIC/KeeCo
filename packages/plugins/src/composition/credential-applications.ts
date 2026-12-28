@@ -19,7 +19,7 @@ for (const application of credentialApplications) {
   const { sourceIdentity, sourceKey, revision } = application.description();
   const source = JSON.stringify([sourceIdentity, sourceKey, revision]);
   if (!providerId || providers.has(providerId) || sources.has(source))
-    throw new Error('Conflicting credential application: ' + providerId);
+    throw new Error('凭据应用冲突：' + providerId);
   providers.add(providerId);
   sources.add(source);
 }

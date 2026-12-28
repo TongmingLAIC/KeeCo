@@ -402,6 +402,6 @@ describePg('legacy usage import rehearsal (PostgreSQL)', () => {
         targetSchema: schemaName,
         tenantId: TENANT
       })
-    ).rejects.toThrow('Invalid identifier');
+    ).rejects.toThrow('标识符无效');
   });
 });

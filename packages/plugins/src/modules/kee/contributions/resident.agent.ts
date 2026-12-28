@@ -19,7 +19,7 @@ const resident: ResidentAgentDefinition<AgentSpec> = {
       !('definition' in root.asset) ||
       !root.resource.metadata.version
     )
-      throw new Error('Bundled resident Agent definition missing');
+      throw new Error('缺少内置常驻 Agent 定义。');
     const skills = [...assembly.parts.values()].flatMap((part) =>
       part.asset.kind === 'Skill'
         ? [
