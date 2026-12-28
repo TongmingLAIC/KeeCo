@@ -115,10 +115,10 @@ export function registerArtifactRoutes(app: FastifyInstance, options: ArtifactRo
     const expectedDigest =
       typeof headers['x-expected-digest'] === 'string' ? headers['x-expected-digest'] : undefined;
     if (name.trim() === '') {
-      return fail(reply, request, 400, 'artifact_invalid', 'x-artifact-name header is required');
+      return fail(reply, request, 400, 'artifact_invalid', '需要提供 x-artifact-name 请求头。');
     }
     if (request.body === undefined || request.body === null) {
-      return fail(reply, request, 400, 'artifact_invalid', 'request body bytes are required');
+      return fail(reply, request, 400, 'artifact_invalid', '请求正文不能为空。');
     }
     try {
       const { record, replayed } = await service.put({

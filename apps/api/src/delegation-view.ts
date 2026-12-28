@@ -56,7 +56,7 @@ function parseQuery<T>(
 ): T | undefined {
   const parsed = schema.safeParse(query);
   if (!parsed.success) {
-    reply.code(400).send(invalid(request, 'Invalid delegation view query'));
+    reply.code(400).send(invalid(request, '委派视图查询无效。'));
     return undefined;
   }
   return parsed.data;
