@@ -98,7 +98,7 @@ describe('bounded document revision metadata batches', () => {
     await Promise.resolve();
     const close = host.close();
     expect(host.released).toBe(false);
-    await expect(host.store.readCurrentMetadataMany!(actor, [])).rejects.toThrow('closed');
+    await expect(host.store.readCurrentMetadataMany!(actor, [])).rejects.toThrow('Document 插件已关闭。');
     finish([]);
     await pending;
     await close;
@@ -197,7 +197,7 @@ describe('bounded document revision metadata batches', () => {
     await Promise.resolve();
     const close = host.close();
     expect(host.released).toBe(false);
-    await expect(host.store.readRevisionMetadataMany!(actor, [])).rejects.toThrow('closed');
+    await expect(host.store.readRevisionMetadataMany!(actor, [])).rejects.toThrow('Document 插件已关闭。');
     finish([]);
     await pending;
     await close;
