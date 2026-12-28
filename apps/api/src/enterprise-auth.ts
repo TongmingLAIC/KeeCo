@@ -183,11 +183,9 @@ export function registerEnterpriseAuthRoutes(
         extraConfig
       ]);
     } catch {
-      return reply
-        .code(500)
-        .send({
-          error: { code: 'update_failed', message: '保存服务提供商设置失败，请稍后重试。' }
-        });
+      return reply.code(500).send({
+        error: { code: 'update_failed', message: '保存服务提供商设置失败，请稍后重试。' }
+      });
     }
     const row = (await store.get(actor.tenantId, provider))!;
     return reply.send(await bindingView(row));
