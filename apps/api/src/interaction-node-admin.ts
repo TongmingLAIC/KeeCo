@@ -152,6 +152,14 @@ export function registerInteractionNodeAdminRoutes(
       now: now()
     });
     if (consumed.status === 'refused') {
+      if (consumed.reason === 'node_id_conflict') {
+        return reply.code(409).send({
+          error: {
+            code: 'node_id_conflict',
+            message: '该节点标识已被占用，请使用新的节点标识重新配对。'
+          }
+        });
+      }
       // Expired codes answer 410 (gone for good); unknown codes 404 — a
       // probing caller learns nothing about OTHER codes that may exist.
       const status = consumed.reason === 'pairing_expired' ? 410 : 404;
