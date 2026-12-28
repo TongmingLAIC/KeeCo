@@ -184,7 +184,12 @@ test('renders a persisted E11:F14 chart beside the cells with visible chart pixe
         return Math.abs(bounds!.x - start.x - 50) + Math.abs(bounds!.y - start.y - 30);
       })
       .toBeLessThan(3);
-    const moved = (await chart.boundingBox())!;
+    const worksheetPosition = (image: Element) => {
+      const bounds = image.getBoundingClientRect();
+      const canvas = image.closest('.office-sheet-canvas')!.getBoundingClientRect();
+      return { x: bounds.x - canvas.x, y: bounds.y - canvas.y };
+    };
+    const moved = await chart.evaluate(worksheetPosition);
     await page.reload();
     const reloaded = page.getByRole('img', { name: 'Chart 1', exact: true });
     await reloaded.waitFor();
@@ -195,8 +200,8 @@ test('renders a persisted E11:F14 chart beside the cells with visible chart pixe
     await page.getByRole('menuitem', { name: '50%', exact: true }).click();
     await expect
       .poll(async () => {
-        const bounds = await reloaded.boundingBox();
-        return Math.abs(bounds!.x - moved.x) + Math.abs(bounds!.y - moved.y);
+        const bounds = await reloaded.evaluate(worksheetPosition);
+        return Math.abs(bounds.x - moved.x) + Math.abs(bounds.y - moved.y);
       })
       .toBeLessThan(3);
     const beforeCancel = (await reloaded.boundingBox())!;
