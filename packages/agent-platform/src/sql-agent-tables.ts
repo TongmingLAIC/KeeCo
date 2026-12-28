@@ -797,10 +797,7 @@ export const agentRowInserts = {
   constructionInput: (input: ConstructionInput): EngineStatement => {
     const payload = marshalConstructionSource(input.source);
     if (constructionPayloadDigest(payload) !== input.sourceDigest)
-      throw new AgentPlatformError(
-        'construction_invalid',
-        'construction input payload digest mismatch'
-      );
+      throw new AgentPlatformError('construction_invalid', '构建输入载荷摘要不一致。');
     return insert(agentConstructionInputsTable, {
       id: input.id,
       tenant_id: input.tenantId,

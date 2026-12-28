@@ -62,7 +62,7 @@ it('does not open or advertise a memory library without its owner', async () => 
   expect(resolveActor).not.toHaveBeenCalled();
   await expect(
     api.readMemoryLibrary(session, actor, 'id', { view: 'graph' }, 'trusted-local')
-  ).rejects.toThrow('Library not found');
+  ).rejects.toThrow('未找到该记忆库。');
 });
 
 it('boots local MCP sharing without memory, external agents or interaction drivers', async () => {

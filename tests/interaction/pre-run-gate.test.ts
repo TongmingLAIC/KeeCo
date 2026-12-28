@@ -249,7 +249,7 @@ describe('createLedgerPreRunFacts (ledger adapter)', () => {
     expect(offline).toEqual({
       ok: false,
       code: 'precondition_node_offline',
-      message: 'the local interaction provider is not composed in this process',
+      message: '当前进程未组合本机交互提供方。',
       recovery: 'reconfigure'
     });
   });
@@ -259,7 +259,7 @@ describe('createLedgerPreRunFacts (ledger adapter)', () => {
     expect(await bare.nodeOnline('node-remote')).toEqual({
       ok: false,
       code: 'precondition_node_offline',
-      message: 'unknown node node-remote: no local provider and no remote node registry composed',
+      message: '未知节点 node-remote：当前未组合本机提供方和远端节点注册表。',
       recovery: 'reconfigure'
     });
     const withRegistry = ledgerFacts(storeWith([]), directoryOf([]), {
@@ -270,7 +270,7 @@ describe('createLedgerPreRunFacts (ledger adapter)', () => {
     expect(down).toEqual({
       ok: false,
       code: 'precondition_node_offline',
-      message: 'node node-down has no live control session',
+      message: '节点 node-down 没有活跃的控制会话。',
       recovery: 'retry'
     });
     // A registry that itself throws fails closed (offline), never guesses.
@@ -291,7 +291,7 @@ describe('createLedgerPreRunFacts (ledger adapter)', () => {
     const expected = {
       ok: false,
       code: 'precondition_run_dead',
-      message: 'the owning run is not live',
+      message: '所属任务当前未在运行。',
       recovery: 'reconfigure'
     };
     expect(await facts.runAuthority(dead.id)).toEqual(expected);
@@ -312,7 +312,7 @@ describe('createLedgerPreRunFacts (ledger adapter)', () => {
     expect(await stale.runAuthority(run.id)).toEqual({
       ok: false,
       code: 'precondition_login_expired',
-      message: 'the driving login is no longer valid — request a human takeover',
+      message: '当前登录已失效，请申请人工接管。',
       recovery: 'takeover'
     });
     // With the proof live the same run passes authority.
@@ -335,7 +335,7 @@ describe('createLedgerPreRunFacts (ledger adapter)', () => {
     expect(await facts.runAuthority(orphan.id)).toEqual({
       ok: false,
       code: 'precondition_authorization_revoked',
-      message: 'the run principal cannot be resolved to an authoritative account',
+      message: '无法将任务主体解析为权威账号。',
       recovery: 'reconfigure'
     });
     const verdict = await facts.runAuthority(revoked.id);
@@ -385,7 +385,7 @@ describe('createLedgerPreRunFacts (ledger adapter)', () => {
     expect(await facts.runBudget(exhausted.id)).toEqual({
       ok: false,
       code: 'precondition_budget_exhausted',
-      message: 'the run call budget is exhausted (10/10 calls)',
+      message: '任务调用次数已用尽（10/10 次）。',
       recovery: 'reconfigure'
     });
     expect(await facts.runBudget(oneLeft.id)).toEqual({ ok: true });
@@ -402,7 +402,7 @@ describe('createLedgerPreRunFacts (ledger adapter)', () => {
     expect(await facts.runBudget(pastDeadline.id)).toEqual({
       ok: false,
       code: 'precondition_deadline_passed',
-      message: 'the run deadline has passed',
+      message: '任务已超过截止时间。',
       recovery: 'reconfigure'
     });
   });

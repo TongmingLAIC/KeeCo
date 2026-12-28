@@ -137,7 +137,7 @@ export class ModelConfigSyncDomain implements SyncDomainPort<ModelConfigSyncItem
     if (frozen) {
       watermarkValue = Number(frozen.watermark);
       if (!Number.isFinite(watermarkValue))
-        throw new SyncError('sync_cursor_invalid', 400, 'Snapshot cursor watermark is invalid');
+        throw new SyncError('sync_cursor_invalid', 400, '快照游标水位无效。');
       position = frozen.position;
       snapshotId = frozen.snapshotId ?? snapshotIdFor(scope, watermarkValue);
     } else {
@@ -182,11 +182,11 @@ export class ModelConfigSyncDomain implements SyncDomainPort<ModelConfigSyncItem
     request: SyncPageRequest
   ): Promise<SyncIncrementalPage<ModelConfigSyncItem>> {
     if (request.cursor === null)
-      throw new SyncError('sync_cursor_unknown', 409, 'Incremental sync needs a baseline cursor');
+      throw new SyncError('sync_cursor_unknown', 409, '增量同步需要基线游标。');
     const cursor = decodeCursor(request.cursor);
     const watermark = Number(cursor.watermark);
     if (!Number.isFinite(watermark))
-      throw new SyncError('sync_cursor_invalid', 400, 'Cursor watermark is invalid');
+      throw new SyncError('sync_cursor_invalid', 400, '游标水位无效。');
     const through = await this.window.through();
     const { sql, params } = this.pageSql(scope, { through, after: parsePosition(cursor.position) });
     const rows = await this.query(sql, [...params, Math.max(1, request.limit)]);

@@ -209,7 +209,7 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
       expect(await f.graph.interactions.signal('t', 'execution', 'owner', body)).toEqual(first);
       await expect(
         f.graph.interactions.signal('other', 'execution', 'owner', body)
-      ).rejects.toThrow('Execution not found');
+      ).rejects.toThrow('未找到此执行。');
       await expect(
         f.graph.interactions.signal('t', 'execution', 'owner', {
           ...body,
@@ -232,7 +232,7 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
       const body = { waitSubscriptionId: wait['id'], answer: 'yes', expectedVersion: 1 };
       await expect(
         f.graph.interactions.signal('t', 'execution', 'owner', { ...body, answer: 'bad' }, true)
-      ).rejects.toThrow('outside');
+      ).rejects.toThrow('不在声明的选项内');
       await f.graph.interactions.signal('t', 'execution', 'owner', body, true);
       await f.makeService().recover();
       expect((await f.store.getRun(f.run.id))?.status).toBe('succeeded');
@@ -267,7 +267,7 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
         });
         await expect(
           f.graph.interactions.decide('t', 'intruder', String(task['id']), body)
-        ).rejects.toThrow('not a declared approver');
+        ).rejects.toThrow('不是声明的审批人');
         const decided = await f.graph.interactions.decide(
           't',
           'reviewer',
@@ -414,7 +414,7 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
           ...body,
           expectedFenceToken: 999
         })
-      ).rejects.toThrow('changed');
+      ).rejects.toThrow('已变化');
       expect(
         (await f.graph.interactions.resolveEffect('t', 'execution', 'operator', body))['created']
       ).toBe(true);

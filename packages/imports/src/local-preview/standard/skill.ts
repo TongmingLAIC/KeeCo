@@ -23,19 +23,19 @@ export function parseAgentSkill(
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
-    throw new Error('SKILL.md must be UTF-8');
+    throw new Error('SKILL.md 必须是 UTF-8 编码。');
   }
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/.exec(text);
-  if (!match) throw new Error('SKILL.md requires YAML frontmatter');
+  if (!match) throw new Error('SKILL.md 需要 YAML frontmatter。');
   const doc = parseDocument(match[1]!, { uniqueKeys: true });
-  if (doc.errors.length || doc.warnings.length) throw new Error('Invalid SKILL.md YAML');
+  if (doc.errors.length || doc.warnings.length) throw new Error('SKILL.md 的 YAML 无效。');
   let metadata: unknown;
   try {
     metadata = doc.toJS({ maxAliasCount: 32 });
   } catch {
-    throw new Error('Invalid SKILL.md YAML aliases');
+    throw new Error('SKILL.md 的 YAML 别名无效。');
   }
-  if (!isObject(metadata)) throw new Error('Skill frontmatter must be a mapping');
+  if (!isObject(metadata)) throw new Error('技能 frontmatter 必须是映射。');
   const name = metadata['name'];
   if (
     typeof name !== 'string' ||
@@ -43,7 +43,7 @@ export function parseAgentSkill(
     !STANDARD_SKILL_NAME_PATTERN.test(name) ||
     (directoryName !== undefined && name !== directoryName)
   ) {
-    throw new Error('Skill name must match its directory and naming constraints');
+    throw new Error('技能名称必须与其目录及命名约束一致。');
   }
   const description = metadata['description'];
   if (
@@ -51,23 +51,23 @@ export function parseAgentSkill(
     description.trim().length === 0 ||
     [...description].length > 1024
   )
-    throw new Error('Invalid skill description');
+    throw new Error('技能描述无效。');
   for (const key of ['license', 'compatibility', 'allowed-tools']) {
     if (key in metadata && typeof metadata[key] !== 'string')
-      throw new Error(`Invalid skill ${key}`);
+      throw new Error(`技能字段 ${key} 无效。`);
   }
   const compatibility = metadata['compatibility'];
   if (
     typeof compatibility === 'string' &&
     (compatibility.length === 0 || [...compatibility].length > 500)
   )
-    throw new Error('Invalid skill compatibility');
+    throw new Error('技能兼容性声明无效。');
   if (
     'metadata' in metadata &&
     (!isObject(metadata['metadata']) ||
       Object.values(metadata['metadata']).some((v) => typeof v !== 'string'))
   )
-    throw new Error('Skill metadata must map strings to strings');
+    throw new Error('技能 metadata 必须是字符串到字符串的映射。');
   return {
     kind: 'agent-skill',
     name,
@@ -84,9 +84,9 @@ function skillFrontmatter(text: string) {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
   if (!match) return {};
   const doc = parseDocument(match[1]!, { uniqueKeys: true });
-  if (doc.errors.length || doc.warnings.length) throw new Error('Invalid SKILL.md YAML');
+  if (doc.errors.length || doc.warnings.length) throw new Error('SKILL.md 的 YAML 无效。');
   const metadata: unknown = doc.toJS({ maxAliasCount: 32 });
-  if (!isObject(metadata)) throw new Error('Skill frontmatter must be a mapping');
+  if (!isObject(metadata)) throw new Error('技能 frontmatter 必须是映射。');
   return metadata;
 }
 
@@ -98,8 +98,7 @@ export function readSkillLocalization(text: string) {
 export function skillInvocationMetadata(text: string) {
   const data = skillFrontmatter(text);
   for (const key of ['disable-model-invocation', 'user-invocable'])
-    if (key in data && typeof data[key] !== 'boolean')
-      throw new Error('Invalid skill invocation control');
+    if (key in data && typeof data[key] !== 'boolean') throw new Error('技能调用控制声明无效。');
   return {
     ...(typeof data.name === 'string' ? { invocationName: data.name } : {}),
     invocation: {

@@ -111,7 +111,7 @@ function sendHubError(error: unknown, reply: FastifyReply): FastifyReply {
           : 400;
     return fail(reply, error.code, error.message, status);
   }
-  return fail(reply, 'hub_unavailable', 'Skill hub service is unavailable.', 503);
+  return fail(reply, 'hub_unavailable', '技能社区服务暂不可用，请稍后重试。', 503);
 }
 
 function acquisitionWire(record: HubAcquisitionRecord, token?: string): Record<string, unknown> {
@@ -178,7 +178,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
   const requireClient = (tenantId: string): SkillHubClient => {
     const client = clientFor(tenantId);
     if (client === null)
-      throw new SkillHubError('hub_source_not_configured', 'No hub source is configured.');
+      throw new SkillHubError('hub_source_not_configured', '尚未配置技能社区来源。');
     return client;
   };
 
@@ -192,7 +192,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
   const requireAcquisitions = (tenantId: string): SkillHubAcquisitionService => {
     const acquisitions = acquisitionsFor(tenantId);
     if (acquisitions === null)
-      throw new SkillHubError('hub_source_not_configured', 'Skill hub acquisition is unavailable.');
+      throw new SkillHubError('hub_source_not_configured', '技能社区获取服务暂不可用。');
     return acquisitions;
   };
 
@@ -235,11 +235,11 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
   app.get('/api/v1/skills/hub/sources', async (request, reply) => {
     try {
       const actor = await requireActor(request, READ);
-      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      if (!actor) return fail(reply, 'skill_unauthorized', '请先登录。', 401);
       const client = clientFor(actor.tenantId);
       const sources = client?.listSources() ?? [];
       if (sources.length === 0)
-        return fail(reply, 'hub_source_not_configured', 'No hub source is configured.', 404);
+        return fail(reply, 'hub_source_not_configured', '尚未配置技能社区来源。', 404);
       return reply.send({
         data: sources.map((source) => ({
           key: source.key,
@@ -258,7 +258,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
   app.post('/api/v1/skills/hub/search', async (request, reply) => {
     try {
       const actor = await requireActor(request, READ);
-      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      if (!actor) return fail(reply, 'skill_unauthorized', '请先登录。', 401);
       const parsed = z
         .strictObject({
           sourceKey: z.string().min(1).max(64),
@@ -272,8 +272,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
           assetTagIds: z.array(z.string().min(1).max(64)).max(20).optional()
         })
         .safeParse(request.body);
-      if (!parsed.success)
-        return fail(reply, 'hub_invalid_request', 'Search request is invalid.', 400);
+      if (!parsed.success) return fail(reply, 'hub_invalid_request', '搜索请求无效。', 400);
       await requireSourceAccess(request, parsed.data.sourceKey);
       const installed = await installedIndex(actor.tenantId, parsed.data.sourceKey);
       const page = await requireClient(actor.tenantId).search(parsed.data.sourceKey, {
@@ -306,7 +305,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
   app.get('/api/v1/skills/hub/:sourceKey/items/:remoteAssetId', async (request, reply) => {
     try {
       const actor = await requireActor(request, READ);
-      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      if (!actor) return fail(reply, 'skill_unauthorized', '请先登录。', 401);
       const params = request.params as { sourceKey: string; remoteAssetId: string };
       await requireSourceAccess(request, params.sourceKey);
       const [detail, installed] = await Promise.all([
@@ -329,12 +328,11 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
     async (request, reply) => {
       try {
         const actor = await requireActor(request, READ);
-        if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+        if (!actor) return fail(reply, 'skill_unauthorized', '请先登录。', 401);
         const params = request.params as { sourceKey: string; remoteAssetId: string };
         const query = request.query as { version?: string };
         const version = (query.version ?? '').trim();
-        if (version === '')
-          return fail(reply, 'hub_invalid_request', 'A concrete version is required.', 400);
+        if (version === '') return fail(reply, 'hub_invalid_request', '请指定具体版本。', 400);
         await requireSourceAccess(request, params.sourceKey);
         // The download URL never reaches the browser; acquisition goes
         // through the server-side preview/confirm exchange.
@@ -362,13 +360,13 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
   app.get('/api/v1/skills/hub/:sourceKey/items/:remoteAssetId/file', async (request, reply) => {
     try {
       const actor = await requireActor(request, READ);
-      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      if (!actor) return fail(reply, 'skill_unauthorized', '请先登录。', 401);
       const params = request.params as { sourceKey: string; remoteAssetId: string };
       const query = request.query as { version?: string; path?: string };
       const version = (query.version ?? '').trim();
       const path = (query.path ?? '').trim();
       if (version === '' || path === '')
-        return fail(reply, 'hub_invalid_request', 'Version and path are required.', 400);
+        return fail(reply, 'hub_invalid_request', '缺少版本和文件路径。', 400);
       await requireSourceAccess(request, params.sourceKey);
       const preview = await requireClient(actor.tenantId).filePreview(
         params.sourceKey,
@@ -421,14 +419,9 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
       const actor = await requireActor(request, WRITE);
       const ownerId = actor?.accountId ?? actor?.ownerId;
       if (!actor || !ownerId)
-        return fail(
-          reply,
-          'skill_forbidden',
-          'An authenticated account with publication permission is required.',
-          403
-        );
+        return fail(reply, 'skill_forbidden', '需要已登录且具有发布权限的账号。', 403);
       if (!options.contributions)
-        return fail(reply, 'hub_artifact_unavailable', 'Skill publication is unavailable.', 503);
+        return fail(reply, 'hub_artifact_unavailable', '技能发布服务暂不可用。', 503);
       const parsed = z
         .strictObject({
           sourceKey: z.string().min(1).max(64),
@@ -456,8 +449,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
           confirm: z.boolean().default(false)
         })
         .safeParse(request.body);
-      if (!parsed.success)
-        return fail(reply, 'hub_invalid_request', 'Publication fields are invalid.', 400);
+      if (!parsed.success) return fail(reply, 'hub_invalid_request', '发布信息无效。', 400);
       const input = parsed.data;
       if (input.sourceKey === 'community' && input.token)
         return fail(reply, 'community_authorization_required', '请通过灵玑社区授权后投稿。', 403);
@@ -489,7 +481,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
               )
         );
       if (!identity.canPublish || !identity.token.scopes.includes('skills:publish'))
-        return fail(reply, 'hub_forbidden', 'The community token cannot publish skills.', 403);
+        return fail(reply, 'hub_forbidden', '该社区令牌没有发布技能的权限。', 403);
       const prior = await options.contributions.store.get(
         actor.tenantId,
         ownerId,
@@ -525,10 +517,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
             identity.user.id
           ));
         if (!previous || previous.reviewStatus !== 'rejected')
-          throw new SkillHubError(
-            'hub_source_conflict',
-            'This version was already submitted with different content.'
-          );
+          throw new SkillHubError('hub_source_conflict', '该版本已提交过不同的内容。');
       }
       const acquisition = await (
         linked ? acquisitionsFor(actor.tenantId) : requireAcquisitions(actor.tenantId)
@@ -548,7 +537,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
           ? await linked.service.skillSource(linked.actor, forkOfSkillId)
           : await requireClient(actor.tenantId).detail(input.sourceKey, forkOfSkillId);
         if (source.stale)
-          throw new SkillHubError('hub_unreachable', 'Fresh source ownership is required.');
+          throw new SkillHubError('hub_unreachable', '来源归属信息已过期，请刷新后重试。');
         if (source.ownerId === identity.user.id) {
           remoteAssetId = source.remoteAssetId;
           slug = source.key ?? slug;
@@ -559,12 +548,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
         forkOfVersion = undefined;
       }
       if (forkOfSkillId && !forkOfVersion)
-        return fail(
-          reply,
-          'hub_invalid_request',
-          'The source skill version is required for a fork.',
-          400
-        );
+        return fail(reply, 'hub_invalid_request', '派生技能需要提供来源技能版本。', 400);
       const exported = await exportCommunitySkill({
         ...options.contributions,
         tenantId: actor.tenantId,
@@ -663,7 +647,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
   app.post('/api/v1/skills/hub/updates/check', async (request, reply) => {
     try {
       const actor = await requireActor(request, READ);
-      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      if (!actor) return fail(reply, 'skill_unauthorized', '请先登录。', 401);
       return reply.send({
         data: await requireAcquisitions(actor.tenantId).checkUpdates(actor.tenantId)
       });
@@ -674,8 +658,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
   app.post('/api/v1/skills/hub/installed/:skillId/uninstall', async (request, reply) => {
     try {
       const actor = await requireActor(request, WRITE);
-      if (!actor)
-        return fail(reply, 'skill_forbidden', 'Skill management permission is required.', 403);
+      if (!actor) return fail(reply, 'skill_forbidden', '需要技能管理权限。', 403);
       await requireAcquisitions(actor.tenantId).uninstall(
         actor.tenantId,
         (request.params as { skillId: string }).skillId
@@ -688,14 +671,14 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
   app.post('/api/v1/skills/hub/public/search', async (request, reply) => {
     try {
       const actor = await requireActor(request, READ);
-      if (!actor) return fail(reply, 'skill_forbidden', 'Workspace access is required.', 403);
+      if (!actor) return fail(reply, 'skill_forbidden', '需要工作空间访问权限。', 403);
       const input = z
         .strictObject({
           query: z.string().trim().min(1).max(128),
           page: z.number().int().min(1).max(83).default(1)
         })
         .safeParse(request.body);
-      if (!input.success) return fail(reply, 'hub_invalid_request', 'Invalid search query.', 400);
+      if (!input.success) return fail(reply, 'hub_invalid_request', '搜索关键词无效。', 400);
       return {
         data: await requireClient(actor.tenantId).publicSkills.searchRepositories(
           input.data.query,
@@ -710,15 +693,14 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
   app.post('/api/v1/skills/hub/public/preview', async (request, reply) => {
     try {
       const actor = await requireActor(request, WRITE);
-      if (!actor)
-        return fail(reply, 'skill_forbidden', 'Skill management permission is required.', 403);
+      if (!actor) return fail(reply, 'skill_forbidden', '需要技能管理权限。', 403);
       const input = z
         .strictObject({
           url: z.string().url().max(1024),
           entry: z.string().min(1).max(512).optional()
         })
         .safeParse(request.body);
-      if (!input.success) return fail(reply, 'hub_invalid_request', 'Invalid public source.', 400);
+      if (!input.success) return fail(reply, 'hub_invalid_request', '公开来源地址无效。', 400);
       const previews = await requireAcquisitions(actor.tenantId).previewPublic({
         ...input.data,
         tenantId: actor.tenantId,
@@ -733,8 +715,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
   app.post('/api/v1/skills/hub/acquisitions/preview', async (request, reply) => {
     try {
       const actor = await requireActor(request, WRITE);
-      if (!actor)
-        return fail(reply, 'skill_forbidden', 'Skill management permission is required.', 403);
+      if (!actor) return fail(reply, 'skill_forbidden', '需要技能管理权限。', 403);
       const parsed = z
         .strictObject({
           sourceKey: z.string().min(1).max(64),
@@ -747,8 +728,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
             : hubRemoteAssetIdPattern.test(value.remoteAssetId)
         )
         .safeParse(request.body);
-      if (!parsed.success)
-        return fail(reply, 'hub_invalid_request', 'Acquisition preview request is invalid.', 400);
+      if (!parsed.success) return fail(reply, 'hub_invalid_request', '获取预览请求无效。', 400);
       const preview = await requireAcquisitions(actor.tenantId).preview({
         tenantId: actor.tenantId,
         actorUserId: actor.userId,
@@ -765,8 +745,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
   app.post('/api/v1/skills/hub/acquisitions', async (request, reply) => {
     try {
       const actor = await requireActor(request, WRITE);
-      if (!actor)
-        return fail(reply, 'skill_forbidden', 'Skill management permission is required.', 403);
+      if (!actor) return fail(reply, 'skill_forbidden', '需要技能管理权限。', 403);
       const batch = z
         .strictObject({ acquisitionIds: z.array(z.string().uuidv7()).min(1).max(32) })
         .safeParse(request.body);
@@ -785,7 +764,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
         })
         .safeParse(request.body);
       if (!parsed.success || (!parsed.data.acquisitionId && !parsed.data.token))
-        return fail(reply, 'hub_invalid_request', 'An acquisition id or token is required.', 400);
+        return fail(reply, 'hub_invalid_request', '缺少获取标识或令牌。', 400);
       const record = await requireAcquisitions(actor.tenantId).confirm({
         tenantId: actor.tenantId,
         actorUserId: actor.userId,
@@ -801,10 +780,10 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
   app.get('/api/v1/skills/hub/acquisitions/:id', async (request, reply) => {
     try {
       const actor = await requireActor(request, READ);
-      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      if (!actor) return fail(reply, 'skill_unauthorized', '请先登录。', 401);
       const id = (request.params as { id: string }).id;
       const record = await requireAcquisitions(actor.tenantId).status(actor.tenantId, id);
-      if (!record) return fail(reply, 'hub_not_found', 'Hub acquisition was not found.', 404);
+      if (!record) return fail(reply, 'hub_not_found', '未找到该技能社区获取记录。', 404);
       return reply.send({ data: acquisitionWire(record) });
     } catch (error) {
       return sendHubError(error, reply);
@@ -814,7 +793,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
   app.get('/api/v1/skills/hub/installed', async (request, reply) => {
     try {
       const actor = await requireActor(request, READ);
-      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      if (!actor) return fail(reply, 'skill_unauthorized', '请先登录。', 401);
       const installed = await requireAcquisitions(actor.tenantId).listInstalled(actor.tenantId);
       return reply.send({
         data: installed.map(({ record, skill, revision }) => ({
@@ -841,18 +820,16 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
   app.put('/api/v1/skills/hub/credentials', async (request, reply) => {
     try {
       const actor = await requireActor(request, WRITE);
-      if (!actor)
-        return fail(reply, 'skill_forbidden', 'Skill management permission is required.', 403);
+      if (!actor) return fail(reply, 'skill_forbidden', '需要技能管理权限。', 403);
       const parsed = z
         .strictObject({
           sourceKey: z.string().min(1).max(64),
           apiKey: z.string().regex(/^[A-Za-z0-9_-]{32,128}$/)
         })
         .safeParse(request.body);
-      if (!parsed.success)
-        return fail(reply, 'hub_invalid_request', 'Credential request is invalid.', 400);
+      if (!parsed.success) return fail(reply, 'hub_invalid_request', '凭据请求无效。', 400);
       if (!credentialWriter)
-        return fail(reply, 'hub_credential_unavailable', 'Credential storage is unavailable.', 503);
+        return fail(reply, 'hub_credential_unavailable', '凭据存储暂不可用。', 503);
       await credentialWriter.save(actor.tenantId, parsed.data.sourceKey, parsed.data.apiKey);
       return reply.code(204).send();
     } catch (error) {
@@ -863,15 +840,13 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
   app.delete('/api/v1/skills/hub/credentials', async (request, reply) => {
     try {
       const actor = await requireActor(request, WRITE);
-      if (!actor)
-        return fail(reply, 'skill_forbidden', 'Skill management permission is required.', 403);
+      if (!actor) return fail(reply, 'skill_forbidden', '需要技能管理权限。', 403);
       const sourceKey = ((request.query as { sourceKey?: string }).sourceKey ?? '').trim();
-      if (sourceKey === '')
-        return fail(reply, 'hub_invalid_request', 'sourceKey is required.', 400);
+      if (sourceKey === '') return fail(reply, 'hub_invalid_request', '缺少来源标识。', 400);
       if (!credentialWriter)
-        return fail(reply, 'hub_credential_unavailable', 'Credential storage is unavailable.', 503);
+        return fail(reply, 'hub_credential_unavailable', '凭据存储暂不可用。', 503);
       if (!(await credentialWriter.remove(actor.tenantId, sourceKey)))
-        return fail(reply, 'hub_not_found', 'No credential is stored for this source.', 404);
+        return fail(reply, 'hub_not_found', '该来源尚未保存凭据。', 404);
       return reply.code(204).send();
     } catch (error) {
       return sendHubError(error, reply);
@@ -881,13 +856,11 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
   app.get('/api/v1/skills/hub/credentials', async (request, reply) => {
     try {
       const actor = await requireActor(request, WRITE);
-      if (!actor)
-        return fail(reply, 'skill_forbidden', 'Skill management permission is required.', 403);
+      if (!actor) return fail(reply, 'skill_forbidden', '需要技能管理权限。', 403);
       const sourceKey = ((request.query as { sourceKey?: string }).sourceKey ?? '').trim();
-      if (sourceKey === '')
-        return fail(reply, 'hub_invalid_request', 'sourceKey is required.', 400);
+      if (sourceKey === '') return fail(reply, 'hub_invalid_request', '缺少来源标识。', 400);
       if (!credentialWriter)
-        return fail(reply, 'hub_credential_unavailable', 'Credential storage is unavailable.', 503);
+        return fail(reply, 'hub_credential_unavailable', '凭据存储暂不可用。', 503);
       return reply.send({
         data: { sourceKey, masked: await credentialWriter.preview(actor.tenantId, sourceKey) }
       });
@@ -901,19 +874,19 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
   app.get('/api/v1/skills/hub/use-facts', async (request, reply) => {
     try {
       const actor = await requireActor(request, READ);
-      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      if (!actor) return fail(reply, 'skill_unauthorized', '请先登录。', 401);
       const query = request.query as Record<string, string | undefined>;
       const useKind = query.useKind;
       if (useKind !== undefined && !['discovered', 'read', 'applied'].includes(useKind))
         return fail(
           reply,
           'hub_invalid_request',
-          'useKind must be discovered, read or applied.',
+          '使用类型必须是 discovered、read 或 applied。',
           400
         );
       const limit = Number(query.limit ?? '100');
       if (!Number.isInteger(limit) || limit < 1 || limit > 500)
-        return fail(reply, 'hub_invalid_request', 'limit must be an integer in [1, 500].', 400);
+        return fail(reply, 'hub_invalid_request', '数量上限必须是 1 到 500 之间的整数。', 400);
       const facts = await requireAcquisitions(actor.tenantId).listUseFacts(actor.tenantId, {
         ...((await authorize(actor, WRITE)) ? {} : { principalUserId: actor.userId }),
         ...(query.skillId ? { skillId: query.skillId } : {}),
@@ -944,7 +917,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
   app.post('/api/v1/skills/hub/use-facts', async (request, reply) => {
     try {
       const actor = await requireActor(request, READ);
-      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      if (!actor) return fail(reply, 'skill_unauthorized', '请先登录。', 401);
       const parsed = z
         .strictObject({
           skillId: z.string().min(1).max(64),
@@ -958,7 +931,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
         return fail(
           reply,
           'hub_invalid_request',
-          'Only discovery can be attested from the client; read and applied facts are recorded by the backend from real evidence.',
+          '客户端只能上报发现记录；读取和使用记录由后端根据真实执行证据写入。',
           400
         );
       const result = await requireAcquisitions(actor.tenantId).recordUse({

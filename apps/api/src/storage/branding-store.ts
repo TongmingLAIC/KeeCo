@@ -119,11 +119,11 @@ const missing = (asset: boolean) =>
   new BrandingError(
     'not_found',
     asset ? 'branding_asset_not_found' : 'branding_profile_not_found',
-    asset ? 'Branding asset not found.' : 'Branding profile not found.'
+    asset ? '未找到该品牌资源。' : '未找到品牌配置。'
   );
 
 const corrupt = (what: string) =>
-  new BrandingError('internal', 'branding_unavailable', `Stored branding ${what} is corrupt.`);
+  new BrandingError('internal', 'branding_unavailable', `已存储的品牌数据（${what}）已损坏。`);
 
 const sha256 = (content: Uint8Array) => createHash('sha256').update(content).digest('hex');
 
@@ -234,11 +234,7 @@ export class SqlBranding
       ])
       .catch((error: unknown) => {
         if (error instanceof StorageEngineError && error.code === 'engine_expectation_failed')
-          throw new BrandingError(
-            'conflict',
-            'branding_host_unavailable',
-            'Branding host does not exist.'
-          );
+          throw new BrandingError('conflict', 'branding_host_unavailable', '该品牌宿主不存在。');
         throw error;
       });
     const row = (
@@ -315,11 +311,7 @@ export class SqlBranding
       await this.engine.query('SELECT id FROM platform_login_hosts WHERE is_default LIMIT 1')
     ).rows[0];
     if (!fallback)
-      throw new BrandingError(
-        'unavailable',
-        'branding_host_unavailable',
-        'No default login host is configured.'
-      );
+      throw new BrandingError('unavailable', 'branding_host_unavailable', '尚未配置默认登录域名。');
     return { hostId: String(fallback['id']) };
   }
 

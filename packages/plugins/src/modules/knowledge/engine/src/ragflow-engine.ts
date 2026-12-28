@@ -168,7 +168,7 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
     }
     const status = response.data?.docs?.[0];
     if (!status) {
-      throw new Error('ragflow: document not found in dataset');
+      throw new Error('ragflow：数据集中未找到文档。');
     }
     return {
       status: normalizeStatus(status.run ?? ''),
@@ -325,7 +325,7 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
     });
     if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
       await cancelResponseBody(response);
-      throw new Error(`ragflow: redirect refused (status ${response.status})`);
+      throw new Error(`ragflow：拒绝重定向（状态 ${response.status}）。`);
     }
     const read = await readBoundedResponseBody(
       response,
@@ -336,7 +336,7 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
       throw ragflowHTTPError(response.status, read.body);
     }
     if (read.truncated) {
-      throw new Error('ragflow: response exceeded size limit');
+      throw new Error('ragflow：响应超过大小限制。');
     }
     return JSON.parse(read.body.toString('utf8')) as RagflowEnvelope & { data?: T };
   }
@@ -344,7 +344,7 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
 
 function encodePathSegment(value: string, label: string): string {
   if (value === '' || value === '.' || value === '..') {
-    throw new Error(`ragflow: invalid ${label} id`);
+    throw new Error(`ragflow：无效的 ${label} 标识。`);
   }
   return encodeURIComponent(value);
 }
@@ -423,7 +423,7 @@ function parseBaseUrl(value: string): string {
   try {
     url = new URL(value.trim());
   } catch {
-    throw new Error('ragflow: base url must be an absolute http(s) endpoint');
+    throw new Error('ragflow：base url 必须是绝对的 http(s) 端点。');
   }
   if (
     url.host === '' ||
@@ -433,7 +433,7 @@ function parseBaseUrl(value: string): string {
     url.search !== '' ||
     url.hash !== ''
   ) {
-    throw new Error('ragflow: base url must be an absolute http(s) endpoint');
+    throw new Error('ragflow：base url 必须是绝对的 http(s) 端点。');
   }
   const base = url.origin + url.pathname.replace(/\/+$/, '');
   return base;
@@ -457,7 +457,7 @@ function datasetPayload(spec: KnowledgeDatasetSpec): Record<string, unknown> {
     if (!valid) {
       throw new KnowledgeError(
         'knowledge_engine_config_invalid',
-        'RAGFlow supports embedding_model, chunk_method and parser_config settings only; check their types.'
+        'RAGFlow 仅支持 embedding_model、chunk_method 和 parser_config 设置，请检查类型。'
       );
     }
     payload[key] = value;
@@ -473,7 +473,7 @@ function ragflowHTTPError(statusCode: number, raw: Buffer): Error {
     const envelope = JSON.parse(raw.toString('utf8')) as RagflowEnvelope;
     if ((envelope.message ?? '') !== '' || (envelope.code ?? 0) !== 0) {
       return new Error(
-        `ragflow: request failed with status ${statusCode} (code ${envelope.code ?? 0}): ${envelope.message ?? ''}`
+        `ragflow：请求失败，状态 ${statusCode}（代码 ${envelope.code ?? 0}）：${envelope.message ?? ''}`
       );
     }
   } catch {
@@ -481,18 +481,18 @@ function ragflowHTTPError(statusCode: number, raw: Buffer): Error {
   }
   const message = raw.toString('utf8').trim();
   if (message !== '') {
-    return new Error(`ragflow: request failed with status ${statusCode}: ${message}`);
+    return new Error(`ragflow：请求失败，状态 ${statusCode}：${message}`);
   }
-  return new Error(`ragflow: request failed with status ${statusCode}`);
+  return new Error(`ragflow：请求失败，状态 ${statusCode}。`);
 }
 
 /** Legacy ragflowAPIError: stable error for an HTTP-200 response whose
  * RAGFlow envelope reports an application-level failure (code != 0). */
 function ragflowAPIError(operation: string, code: number, message: string): Error {
   if (message === '') {
-    return new Error(`ragflow: ${operation} failed with code ${code}`);
+    return new Error(`ragflow：${operation} 失败，代码 ${code}。`);
   }
-  return new Error(`ragflow: ${operation} failed with code ${code}: ${message}`);
+  return new Error(`ragflow：${operation} 失败，代码 ${code}：${message}`);
 }
 
 /** Legacy normalizeStatus. */

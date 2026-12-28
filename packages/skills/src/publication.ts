@@ -24,7 +24,7 @@ export function skillPublicationDigest(pin: SkillPublicationPin): string {
       (value) => typeof value === 'string' && digestPattern.test(value)
     )
   ) {
-    throw new SkillError('invalid_revision', 'Skill publication identity is invalid');
+    throw new SkillError('invalid_revision', '技能发布标识无效。');
   }
   return sha256Digest(
     JSON.stringify([
@@ -68,7 +68,7 @@ export class SqlSkillPublicationStore implements SkillPublicationStore {
 
   async save(revision: SkillPublicationRevision): Promise<void> {
     if (skillPublicationDigest(revision) !== revision.revisionDigest)
-      throw new SkillError('invalid_revision', 'Skill publication integrity failure');
+      throw new SkillError('invalid_revision', '技能发布完整性校验失败。');
     await this.engine.query(
       `INSERT INTO skill_publication_revisions (${COLUMNS})
        VALUES (?,?,?,?,?,?,?) ON CONFLICT (tenant_id,revision_digest) DO NOTHING`,
@@ -102,7 +102,7 @@ export class SqlSkillPublicationStore implements SkillPublicationStore {
       entryContentDigest: String(row['entry_content_digest'])
     };
     if (skillPublicationDigest(revision) !== digest)
-      throw new SkillError('invalid_revision', 'Skill publication integrity failure');
+      throw new SkillError('invalid_revision', '技能发布完整性校验失败。');
     return revision;
   }
 }
@@ -119,7 +119,7 @@ export class SkillPublicationService {
     const current = await this.current(tenantId, revisionId);
     await this.store.save(current);
     const stored = await this.store.read(tenantId, current.revisionDigest);
-    if (!stored) throw new SkillError('invalid_revision', 'Skill publication was not persisted');
+    if (!stored) throw new SkillError('invalid_revision', '技能发布未持久化。');
     return stored;
   }
 
@@ -137,10 +137,10 @@ export class SkillPublicationService {
     reader: Pick<SkillService, 'getRevision' | 'readInstruction'>
   ): Promise<SkillPublicationRevision> {
     const stored = await this.store.read(tenantId, digest);
-    if (!stored) throw new SkillError('revision_not_found', 'Skill publication not found');
+    if (!stored) throw new SkillError('revision_not_found', '未找到技能发布记录。');
     const current = await this.current(tenantId, stored.revisionId, reader);
     if (current.revisionDigest !== digest)
-      throw new SkillError('invalid_revision', 'Skill revision no longer matches the publication');
+      throw new SkillError('invalid_revision', '技能版本与发布记录不再匹配。');
     // Keep the persisted pin representation used by capture/source artifacts.
     // The fresh digest above proves every identity/content field without changing wire order.
     return stored;
@@ -153,9 +153,9 @@ export class SkillPublicationService {
   ): Promise<SkillPublicationRevision> {
     const revision = await reader.getRevision(tenantId, revisionId);
     const document = await reader.readInstruction(tenantId, revisionId);
-    if (revision.revoked) throw new SkillError('skill_revoked', 'Skill revision was revoked');
+    if (revision.revoked) throw new SkillError('skill_revoked', '技能版本已撤销。');
     if (revision.manifestDigest !== document.manifestDigest)
-      throw new SkillError('invalid_revision', 'Skill changed during publication resolution');
+      throw new SkillError('invalid_revision', '解析发布信息期间技能已变化。');
     const pin: SkillPublicationPin = {
       tenantId,
       skillId: revision.skillId,

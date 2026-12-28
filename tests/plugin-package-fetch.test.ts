@@ -133,7 +133,7 @@ describe('external plugin acquisition', () => {
     };
     await expect(
       acquirePluginPackage(input, { ...options, authorizeUrl: () => false })
-    ).rejects.toThrow('authorized');
+    ).rejects.toThrow('Package source is not authorized');
     const controller = new AbortController();
     controller.abort();
     await expect(

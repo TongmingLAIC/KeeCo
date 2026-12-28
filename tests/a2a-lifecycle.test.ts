@@ -377,7 +377,7 @@ describe('T7 permissions: discovery, invocation, and result reading', () => {
     // The deactivation refusal is distinct from "spec never enabled A2A".
     const card = await authorization.authorize(ALICE, { kind: 'read-card', agentKey: agent.id });
     expect(card).toMatchObject({ allowed: false, code: 'agent-a2a-disabled' });
-    if (!card.allowed) expect(card.message).toBe('agent A2A exposure is deactivated');
+    if (!card.allowed) expect(card.message).toBe('该智能体的 A2A 对外能力已停用。');
 
     const submit = await authorization.authorize(ALICE, { kind: 'submit', agentKey: agent.id });
     expect(submit).toMatchObject({ allowed: false, code: 'agent-a2a-disabled' });

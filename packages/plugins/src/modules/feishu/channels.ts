@@ -124,10 +124,10 @@ function decryptEvent(encrypted: string, encryptKey: string): Buffer {
   try {
     decoded = Buffer.from(encrypted.trim(), 'base64');
   } catch {
-    throw new ChannelError('channel_invalid', 'Feishu encrypted event is not valid base64.');
+    throw new ChannelError('channel_invalid', '飞书加密事件不是有效的 base64。');
   }
   if (decoded.length < 32 || decoded.length % 16 !== 0)
-    throw new ChannelError('channel_invalid', 'Feishu encrypted event has invalid length.');
+    throw new ChannelError('channel_invalid', '飞书加密事件长度无效。');
   const iv = decoded.subarray(0, 16);
   const ciphertext = decoded.subarray(16);
   const decipher = createDecipheriv('aes-256-cbc', key, iv);
@@ -138,7 +138,7 @@ function decryptEvent(encrypted: string, encryptKey: string): Buffer {
     // Removing it again corrupts valid platform JSON and challenges.
     return Buffer.concat([partial, decipher.final()]);
   } catch {
-    throw new ChannelError('channel_invalid', 'Feishu encrypted event failed to decrypt.');
+    throw new ChannelError('channel_invalid', '飞书加密事件解密失败。');
   } finally {
     partial?.fill(0);
     key.fill(0);
@@ -205,7 +205,7 @@ function postText(
   content: Record<string, unknown>,
   mention: (key: string, name?: string) => string
 ): string {
-  const invalid = () => new ChannelError('channel_invalid', 'Invalid Feishu post content.');
+  const invalid = () => new ChannelError('channel_invalid', '飞书富文本内容无效。');
   // The expanded content has structured at nodes. Raw Markdown may contain literal @ keys.
   const expanded = content['content'];
   const rows =
@@ -291,12 +291,12 @@ function normalize(event: FeishuEvent, credentials: FeishuCredentials): FeishuOu
     if (!credentials.botOpenId.trim()) return { ignored: 'bot_identity_unavailable' };
   }
   if (!Array.isArray(event.mentions))
-    throw new ChannelError('channel_invalid', 'Invalid Feishu message mentions.');
+    throw new ChannelError('channel_invalid', '飞书消息提及列表无效。');
   const mentions = new Map<string, FeishuMention>();
   let mentioned = false;
   for (const entry of event.mentions) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry))
-      throw new ChannelError('channel_invalid', 'Invalid Feishu message mention.');
+      throw new ChannelError('channel_invalid', '飞书消息提及无效。');
     const key = asText(entry.key);
     if (
       event.chatType === 'group' &&
@@ -306,8 +306,7 @@ function normalize(event: FeishuEvent, credentials: FeishuCredentials): FeishuOu
     )
       mentioned = true;
     if (!/^@_user_\d+$/.test(key)) continue;
-    if (mentions.has(key))
-      throw new ChannelError('channel_invalid', 'Ambiguous Feishu message mention.');
+    if (mentions.has(key)) throw new ChannelError('channel_invalid', '飞书消息提及存在歧义。');
     mentions.set(key, entry);
   }
   let content: Record<string, unknown>;
@@ -317,7 +316,7 @@ function normalize(event: FeishuEvent, credentials: FeishuCredentials): FeishuOu
       throw new Error('not an object');
     content = parsed as Record<string, unknown>;
   } catch {
-    throw new ChannelError('channel_invalid', 'Feishu message content is not valid JSON.');
+    throw new ChannelError('channel_invalid', '飞书消息内容不是有效的 JSON。');
   }
   const mention = (key: string, fallback = '') => {
     const entry = mentions.get(key);
@@ -356,7 +355,7 @@ function normalize(event: FeishuEvent, credentials: FeishuCredentials): FeishuOu
     message.providerConversation === '' ||
     message.providerUserId === ''
   )
-    throw new ChannelError('channel_invalid', 'Feishu message is missing identity fields.');
+    throw new ChannelError('channel_invalid', '飞书消息缺少身份字段。');
   return { message };
 }
 
@@ -367,14 +366,11 @@ export function decodeFeishuEvent(
   body: Buffer,
   now: Date
 ): FeishuOutcome {
-  if (body.length === 0) throw new ChannelError('channel_invalid', 'Feishu event body is empty.');
+  if (body.length === 0) throw new ChannelError('channel_invalid', '飞书事件内容为空。');
   let payload = body;
   if (credentials.encryptKey.trim() !== '') {
     if (!validSignature(headers, body, credentials.encryptKey, now, credentials.timestampWindowSec))
-      throw new ChannelError(
-        'channel_event_unauthorized',
-        'Feishu event signature verification failed.'
-      );
+      throw new ChannelError('channel_event_unauthorized', '飞书事件签名校验失败。');
     let encrypted = '';
     try {
       const parsed: unknown = JSON.parse(body.toString('utf8'));
@@ -384,10 +380,7 @@ export function decodeFeishuEvent(
       encrypted = '';
     }
     if (encrypted.trim() === '')
-      throw new ChannelError(
-        'channel_invalid',
-        'Feishu encrypted event is missing the encrypt field.'
-      );
+      throw new ChannelError('channel_invalid', '飞书加密事件缺少 encrypt 字段。');
     payload = decryptEvent(encrypted, credentials.encryptKey);
   }
   let envelope: FeishuEnvelope;
@@ -397,22 +390,22 @@ export function decodeFeishuEvent(
       throw new Error('not an object');
     envelope = parsed as FeishuEnvelope;
   } catch {
-    throw new ChannelError('channel_invalid', 'Feishu event body is not JSON.');
+    throw new ChannelError('channel_invalid', '飞书事件内容不是 JSON。');
   }
   const token = firstNonEmpty([asText(envelope.header?.['token']), asText(envelope['token'])]);
   if (credentials.verificationToken !== '' && !secureEqual(token, credentials.verificationToken))
-    throw new ChannelError('channel_event_unauthorized', 'Feishu event token verification failed.');
+    throw new ChannelError('channel_event_unauthorized', '飞书事件令牌校验失败。');
   const challenge = asText(envelope['challenge']);
   if (challenge !== '') {
     if (asText(envelope['type']) !== 'url_verification')
-      throw new ChannelError('channel_invalid', 'Feishu challenge on a non-verification event.');
+      throw new ChannelError('channel_invalid', '非验证事件中出现了飞书 challenge。');
     return { challenge };
   }
   if (asText(envelope['schema']) !== '2.0')
-    throw new ChannelError('channel_invalid', 'Feishu event schema is not 2.0.');
+    throw new ChannelError('channel_invalid', '飞书事件 schema 不是 2.0。');
   const headerAppId = asText(envelope.header?.['app_id']);
   if (credentials.appId !== '' && headerAppId !== credentials.appId)
-    throw new ChannelError('channel_event_unauthorized', 'Feishu event app id mismatch.');
+    throw new ChannelError('channel_event_unauthorized', '飞书事件 app id 不匹配。');
   const eventType = asText(envelope.header?.event_type);
   // State-changing commands always require a recent signed delivery, even
   // when the installation allows older events for ordinary conversation.
@@ -492,10 +485,7 @@ function assertFeishuDeliveryBinding(
     !view.appId.trim() ||
     !view.appSecret.trim()
   )
-    throw new ChannelError(
-      'channel_event_credentials',
-      'Feishu delivery credentials do not match the selected application.'
-    );
+    throw new ChannelError('channel_event_credentials', '飞书投递凭据与所选应用不匹配。');
 }
 
 /** All generated cards use the current JSON 2.0 envelope and behaviors. */
@@ -503,7 +493,7 @@ export function renderFeishuCard(content: ChannelContent): FeishuCardV2 {
   content = validateChannelContent(content);
   if (content.type === 'card') {
     if (content.format !== 'feishu-card-2.0')
-      throw new ChannelError('channel_outbound_invalid', 'Unsupported native card format.');
+      throw new ChannelError('channel_outbound_invalid', '不支持的卡片原生格式。');
     return validateFeishuCardV2(content.card);
   }
   if (content.type === 'text') throw new Error('invalid_request');
@@ -555,7 +545,7 @@ export function renderFeishuMessageParts(delivery: ChannelDeliveryBody, receiveI
   const card = (value: ChannelContent) => {
     const part = { msg_type: 'interactive', content: JSON.stringify(renderFeishuCard(value)) };
     if (Buffer.byteLength(JSON.stringify({ receive_id: receiveId, ...part })) > 30_000)
-      throw new ChannelError('channel_outbound_invalid', 'Feishu card request exceeds 30 KB.');
+      throw new ChannelError('channel_outbound_invalid', '飞书卡片请求超过 30 KB。');
     return part;
   };
   if (content?.type === 'card' || content?.type === 'genui') return [card(content)];
@@ -646,10 +636,7 @@ export function createFeishuChannelAdapter(options: FeishuChannelAdapterOptions)
         const current = await credentials.resolve('feishu');
         assertFeishuDeliveryBinding(current, selected, platformBinding);
         if (current.appSecret !== view.appSecret)
-          throw new ChannelError(
-            'channel_event_credentials',
-            'Feishu delivery credentials changed.'
-          );
+          throw new ChannelError('channel_event_credentials', '飞书投递凭据已变更。');
         await check?.();
         return request(url, init, phase);
       });
@@ -690,18 +677,12 @@ export function createFeishuChannelAdapter(options: FeishuChannelAdapterOptions)
         headers = applicationEventHeaders(headers, feishuMessagingApplication.webhook);
         const view = await credentials.resolve('feishu');
         if (view === null)
-          throw new ChannelError(
-            'channel_event_credentials',
-            'Feishu channel credentials are not configured.'
-          );
+          throw new ChannelError('channel_event_credentials', '未配置飞书渠道凭据。');
         // Legacy webhook activation requires verification material: a row
         // with neither token nor encrypt key fails closed, exactly as the
         // Go plugin's activation-time 400.
         if (view.verificationToken.trim() === '' && view.encryptKey.trim() === '')
-          throw new ChannelError(
-            'channel_event_credentials',
-            'Feishu channel credentials carry no verification material.'
-          );
+          throw new ChannelError('channel_event_credentials', '飞书渠道凭据缺少验证材料。');
         const outcome = decodeFeishuEvent(
           {
             appId: view.appId,
@@ -720,10 +701,7 @@ export function createFeishuChannelAdapter(options: FeishuChannelAdapterOptions)
           outcome.interaction.action !== 'knowledge.off' &&
           !view.appSecret.trim()
         )
-          throw new ChannelError(
-            'channel_event_credentials',
-            'Feishu delivery credentials unavailable.'
-          );
+          throw new ChannelError('channel_event_credentials', '飞书投递凭据不可用。');
         await options.captureInstallation?.(view.tenantId);
         return outcome;
       }

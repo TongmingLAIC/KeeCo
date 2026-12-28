@@ -15,7 +15,7 @@ export function registerLongtailRoutes(app: FastifyInstance, options: LongtailRo
     const actor = resolveActor(request);
     if (!actor) {
       reply.code(401).send({
-        error: { code: 'authentication_required', message: 'Authentication is required.' }
+        error: { code: 'authentication_required', message: '请先登录。' }
       });
       return null;
     }
@@ -26,7 +26,7 @@ export function registerLongtailRoutes(app: FastifyInstance, options: LongtailRo
     reply.code(501).send({
       error: {
         code: 'business_operation_not_implemented',
-        message: 'This business operation is not implemented.'
+        message: '当前部署未提供此功能，请在支持该功能的环境中操作。'
       }
     });
 

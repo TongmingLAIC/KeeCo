@@ -30,7 +30,7 @@ export function createPersonalFileReadBoundary(
       async () => {
         const record = await service.get(actor.tenantId, id);
         if (record.status !== 'available' || !(await isPersonalFileArtifact(meta, actor, record)))
-          throw new ArtifactError('artifact_not_found', 'Artifact not found');
+          throw new ArtifactError('artifact_not_found', '未找到该产物。');
       },
       action
     );

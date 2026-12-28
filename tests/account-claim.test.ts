@@ -289,7 +289,7 @@ describe('AccountClaimExecutor', () => {
     const run = await executor.execute(result.plan);
     expect(run.status).toBe('partial');
     expect(run.receipts.map((receipt) => receipt.status)).toEqual(['applied', 'failed']);
-    expect(run.receipts[1]?.detail).toContain('not queued by the principal');
+    expect(run.receipts[1]?.detail).toContain('不是由正在结算的主体排队的');
     expect((await state.findIntent('t1', 'offline-source'))?.settled?.status).toBe('superseded');
     expect((await state.findIntent('t1', 'offline-target'))?.settled).toBeUndefined();
   });

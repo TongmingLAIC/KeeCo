@@ -420,10 +420,10 @@ function failureMessage(cause: unknown, code: string): string {
       cause.message === 'selected revision is stale' ||
       cause.message === 'office: selected revision is stale'
     )
-      return 'The document changed after the human selected it. This run is authorized for the selected revision only. Stop retrying; ask the human to select the current document again in a new message.';
+      return '文档在人工选择后发生了变化。本次运行仅对所选版本授权。请停止重试，让用户在一条新消息中重新选择当前文档。';
     if (cause.message === 'selected document edits require a human-reviewed proposal')
-      return 'Selected-document runs allow capabilities, inspect and propose; a current whole-document reference also allows export. The human must accept or reject proposals in the editor. Do not retry this operation.';
-    return 'The operation is outside the human-selected document scope. Do not retry by changing document IDs, versions or splitting the edit to bypass the selection. Request a new human selection if needed.';
+      return '选定文档的运行允许 capabilities、inspect 和 propose；当前整份文档引用还允许 export。用户必须在编辑器中接受或拒绝提案。请不要重试此操作。';
+    return '此操作超出人工选定的文档范围。不要通过更改文档 ID、版本或拆分编辑来绕过选择后重试。如有需要，请请求用户重新选择。';
   }
   if (
     !(cause instanceof OfficeServiceError) ||
@@ -683,7 +683,7 @@ const capability: ToolCapability = {
     required: ['operation', 'arguments']
   },
   async run() {
-    throw new Error('Session Office must execute with a sealed invocation');
+    throw new Error('会话 Office 必须使用封存的调用执行。');
   }
 };
 

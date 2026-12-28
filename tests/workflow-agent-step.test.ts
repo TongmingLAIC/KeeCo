@@ -205,7 +205,7 @@ describe('production graph AgentStep port', () => {
         principal: { ...run.binding!.principal, source: 'http-session' as const }
       }
     };
-    await expect(port.load(structured)).rejects.toThrow('not a valid graph input');
+    await expect(port.load(structured)).rejects.toThrow('图 Agent 运行提示不是有效的图输入值。');
     structured.input = { ...run.input, prompt: '{"question":"structured request"}' };
     expect((await port.load(structured))?.input).toEqual(parseGraphValue(structured.input.prompt));
   });

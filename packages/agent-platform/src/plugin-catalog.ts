@@ -113,5 +113,5 @@ export interface PluginBinder {
 
 /** Legacy handler.pluginCatalog == nil branch. */
 export function pluginCatalogUnavailable(): never {
-  throw new AgentPlatformError('plugin_catalog_unavailable', 'Plugin catalog is unavailable.');
+  throw new AgentPlatformError('plugin_catalog_unavailable', '插件目录暂不可用，请稍后重试。');
 }

@@ -940,7 +940,7 @@ describePg('published automation through API and independent worker', () => {
         store,
         phase === 'prepare' ? unsupported : mountedExecution
       );
-      await expect(dispatcher.runOnce()).rejects.toThrow('remains recoverable');
+      await expect(dispatcher.runOnce()).rejects.toThrow('仍可恢复');
       expect(
         (
           await pool.query(

@@ -71,10 +71,7 @@ export async function withChannelDelivery<T>(
       !delivery.accountId ||
       accountId(view) !== delivery.accountId
     )
-      throw new ChannelError(
-        'channel_event_credentials',
-        'Delivery does not match its application account.'
-      );
+      throw new ChannelError('channel_event_credentials', '投递与所属应用账号不匹配。');
     return view;
   };
   const view = structuredClone(await read());
@@ -84,7 +81,7 @@ export async function withChannelDelivery<T>(
       scope,
       check: async () => {
         if (JSON.stringify(await read()) !== revision)
-          throw new ChannelError('channel_event_credentials', 'Application credentials changed.');
+          throw new ChannelError('channel_event_credentials', '应用凭据已变更。');
       }
     },
     async () => {
@@ -106,14 +103,14 @@ export function authorizeMessagingAdapter(
   ) => {
     const view = await credentials.resolve(adapter.provider, scope);
     if (!view || view.provider !== adapter.provider || (scope && view.tenantId !== scope.tenantId))
-      throw new ChannelError('channel_event_credentials', 'Application credentials unavailable.');
+      throw new ChannelError('channel_event_credentials', '应用凭据不可用。');
     const selectedScope = { ...scope, tenantId: view.tenantId };
     const revision = JSON.stringify(view);
     let check: Awaited<ReturnType<CaptureMessagingInstallation>>;
     try {
       check = await capture(adapter.provider, view.tenantId);
     } catch {
-      throw new ChannelError('channel_event_credentials', 'Application installation unavailable.');
+      throw new ChannelError('channel_event_credentials', '应用安装不可用。');
     }
     return withMessagingAuthority(
       {
@@ -123,7 +120,7 @@ export function authorizeMessagingAdapter(
           if (
             JSON.stringify(await credentials.resolve(adapter.provider, selectedScope)) !== revision
           )
-            throw new ChannelError('channel_event_credentials', 'Application credentials changed.');
+            throw new ChannelError('channel_event_credentials', '应用凭据已变更。');
         }
       },
       async () => {
@@ -183,10 +180,7 @@ export function authorizeMessagingAdapter(
             send: (delivery) =>
               enter({ tenantId: delivery.tenantId }, (_view, key) => {
                 if (delivery.authorizationKey !== key)
-                  throw new ChannelError(
-                    'channel_event_unauthorized',
-                    'Message installation authorization changed.'
-                  );
+                  throw new ChannelError('channel_event_unauthorized', '消息安装授权已变更。');
                 return adapter.sender!.send(delivery);
               }),
             ...(adapter.sender.update
@@ -196,7 +190,7 @@ export function authorizeMessagingAdapter(
                       if (delivery.authorizationKey !== key)
                         throw new ChannelError(
                           'channel_event_unauthorized',
-                          'Message installation authorization changed.'
+                          '消息安装授权已变更。'
                         );
                       return adapter.sender!.update!(delivery);
                     })

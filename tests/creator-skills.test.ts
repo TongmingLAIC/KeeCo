@@ -274,7 +274,7 @@ describe('a creator editing skills of their own', () => {
   it('rejects a blank entry, unknown fields and a missing revision id', async () => {
     const blank = await create({ name: '空指令', instruction: '   ' });
     expect(blank.statusCode).toBe(400);
-    expect(blank.json().error.message).toBe('Skill instruction is required.');
+    expect(blank.json().error.message).toBe('请填写技能指令。');
     const extra = await create({ name: '多余字段', instruction: '内容', enterpriseId: 'x' });
     expect(extra.statusCode).toBe(400);
     const missing = await revise({ skillId: newEntityId(), instruction: '没有版本号' });

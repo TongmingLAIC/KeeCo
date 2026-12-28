@@ -1258,7 +1258,7 @@ it('binds Data ingestion and its declared reads to the selected session folder',
       .filter((message) => message.role === 'tool')
       .at(-1);
     expect(last?.tool_call_id).toBe(`data-call-${protocolTurn}-2-execute`);
-    expect(last?.content).toContain('Error: 文件不存在。');
+    expect(last?.content).toContain('数据操作未完成（文件不存在。）');
   } finally {
     projectFolder = project;
     statusOnly = prior;

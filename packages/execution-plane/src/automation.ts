@@ -159,7 +159,7 @@ export class SqlAutomationExecutionRecords implements AutomationExecutionRecords
       recorded['native_run_id'] !== run.id ||
       recorded['workspace_id'] !== run.workspaceId
     )
-      throw new Error('Automation execution identity conflict');
+      throw new Error('自动化执行标识冲突。');
     return String(recorded['id']);
   }
   async get(tenantId: string, occurrenceId: string): Promise<AutomationExecutionRecord | null> {

@@ -107,7 +107,7 @@ export async function openLocalWorkflowExecution(options: {
       )
         throw new AgentPlatformError(
           'workflow_installation_not_authorized',
-          'Verified account required'
+          '请先登录已验证的账号。'
         );
       const { runtime } = await options.installations.resolve(
         {

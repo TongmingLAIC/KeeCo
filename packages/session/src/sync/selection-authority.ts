@@ -102,7 +102,7 @@ export function normalizeSelectionForKind(
   selection: SyncSelection | undefined
 ): NormalizedSyncSelection {
   const supported: SyncSelectionSupported | undefined = SYNC_SELECTION_SUPPORTED[resourceKind];
-  if (supported === undefined) throw invalid(`Unknown sync resource kind: ${String(resourceKind)}`);
+  if (supported === undefined) throw invalid(`未知的同步资源类型：${String(resourceKind)}`);
   let normalized: NormalizedSyncSelection;
   try {
     normalized = normalizeSyncSelection(selection, supported);
@@ -112,7 +112,7 @@ export function normalizeSelectionForKind(
     throw error;
   }
   if (normalized.generation === null)
-    throw invalid('An empty selection is not a stored selection; revoke to return to default_all');
+    throw invalid('空选择不是可存储的选择；请撤销以恢复 default_all。');
   return normalized;
 }
 
@@ -218,17 +218,17 @@ const epochMillis = (value: unknown, field: string): number | null => {
         ? Number(value)
         : Number.NaN;
   if (!Number.isSafeInteger(numeric) || numeric <= 0)
-    throw corrupt(`Stored ${field} is not a canonical epoch-ms value`);
+    throw corrupt(`存储的 ${field} 不是规范的时间戳毫秒值。`);
   return numeric;
 };
 
 const allowList = (value: unknown, field: string): readonly string[] | null => {
   if (value === null || value === undefined) return null;
-  if (!Array.isArray(value)) throw corrupt(`Stored ${field} is not an array`);
+  if (!Array.isArray(value)) throw corrupt(`存储的 ${field} 不是数组。`);
   const seen = new Set<string>();
   for (const entry of value) {
     if (typeof entry !== 'string' || entry.length === 0)
-      throw corrupt(`Stored ${field} contains a non-string or empty id`);
+      throw corrupt(`存储的 ${field} 包含非字符串或空标识。`);
     seen.add(entry);
   }
   return Object.freeze([...seen]);
@@ -242,7 +242,7 @@ const sinceMillis = (value: unknown): number | null => {
       : typeof value === 'string'
         ? Date.parse(value)
         : Number.NaN;
-  if (!Number.isFinite(parsed)) throw corrupt('Stored since is not an instant');
+  if (!Number.isFinite(parsed)) throw corrupt('存储的 since 不是有效时间点。');
   return parsed;
 };
 
@@ -261,11 +261,11 @@ export function authorityStateFromRow(
 ): SyncSelectionAuthorityState {
   const revision = row.revision;
   if (!Number.isSafeInteger(revision) || revision <= 0)
-    throw corrupt('Stored selection revision is not a positive integer');
+    throw corrupt('存储的选择修订号不是正整数。');
   if (epochMillis(row.revoked_at, 'revoked_at') !== null)
     return { selection: undefined, source: 'default_all', revision };
   if (!isSyncResourceKind(resourceKind))
-    throw corrupt(`Stored row names an unknown resource kind: ${String(resourceKind)}`);
+    throw corrupt(`存储行指向未知的资源类型：${String(resourceKind)}`);
 
   const resourceIds = allowList(row.resource_ids, 'resource_ids');
   const workspaceIds = allowList(row.workspace_ids, 'workspace_ids');
@@ -281,12 +281,10 @@ export function authorityStateFromRow(
       SYNC_SELECTION_SUPPORTED[resourceKind]
     );
   } catch (error) {
-    if (error instanceof SyncError)
-      throw corrupt(`Stored selection cannot be decoded: ${error.message}`);
+    if (error instanceof SyncError) throw corrupt(`存储的选择无法解码：${error.message}`);
     throw error;
   }
-  if (normalized.generation === null)
-    throw corrupt('Stored row holds no selection; NONE is never a stored state');
+  if (normalized.generation === null) throw corrupt('存储行不包含选择；NONE 绝不会被存储。');
   return {
     selection: selectionFromNormalized(normalized),
     source: 'explicit',

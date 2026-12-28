@@ -278,7 +278,7 @@ describePg('automation pause/delete cancels in-flight admitted occurrences (B08/
     expect((await runById(runningId)).reason).toBe('task_deleted');
     expect((await runById(pendingId)).status).toBe('skipped');
     expect((await runById(pendingId)).reason).toBe('task_deleted');
-    await expect(store.get(actor, task.id)).rejects.toThrow(/not found/);
+    await expect(store.get(actor, task.id)).rejects.toThrow(/未找到自动化任务/);
   });
 
   it("'terminal' and 'missing' verdicts leave occurrences to convergence instead of settling them", async () => {

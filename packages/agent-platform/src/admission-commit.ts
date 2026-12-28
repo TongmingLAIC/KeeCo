@@ -25,10 +25,10 @@ function validateDecision(
     input.candidateDigest !== candidate.candidateDigest ||
     !Number.isFinite(input.createdAt.getTime())
   )
-    throw new AgentPlatformError('agent_invalid', 'decision does not match its candidate');
+    throw new AgentPlatformError('agent_invalid', '审批决定与候选版本不匹配。');
   const supersedes = prior.find((row) => row.id === input.supersedesDecisionId) ?? null;
   if (input.supersedesDecisionId !== null && supersedes === null)
-    throw new AgentPlatformError('agent_decision_not_found', 'superseded decision not found');
+    throw new AgentPlatformError('agent_decision_not_found', '未找到被替代的审批决定。');
   const canonical = buildAdmissionDecision({
     id: input.id,
     candidate,
@@ -44,7 +44,7 @@ function validateDecision(
     now: input.createdAt
   });
   if (canonical.decisionDigest !== input.decisionDigest)
-    throw new AgentPlatformError('agent_invalid', 'decision digest mismatch');
+    throw new AgentPlatformError('agent_invalid', '审批决定摘要不一致。');
   return canonical;
 }
 
@@ -66,9 +66,9 @@ export function prepareAdmissionCommit(
     createdAt: new Date(Math.max(input.createdAt.getTime(), latest + 1))
   };
   if (!Number.isFinite(decision.createdAt.getTime()))
-    throw new AgentPlatformError('agent_invalid', 'invalid decision timestamp');
+    throw new AgentPlatformError('agent_invalid', '审批决定时间无效。');
   if (decision.outcome === 'approved' && !revisionId.trim())
-    throw new AgentPlatformError('agent_invalid', 'revision id is required');
+    throw new AgentPlatformError('agent_invalid', '缺少修订版本标识。');
   return {
     decision,
     insertDecision: replay === undefined,
@@ -102,9 +102,6 @@ export function existingAdmissionRevision(
     existing.revisionDigest !== expected.revisionDigest ||
     existing.behaviorDigest !== expected.behaviorDigest
   )
-    throw new AgentPlatformError(
-      'agent_binding_drift',
-      'existing admission revision provenance mismatch'
-    );
+    throw new AgentPlatformError('agent_binding_drift', '现有准入修订版本的来源信息不一致。');
   return existing;
 }

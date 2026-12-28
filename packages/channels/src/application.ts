@@ -44,7 +44,7 @@ export function applicationEventHeaders(
   if (name && protocol.rejectDuplicateSignature) {
     const names = headers.rawHeaders?.filter((_, index) => index % 2 === 0) ?? [];
     if (names.filter((value) => value.toLowerCase() === name).length > 1)
-      throw new ChannelError('channel_event_unauthorized', 'Ambiguous callback signature.');
+      throw new ChannelError('channel_event_unauthorized', '回调签名存在歧义。');
   }
   const value = (key: string | undefined) => {
     const field = key ? headers.headers?.[key.toLowerCase()] : undefined;

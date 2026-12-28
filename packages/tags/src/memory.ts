@@ -26,8 +26,7 @@ import { TagsError, newTagId, type Tag } from './types.js';
 
 const clone = (tag: Tag): Tag => structuredClone(tag);
 
-const tagNotFound = (): TagsError =>
-  new TagsError('not_found', 'tag_not_found', 'Tag does not exist.');
+const tagNotFound = (): TagsError => new TagsError('not_found', 'tag_not_found', '标签不存在。');
 
 /** Staged transaction mirroring BEGIN/COMMIT/ROLLBACK for the tag maps. */
 export class MemoryTagsTx implements TagsTx {

@@ -97,7 +97,7 @@ export class LocalPluginAuthority {
   protected parse(binding: unknown): PluginComponentBinding {
     const parsed = pluginComponentBindingSchema.parse(binding);
     if (parsed.packageKey !== this.options.packageKey || parsed.componentId !== 'host')
-      throw new StandardPluginError('conflict', 'Plugin contribution belongs to another package');
+      throw new StandardPluginError('conflict', '插件贡献不属于当前插件包。');
     return parsed;
   }
   private key(actor: StandardActor, binding: PluginComponentBinding) {
@@ -106,11 +106,11 @@ export class LocalPluginAuthority {
   private use() {
     const lifetime = this.options.lifetime();
     if (!lifetime.active)
-      throw new StandardPluginError('owner_unavailable', 'Plugin host is unavailable');
+      throw new StandardPluginError('owner_unavailable', '插件宿主当前不可用。');
     const scope = this.uses.getStore();
     for (let current = scope; current; current = current.parent)
       if (!current.active || current.lifetime !== lifetime)
-        throw new StandardPluginError('owner_unavailable', 'Plugin use has expired');
+        throw new StandardPluginError('owner_unavailable', '插件使用授权已过期。');
     return scope;
   }
   private async current(actor: StandardActor, id?: string, prepare = false) {
@@ -121,11 +121,11 @@ export class LocalPluginAuthority {
       actor.subjectId !== owner.userId ||
       actor.tenantId !== owner.tenantId
     )
-      throw new StandardPluginError('unauthorized', 'Plugin owner changed');
+      throw new StandardPluginError('unauthorized', '插件所有者已变更。');
     const store = this.options.store();
     const partition = await store.ownerOf(actor.tenantId);
     if (partition.kind !== 'local-owner' || partition.id !== owner.ownerId)
-      throw new StandardPluginError('unauthorized', 'Plugin installation owner changed');
+      throw new StandardPluginError('unauthorized', '插件安装所有者已变更。');
     if (prepare && id === undefined) await this.options.prepare?.(actor, this.packageKey);
     const current = await store.resolveUserComponent(
       actor.tenantId,
@@ -151,11 +151,11 @@ export class LocalPluginAuthority {
       actor.subjectId !== owner.userId ||
       actor.tenantId !== owner.tenantId
     )
-      throw new StandardPluginError('unauthorized', 'Plugin owner changed');
+      throw new StandardPluginError('unauthorized', '插件所有者已变更。');
     const store = this.options.store();
     const partition = await store.ownerOf(actor.tenantId);
     if (partition.kind !== 'local-owner' || partition.id !== owner.ownerId)
-      throw new StandardPluginError('unauthorized', 'Plugin installation owner changed');
+      throw new StandardPluginError('unauthorized', '插件安装所有者已变更。');
     const binding = (await store.userComponentContext(actor.tenantId, actor.subjectId)).get(
       this.packageKey
     );
@@ -169,12 +169,12 @@ export class LocalPluginAuthority {
   async resolveHistorical(actor: StandardActor, binding: PluginComponentBinding) {
     const sealed = this.parse(binding);
     const current = await this.current(actor, sealed.installationId);
-    if (!current) throw new StandardPluginError('owner_unavailable', 'Plugin plugin is disabled');
+    if (!current) throw new StandardPluginError('owner_unavailable', '插件已停用。');
     if (
       current.binding.packageId !== sealed.packageId ||
       current.binding.packageDigest !== sealed.packageDigest
     )
-      throw new StandardPluginError('conflict', 'Plugin package changed');
+      throw new StandardPluginError('conflict', '插件包内容已变更。');
     const exists = await this.options
       .store()
       .transactStandard(actor.tenantId, (state) =>
@@ -189,22 +189,21 @@ export class LocalPluginAuthority {
             audit.detail.packageDigest === sealed.packageDigest
         )
       );
-    if (!exists)
-      throw new StandardPluginError('conflict', 'Plugin contribution receipt is missing');
+    if (!exists) throw new StandardPluginError('conflict', '缺少插件贡献回执。');
     await this.assert(actor, current.binding);
     return current.binding;
   }
   private async validated(actor: StandardActor, binding: PluginComponentBinding) {
     const current = await this.current(actor, binding.installationId);
     if (!current || !isDeepStrictEqual(current.binding, this.parse(binding)))
-      throw new StandardPluginError('conflict', 'Plugin contribution changed');
+      throw new StandardPluginError('conflict', '插件贡献内容已变更。');
     return current;
   }
   async assert(actor: StandardActor, binding: PluginComponentBinding) {
     const scope = this.use();
     if (scope?.key === this.key(actor, binding)) {
       if (!isDeepStrictEqual(scope.owner, await this.options.currentOwner()))
-        throw new StandardPluginError('unauthorized', 'Plugin owner changed');
+        throw new StandardPluginError('unauthorized', '插件所有者已变更。');
       await this.options.database.query('SELECT 1');
       this.use();
     } else await this.validated(actor, binding);
@@ -229,7 +228,7 @@ export class LocalPluginAuthority {
     const assertCurrent = async () => {
       await this.assert(actor, binding);
       if (this.key(actor, binding) !== key)
-        throw new StandardPluginError('conflict', 'Plugin contribution changed');
+        throw new StandardPluginError('conflict', '插件贡献内容已变更。');
     };
     const consume = () =>
       this.options.database.withReadConsumerGuard(async () => {

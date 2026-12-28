@@ -36,7 +36,7 @@ export class WorkflowAuthorizationModeController {
     if (normalized !== 'observe' && normalized !== 'enforce') {
       throw new AgentPlatformError(
         'workflow_authorization_mode_invalid',
-        'Workflow authorization mode must be observe or enforce.'
+        '工作流授权模式必须为 observe 或 enforce。'
       );
     }
     this.mode = normalized;

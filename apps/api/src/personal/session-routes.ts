@@ -944,7 +944,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
         authorityFacts.get(request) ?? {
           ok: false,
           code: 'authority_subject_unknown',
-          message: 'authority facts unresolved for this request'
+          message: '当前请求的权限事实尚未解析。'
         }
     },
     ...(d.sessionApplicationGuard ? { application: d.sessionApplicationGuard } : {})
@@ -1034,7 +1034,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
           authorityFacts.get(request) ?? {
             ok: false,
             code: 'authority_subject_unknown',
-            message: 'authority facts unresolved for this request'
+            message: '当前请求的权限事实尚未解析。'
           }
       },
       app,

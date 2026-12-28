@@ -26,7 +26,7 @@ export function externalSkillManifest(
 ) {
   const base = source.entryPath.slice(0, source.entryPath.lastIndexOf('/') + 1);
   if (!source.entryPath.endsWith('/SKILL.md') && source.entryPath !== 'SKILL.md')
-    throw new SkillError('invalid_manifest', 'External package entry is not SKILL.md');
+    throw new SkillError('invalid_manifest', '外部技能包的入口不是 SKILL.md。');
   const mapped = files.map((file) => ({
     ...file,
     assetPath:
@@ -69,7 +69,7 @@ export async function readExternalSkillDocument(
 ): Promise<SkillInstructionDocument> {
   const source = readSkillExternalSource(revision.externalSource);
   if (!source || revision.tenantId !== tenantId || revision.revoked || revision.status !== 'ready')
-    throw new SkillError('skill_revoked', 'External revision is unavailable');
+    throw new SkillError('skill_revoked', '外部技能版本不可用。');
   const controller = new AbortController();
   let rejectStop!: (error: Error) => void;
   const stopped = new Promise<never>((_, reject) => {
@@ -109,15 +109,11 @@ export async function readExternalSkillDocument(
         (options.pinned.manifestDigest !== canonical.digest ||
           options.pinned.entryContentDigest !== entry.contentDigest))
     )
-      throw new SkillError(
-        'skill_bytes_missing',
-        'External inventory differs from the sealed revision'
-      );
+      throw new SkillError('skill_bytes_missing', '外部技能文件清单与已封存版本不一致。');
     const path = options.path ?? 'SKILL.md';
     const asset = canonical.manifest.assets!.find((asset) => asset.path === path);
     const file = mapped.find((file) => file.assetPath === path);
-    if (!asset || !file)
-      throw new SkillError('skill_bytes_missing', 'File is outside the verified package');
+    if (!asset || !file) throw new SkillError('skill_bytes_missing', '文件不在已验证的技能包内。');
     const text = new TextDecoder('utf-8', { fatal: true }).decode(file.content);
     controller.signal.throwIfAborted();
     return {

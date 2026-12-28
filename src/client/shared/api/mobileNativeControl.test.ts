@@ -207,7 +207,12 @@ describe('native permission transport', () => {
   });
   it('localizes memory and permission-activity payload refusals', async () => {
     const { owner, request } = bridge({});
-    const document = await mobileNativeControlResponse(owner, 'GET', '/api/v1/memory/document');
+    const document = await mobileNativeControlResponse(
+      owner,
+      'GET',
+      '/api/v1/memory/document',
+      undefined
+    );
     expect(document!.status).toBe(400);
     expect((await document!.json()).error).toEqual({
       code: 'memory_invalid',

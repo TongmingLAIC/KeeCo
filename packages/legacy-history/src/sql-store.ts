@@ -29,7 +29,7 @@ type Row = Record<string, EngineValue>;
 type Cell = EngineValue | undefined;
 
 function notFound(): MatterError {
-  return new MatterError('resource_not_found', 'Resource not found.');
+  return new MatterError('resource_not_found', '未找到该资源。');
 }
 
 function mapMatterError(error: unknown): never {
@@ -37,23 +37,17 @@ function mapMatterError(error: unknown): never {
   const code = (error as { code?: string } | null)?.code;
   switch (code) {
     case '23505':
-      throw new MatterError('resource_conflict', 'Resource already exists.');
+      throw new MatterError('resource_conflict', '资源已存在。');
     case '23503':
-      throw new MatterError(
-        'reference_conflict',
-        'Related resource conflicts with this operation.'
-      );
+      throw new MatterError('reference_conflict', '关联资源与此操作冲突。');
     case '23514':
-      throw new MatterError('constraint_violation', 'Resource violates a data constraint.');
+      throw new MatterError('constraint_violation', '资源违反了数据约束。');
     case '40001':
-      throw new MatterError(
-        'transaction_retry_required',
-        'The operation could not be completed. Please retry.'
-      );
+      throw new MatterError('transaction_retry_required', '操作未能完成，请重试。');
     case '57014':
-      throw new MatterError('query_canceled', 'The operation was canceled or timed out.');
+      throw new MatterError('query_canceled', '操作已取消或超时。');
     default:
-      throw new MatterError('database_error', 'A database operation failed.');
+      throw new MatterError('database_error', '数据库操作失败。');
   }
 }
 

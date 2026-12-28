@@ -36,7 +36,7 @@ export const browsableMemoryLibraries: MemoryHost['browsableMemoryLibraries'] = 
 export const readyMemoryLibraries: MemoryHost['readyMemoryLibraries'] = async (...args) =>
   memoryHost?.readyMemoryLibraries(...args) ?? [];
 export const libraryAccess: MemoryHost['libraryAccess'] = (tools) => {
-  if (!memoryHost) throw new StandardPluginError('not_found', 'Library not found');
+  if (!memoryHost) throw new StandardPluginError('not_found', '未找到该记忆库。');
   return memoryHost.libraryAccess(tools);
 };
 
@@ -78,7 +78,7 @@ async function readGraph(
   signal?: AbortSignal,
   onPreview?: GraphPreview
 ) {
-  if (!memoryHost) throw new StandardPluginError('not_found', 'Library not found');
+  if (!memoryHost) throw new StandardPluginError('not_found', '未找到该记忆库。');
   const { commands } = memoryHost;
   signal?.throwIfAborted();
   const transport = session.owner.createCallScope();
@@ -150,7 +150,7 @@ export async function readMemoryLibrary(
   signal?: AbortSignal,
   onPreview?: GraphPreview
 ) {
-  if (!memoryHost) throw new StandardPluginError('not_found', 'Library not found');
+  if (!memoryHost) throw new StandardPluginError('not_found', '未找到该记忆库。');
   const { commands } = memoryHost;
   if (read.view === 'graph')
     return readGraph(

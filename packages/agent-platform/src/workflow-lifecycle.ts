@@ -170,7 +170,7 @@ const sha256 = (body: string): string =>
 
 export function assertWorkflowDigest(value: string, field: string): void {
   if (!DIGEST_PATTERN.test(value))
-    throw new AgentPlatformError('agent_invalid', `${field} must be sha256:<64 hex>`);
+    throw new AgentPlatformError('agent_invalid', `${field} 必须是 sha256:<64 hex> 格式。`);
 }
 
 const REASON_CODE = /^[A-Za-z0-9\-_.]{1,128}$/;
@@ -179,7 +179,7 @@ export function normalizeWorkflowReasonCodes(codes: readonly string[]): string[]
   const unique = [...new Set(codes.map((code) => code.trim()))].sort();
   for (const code of unique) {
     if (!REASON_CODE.test(code))
-      throw new AgentPlatformError('agent_invalid', `reason code '${code}' malformed`);
+      throw new AgentPlatformError('agent_invalid', `原因码 '${code}' 格式无效。`);
   }
   return unique;
 }
@@ -317,7 +317,7 @@ export function mintRuntimeRevision(input: {
   const { release } = input;
   const pluginResolutionDigests = [...input.pluginResolutionDigests].sort();
   if (pluginResolutionDigests.some((digest) => !DIGEST_PATTERN.test(digest)))
-    throw new AgentPlatformError('agent_invalid', 'plugin resolution digest is malformed');
+    throw new AgentPlatformError('agent_invalid', '插件解析摘要格式无效。');
   const deploymentRevisionId = newWorkflowDeploymentRevisionId();
   const deploymentRevisionDigest = sha256(
     stableStringify({

@@ -36,7 +36,7 @@ export async function installGeneratedBundle(
       packageKey: supply.packageKey,
       version: supply.originalVersion,
       nextVersion,
-      message: `Plugin version ${supply.originalVersion} already has different content. Compile a new version, for example ${nextVersion}, then install its receipt.`
+      message: `插件版本 ${supply.originalVersion} 已有不同内容。请编译新版本（例如 ${nextVersion}）后再安装其回执。`
     };
   }
   const revision =

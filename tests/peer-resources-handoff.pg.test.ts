@@ -75,11 +75,11 @@ it('moves original artifact and memory IDs between independently registered clou
     ).record;
     const artifact = await a.artifactHandoff.prepare(a.owner, original.id, b.nodeId);
     await expect(a.artifacts.remove(a.owner.tenantId, original.id)).rejects.toThrow(
-      'frozen or sealed'
+      '资源授权已冻结或封存。'
     );
     await b.artifactHandoff.stage(b.owner, artifact.record, artifact.snapshot);
     await b.artifactHandoff.stage(b.owner, artifact.record, artifact.snapshot);
-    await expect(b.artifacts.get(b.owner.tenantId, original.id)).rejects.toThrow('not found');
+    await expect(b.artifacts.get(b.owner.tenantId, original.id)).rejects.toThrow('未找到该产物。');
     const sealed = await a.artifactHandoff.seal(artifact.record.transferId);
     await b.artifactHandoff.activate(b.owner, sealed.record, sealed.proof);
     await a.artifactHandoff.complete(sealed.record.transferId, sealed.proof);
@@ -120,7 +120,7 @@ it('moves original artifact and memory IDs between independently registered clou
     const prepared = await a.memoryHandoff.prepare(a.owner, first.id, b.nodeId);
     await expect(
       a.memory.core.forget(a.principal, { commandId: 'late', scope: a.scope })
-    ).rejects.toThrow('frozen or sealed');
+    ).rejects.toThrow('资源授权已冻结或封存。');
     await b.memoryHandoff.stage(b.owner, prepared.record, prepared.snapshot);
     expect(await b.memory.core.current(b.principal, b.scope)).toBeNull();
     const memorySealed = await a.memoryHandoff.seal(prepared.record.transferId);
@@ -142,7 +142,7 @@ it('moves original artifact and memory IDs between independently registered clou
     a.memory.reopen();
     await expect(
       a.memory.core.forget(a.principal, { commandId: 'after-restart', scope: a.scope })
-    ).rejects.toThrow('frozen or sealed');
+    ).rejects.toThrow('资源授权已冻结或封存。');
     expect(
       (
         await b.memory.core.save(b.principal, {

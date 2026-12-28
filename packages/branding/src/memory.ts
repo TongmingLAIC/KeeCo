@@ -52,11 +52,11 @@ const cloneProfile = (profile: Profile): Profile => ({
 });
 
 const profileNotFound = (): BrandingError =>
-  new BrandingError('not_found', 'branding_profile_not_found', 'Branding profile not found.');
+  new BrandingError('not_found', 'branding_profile_not_found', '未找到品牌配置。');
 const assetNotFound = (): BrandingError =>
-  new BrandingError('not_found', 'branding_asset_not_found', 'Branding asset not found.');
+  new BrandingError('not_found', 'branding_asset_not_found', '未找到该品牌资源。');
 const hostConflict = (): BrandingError =>
-  new BrandingError('conflict', 'branding_host_unavailable', 'Branding host does not exist.');
+  new BrandingError('conflict', 'branding_host_unavailable', '该品牌宿主不存在。');
 
 /**
  * Staged transaction mirroring BEGIN/COMMIT/ROLLBACK: staged operations run

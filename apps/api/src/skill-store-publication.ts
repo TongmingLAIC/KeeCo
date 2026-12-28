@@ -115,7 +115,7 @@ export function registerSkillStorePublication(
         return reply.code(status).send({
           error: {
             code,
-            message: error instanceof Error ? error.message : 'Skill publication unavailable.'
+            message: error instanceof Error ? error.message : '技能发布服务暂不可用。'
           }
         });
       }

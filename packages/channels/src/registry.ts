@@ -129,11 +129,11 @@ export class ChannelRegistry {
   /** The contributing Cordis plugin owns this registration and its removal. */
   register(adapter: ChannelAdapter): () => void {
     if (!validChannelProvider(adapter.provider) || (!adapter.decoder && !adapter.sender))
-      throw new ChannelError('channel_unavailable', 'messaging: channel is unavailable');
+      throw new ChannelError('channel_unavailable', 'messaging: 渠道不可用。');
     if (this.decoders.has(adapter.provider) || this.senderMap.has(adapter.provider))
-      throw new ChannelError('channel_unavailable', 'messaging: channel is unavailable');
+      throw new ChannelError('channel_unavailable', 'messaging: 渠道不可用。');
     if (adapter.application && adapter.application.id !== adapter.provider)
-      throw new ChannelError('channel_unavailable', 'Application provider mismatch.');
+      throw new ChannelError('channel_unavailable', '应用提供方不匹配。');
     if (adapter.application) this.applications.set(adapter.provider, adapter.application);
     if (adapter.decoder) this.decoders.set(adapter.provider, adapter.decoder);
     if (adapter.sender) this.senderMap.set(adapter.provider, adapter.sender);

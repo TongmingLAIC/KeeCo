@@ -164,7 +164,7 @@ function toAgentView(
 
 function unauthorized(reply: FastifyReply, request: FastifyRequest): FastifyReply {
   return reply.code(401).send({
-    error: { code: 'E100002', message: 'Authentication required', requestId: request.id }
+    error: { code: 'E100002', message: '请先登录。', requestId: request.id }
   });
 }
 

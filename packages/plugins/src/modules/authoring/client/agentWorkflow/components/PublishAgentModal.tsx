@@ -290,7 +290,7 @@ function presentPublishError(error: unknown) {
  * other native_execution_unsupported variants keep their own server reason. */
 function nativeUnsupportedDetail(error: ApiError) {
   const message = error.message.trim();
-  const prefix = 'native declaration requests runtime semantics that are not implemented:';
+  const prefix = '本机运行时尚不支持当前声明中的这些能力:';
   if (message.startsWith(prefix)) return message.slice(prefix.length).trim() || message;
   return message;
 }

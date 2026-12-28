@@ -205,7 +205,7 @@ export class RunCompletionReconciler implements RunCompletionRouteRegistrar {
       accountId === '' ||
       providerConversation === ''
     )
-      throw new ChannelError('channel_route_invalid', 'messaging: run completion route is invalid');
+      throw new ChannelError('channel_route_invalid', 'messaging: 运行完成路由无效。');
     const now = this.now();
     await this.store.register({
       runId,

@@ -55,14 +55,14 @@ export function registerAutomationRoutes(
       const actor = options.resolveActor(request);
       if (!actor)
         return reply.code(401).send({
-          error: { code: 'authentication_required', message: 'Authentication is required.' }
+          error: { code: 'authentication_required', message: '请先登录。' }
         });
       const service = options.currentService ? options.currentService() : options.service;
       if (!service || service.available === false)
         return reply.code(503).send({
           error: {
             code: 'automation_unavailable',
-            message: 'Automation execution is unavailable.'
+            message: '自动化执行服务暂不可用。'
           }
         });
       try {

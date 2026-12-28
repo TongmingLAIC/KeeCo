@@ -310,8 +310,8 @@ export async function composeSessionPlugins(d: AgentRuntimeScope) {
     metadataOnly = false
   ) => {
     const dataSelections = selections.filter(isDataSelection);
-    if (dataSelections.length > 1) throw new Error('Duplicate data plugin selection');
-    if (principal.subject.kind !== 'user') throw new Error('Plugin selection requires a user');
+    if (dataSelections.length > 1) throw new Error('数据插件选择重复。');
+    if (principal.subject.kind !== 'user') throw new Error('插件选择需要用户主体。');
     const actor = {
       tenantId: principal.tenantId,
       subjectId: principal.subject.id,
@@ -364,7 +364,7 @@ export async function composeSessionPlugins(d: AgentRuntimeScope) {
       if (projected.product) products.set(sessionPluginSelectionKey(selection), projected.product);
     }
     for (const selection of dataSelections) {
-      if (!d.localData) throw new Error('Data plugin unavailable');
+      if (!d.localData) throw new Error('数据插件暂不可用。');
       const data = await d.localData.compose(principal, selection, metadataOnly);
       result.tools.push(...data.tools);
       result.composition.push(...data.composition);

@@ -63,7 +63,7 @@ export const agentServiceLicenseTermsSchema = z
         new Set(terms.beneficiaries.subjects.map((s) => `${s.kind}:${s.id}`)).size !==
           terms.beneficiaries.subjects.length)
     )
-      ctx.addIssue({ code: 'custom', message: 'Inconsistent service license conditions' });
+      ctx.addIssue({ code: 'custom', message: '服务许可条件不一致。' });
   });
 export type AgentServiceLicenseTerms = z.infer<typeof agentServiceLicenseTermsSchema>;
 export const serviceLicenseIssuanceSchema = z.strictObject({
@@ -155,7 +155,7 @@ function licenseAuditRequest(
         commandDigest: record.replacement.commandDigest
       };
   if (actor.kind === 'service' || (actor.kind === 'local-owner') !== (deviceId !== null))
-    throw new AgentPlatformError('agent_service_license_invalid', 'Invalid license actor proof');
+    throw new AgentPlatformError('agent_service_license_invalid', '服务许可操作者证明无效。');
   const principal: Principal =
     actor.kind === 'account'
       ? {
@@ -247,10 +247,7 @@ export function assertServiceLicenseBinding(
     (!license.parent &&
       (creation.creator.kind !== license.issuer.kind || creation.creator.id !== license.issuer.id))
   )
-    throw new AgentPlatformError(
-      'agent_service_license_invalid',
-      'License source binding is inconsistent'
-    );
+    throw new AgentPlatformError('agent_service_license_invalid', '服务许可来源绑定不一致。');
 }
 export function assertServiceLicenseAudit(
   record: AgentServiceLicense | AgentServiceLicenseRevocation,
@@ -279,10 +276,7 @@ export function assertServiceLicenseAudit(
       authorizationRequestDigest(licenseAuditRequest(record)) ||
     authorizationSnapshotDigest(audit.evidence) !== authorizationSnapshotDigest(record.evidence)
   )
-    throw new AgentPlatformError(
-      'agent_service_license_forbidden',
-      'Matching durable license authorization is required'
-    );
+    throw new AgentPlatformError('agent_service_license_forbidden', '需要匹配的持久化许可授权。');
 }
 export function validateServiceLicense(value: unknown): AgentServiceLicense {
   const parsed = agentServiceLicenseSchema.parse(value);
@@ -293,10 +287,7 @@ export function validateServiceLicense(value: unknown): AgentServiceLicense {
     authorizationSnapshotDigest(commandOf(parsed)) !== parsed.commandDigest ||
     parsed.evidence.confirmedScopeDigest !== authorizationRequestDigest(licenseAuditRequest(parsed))
   )
-    throw new AgentPlatformError(
-      'agent_service_license_invalid',
-      'License evidence is inconsistent'
-    );
+    throw new AgentPlatformError('agent_service_license_invalid', '服务许可证据不一致。');
   return parsed;
 }
 export function validateServiceLicenseRevocation(value: unknown): AgentServiceLicenseRevocation {
@@ -306,10 +297,7 @@ export function validateServiceLicenseRevocation(value: unknown): AgentServiceLi
     authorizationSnapshotDigest(snapshot) !== contentDigest ||
     parsed.evidence.confirmedScopeDigest !== authorizationRequestDigest(licenseAuditRequest(parsed))
   )
-    throw new AgentPlatformError(
-      'agent_service_license_invalid',
-      'License revocation is inconsistent'
-    );
+    throw new AgentPlatformError('agent_service_license_invalid', '服务许可撤销不一致。');
   return parsed;
 }
 export const AGENT_SERVICE_LICENSE_RESOURCE = 'agent.service-license';
@@ -371,10 +359,7 @@ export function assertServiceLicenseReplacement(
     revocation.decisionId !== next.decisionId ||
     authorizationSnapshotDigest(revocation.evidence) !== authorizationSnapshotDigest(next.evidence)
   )
-    throw new AgentPlatformError(
-      'agent_service_license_invalid',
-      'Replacement receipt does not bind both licenses'
-    );
+    throw new AgentPlatformError('agent_service_license_invalid', '替换回执未绑定新旧两份许可。');
 }
 export function licensePrincipalSubject(principal: Principal) {
   if (principal.kind === 'account')
@@ -383,10 +368,7 @@ export function licensePrincipalSubject(principal: Principal) {
     return subject.parse({ kind: principal.kind, id: principal.ownerId });
   if (principal.kind === 'service')
     return subject.parse({ kind: principal.kind, id: principal.serviceAccountId });
-  throw new AgentPlatformError(
-    'agent_service_license_forbidden',
-    'An explicit accountable subject is required'
-  );
+  throw new AgentPlatformError('agent_service_license_forbidden', '需要明确的责任主体。');
 }
 
 /** Conditions only, never proof of source rights, resource access, or current identity. */
@@ -439,8 +421,7 @@ export class AgentServiceLicenseService {
     principal = structuredClone(principal);
     const licenseUse = serviceLicenseUseSchema.parse(input);
     const license = await this.store.getServiceLicense(tenantId, licenseId);
-    if (!license)
-      throw new AgentPlatformError('agent_service_license_invalid', 'License not found');
+    if (!license) throw new AgentPlatformError('agent_service_license_invalid', '未找到服务许可。');
     return this.authorization.authorize({
       principal,
       action: 'agent.service-license.use',
@@ -462,7 +443,7 @@ export class AgentServiceLicenseService {
     )
       throw new AgentPlatformError(
         'agent_service_license_forbidden',
-        'Service license authorization is unavailable or denied'
+        '服务许可授权暂不可用或已被拒绝。'
       );
     const recorded = await this.audit.readDecision(request.resource.scope, decision.decisionId);
     if (
@@ -477,7 +458,7 @@ export class AgentServiceLicenseService {
     )
       throw new AgentPlatformError(
         'agent_service_license_forbidden',
-        'A durable matching authorization decision is required'
+        '需要持久化且匹配的授权决定。'
       );
     return decision;
   }
@@ -499,7 +480,7 @@ export class AgentServiceLicenseService {
     if (principal.kind !== 'account' && principal.kind !== 'local-owner')
       throw new AgentPlatformError(
         'agent_service_license_forbidden',
-        'Long-lived licenses require a human management action'
+        '长期有效的许可需要人工管理操作。'
       );
     const issuer = licensePrincipalSubject(principal);
     const terms = agentServiceLicenseTermsSchema.parse(input.terms);
@@ -507,13 +488,10 @@ export class AgentServiceLicenseService {
     const parent = input.parent ? licenseReference.parse(input.parent) : undefined;
     const candidate = await this.store.getCandidate(input.tenantId, input.candidateId);
     if (!candidate || candidate.candidateDigest !== input.candidateDigest)
-      throw new AgentPlatformError('agent_service_license_invalid', 'Exact candidate is required');
+      throw new AgentPlatformError('agent_service_license_invalid', '需要精确的候选版本。');
     const creation = await this.store.getCreationEvidence(input.tenantId, candidate.agentId);
     if (!creation)
-      throw new AgentPlatformError(
-        'agent_service_license_forbidden',
-        'Source ownership is missing'
-      );
+      throw new AgentPlatformError('agent_service_license_forbidden', '缺少来源所有权。');
     const old = supersedes
       ? await this.store.getServiceLicense(input.tenantId, supersedes.id)
       : null;
@@ -525,10 +503,7 @@ export class AgentServiceLicenseService {
         old.creationId !== creation.id ||
         old.creationDigest !== creation.contentDigest)
     )
-      throw new AgentPlatformError(
-        'agent_service_license_invalid',
-        'Exact replacement source is required'
-      );
+      throw new AgentPlatformError('agent_service_license_invalid', '需要精确的替换来源。');
     const commandDigest = authorizationSnapshotDigest({
       tenantId: input.tenantId,
       candidateId: input.candidateId,
@@ -575,10 +550,7 @@ export class AgentServiceLicenseService {
     const existing = await this.store.findServiceLicenseByKey(input.tenantId, input.idempotencyKey);
     if (existing) {
       if (existing.commandDigest !== commandDigest)
-        throw new AgentPlatformError(
-          'agent_service_license_conflict',
-          'License idempotency conflict'
-        );
+        throw new AgentPlatformError('agent_service_license_conflict', '服务许可幂等键冲突。');
       if (supersedes)
         assertServiceLicenseReplacement(
           old,
@@ -659,11 +631,10 @@ export class AgentServiceLicenseService {
     if (principal.kind !== 'account' && principal.kind !== 'local-owner')
       throw new AgentPlatformError(
         'agent_service_license_forbidden',
-        'License revocation requires a human management action'
+        '服务许可撤销需要人工管理操作。'
       );
     const license = await this.store.getServiceLicense(tenantId, licenseId);
-    if (!license)
-      throw new AgentPlatformError('agent_service_license_invalid', 'License not found');
+    if (!license) throw new AgentPlatformError('agent_service_license_invalid', '未找到服务许可。');
     const request: AuthorizationRequest = {
       principal,
       action: 'agent.service-license.revoke',

@@ -9,10 +9,7 @@ export function parseAuthoringSpec<T>(value: unknown, parse: (input: unknown) =>
     return parse(value);
   } catch (error) {
     if (!(error instanceof ZodError)) throw error;
-    throw new AgentPlatformError(
-      'agent_spec_not_valid',
-      'draft specification does not match a supported schema'
-    );
+    throw new AgentPlatformError('agent_spec_not_valid', '草稿配置不符合受支持的架构。');
   }
 }
 
@@ -33,8 +30,7 @@ const CONTROL_CHARS = /[\0-\x1f\x7f]/;
 
 export function requireValues(...values: readonly string[]): void {
   for (const value of values) {
-    if (value.trim() === '')
-      throw new AgentPlatformError('agent_invalid', 'required value is empty');
+    if (value.trim() === '') throw new AgentPlatformError('agent_invalid', '必填值为空。');
   }
 }
 
@@ -45,10 +41,7 @@ export function requireValues(...values: readonly string[]): void {
 export function validateCreateIdempotency(key: string | null, fingerprint: string | null): void {
   if (key === null && fingerprint === null) return;
   if (key === null || fingerprint === null)
-    throw new AgentPlatformError(
-      'agent_invalid',
-      'create idempotency requires both key and fingerprint'
-    );
+    throw new AgentPlatformError('agent_invalid', '创建幂等需要同时提供键和指纹。');
   const trimmedKey = key.trim();
   if (
     trimmedKey === '' ||
@@ -56,14 +49,14 @@ export function validateCreateIdempotency(key: string | null, fingerprint: strin
     CONTROL_CHARS.test(trimmedKey) ||
     !/^sha256:[0-9a-f]{64}$/.test(fingerprint)
   )
-    throw new AgentPlatformError('agent_invalid', 'invalid create idempotency pair');
+    throw new AgentPlatformError('agent_invalid', '创建幂等键与指纹组合无效。');
 }
 
 export function assertVersion(expected: number, actual: number): void {
   if (expected !== actual)
     throw new AgentPlatformError(
       'agent_version_conflict',
-      `expected version ${expected}, current is ${actual}`
+      `期望版本 ${expected}，当前为 ${actual}。`
     );
 }
 
@@ -82,7 +75,7 @@ export function emptyEditorDocument(): EditorDocument {
 
 export function assertEditorDocument(document: EditorDocument): void {
   if (document.viewport.zoom < EDITOR_MIN_ZOOM)
-    throw new AgentPlatformError('agent_invalid', 'editor viewport zoom below 0.01');
+    throw new AgentPlatformError('agent_invalid', '编辑器视口缩放不能低于 0.01。');
 }
 
 /** Deep clone + sha256 of the stable view serialization (legacy editorDigest). */
@@ -107,12 +100,9 @@ export function normalizeAvatarRef(value: string | null | undefined): string | n
   const trimmed = value.trim();
   if (trimmed === '') return null;
   if (trimmed.length > 512 || CONTROL_CHARS.test(trimmed))
-    throw new AgentPlatformError('agent_invalid', 'avatar reference is malformed');
+    throw new AgentPlatformError('agent_invalid', '头像引用格式无效。');
   if (!trimmed.startsWith('/') && !ATTACHMENT_AVATAR_REF.test(trimmed))
-    throw new AgentPlatformError(
-      'agent_invalid',
-      'avatar reference must be a static asset path or attachment id'
-    );
+    throw new AgentPlatformError('agent_invalid', '头像引用必须是静态资源路径或附件标识。');
   return trimmed;
 }
 

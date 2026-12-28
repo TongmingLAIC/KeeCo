@@ -50,7 +50,7 @@ export function createCredentialBackedChannelPlugin(
       const original = create(reader);
       const adapter = capture ? authorizeMessagingAdapter(original, reader, capture) : original;
       if (adapter.provider !== provider) {
-        throw new ChannelError('channel_unavailable', 'Channel plugin provider does not match.');
+        throw new ChannelError('channel_unavailable', '渠道插件提供方不匹配。');
       }
       createChannelAdapterPlugin(adapter).apply(ctx, {});
     }
@@ -67,15 +67,12 @@ export function createChannelAdapterPlugin(adapter: ChannelAdapter): Plugin.Obje
       let closing = false;
       const enter = <T>(work: () => Promise<T>): Promise<T> => {
         if (closing)
-          return Promise.reject(
-            new ChannelError('channel_unavailable', 'Channel plugin is closed')
-          );
+          return Promise.reject(new ChannelError('channel_unavailable', '渠道插件已关闭。'));
         const task = Promise.resolve().then(() =>
           withMessagingAuthority(
             {
               check: async () => {
-                if (closing)
-                  throw new ChannelError('channel_unavailable', 'Channel plugin is closed');
+                if (closing) throw new ChannelError('channel_unavailable', '渠道插件已关闭。');
               }
             },
             work
@@ -166,7 +163,7 @@ export class ChannelsHost extends Service {
 
   private enter<T>(work: () => Promise<T>): Promise<T> {
     if (this.closing)
-      return Promise.reject(new ChannelError('channel_unavailable', 'Channels plugin is closed'));
+      return Promise.reject(new ChannelError('channel_unavailable', '渠道插件已关闭。'));
     const task = Promise.resolve().then(work);
     this.pending.add(task);
     void task.finally(() => this.pending.delete(task)).catch(() => {});
@@ -174,7 +171,7 @@ export class ChannelsHost extends Service {
   }
 
   start(): void {
-    if (this.closing) throw new Error('Channels plugin is closed');
+    if (this.closing) throw new Error('渠道插件已关闭。');
     if (this.timers.length) return;
     const scan = (
       phase: 'outbound' | 'reconcile',
@@ -215,8 +212,7 @@ export class ChannelsHost extends Service {
   send(request: OutboundEnqueueRequest): Promise<boolean> {
     return this.enter(() => {
       const outbound = this.options.inbound.outbound;
-      if (!outbound)
-        throw new ChannelError('channel_outbound_unavailable', 'Channel outbound is unavailable.');
+      if (!outbound) throw new ChannelError('channel_outbound_unavailable', '渠道出站不可用。');
       return outbound.enqueue(request);
     });
   }

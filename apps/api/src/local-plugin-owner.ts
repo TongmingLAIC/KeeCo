@@ -54,7 +54,7 @@ export function localPluginOwner(db: SqliteDatabase, tenantId: string): Promise<
         [tenantId]
       )
     ).rows[0];
-    if (!row) throw new Error('Plugin owner is unavailable');
+    if (!row) throw new Error('插件所有者暂不可用。');
     return pluginOwnerSchema.parse({ kind: 'local-owner', id: row.owner_id });
   });
 }

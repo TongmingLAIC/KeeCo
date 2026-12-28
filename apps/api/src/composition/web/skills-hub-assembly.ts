@@ -166,7 +166,7 @@ export function assembleSkillsHub(deps: SkillsHubAssemblyDeps): SkillsHubAssembl
           ...writer,
           async save(tenantId: string, sourceKey: string, apiKey: string) {
             if (!configured.has(sourceKey))
-              throw provider.error('hub_source_not_configured', 'No hub source is configured.');
+              throw provider.error('hub_source_not_configured', '尚未配置技能社区来源或发布地址。');
             await writer.save(tenantId, sourceKey, apiKey);
           }
         }
@@ -185,7 +185,7 @@ export function assembleSkillsHub(deps: SkillsHubAssemblyDeps): SkillsHubAssembl
       credentials: {
         async resolveApiKey(key) {
           if (!configured.has(key))
-            throw provider.error('hub_source_not_configured', 'No hub source is configured.');
+            throw provider.error('hub_source_not_configured', '尚未配置技能社区来源或发布地址。');
           return credentials.resolveApiKey(key);
         }
       },

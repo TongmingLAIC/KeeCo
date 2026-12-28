@@ -148,9 +148,7 @@ export class DiagnosticsCollector {
   async startTrace(): Promise<boolean> {
     if (this.tracing) return false;
     if (this.scope?.onlyPage)
-      throw new Error(
-        "capability_unavailable: tracing is context-wide and this session shares the user's browser context"
-      );
+      throw new Error('capability_unavailable: 跟踪是上下文范围的，而此会话与用户共享浏览器上下文');
     await this.context.tracing.start({ screenshots: true, snapshots: true, sources: false });
     this.tracing = true;
     return true;

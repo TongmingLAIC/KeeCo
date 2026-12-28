@@ -23,7 +23,7 @@ export class SkillsHost extends Service {
   }
 
   enter<T>(call: (service: AkoService) => Promise<T>): Promise<T> {
-    if (this.closing) return Promise.reject(new Error('AKO service is closing'));
+    if (this.closing) return Promise.reject(new Error('技能优化服务正在关闭。'));
     const operation = Promise.resolve().then(() => call(this.service));
     this.operations.add(operation);
     void operation.finally(() => this.operations.delete(operation)).catch(() => {});

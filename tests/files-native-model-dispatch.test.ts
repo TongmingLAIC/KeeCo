@@ -447,11 +447,11 @@ it('rejects finish before an undispatched write in the same model receipt across
     );
     const refusal = async () =>
       nativeFinalizationRefusal(runId, await ledger.loadProgressCorrelations(runId), 'finish');
-    expect(await refusal()).toMatch(/Observe work/);
+    expect(await refusal()).toMatch(/请先观察工作结果再结束/);
     await ledger.releaseWriter(ownership);
     const claim = await ledger.claimQueuedRun(ownership);
     expect(claim.claimed && claim.fence !== ownership.writerFence).toBe(true);
-    expect(await refusal()).toMatch(/Observe work/);
+    expect(await refusal()).toMatch(/请先观察工作结果再结束/);
   } finally {
     await f.cleanup();
   }

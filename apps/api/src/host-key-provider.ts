@@ -171,18 +171,13 @@ export class SocketHostControlTransport implements HostControlTransport {
 
   async close(): Promise<void> {
     this.closed = true;
-    this.shutdown.abort(
-      new HostKeyError('host_control_closed', 'The host-control channel was closed.')
-    );
-    this.resetSocket(
-      this.socket,
-      new HostKeyError('host_control_closed', 'The host-control channel was closed.')
-    );
+    this.shutdown.abort(new HostKeyError('host_control_closed', '宿主控制通道已关闭。'));
+    this.resetSocket(this.socket, new HostKeyError('host_control_closed', '宿主控制通道已关闭。'));
   }
 
   private async ensureConnected(): Promise<void> {
     if (this.closed) {
-      throw new HostKeyError('host_control_closed', 'The host-control channel was closed.');
+      throw new HostKeyError('host_control_closed', '宿主控制通道已关闭。');
     }
     // A socket exists while connect/hello are still pending. Only the complete
     // authenticated handshake authorizes requests to use that connection.
@@ -191,7 +186,7 @@ export class SocketHostControlTransport implements HostControlTransport {
       if (!this.socket.destroyed && this.socket.writable) return;
       this.resetSocket(
         this.socket,
-        new HostKeyError('host_control_closed', 'The host-control channel closed unexpectedly.')
+        new HostKeyError('host_control_closed', '宿主控制通道意外关闭。')
       );
     }
     const attempt = this.connect().finally(() => {
@@ -211,7 +206,7 @@ export class SocketHostControlTransport implements HostControlTransport {
       // A replacement host writes a new nonce. Do not reopen a channel to
       // the same host after it has advertised an incompatible protocol.
       if (nonce === this.incompatibleNonce) {
-        throw new HostKeyError('host_control_closed', 'The host-control channel was closed.');
+        throw new HostKeyError('host_control_closed', '宿主控制通道已关闭。');
       }
       socket = createConnection({ path: this.options.socketPath });
       await this.waitForSocket(socket);
@@ -227,10 +222,7 @@ export class SocketHostControlTransport implements HostControlTransport {
         (hello as { protocol?: unknown }).protocol !== 1
       ) {
         this.incompatibleNonce = nonce;
-        throw new HostKeyError(
-          'host_control_protocol_error',
-          'The desktop host speaks an incompatible control protocol.'
-        );
+        throw new HostKeyError('host_control_protocol_error', '桌面宿主使用的控制协议版本不兼容。');
       }
     } catch (error) {
       const hostError = asHostKeyError(error);
@@ -272,15 +264,12 @@ export class SocketHostControlTransport implements HostControlTransport {
         socket,
         new HostKeyError(
           error.code === 'ENOENT' ? 'host_key_unavailable' : 'host_control_closed',
-          'The host-control channel is not reachable.'
+          '宿主控制通道不可达。'
         )
       );
     });
     socket.on('close', () => {
-      this.resetSocket(
-        socket,
-        new HostKeyError('host_control_closed', 'The host-control channel closed unexpectedly.')
-      );
+      this.resetSocket(socket, new HostKeyError('host_control_closed', '宿主控制通道意外关闭。'));
     });
 
     return new Promise<void>((resolve, reject) => {
@@ -299,19 +288,9 @@ export class SocketHostControlTransport implements HostControlTransport {
         reject(error);
       };
       const closed = () =>
-        failed(
-          new HostKeyError(
-            'host_control_closed',
-            'The host-control channel closed while connecting.'
-          )
-        );
+        failed(new HostKeyError('host_control_closed', '连接过程中宿主控制通道已关闭。'));
       const timer = setTimeout(() => {
-        failed(
-          new HostKeyError(
-            'host_control_timeout',
-            'Connecting to the host-control channel timed out.'
-          )
-        );
+        failed(new HostKeyError('host_control_timeout', '连接宿主控制通道超时。'));
       }, this.options.connectTimeoutMs ?? DEFAULT_TIMEOUT_MS);
       timer.unref?.();
       socket.once('connect', connected);
@@ -328,18 +307,13 @@ export class SocketHostControlTransport implements HostControlTransport {
   ): Promise<unknown> {
     const socket = this.socket;
     if (this.closed || socket === null || socket.destroyed) {
-      return Promise.reject(
-        new HostKeyError('host_control_closed', 'The host-control channel is not connected.')
-      );
+      return Promise.reject(new HostKeyError('host_control_closed', '宿主控制通道尚未连接。'));
     }
     this.nextId += 1;
     const id = `req-${this.nextId}`;
     return new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(() => {
-        const error = new HostKeyError(
-          'host_control_timeout',
-          'The host-control request timed out.'
-        );
+        const error = new HostKeyError('host_control_timeout', '宿主控制通道请求超时。');
         this.pending.delete(id);
         reject(error);
         if (resetOnTimeout) this.resetSocket(socket, error);
@@ -355,7 +329,7 @@ export class SocketHostControlTransport implements HostControlTransport {
     if (this.buffer.length > MAX_CONTROL_LINE_BYTES * 2 && !this.buffer.includes('\n')) {
       this.resetSocket(
         this.socket,
-        new HostKeyError('host_control_protocol_error', 'Host-control response exceeded the limit.')
+        new HostKeyError('host_control_protocol_error', '宿主控制通道响应超出长度上限。')
       );
       return;
     }
@@ -375,17 +349,14 @@ export class SocketHostControlTransport implements HostControlTransport {
     } catch {
       this.resetSocket(
         this.socket,
-        new HostKeyError('host_control_protocol_error', 'Host-control response was not valid JSON.')
+        new HostKeyError('host_control_protocol_error', '宿主控制通道响应不是有效的 JSON。')
       );
       return;
     }
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
       this.resetSocket(
         this.socket,
-        new HostKeyError(
-          'host_control_protocol_error',
-          'Host-control response has an unexpected shape.'
-        )
+        new HostKeyError('host_control_protocol_error', '宿主控制通道响应格式不符合预期。')
       );
       return;
     }
@@ -417,21 +388,18 @@ export class SocketHostControlTransport implements HostControlTransport {
     if (info === null || !info.isFile()) {
       throw new HostKeyError(
         'host_control_handshake_unavailable',
-        'The host-control handshake file is missing; the desktop host is not running.'
+        '缺少宿主控制握手文件，桌面宿主未运行。'
       );
     }
     if (!windowsHost && (info.mode & 0o077) !== 0) {
       throw new HostKeyError(
         'host_control_handshake_unavailable',
-        'The host-control handshake file is readable by other users.'
+        '宿主控制握手文件可被其他用户读取。'
       );
     }
     const nonce = (await readFile(this.options.handshakePath, 'utf8')).trim();
     if (!/^[0-9a-f]{32,128}$/u.test(nonce)) {
-      throw new HostKeyError(
-        'host_control_handshake_unavailable',
-        'The host-control handshake file is invalid.'
-      );
+      throw new HostKeyError('host_control_handshake_unavailable', '宿主控制握手文件无效。');
     }
     return nonce;
   }
@@ -608,7 +576,7 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
       offset >= size ||
       Buffer.byteLength(JSON.stringify(file)) > MAX_CONTROL_LINE_BYTES - 256
     )
-      throw new HostKeyError('host_control_protocol_error', 'Invalid original file request.');
+      throw new HostKeyError('host_control_protocol_error', '原始文件请求无效。');
     const response = await this.transport.request(
       'file.readOriginalChunk',
       { file, offset },
@@ -627,7 +595,7 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
       const bytes = Buffer.from(response.data, 'base64');
       if (bytes.length === length && bytes.toString('base64') === response.data) return bytes;
     }
-    throw new HostKeyError('host_control_protocol_error', 'Invalid original file data.');
+    throw new HostKeyError('host_control_protocol_error', '原始文件数据无效。');
   }
 
   async openManagedDocument(parts: string[], reveal: boolean): Promise<'opened' | 'revealed'> {
@@ -643,7 +611,7 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
       (response.result === 'opened' || response.result === 'revealed')
     )
       return response.result;
-    throw new HostKeyError('host_control_protocol_error', 'Invalid local file result.');
+    throw new HostKeyError('host_control_protocol_error', '本机文件结果无效。');
   }
 
   async managedFileActions(): Promise<DesktopFileDelivery['action'][]> {
@@ -665,8 +633,7 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
     authorize: Parameters<DeliverDesktopManagedFile>[1]
   ): Promise<DesktopFileReceipt> {
     const transport = this.options.projectTransport?.() ?? this.transport;
-    const invalid = () =>
-      new HostKeyError('host_control_protocol_error', 'Invalid desktop file receipt.');
+    const invalid = () => new HostKeyError('host_control_protocol_error', '桌面文件回执无效。');
     try {
       const prepared = await transport.request('file.deliverManaged', { ...input }, 180_000);
       if (!prepared || typeof prepared !== 'object' || !('status' in prepared)) throw invalid();
@@ -714,7 +681,7 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
       !('path' in result) ||
       (result.path !== null && typeof result.path !== 'string')
     )
-      throw new HostKeyError('host_control_protocol_error', 'Invalid project selection.');
+      throw new HostKeyError('host_control_protocol_error', '项目选择无效。');
     return result.path as string | null;
   }
 
@@ -852,7 +819,7 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
 
   async resolveSystemProxy(url: string): Promise<HostNetworkRoute> {
     if (this.closed) {
-      throw new HostKeyError('host_control_closed', 'The host-control channel was closed.');
+      throw new HostKeyError('host_control_closed', '宿主控制通道已关闭。');
     }
     const target = hostNetworkTarget.parse(url);
     if (this.proxyCacheTtlMs <= 0) {
@@ -915,7 +882,7 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
       }
     }
     if (this.closed) {
-      throw new HostKeyError('host_control_closed', 'The host-control channel was closed.');
+      throw new HostKeyError('host_control_closed', '宿主控制通道已关闭。');
     }
     const createOverflow = this.options.createProxyTransport ?? this.options.projectTransport;
     const transport =
@@ -923,7 +890,7 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
     const ownsTransport = transport !== this.transport && transport !== this.proxyTransport;
     try {
       if (this.closed) {
-        throw new HostKeyError('host_control_closed', 'The host-control channel was closed.');
+        throw new HostKeyError('host_control_closed', '宿主控制通道已关闭。');
       }
       if (ownsTransport) this.activeOverflowTransports.add(transport);
       return await this.requestSystemProxy(transport, target, epochState?.epoch);
@@ -946,10 +913,7 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
         await this.requestProxyControl(transport, 'network.resolveProxy', { url: target })
       );
       if (!route.success) {
-        throw new HostKeyError(
-          'host_control_protocol_error',
-          'The host returned an invalid proxy route.'
-        );
+        throw new HostKeyError('host_control_protocol_error', '宿主返回的代理路由无效。');
       }
       return route.data;
     } catch (error) {
@@ -1011,10 +975,7 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
       !('systemProxy' in info) ||
       info.systemProxy !== true
     ) {
-      throw new HostKeyError(
-        'system_proxy_unavailable',
-        'The desktop host does not support system proxy resolution.'
-      );
+      throw new HostKeyError('system_proxy_unavailable', '桌面宿主不支持解析系统代理。');
     }
   }
 
@@ -1119,7 +1080,7 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
 
   async historical(keyId: string): Promise<MasterKeyMaterial | null> {
     if (!KEY_ID_PATTERN.test(keyId)) {
-      throw new HostKeyError('host_key_invalid_material', 'The key id is malformed.');
+      throw new HostKeyError('host_key_invalid_material', '密钥标识格式无效。');
     }
     try {
       return { keyId, key: decodeMasterKey(await this.read(keyId)) };
@@ -1146,14 +1107,14 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
   /** Writes a new key alongside the active one; callers migrate ciphertext. */
   async rotate(next: MasterKeyMaterial): Promise<void> {
     if (!KEY_ID_PATTERN.test(next.keyId)) {
-      throw new HostKeyError('host_key_invalid_material', 'The key id is malformed.');
+      throw new HostKeyError('host_key_invalid_material', '密钥标识格式无效。');
     }
     if (next.key.length !== 32) {
-      throw new HostKeyError('host_key_invalid_material', 'A master key must be exactly 32 bytes.');
+      throw new HostKeyError('host_key_invalid_material', '主密钥必须正好是 32 字节。');
     }
     const masterKey = Buffer.from(next.key).toString('base64');
     if (!isCanonicalMasterKey(masterKey)) {
-      throw new HostKeyError('host_key_invalid_material', 'The master key is not canonical.');
+      throw new HostKeyError('host_key_invalid_material', '主密钥格式不规范。');
     }
     await this.transport.request('vault.put', { keyId: next.keyId, masterKey }, this.timeoutMs);
   }
@@ -1184,10 +1145,7 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
     }
     const masterKey = (result as { masterKey?: unknown }).masterKey;
     if (typeof masterKey !== 'string' || !isCanonicalMasterKey(masterKey)) {
-      throw new HostKeyError(
-        'host_key_invalid_material',
-        'The host returned invalid key material.'
-      );
+      throw new HostKeyError('host_key_invalid_material', '宿主返回的密钥材料无效。');
     }
     return masterKey;
   }
@@ -1255,7 +1213,7 @@ const KEY_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/u;
 function decodeMasterKey(base64: string): Uint8Array {
   const key = Buffer.from(base64, 'base64');
   if (key.length !== 32) {
-    throw new HostKeyError('host_key_invalid_material', 'The host returned invalid key material.');
+    throw new HostKeyError('host_key_invalid_material', '宿主返回的密钥材料无效。');
   }
   return new Uint8Array(key);
 }
@@ -1298,7 +1256,7 @@ function readFlag(
 
 function asHostKeyError(error: unknown): HostKeyError {
   if (error instanceof HostKeyError) return error;
-  return new HostKeyError('host_key_unavailable', 'The host-control channel is unavailable.');
+  return new HostKeyError('host_key_unavailable', '宿主控制通道暂不可用。');
 }
 
 /**
@@ -1335,25 +1293,25 @@ function mapHostControlCode(rawCode: string): HostKeyErrorCode {
 function hostControlMessage(code: HostKeyErrorCode): string {
   switch (code) {
     case 'system_proxy_unavailable':
-      return 'The desktop host does not support system proxy resolution.';
+      return '桌面宿主不支持解析系统代理。';
     case 'system_proxy_failed':
-      return 'The system proxy route could not be resolved.';
+      return '无法解析系统代理路由。';
     case 'host_key_not_found':
-      return 'No key is stored under that key id.';
+      return '该密钥标识下没有保存的密钥。';
     case 'host_key_unavailable':
       return 'The OS keychain is not available on this host.';
     case 'host_key_invalid_material':
-      return 'The host returned invalid key material.';
+      return '宿主返回的密钥材料无效。';
     case 'host_key_decrypt_failed':
-      return 'The stored key could not be decrypted by the OS keychain.';
+      return '操作系统钥匙串无法解密已保存的密钥。';
     case 'host_control_handshake_failed':
-      return 'The host-control handshake was rejected.';
+      return '宿主控制握手被拒绝。';
     case 'host_control_timeout':
-      return 'The host-control request timed out.';
+      return '宿主控制通道请求超时。';
     case 'host_control_protocol_error':
-      return 'The host-control response was invalid.';
+      return '宿主控制响应无效。';
     case 'host_key_storage_failed':
     default:
-      return 'The host key operation failed.';
+      return '宿主密钥操作失败。';
   }
 }

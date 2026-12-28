@@ -430,13 +430,13 @@ describe('debug plugin capability sealing (T2)', () => {
     const f = await pluginSnapshotFixture();
     const actor = { tenantId: graphPrincipal.tenantId, userId: graphPrincipal.subject.id };
     await expect(f.authority.create(actor, f.agent.id, f.spec, [])).rejects.toThrow(
-      'Every plugin binding requires exactly one provider revision'
+      '每个插件绑定必须且只能指定一个提供方修订版本。'
     );
     await expect(
       f.authority.create(actor, f.agent.id, f.spec, [
         { bindingId: 'pbd_debug0001', providerRevisionId: 'pprovd_missing' }
       ])
-    ).rejects.toThrow('Plugin provider revision was not found');
+    ).rejects.toThrow('未找到插件提供方修订版本。');
     // A binding with no resolution service wired fails closed at create().
     const bare = new AgentSessionDebugAuthority({
       store: f.store,

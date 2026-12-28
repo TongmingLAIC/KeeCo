@@ -24,10 +24,7 @@ export class SkillImportService {
     const url = sourceUrl(input);
     const instruction = await this.load(url);
     if (!instruction.trim() || Buffer.byteLength(instruction) > MAX_SKILL_ENTRY_BYTES)
-      throw new SkillError(
-        'invalid_skill',
-        'Skill instruction must be nonempty and at most 64 KiB'
-      );
+      throw new SkillError('invalid_skill', '技能指令不能为空且不能超过 64 KiB。');
     const sourceDigest = sha256Digest(instruction);
     const segments = new URL(url).pathname.split('/').filter(Boolean);
     const owner = segments[0]!;
@@ -143,9 +140,9 @@ function sourceUrl(input: SkillImportRequest): string {
     Array.isArray(input) ||
     Object.values(input).some((value) => value !== undefined && typeof value !== 'string')
   )
-    throw new SkillError('invalid_skill', 'Skill source fields must be strings');
+    throw new SkillError('invalid_skill', '技能来源字段必须是字符串。');
   if (input.market && input.market !== 'github')
-    throw new SkillError('invalid_skill', 'This skill market adapter is unavailable');
+    throw new SkillError('invalid_skill', '此技能市场适配器不可用。');
   const shorthand = input.ref && /^[\w.-]+\/[\w.-]+$/.test(input.ref) ? input.ref.split('/') : null;
   const ref =
     (shorthand
@@ -158,7 +155,7 @@ function sourceUrl(input: SkillImportRequest): string {
   try {
     url = new URL(ref);
   } catch {
-    throw new SkillError('invalid_skill', 'A public GitHub SKILL.md URL is required');
+    throw new SkillError('invalid_skill', '需要公开的 GitHub SKILL.md 链接。');
   }
   if (
     url.protocol !== 'https:' ||
@@ -168,10 +165,10 @@ function sourceUrl(input: SkillImportRequest): string {
     url.search ||
     url.hash
   )
-    throw new SkillError('invalid_skill', 'Invalid skill source URL');
+    throw new SkillError('invalid_skill', '技能来源链接无效。');
   if (url.hostname === 'github.com') {
     const parts = url.pathname.split('/');
-    if (parts[3] !== 'blob') throw new SkillError('invalid_skill', 'Use a GitHub file URL');
+    if (parts[3] !== 'blob') throw new SkillError('invalid_skill', '请使用 GitHub 文件链接。');
     parts.splice(3, 1);
     url = new URL(`https://raw.githubusercontent.com${parts.join('/')}`);
   }
@@ -179,14 +176,14 @@ function sourceUrl(input: SkillImportRequest): string {
     url.hostname !== 'raw.githubusercontent.com' ||
     !/^\/[\w.-]+\/[\w.-]+\/[\w.-]+\/(?:[\w.-]+\/)*SKILL\.md$/.test(url.pathname)
   )
-    throw new SkillError('invalid_skill', 'Only public GitHub SKILL.md sources are supported');
+    throw new SkillError('invalid_skill', '仅支持公开的 GitHub SKILL.md 来源。');
   return url.toString();
 }
 
 async function loadPublicInstruction(url: string): Promise<string> {
   const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15000) });
   if (!response.ok || !response.body)
-    throw new Error(`Skill source unavailable (${response.status})`);
+    throw new Error(`技能来源不可用（HTTP ${response.status}）。`);
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -196,7 +193,7 @@ async function loadPublicInstruction(url: string): Promise<string> {
       if (result.done) break;
       size += result.value.byteLength;
       if (size > MAX_SKILL_ENTRY_BYTES)
-        throw new SkillError('invalid_skill', 'Skill instruction exceeds 64 KiB');
+        throw new SkillError('invalid_skill', '技能指令超过 64 KiB。');
       chunks.push(result.value);
     }
   } finally {

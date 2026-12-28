@@ -175,7 +175,7 @@ it.each(['pause', 'delete', 'lost-receipt'] as const)(
         schedule: { kind: 'daily', time: '09:00', timezone: 'Asia/Shanghai' }
       });
       now = new Date('2026-10-01T01:00:00Z');
-      await expect(dispatcher.runOnce()).rejects.toThrow('recoverable');
+      await expect(dispatcher.runOnce()).rejects.toThrow('仍可恢复');
       if (stop === 'pause') await store.setEnabled(actor, task.id, false);
       else await store.delete(actor, task.id);
       now = new Date('2026-10-02T01:00:00Z');
@@ -403,11 +403,9 @@ it('converts recorded executions in place and keeps one native Run per occurrenc
     expect(replay).toBe(first);
     expect(await records.get('t', 'occ-3')).toMatchObject({ id: first, nativeRunId: 'run-3' });
     await expect(records.record(work('occ-3'), { ...run, id: 'run-4' }, null)).rejects.toThrow(
-      'Automation execution identity conflict'
+      '自动化执行标识冲突。'
     );
-    await expect(records.record(work('occ-2'), run, null)).rejects.toThrow(
-      'Automation execution identity conflict'
-    );
+    await expect(records.record(work('occ-2'), run, null)).rejects.toThrow('自动化执行标识冲突。');
     await expect(records.record(work('occ-1'), { ...run, id: 'run-1' }, null)).resolves.toBe(
       'exe-1'
     );

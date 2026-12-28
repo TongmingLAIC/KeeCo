@@ -48,7 +48,7 @@ export class InMemoryKnowledgeRepository implements KnowledgeRepository {
   async get(tenantId: string, id: string): Promise<KnowledgeBase> {
     const base = this.bases.get(id);
     if (!base || base.tenantId !== tenantId)
-      throw new KnowledgeError('resource_not_found', 'Resource not found.');
+      throw new KnowledgeError('resource_not_found', '未找到该资源。');
     return base;
   }
 
@@ -56,7 +56,7 @@ export class InMemoryKnowledgeRepository implements KnowledgeRepository {
     // Legacy UNIQUE(tenant_id, name) constraint.
     for (const existing of this.bases.values()) {
       if (existing.tenantId === tenantId && existing.name === command.name) {
-        throw new KnowledgeError('resource_conflict', 'Resource already exists.');
+        throw new KnowledgeError('resource_conflict', '该资源已存在。');
       }
     }
     const now = new Date();
@@ -148,7 +148,7 @@ export class InMemoryKnowledgeRepository implements KnowledgeRepository {
   async getDocument(tenantId: string, id: string): Promise<KnowledgeDocument> {
     const document = this.documents.get(id);
     if (!document || document.tenantId !== tenantId || document.status === 'deleted')
-      throw new KnowledgeError('resource_not_found', 'Resource not found.');
+      throw new KnowledgeError('resource_not_found', '未找到该资源。');
     return document;
   }
 
@@ -189,7 +189,7 @@ export class InMemoryKnowledgeRepository implements KnowledgeRepository {
   ): Promise<KnowledgeDocument> {
     const current = this.documents.get(id);
     if (!current || current.tenantId !== tenantId || TERMINAL_OR_DELETED.has(current.status))
-      throw new KnowledgeError('resource_not_found', 'Resource not found.');
+      throw new KnowledgeError('resource_not_found', '未找到该资源。');
     // Legacy docProgressSQL: COALESCE on empty status/engineDocumentId and on
     // parseProgress=0; error is always written.
     const updated: KnowledgeDocument = {
@@ -213,7 +213,7 @@ export class InMemoryKnowledgeRepository implements KnowledgeRepository {
   async deleteDocument(tenantId: string, id: string): Promise<void> {
     const document = this.documents.get(id);
     if (!document || document.tenantId !== tenantId || document.status === 'deleted')
-      throw new KnowledgeError('resource_not_found', 'Resource not found.');
+      throw new KnowledgeError('resource_not_found', '未找到该资源。');
     const now = new Date();
     // Legacy docDeleteSQL: tombstone + immediate poll eligibility + decrement.
     this.documents.set(id, { ...document, status: 'deleted', updatedAt: now });

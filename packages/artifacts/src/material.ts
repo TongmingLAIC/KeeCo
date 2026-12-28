@@ -166,13 +166,13 @@ export class MaterialTransfer {
       throw new MaterialError(
         'material_not_permitted',
         403,
-        review.reason ?? 'Source policy does not permit this material to be transferred'
+        review.reason ?? '来源策略不允许传输此材料。'
       );
     if (review.disposition === 'external-authority')
       throw new MaterialError(
         'material_not_permitted',
         409,
-        'This material stays under the source authority; transfer only a reference'
+        '此材料保留在来源授权下，只能传输引用。'
       );
 
     // Cheap conflict check before any bytes move.
@@ -182,17 +182,9 @@ export class MaterialTransfer {
       !(input.resumeInterrupted && existing.status !== 'available' && this.sink.resumeMaterial)
     ) {
       if (existing.digest === null)
-        throw new MaterialError(
-          'material_in_progress',
-          409,
-          'An upload for this requestKey is still in progress'
-        );
+        throw new MaterialError('material_in_progress', 409, '此 requestKey 的上传仍在进行中。');
       if (existing.digest !== input.descriptor.digest)
-        throw new MaterialError(
-          'material_conflict',
-          409,
-          'requestKey already used with another payload'
-        );
+        throw new MaterialError('material_conflict', 409, 'requestKey 已用于其他内容。');
       const reference = await this.retain(
         requestKey,
         input.descriptor,
@@ -218,11 +210,7 @@ export class MaterialTransfer {
     // ArtifactService verifies a fresh upload; a concurrent replay can still
     // surface here with another payload and must not be accepted.
     if (record.digest !== input.descriptor.digest)
-      throw new MaterialError(
-        'material_conflict',
-        409,
-        'requestKey already used with another payload'
-      );
+      throw new MaterialError('material_conflict', 409, 'requestKey 已用于其他内容。');
     const reference = await this.retain(requestKey, input.descriptor, record, review.disposition);
     return receiptOf(requestKey, record, input.descriptor, review.disposition, reference, replayed);
   }
@@ -230,7 +218,7 @@ export class MaterialTransfer {
   /** Only the durable owner, under its transfer lock, can retire an interrupted publication. */
   async retireIncomplete(tenantId: string, requestKey: string): Promise<MaterialReceipt | null> {
     if (!this.sink.retireMaterial)
-      throw new MaterialError('material_in_progress', 409, 'Material recovery is unavailable');
+      throw new MaterialError('material_in_progress', 409, '材料恢复暂不可用。');
     await this.sink.retireMaterial(tenantId, requestKey);
     return this.receipt(tenantId, requestKey);
   }
@@ -326,30 +314,29 @@ export class MaterialTransfer {
     const bad = (message: string): never => {
       throw new MaterialError('material_invalid', 400, message);
     };
-    if (requestKey === '' || requestKey.length > 256) bad('requestKey must be 1..256 characters');
+    if (requestKey === '' || requestKey.length > 256) bad('requestKey 长度必须为 1..256 个字符。');
     if (descriptor.tenantId.trim() === '' || descriptor.createdBy.trim() === '')
-      bad('tenantId and createdBy are required');
+      bad('需要提供 tenantId 和 createdBy。');
     if (descriptor.name.trim() === '' || descriptor.name.length > 500)
-      bad('name must be 1..500 characters');
+      bad('name 长度必须为 1..500 个字符。');
     if (descriptor.mediaType.trim() === '' || descriptor.mediaType.length > 200)
-      bad('mediaType must be 1..200 characters');
-    if (!DIGEST.test(descriptor.digest)) bad('digest must be sha256:<64 lowercase hex>');
-    if (!PURPOSES.has(descriptor.purpose)) bad('purpose must be attachment, reference or result');
+      bad('mediaType 长度必须为 1..200 个字符。');
+    if (!DIGEST.test(descriptor.digest)) bad('digest 必须是 sha256:<64 位小写十六进制>。');
+    if (!PURPOSES.has(descriptor.purpose)) bad('purpose 必须是 attachment、reference 或 result。');
     if (descriptor.recipients.length === 0 || descriptor.recipients.length > this.maxRecipients)
-      bad(`recipients must contain 1..${this.maxRecipients} entries`);
+      bad(`recipients 必须包含 1..${this.maxRecipients} 项。`);
     for (const recipient of descriptor.recipients) {
       if (recipient.trim() === '' || recipient.length > 320)
-        bad('each recipient must be 1..320 characters');
+        bad('每个 recipient 长度必须为 1..320 个字符。');
     }
     const retention = Date.parse(descriptor.retentionUntil);
-    if (Number.isNaN(retention)) bad('retentionUntil must be an ISO timestamp');
+    if (Number.isNaN(retention)) bad('retentionUntil 必须是 ISO 时间戳。');
     const now = this.now().getTime();
-    if (retention <= now) bad('retentionUntil must be in the future');
-    if (retention > now + this.maxRetentionMs)
-      bad('retentionUntil exceeds the approved retention ceiling');
+    if (retention <= now) bad('retentionUntil 必须是未来时间。');
+    if (retention > now + this.maxRetentionMs) bad('retentionUntil 超过了批准的保留期限上限。');
     if (descriptor.resourceId !== undefined && descriptor.resourceId.trim() === '')
-      bad('resourceId must not be blank when present');
+      bad('存在 resourceId 时不能为空。');
     if (descriptor.sessionId !== undefined && descriptor.sessionId.trim() === '')
-      bad('sessionId must not be blank when present');
+      bad('存在 sessionId 时不能为空。');
   }
 }

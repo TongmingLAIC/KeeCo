@@ -274,7 +274,7 @@ export type WorkflowImportSource = z.infer<typeof workflowImportSourceSchema>;
 
 export function parseWorkflowImportSource(input: unknown): WorkflowImportSource {
   const parsed = workflowImportSourceSchema.safeParse(input);
-  if (!parsed.success) throw invalid('workflow import envelope is malformed');
+  if (!parsed.success) throw invalid('工作流导入信封格式无效。');
   return parsed.data;
 }
 
@@ -287,36 +287,32 @@ export function validateWorkflowImportEnvelope(source: WorkflowImportSource): vo
   const payload = source.kind === 'coze' ? source.coze : source.bisheng;
   const bytes = Buffer.byteLength(payload.export, 'utf8');
   if (bytes === 0 || bytes > MAX_WORKFLOW_IMPORT_EXPORT_BYTES)
-    throw invalid('workflow import export must be 1 byte to 1 MiB');
-  if (containsSensitiveMaterial(payload.export))
-    throw invalid('workflow import export carries sensitive material');
+    throw invalid('工作流导入导出大小必须在 1 字节到 1 MiB 之间。');
+  if (containsSensitiveMaterial(payload.export)) throw invalid('工作流导入导出包含敏感内容。');
   validateExternalWorkflowScaffold(payload.scaffold);
 }
 
 /** Scaffold sanity + hygiene (port of `ValidateExternalWorkflowScaffold`). */
 export function validateExternalWorkflowScaffold(scaffold: ExternalWorkflowScaffold): void {
   if (containsSensitiveJSONValue(scaffold as unknown))
-    throw invalid('workflow import scaffold carries sensitive material');
-  if (scaffold.metadata.key.trim() === '') throw invalid('scaffold metadata.key is required');
-  if (scaffold.metadata.name.trim() === '') throw invalid('scaffold metadata.name is required');
-  if (scaffold.graph.limits.maxNodeRuns < 0)
-    throw invalid('graph legacy node runs must not be negative');
-  if (scaffold.graph.limits.maxWallTimeSeconds <= 0)
-    throw invalid('graph wall time must be bounded');
+    throw invalid('工作流导入脚手架包含敏感内容。');
+  if (scaffold.metadata.key.trim() === '') throw invalid('缺少脚手架 metadata.key。');
+  if (scaffold.metadata.name.trim() === '') throw invalid('缺少脚手架 metadata.name。');
+  if (scaffold.graph.limits.maxNodeRuns < 0) throw invalid('图的旧版节点运行次数不能为负。');
+  if (scaffold.graph.limits.maxWallTimeSeconds <= 0) throw invalid('图墙钟时间必须有界。');
   if (scaffold.executionRequirements.maxNodeRuns < 0)
-    throw invalid('execution legacy node runs must not be negative');
+    throw invalid('执行的旧版节点运行次数不能为负。');
   if (scaffold.executionRequirements.maxWallTimeSeconds <= 0)
-    throw invalid('execution wall time must be bounded');
+    throw invalid('执行墙钟时间必须有界。');
   const schemaNames = new Set<string>();
   for (const schema of scaffold.graph.schemas) {
-    if (schemaNames.has(schema.name)) throw invalid(`duplicate schema name '${schema.name}'`);
+    if (schemaNames.has(schema.name)) throw invalid(`架构名称重复 '${schema.name}'。`);
     schemaNames.add(schema.name);
   }
   const dependencyIds = new Set<string>();
   for (const dependency of scaffold.dependencyRequirements) {
-    if (dependency.id.trim() === '') throw invalid('dependency id is required');
-    if (dependencyIds.has(dependency.id))
-      throw invalid(`duplicate dependency id '${dependency.id}'`);
+    if (dependency.id.trim() === '') throw invalid('缺少依赖标识。');
+    if (dependencyIds.has(dependency.id)) throw invalid(`依赖标识重复 '${dependency.id}'。`);
     dependencyIds.add(dependency.id);
   }
 }
@@ -434,16 +430,15 @@ export function buildVerifiedExternalWorkflowSpec(
   validateExternalWorkflowScaffold(scaffold);
   const spec = projectScaffoldToWorkflowSpec(scaffold);
   if (mapping.startSourceId === '') {
-    if (mapping.endSourceId !== '' || mapping.directEdge)
-      throw invalid('external workflow native mapping');
+    if (mapping.endSourceId !== '' || mapping.directEdge) throw invalid('外部工作流原生映射无效。');
     return spec;
   }
-  if (!validExternalWorkflowMapping(mapping)) throw invalid('external workflow native mapping');
+  if (!validExternalWorkflowMapping(mapping)) throw invalid('外部工作流原生映射无效。');
 
   const existing = spec.graph.schemas.find((schema) => schema.name === mapping.schema.name);
   if (existing) {
     if (JSON.stringify(existing.schema) !== JSON.stringify(mapping.schema.schema))
-      throw invalid('external workflow native mapping');
+      throw invalid('外部工作流原生映射无效。');
   } else {
     spec.graph.schemas.push({
       name: mapping.schema.name,
@@ -481,7 +476,7 @@ export function validateExternalWorkflowDerivedSpec(
   spec: WorkflowSpec
 ): void {
   const fail = (): never => {
-    throw invalid('external workflow native mapping');
+    throw invalid('外部工作流原生映射无效。');
   };
   if (isGraphWorkflowSpec(spec)) return fail();
   validateExternalWorkflowScaffold(scaffold);
@@ -597,13 +592,13 @@ export interface WorkflowImportConversion {
 const STABLE_CODE = /^[A-Za-z][A-Za-z0-9_.-]{0,127}$/;
 
 function validateReportItem(item: WorkflowImportResolutionItem): void {
-  if (!STABLE_CODE.test(item.code)) throw invalid('conversion report item code is malformed');
+  if (!STABLE_CODE.test(item.code)) throw invalid('转换报告条目代码格式无效。');
   if (item.path.length > 1024 || CONTROL_CHARS.test(item.path))
-    throw invalid('conversion report item path is malformed');
+    throw invalid('转换报告条目路径格式无效。');
   if (item.sourceElementId.length > 512 || CONTROL_CHARS.test(item.sourceElementId))
-    throw invalid('conversion report item source element id is malformed');
+    throw invalid('转换报告条目来源元素标识格式无效。');
   if (item.message.length > 2048 || CONTROL_CHARS.test(item.message))
-    throw invalid('conversion report item message is malformed');
+    throw invalid('转换报告条目消息格式无效。');
 }
 
 const reportItemKey = (item: WorkflowImportResolutionItem): string =>
@@ -642,7 +637,7 @@ export function newWorkflowImportConversion(input: {
     exportBytes > MAX_WORKFLOW_IMPORT_EXPORT_BYTES ||
     containsSensitiveMaterial(input.sourceBytes)
   ) {
-    throw invalid('workflow import conversion input');
+    throw invalid('工作流导入转换输入无效。');
   }
   const diagnostics = input.diagnostics.map((diagnostic) => ({ ...diagnostic }));
   for (const diagnostic of diagnostics) validateReportItem(diagnostic);

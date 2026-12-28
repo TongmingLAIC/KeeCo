@@ -61,10 +61,7 @@ export interface DraftConstructionSource {
 }
 
 const invalid = (): never => {
-  throw new AgentPlatformError(
-    'agent_source_evidence_invalid',
-    'Draft source evidence is inconsistent'
-  );
+  throw new AgentPlatformError('agent_source_evidence_invalid', '草稿来源证据不一致。');
 };
 
 function seal(value: z.infer<typeof snapshotSchema>): AgentDraftSourceEvidence {

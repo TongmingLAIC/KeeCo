@@ -42,7 +42,7 @@ export interface ChannelAdmissionLimiter {
 /** Legacy ErrInboundRateLimited fault with the public Retry-After window. */
 export class ChannelRateLimitError extends ChannelError {
   constructor(readonly retryAfterMs: number | null = null) {
-    super('channel_rate_limited', 'Channel message rate limit exceeded.');
+    super('channel_rate_limited', '渠道消息频率超过限制。');
     this.name = 'ChannelRateLimitError';
   }
 }
@@ -122,9 +122,9 @@ export class InboundService {
 
   constructor(private readonly options: InboundServiceOptions) {
     if (!options.identities || !options.conversations)
-      throw new ChannelError('channel_unavailable', 'messaging: channel is unavailable');
+      throw new ChannelError('channel_unavailable', 'messaging: 渠道不可用。');
     if (options.launcher !== null && (!options.completion || !options.routes))
-      throw new ChannelError('channel_unavailable', 'messaging: channel is unavailable');
+      throw new ChannelError('channel_unavailable', 'messaging: 渠道不可用。');
     this.onWarn = options.onWarn ?? (() => {});
   }
 
@@ -146,7 +146,7 @@ export class InboundService {
     await assertActive?.();
     const normalized = normalizeInboundMessage(message);
     if (!validInboundMessage(normalized))
-      throw new ChannelError('channel_invalid', 'messaging: inbound message is invalid');
+      throw new ChannelError('channel_invalid', 'messaging: 入站消息无效。');
     if (this.options.admissionLimiter !== null)
       await this.options.admissionLimiter.allowChannelInbound(
         normalized.provider,
@@ -159,15 +159,9 @@ export class InboundService {
       normalized.accountId
     );
     if (actor.tenantId.trim() === '' || actor.userId.trim() === '')
-      throw new ChannelError(
-        'channel_identity_unbound',
-        'messaging: channel identity is not bound'
-      );
+      throw new ChannelError('channel_identity_unbound', 'messaging: 渠道身份未绑定。');
     if (tenantId !== '' && tenantId !== actor.tenantId)
-      throw new ChannelError(
-        'channel_event_unauthorized',
-        'messaging: event authentication failed'
-      );
+      throw new ChannelError('channel_event_unauthorized', 'messaging: 事件认证失败。');
     const routingAccountId =
       (await this.options.routingIdentity?.({
         tenantId: actor.tenantId,
@@ -249,12 +243,12 @@ export class InboundService {
  */
 export const unwiredChannelIdentities: ChannelIdentityResolver = {
   resolveActor: () =>
-    Promise.reject(new ChannelError('channel_unavailable', 'messaging: channel is unavailable'))
+    Promise.reject(new ChannelError('channel_unavailable', 'messaging: 渠道不可用。'))
 };
 
 export const unwiredConversationStarter: ConversationStarter = {
   startConversation: () =>
-    Promise.reject(new ChannelError('channel_unavailable', 'messaging: channel is unavailable'))
+    Promise.reject(new ChannelError('channel_unavailable', 'messaging: 渠道不可用。'))
 };
 
 /** Legacy MessagingBotLink: the shareable entry that opens the bot conversation. */

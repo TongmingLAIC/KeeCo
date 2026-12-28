@@ -149,7 +149,7 @@ describe('skills domain: pinned reads serve frozen bytes of revoked revisions (B
       })
     ).rejects.toMatchObject({
       code: 'skill_bytes_missing',
-      message: expect.stringContaining('no longer match the sealed pin digests')
+      message: expect.stringContaining('不再匹配')
     });
     // Wrong manifest digest: refuses the same way.
     await expect(
@@ -199,7 +199,7 @@ describe('skills domain: pinned reads serve frozen bytes of revoked revisions (B
       plane.skills.readInstruction(TENANT, revisionId, { pinned })
     ).rejects.toMatchObject({
       code: 'skill_bytes_missing',
-      message: expect.stringContaining('a content digest alone authorizes nothing')
+      message: expect.stringContaining('仅有内容摘要无法授权')
     });
   });
 
@@ -272,7 +272,7 @@ describe('skills domain: pinned reads serve frozen bytes of revoked revisions (B
       })
     ).rejects.toMatchObject({
       code: 'skill_bytes_missing',
-      message: expect.stringContaining('no canonical manifest')
+      message: expect.stringContaining('未存储规范清单')
     });
   });
 

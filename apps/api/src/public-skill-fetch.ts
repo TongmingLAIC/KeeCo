@@ -24,7 +24,7 @@ export async function fetchPublicSkill(
       authorizeUrl: (hop) => {
         const target = new URL(hop);
         if (target.protocol !== 'https:' || target.port || target.username || target.password)
-          throw failure('hub_redirect_refused', 'Skill downloads require public HTTPS.');
+          throw failure('hub_redirect_refused', '技能下载需要公开的 HTTPS。');
       }
     });
     await response.revalidate();
@@ -37,7 +37,7 @@ export async function fetchPublicSkill(
             : response.statusCode === 403
               ? 'hub_forbidden'
               : 'hub_http_error',
-        `Skill source returned HTTP ${response.statusCode}.`
+        `技能来源返回 HTTP ${response.statusCode}。`
       );
     return response.body;
   } catch (cause) {

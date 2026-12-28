@@ -111,7 +111,7 @@ export async function upsertInstructionSkill(
       (existing.latestRevisionId !== null &&
         (existing.latestRevisionStatus !== 'ready' || existing.latestRevisionRevoked))
     )
-      throw new SkillError('skill_key_conflict', 'This system skill key is not upgradeable.');
+      throw new SkillError('skill_key_conflict', '该内置技能标识不可升级。');
     if (
       existing.latestRevisionId !== null &&
       existing.latestRevisionDigest === canonical.digest &&
@@ -127,10 +127,7 @@ export async function upsertInstructionSkill(
     }
   }
   if (files.length > 0 && !artifacts)
-    throw new SkillError(
-      'skill_bytes_missing',
-      'Skill reference files require the artifact plane before publication.'
-    );
+    throw new SkillError('skill_bytes_missing', '技能引用文件需要先通过产物存储发布。');
   let skill = await skillForUpsert(service, input);
   if (
     skill.createdBy !== input.actor ||
@@ -138,7 +135,7 @@ export async function upsertInstructionSkill(
     (skill.latestRevisionId !== null &&
       (skill.latestRevisionStatus !== 'ready' || skill.latestRevisionRevoked))
   )
-    throw new SkillError('skill_key_conflict', 'This system skill key is not upgradeable.');
+    throw new SkillError('skill_key_conflict', '该内置技能标识不可升级。');
   if (!localizationAligned(skill))
     skill = await service.updateProfile({
       tenantId: input.tenantId,
@@ -190,7 +187,7 @@ export function instructionSkillManifest(
   if (files.length === 0)
     return canonicalSkillManifest({ ...shared, instructionTemplate: input.instruction });
   if (secretLike(input.instruction))
-    throw new SkillError('invalid_manifest', 'instruction looks secret-bearing');
+    throw new SkillError('invalid_manifest', '技能指令疑似包含密钥内容。');
   const instruction = new TextEncoder().encode(input.instruction);
   const assets = [
     {
@@ -203,7 +200,7 @@ export function instructionSkillManifest(
       if (!/^(references|scripts)\//.test(file.path))
         throw new SkillError(
           'invalid_manifest',
-          'attachment files must live under references/ or scripts/'
+          '附件文件必须位于 references/ 或 scripts/ 目录下。'
         );
       return file;
     })

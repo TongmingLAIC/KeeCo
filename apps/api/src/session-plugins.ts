@@ -40,7 +40,7 @@ export function registerSessionPluginRoutes(
       return reply.code(401).send({
         error: {
           code: 'authentication_required',
-          message: 'Authentication is required.',
+          message: '请先登录。',
           requestId: request.id
         }
       });
@@ -49,7 +49,7 @@ export function registerSessionPluginRoutes(
       return reply.code(503).send({
         error: {
           code: 'session_plugin_catalog_unavailable',
-          message: 'Cordis plugin catalog is unavailable.',
+          message: 'Cordis 插件目录暂不可用，请稍后重试。',
           requestId: request.id
         }
       });
@@ -76,7 +76,7 @@ export function registerSessionPluginRoutes(
       return reply.code(503).send({
         error: {
           code: 'session_plugin_catalog_unavailable',
-          message: 'Cordis plugin catalog is unavailable.',
+          message: 'Cordis 插件目录暂不可用，请稍后重试。',
           requestId: request.id
         }
       });

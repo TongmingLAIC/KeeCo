@@ -273,7 +273,7 @@ it('opens a sealed MAS grant per chunk after restart and releases access on ever
   const invalidReader = new HostKeyProvider({
     transport: { request: async () => ({ offset: 0, data: 'YQ==' }), close: vi.fn() }
   });
-  await expect(invalidReader.readOriginalChunk(proof, 0)).rejects.toThrow('Invalid original file');
+  await expect(invalidReader.readOriginalChunk(proof, 0)).rejects.toThrow('原始文件数据无效。');
 });
 
 it('rejects stale callers and expired tokens', async () => {

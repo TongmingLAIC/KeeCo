@@ -87,32 +87,31 @@ export function parseTelegramUpdate(body: Buffer): TelegramUpdate {
   try {
     document = JSON.parse(body.toString('utf8'));
   } catch {
-    throw new ChannelError('channel_invalid', 'Telegram update body is not valid JSON.');
+    throw new ChannelError('channel_invalid', 'Telegram 更新内容不是有效的 JSON。');
   }
   if (document === null) return { updateId: 0, message: null };
   if (typeof document !== 'object' || Array.isArray(document))
-    throw new ChannelError('channel_invalid', 'Telegram update body is not an object.');
+    throw new ChannelError('channel_invalid', 'Telegram 更新内容不是对象。');
   const record = document as Record<string, unknown>;
   const updateId = int64(record['update_id']);
   if (updateId === null && record['update_id'] !== undefined)
-    throw new ChannelError('channel_invalid', 'Telegram update_id is not a safe integer.');
+    throw new ChannelError('channel_invalid', 'Telegram update_id 不是安全整数。');
   const rawMessage = record['message'];
   if (rawMessage === undefined || rawMessage === null)
     return { updateId: updateId ?? 0, message: null };
-  if (updateId === null)
-    throw new ChannelError('channel_invalid', 'Telegram message update_id is missing.');
+  if (updateId === null) throw new ChannelError('channel_invalid', 'Telegram 消息缺少 update_id。');
   if (typeof rawMessage !== 'object' || Array.isArray(rawMessage))
-    throw new ChannelError('channel_invalid', 'Telegram message is not an object.');
+    throw new ChannelError('channel_invalid', 'Telegram 消息不是对象。');
   const messageRecord = rawMessage as Record<string, unknown>;
   const rawFrom = messageRecord['from'];
   let from: { id: number; isBot: boolean } | null = null;
   if (rawFrom !== undefined && rawFrom !== null) {
     if (typeof rawFrom !== 'object' || Array.isArray(rawFrom))
-      throw new ChannelError('channel_invalid', 'Telegram message from is not an object.');
+      throw new ChannelError('channel_invalid', 'Telegram 消息的 from 不是对象。');
     const fromRecord = rawFrom as Record<string, unknown>;
     const id = int64(fromRecord['id']);
     if (id === null)
-      throw new ChannelError('channel_invalid', 'Telegram message from id is not a safe integer.');
+      throw new ChannelError('channel_invalid', 'Telegram 消息的 from id 不是安全整数。');
     from = { id, isBot: fromRecord['is_bot'] === true };
   }
   const rawChat = messageRecord['chat'];
@@ -120,11 +119,11 @@ export function parseTelegramUpdate(body: Buffer): TelegramUpdate {
   chat = null;
   if (rawChat !== undefined && rawChat !== null) {
     if (typeof rawChat !== 'object' || Array.isArray(rawChat))
-      throw new ChannelError('channel_invalid', 'Telegram message chat is not an object.');
+      throw new ChannelError('channel_invalid', 'Telegram 消息的 chat 不是对象。');
     const chatRecord = rawChat as Record<string, unknown>;
     const id = int64(chatRecord['id']);
     if (id === null)
-      throw new ChannelError('channel_invalid', 'Telegram message chat id is not a safe integer.');
+      throw new ChannelError('channel_invalid', 'Telegram 消息的 chat id 不是安全整数。');
     chat = { id, type: typeof chatRecord['type'] === 'string' ? chatRecord['type'] : '' };
   }
   const text = typeof messageRecord['text'] === 'string' ? messageRecord['text'] : '';
@@ -139,8 +138,7 @@ export function decodeTelegramEvent(
   body: Buffer,
   options: { groupMentions?: boolean; botUsername?: string } = {}
 ): ChannelDecodeOutcome {
-  if (body.length === 0)
-    throw new ChannelError('channel_invalid', 'Telegram update body is empty.');
+  if (body.length === 0) throw new ChannelError('channel_invalid', 'Telegram 更新内容为空。');
   const update = parseTelegramUpdate(body);
   const message = update.message;
   if (message === null || message.from === null || message.from.isBot || message.chat === null)
@@ -244,28 +242,19 @@ export function createTelegramChannelAdapter(
       headers = applicationEventHeaders(headers, telegramMessagingApplication.webhook);
       const view = await credentials.resolve('telegram');
       if (!view || !view.appId.trim())
-        throw new ChannelError(
-          'channel_event_credentials',
-          'Telegram channel credentials are incomplete.'
-        );
+        throw new ChannelError('channel_event_credentials', 'Telegram 渠道凭据不完整。');
       // Read the current secret on every callback so rotation immediately
       // invalidates the previous value. No bot-token/query/body fallback.
       const secret = view.verificationToken;
       if (typeof secret !== 'string' || !WEBHOOK_SECRET.test(secret))
-        throw new ChannelError(
-          'channel_event_credentials',
-          'Telegram webhook secret is missing or invalid.'
-        );
+        throw new ChannelError('channel_event_credentials', 'Telegram webhook 密钥缺失或无效。');
       const expected = Buffer.from(secret, 'utf8');
       const supplied =
         typeof headers.signature === 'string'
           ? Buffer.from(headers.signature, 'utf8')
           : Buffer.alloc(0);
       if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected))
-        throw new ChannelError(
-          'channel_event_unauthorized',
-          'Telegram webhook secret verification failed.'
-        );
+        throw new ChannelError('channel_event_unauthorized', 'Telegram webhook 密钥校验失败。');
       return decodeTelegramEvent(view.appId, body, {
         groupMentions: view.groupMentions,
         botUsername: view.botOpenId

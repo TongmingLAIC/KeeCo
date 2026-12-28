@@ -12,11 +12,11 @@ export const MATTER_INVALID = 'matter_invalid';
 
 export const MATTER_UNAVAILABLE = 'matter_unavailable';
 
-export function matterInvalid(message = 'Invalid Matter request.'): MatterError {
+export function matterInvalid(message = '事项请求无效。'): MatterError {
   return new MatterError(MATTER_INVALID, message);
 }
 
-export function matterUnavailable(message = 'Matter service is unavailable.'): MatterError {
+export function matterUnavailable(message = '事项服务暂不可用。'): MatterError {
   return new MatterError(MATTER_UNAVAILABLE, message);
 }
 

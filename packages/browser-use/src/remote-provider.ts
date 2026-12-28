@@ -242,11 +242,11 @@ export class NodeBrowserExecutor implements NodeExecutor {
         });
       case 'navigationInfo':
         if (!this.options.provider.navigationInfo)
-          throw new Error('capability_unavailable: browser history unavailable');
+          throw new Error('capability_unavailable: 浏览器历史不可用');
         return this.options.provider.navigationInfo(call.binding);
       case 'navigateHistory':
         if (!this.options.provider.navigateHistory)
-          throw new Error('capability_unavailable: browser history unavailable');
+          throw new Error('capability_unavailable: 浏览器历史不可用');
         await this.options.provider.navigateHistory(call.binding, call.command);
         return { navigated: true };
       case 'tabs':

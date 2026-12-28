@@ -134,12 +134,12 @@ export async function requireLoginHostManager(
   const actor = options.resolveActor(request);
   if (!actor) {
     reply.code(401).send({
-      error: { code: 'authentication_required', message: 'Authentication is required.' }
+      error: { code: 'authentication_required', message: '请先登录。' }
     });
     return null;
   }
   if (actor.tenantId !== '' || !(await options.authorizePlatform(actor, 'tenant.manage'))) {
-    reply.code(403).send({ error: { code: 'forbidden', message: 'Permission is required.' } });
+    reply.code(403).send({ error: { code: 'forbidden', message: '没有执行此操作的权限。' } });
     return null;
   }
   return actor;
@@ -171,9 +171,7 @@ export function registerLoginHostRoutes(
     }
     const row = await store.get(hostId);
     if (!row) {
-      return reply
-        .code(404)
-        .send({ error: { code: 'not_found', message: 'Login host not found.' } });
+      return reply.code(404).send({ error: { code: 'not_found', message: '未找到该登录域名。' } });
     }
     return reply.send(hostWire(row));
   });
@@ -200,7 +198,7 @@ export function registerLoginHostRoutes(
         return {
           status: 409,
           payload: {
-            error: { code: 'conflict', message: 'A host with this hostname already exists.' }
+            error: { code: 'conflict', message: '该域名已被其他登录域名使用。' }
           }
         };
       }
@@ -255,7 +253,7 @@ export function registerLoginHostRoutes(
       if (!existing) {
         return {
           status: 404,
-          payload: { error: { code: 'not_found', message: 'Login host not found.' } }
+          payload: { error: { code: 'not_found', message: '未找到该登录域名。' } }
         };
       }
       if (
@@ -266,7 +264,7 @@ export function registerLoginHostRoutes(
         return {
           status: 400,
           payload: {
-            error: { code: 'hostname_immutable', message: 'The hostname cannot be changed.' }
+            error: { code: 'hostname_immutable', message: '登录域名创建后不可修改。' }
           }
         };
       }
@@ -276,7 +274,7 @@ export function registerLoginHostRoutes(
           payload: {
             error: {
               code: 'default_host_required',
-              message: 'Choose another default host before clearing this one.'
+              message: '请先将其他域名设为默认，再取消当前默认域名。'
             }
           }
         };
@@ -358,9 +356,7 @@ export function registerLoginHostRoutes(
     }
     const host = await store.get(hostId);
     if (!host) {
-      return reply
-        .code(404)
-        .send({ error: { code: 'not_found', message: 'Login host not found.' } });
+      return reply.code(404).send({ error: { code: 'not_found', message: '未找到该登录域名。' } });
     }
     const body = (request.body ?? {}) as Record<string, unknown>;
     const str = (key: string): string | null =>

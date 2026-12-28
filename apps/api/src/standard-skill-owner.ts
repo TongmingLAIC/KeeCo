@@ -72,7 +72,7 @@ function assetKind(path: string): Pick<SkillAssetEntry, 'kind' | 'mediaType'> {
   if (path.endsWith('.sql')) return { kind: 'code', mediaType: 'text/x-sql' };
   if (path.endsWith('.txt') || path.endsWith('.yaml') || path.endsWith('.yml'))
     return { kind: 'reference', mediaType: 'text/plain' };
-  throw new Error(`Standard skill asset ${path} has no supported skill media type`);
+  throw new Error(`标准技能资源 ${path} 没有受支持的技能媒体类型。`);
 }
 
 /**
@@ -125,12 +125,11 @@ export class StandardSkillOwner implements StandardResourceOwner {
       typeof path !== 'string' ||
       path !== `skills/${name}/SKILL.md`
     )
-      throw new Error('Standard skill entry declaration is invalid');
+      throw new Error('标准技能入口声明无效。');
     const matches = context.assets.filter((asset) => asset.path === path);
-    if (matches.length !== 1) throw new Error('Standard skill entry artifact is missing');
+    if (matches.length !== 1) throw new Error('标准技能入口产物缺失。');
     const asset = matches[0]!;
-    if (asset.sizeBytes > MAX_SKILL_ENTRY_BYTES)
-      throw new Error('Standard skill entry exceeds its instruction limit');
+    if (asset.sizeBytes > MAX_SKILL_ENTRY_BYTES) throw new Error('标准技能入口超过指令长度上限。');
     const { record, reader } = await this.artifacts.openReader(
       context.actor.tenantId,
       asset.artifactId
@@ -141,7 +140,7 @@ export class StandardSkillOwner implements StandardResourceOwner {
         record.digest !== asset.digest ||
         record.sizeBytes !== asset.sizeBytes
       )
-        throw new Error('Standard skill entry artifact changed');
+        throw new Error('标准技能入口产物已变化。');
       const chunks: Uint8Array[] = [];
       let size = 0;
       const hash = createHash('sha256');
@@ -149,13 +148,12 @@ export class StandardSkillOwner implements StandardResourceOwner {
         const chunk = await reader.next();
         if (chunk.done) break;
         size += chunk.value.byteLength;
-        if (size > MAX_SKILL_ENTRY_BYTES)
-          throw new Error('Standard skill entry bytes exceed limit');
+        if (size > MAX_SKILL_ENTRY_BYTES) throw new Error('标准技能入口字节数超过上限。');
         hash.update(chunk.value);
         chunks.push(chunk.value);
       }
       if (size !== asset.sizeBytes || `sha256:${hash.digest('hex')}` !== asset.digest)
-        throw new Error('Standard skill entry bytes changed');
+        throw new Error('标准技能入口字节内容已变化。');
       return Uint8Array.from(Buffer.concat(chunks));
     } finally {
       await reader.close();
@@ -169,15 +167,13 @@ export class StandardSkillOwner implements StandardResourceOwner {
     return this.store.withKey(context, async (store) => {
       const row = await store.ensure(context, fingerprint(context), skillKey(context), 'preparing');
       if (row.state === 'released' || row.state === 'releasing')
-        throw new Error('Standard skill acquisition has been released');
+        throw new Error('标准技能获取已被释放。');
       if (row.state === 'active') {
-        if (!row.skill_id || !row.revision_id)
-          throw new Error('Standard skill owner receipt is incomplete');
+        if (!row.skill_id || !row.revision_id) throw new Error('标准技能所有者回执不完整。');
         const revision = await this.skills.getRevision(context.actor.tenantId, row.revision_id);
         if (revision.skillId !== row.skill_id || revision.revoked || revision.status !== 'ready')
-          throw new Error('Standard skill owner revision is no longer ready');
-        if (!row.publication_digest)
-          throw new Error('Standard skill owner publication is incomplete');
+          throw new Error('标准技能所有者版本不再就绪。');
+        if (!row.publication_digest) throw new Error('标准技能所有者发布不完整。');
         await this.publications.resolve(context.actor.tenantId, row.publication_digest);
         return { resourceId: row.revision_id, acquisitionKey: context.acquisitionKey };
       }
@@ -262,7 +258,7 @@ export class StandardSkillOwner implements StandardResourceOwner {
         const activeRun = await store.activeRun(context.actor.tenantId, row.revision_id);
         if (activeRun)
           throw new StandardResourceDrainPending(
-            `Standard skill revision ${row.revision_id} is still used by run ${activeRun.id}`
+            `标准技能版本 ${row.revision_id} 仍被运行 ${activeRun.id} 使用。`
           );
       }
     });

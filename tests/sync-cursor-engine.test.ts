@@ -55,21 +55,19 @@ describe('sync cursors', () => {
     expect(() => assertCursorBound(payload, scope, authorization)).not.toThrow();
     expect(() =>
       assertCursorBound(payload, { ...scope, resourceId: 'other' }, authorization)
-    ).toThrow(/another scope/);
+    ).toThrow(/其他范围/);
     expect(() => assertCursorBound(payload, scope, { ...authorization, generation: '1' })).toThrow(
-      /Authorization changed/
+      /授权已变更/
     );
     expect(() => assertCursorBound(payload, scope, { ...authorization, projection: 'p2' })).toThrow(
-      /Projection changed/
+      /投影已变更/
     );
   });
 
   it('never accepts a regression in the domain ordinal', () => {
     const previous = decodeCursor(cursor('100', '99|a', 'snap-1', 100));
     const next = cursorFor(scope, authorization, '90', '90|z', undefined, 90);
-    expect(() => assertCursorContinuation(previous, next, scope, authorization)).toThrow(
-      /regressed/
-    );
+    expect(() => assertCursorContinuation(previous, next, scope, authorization)).toThrow(/回退了/);
   });
 });
 

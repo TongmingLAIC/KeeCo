@@ -102,7 +102,7 @@ export function registerUsageStatisticsRoutes(
       const actor = options.resolveActor(request);
       if (!actor)
         return reply.code(401).send({
-          error: { code: 'E100002', message: 'Authentication required', requestId: request.id }
+          error: { code: 'E100002', message: '请先登录。', requestId: request.id }
         });
       const platform = scope === 'platform';
       const allowed = platform
@@ -111,7 +111,7 @@ export function registerUsageStatisticsRoutes(
       if (!allowed)
         return reply
           .code(403)
-          .send({ error: { code: 'forbidden', message: 'Usage permission required' } });
+          .send({ error: { code: 'forbidden', message: '需要用量统计查看权限。' } });
       const query = request.query as Record<string, string | undefined>;
       if (platform && (query.teamId || query.userId || query.accountId || query.period))
         return reply.code(400).send({ error: { code: 'unsupported_platform_filter' } });

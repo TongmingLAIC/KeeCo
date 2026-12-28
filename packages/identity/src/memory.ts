@@ -152,7 +152,7 @@ export class InMemoryIdentityStore implements IdentityStore {
 
   async updatePassword(userId: string, passwordHash: string, updatedAt: string): Promise<void> {
     const user = this.users.get(userId);
-    if (!user) throw new Error('User not found');
+    if (!user) throw new Error('未找到该用户。');
     this.users.set(userId, {
       ...user,
       passwordHash,
@@ -163,13 +163,13 @@ export class InMemoryIdentityStore implements IdentityStore {
 
   async clearPasswordChangeRequired(userId: string, updatedAt: string): Promise<void> {
     const user = this.users.get(userId);
-    if (!user) throw new Error('User not found');
+    if (!user) throw new Error('未找到该用户。');
     this.users.set(userId, { ...user, passwordChangeRequired: false, updatedAt });
   }
 
   async setUserStatus(userId: string, status: UserStatus, updatedAt: string): Promise<void> {
     const user = this.users.get(userId);
-    if (!user) throw new Error('User not found');
+    if (!user) throw new Error('未找到该用户。');
     this.users.set(userId, { ...user, status, updatedAt });
   }
 
@@ -207,7 +207,7 @@ export class InMemoryIdentityStore implements IdentityStore {
     if (!this.personalTenants.has(input.tenantId)) throw new NotPersonalSpaceError(input.tenantId);
     const user = this.users.get(input.userId);
     if (!user || user.tenantId !== input.tenantId) {
-      throw new Error('User not found in the personal space');
+      throw new Error('个人空间中未找到该用户。');
     }
     for (const session of [...this.sessions.values()]) {
       if (session.userId === input.userId) this.sessions.delete(session.id);
@@ -232,7 +232,7 @@ export class InMemoryIdentityStore implements IdentityStore {
    */
   applyUserRoleCodes(userId: string, codes: readonly string[]): void {
     const user = this.users.get(userId);
-    if (!user) throw new Error('User not found');
+    if (!user) throw new Error('未找到该用户。');
     this.roleBindings.set(userId, [...codes]);
     this.users.set(userId, { ...user, roles: [...codes], updatedAt: new Date().toISOString() });
   }

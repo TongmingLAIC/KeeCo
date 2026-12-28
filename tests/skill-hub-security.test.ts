@@ -92,7 +92,7 @@ describe('Skill Hub download trust boundaries', () => {
       version: '1',
       download: { digest: `sha256:${'f'.repeat(64)}`, bytes: bytes.length }
     } as HubFilesystemView;
-    expect(() => client.verifyDeclared(download, filesystem)).toThrow('do not match');
+    expect(() => client.verifyDeclared(download, filesystem)).toThrow('不一致');
     client.verifyDeclared(download, {
       ...filesystem,
       download: { ...filesystem.download, digest: null }

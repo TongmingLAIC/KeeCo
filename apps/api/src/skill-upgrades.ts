@@ -49,7 +49,7 @@ export function skillUpgradeRegistration(options: {
     signal: AbortSignal
   ) => {
     if (!options.modelCall)
-      throw new AkoError('ako_model_unavailable', 'Authorized model catalog is unavailable');
+      throw new AkoError('ako_model_unavailable', '已授权的模型目录暂不可用。');
     return options.modelCall({
       tenantId: actor.tenantId,
       userId: actor.userId,
@@ -72,7 +72,7 @@ export function skillUpgradeRegistration(options: {
       async run({ actor, modelIdentifier, instruction, prompt, signal }) {
         const response = await callModel(actor, modelIdentifier, instruction, prompt, signal);
         if (typeof response.content !== 'string')
-          throw new AkoError('ako_output_invalid', 'Model returned no text');
+          throw new AkoError('ako_output_invalid', '模型未返回任何内容。');
         return {
           content: response.content,
           modelFingerprint: response.modelFingerprint,
@@ -99,7 +99,7 @@ export function skillUpgradeRegistration(options: {
           signal
         );
         if (typeof response.content !== 'string')
-          throw new AkoError('ako_proposal_invalid', 'Optimizer returned no instruction');
+          throw new AkoError('ako_proposal_invalid', '优化器未返回技能指令。');
         return response.content;
       }
     },
@@ -154,7 +154,7 @@ export function skillUpgradeAdmin(
               member.status === 'active'
           )
         )
-          throw new Error('Skill feedback Session authorization revoked');
+          throw new Error('技能反馈会话的授权已撤销。');
         const floor = sourceInputSeq ?? Math.max(1, session.nextInputSeq - 1);
         const eventId = `skill-notice:${sessionId}:${floor}:${answeringInputSeq ?? 'unknown'}:${sha256Digest(new TextEncoder().encode(content))}`;
         await sessions.appendEvents(scope, sessionId, [

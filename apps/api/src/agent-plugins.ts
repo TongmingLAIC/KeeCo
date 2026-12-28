@@ -83,7 +83,7 @@ export function registerAgentPluginRoutes(
         request,
         503,
         'plugin_catalog_unavailable',
-        'Plugin catalog is unavailable.'
+        '插件目录暂不可用，请稍后重试。'
       );
     }
     const query = request.query as Record<string, string | undefined>;
@@ -94,11 +94,11 @@ export function registerAgentPluginRoutes(
         request,
         400,
         'plugin_catalog_query_invalid',
-        'Plugin catalog query is invalid.'
+        '插件目录查询参数无效，请刷新后重试。'
       );
     }
     if (!(await authorize(who, scope === 'all' ? 'workspace.access' : 'usage.view_self')))
-      return fail(reply, request, 403, 'plugin_catalog_forbidden', 'Plugin catalog access denied.');
+      return fail(reply, request, 403, 'plugin_catalog_forbidden', '无权访问插件目录。');
     let limit = 0;
     const raw = query['limit']?.trim();
     if (raw) {
@@ -109,7 +109,7 @@ export function registerAgentPluginRoutes(
           request,
           400,
           'plugin_catalog_query_invalid',
-          'Plugin catalog query is invalid.'
+          '插件目录查询参数无效，请刷新后重试。'
         );
       }
       limit = Number.parseInt(raw, 10);
@@ -120,7 +120,7 @@ export function registerAgentPluginRoutes(
         request,
         400,
         'plugin_catalog_query_invalid',
-        'Plugin catalog query is invalid.'
+        '插件目录查询参数无效，请刷新后重试。'
       );
     try {
       // The identity model has no workspace scopes yet; the audience carries
@@ -161,7 +161,7 @@ export function registerAgentPluginRoutes(
           request,
           503,
           'plugin_catalog_unavailable',
-          'Cordis plugin catalog is unavailable.'
+          '插件目录暂不可用，请稍后重试。'
         );
       throw error;
     }

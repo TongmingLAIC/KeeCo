@@ -340,7 +340,7 @@ export class SqlSyncStateStore implements SyncStateStore {
         throw new SyncError(
           'sync_intent_principal_mismatch',
           403,
-          'Intent was not queued by the principal settling it'
+          '此操作意图不是由正在结算的主体排队的。'
         );
     }
     await this.engine.query(

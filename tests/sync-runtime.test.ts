@@ -95,7 +95,7 @@ describe('openSqliteSyncRuntime', () => {
     });
     await expect(
       withoutMemory.service.snapshotPage({ ...scope, resourceKind: 'memory' }, null)
-    ).rejects.toThrow(/No sync domain registered for memory/);
+    ).rejects.toThrow(/未为 memory 注册同步领域/);
 
     const withMemory = await openSqliteSyncRuntime({
       database: db,
@@ -121,7 +121,7 @@ describe('openSqliteSyncRuntime', () => {
     });
     await expect(
       onlySession.service.snapshotPage({ ...scope, resourceKind: 'artifact' }, null)
-    ).rejects.toThrow(/No sync domain registered for artifact/);
+    ).rejects.toThrow(/未为 artifact 注册同步领域/);
 
     // Listing `memory` without its visibility authority is still a wiring
     // mistake; the kind stays unregistered instead of serving an empty stream.
@@ -131,6 +131,6 @@ describe('openSqliteSyncRuntime', () => {
     });
     await expect(
       memoryWithoutAuthority.service.snapshotPage({ ...scope, resourceKind: 'memory' }, null)
-    ).rejects.toThrow(/No sync domain registered for memory/);
+    ).rejects.toThrow(/未为 memory 注册同步领域/);
   });
 });

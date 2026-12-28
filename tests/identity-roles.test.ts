@@ -995,7 +995,7 @@ describe('directory transaction semantics', () => {
       stack.transactor.within((tx) =>
         stack.directory.replaceUserRoles({ tenantId: TENANT, userId: 'newbie', roleIds: [], tx })
       )
-    ).rejects.toThrow('User not found');
+    ).rejects.toThrow('未找到该用户。');
   });
 
   it('the repository rejects unknown role ids and foreign-tenant users', async () => {
@@ -1010,7 +1010,7 @@ describe('directory transaction semantics', () => {
           tx
         })
       )
-    ).rejects.toThrow('Unknown role id');
+    ).rejects.toThrow('角色标识或用户不存在。');
     const member = await stack.roleId('member');
     await expect(
       stack.transactor.within((tx) =>
@@ -1021,7 +1021,7 @@ describe('directory transaction semantics', () => {
           tx
         })
       )
-    ).rejects.toThrow('Unknown role id or user');
+    ).rejects.toThrow('角色标识或用户不存在。');
     expect((await stack.users.getUser('alice'))?.roles).toEqual(['member']);
     expect(await stack.roleCodes('alice')).toEqual(['member']);
   });
@@ -1168,7 +1168,7 @@ describe('review round R2: tenant templates cannot smuggle platform authority', 
             tx
           )
         )
-      ).rejects.toThrow(/template/);
+      ).rejects.toThrow(/权限模板无效/);
     }
     expect((await stack.directory.effectiveAccess(TENANT, 'dana')).roles).toEqual(['member']);
   });

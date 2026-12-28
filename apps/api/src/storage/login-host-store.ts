@@ -244,7 +244,7 @@ export class SqlLoginHostStore implements LoginHostStore {
       const host = (await this.engine.query('SELECT id FROM platform_login_hosts WHERE is_default'))
         .rows[0];
       if (!host)
-        throw Object.assign(new Error('No default login host configured'), {
+        throw Object.assign(new Error('尚未配置默认登录域名。'), {
           statusCode: 503,
           code: 'login_host_unavailable'
         });

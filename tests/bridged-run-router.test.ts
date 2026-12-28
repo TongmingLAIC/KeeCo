@@ -770,7 +770,7 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
     await expect(router.route(run.id)).resolves.toBe('unrouted');
     const after = await store.getRun(run.id);
     expect(after?.status).toBe('failed');
-    expect(after?.failure?.message).toContain('Skill instruction authority unavailable');
+    expect(after?.failure?.message).toContain('技能指令授权服务暂不可用');
     expect(fake.log.inputs).toHaveLength(0);
   });
 
@@ -865,7 +865,7 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
         await expect(input.skills!.load()).resolves.toEqual(documents);
       } else {
         expect((await store.getRun(run.id))?.failure?.message).toContain(
-          'Skill instruction authority unavailable'
+          '技能指令授权服务暂不可用'
         );
         expect(fake.log.inputs).toHaveLength(0);
       }

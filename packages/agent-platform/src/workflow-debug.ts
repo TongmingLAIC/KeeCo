@@ -74,7 +74,7 @@ export function debugPlanDigest(
   triggers: readonly WorkflowDebugTrigger[]
 ): string {
   if (!DIGEST_PATTERN.test(behaviorDigest))
-    throw new AgentPlatformError('agent_invalid', 'behavior digest malformed');
+    throw new AgentPlatformError('agent_invalid', '行为摘要格式无效。');
   return sha256(
     stableStringify({
       schemaVersion: 'workflow-debug-plan.tlaic.io/v1',

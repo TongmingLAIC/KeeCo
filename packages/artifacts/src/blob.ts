@@ -43,7 +43,7 @@ export function byteReaderFromStream(
     // REAL interruption: destroying the Readable settles any pending
     // iteration at once — no late chunk is ever delivered afterwards.
     canceled = true;
-    stream.destroy(new Error('artifact byte read canceled'));
+    stream.destroy(new Error('产物字节读取已取消。'));
   };
   let confirmClose!: () => void;
   const closed = new Promise<void>((resolve) => {
@@ -141,11 +141,11 @@ export class FsBlobStore implements ArtifactBlobStore {
   /** Confinement guard: a key must resolve INSIDE the root. */
   private confine(key: string): string {
     if (key.includes('..') || key.startsWith('/') || key.includes('\\') || key.includes('\0')) {
-      throw new Error(`artifact blob key escapes root: ${key}`);
+      throw new Error(`产物存储键越出根目录：${key}。`);
     }
     const path = resolve(this.root, key);
     if (path !== this.root && !path.startsWith(this.root + sep)) {
-      throw new Error(`artifact blob key escapes root: ${key}`);
+      throw new Error(`产物存储键越出根目录：${key}。`);
     }
     return path;
   }
@@ -303,7 +303,7 @@ export class InMemoryBlobStore implements ArtifactBlobStore {
 
   async commit(stagingId: string, digestHex: string): Promise<string> {
     const bytes = this.staging.get(stagingId);
-    if (!bytes) throw new Error(`staging upload not found: ${stagingId}`);
+    if (!bytes) throw new Error(`未找到暂存上传：${stagingId}。`);
     const blobKey = blobKeyForDigest(digestHex, stagingId);
     this.blobs.set(blobKey, bytes);
     this.staging.delete(stagingId);
@@ -312,7 +312,7 @@ export class InMemoryBlobStore implements ArtifactBlobStore {
 
   async openRead(blobKey: string): Promise<AsyncIterable<Uint8Array>> {
     const bytes = this.blobs.get(blobKey);
-    if (!bytes) throw new Error(`blob not found: ${blobKey}`);
+    if (!bytes) throw new Error(`未找到产物数据：${blobKey}。`);
     const copy = new Uint8Array(bytes);
     return (async function* () {
       yield copy;
@@ -321,7 +321,7 @@ export class InMemoryBlobStore implements ArtifactBlobStore {
 
   async openByteRead(blobKey: string, context: ByteReadContext = {}): Promise<ArtifactByteReader> {
     const bytes = this.blobs.get(blobKey);
-    if (!bytes) throw new Error(`blob not found: ${blobKey}`);
+    if (!bytes) throw new Error(`未找到产物数据：${blobKey}。`);
     const copy = new Uint8Array(bytes);
     const signal = context.signal ?? null;
     let closed = false;

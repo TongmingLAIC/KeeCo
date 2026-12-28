@@ -148,17 +148,17 @@ export class McpBrowserProvider implements BrowserDriverProvider {
   ): Promise<{ binding: ResourceBinding; handleRef: string }> {
     if (spec.providerId !== PLAYWRIGHT_MCP_PROVIDER_ID)
       throw new Error(
-        `capability_unavailable: this provider serves ${PLAYWRIGHT_MCP_PROVIDER_ID}, not ${spec.providerId}`
+        `capability_unavailable: 此提供方服务于 ${PLAYWRIGHT_MCP_PROVIDER_ID}，而不是 ${spec.providerId}`
       );
     if (spec.kind !== 'browser')
-      throw new Error('capability_unavailable: this provider serves browser resources only');
+      throw new Error('capability_unavailable: 此提供方仅服务于浏览器资源');
     if (spec.providerVersion !== this.options.providerVersion)
       throw new Error(
-        `capability_unavailable: recorded ${this.options.providerVersion} does not match requested ${spec.providerVersion}`
+        `capability_unavailable: 记录的版本 ${this.options.providerVersion} 与请求的 ${spec.providerVersion} 不匹配`
       );
     if (spec.launchMode !== 'isolated')
       throw new Error(
-        'capability_unavailable: the MCP provider drives the connection-owned browser only; attach mode has no endpoint to join'
+        'capability_unavailable: MCP 提供方仅驱动连接自有的浏览器，附加模式没有可加入的端点'
       );
     // Restart semantics: an existing session for this resource dies first.
     const existing = this.sessions.get(spec.resourceId);
@@ -179,7 +179,7 @@ export class McpBrowserProvider implements BrowserDriverProvider {
       const catalog = validateCatalog(tools);
       if (catalog.missing.length > 0 || catalog.invalid.length > 0)
         throw new Error(
-          `capability_unavailable: connection ${this.options.connection.id} does not serve the whitelisted browser tool contract` +
+          `capability_unavailable: 连接 ${this.options.connection.id} 不提供白名单浏览器工具契约` +
             (catalog.missing.length > 0 ? `; missing: ${catalog.missing.join(', ')}` : '') +
             (catalog.invalid.length > 0 ? `; incompatible: ${catalog.invalid.join(', ')}` : '')
         );
@@ -241,7 +241,7 @@ export class McpBrowserProvider implements BrowserDriverProvider {
     let truncated = false;
     for (const [partIndex, mode] of request.modes.entries()) {
       if (mode === 'ax')
-        throw new Error('capability_unavailable: the MCP provider serves dom and image modes only');
+        throw new Error('capability_unavailable: MCP 提供方仅支持 dom 和 image 模式');
       if (mode === 'dom') {
         const snapshot = await this.snapshot(session, envelope, signal, partIndex);
         const parsed = parseSnapshot(snapshot);
@@ -427,17 +427,14 @@ export class McpBrowserProvider implements BrowserDriverProvider {
     this.checkBinding(session, envelope);
     if (request.condition !== 'target_visible' && request.condition !== 'target_gone')
       throw new Error(
-        `capability_unavailable: wait condition ${request.condition} is not expressible through the MCP tool face`
+        `capability_unavailable: 等待条件 ${request.condition} 无法通过 MCP 工具接口表达`
       );
-    if (!request.target)
-      throw new Error('capability_unavailable: the MCP wait face requires a named target');
+    if (!request.target) throw new Error('capability_unavailable: MCP 等待接口需要具名目标');
     if (request.target.revision !== session.lastObservationRevision)
-      throw new Error('target_changed: wait target predates the current observation; reobserve');
+      throw new Error('target_changed: 等待目标早于当前观察结果，请重新观察');
     const name = session.nodeNames.get(request.target.targetRef);
     if (name === undefined)
-      throw new Error(
-        'capability_unavailable: the wait target has no name to wait for on the MCP face'
-      );
+      throw new Error('capability_unavailable: 该等待目标在 MCP 接口上没有可等待的名称');
     // Bounded by the request timeout, not the runtime's per-call default: the
     // abort settles the ledger intent and frees the serialized session slot.
     const bounded = new AbortController();
@@ -480,11 +477,11 @@ export class McpBrowserProvider implements BrowserDriverProvider {
     });
     if (outcome.record.state !== 'succeeded')
       throw new Error(
-        `capability_unavailable: browser_navigate refused (${outcome.record.state}${
+        `capability_unavailable: browser_navigate 被拒绝（${outcome.record.state}${
           outcome.record.failure
-            ? `: ${outcome.record.failure}`
-            : `: ${boundedDetail(textOf(outcome.record.result))}`
-        })`
+            ? `：${outcome.record.failure}`
+            : `：${boundedDetail(textOf(outcome.record.result))}`
+        }）`
       );
     session.revision++;
     // The surface changed out-of-band: every ref from the previous
@@ -507,11 +504,9 @@ export class McpBrowserProvider implements BrowserDriverProvider {
       signal: AbortSignal.timeout(30_000)
     });
     if (outcome.record.state !== 'succeeded')
-      throw new Error(
-        `capability_unavailable: browser_tabs(list) failed (${outcome.record.state})`
-      );
+      throw new Error(`capability_unavailable: browser_tabs(list) 失败（${outcome.record.state}）`);
     const tabs = parseTabList(textOf(outcome.record.result));
-    if (tabs.length === 0) throw new Error('capability_unavailable: tab list answer unparsable');
+    if (tabs.length === 0) throw new Error('capability_unavailable: 标签页列表结果无法解析');
     const active = tabs.find((tab) => tab.active) ?? tabs[0]!;
     session.activeTargetRef = `tab:${active.index}`;
     return tabs.map((tab) => ({
@@ -693,8 +688,7 @@ export class McpBrowserProvider implements BrowserDriverProvider {
 
   private requireSession(binding: ResourceBinding): ResourceSession {
     const session = this.sessions.get(binding.resourceId);
-    if (!session)
-      throw new Error(`target_changed: no live MCP session for resource ${binding.resourceId}`);
+    if (!session) throw new Error(`target_changed: 资源 ${binding.resourceId} 没有活跃的 MCP 会话`);
     return session;
   }
 
@@ -704,7 +698,7 @@ export class McpBrowserProvider implements BrowserDriverProvider {
       (session.binding.activationId !== envelope.binding.activationId ||
         session.binding.generation !== envelope.binding.generation)
     )
-      throw new Error('target_changed: binding belongs to a replaced activation; reobserve');
+      throw new Error('target_changed: 绑定属于已被替换的激活，请重新观察');
   }
 
   /**
@@ -833,7 +827,7 @@ export class McpBrowserProvider implements BrowserDriverProvider {
     });
     if (outcome.record.state !== 'succeeded')
       throw new Error(
-        `capability_unavailable: browser_snapshot failed (${outcome.record.state}${outcome.record.failure ? `: ${outcome.record.failure}` : ''})`
+        `capability_unavailable: browser_snapshot 失败（${outcome.record.state}${outcome.record.failure ? `：${outcome.record.failure}` : ''}）`
       );
     return textOf(outcome.record.result);
   }
@@ -855,12 +849,12 @@ export class McpBrowserProvider implements BrowserDriverProvider {
     });
     if (outcome.record.state !== 'succeeded')
       throw new Error(
-        `capability_unavailable: browser_take_screenshot failed (${outcome.record.state}${
-          outcome.record.failure ? `: ${outcome.record.failure}` : ''
-        })`
+        `capability_unavailable: browser_take_screenshot 失败（${outcome.record.state}${
+          outcome.record.failure ? `：${outcome.record.failure}` : ''
+        }）`
       );
     const block = imageOf(outcome.record.result);
-    if (!block) throw new Error('capability_unavailable: screenshot answer carried no image block');
+    if (!block) throw new Error('capability_unavailable: 截图结果不包含图像块');
     const bounded = await decodeBoundedImage(block.mimeType, block.data);
     if ('code' in bounded) throw new Error(`${bounded.code}: ${bounded.message}`);
     const written = await this.options.attachments.write({

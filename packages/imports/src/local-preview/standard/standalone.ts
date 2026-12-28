@@ -10,12 +10,12 @@ export function parseStandaloneSkillPackage(
   source?: string
 ) {
   const entry = files.find((file) => file.path === 'SKILL.md');
-  if (!entry) throw new Error('Missing SKILL.md');
+  if (!entry) throw new Error('缺少 SKILL.md。');
   let skill;
   try {
     skill = parseAgentSkill(entry.content);
   } catch (cause) {
-    throw new Error('Invalid SKILL.md', { cause });
+    throw new Error('SKILL.md 无效。', { cause });
   }
   const key = sha256Hex(source ?? skill.name).slice(0, 32);
   const plugin = {
@@ -38,6 +38,6 @@ export function parseStandaloneSkillPackage(
       ...files.map((file) => ({ ...file, path: 'skills/' + skill.name + '/' + file.path }))
     ]
   });
-  if (!parsed.ok || parsed.pkg.skills.length !== 1) throw new Error('Invalid skill directory');
+  if (!parsed.ok || parsed.pkg.skills.length !== 1) throw new Error('技能目录无效。');
   return parsed.pkg;
 }

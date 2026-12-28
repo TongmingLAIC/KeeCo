@@ -180,9 +180,9 @@ describe('PublishAgentModal', () => {
       .mockRejectedValue(
         apiError(
           422,
-          'native declaration requests runtime semantics that are not implemented: ' +
-            'native_execution_target_unsupported (spec requests a non-platform deployment target or sandbox provider); ' +
-            'native_state_contract_unsupported (spec declares state contract slots)',
+          '本机运行时尚不支持当前声明中的这些能力: ' +
+            'native_execution_target_unsupported (声明了非平台的部署目标或沙箱提供方); ' +
+            'native_state_contract_unsupported (声明了状态契约槽位)',
           'native_execution_unsupported'
         )
       );

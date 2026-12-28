@@ -263,7 +263,7 @@ describe('ProviderRouter (WP11 remote-provider slice)', () => {
   it('refuses an unknown alias instead of falling back to the default', async () => {
     const { router, local } = routerOf();
     await expect(router.open(specOf('ghost'), new AbortController().signal)).rejects.toThrow(
-      /alias ghost is not registered/
+      /提供方别名 ghost 未在此主机注册/
     );
     // resolve/describeOf answer null so the service can refuse pre-provision.
     expect(router.resolve('ghost')).toBeNull();

@@ -62,7 +62,7 @@ export function assertWorkflowInstallationWrite(
     !(row.updatedAt instanceof Date) ||
     !Number.isFinite(row.updatedAt.getTime())
   )
-    throw new AgentPlatformError('agent_invalid', 'Invalid workflow installation');
+    throw new AgentPlatformError('agent_invalid', '工作流安装无效。');
 }
 
 /** Both stores use the same CAS and immutable owner/source rules. */
@@ -86,7 +86,7 @@ export function assertWorkflowInstallationChange(
   )
     throw new AgentPlatformError(
       'workflow_installation_conflict',
-      'Workflow installation changed; reload before retrying'
+      '工作流安装已变化，请重新加载后再试。'
     );
 }
 
@@ -98,7 +98,7 @@ export function workflowInstallationLimit(options: WorkflowInstallationListOptio
     limit > 101 ||
     (options.beforeId !== undefined && !isEntityId(options.beforeId))
   )
-    throw new AgentPlatformError('agent_invalid', 'Invalid installation page');
+    throw new AgentPlatformError('agent_invalid', '安装分页参数无效。');
   return limit;
 }
 
@@ -112,11 +112,7 @@ export class WorkflowInstallationService {
   async get(accountId: string, id: string): Promise<WorkflowInstallationRecord> {
     this.account(accountId);
     const row = await this.store.getWorkflowInstallation(accountId, id);
-    if (!row)
-      throw new AgentPlatformError(
-        'workflow_installation_not_found',
-        'Workflow installation not found'
-      );
+    if (!row) throw new AgentPlatformError('workflow_installation_not_found', '未找到工作流安装。');
     return row;
   }
   list(accountId: string, options: WorkflowInstallationListOptions = {}) {
@@ -126,7 +122,7 @@ export class WorkflowInstallationService {
   }
   private account(accountId: string) {
     if (!isAccountReferenceIncludingLegacy(accountId))
-      throw new AgentPlatformError('agent_invalid', 'Verified account required');
+      throw new AgentPlatformError('agent_invalid', '请先登录已验证的账号。');
   }
   private async authorize(
     actor: WorkflowInstallationActor,
@@ -141,15 +137,15 @@ export class WorkflowInstallationService {
     )
       throw new AgentPlatformError(
         'workflow_installation_not_authorized',
-        'Workflow resource access is not authorized'
+        '无权访问此工作流资源。'
       );
   }
   private async release(tenantId: string, workflowId: string, releaseId: string) {
     const release = await this.store.getWorkflowRelease(tenantId, releaseId);
     if (!release || release.workflowId !== workflowId)
-      throw new AgentPlatformError('workflow_release_not_found', 'Workflow release not found');
+      throw new AgentPlatformError('workflow_release_not_found', '未找到工作流发布版本。');
     if (await this.store.getWorkflowReleaseRevocationForRelease(tenantId, releaseId))
-      throw new AgentPlatformError('agent_release_revoked', 'Workflow release has been revoked');
+      throw new AgentPlatformError('agent_release_revoked', '工作流发布版本已撤销。');
     const runtime = await this.store.getWorkflowRuntimeRevisionForRelease(tenantId, releaseId);
     if (
       !runtime ||
@@ -159,7 +155,7 @@ export class WorkflowInstallationService {
     )
       throw new AgentPlatformError(
         'workflow_runtime_revision_not_found',
-        'Workflow runtime revision not found'
+        '未找到工作流运行修订版本。'
       );
     return runtime;
   }
@@ -192,10 +188,7 @@ export class WorkflowInstallationService {
   ) {
     const old = await this.get(personalDataOwnerId(actor), id);
     if (old.tenantId !== actor.tenantId)
-      throw new AgentPlatformError(
-        'workflow_installation_not_found',
-        'Workflow installation not found'
-      );
+      throw new AgentPlatformError('workflow_installation_not_found', '未找到工作流安装。');
     await this.authorize(actor, old.workflowId, 'update');
     const runtime = await this.release(old.tenantId, old.workflowId, releaseId);
     const row: WorkflowInstallationRecord = {
@@ -231,7 +224,7 @@ export class WorkflowInstallationService {
       revision.workflowId !== installation.workflowId ||
       revision.revisionDigest !== runtime.revisionDigest
     )
-      throw new AgentPlatformError('agent_binding_drift', 'Installed workflow content changed');
+      throw new AgentPlatformError('agent_binding_drift', '已安装工作流内容已变化。');
     return { installation, spec: revision.canonicalSpec };
   }
 
@@ -239,27 +232,18 @@ export class WorkflowInstallationService {
   async resolve(actor: WorkflowInstallationActor, id: string, expectedVersion: number) {
     const row = await this.get(personalDataOwnerId(actor), id);
     if (row.tenantId !== actor.tenantId)
-      throw new AgentPlatformError(
-        'workflow_installation_not_found',
-        'Workflow installation not found'
-      );
+      throw new AgentPlatformError('workflow_installation_not_found', '未找到工作流安装。');
     if (row.version !== expectedVersion)
-      throw new AgentPlatformError(
-        'workflow_installation_conflict',
-        'Workflow installation changed'
-      );
+      throw new AgentPlatformError('workflow_installation_conflict', '工作流安装已变化。');
     if (row.status !== 'installed')
-      throw new AgentPlatformError(
-        'workflow_installation_removed',
-        'Workflow installation removed'
-      );
+      throw new AgentPlatformError('workflow_installation_removed', '工作流安装已移除。');
     await this.authorize(actor, row.workflowId, 'run');
     const runtime = await this.release(row.tenantId, row.workflowId, row.releaseId);
     if (
       runtime.id !== row.runtimeRevisionId ||
       runtime.runtimeRevisionDigest !== row.runtimeRevisionDigest
     )
-      throw new AgentPlatformError('agent_binding_drift', 'Installed workflow pin changed');
+      throw new AgentPlatformError('agent_binding_drift', '已安装工作流的版本固定信息已变化。');
     return { installation: row, runtime };
   }
 }

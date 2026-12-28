@@ -53,7 +53,7 @@ export const artifactHandoffSchema = z.discriminatedUnion('version', [
 /** Wire data cannot choose local blob paths, ownership, or publication state. */
 export function artifactHandoffSnapshot(id: string, serialized: string) {
   if (utf8ByteLength(serialized) > 32 * 1024 * 1024)
-    throw new ArtifactError('artifact_invalid', 'Artifact handoff snapshot exceeds material limit');
+    throw new ArtifactError('artifact_invalid', '产物交接快照超出材料大小上限。');
   const data = artifactHandoffSchema.parse(JSON.parse(serialized));
   const bytes = decodeBase64Text(data.content);
   if (
@@ -62,6 +62,6 @@ export function artifactHandoffSnapshot(id: string, serialized: string) {
     bytes.length !== data.sizeBytes ||
     `sha256:${sha256BytesHex(bytes)}` !== data.digest
   )
-    throw new ArtifactError('artifact_digest_mismatch', 'Artifact handoff content differs');
+    throw new ArtifactError('artifact_digest_mismatch', '产物交接内容不一致。');
   return { data, bytes };
 }

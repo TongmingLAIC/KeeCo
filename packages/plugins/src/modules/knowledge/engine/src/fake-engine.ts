@@ -49,7 +49,7 @@ export class FakeKnowledgeEngine implements KnowledgeEngineAdapter {
 
   async updateDataset(ref: KnowledgeEngineDatasetRef, spec: KnowledgeDatasetSpec): Promise<void> {
     if (!this.datasets.has(ref.id)) {
-      throw new Error(`fake: dataset ${ref.id} not found`);
+      throw new Error(`模拟引擎：未找到数据集 ${ref.id}。`);
     }
     this.datasets.set(ref.id, spec);
   }
@@ -181,7 +181,7 @@ export class FakeKnowledgeEngine implements KnowledgeEngineAdapter {
         return { id: chunk.id, content: content.content };
       }
     }
-    throw new Error(`fake: chunk ${JSON.stringify(chunk.id)} not found`);
+    throw new Error(`模拟引擎：未找到分块 ${JSON.stringify(chunk.id)}。`);
   }
 
   async deleteChunk(
@@ -193,7 +193,7 @@ export class FakeKnowledgeEngine implements KnowledgeEngineAdapter {
     const chunks = this.chunks.get(key) ?? [];
     const kept = chunks.filter((existing) => existing.id !== chunk.id);
     if (kept.length === chunks.length) {
-      throw new Error(`fake: chunk ${JSON.stringify(chunk.id)} not found`);
+      throw new Error(`模拟引擎：未找到分块 ${JSON.stringify(chunk.id)}。`);
     }
     this.chunks.set(key, kept);
   }

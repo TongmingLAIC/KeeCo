@@ -216,7 +216,7 @@ export function registerConversionRoutes(
       const detail = 'Internal error. [internal_error]';
       return reply.code(500).send({
         type: 'about:blank',
-        title: 'Internal error.',
+        title: '服务暂时异常，请稍后重试。',
         status: 500,
         code: 'internal_error',
         detail,
@@ -284,11 +284,7 @@ export function registerConversionRoutes(
           return problem(
             reply,
             request,
-            new ConversionError(
-              'unauthenticated',
-              'authentication_required',
-              'Authentication required.'
-            )
+            new ConversionError('unauthenticated', 'authentication_required', '请先登录。')
           );
         }
         if (!options.authorizeRuntime) {
@@ -298,7 +294,7 @@ export function registerConversionRoutes(
             new ConversionError(
               'unavailable',
               'conversion_runtime_unbound',
-              'Runtime permission authority is unavailable.'
+              '运行时权限服务暂不可用，请稍后重试。'
             )
           );
         }
@@ -307,11 +303,7 @@ export function registerConversionRoutes(
           return problem(
             reply,
             request,
-            new ConversionError(
-              'forbidden',
-              'conversion_runtime_unbound',
-              'Permission is required.'
-            )
+            new ConversionError('forbidden', 'conversion_runtime_unbound', '没有执行此操作的权限。')
           );
         }
         return undefined;

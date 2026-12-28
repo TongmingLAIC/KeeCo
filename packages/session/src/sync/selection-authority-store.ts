@@ -54,7 +54,7 @@ const storedJson = (value: EngineValue | undefined): unknown => {
   try {
     return JSON.parse(value) as unknown;
   } catch {
-    throw new SyncError('sync_selection_corrupt', 500, 'Stored selection is not JSON');
+    throw new SyncError('sync_selection_corrupt', 500, '存储的选择不是 JSON。');
   }
 };
 
@@ -99,11 +99,9 @@ export class SqlSyncSelectionAuthority implements SyncSelectionAuthorityPort {
           const existing = await this.claimRow(tx, input);
           if (input.ifRevision !== undefined) {
             if (existing === null)
-              throw syncSelectionConflict(
-                'No selection authority exists; ifRevision cannot match a missing row'
-              );
+              throw syncSelectionConflict('不存在选择授权记录；ifRevision 无法匹配缺失的行。');
             if (existing.revision !== input.ifRevision)
-              throw syncSelectionConflict('Selection revision changed; reread and merge');
+              throw syncSelectionConflict('选择修订号已变化，请重新读取并合并。');
           }
           const now = new Date().toISOString();
           if (existing === null) {
@@ -158,7 +156,7 @@ export class SqlSyncSelectionAuthority implements SyncSelectionAuthorityPort {
           );
           const revision = updated.rows[0]?.['revision'];
           if (revision === undefined || revision === null)
-            throw syncSelectionConflict('Selection revision changed; reread and merge');
+            throw syncSelectionConflict('选择修订号已变化，请重新读取并合并。');
           return { selection: canonical, source: 'explicit' as const, revision: Number(revision) };
         });
       } catch (error) {
@@ -166,11 +164,7 @@ export class SqlSyncSelectionAuthority implements SyncSelectionAuthorityPort {
         throw error;
       }
     }
-    throw new SyncError(
-      'sync_selection_conflict',
-      409,
-      'Selection write did not settle after a concurrent first write'
-    );
+    throw new SyncError('sync_selection_conflict', 409, '并发首次写入后选择写入仍未完成结算。');
   }
 
   async revoke(
@@ -180,13 +174,11 @@ export class SqlSyncSelectionAuthority implements SyncSelectionAuthorityPort {
       const existing = await this.claimRow(tx, input);
       if (existing === null) {
         if (input.ifRevision !== undefined)
-          throw syncSelectionConflict(
-            'No selection authority exists; ifRevision cannot match a missing row'
-          );
+          throw syncSelectionConflict('不存在选择授权记录；ifRevision 无法匹配缺失的行。');
         return { source: 'default_all' as const, revision: null };
       }
       if (input.ifRevision !== undefined && existing.revision !== input.ifRevision)
-        throw syncSelectionConflict('Selection revision changed; reread and merge');
+        throw syncSelectionConflict('选择修订号已变化，请重新读取并合并。');
       if (existing.revoked_at !== null)
         return { source: 'default_all' as const, revision: existing.revision };
 
@@ -200,7 +192,7 @@ export class SqlSyncSelectionAuthority implements SyncSelectionAuthorityPort {
       );
       const revision = updated.rows[0]?.['revision'];
       if (revision === undefined || revision === null)
-        throw syncSelectionConflict('Selection revision changed; reread and merge');
+        throw syncSelectionConflict('选择修订号已变化，请重新读取并合并。');
       return { source: 'default_all' as const, revision: Number(revision) };
     });
   }

@@ -91,7 +91,7 @@ it('recovers a long Run through finite result batches while preserving every dur
     expect(await ledger.loadProgressCorrelations('run', ['call-1', 'call-2'])).toEqual(
       progress.slice(1, 3)
     );
-    expect(nativeFinalizationRefusal('run', progress, 'finish')).toMatch(/Observe work/);
+    expect(nativeFinalizationRefusal('run', progress, 'finish')).toMatch(/请先观察工作结果再结束/);
     expect(nativeFinalizationRefusal('run', progress, 'finish')).toEqual(
       nativeFinalizationRefusal('run', full, 'finish')
     );

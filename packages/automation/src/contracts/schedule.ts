@@ -20,19 +20,19 @@ export const scheduleSchema = z
     try {
       new Intl.DateTimeFormat('en-US', { timeZone: value.timezone }).format();
     } catch {
-      ctx.addIssue({ code: 'custom', path: ['timezone'], message: 'Unknown IANA timezone' });
+      ctx.addIssue({ code: 'custom', path: ['timezone'], message: '未知的 IANA 时区。' });
     }
     if (value.kind === 'change') {
       if (!value.source || !value.resource)
-        ctx.addIssue({ code: 'custom', message: 'Change source and resource required' });
+        ctx.addIssue({ code: 'custom', message: '变更来源和资源均为必填。' });
       return;
     }
     const required = value.kind === 'once' ? 'runAt' : 'time';
-    if (!value[required]) ctx.addIssue({ code: 'custom', path: [required], message: 'Required' });
+    if (!value[required]) ctx.addIssue({ code: 'custom', path: [required], message: '必填。' });
     if (value.kind === 'weekly' && !value.weekdays)
-      ctx.addIssue({ code: 'custom', path: ['weekdays'], message: 'Required' });
+      ctx.addIssue({ code: 'custom', path: ['weekdays'], message: '必填。' });
     if (value.kind === 'monthly' && !value.dayOfMonth)
-      ctx.addIssue({ code: 'custom', path: ['dayOfMonth'], message: 'Required' });
+      ctx.addIssue({ code: 'custom', path: ['dayOfMonth'], message: '必填。' });
   });
 export type Schedule = z.infer<typeof scheduleSchema>;
 
@@ -128,7 +128,7 @@ function resolveWallTime(format: Intl.DateTimeFormat, wall: number): number {
   const shifted = candidates
     .filter((c) => c.local > wall)
     .sort((a, b) => a.local - b.local || a.instant - b.instant);
-  if (!shifted[0]) throw new Error('Cannot resolve automation wall clock');
+  if (!shifted[0]) throw new Error('无法解析自动化墙上时钟。');
   return shifted[0].instant;
 }
 
@@ -137,7 +137,7 @@ function resolveWallTime(format: Intl.DateTimeFormat, wall: number): number {
  */
 export function nextOccurrence(input: unknown, after: Date): Date | null {
   const schedule = normalizeSchedule(input);
-  if (!Number.isFinite(after.getTime())) throw new Error('Invalid schedule cursor');
+  if (!Number.isFinite(after.getTime())) throw new Error('无效的日程游标。');
   if (schedule.kind === 'change') return null;
   if (schedule.kind === 'once') {
     const due = new Date(schedule.runAt);
@@ -159,5 +159,5 @@ export function nextOccurrence(input: unknown, after: Date): Date | null {
     const instant = resolveWallTime(format, day.getTime() + hour * HOUR + minute * 60_000);
     if (instant > after.getTime()) return new Date(instant);
   }
-  throw new Error('No automation occurrence within a year');
+  throw new Error('一年内没有符合条件的自动化触发时间。');
 }

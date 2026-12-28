@@ -126,21 +126,21 @@ export class CandidateEvidenceService {
     if (producer === null)
       throw new AgentPlatformError(
         'evidence_producer_identity_required',
-        'Authenticated evidence producer identity is required.'
+        '需要已验证的证据生成方身份。'
       );
     const suite = command.suite.trim();
     if (!producer.allowedSuites.includes(suite))
       throw new AgentPlatformError(
         'evidence_producer_suite_forbidden',
-        'Evidence producer is not authorized for this validation suite.'
+        '证据生成方无权用于此校验套件。'
       );
     const candidate = await this.store.getCandidate(actor.tenantId, command.candidateId.trim());
     if (!candidate || candidate.agentId !== command.agentId.trim())
-      throw new AgentPlatformError('agent_candidate_not_found', 'candidate not found');
+      throw new AgentPlatformError('agent_candidate_not_found', '未找到候选版本。');
     if (!candidate.requiredSuites.includes(suite))
       throw new AgentPlatformError(
         'validation_suite_not_required',
-        'Validation suite is not part of this immutable Candidate.'
+        '校验套件不属于此不可变候选版本。'
       );
     const evidence = newValidationEvidence({
       id: this.newId(),
@@ -169,18 +169,12 @@ export class CandidateEvidenceService {
     );
     if (existing) {
       if (!sameEvidenceBinding(existing, evidence))
-        throw new AgentPlatformError(
-          'evidence_binding_conflict',
-          'Evidence digest is already bound to different evidence.'
-        );
+        throw new AgentPlatformError('evidence_binding_conflict', '证据摘要已绑定到其他证据。');
       return existing;
     }
     const { evidence: stored } = await this.store.createOrGetEvidence(evidence);
     if (!sameEvidenceBinding(stored, evidence))
-      throw new AgentPlatformError(
-        'evidence_binding_conflict',
-        'Evidence digest is already bound to different evidence.'
-      );
+      throw new AgentPlatformError('evidence_binding_conflict', '证据摘要已绑定到其他证据。');
     return stored;
   }
 
@@ -221,11 +215,10 @@ export class CandidateEvidenceService {
       }[];
     }
   ): Promise<ValidationEvidenceRecord[]> {
-    if (actor.userId.trim() === '')
-      throw new AgentPlatformError('agent_invalid', 'actor is required');
+    if (actor.userId.trim() === '') throw new AgentPlatformError('agent_invalid', '缺少操作者。');
     const candidate = await this.store.getCandidate(actor.tenantId, input.candidateId.trim());
     if (!candidate || candidate.agentId !== input.agentId.trim())
-      throw new AgentPlatformError('agent_candidate_not_found', 'candidate not found');
+      throw new AgentPlatformError('agent_candidate_not_found', '未找到候选版本。');
 
     let suite: string;
     let result: EvidenceResult;
@@ -250,12 +243,12 @@ export class CandidateEvidenceService {
     } else {
       suite = input.suite.trim();
       if (suite === '' || suite.length > 128)
-        throw new AgentPlatformError('agent_invalid', 'suite is required (≤128 chars)');
+        throw new AgentPlatformError('agent_invalid', '缺少套件名称（不超过 128 个字符）。');
       if (
         input.result === undefined ||
         !['passed', 'failed', 'inconclusive'].includes(input.result)
       )
-        throw new AgentPlatformError('agent_invalid', 'result must be passed/failed/inconclusive');
+        throw new AgentPlatformError('agent_invalid', '结果必须为 passed/failed/inconclusive。');
       result = input.result;
       reasonCodes = [...new Set(input.reasonCodes ?? [])].sort();
       findings = (input.findings ?? []).map((finding) => ({
@@ -295,10 +288,7 @@ export class CandidateEvidenceService {
     });
     const { evidence: stored } = await this.store.createOrGetEvidence(evidence);
     if (!sameEvidenceBinding(stored, evidence))
-      throw new AgentPlatformError(
-        'evidence_binding_conflict',
-        'Evidence digest is already bound to different evidence.'
-      );
+      throw new AgentPlatformError('evidence_binding_conflict', '证据摘要已绑定到其他证据。');
     return this.store.listEvidence(actor.tenantId, candidate.agentId, candidate.id);
   }
 }

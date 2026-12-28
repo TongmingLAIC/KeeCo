@@ -290,8 +290,7 @@ export function registerManagementCredentials<A>(
   app.get(endpoint, async (request, reply) => {
     reply.header('cache-control', 'private, no-store');
     const account = await principal(request);
-    if (!account)
-      return reply.code(401).send({ code: 'E100002', error: 'Authentication required' });
+    if (!account) return reply.code(401).send({ code: 'E100002', error: '请先登录。' });
     const token = readSessionToken(
       request.headers.cookie,
       managementCookieName(request, cookie.name)
@@ -305,10 +304,9 @@ export function registerManagementCredentials<A>(
   });
   app.post(endpoint, async (request, reply) => {
     if (!sameOrigin(request))
-      return reply.code(403).send({ code: 'origin_denied', error: 'Origin required' });
+      return reply.code(403).send({ code: 'origin_denied', error: '缺少来源站点信息。' });
     const account = await principal(request);
-    if (!account)
-      return reply.code(401).send({ code: 'E100002', error: 'Authentication required' });
+    if (!account) return reply.code(401).send({ code: 'E100002', error: '请先登录。' });
     const body = request.body as {
       tenantId?: unknown;
       password?: unknown;
@@ -367,7 +365,7 @@ export function registerManagementCredentials<A>(
     .refine(({ installed, digest }) => installed === !!digest);
   app.post<{ Params: { key: string } }>(endpoint + '/:key', async (request, reply) => {
     if (!sameOrigin(request))
-      return reply.code(403).send({ code: 'origin_denied', error: 'Origin required' });
+      return reply.code(403).send({ code: 'origin_denied', error: '缺少来源站点信息。' });
     const key = consoleReleaseKey.safeParse(request.params.key);
     const input = consoleChange.safeParse(request.body);
     if (
@@ -379,8 +377,7 @@ export function registerManagementCredentials<A>(
         .code(400)
         .send({ code: 'invalid_console_installation', error: '请选择有效的管理范围和安装操作。' });
     const account = await principal(request);
-    if (!account)
-      return reply.code(401).send({ code: 'E100002', error: 'Authentication required' });
+    if (!account) return reply.code(401).send({ code: 'E100002', error: '请先登录。' });
     const token = readSessionToken(request.headers.cookie, installerCookie(request));
     if (!token)
       return reply.code(403).send({ code: 'management_denied', error: '请重新验证管理权限。' });
@@ -399,7 +396,7 @@ export function registerManagementCredentials<A>(
   });
   app.delete(endpoint, async (request, reply) => {
     if (!sameOrigin(request))
-      return reply.code(403).send({ code: 'origin_denied', error: 'Origin required' });
+      return reply.code(403).send({ code: 'origin_denied', error: '缺少来源站点信息。' });
     const account = await principal(request);
     const token = readSessionToken(
       request.headers.cookie,

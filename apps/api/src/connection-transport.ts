@@ -105,7 +105,7 @@ function parse<T>(
     reply.code(400).send({
       error: {
         code: 'connection_version_unsupported',
-        message: `Connection transport protocol version ${String(declared)} is not supported`,
+        message: `不支持连接传输协议版本 ${String(declared)}。`,
         supportedProtocolVersions: SUPPORTED_CONNECTION_TRANSPORT_PROTOCOL_VERSIONS
       }
     });
@@ -177,7 +177,7 @@ export function registerConnectionTransportRoutes(
           return reply.code(500).send({
             error: {
               code: 'INTERNAL_ERROR',
-              message: 'Request could not be completed',
+              message: '服务暂时异常，请稍后重试。',
               requestId: request.id
             }
           });

@@ -255,7 +255,7 @@ it.skipIf(!existsSync(configPath))(
           )
         ).rows[0]?.state
       ).toBe('released');
-      await expect(replayOwner.acquire(context)).rejects.toThrow('has been released');
+      await expect(replayOwner.acquire(context)).rejects.toThrow('标准技能获取已被释放。');
       await replayOwner.release(context);
       const late = {
         ...context,
@@ -263,7 +263,7 @@ it.skipIf(!existsSync(configPath))(
         controlVersion: acquisition.controlVersion + 1
       };
       await replayOwner.release(late);
-      await expect(owner.acquire(late)).rejects.toThrow('has been released');
+      await expect(owner.acquire(late)).rejects.toThrow('标准技能获取已被释放。');
       const interrupted = {
         ...context,
         acquisitionKey: `${installed.id}:interrupted:skill:hello`,
@@ -291,7 +291,7 @@ it.skipIf(!existsSync(configPath))(
       const strandedRevision = (await skills.listRevisions(actor.tenantId, halfPublished.id))[0]!;
       await replayOwner.release(interrupted);
       expect((await skills.getRevision(actor.tenantId, strandedRevision.id)).revoked).toBe(true);
-      await expect(owner.acquire(interrupted)).rejects.toThrow('has been released');
+      await expect(owner.acquire(interrupted)).rejects.toThrow('标准技能获取已被释放。');
 
       const unsupported = parseAgentPluginPackage({
         market: 'agent-plugins',
@@ -404,7 +404,7 @@ it.skipIf(!existsSync(configPath))(
         'installed_disabled'
       );
       expect((await skills.getRevision(actor.tenantId, unrecorded.resourceId)).revoked).toBe(true);
-      await expect(replayOwner.acquire(crashContext)).rejects.toThrow('has been released');
+      await expect(replayOwner.acquire(crashContext)).rejects.toThrow('标准技能获取已被释放。');
 
       const legacy = await standard.install(actor, {
         packageId: revision.packageId,

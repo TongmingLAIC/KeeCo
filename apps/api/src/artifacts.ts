@@ -168,7 +168,7 @@ export function registerArtifactRoutes(app: FastifyInstance, options: ArtifactRo
         service.get(who.tenantId, artifactId)
       );
       if (record.mediaType === REPORT_MEDIA_TYPE && record.createdBy !== who.userId)
-        throw new ArtifactError('artifact_not_found', 'Artifact not found');
+        throw new ArtifactError('artifact_not_found', '未找到该产物。');
       return toPublic(record);
     } catch (error) {
       if (sendArtifactError(error, request, reply)) return reply;
@@ -185,7 +185,7 @@ export function registerArtifactRoutes(app: FastifyInstance, options: ArtifactRo
         service.get(who.tenantId, artifactId)
       );
       if (record.mediaType === REPORT_MEDIA_TYPE && record.createdBy !== who.userId)
-        throw new ArtifactError('artifact_not_found', 'Artifact not found');
+        throw new ArtifactError('artifact_not_found', '未找到该产物。');
       const abort = new AbortController();
       const { reader } = await service.openReader(who.tenantId, artifactId, {
         signal: abort.signal
@@ -260,7 +260,7 @@ export function registerArtifactRoutes(app: FastifyInstance, options: ArtifactRo
           Object.keys(query).length !== 1 ||
           !scoped?.revokeOriginal
         )
-          throw new ArtifactError('artifact_not_found', 'Artifact not found');
+          throw new ArtifactError('artifact_not_found', '未找到该产物。');
         if (!(await scoped.revokeOriginal(artifactId)))
           return fail(
             reply,
@@ -273,7 +273,7 @@ export function registerArtifactRoutes(app: FastifyInstance, options: ArtifactRo
       }
       const record = await service.get(who.tenantId, artifactId);
       if (record.mediaType === REPORT_MEDIA_TYPE && record.createdBy !== who.userId)
-        throw new ArtifactError('artifact_not_found', 'Artifact not found');
+        throw new ArtifactError('artifact_not_found', '未找到该产物。');
       return toPublic(await service.remove(who.tenantId, artifactId));
     } catch (error) {
       if (sendArtifactError(error, request, reply)) return reply;

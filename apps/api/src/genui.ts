@@ -54,7 +54,7 @@ export function registerGenuiRoutes(app: FastifyInstance, options: GenuiRouteOpt
           requestId: request.id
         }
       });
-      return { status: 401, code: 'AUTHENTICATION_REQUIRED', message: 'authentication required' };
+      return { status: 401, code: 'AUTHENTICATION_REQUIRED', message: '请先登录。' };
     }
     return actor;
   };

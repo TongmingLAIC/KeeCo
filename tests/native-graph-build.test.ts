@@ -161,7 +161,7 @@ describe('versioned native graph artifacts', () => {
       expect(() => verifyNativeCandidate(built.candidate, built.artifact, true)).toThrowError(
         expect.objectContaining({
           code: 'native_execution_unsupported',
-          message: expect.stringContaining('native graph plan artifacts are not executable')
+          message: expect.stringContaining('原生图执行计划无法在当前运行时执行')
         })
       );
     }
@@ -189,9 +189,9 @@ describe('versioned native graph artifacts', () => {
       'native_execution_target_unsupported',
       'native_state_contract_unsupported',
       'native_experience_unsupported',
-      'non-platform deployment target or sandbox provider',
-      'state contract slots',
-      'experience surfaces'
+      '声明了非平台的部署目标或沙箱提供方',
+      '声明了状态契约槽位',
+      '声明了体验面'
     ])
       expect(failure.message).toContain(named);
   });

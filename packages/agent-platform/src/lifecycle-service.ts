@@ -67,9 +67,9 @@ export class AgentLifecycleService {
 
   private async draftOf(tenantId: string, agentId: string): Promise<AgentDraftRecord> {
     const agent = await this.store.getAgent(tenantId, agentId);
-    if (!agent) throw new AgentPlatformError('agent_not_found', 'agent not found');
+    if (!agent) throw new AgentPlatformError('agent_not_found', '未找到此智能体。');
     const draft = await this.store.getDraft(tenantId, agentId);
-    if (!draft) throw new AgentPlatformError('agent_draft_not_found', 'draft not found');
+    if (!draft) throw new AgentPlatformError('agent_draft_not_found', '未找到草稿。');
     return draft;
   }
 
@@ -80,11 +80,10 @@ export class AgentLifecycleService {
     requiredSuites: readonly string[];
     actor: string;
   }): Promise<{ candidate: AgentCandidateRecord; replayed: boolean }> {
-    if (input.actor.trim() === '')
-      throw new AgentPlatformError('agent_invalid', 'actor is required');
+    if (input.actor.trim() === '') throw new AgentPlatformError('agent_invalid', '缺少操作者。');
     const suites = input.requiredSuites.map((suite) => suite.trim()).filter((s) => s !== '');
     if (suites.length === 0)
-      throw new AgentPlatformError('agent_invalid', 'at least one validation suite is required');
+      throw new AgentPlatformError('agent_invalid', '至少需要一个校验套件。');
     const draft = await this.draftOf(input.tenantId, input.agentId);
     let canonical;
     try {
@@ -92,7 +91,7 @@ export class AgentLifecycleService {
     } catch {
       throw new AgentPlatformError(
         'agent_spec_not_valid',
-        'draft spec has validation errors; resolve them before creating a candidate'
+        '草稿配置存在校验错误，请先修复后再创建候选版本。'
       );
     }
     const candidateDigest = authorityDigest(canonical.digest);
@@ -123,8 +122,7 @@ export class AgentLifecycleService {
 
   async getCandidate(tenantId: string, id: string): Promise<AgentCandidateRecord> {
     const candidate = await this.store.getCandidate(tenantId, id);
-    if (!candidate)
-      throw new AgentPlatformError('agent_candidate_not_found', 'candidate not found');
+    if (!candidate) throw new AgentPlatformError('agent_candidate_not_found', '未找到候选版本。');
     return candidate;
   }
 
@@ -155,7 +153,7 @@ export class AgentLifecycleService {
     if (input.supersedesDecisionId !== undefined) {
       supersedes = await this.store.getDecision(input.tenantId, input.supersedesDecisionId);
       if (!supersedes)
-        throw new AgentPlatformError('agent_decision_not_found', 'superseded decision not found');
+        throw new AgentPlatformError('agent_decision_not_found', '未找到被替代的审批决定。');
     }
     const decision = buildAdmissionDecision({
       id: newDecisionId(),
@@ -214,21 +212,14 @@ export class AgentLifecycleService {
     rolloutConstraints?: readonly string[];
     actor: string;
   }): Promise<{ release: AgentReleaseRecord; replayed: boolean }> {
-    if (input.actor.trim() === '')
-      throw new AgentPlatformError('agent_invalid', 'actor is required');
+    if (input.actor.trim() === '') throw new AgentPlatformError('agent_invalid', '缺少操作者。');
     const revision = await this.store.getRevision(input.tenantId, input.revisionId);
     if (!revision || revision.agentId !== input.agentId)
-      throw new AgentPlatformError('agent_revision_not_found', 'revision not found');
+      throw new AgentPlatformError('agent_revision_not_found', '未找到修订版本。');
     if (revision.decisionId === null || revision.candidateId === null)
-      throw new AgentPlatformError(
-        'agent_approval_required',
-        'revision was not minted by an admission approval'
-      );
+      throw new AgentPlatformError('agent_approval_required', '修订版本不是由准入审批生成的。');
     if (!(await this.revisionApprovalLive(revision)))
-      throw new AgentPlatformError(
-        'agent_approval_revoked',
-        'the specific approving decision is not live'
-      );
+      throw new AgentPlatformError('agent_approval_revoked', '对应的审批决定已失效。');
 
     const audience = input.audience ?? 'store';
     if (audience === 'personal') {
@@ -267,7 +258,7 @@ export class AgentLifecycleService {
     const existing = (await this.store.listReleases(input.tenantId, input.agentId)).find(
       (r) => r.revisionId === revision.id && r.channel === input.channel && r.audience === audience
     );
-    if (!existing) throw new AgentPlatformError('agent_invalid', 'release replay lookup failed');
+    if (!existing) throw new AgentPlatformError('agent_invalid', '查询发布重放记录失败。');
     if (await this.store.getRevocationForRelease(input.tenantId, existing.id))
       throw new AgentPlatformError('agent_release_revoked', '此版本已撤销，请生成新版本后发布。');
     return { release: existing, replayed: true };
@@ -285,7 +276,7 @@ export class AgentLifecycleService {
   }): Promise<{ revocation: AgentReleaseRevocationRecord; replayed: boolean }> {
     const release = await this.store.getRelease(input.tenantId, input.releaseId);
     if (!release || (input.agentId !== undefined && release.agentId !== input.agentId))
-      throw new AgentPlatformError('agent_release_not_found', 'release not found');
+      throw new AgentPlatformError('agent_release_not_found', '未找到发布版本。');
     await input.authorizeRelease?.(release.agentId);
     requirePersonalReleaseOwner(release, input.actor);
     if (
@@ -296,7 +287,7 @@ export class AgentLifecycleService {
       throw new AgentPlatformError('agent_admission_forbidden', '没有智能体发布管理权限。');
     const reasonCode = input.reasonCode.trim();
     if (reasonCode === '' || reasonCode.length > 128)
-      throw new AgentPlatformError('agent_invalid', 'reasonCode is required (≤128 chars)');
+      throw new AgentPlatformError('agent_invalid', '缺少 reasonCode（不超过 128 个字符）。');
     const revocation: AgentReleaseRevocationRecord = {
       id: newRevocationId(),
       tenantId: release.tenantId,
@@ -309,7 +300,7 @@ export class AgentLifecycleService {
     const inserted = await this.store.insertRevocation(revocation);
     if (inserted) return { revocation: inserted, replayed: false };
     const existing = await this.store.getRevocationForRelease(input.tenantId, input.releaseId);
-    if (!existing) throw new AgentPlatformError('agent_invalid', 'revocation replay lookup failed');
+    if (!existing) throw new AgentPlatformError('agent_invalid', '查询撤销重放记录失败。');
     return { revocation: existing, replayed: true };
   }
 
@@ -337,28 +328,24 @@ export class AgentLifecycleService {
     actor: string;
     expectedInstallationVersion?: number;
   }): Promise<AgentInstallationRecord> {
-    if (input.actor.trim() === '')
-      throw new AgentPlatformError('agent_invalid', 'actor is required');
+    if (input.actor.trim() === '') throw new AgentPlatformError('agent_invalid', '缺少操作者。');
     const release = await this.store.getRelease(input.tenantId, input.releaseId);
     if (!release || release.agentId !== input.agentId)
-      throw new AgentPlatformError('agent_release_not_found', 'release not found');
+      throw new AgentPlatformError('agent_release_not_found', '未找到发布版本。');
     requirePersonalReleaseOwner(release, input.actor);
     const revoked = await this.store.getRevocationForRelease(input.tenantId, release.id);
     if (revoked)
-      throw new AgentPlatformError('agent_release_revoked', 'cannot install a revoked release');
+      throw new AgentPlatformError('agent_release_revoked', '无法安装已撤销的发布版本。');
     // The approval behind the release must still be live — a revoked
     // admission closes installs exactly like it closes execution (legacy
     // ExecutionAuthority semantics).
     const revision = await this.store.getRevision(input.tenantId, release.revisionId);
     if (!revision || revision.candidateId === null || revision.decisionId === null)
-      throw new AgentPlatformError('agent_approval_required', 'release lacks admission provenance');
+      throw new AgentPlatformError('agent_approval_required', '发布版本缺少准入来源信息。');
     if (revision.agentId !== release.agentId || revision.revisionDigest !== release.revisionDigest)
-      throw new AgentPlatformError('agent_binding_drift', 'release revision mismatch');
+      throw new AgentPlatformError('agent_binding_drift', '发布版本与修订版本不匹配。');
     if (!(await this.revisionApprovalLive(revision)))
-      throw new AgentPlatformError(
-        'agent_approval_revoked',
-        'the admission behind this release is not live'
-      );
+      throw new AgentPlatformError('agent_approval_revoked', '此发布版本对应的准入已失效。');
     const now = this.now();
     const current = await this.store.getInstallation(input.tenantId, input.agentId);
     if (current && current.releaseId !== release.id) {
@@ -369,7 +356,7 @@ export class AgentLifecycleService {
       input.expectedInstallationVersion !== undefined &&
       current?.version !== input.expectedInstallationVersion
     )
-      throw new AgentPlatformError('agent_version_conflict', 'installation changed since review');
+      throw new AgentPlatformError('agent_version_conflict', '安装自审查后已变化。');
     if (!current) {
       const installation: AgentInstallationRecord = {
         id: newInstallationId(),
@@ -406,7 +393,7 @@ export class AgentLifecycleService {
   }): Promise<AgentInstallationRecord> {
     const current = await this.store.getInstallation(input.tenantId, input.agentId);
     if (!current || current.status === 'uninstalled')
-      throw new AgentPlatformError('agent_installation_not_found', 'installation not found');
+      throw new AgentPlatformError('agent_installation_not_found', '未找到安装记录。');
     const release = await this.store.getRelease(input.tenantId, current.releaseId);
     if (release) requirePersonalReleaseOwner(release, input.actor);
     const next: AgentInstallationRecord = {
@@ -484,10 +471,9 @@ export class AgentLifecycleService {
     disabled: boolean;
     actor: string;
   }): Promise<AgentRecord> {
-    if (input.actor.trim() === '')
-      throw new AgentPlatformError('agent_invalid', 'actor is required');
+    if (input.actor.trim() === '') throw new AgentPlatformError('agent_invalid', '缺少操作者。');
     const agent = await this.store.getAgent(input.tenantId, input.agentId);
-    if (!agent) throw new AgentPlatformError('agent_not_found', 'agent not found');
+    if (!agent) throw new AgentPlatformError('agent_not_found', '未找到此智能体。');
     if (agent.a2aDisabled === input.disabled) return agent;
     const next: AgentRecord = {
       ...agent,
@@ -543,10 +529,7 @@ export class AgentLifecycleService {
       if (!(await this.revisionApprovalLive(revision))) continue;
       return { release, revision, canonicalSpec: revision.canonicalSpec };
     }
-    throw new AgentPlatformError(
-      'agent_release_not_found',
-      'no live published release for this agent'
-    );
+    throw new AgentPlatformError('agent_release_not_found', '此智能体没有生效的已发布版本。');
   }
 
   private async revisionApprovalLive(revision: AgentRevisionRecord): Promise<boolean> {
@@ -603,12 +586,12 @@ export class AgentLifecycleService {
     if (!installation || installation.agentId !== agentId)
       throw new AgentPlatformError(
         'agent_installation_not_found',
-        'no installation for this agent; an agent executes only through an installed release pin'
+        '此智能体没有安装记录；智能体只能通过已安装的发布版本固定信息执行。'
       );
     if (installation.status !== 'installed')
       throw new AgentPlatformError(
         'agent_installation_uninstalled',
-        'the agent installation is uninstalled; execution is refused'
+        '此智能体安装已卸载，已拒绝执行。'
       );
     let config = await this.resolveReleaseConfig({ ...input, releaseId: installation.releaseId });
     if (input.personalUseBy !== undefined)
@@ -655,34 +638,34 @@ export class AgentLifecycleService {
     if (!release || release.agentId !== agentId)
       throw new AgentPlatformError(
         'agent_binding_drift',
-        'the exact release pin no longer resolves to this agent'
+        '确切的发布版本固定信息已无法解析到此智能体。'
       );
     if (await this.store.getRevocationForRelease(tenantId, release.id))
-      throw new AgentPlatformError('agent_release_revoked', 'the installed release was revoked');
+      throw new AgentPlatformError('agent_release_revoked', '已安装的发布版本已撤销。');
     const revision = await this.store.getRevision(tenantId, release.revisionId);
     if (!revision || revision.agentId !== agentId)
-      throw new AgentPlatformError('agent_binding_drift', 'release revision mismatch');
+      throw new AgentPlatformError('agent_binding_drift', '发布版本与修订版本不匹配。');
     if (revision.revisionDigest !== release.revisionDigest)
-      throw new AgentPlatformError('agent_binding_drift', 'release/revision digest mismatch');
+      throw new AgentPlatformError('agent_binding_drift', '发布版本与修订版本摘要不一致。');
     if (revision.candidateId === null || revision.decisionId === null)
       throw new AgentPlatformError(
         'agent_approval_required',
-        'revision lacks admission provenance; it can never execute'
+        '修订版本缺少准入来源信息，无法执行。'
       );
     const candidate = await this.store.getCandidate(tenantId, revision.candidateId);
     if (!candidate || candidate.agentId !== agentId)
-      throw new AgentPlatformError('agent_binding_drift', 'revision candidate mismatch');
+      throw new AgentPlatformError('agent_binding_drift', '修订版本与候选版本不匹配。');
     if (
       candidate.behaviorDigest !== revision.behaviorDigest ||
       candidate.candidateDigest !== revision.revisionDigest
     )
-      throw new AgentPlatformError('agent_binding_drift', 'candidate/revision digest mismatch');
+      throw new AgentPlatformError('agent_binding_drift', '候选版本与修订版本摘要不一致。');
     const decisions = await this.store.listDecisionsForCandidate(tenantId, candidate.id);
     const decision = decisions.find((row) => row.id === revision.decisionId);
     if (!decision || !decisionLive(decisions, decision.id, candidate))
       throw new AgentPlatformError(
         'agent_approval_revoked',
-        'the specific approval behind this revision is no longer live; a later approval of the same candidate does not revive it'
+        '此修订版本对应的审批已失效；对同一候选版本的新审批不会使其恢复。'
       );
     await verifyAdmissionProof(this.store, candidate, decision);
     const artifact = await this.store.getCandidateArtifactRevision(tenantId, candidate.id);
@@ -692,8 +675,7 @@ export class AgentLifecycleService {
         (dep) => dep.id === NATIVE_ARTIFACT_DEPENDENCY
       )
     ) {
-      if (!artifact)
-        throw new AgentPlatformError('native_artifact_invalid', 'native artifact is missing');
+      if (!artifact) throw new AgentPlatformError('native_artifact_invalid', '缺少原生构建产物。');
       if (input.allowGraph && isGraphAgentSpec(candidate.canonicalSpec)) {
         readNativeGraphPlan(candidate, artifact);
       } else {
@@ -706,7 +688,7 @@ export class AgentLifecycleService {
     )
       throw new AgentPlatformError(
         'agent_graph_unsupported',
-        'this spec declares graph execution semantics the runtime does not implement yet; refusing instead of ignoring the graph'
+        '此配置声明了运行时尚未实现的图执行语义，已拒绝而不是忽略图。'
       );
     return {
       release,

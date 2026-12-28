@@ -73,7 +73,7 @@ export async function pgPluginOwner(
         [tenantId]
       )
     ).rows[0];
-    if (!account) throw new PluginOwnerUnavailableError('Plugin owner is unavailable');
+    if (!account) throw new PluginOwnerUnavailableError('插件所有者暂不可用。');
     return pluginOwnerSchema.parse({ kind: 'account', id: account.account_id });
   }
   if (tenant.kind === 'personal') {
@@ -86,8 +86,7 @@ export async function pgPluginOwner(
         [tenantId]
       )
     ).rows;
-    if (rows.length !== 1)
-      throw new PluginOwnerUnavailableError('Personal plugin owner is ambiguous or unavailable');
+    if (rows.length !== 1) throw new PluginOwnerUnavailableError('个人插件所有者不明确或不可用。');
     return pluginOwnerSchema.parse({ kind: 'account', id: rows[0]!.account_id });
   }
   return pluginOwnerSchema.parse({

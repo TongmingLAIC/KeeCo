@@ -228,7 +228,7 @@ export function registerMemoryConsole(
         const id = request.params.id;
         const snapshot = await session.service.inspect(actor, id);
         if (!ownedMemoryLibraryComponent(actor, snapshot))
-          throw new StandardPluginError('not_found', 'Unknown library');
+          throw new StandardPluginError('not_found', '未知的记忆库。');
         const currentAccount = () => resolveAccount?.(request, actor) ?? Promise.resolve(null);
         const accountId = await currentAccount();
         const store = session.memoryConsole;

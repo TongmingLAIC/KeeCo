@@ -155,7 +155,7 @@ it('only prepares a local package for new use by the verified owner', async () =
   expect(await plugin.resolve(actor, undefined, 'installed')).toBeNull();
   expect(await plugin.resolve(actor, newEntityId())).toBeNull();
   await expect(plugin.resolve({ ...actor, subjectId: newEntityId() })).rejects.toThrow(
-    'Plugin owner changed'
+    '插件所有者已变更。'
   );
   expect(prepare).not.toHaveBeenCalled();
   expect(await plugin.resolve(actor)).toBeNull();

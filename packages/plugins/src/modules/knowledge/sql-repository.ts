@@ -25,7 +25,7 @@ const DUE =
   "(status IN ('uploaded','parsing') AND engine_document_id<>'' OR status='deleted' AND remote_deleted_at IS NULL) AND next_poll_at<=?";
 
 function notFound(): KnowledgeError {
-  return new KnowledgeError('resource_not_found', 'Resource not found.');
+  return new KnowledgeError('resource_not_found', '未找到该资源。');
 }
 
 function decodeConfig(value: EngineValue | undefined): Record<string, unknown> {
@@ -152,7 +152,7 @@ export class SqlKnowledgeRepository implements KnowledgeRepository {
         ]
       )
     ).rows[0];
-    if (!row) throw new KnowledgeError('resource_conflict', 'Resource already exists.');
+    if (!row) throw new KnowledgeError('resource_conflict', '该资源已存在。');
     return toBase(row);
   }
 

@@ -34,7 +34,7 @@ export interface StandardSkillOwnerStore {
 }
 function check(row: OwnerRow | undefined, fingerprint: string, key: string): OwnerRow {
   if (!row || row.fingerprint !== fingerprint || row.skill_key !== key)
-    throw new Error('Standard skill acquisition identity changed');
+    throw new Error('标准技能获取标识已变化。');
   return row;
 }
 const columns = ['state', 'skill_id', 'revision_id', 'manifest_digest', 'publication_digest'];
@@ -147,7 +147,7 @@ export class SqlStandardSkillOwnerStore implements StandardSkillOwnerStore {
           expected
         ]
       );
-      if (result.changes !== 1) throw new Error('Standard skill owner changed');
+      if (result.changes !== 1) throw new Error('标准技能所有者已变化。');
     },
     activeRun: async (tenantId, revisionId) => {
       const runs = (

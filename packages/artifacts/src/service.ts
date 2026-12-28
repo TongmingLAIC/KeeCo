@@ -40,7 +40,7 @@ function originalPrefix(digest: string) {
 function originalLocator(record: ArtifactRecord) {
   const prefix = record.digest && originalPrefix(record.digest);
   if (!prefix || !record.blobKey?.startsWith(prefix) || record.blobKey.length === prefix.length)
-    throw new ArtifactError('artifact_invalid', 'Invalid original file reference');
+    throw new ArtifactError('artifact_invalid', '原始文件引用无效。');
   return record.blobKey.slice(prefix.length);
 }
 export interface ArtifactLimits {
@@ -118,18 +118,15 @@ export class ArtifactService {
       snapshot: async (actor: ArtifactHandoffActor, id: string, expectedDigest?: string) => {
         const { record, stream } = await this.open(actor.tenantId, id);
         if (record.createdBy !== actor.userId)
-          throw new ArtifactError('artifact_not_found', 'Artifact unavailable');
+          throw new ArtifactError('artifact_not_found', '产物暂不可用。');
         if ((record.sizeBytes * 4) / 3 > 32 * 1024 * 1024 - 4096)
-          throw new ArtifactError(
-            'artifact_invalid',
-            'Artifact handoff snapshot exceeds material limit'
-          );
+          throw new ArtifactError('artifact_invalid', '产物交接快照超出材料大小上限。');
         const chunks: Uint8Array[] = [];
         let size = 0;
         for await (const chunk of stream) {
           size += chunk.length;
           if (size > record.sizeBytes)
-            throw new ArtifactError('artifact_digest_mismatch', 'Artifact size differs');
+            throw new ArtifactError('artifact_digest_mismatch', '产物大小不一致。');
           chunks.push(new Uint8Array(chunk));
         }
         const fields = {
@@ -225,7 +222,7 @@ export class ArtifactService {
       mediaType.length > 200 ||
       content.length > this.limits.maxObjectBytes
     )
-      throw new ArtifactError('artifact_invalid', 'Invalid original file');
+      throw new ArtifactError('artifact_invalid', '原始文件无效。');
     const now = this.now();
     const digest = DIGEST_PREFIX + sha256BytesHex(content);
     const record: ArtifactRecord = {
@@ -244,13 +241,12 @@ export class ArtifactService {
       deletedAt: null
     };
     const locator = await input.seal({ ...record });
-    if (!locator)
-      throw new ArtifactError('artifact_invalid', 'Missing original file authorization');
+    if (!locator) throw new ArtifactError('artifact_invalid', '缺少原始文件授权。');
     record.blobKey = originalPrefix(digest) + locator;
     try {
       const inserted = await this.meta.insert(record, null);
       if (!inserted)
-        throw new ArtifactError('artifact_metadata_commit_failed', 'File reference unavailable');
+        throw new ArtifactError('artifact_metadata_commit_failed', '文件引用暂不可用。');
       return inserted;
     } catch (error) {
       // A lost acknowledgement does not prove that the record failed to commit.
@@ -265,8 +261,7 @@ export class ArtifactService {
 
   private async readOriginal(record: ArtifactRecord, signal?: AbortSignal) {
     signal?.throwIfAborted();
-    if (!this.originals)
-      throw new ArtifactError('artifact_gone', 'Original file access unavailable');
+    if (!this.originals) throw new ArtifactError('artifact_gone', '原始文件读取暂不可用。');
     const bytes = await this.originals.read(
       record,
       originalLocator(record),
@@ -313,10 +308,10 @@ export class ArtifactService {
       mediaType === '' ||
       mediaType.length > 200
     ) {
-      throw new ArtifactError('artifact_invalid', 'artifact identity fields are invalid');
+      throw new ArtifactError('artifact_invalid', '产物标识字段无效。');
     }
     if (input.expectedDigest !== undefined && !digestPattern.test(input.expectedDigest.trim())) {
-      throw new ArtifactError('artifact_invalid', 'expectedDigest must be sha256:<hex>');
+      throw new ArtifactError('artifact_invalid', 'expectedDigest 必须是 sha256:<hex> 格式。');
     }
 
     const idempotencyKey = input.idempotencyKey?.trim() || null;
@@ -335,7 +330,7 @@ export class ArtifactService {
           (() => {
             throw new ArtifactError(
               'artifact_invalid',
-              'Upload is in progress or retired; use its receipt or a new idempotency key'
+              '上传正在进行或已结束，请使用上传回执或新的幂等键。'
             );
           })();
       } else {
@@ -420,10 +415,7 @@ export class ArtifactService {
             this.now()
           ))
         )
-          throw new ArtifactError(
-            'artifact_metadata_commit_failed',
-            'Stalled upload could not be reclaimed'
-          );
+          throw new ArtifactError('artifact_metadata_commit_failed', '无法回收停滞的上传。');
       });
       return live;
     });
@@ -432,8 +424,7 @@ export class ArtifactService {
   /** Explicit trusted-owner retry of a proven retired publication, never an unknown writer. */
   async retryRetiredPublication(input: Parameters<ArtifactService['put']>[0]) {
     const key = input.idempotencyKey?.trim();
-    if (!key)
-      throw new ArtifactError('artifact_invalid', 'Publication retry requires its original key');
+    if (!key) throw new ArtifactError('artifact_invalid', '重试发布需要提供原始幂等键。');
     const found = await this.meta.findByIdempotencyKey(input.tenantId, key);
     if (!found) return this.put(input);
     const claimed = await this.meta.coordinate(`record:${found.id}`, async (store) => {
@@ -449,13 +440,13 @@ export class ArtifactService {
         record.recoveryPolicy !== 'retire-on-interruption' ||
         input.recoveryPolicy !== 'retire-on-interruption'
       )
-        throw new ArtifactError('artifact_invalid', 'Publication retry identity conflict');
+        throw new ArtifactError('artifact_invalid', '发布重试标识冲突。');
       if (record.status === 'available') return { record, replayed: true as const };
       if (
         record.status !== 'failed' ||
         !['guarded_import_interrupted', 'publication_failed'].includes(record.failureReason ?? '')
       )
-        throw new ArtifactError('artifact_invalid', 'Publication is not proven retired');
+        throw new ArtifactError('artifact_invalid', '发布尚未确认结束。');
       await store.coordinate('storage-admission', async (locked) => {
         for (const [owner, capacity, slots] of [
           [undefined, this.limits.maxStoredBytes, this.limits.maxUploads],
@@ -481,10 +472,7 @@ export class ArtifactService {
             this.now()
           ))
         )
-          throw new ArtifactError(
-            'artifact_metadata_commit_failed',
-            'Publication retry could not be claimed'
-          );
+          throw new ArtifactError('artifact_metadata_commit_failed', '无法认领发布重试。');
       });
       return { record, replayed: false as const };
     });
@@ -508,13 +496,12 @@ export class ArtifactService {
       Boolean(expectedDigest) &&
       (candidate.digest === null || candidate.digest === expectedDigest) &&
       candidate.status !== 'deleted';
-    if (!matchesIdentity(record))
-      throw new ArtifactError('artifact_invalid', 'Material publication identity conflict');
+    if (!matchesIdentity(record)) throw new ArtifactError('artifact_invalid', '材料发布标识冲突。');
     if (record.status === 'available') return { record, replayed: true };
     const claimed = await this.meta.coordinate(`record:${record.id}`, async (store) => {
       const live = await store.findByIdempotencyKey(input.tenantId, key!);
       if (!live || live.id !== record.id || !matchesIdentity(live))
-        throw new ArtifactError('artifact_invalid', 'Material publication identity conflict');
+        throw new ArtifactError('artifact_invalid', '材料发布标识冲突。');
       if (live.status === 'available') return { record: live, replayed: true as const };
       await this.blobs.discardStaging(live.id);
       await store.coordinate('storage-admission', async (locked) => {
@@ -542,10 +529,7 @@ export class ArtifactService {
             this.now()
           ))
         )
-          throw new ArtifactError(
-            'artifact_metadata_commit_failed',
-            'Material publication could not be claimed'
-          );
+          throw new ArtifactError('artifact_metadata_commit_failed', '无法认领材料发布。');
       });
       return { record: live, replayed: false as const };
     });
@@ -565,10 +549,10 @@ export class ArtifactService {
     } catch (error) {
       // Retain the upload reservation if physical cleanup is unconfirmed.
       // The expiry worker retries that cleanup before releasing admission.
-      await this.fail(record, 'write_failed', 'Upload failed; staging cleanup remains unconfirmed');
+      await this.fail(record, 'write_failed', '上传失败，暂存内容尚未确认清理。');
       throw new ArtifactError(
         'artifact_write_failed',
-        error instanceof Error ? error.message : 'byte write failed'
+        error instanceof Error ? error.message : '写入产物数据失败。'
       );
     }
     const digest = `${DIGEST_PREFIX}${staged.digestHex}`;
@@ -576,7 +560,7 @@ export class ArtifactService {
       await this.fail(record, 'digest_mismatch');
       throw new ArtifactError(
         'artifact_digest_mismatch',
-        `expected ${input.expectedDigest.trim()}, got ${digest}`
+        `期望摘要 ${input.expectedDigest.trim()}，实际为 ${digest}。`
       );
     }
 
@@ -585,7 +569,7 @@ export class ArtifactService {
         const current = await locked.get(record.tenantId, record.id);
         if (current?.status !== 'uploading') {
           await this.blobs.discardStaging(record.id);
-          throw new ArtifactError('artifact_gone', 'Upload ownership has ended');
+          throw new ArtifactError('artifact_gone', '上传归属已结束。');
         }
         // The verified staging file can be published even if a candidate cannot be probed.
         const existing = await this.findPresentBlob(locked, digest, (key) =>
@@ -602,10 +586,7 @@ export class ArtifactService {
             this.now()
           ))
         )
-          throw new ArtifactError(
-            'artifact_metadata_commit_failed',
-            'Upload intent could not be recorded'
-          );
+          throw new ArtifactError('artifact_metadata_commit_failed', '无法记录上传意图。');
         try {
           if (existing) await this.blobs.discardStaging(record.id);
           else await this.blobs.commit(record.id, staged.digestHex);
@@ -617,10 +598,7 @@ export class ArtifactService {
               this.now()
             ))
           )
-            throw new ArtifactError(
-              'artifact_metadata_commit_failed',
-              'Upload publication could not be recorded'
-            );
+            throw new ArtifactError('artifact_metadata_commit_failed', '无法记录上传发布。');
         } catch (error) {
           // No physical deletion here: another record may reference these bytes.
           // A failed metadata write retains the intent for conservative recovery.
@@ -636,10 +614,7 @@ export class ArtifactService {
         }
         const published = await locked.get(record.tenantId, record.id);
         if (!published || published.status !== 'available')
-          throw new ArtifactError(
-            'artifact_metadata_commit_failed',
-            'Publication receipt is unavailable'
-          );
+          throw new ArtifactError('artifact_metadata_commit_failed', '发布回执暂不可用。');
         return { record: published, replayed: false };
       })
     );
@@ -708,13 +683,13 @@ export class ArtifactService {
     id: string
   ): Promise<{ record: ArtifactRecord; blobKey: string }> {
     const record = await this.meta.get(tenantId, id);
-    if (!record) throw new ArtifactError('artifact_not_found', 'artifact not found');
+    if (!record) throw new ArtifactError('artifact_not_found', '未找到该产物。');
     if (record.status === 'deleted') {
-      throw new ArtifactError('artifact_gone', 'artifact was deleted');
+      throw new ArtifactError('artifact_gone', '产物已删除。');
     }
     const blobKey = record.blobKey;
     if (record.status !== 'available' || blobKey === null) {
-      throw new ArtifactError('artifact_invalid', `artifact is ${record.status}, not readable`);
+      throw new ArtifactError('artifact_invalid', `产物状态为 ${record.status}，当前不可读取。`);
     }
     return { record, blobKey };
   }
@@ -726,7 +701,7 @@ export class ArtifactService {
   async remove(tenantId: string, id: string): Promise<ArtifactRecord> {
     return this.meta.coordinate(`record:${id}`, async (store) => {
       const record = await store.get(tenantId, id);
-      if (!record) throw new ArtifactError('artifact_not_found', 'artifact not found');
+      if (!record) throw new ArtifactError('artifact_not_found', '未找到该产物。');
       const now = this.now();
       await store.updateStatus(tenantId, id, { status: 'deleted', deletedAt: now }, now);
       if (record.blobKey !== null)
@@ -755,7 +730,7 @@ export class ArtifactService {
         record.personalSource ||
         (await store.readPublicationKey(tenantId, id)) !== null
       )
-        throw new ArtifactError('artifact_not_found', 'Artifact not found');
+        throw new ArtifactError('artifact_not_found', '未找到该产物。');
       originalLocator(record);
       if (
         !this.references ||
@@ -795,7 +770,7 @@ export class ArtifactService {
 
   async get(tenantId: string, id: string): Promise<ArtifactRecord> {
     const record = await this.meta.get(tenantId, id);
-    if (!record) throw new ArtifactError('artifact_not_found', 'artifact not found');
+    if (!record) throw new ArtifactError('artifact_not_found', '未找到该产物。');
     return record;
   }
 
@@ -1260,7 +1235,7 @@ export class ArtifactService {
       return store.insert(record, idempotencyKey);
     });
     if (!inserted) {
-      throw new ArtifactError('artifact_invalid', 'idempotency key conflict');
+      throw new ArtifactError('artifact_invalid', '幂等键冲突。');
     }
     return inserted;
   }
@@ -1302,7 +1277,7 @@ async function* boundedUpload(content: AsyncIterable<Uint8Array>, maxBytes: numb
         iterator.next(),
         new Promise<never>((_, reject) => {
           timer = setTimeout(
-            () => reject(new Error('Artifact upload deadline exceeded')),
+            () => reject(new Error('产物上传超时。')),
             Math.max(1, Math.min(30_000, deadline - Date.now()))
           );
         })
@@ -1311,8 +1286,7 @@ async function* boundedUpload(content: AsyncIterable<Uint8Array>, maxBytes: numb
       });
       if (next.done) return;
       bytes += next.value.byteLength;
-      if (bytes > maxBytes || Date.now() > deadline)
-        throw new Error('Artifact upload resource limit exceeded');
+      if (bytes > maxBytes || Date.now() > deadline) throw new Error('产物上传超出资源限制。');
       yield next.value;
     }
   } finally {

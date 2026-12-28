@@ -215,7 +215,7 @@ describe('sync selection transport', () => {
     authorityOf(h).writeError = new SyncError(
       'sync_selection_invalid',
       400,
-      'An empty selection is not a stored selection'
+      '空选择不是可存储的选择'
     );
     const response = await h.app.inject({
       method: 'PUT',

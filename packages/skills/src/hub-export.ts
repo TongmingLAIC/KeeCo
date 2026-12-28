@@ -23,10 +23,7 @@ export async function exportCommunitySkill(input: {
     revision.revoked ||
     revision.status !== 'ready'
   )
-    throw new SkillHubError(
-      'hub_invalid_request',
-      'A current readable skill revision is required.'
-    );
+    throw new SkillHubError('hub_invalid_request', '需要当前可读的技能版本。');
   const canonical = canonicalSkillManifest(revision.manifest as SkillManifest);
   const document = await input.skills.readInstruction(input.tenantId, revision.id);
   const files: Array<{ path: string; contentBase64: string }> = [];
@@ -35,7 +32,7 @@ export async function exportCommunitySkill(input: {
     if (asset.path === 'SKILL.md') continue;
     const proof = await input.artifacts.liveArtifactByDigest(input.tenantId, asset.contentDigest);
     if (!proof || proof.sizeBytes !== asset.sizeBytes)
-      throw new SkillHubError('hub_artifact_unavailable', 'A skill attachment is unavailable.');
+      throw new SkillHubError('hub_artifact_unavailable', '技能附件不可用。');
     const reader = await input.artifacts.openArtifact(input.tenantId, proof.artifactId, {
       signal: AbortSignal.timeout(15000)
     });
@@ -47,7 +44,7 @@ export async function exportCommunitySkill(input: {
         if (part.done) break;
         size += part.value.length;
         if (size > asset.sizeBytes)
-          throw new SkillHubError('hub_digest_mismatch', 'Attachment size changed.');
+          throw new SkillHubError('hub_digest_mismatch', '附件大小已变化。');
         parts.push(part.value);
       }
     } finally {
@@ -55,19 +52,16 @@ export async function exportCommunitySkill(input: {
     }
     const bytes = Buffer.concat(parts);
     if (size !== asset.sizeBytes || sha256Digest(bytes) !== asset.contentDigest)
-      throw new SkillHubError('hub_digest_mismatch', 'Attachment content changed.');
+      throw new SkillHubError('hub_digest_mismatch', '附件内容已变化。');
     total += bytes.length;
     if (total > 16 * 1024 * 1024)
-      throw new SkillHubError(
-        'hub_package_too_large',
-        'Skill exceeds the community package limit.'
-      );
+      throw new SkillHubError('hub_package_too_large', '技能超过社区包大小限制。');
     files.push({ path: asset.path, contentBase64: bytes.toString('base64') });
   }
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/.exec(document.text);
   const parsed = match ? parseDocument(match[1]!, { uniqueKeys: true }) : null;
   if (parsed?.errors.length || parsed?.warnings.length)
-    throw new SkillHubError('hub_entry_invalid', 'Invalid skill frontmatter.');
+    throw new SkillHubError('hub_entry_invalid', '技能 frontmatter 无效。');
   const metadata: unknown = parsed?.toJS({ maxAliasCount: 32 });
   const name = localizedText(skill.name);
   const description = localizedText(skill.description) || name;
@@ -81,7 +75,7 @@ export async function exportCommunitySkill(input: {
   })}---\n${match ? match[2] : document.text}`;
   const bytes = Buffer.from(entry);
   if (bytes.length > 64 * 1024 || total + bytes.length > 16 * 1024 * 1024)
-    throw new SkillHubError('hub_package_too_large', 'Export exceeds the skill package limits.');
+    throw new SkillHubError('hub_package_too_large', '导出内容超过技能包限制。');
   files.unshift({ path: 'SKILL.md', contentBase64: bytes.toString('base64') });
   return {
     skill,

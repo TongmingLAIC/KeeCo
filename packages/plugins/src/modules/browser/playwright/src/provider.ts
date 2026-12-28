@@ -171,13 +171,13 @@ export class PlaywrightProvider implements BrowserDriverProvider {
   ): Promise<{ binding: ResourceBinding; handleRef: string }> {
     if (spec.providerId !== PLAYWRIGHT_PROVIDER_ID)
       throw new Error(
-        `capability_unavailable: this provider serves ${PLAYWRIGHT_PROVIDER_ID}, not ${spec.providerId}`
+        `capability_unavailable: 此提供方服务于 ${PLAYWRIGHT_PROVIDER_ID}，而不是 ${spec.providerId}`
       );
     if (spec.kind !== 'browser')
-      throw new Error('capability_unavailable: this provider serves browser resources only');
+      throw new Error('capability_unavailable: 此提供方仅服务于浏览器资源');
     if (spec.providerVersion !== pinnedPlaywrightVersion())
       throw new Error(
-        `capability_unavailable: pinned ${pinnedPlaywrightVersion()} does not match requested ${spec.providerVersion}`
+        `capability_unavailable: 固定版本 ${pinnedPlaywrightVersion()} 与请求的 ${spec.providerVersion} 不匹配`
       );
     // Restart semantics: an existing session for this resource dies first.
     // The map entry goes BEFORE dispose so the page-close event the disposal
@@ -210,7 +210,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
           : resolveAttachEndpoint(spec.attachEndpointRef ?? '', this.options.attach?.endpoints);
       if (!endpoint)
         throw new Error(
-          `capability_unavailable: attach endpoint ref not registered on this host: ${spec.attachEndpointRef ?? '(none)'}`
+          `capability_unavailable: 附加端点引用未在此主机注册：${spec.attachEndpointRef ?? '(none)'}`
         );
       session = await attachRegisteredBrowser({
         resourceId: spec.resourceId,
@@ -394,7 +394,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     const observedTransform = driver.registry.transformRevision;
     const dialogObservation = (): Observation => {
       const dialog = driver.pages.tabs().find((tab) => tab.active)?.dialog;
-      if (!dialog) throw Error('target_changed: dialog has closed');
+      if (!dialog) throw Error('target_changed: 对话框已关闭');
       return {
         observationId: dialog.target.observationId,
         resourceId: binding.resourceId,
@@ -436,7 +436,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
         dialogObservation
       )
       .finally(activity?.finish);
-    if (page !== driver.registry.page) throw Error('target_changed: page switched; reobserve');
+    if (page !== driver.registry.page) throw Error('target_changed: 页面已切换，请重新观察');
     if (envelope.initiator === 'human' && !driver.pages.blocked)
       void driver.screencast?.refresh?.(true).catch(() => {});
     if (!driver.pages.blocked && observedTransform === driver.registry.transformRevision) {
@@ -471,13 +471,13 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     delete driver.wheelAnchor;
     let held = driver.humanDrag;
     let capture: CaptureInput | undefined;
-    if (envelope.initiator !== 'human') throw Error('not_controller: human input required');
+    if (envelope.initiator !== 'human') throw Error('not_controller: 需要人工输入');
     if (phase === 'start') {
       if (
         !current() ||
         driver.inputObservations.get(action.target.observationId) !== action.transformRevision
       )
-        throw Error('observation_stale: drag frame changed');
+        throw Error('observation_stale: 拖拽帧已变化');
       await held?.cancel();
       signal.throwIfAborted();
       const cdp = await page.context().newCDPSession(page);
@@ -502,7 +502,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       held.leaseId !== envelope.leaseId ||
       held.fence !== envelope.fence
     )
-      throw Error('target_changed: drag is no longer active');
+      throw Error('target_changed: 拖拽已不再活跃');
     try {
       signal.throwIfAborted();
       const gesture = held;
@@ -765,16 +765,14 @@ export class PlaywrightProvider implements BrowserDriverProvider {
         }),
       () => null
     );
-    if (page !== driver.registry.page) throw Error('target_changed: page switched');
+    if (page !== driver.registry.page) throw Error('target_changed: 页面已切换');
     if (driver.pages.blocked) return { url: page.url(), revision: driver.registry.revision };
     // Blocked navigations abort with net::ERR_BLOCKED_BY_CLIENT — surface the
     // egress refusal instead of pretending the page loaded.
     if (response === null) {
       const finalUrl = driver.registry.page.url();
       if (finalUrl !== url && finalUrl.startsWith('about:'))
-        throw new Error(
-          'capability_unavailable: navigation blocked by the egress policy for this resource'
-        );
+        throw new Error('capability_unavailable: 导航被此资源的出口策略阻止');
     }
     return { url: driver.registry.page.url(), revision: driver.registry.revision };
   }
@@ -933,7 +931,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
         }
       )
       .finally(activity?.finish);
-    if (page !== driver.registry.page) throw Error('target_changed: page switched');
+    if (page !== driver.registry.page) throw Error('target_changed: 页面已切换');
     return {
       title: snapshot.title,
       url: snapshot.url,
@@ -1304,7 +1302,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
         driver.binding?.activationId !== binding.activationId ||
         driver.binding?.generation !== binding.generation
       )
-        throw new Error('target_changed: application browser binding expired');
+        throw new Error('target_changed: 应用浏览器绑定已过期');
     };
     try {
       await check();
@@ -1364,8 +1362,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
 
   private requireSession(binding: ResourceBinding): DriverSession {
     const driver = this.sessions.get(binding.resourceId);
-    if (!driver)
-      throw new Error(`target_changed: no live browser session for resource ${binding.resourceId}`);
+    if (!driver) throw new Error(`target_changed: 资源 ${binding.resourceId} 没有活跃的浏览器会话`);
     return driver;
   }
 
@@ -1375,9 +1372,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       (driver.binding.activationId !== envelope.binding.activationId ||
         driver.binding.generation !== envelope.binding.generation)
     ) {
-      throw new Error(
-        'target_changed: binding belongs to a replaced activation; reobserve on the new one'
-      );
+      throw new Error('target_changed: 绑定属于已被替换的激活，请在新的激活上重新观察');
     }
   }
 }

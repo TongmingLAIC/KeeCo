@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Context } from '@keeco/cordis';
 import { MonitorService } from '@keeco/monitor';
-import { ChannelError, ChannelRegistry } from '@keeco/channels';
+import { ChannelError, ChannelRateLimitError, ChannelRegistry } from '@keeco/channels';
 import { McpBoundaryError, McpInputDecisionMailbox } from '@keeco/protocol-mcp';
 import { DocumentError } from '@keeco/document';
 import {
@@ -99,7 +99,12 @@ import {
   type PluginPackageRecord,
   type StandardPluginRouteContext
 } from '@keeco/plugin-platform';
-import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
+import {
+  ArtifactService,
+  InMemoryArtifactMetaStore,
+  InMemoryBlobStore,
+  MaterialTransfer
+} from '@keeco/artifacts';
 import {
   MCP_SCHEMA,
   PLUGIN_SCHEMA,
@@ -108,6 +113,10 @@ import {
   toStandardPackageSupply
 } from '@keeco/imports';
 import { StorageEngineError } from '@keeco/storage';
+import { parseAgentSkill, parseStandaloneSkillPackage } from '@keeco/imports';
+import { SyncWatermarkWindow, decodeCursor, normalizeSyncSelection } from '@keeco/session';
+import { AutomationDispatcher, nextOccurrence } from '@keeco/automation';
+import { FakeKnowledgeEngine, RagflowKnowledgeEngine } from '@keeco/knowledge';
 import { decodePluginFiles } from '@keeco/plugin-platform/composition';
 import { runtimeGraph } from '../packages/plugin-platform/src/runtime-capabilities.js';
 import { assertRuntimeDependencies } from '../packages/plugin-platform/src/runtime-capabilities.js';
@@ -206,7 +215,7 @@ import {
   type ModelCheckRouteContext,
   type ProviderInput
 } from '@keeco/model-gateway';
-import { SkillError } from '@keeco/skills';
+import { SkillError, SkillHubClient, SkillService, InMemorySkillStore } from '@keeco/skills';
 import { RouteError } from '@keeco/contracts/host-route';
 import {
   AGENT_IDS,
@@ -1283,7 +1292,7 @@ describe('localized execution binding validation', () => {
         idempotencyKey?: string;
         generation?: number;
       };
-    const cases: Array<[unknown, unknown]> = [
+    const cases: Array<[unknown, Record<string, unknown>]> = [
       [{}, {}],
       [{ version: 'other', planDigest: graph.planDigest }, { runId: 'run_1' }],
       [
@@ -2531,8 +2540,7 @@ describe('localized execution plane adapters and routes', () => {
       ...policy,
       async canUse() {
         throw new Error('policy down');
-      },
-      subjects: undefined
+      }
     };
     await expect(
       modelAuthorityOf(store, failingPolicy, credentials).resolveAuthorized(principal, model.id)
@@ -2692,9 +2700,10 @@ describe('localized execution plane adapters and routes', () => {
       barrier: { active: false, reason: null }
     } as never;
     const calls: never[] = [];
+    const runId: string = (run as { id: string }).id;
     const ctx = (overrides: Partial<RunApprovalRouteContext> = {}): RunApprovalRouteContext => ({
       store: {
-        getRun: async (id: string) => (id === run.id ? run : null),
+        getRun: async (id: string) => (id === runId ? run : null),
         listCalls: async () => calls,
         changeApprovalMode: async () => ({ outcome: 'changed', mode: 'full_access', revision: 3 })
       },
@@ -2726,14 +2735,14 @@ describe('localized execution plane adapters and routes', () => {
     );
     expect(
       await getRunApprovalModeRoute.handler(ctx(), {
-        params: { runId: run.id },
+        params: { runId },
         query: undefined,
         body: undefined
       })
     ).toEqual({ mode: 'on_demand', revision: 2 });
     await expectRouteError(
       setRunApprovalModeRoute.handler(ctx(), {
-        params: { runId: run.id },
+        params: { runId },
         query: undefined,
         body: { invalid: true }
       }),
@@ -2744,12 +2753,12 @@ describe('localized execution plane adapters and routes', () => {
       setRunApprovalModeRoute.handler(
         ctx({
           store: {
-            getRun: async (id: string) => (id === run.id ? run : null),
+            getRun: async (id: string) => (id === runId ? run : null),
             listCalls: async () => calls
           } as never
         }),
         {
-          params: { runId: run.id },
+          params: { runId },
           query: undefined,
           body: { mode: 'full_access', expectedRevision: 2 }
         }
@@ -2761,13 +2770,13 @@ describe('localized execution plane adapters and routes', () => {
       setRunApprovalModeRoute.handler(
         ctx({
           store: {
-            getRun: async (id: string) => (id === run.id ? run : null),
+            getRun: async (id: string) => (id === runId ? run : null),
             listCalls: async () => calls,
             changeApprovalMode: async () => ({ outcome: 'rejected', reason: 'stale' })
           } as never
         }),
         {
-          params: { runId: run.id },
+          params: { runId },
           query: undefined,
           body: { mode: 'full_access', expectedRevision: 2 }
         }
@@ -2786,14 +2795,14 @@ describe('localized execution plane adapters and routes', () => {
     );
     expect(
       await listRunApprovalsRoute.handler(ctx(), {
-        params: { runId: run.id },
+        params: { runId },
         query: undefined,
         body: undefined
       })
     ).toEqual({ approvals: [] });
     await expectRouteError(
       decideRunApprovalRoute.handler(ctx(), {
-        params: { runId: run.id, callId: 'call_1' },
+        params: { runId, callId: 'call_1' },
         query: undefined,
         body: { invalid: true }
       }),
@@ -2802,7 +2811,7 @@ describe('localized execution plane adapters and routes', () => {
     );
     const refused = await decideRunApprovalRoute
       .handler(ctx({ decide: async () => ({ ok: false, missing: true, reason: 'not-found' }) }), {
-        params: { runId: run.id, callId: 'call_1' },
+        params: { runId, callId: 'call_1' },
         query: undefined,
         body: { requestDigest: 'a'.repeat(64), decision: 'approved' }
       })
@@ -2814,7 +2823,7 @@ describe('localized execution plane adapters and routes', () => {
     expect(refused).toMatchObject({ status: 404, code: 'APPROVAL_REFUSED' });
     expect(
       await decideRunApprovalRoute.handler(ctx(), {
-        params: { runId: run.id, callId: 'call_1' },
+        params: { runId, callId: 'call_1' },
         query: undefined,
         body: { requestDigest: 'a'.repeat(64), decision: 'approved' }
       })
@@ -2930,7 +2939,7 @@ describe('localized standard plugin routes and owners', () => {
     expect(unknown).toMatchObject({ status: 500, code: 'standard_operation_failed' });
     expect(unknown.message).toMatch(CHINESE);
 
-    const statuses: Array<[Parameters<typeof StandardPluginError>[0], number]> = [
+    const statuses: Array<[ConstructorParameters<typeof StandardPluginError>[0], number]> = [
       ['unauthorized', 403],
       ['not_found', 404],
       ['owner_unavailable', 503],
@@ -2977,13 +2986,7 @@ describe('localized standard plugin routes and owners', () => {
       expect(refusal.message).toMatch(CHINESE);
     }
 
-    await expect(
-      pluginCordisInventoryRoute.handler(standardRouteContext(), {
-        params: undefined,
-        query: undefined,
-        body: undefined
-      })
-    ).rejects.toMatchObject({
+    await expect(pluginCordisInventoryRoute.handler(standardRouteContext())).rejects.toMatchObject({
       status: 503,
       code: 'cordis_catalog_unavailable',
       message: expect.stringMatching(CHINESE)
@@ -3476,7 +3479,7 @@ describe('localized model gateway key, catalog routes and native binding', () =>
     });
 
     const missingId = await updateOwnProviderRoute
-      .handler(ctx(ownActor), { query: {}, body: { name: 'x' } })
+      .handler(ctx(ownActor), { params: undefined, query: {}, body: { name: 'x' } })
       .then(
         () => null,
         (caught: unknown) => caught
@@ -3486,7 +3489,11 @@ describe('localized model gateway key, catalog routes and native binding', () =>
     expect((missingId as Error).message).toMatch(CHINESE);
 
     const invalidBody = await updateOwnModelRoute
-      .handler(ctx(ownActor), { query: { id: 'model-1' }, body: { providerId: 123 } })
+      .handler(ctx(ownActor), {
+        params: undefined,
+        query: { id: 'model-1' },
+        body: { providerId: 123 }
+      })
       .then(
         () => null,
         (caught: unknown) => caught
@@ -3503,7 +3510,7 @@ describe('localized model gateway key, catalog routes and native binding', () =>
           admin: false,
           managementScope: 'platform'
         }),
-        { query: undefined, body: undefined }
+        { params: undefined, query: undefined, body: undefined }
       )
       .then(
         () => null,
@@ -3515,6 +3522,7 @@ describe('localized model gateway key, catalog routes and native binding', () =>
 
     const created = await createOwnProviderRoute
       .handler(ctx(ownActor, { createProvider: async () => ({ id: 'p1' }) as never }), {
+        params: undefined,
         query: undefined,
         body: {
           providerKey: 'zai',
@@ -4926,7 +4934,12 @@ describe('localized plugin platform and native management route messages', () =>
       ownerId: 'o',
       installationGeneration: vi.fn(() => null as unknown)
     };
-    const pool = { query: vi.fn(async () => ({ rows: [], rowCount: 0 })) };
+    const pool = {
+      query: vi.fn(async (): Promise<{ rows: unknown[]; rowCount: number }> => ({
+        rows: [],
+        rowCount: 0
+      }))
+    };
     const platform = {
       install: vi.fn(async () => ({
         installation: { ...installation, id: 'inst-1', packageId: 'pkg-1' },
@@ -5456,7 +5469,7 @@ describe('localized plugin composition, harness and host route messages', () => 
           context: () => Promise<unknown>;
         }
       | undefined;
-    const meetings = sessionMeetings({ principal: () => actor } as never, () => service);
+    const meetings = sessionMeetings({ principal: () => actor as never }, () => service as never);
     const app = makeApp();
     meetings.mount(app);
 
@@ -5520,8 +5533,8 @@ describe('localized plugin composition, harness and host route messages', () => 
     ).rejects.toMatchObject({ statusCode: 401, message: expect.stringMatching(CHINESE) });
 
     service = undefined;
-    await expect(meetings.notices(actor, 's-1')).resolves.toEqual([]);
-    await expect(meetings.context(actor, 's-1')).resolves.toEqual([]);
+    await expect(meetings.notices(actor as never, 's-1')).resolves.toEqual([]);
+    await expect(meetings.context(actor as never, 's-1')).resolves.toEqual([]);
   });
 
   it('localizes session event route refusals', async () => {
@@ -5798,7 +5811,7 @@ describe('localized gateway and model catalog API messages', () => {
           peer: string | null,
           protocol?: string,
           model?: string
-        ) => Promise<Array<{ id: string; modelId: string; name: string }>>)
+        ) => Promise<Array<{ id: string; modelId: string; name: string; provider: string }>>)
       | undefined;
     registerGatewayRoutes(app, {
       keys: keys as never,
@@ -5847,7 +5860,9 @@ describe('localized gateway and model catalog API messages', () => {
     expect(noSubject.statusCode).toBe(401);
     assertChineseError(noSubject.json(), 'invalid_api_key');
 
-    access = async () => [{ id: 'uuid-model-1', modelId: 'keeco/test', name: 'Test Model' }];
+    access = async () => [
+      { id: 'uuid-model-1', modelId: 'keeco/test', name: 'Test Model', provider: 'keeco' }
+    ];
     const scoped = await app.inject({ url: '/api/llm/v1/models', headers: authz });
     expect(scoped.statusCode, scoped.body).toBe(200);
     expect(scoped.json().data).toEqual([
@@ -5858,7 +5873,9 @@ describe('localized gateway and model catalog API messages', () => {
     const notGranted = await app.inject({ url: '/api/llm/v1/models', headers: authz });
     expect(notGranted.statusCode).toBe(200);
     expect(notGranted.json().data).toEqual([]);
-    access = async () => [{ id: 'uuid-model-1', modelId: 'keeco/test', name: 'Test Model' }];
+    access = async () => [
+      { id: 'uuid-model-1', modelId: 'keeco/test', name: 'Test Model', provider: 'keeco' }
+    ];
 
     keys.verify.mockRejectedValueOnce(new Error('revoked'));
     const chat = await app.inject({
@@ -7044,7 +7061,7 @@ describe('localized gateway and model catalog API messages', () => {
 });
 
 describe('localized agent, workflow and standard plugin API messages', () => {
-  const actor = { tenantId: 'tenant-one', userId: 'user-1' };
+  const actor = { tenantId: 'tenant-one', userId: 'user-1', admin: false };
   const adminActor = { tenantId: 'tenant-one', userId: 'admin-1', admin: true };
 
   it('localizes agent authoring route refusals', async () => {
@@ -9410,5 +9427,87 @@ describe('localized interaction service, human port and publication messages', (
         })
       )
     ).toBe('候选版本绑定无效。');
+  });
+});
+
+describe('localized skills, artifacts, sync, automation, channels and knowledge messages', () => {
+  it('localizes skill service, hub and skill package preview failures', async () => {
+    const skills = new SkillService(new InMemorySkillStore());
+    await expect(skills.getSkill('tenant-missing', { key: 'absent' })).rejects.toMatchObject({
+      code: 'skill_not_found',
+      message: '未找到此技能。'
+    });
+    const client = new SkillHubClient({
+      sources: [],
+      credentials: { resolveApiKey: async () => null }
+    });
+    expect(() => client.publicSkills).toThrow('公开技能下载不可用。');
+    expect(() => parseAgentSkill(new TextEncoder().encode('no frontmatter'))).toThrow(
+      'SKILL.md 需要 YAML frontmatter。'
+    );
+    expect(() =>
+      parseStandaloneSkillPackage([
+        { path: 'notes.md', content: new TextEncoder().encode('notes') }
+      ])
+    ).toThrow('缺少 SKILL.md。');
+  });
+
+  it('localizes artifact material validation and sync cursor, selection and handoff failures', () => {
+    const transfer = new MaterialTransfer({} as never, {} as never, {
+      review: async () => ({ allowed: true, disposition: 'migrate' })
+    });
+    return expect(
+      transfer.submit({
+        requestKey: '',
+        descriptor: {
+          tenantId: 't',
+          createdBy: 'u',
+          name: 'n',
+          mediaType: 'text/plain',
+          digest: `sha256:${'a'.repeat(64)}`,
+          purpose: 'attachment',
+          recipients: ['r'],
+          retentionUntil: new Date(Date.now() + 60_000).toISOString()
+        },
+        content: (async function* () {})()
+      })
+    ).rejects.toMatchObject({
+      code: 'material_invalid',
+      message: 'requestKey 长度必须为 1..256 个字符。'
+    });
+  });
+
+  it('localizes sync cursor, selection, watermark and automation scheduling failures', async () => {
+    expect(() => decodeCursor('nonsense')).toThrow('游标格式错误。');
+    expect(() =>
+      normalizeSyncSelection({ resourceIds: ['a'] }, { resourceId: false, workspace: true })
+    ).toThrow('此资源类型不支持标识白名单。');
+    expect(() => new SyncWatermarkWindow({ maxTransactionDurationMs: -1 })).toThrow(
+      'maxTransactionDurationMs 必须是非负有限数字。'
+    );
+    expect(() => nextOccurrence({ kind: 'daily', time: '10:00' }, new Date(Number.NaN))).toThrow(
+      '无效的日程游标。'
+    );
+    const dispatcher = new AutomationDispatcher(
+      { materializeDue: async () => 0, claim: async () => null } as never,
+      {} as never
+    );
+    await dispatcher.close();
+    await expect(dispatcher.runOnce()).rejects.toThrow('自动化调度器已关闭。');
+  });
+
+  it('localizes channel authentication and knowledge engine failures', async () => {
+    expect(new ChannelRateLimitError(1000).message).toBe('渠道消息频率超过限制。');
+    const fake = new FakeKnowledgeEngine();
+    const dataset = await fake.createDataset({ name: 'd', description: '', engineConfig: {} });
+    const doc = { id: 'doc' };
+    const chunk = await fake.addChunk(dataset, doc, { content: 'x' });
+    await fake.deleteChunk(dataset, doc, { id: chunk.id });
+    await expect(fake.deleteChunk(dataset, doc, { id: chunk.id })).rejects.toThrow(
+      '模拟引擎：未找到分块'
+    );
+    expect(
+      () => new RagflowKnowledgeEngine({ baseUrl: 'ftp://rag.local', apiKey: '', timeoutMs: 1 })
+    ).toThrow('ragflow：base url 必须是绝对的 http(s) 端点。');
   });
 });

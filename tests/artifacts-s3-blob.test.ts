@@ -551,7 +551,7 @@ describe('S3ArtifactBlobStore', () => {
   });
 
   it('throws on reads of a missing blob', async () => {
-    await expect(store.openRead('objects/00/00/missing')).rejects.toThrow(/blob not found/);
+    await expect(store.openRead('objects/00/00/missing')).rejects.toThrow(/未找到产物数据/);
   });
 
   it('tolerates delete/discard of absent keys', async () => {
@@ -609,7 +609,7 @@ describe('S3ArtifactBlobStore', () => {
     expect(replay.record.id).toBe(record.id);
 
     await service.remove('local', record.id);
-    await expect(service.open('local', record.id)).rejects.toThrow(/deleted/);
+    await expect(service.open('local', record.id)).rejects.toThrow(/已删除/);
     expect(fake.objects.has(`pfx/${record.blobKey}`)).toBe(false);
   });
 
@@ -775,7 +775,7 @@ describe('S3ArtifactBlobStore', () => {
     try {
       fake.abortStatus = 500;
       await expect(store.discardStaging('st-abort-err')).rejects.toThrow(
-        /S3 abort_multipart_upload failed: InternalError \(HTTP 500\)/
+        /S3 abort_multipart_upload 失败：InternalError（HTTP 500）/
       );
       expect(fake.uploads.has('up-fail')).toBe(true);
       // Staged object cleanup still ran despite the multipart abort failure.
@@ -818,11 +818,11 @@ describe('S3ArtifactBlobStore', () => {
       partSizeBytes: 16
     });
     try {
-      await expect(redirectStore.openRead('objects/ab/cd/item')).rejects.toThrow(/redirect/i);
-      await expect(redirectStore.blobInfo('objects/ab/cd/item')).rejects.toThrow(/redirect/i);
+      await expect(redirectStore.openRead('objects/ab/cd/item')).rejects.toThrow(/重定向/);
+      await expect(redirectStore.blobInfo('objects/ab/cd/item')).rejects.toThrow(/重定向/);
       await expect(
         redirectStore.putStaging('st-redir', chunksOf(Buffer.from('hi')))
-      ).rejects.toThrow(/redirect/i);
+      ).rejects.toThrow(/重定向/);
       expect(targetHits).toBe(0);
     } finally {
       await new Promise<void>((r) => redirectServer.close(() => r()));
@@ -895,16 +895,16 @@ describe('S3ArtifactBlobStore', () => {
       partSizeBytes: 16
     };
     expect(() => new S3ArtifactBlobStore({ ...valid, endpoint: 'ftp://127.0.0.1:9000' })).toThrow(
-      /endpoint/i
+      /端点/
     );
     expect(
       () => new S3ArtifactBlobStore({ ...valid, endpoint: 'http://user:pass@127.0.0.1:9000' })
-    ).toThrow(/endpoint/i);
+    ).toThrow(/端点/);
     expect(
       () => new S3ArtifactBlobStore({ ...valid, endpoint: 'http://127.0.0.1:9000/?a=1' })
-    ).toThrow(/endpoint/i);
-    expect(() => new S3ArtifactBlobStore({ ...valid, bucket: 'evil.com@' })).toThrow(/bucket/i);
-    expect(() => new S3ArtifactBlobStore({ ...valid, bucket: 'bad/bucket' })).toThrow(/bucket/i);
+    ).toThrow(/端点/);
+    expect(() => new S3ArtifactBlobStore({ ...valid, bucket: 'evil.com@' })).toThrow(/存储桶/);
+    expect(() => new S3ArtifactBlobStore({ ...valid, bucket: 'bad/bucket' })).toThrow(/存储桶/);
     expect(() => new S3ArtifactBlobStore({ ...valid, timeoutMs: 0 })).toThrow(/timeoutMs/i);
     expect(() => new S3ArtifactBlobStore({ ...valid, timeoutMs: Number.NaN })).toThrow(
       /timeoutMs/i
@@ -956,9 +956,9 @@ describe('S3ArtifactBlobStore', () => {
       partSizeBytes: 16
     });
     try {
-      await expect(stuckStore.listBlobs()).rejects.toThrow(/repeated continuation token/i);
+      await expect(stuckStore.listBlobs()).rejects.toThrow(/重复的续页令牌/);
       expect(listObjectsCalls).toBe(2);
-      await expect(stuckStore.discardStaging('a')).rejects.toThrow(/repeated.*marker/i);
+      await expect(stuckStore.discardStaging('a')).rejects.toThrow(/重复的分页标记/);
       expect(listUploadsCalls).toBe(2);
     } finally {
       await new Promise<void>((r) => stuckServer.close(() => r()));

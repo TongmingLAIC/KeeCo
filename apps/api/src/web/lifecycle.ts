@@ -248,7 +248,7 @@ export async function composeLifecycle(d: DispatchScope) {
     reply.code(statusCode).send({
       error: {
         code: statusCode === 500 ? 'INTERNAL_ERROR' : 'INVALID_REQUEST',
-        message: statusCode === 500 ? 'Request could not be completed' : 'Invalid request',
+        message: statusCode === 500 ? '服务暂时异常，请稍后重试。' : '请求内容无效，请检查后重试。',
         requestId: request.id
       }
     });

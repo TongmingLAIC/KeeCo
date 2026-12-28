@@ -107,10 +107,7 @@ export function creationSubject(
 ) {
   if (principal.kind === 'agent-run') {
     if (!execution)
-      throw new AgentPlatformError(
-        'agent_creation_identity_invalid',
-        'Execution evidence is required'
-      );
+      throw new AgentPlatformError('agent_creation_identity_invalid', '缺少执行证据。');
     const observed = agentCreationExecutionSchema.parse(execution);
     if (
       observed.runId !== principal.runId ||
@@ -118,35 +115,23 @@ export function creationSubject(
       principal.scope.tenantId !== tenantId ||
       principal.scope.userId !== actor
     )
-      throw new AgentPlatformError(
-        'agent_creation_identity_invalid',
-        'Execution identity does not match the creation'
-      );
+      throw new AgentPlatformError('agent_creation_identity_invalid', '执行身份与创建记录不匹配。');
     principal = principal.initiator;
   } else if (execution) {
-    throw new AgentPlatformError(
-      'agent_creation_identity_invalid',
-      'Execution evidence requires a run principal'
-    );
+    throw new AgentPlatformError('agent_creation_identity_invalid', '执行证据需要运行主体。');
   }
   if (
     (principal.kind !== 'account' && principal.kind !== 'local-owner') ||
     principal.scope.tenantId !== tenantId ||
     principal.scope.userId !== actor
   )
-    throw new AgentPlatformError(
-      'agent_creation_identity_invalid',
-      'Creation principal does not match the command'
-    );
+    throw new AgentPlatformError('agent_creation_identity_invalid', '创建主体与命令不匹配。');
   const id = principal.kind === 'account' ? principal.accountId : principal.ownerId;
   if (
     (principal.kind === 'account' ? !isAccountReferenceIncludingLegacy(id) : !isEntityId(id)) ||
     (principal.kind === 'local-owner' && !isEntityId(principal.deviceId))
   )
-    throw new AgentPlatformError(
-      'agent_creation_identity_invalid',
-      'Creation requires an authoritative identity'
-    );
+    throw new AgentPlatformError('agent_creation_identity_invalid', '创建需要权威身份。');
   return { kind: principal.kind, id };
 }
 
@@ -185,10 +170,7 @@ export function validateAgentCreationEvidence(value: unknown): AgentCreationEvid
     (parsed.creator.kind === 'local-owner' && parsed.deviceId === null) ||
     (parsed.schemaVersion !== 3 && parsed.creator.kind === 'account' && parsed.deviceId !== null)
   )
-    throw new AgentPlatformError(
-      'agent_creation_evidence_invalid',
-      'Creation evidence is inconsistent'
-    );
+    throw new AgentPlatformError('agent_creation_evidence_invalid', '创建证据不一致。');
   return parsed;
 }
 
@@ -199,7 +181,7 @@ export function newAgentJobCreationEvidence(
 ): AgentCreationEvidence {
   const subject = agentCreationJobSubjectSchema.parse(context.subject);
   if (subject.scope.tenantId !== agent.tenantId || subject.scope.userId !== agent.createdBy)
-    throw new AgentPlatformError('agent_creation_identity_invalid', 'Creator scope does not match');
+    throw new AgentPlatformError('agent_creation_identity_invalid', '创建者范围不匹配。');
   const snapshot = jobCreationSnapshotSchema.parse({
     schemaVersion: 3,
     id: newEntityId(),
@@ -241,10 +223,7 @@ export function validateAgentCreationCommit(
     editor.createdBy !== agent.createdBy ||
     evidence.createdAt !== agent.createdAt.toISOString()
   )
-    throw new AgentPlatformError(
-      'agent_creation_evidence_invalid',
-      'Creation evidence does not bind these records'
-    );
+    throw new AgentPlatformError('agent_creation_evidence_invalid', '创建证据未绑定这些记录。');
   return evidence;
 }
 
@@ -255,10 +234,7 @@ export function readAgentCreationEvidence(
 ): AgentCreationEvidence {
   const evidence = validateAgentCreationEvidence(value);
   if (evidence.scope.tenantId !== tenantId || evidence.agentId !== agentId)
-    throw new AgentPlatformError(
-      'agent_creation_evidence_invalid',
-      'Creation evidence index mismatch'
-    );
+    throw new AgentPlatformError('agent_creation_evidence_invalid', '创建证据索引不一致。');
   return evidence;
 }
 

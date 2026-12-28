@@ -46,8 +46,7 @@ async function lockRegistration(db: PoolClient, tenantId: string, appId: string)
       WHERE tenant_id=$1 AND provider='feishu' AND app_id=$2 FOR SHARE`,
     [tenantId, appId]
   );
-  if (!legacy.rows[0])
-    throw new ChannelError('channel_event_credentials', 'Channel registration changed.');
+  if (!legacy.rows[0]) throw new ChannelError('channel_event_credentials', '渠道注册信息已变更。');
   return legacy.rows[0].revision;
 }
 
@@ -94,8 +93,7 @@ export function feishuKnowledgeInteractions(options: {
     credentialRevisionKey,
     assertActive
   }) => {
-    if (provider !== 'feishu')
-      throw new ChannelError('channel_invalid', 'Unsupported interaction.');
+    if (provider !== 'feishu') throw new ChannelError('channel_invalid', '不支持的交互类型。');
     await assertActive();
     return pgTransaction(pool, async (db) => {
       await db.query("SET LOCAL lock_timeout='1000ms'");
@@ -109,7 +107,7 @@ export function feishuKnowledgeInteractions(options: {
         event.providerUserId
       );
       if (!member || member.tenantId !== tenantId)
-        throw new ChannelError('channel_identity_unbound', 'Channel identity is not bound.');
+        throw new ChannelError('channel_identity_unbound', '渠道身份尚未绑定。');
       const actor = {
         tenantId,
         accountId: member.accountId,
@@ -118,7 +116,7 @@ export function feishuKnowledgeInteractions(options: {
       };
       const requireInstallation = async () => {
         if ((await options.installation(db, actor)) !== authorizationKey)
-          throw new ChannelError('channel_event_credentials', 'Channel installation changed.');
+          throw new ChannelError('channel_event_credentials', '渠道安装信息已变更。');
       };
       await requireInstallation();
       const source = stableChannelId(
@@ -218,7 +216,7 @@ export function feishuKnowledgeInteractions(options: {
             ...(content ? { content } : {})
           }))
         )
-          throw new ChannelError('channel_outbound_unavailable', 'Channel receipt unavailable.');
+          throw new ChannelError('channel_outbound_unavailable', '渠道回执服务暂不可用。');
         await requireInstallation();
         return { accepted: true, status: 'handled' };
       };
@@ -269,7 +267,7 @@ export function feishuKnowledgeInteractions(options: {
       });
       const indexed = await service.syncDocumentProgress(actor, document.id);
       if (indexed.status !== 'indexed')
-        throw new ChannelError('channel_unavailable', 'Index unavailable.');
+        throw new ChannelError('channel_unavailable', '索引暂不可用。');
       return reply('已收录到个人知识库，文档名为「' + indexed.name + '」。');
     });
   };

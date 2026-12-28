@@ -225,28 +225,24 @@ export async function nativeGatewayInference(
     const statusCode = status >= 400 && status <= 599 ? status : 502;
     const messages: Record<string, string> = {
       monthly_quota_exceeded:
-        'Monthly quota is insufficient: consumed usage and pending usage reservations count toward your limit. Check usage/reconciliation or ask your administrator to adjust the quota. Retrying unchanged will not help. 本月可用额度不足（含待确认用量预占），请查看用量与对账状态或联系管理员调整额度，请勿重复重试。',
-      quota_exceeded:
-        'Request rate or provider budget limit reached. Respect Retry-After when present.',
-      billing_dispatch_expired:
-        'The request reservation expired before dispatch. No upstream request was sent; submit a new request.',
+        '本月可用额度不足（含待确认用量预占），请查看用量与对账状态或联系管理员调整额度，请勿重复重试。',
+      quota_exceeded: '已达到请求频率或提供方预算上限，如有 Retry-After 请按其重试。',
+      billing_dispatch_expired: '请求预占在派发前已过期，未向上游发送请求，请重新提交。',
       model_protocol_mismatch:
-        'This model has no route for the requested API protocol. Use a model with a matching route or configure a supported route; retrying this request will not help.',
-      model_route_unavailable: 'This model has no available route to an active provider.',
-      modelhub_credential_unavailable: 'The model provider credential is unavailable.',
+        '该模型没有适用于所请求 API 协议的路由，请使用匹配路由的模型或配置受支持的路由，重试此请求无济于事。',
+      model_route_unavailable: '该模型当前没有可用的提供方路由。',
+      modelhub_credential_unavailable: '模型提供方凭据暂不可用。',
       provider_budget_operation_unverifiable:
-        'The provider has a strict token or spending budget, but this operation has no verified model capacity. The gateway cannot safely admit it under that budget.',
-      provider_budget_pricing_unavailable:
-        'The provider has a spending budget, but verified model pricing is unavailable.',
-      provider_http_error: 'The upstream model provider rejected the request.',
-      provider_adapter_busy: 'Model adapters are busy. Retry later.',
-      provider_adapter_unavailable: 'This host cannot run the model adapter.',
-      provider_request_too_large: 'This request exceeds the model adapter input limit.',
-      provider_unsupported_protocol:
-        'Check the model protocol, operation, version and input schema.',
-      provider_invalid_response: 'The model provider returned an invalid response.',
-      provider_timeout: 'The upstream model provider timed out.',
-      provider_unreachable: 'The upstream model provider could not be reached.'
+        '该提供方设有严格的令牌或费用预算，但本次操作没有经过验证的模型容量，网关无法在该预算下安全放行。',
+      provider_budget_pricing_unavailable: '该提供方设有费用预算，但缺少经过验证的模型定价。',
+      provider_http_error: '上游模型提供方拒绝了该请求。',
+      provider_adapter_busy: '模型适配器正忙，请稍后重试。',
+      provider_adapter_unavailable: '当前主机无法运行该模型适配器。',
+      provider_request_too_large: '请求内容超过模型适配器的输入上限。',
+      provider_unsupported_protocol: '请检查模型协议、操作、版本和输入结构。',
+      provider_invalid_response: '模型提供方返回了无效响应。',
+      provider_timeout: '上游模型提供方响应超时。',
+      provider_unreachable: '无法连接上游模型提供方。'
     };
     // Admission failures precede model tracing. Keep a correlatable, bounded
     // diagnostic without logging prompts, tokens, provider bodies or credentials.

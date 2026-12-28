@@ -107,7 +107,7 @@ describe('fake engine', () => {
     expect(updated).toEqual({ id: 'chunk-1', content: 'rewritten' });
     await engine.deleteChunk(ref, doc, { id: chunk.id });
     expect((await engine.listChunks(ref, doc, 10)).map((c) => c.content)).toEqual(['second']);
-    await expect(engine.deleteChunk(ref, doc, { id: chunk.id })).rejects.toThrow('not found');
+    await expect(engine.deleteChunk(ref, doc, { id: chunk.id })).rejects.toThrow('未找到分块');
   });
 });
 
@@ -123,7 +123,7 @@ describe('ragflow client construction', () => {
     ]) {
       expect(
         () => new RagflowKnowledgeEngine({ baseUrl: bad, apiKey: '', timeoutMs: 1000 })
-      ).toThrow('absolute http(s)');
+      ).toThrow('绝对的 http(s) 端点');
     }
     const ok = new RagflowKnowledgeEngine({
       baseUrl: 'http://rag.local:9380/base/',
@@ -201,7 +201,7 @@ describe('ragflow client HTTP behavior (stubbed fetch)', () => {
     });
     await expect(
       engine.createDataset({ name: 'd', description: '', engineConfig: {} })
-    ).rejects.toThrow('ragflow: request failed with status 401 (code 109): bad key');
+    ).rejects.toThrow('ragflow：请求失败，状态 401（代码 109）：bad key');
   });
 
   it('surfaces application-level failures on HTTP 200 envelopes', async () => {
@@ -212,7 +212,7 @@ describe('ragflow client HTTP behavior (stubbed fetch)', () => {
       timeoutMs: 1000
     });
     await expect(engine.deleteDataset({ id: 'ds' })).rejects.toThrow(
-      'ragflow: dataset deletion failed with code 102: no permission'
+      'ragflow：dataset deletion 失败，代码 102：no permission'
     );
   });
 
@@ -349,7 +349,7 @@ describePg('embedded engine (PostgreSQL)', () => {
         mimeType: 'text/plain',
         data: Buffer.from('  \n\n  ')
       })
-    ).rejects.toThrow('no indexable text');
+    ).rejects.toThrow('可索引的文本');
     const chunks = await engine.listChunks(dataset, { id: 'nope' }, 100);
     expect(chunks).toEqual([]);
     await engine.deleteDataset(dataset);
@@ -434,7 +434,7 @@ describe('ragflow client transport hardening (real HTTP)', () => {
         { id: 'ds-1' },
         { name: 'secret.txt', mimeType: 'text/plain', data: Buffer.from('PRIVATE_DOC') }
       )
-    ).rejects.toThrow('redirect refused');
+    ).rejects.toThrow('拒绝重定向');
     expect(sinkHits).toBe(0);
   });
 
@@ -481,10 +481,10 @@ describe('ragflow client transport hardening (real HTTP)', () => {
 
     await expect(
       engine.retrieve({ id: 'ds-1' }, { query: 'cl-big', topK: 5, filter: {} })
-    ).rejects.toThrow('response exceeded size limit');
+    ).rejects.toThrow('响应超过大小限制');
     await expect(
       engine.retrieve({ id: 'ds-1' }, { query: 'chunked-big', topK: 5, filter: {} })
-    ).rejects.toThrow('response exceeded size limit');
+    ).rejects.toThrow('响应超过大小限制');
 
     const okHits = await engine.retrieve({ id: 'ds-1' }, { query: 'small', topK: 5, filter: {} });
     expect(okHits).toHaveLength(1);
@@ -516,9 +516,9 @@ describe('ragflow client transport hardening (real HTTP)', () => {
 
     await expect(
       engine.updateDataset({ id: '..' }, { name: 'd', description: '', engineConfig: {} })
-    ).rejects.toThrow('invalid dataset id');
+    ).rejects.toThrow('无效的 dataset 标识');
     await expect(
       engine.updateDataset({ id: '' }, { name: 'd', description: '', engineConfig: {} })
-    ).rejects.toThrow('invalid dataset id');
+    ).rejects.toThrow('无效的 dataset 标识');
   });
 });

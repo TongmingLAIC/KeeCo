@@ -35,7 +35,7 @@ function finding(code: string): ValidationFinding {
     expressionPath: '',
     expected: 'Current server validation passes.',
     actual: code,
-    message: 'The server could not establish this publication requirement.'
+    message: '服务端无法确认此项发布要求。'
   };
 }
 
@@ -54,14 +54,11 @@ export class AgentAdmissionService {
   private async target(actor: Actor, target: Target): Promise<AgentCandidateRecord> {
     const candidate = await this.store.getCandidate(actor.tenantId, target.candidateId);
     if (!candidate || candidate.agentId !== target.agentId)
-      throw new AgentPlatformError('agent_candidate_not_found', 'candidate not found');
+      throw new AgentPlatformError('agent_candidate_not_found', '未找到候选版本。');
     const agent = await this.store.getAgent(actor.tenantId, target.agentId);
-    if (!agent) throw new AgentPlatformError('agent_not_found', 'agent not found');
+    if (!agent) throw new AgentPlatformError('agent_not_found', '未找到此智能体。');
     if (!(await this.authorize(actor, agent)))
-      throw new AgentPlatformError(
-        'agent_admission_forbidden',
-        'agent authoring permission required'
-      );
+      throw new AgentPlatformError('agent_admission_forbidden', '需要智能体编写权限。');
     return candidate;
   }
 
@@ -71,12 +68,9 @@ export class AgentAdmissionService {
       candidate.id
     );
     if (!artifact)
-      throw new AgentPlatformError('artifact_revision_not_found', 'candidate artifact is missing');
+      throw new AgentPlatformError('artifact_revision_not_found', '缺少候选版本的产物。');
     if (artifact.sourceKind !== 'native')
-      throw new AgentPlatformError(
-        'agent_validation_unavailable',
-        'external artifact validator unavailable'
-      );
+      throw new AgentPlatformError('agent_validation_unavailable', '外部产物校验器暂不可用。');
     if (conformance && isGraphAgentSpec(candidate.canonicalSpec) && this.graphConformance) {
       const plan = readNativeGraphPlan(candidate, artifact);
       await this.graphConformance(plan);
@@ -127,7 +121,7 @@ export class AgentAdmissionService {
       });
       const saved = await this.store.createOrGetEvidence(row);
       if (saved.evidence.evidenceDigest !== row.evidenceDigest)
-        throw new AgentPlatformError('evidence_binding_conflict', 'evidence persistence mismatch');
+        throw new AgentPlatformError('evidence_binding_conflict', '证据持久化不一致。');
       // Decide from the result we just computed, not a row returned by a reader.
       evidence.push(row);
     };
@@ -137,7 +131,7 @@ export class AgentAdmissionService {
       try {
         canonical = canonicalizeSpec(candidate.canonicalSpec);
       } catch {
-        throw new AgentPlatformError('agent_spec_not_valid', 'invalid candidate spec');
+        throw new AgentPlatformError('agent_spec_not_valid', '候选版本配置无效。');
       }
       if (
         candidate.behaviorDigest !== canonical.digest ||
@@ -149,7 +143,7 @@ export class AgentAdmissionService {
           ) ||
         candidate.compilerVersion !== canonical.compilerVersion
       )
-        throw new AgentPlatformError('agent_binding_drift', 'candidate content changed');
+        throw new AgentPlatformError('agent_binding_drift', '候选版本内容已变化。');
       return { behaviorDigest: canonical.digest, compilerVersion: canonical.compilerVersion };
     });
     await run('artifact-supply-chain', async () => {
@@ -179,20 +173,14 @@ export class AgentAdmissionService {
       await this.target(actor, target);
       const agent = await this.store.getAgent(actor.tenantId, target.agentId);
       if (agent?.boundWorkflowId !== null)
-        throw new AgentPlatformError(
-          'native_execution_unsupported',
-          'bound workflows not implemented'
-        );
+        throw new AgentPlatformError('native_execution_unsupported', '暂不支持绑定工作流。');
       const unknown = candidate.requiredSuites.filter(
         (suite) => !(NATIVE_VALIDATION_SUITES as readonly string[]).includes(suite)
       );
       if (unknown.length)
-        throw new AgentPlatformError(
-          'agent_validation_unavailable',
-          'additional suite unavailable'
-        );
+        throw new AgentPlatformError('agent_validation_unavailable', '附加校验套件暂不可用。');
       if (!NATIVE_VALIDATION_SUITES.every((suite) => candidate.requiredSuites.includes(suite)))
-        throw new AgentPlatformError('agent_validation_policy_mismatch', 'required suites missing');
+        throw new AgentPlatformError('agent_validation_policy_mismatch', '缺少必需的校验套件。');
       return { policy: AGENT_ADMISSION_POLICY, requiredSuites: NATIVE_VALIDATION_SUITES };
     });
     for (const suite of new Set(candidate.requiredSuites)) {
@@ -205,7 +193,7 @@ export class AgentAdmissionService {
           async () => {
             throw new AgentPlatformError(
               'agent_validation_unavailable',
-              'suite executor unavailable'
+              '校验套件执行器暂不可用。'
             );
           },
           true
@@ -226,10 +214,7 @@ export class AgentAdmissionService {
           row.expiresAt.getTime() <= this.now().getTime()
       )
     )
-      throw new AgentPlatformError(
-        'agent_validation_expired',
-        'validation expired or candidate changed'
-      );
+      throw new AgentPlatformError('agent_validation_expired', '校验已过期或候选版本已变化。');
     if (approved) {
       await this.nativeArtifact(candidate, true);
       // Recheck live dependency authority after report persistence and before
@@ -242,7 +227,7 @@ export class AgentAdmissionService {
         (row) => row.expiresAt === null || row.expiresAt.getTime() <= this.now().getTime()
       )
     )
-      throw new AgentPlatformError('agent_validation_expired', 'validation expired before commit');
+      throw new AgentPlatformError('agent_validation_expired', '校验在提交前已过期。');
     const evidenceSetDigest = hash(evidence.map((row) => row.evidenceDigest).sort());
     return new AgentLifecycleService(this.store, this.now).recordDecision({
       tenantId: actor.tenantId,
@@ -262,7 +247,7 @@ export class AgentAdmissionService {
     const candidate = await this.target(actor, target);
     const decision = await this.store.getDecision(actor.tenantId, target.decisionId);
     if (!decision || decision.candidateId !== candidate.id || decision.outcome !== 'approved')
-      throw new AgentPlatformError('agent_approval_required', 'matching approval required');
+      throw new AgentPlatformError('agent_approval_required', '需要匹配的审批。');
     return new AgentLifecycleService(this.store, this.now).recordDecision({
       tenantId: actor.tenantId,
       candidateId: candidate.id,

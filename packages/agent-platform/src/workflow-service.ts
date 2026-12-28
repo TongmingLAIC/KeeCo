@@ -81,10 +81,10 @@ export class WorkflowAuthoringService {
     try {
       name = assetLocalization({ name: input.name, i18n: input.i18n }).name;
     } catch {
-      throw new AgentPlatformError('agent_invalid', 'name or i18n is invalid');
+      throw new AgentPlatformError('agent_invalid', '名称或国际化配置无效。');
     }
     const displayName = localizedText(name).trim();
-    if (displayName === '') throw new AgentPlatformError('agent_invalid', 'name is required');
+    if (displayName === '') throw new AgentPlatformError('agent_invalid', '请填写名称。');
     let spec =
       input.spec !== undefined
         ? parseAuthoringSpec(migrateAssetDocument(input.spec), parseWorkflowSpec)
@@ -102,7 +102,7 @@ export class WorkflowAuthoringService {
     if (!isWorkflowSpecIdentity(spec))
       throw new AgentPlatformError(
         'agent_invalid',
-        'spec identity must be workflow.tlaic.io/v1alpha1 / Workflow'
+        '配置标识必须是 workflow.tlaic.io/v1alpha1 / Workflow。'
       );
     const fingerprint = fingerprintWorkflowSpec(spec).digest;
     const key = input.idempotencyKey?.trim() || null;
@@ -111,10 +111,7 @@ export class WorkflowAuthoringService {
       const existing = await this.store.findWorkflowByIdempotencyKey(input.tenantId, key);
       if (existing) {
         if (existing.createdBy !== input.actor || existing.createFingerprint !== fingerprint)
-          throw new AgentPlatformError(
-            'agent_idempotency_conflict',
-            'idempotency key is already in use for another request'
-          );
+          throw new AgentPlatformError('agent_idempotency_conflict', '幂等键已被其他请求使用。');
         return { workflow: existing, replayed: true };
       }
     }
@@ -166,7 +163,7 @@ export class WorkflowAuthoringService {
 
   async getWorkflow(tenantId: string, id: string): Promise<WorkflowRecord> {
     const workflow = await this.store.getWorkflow(tenantId, id);
-    if (!workflow) throw new AgentPlatformError('workflow_not_found', 'workflow not found');
+    if (!workflow) throw new AgentPlatformError('workflow_not_found', '未找到此工作流。');
     return workflow;
   }
 
@@ -237,11 +234,11 @@ export class WorkflowAuthoringService {
     try {
       name = assetLocalization({ name: input.name, i18n: input.i18n }).name;
     } catch {
-      throw new AgentPlatformError('agent_invalid', 'name or i18n is invalid');
+      throw new AgentPlatformError('agent_invalid', '名称或国际化配置无效。');
     }
     const displayName = localizedText(name).trim();
     if (displayName === '' || runeCount(displayName) > 256 || CONTROL_CHARS.test(displayName))
-      throw new AgentPlatformError('agent_invalid', 'workflow name malformed');
+      throw new AgentPlatformError('agent_invalid', '工作流名称格式无效。');
     const next: WorkflowRecord = {
       ...current,
       name,
@@ -256,7 +253,7 @@ export class WorkflowAuthoringService {
   async getDraft(tenantId: string, workflowId: string): Promise<WorkflowDraftRecord> {
     await this.getWorkflow(tenantId, workflowId);
     const draft = await this.store.getWorkflowDraft(tenantId, workflowId);
-    if (!draft) throw new AgentPlatformError('workflow_draft_not_found', 'draft not found');
+    if (!draft) throw new AgentPlatformError('workflow_draft_not_found', '未找到草稿。');
     return draft;
   }
 
@@ -274,7 +271,7 @@ export class WorkflowAuthoringService {
     if (!isWorkflowSpecIdentity(spec))
       throw new AgentPlatformError(
         'agent_invalid',
-        'spec identity must be workflow.tlaic.io/v1alpha1 / Workflow'
+        '配置标识必须是 workflow.tlaic.io/v1alpha1 / Workflow。'
       );
     const next: WorkflowDraftRecord = {
       ...current,
@@ -311,10 +308,7 @@ export class WorkflowAuthoringService {
     await this.getWorkflow(tenantId, workflowId);
     const editor = await this.store.getWorkflowEditorDocument(tenantId, workflowId);
     if (!editor)
-      throw new AgentPlatformError(
-        'workflow_editor_document_not_found',
-        'editor document not found'
-      );
+      throw new AgentPlatformError('workflow_editor_document_not_found', '未找到编辑文档。');
     return editor;
   }
 
@@ -361,7 +355,7 @@ export class WorkflowAuthoringService {
     } catch {
       throw new AgentPlatformError(
         'agent_spec_not_valid',
-        'draft spec has validation errors; resolve them before pinning a revision'
+        '草稿配置存在校验错误，请先修复后再固定修订版本。'
       );
     }
     const revisionDigest = `sha256:${createHash('sha256')
@@ -390,8 +384,7 @@ export class WorkflowAuthoringService {
 
   async getRevision(tenantId: string, id: string): Promise<WorkflowRevisionRecord> {
     const revision = await this.store.getWorkflowRevision(tenantId, id);
-    if (!revision)
-      throw new AgentPlatformError('workflow_revision_not_found', 'revision not found');
+    if (!revision) throw new AgentPlatformError('workflow_revision_not_found', '未找到修订版本。');
     return revision;
   }
 
@@ -422,7 +415,7 @@ export class WorkflowAuthoringService {
   }): Promise<AgentRecord> {
     requireValues(input.tenantId, input.agentId, input.workflowId, input.actor);
     const agent = await this.store.getAgent(input.tenantId, input.agentId);
-    if (!agent) throw new AgentPlatformError('agent_not_found', 'agent not found');
+    if (!agent) throw new AgentPlatformError('agent_not_found', '未找到此智能体。');
     await this.getWorkflow(input.tenantId, input.workflowId);
     if (agent.boundWorkflowId === input.workflowId) return agent;
     const next: AgentRecord = {
@@ -444,7 +437,7 @@ export class WorkflowAuthoringService {
   }): Promise<AgentRecord> {
     requireValues(input.tenantId, input.agentId, input.actor);
     const agent = await this.store.getAgent(input.tenantId, input.agentId);
-    if (!agent) throw new AgentPlatformError('agent_not_found', 'agent not found');
+    if (!agent) throw new AgentPlatformError('agent_not_found', '未找到此智能体。');
     if (agent.boundWorkflowId === null) return agent;
     const next: AgentRecord = {
       ...agent,

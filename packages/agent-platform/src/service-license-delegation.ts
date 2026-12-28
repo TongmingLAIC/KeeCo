@@ -69,7 +69,7 @@ export function assertServiceLicenseDelegation(parent: AgentServiceLicense, chil
     (p.expiresAt !== null &&
       (c.expiresAt === null || Date.parse(c.expiresAt) > Date.parse(p.expiresAt)))
   )
-    refused('Sublicense exceeds its parent authority');
+    refused('转授权超出上级授权范围。');
 }
 
 export function serviceLicenseBasis(record: AgentServiceLicense): AuthorizationBasisRef {
@@ -99,7 +99,7 @@ export async function readServiceLicenseChain(
     seen = new Set<string>();
   let current = validateServiceLicense(leaf);
   while (true) {
-    if (seen.has(current.id) || licenses.length >= 33) refused('Invalid license delegation chain');
+    if (seen.has(current.id) || licenses.length >= 33) refused('服务许可委托链无效。');
     seen.add(current.id);
     const isLeaf = licenses.length === 0;
     if (
@@ -108,12 +108,12 @@ export async function readServiceLicenseChain(
         Date.parse(current.terms.validFrom) > now.getTime() ||
         (current.terms.expiresAt !== null && Date.parse(current.terms.expiresAt) <= now.getTime()))
     )
-      refused('License ancestor is not currently effective');
+      refused('服务许可上级当前未生效。');
     if (
       !(isLeaf && options.allowLeafRevoked) &&
       (await reader.getServiceLicenseRevocation(current.scope.tenantId, current.id))
     )
-      refused('License ancestor is revoked');
+      refused('服务许可上级已撤销。');
     if (current.supersedes && !(isLeaf && options.checkLeafReplacement === false)) {
       const predecessor = await reader.getServiceLicense(
         current.scope.tenantId,
@@ -137,7 +137,7 @@ export async function readServiceLicenseChain(
     basis.push(serviceLicenseBasis(current));
     if (!current.parent) return { licenses, basis };
     const parent = await reader.getServiceLicense(current.scope.tenantId, current.parent.id);
-    if (!parent) refused('License ancestor is missing');
+    if (!parent) refused('缺少服务许可上级。');
     assertServiceLicenseDelegation(parent, current);
     current = parent;
   }

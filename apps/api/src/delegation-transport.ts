@@ -150,7 +150,7 @@ export function registerDelegationTransportRoutes(
       reply.code(403).send({
         error: {
           code: 'delegation_principal_denied',
-          message: `Delegation credential denied: ${resolution.reason}`,
+          message: `委派凭据被拒绝：${resolution.reason}`,
           reason: resolution.reason
         }
       });
@@ -159,9 +159,7 @@ export function registerDelegationTransportRoutes(
     if (resolution.kind === 'anonymous') {
       reply
         .code(401)
-        .send(
-          errorBody('delegation_authentication_required', 'No authenticated delegation principal')
-        );
+        .send(errorBody('delegation_authentication_required', '缺少已认证的委派主体。'));
       return true;
     }
     return false;
@@ -181,7 +179,7 @@ export function registerDelegationTransportRoutes(
       reply.code(400).send({
         error: {
           code: 'delegation_version_unsupported',
-          message: `Protocol version ${parsed.data.protocolVersion} is not supported`,
+          message: `不支持协议版本 ${parsed.data.protocolVersion}。`,
           supportedProtocolVersions: SUPPORTED_DELEGATION_TRANSPORT_PROTOCOL_VERSIONS
         }
       });
@@ -223,7 +221,7 @@ export function registerDelegationTransportRoutes(
       reply.code(400).send({
         error: {
           code: 'delegation_version_unsupported',
-          message: `Protocol version ${parsed.data.protocolVersion} is not supported`,
+          message: `不支持协议版本 ${parsed.data.protocolVersion}。`,
           supportedProtocolVersions: SUPPORTED_DELEGATION_TRANSPORT_PROTOCOL_VERSIONS
         }
       });
@@ -269,7 +267,7 @@ export function registerDelegationTransportRoutes(
       reply.code(400).send({
         error: {
           code: 'delegation_version_unsupported',
-          message: `Protocol version ${parsed.data.protocolVersion} is not supported`,
+          message: `不支持协议版本 ${parsed.data.protocolVersion}。`,
           supportedProtocolVersions: SUPPORTED_DELEGATION_TRANSPORT_PROTOCOL_VERSIONS
         }
       });

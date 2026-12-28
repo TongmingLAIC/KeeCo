@@ -98,10 +98,7 @@ export class ChannelHostTokenSigner {
 
   constructor(key: Buffer, ttlMs: number) {
     if (key.length < 16 || ttlMs < 1000 || ttlMs > MAX_HOST_TOKEN_TTL_MS)
-      throw new ChannelError(
-        'channel_invalid',
-        'messaging Host token: invalid or expired capability'
-      );
+      throw new ChannelError('channel_invalid', 'messaging Host 令牌：能力无效或已过期。');
     this.key = key;
     this.ttlMs = ttlMs;
   }
@@ -109,10 +106,7 @@ export class ChannelHostTokenSigner {
   /** Legacy Issue: second-truncated iat/exp, base64url body + HMAC signature. */
   issue(claims: ChannelHostClaims): { token: string; expiresAt: Date } {
     if (!validChannelHostClaims(claims))
-      throw new ChannelError(
-        'channel_invalid',
-        'messaging Host token: invalid or expired capability'
-      );
+      throw new ChannelError('channel_invalid', 'messaging Host 令牌：能力无效或已过期。');
     const issuedAt = Math.floor(Date.now() / 1000);
     const expiresAt = issuedAt + Math.floor(this.ttlMs / 1000);
     const encoded = encodePayload(claims, issuedAt, expiresAt);
@@ -125,7 +119,7 @@ export class ChannelHostTokenSigner {
   /** Legacy ResolveHostToken: strict envelope, time window bounded by MaxTTL. */
   resolveHostToken(token: string): ChannelHostClaims {
     const invalid = () =>
-      new ChannelError('channel_invalid', 'messaging Host token: invalid or expired capability');
+      new ChannelError('channel_invalid', 'messaging Host 令牌：能力无效或已过期。');
     if (token.length > 8192) throw invalid();
     const parts = token.split('.');
     if (parts.length !== 2) throw invalid();

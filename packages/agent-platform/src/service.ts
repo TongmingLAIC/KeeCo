@@ -125,10 +125,7 @@ export class AgentAuthoringService {
         ? agentDerivationSourceSchema.safeParse(input.sourceCandidate)
         : undefined;
     if (parsedSource && !parsedSource.success)
-      throw new AgentPlatformError(
-        'agent_source_evidence_invalid',
-        'Invalid upstream candidate reference'
-      );
+      throw new AgentPlatformError('agent_source_evidence_invalid', '上游候选版本引用无效。');
     const source = parsedSource?.data;
     const assertDerivation = async () => {
       if (!source) return;
@@ -137,10 +134,7 @@ export class AgentAuthoringService {
         principal ??
         (jobContext?.readPrincipal ? structuredClone(await jobContext.readPrincipal()) : undefined);
       if (!sourcePrincipal || !this.authorizeDerivation)
-        throw new AgentPlatformError(
-          'agent_derivation_forbidden',
-          'Source authorization is unavailable'
-        );
+        throw new AgentPlatformError('agent_derivation_forbidden', '来源授权暂不可用。');
       if (jobOrigin) {
         const initiator =
           sourcePrincipal.kind === 'agent-run' ? sourcePrincipal.initiator : sourcePrincipal;
@@ -155,7 +149,7 @@ export class AgentAuthoringService {
         )
           throw new AgentPlatformError(
             'agent_derivation_forbidden',
-            'Current source subject does not match Creator origin'
+            '当前来源主体与创建来源不匹配。'
           );
       }
       const candidate = await this.store.getCandidate(input.tenantId, source.id);
@@ -171,19 +165,13 @@ export class AgentAuthoringService {
           structuredClone(original)
         ))
       )
-        throw new AgentPlatformError(
-          'agent_derivation_forbidden',
-          'Source derivation is not authorized'
-        );
+        throw new AgentPlatformError('agent_derivation_forbidden', '来源派生未获授权。');
       // Read immutable original references after any asynchronous authorization.
       const chain = await readCandidateSourceChain(this.store, input.tenantId, source.id);
       if (chain.candidateDigest !== source.digest)
-        throw new AgentPlatformError('agent_source_evidence_invalid', 'Upstream candidate changed');
+        throw new AgentPlatformError('agent_source_evidence_invalid', '上游候选版本已变化。');
       if (chain.maxDepth >= 32 || chain.upstream.length >= 127)
-        throw new AgentPlatformError(
-          'agent_source_evidence_invalid',
-          'Derived source exceeds traversal bounds'
-        );
+        throw new AgentPlatformError('agent_source_evidence_invalid', '派生来源超出遍历上限。');
       // Source authorization may await another authority. Re-read the original
       // dispatch/current subject before the domain write; this is not a commit fence.
       await execution?.assertCurrent();
@@ -201,14 +189,14 @@ export class AgentAuthoringService {
         if (identityDigest(await jobContext.readPrincipal()) !== identityDigest(sourcePrincipal))
           throw new AgentPlatformError(
             'agent_derivation_forbidden',
-            'Current source identity changed during authorization'
+            '授权期间当前来源身份已变化。'
           );
       }
       await jobContext?.assertCurrent();
     };
     const executionEvidence = execution ? structuredClone(execution.evidence) : undefined;
     if (jobContext && (principal || execution || jobContext.purpose !== 'create'))
-      throw new AgentPlatformError('agent_creation_identity_invalid', 'Ambiguous creation origin');
+      throw new AgentPlatformError('agent_creation_identity_invalid', '创建来源不明确。');
     const jobOrigin = jobContext
       ? {
           subject: agentCreationJobSubjectSchema.parse(jobContext.subject),
@@ -221,15 +209,9 @@ export class AgentAuthoringService {
         jobOrigin.subject.scope.userId !== input.actor ||
         (jobOrigin.subject.creator.kind === 'local-owner' && !jobOrigin.subject.deviceId))
     )
-      throw new AgentPlatformError(
-        'agent_creation_identity_invalid',
-        'Creator scope does not match'
-      );
+      throw new AgentPlatformError('agent_creation_identity_invalid', '创建者范围不匹配。');
     if (execution && !principal)
-      throw new AgentPlatformError(
-        'agent_creation_identity_invalid',
-        'Execution principal is required'
-      );
+      throw new AgentPlatformError('agent_creation_identity_invalid', '需要执行主体。');
     const creator = principal
       ? creationSubject(principal, input.tenantId, input.actor, executionEvidence)
       : (jobOrigin?.subject.creator ?? null);
@@ -240,10 +222,10 @@ export class AgentAuthoringService {
     try {
       name = assetLocalization({ name: input.name, i18n: input.i18n }).name;
     } catch {
-      throw new AgentPlatformError('agent_invalid', 'name or i18n is invalid');
+      throw new AgentPlatformError('agent_invalid', '名称或国际化配置无效。');
     }
     const displayName = localizedText(name).trim();
-    if (displayName === '') throw new AgentPlatformError('agent_invalid', 'name is required');
+    if (displayName === '') throw new AgentPlatformError('agent_invalid', '请填写名称。');
     let spec =
       input.spec !== undefined
         ? parseAuthoringSpec(migrateAssetDocument(input.spec), parseAgentSpec)
@@ -261,7 +243,7 @@ export class AgentAuthoringService {
     if (!isAgentSpecIdentity(spec))
       throw new AgentPlatformError(
         'agent_invalid',
-        `spec identity must be agent.tlaic.io/v1alpha1 / Agent`
+        `配置标识必须是 agent.tlaic.io/v1alpha1 / Agent。`
       );
     const boundWorkflowId =
       input.boundWorkflowId === undefined
@@ -283,10 +265,7 @@ export class AgentAuthoringService {
       await execution?.assertCurrent();
       await jobContext?.assertCurrent();
       if (existing.createdBy !== input.actor)
-        throw new AgentPlatformError(
-          'agent_creation_identity_invalid',
-          'Creation replay belongs to another actor'
-        );
+        throw new AgentPlatformError('agent_creation_identity_invalid', '创建重放属于其他操作者。');
       const root = await this.store.getCreationEvidence(input.tenantId, existing.id);
       if (
         root?.schemaVersion === 3 &&
@@ -294,28 +273,16 @@ export class AgentAuthoringService {
           JSON.stringify(root.source) !== JSON.stringify(jobOrigin.source) ||
           root.deviceId !== jobOrigin.subject.deviceId)
       )
-        throw new AgentPlatformError(
-          'agent_creation_identity_invalid',
-          'Creator origin does not match'
-        );
+        throw new AgentPlatformError('agent_creation_identity_invalid', '创建来源不匹配。');
       if (jobOrigin && root && root.schemaVersion !== 3)
-        throw new AgentPlatformError(
-          'agent_creation_identity_invalid',
-          'Creation has a different origin'
-        );
+        throw new AgentPlatformError('agent_creation_identity_invalid', '创建来源不同。');
       if (creator) {
         if (root && (root.creator.kind !== creator.kind || root.creator.id !== creator.id))
-          throw new AgentPlatformError(
-            'agent_creation_identity_invalid',
-            'Creation replay belongs to another principal'
-          );
+          throw new AgentPlatformError('agent_creation_identity_invalid', '创建重放属于其他主体。');
       }
       await assertDerivation();
       if (existing.createFingerprint !== createFingerprint)
-        throw new AgentPlatformError(
-          'agent_idempotency_conflict',
-          'idempotency key was used with a different specification'
-        );
+        throw new AgentPlatformError('agent_idempotency_conflict', '幂等键已用于不同的配置。');
       return { agent: existing, replayed: true };
     };
     if (key !== null) {
@@ -327,7 +294,7 @@ export class AgentAuthoringService {
       // Existence proof up front: a create naming a missing workflow must
       // leave nothing behind, not create an agent bound to a dangling id.
       const workflow = await this.store.getWorkflow(input.tenantId, boundWorkflowId);
-      if (!workflow) throw new AgentPlatformError('workflow_not_found', 'workflow not found');
+      if (!workflow) throw new AgentPlatformError('workflow_not_found', '未找到此工作流。');
     }
     const avatarRef = normalizeAvatarRef(input.avatarRef);
     const now = this.now();
@@ -415,7 +382,7 @@ export class AgentAuthoringService {
 
   async getAgent(tenantId: string, id: string): Promise<AgentRecord> {
     const agent = await this.store.getAgent(tenantId, id);
-    if (!agent) throw new AgentPlatformError('agent_not_found', 'agent not found');
+    if (!agent) throw new AgentPlatformError('agent_not_found', '未找到此智能体。');
     return agent;
   }
 
@@ -446,7 +413,7 @@ export class AgentAuthoringService {
         if (existing.trim().toLowerCase() === normalized)
           throw new AgentPlatformError(
             'agent_name_conflict',
-            `Agent name "${displayName.trim()}" is already used by another agent in this tenant`
+            `智能体名称 "${displayName.trim()}" 已被当前企业中的其他智能体使用。`
           );
       }
       if (page.length < 200) break;
@@ -498,7 +465,7 @@ export class AgentAuthoringService {
   }): Promise<AgentRecord> {
     requireValues(input.tenantId, input.agentId, input.actor);
     const name = input.name.trim();
-    if (name === '') throw new AgentPlatformError('agent_invalid', 'name is required');
+    if (name === '') throw new AgentPlatformError('agent_invalid', '请填写名称。');
     const agent = await this.getAgent(input.tenantId, input.agentId);
     if (agent.name === name) return agent;
     const next: AgentRecord = {
@@ -529,7 +496,7 @@ export class AgentAuthoringService {
   async getDraft(tenantId: string, agentId: string): Promise<AgentDraftRecord> {
     await this.getAgent(tenantId, agentId);
     const draft = await this.store.getDraft(tenantId, agentId);
-    if (!draft) throw new AgentPlatformError('agent_draft_not_found', 'draft not found');
+    if (!draft) throw new AgentPlatformError('agent_draft_not_found', '未找到草稿。');
     return draft;
   }
 
@@ -560,13 +527,13 @@ export class AgentAuthoringService {
     if (!isAgentSpecIdentity(spec))
       throw new AgentPlatformError(
         'agent_invalid',
-        `spec identity must be agent.tlaic.io/v1alpha1 / Agent`
+        `配置标识必须是 agent.tlaic.io/v1alpha1 / Agent。`
       );
     let nextDisplayName: string;
     try {
       nextDisplayName = localizedText(assetLocalization(spec.metadata).name).trim();
     } catch {
-      throw new AgentPlatformError('agent_invalid', 'name or i18n is invalid');
+      throw new AgentPlatformError('agent_invalid', '名称或国际化配置无效。');
     }
     const wantsAgentUpdate = input.boundWorkflowId !== undefined || input.avatarRef !== undefined;
     const savedAgent = await this.getAgent(input.tenantId, input.agentId);
@@ -580,14 +547,14 @@ export class AgentAuthoringService {
     let expectedAgentVersion = 0;
     if (wantsAgentUpdate) {
       const agent = await this.store.getAgent(input.tenantId, input.agentId);
-      if (!agent) throw new AgentPlatformError('agent_not_found', 'agent not found');
+      if (!agent) throw new AgentPlatformError('agent_not_found', '未找到此智能体。');
       const boundWorkflowId =
         input.boundWorkflowId === undefined
           ? agent.boundWorkflowId
           : input.boundWorkflowId?.trim() || null;
       if (boundWorkflowId !== null && boundWorkflowId !== agent.boundWorkflowId) {
         const workflow = await this.store.getWorkflow(input.tenantId, boundWorkflowId);
-        if (!workflow) throw new AgentPlatformError('workflow_not_found', 'workflow not found');
+        if (!workflow) throw new AgentPlatformError('workflow_not_found', '未找到此工作流。');
       }
       expectedAgentVersion = agent.version;
       nextAgent = {
@@ -622,7 +589,7 @@ export class AgentAuthoringService {
     await this.getAgent(tenantId, agentId);
     const editor = await this.store.getEditorDocument(tenantId, agentId);
     if (!editor)
-      throw new AgentPlatformError('agent_editor_document_not_found', 'editor document not found');
+      throw new AgentPlatformError('agent_editor_document_not_found', '未找到编辑文档。');
     return editor;
   }
 
@@ -675,7 +642,7 @@ export class AgentAuthoringService {
     } catch {
       throw new AgentPlatformError(
         'agent_spec_not_valid',
-        'draft spec has validation errors; resolve them before pinning a revision'
+        '草稿配置存在校验错误，请先修复后再固定修订版本。'
       );
     }
     const revisionDigest = `sha256:${createHash('sha256')
@@ -702,7 +669,7 @@ export class AgentAuthoringService {
 
   async getRevision(tenantId: string, id: string): Promise<AgentRevisionRecord> {
     const revision = await this.store.getRevision(tenantId, id);
-    if (!revision) throw new AgentPlatformError('agent_revision_not_found', 'revision not found');
+    if (!revision) throw new AgentPlatformError('agent_revision_not_found', '未找到修订版本。');
     return revision;
   }
 

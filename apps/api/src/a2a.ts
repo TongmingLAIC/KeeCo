@@ -327,9 +327,7 @@ export function a2aMachineExecutionPrincipalMint(
       principal.kind !== 'service' ||
       !principal.machine
     ) {
-      throw new Error(
-        'machine execution principal requires an http-api-key service principal with credential facts'
-      );
+      throw new Error('机器执行主体需要带有凭据事实的 http-api-key 服务主体。');
     }
     return principalOfMachineCredential(
       {
@@ -460,7 +458,7 @@ export function deploymentA2AAuthorization(deps: {
         return {
           allowed: false,
           code: 'scope-mismatch',
-          message: 'principal is outside this deployment scope'
+          message: '当前主体超出本部署范围。'
         };
       }
       // Machine principals operate ONLY under a current protocol-use grant
@@ -472,14 +470,14 @@ export function deploymentA2AAuthorization(deps: {
           return {
             allowed: false,
             code: 'machine-facts-missing',
-            message: 'machine principal carries no verifiable credential facts'
+            message: '机器主体缺少可验证的凭据信息。'
           };
         }
         if (!protocolGrant(principal.machine.scopes)) {
           return {
             allowed: false,
             code: 'machine-protocol-unauthorized',
-            message: 'the credential has no A2A protocol-use grant'
+            message: '该凭据没有 A2A 协议使用授权。'
           };
         }
         if (operation.kind === 'submit' && machineMint === undefined) {
@@ -511,7 +509,7 @@ export function deploymentA2AAuthorization(deps: {
               return {
                 allowed: false,
                 code: 'agent-a2a-disabled',
-                message: 'agent has not enabled A2A discovery and invocation'
+                message: '该智能体尚未启用 A2A 发现与调用。'
               };
             }
             // T7 runtime deactivation (0226): refuse on the next request —
@@ -521,7 +519,7 @@ export function deploymentA2AAuthorization(deps: {
               return {
                 allowed: false,
                 code: 'agent-a2a-disabled',
-                message: 'agent A2A exposure is deactivated'
+                message: '该智能体的 A2A 对外能力已停用。'
               };
             }
             if (
@@ -533,7 +531,7 @@ export function deploymentA2AAuthorization(deps: {
               return {
                 allowed: false,
                 code: 'release-access-required',
-                message: 'Caller has no grant for this release.'
+                message: '调用方没有此发布版本的访问授权。'
               };
             }
             return { allowed: true };
@@ -544,7 +542,7 @@ export function deploymentA2AAuthorization(deps: {
             return {
               allowed: false,
               code: 'agent-not-live',
-              message: 'agent has no live installed release in this deployment'
+              message: '该智能体在本部署中没有可用的已安装发布版本。'
             };
           }
         }
@@ -556,7 +554,7 @@ export function deploymentA2AAuthorization(deps: {
             return {
               allowed: false,
               code: 'not-task-owner',
-              message: 'task belongs to another subject'
+              message: '该任务属于其他主体。'
             };
           }
           return { allowed: true };
@@ -575,13 +573,13 @@ export function deploymentA2AAuthorization(deps: {
             return {
               allowed: false,
               code: 'peer-not-approved',
-              message: 'peer is not approved for this deployment scope'
+              message: '该对端未在本部署范围内获批。'
             };
           }
           return { allowed: true };
         }
         default:
-          return { allowed: false, code: 'unknown-operation', message: 'unsupported operation' };
+          return { allowed: false, code: 'unknown-operation', message: '不支持的操作。' };
       }
     },
 
@@ -593,11 +591,10 @@ export function deploymentA2AAuthorization(deps: {
       if (principal.authenticatedBy === 'http-session')
         return sessionExecutionPrincipalOf(principal);
       if (principal.authenticatedBy === 'http-api-key') {
-        if (machineMint === undefined)
-          throw new Error('machine execution principal mint is not wired');
+        if (machineMint === undefined) throw new Error('机器执行主体签发未接入。');
         return machineMint(principal);
       }
-      throw new Error(`unknown authentication fact: ${String(principal.authenticatedBy)}`);
+      throw new Error(`未知的认证事实：${String(principal.authenticatedBy)}`);
     }
   };
 }
@@ -627,24 +624,20 @@ export function scopeAwarePeerCredentials(deps: {
         workspaceId: request.scope.workspaceId
       });
       if (record === null || !isPeerApprovalLive(record))
-        throw new Error(`peer ${request.peerId} has no live approval for this scope`);
+        throw new Error(`对等节点 ${request.peerId} 在此范围内没有有效的审批。`);
       let approvedOrigin: string;
       try {
         approvedOrigin = new URL(record.baseUrl).origin;
       } catch {
-        throw new Error(`peer ${request.peerId} approval carries an unparseable origin`);
+        throw new Error(`对等节点 ${request.peerId} 的审批包含无法解析的来源。`);
       }
       if (approvedOrigin !== request.origin)
-        throw new Error(
-          `credential is pinned to the approved origin ${approvedOrigin}, not ${request.origin}`
-        );
+        throw new Error(`凭据固定为已批准的来源 ${approvedOrigin}，而不是 ${request.origin}。`);
       if (record.credentialRef !== request.credentialRef)
-        throw new Error(
-          `sealed reference no longer matches the current approval for peer ${request.peerId}`
-        );
+        throw new Error(`封存引用不再匹配对等节点 ${request.peerId} 的当前审批。`);
       if (unsealPeerCredential === undefined)
         throw new Error(
-          'peer credential authority unavailable (no encrypted peer-credential configuration wired); outbound credentials fail closed'
+          '对等节点凭据授权不可用（未接入加密的对等节点凭据配置），出站凭据将拒绝使用。'
         );
       return unsealPeerCredential(request);
     }
@@ -662,7 +655,7 @@ export class PeerCredentialManagementRefusedError extends Error {
     reason: string | undefined
   ) {
     super(
-      `credential management for peer ${peerId} was refused for this subject${reason === undefined ? '' : `: ${reason}`}`
+      `对等节点 ${peerId} 的凭据管理已被此主体拒绝${reason === undefined ? '' : `：${reason}`}`
     );
     this.name = 'PeerCredentialManagementRefusedError';
   }
@@ -738,9 +731,7 @@ export function defineSecretsBoxPeerCredentials(deps: SecretsBoxPeerCredentialsD
   if (!deps.authority) missing.push('authority');
   if (!deps.scope) missing.push('scope');
   if (missing.length > 0)
-    throw new Error(
-      `secrets-box peer credentials: refusing activation, missing deps: ${missing.join(', ')}`
-    );
+    throw new Error(`secrets-box 对等节点凭据：拒绝激活，缺少依赖：${missing.join(', ')}`);
   const { vault, box, peerApprovals, authority, scope } = deps;
 
   const requireManagementGrant = async (
@@ -764,7 +755,7 @@ export function defineSecretsBoxPeerCredentials(deps: SecretsBoxPeerCredentialsD
       workspaceId: scope.workspaceId
     });
     if (record === null || !isPeerApprovalLive(record))
-      throw new Error(`peer ${peerId} has no live approval for this deployment scope`);
+      throw new Error(`对等节点 ${peerId} 在此部署范围内没有有效的审批。`);
     return { baseUrl: record.baseUrl, credentialRef: record.credentialRef };
   };
 
@@ -776,19 +767,13 @@ export function defineSecretsBoxPeerCredentials(deps: SecretsBoxPeerCredentialsD
         peerId: request.peerId
       });
       if (record === null)
-        throw new Error(
-          `peer ${request.peerId} has no credential configuration for this scope (fail closed)`
-        );
+        throw new Error(`对等节点 ${request.peerId} 在此范围内没有凭据配置（拒绝使用）。`);
       if (!isPeerCredentialLive(record))
-        throw new Error(`peer ${request.peerId} credential configuration is revoked`);
+        throw new Error(`对等节点 ${request.peerId} 的凭据配置已撤销。`);
       if (record.origin !== request.origin)
-        throw new Error(
-          `credential is bound to the origin ${record.origin}, not ${request.origin}`
-        );
+        throw new Error(`凭据绑定到来源 ${record.origin}，而不是 ${request.origin}。`);
       if (record.credentialRef !== request.credentialRef)
-        throw new Error(
-          `sealed reference no longer matches the configuration for peer ${request.peerId}`
-        );
+        throw new Error(`封存引用不再匹配对等节点 ${request.peerId} 的配置。`);
       let headers: unknown;
       try {
         // The revision in the AAD is the STORED revision — the exact context
@@ -809,7 +794,7 @@ export function defineSecretsBoxPeerCredentials(deps: SecretsBoxPeerCredentialsD
       } catch (error) {
         // Stable message; the cause (a SecretsError carrying key-slot ids,
         // never key material or plaintext) stays chained for operators.
-        throw new Error(`peer ${request.peerId} credential could not be opened`, {
+        throw new Error(`对等节点 ${request.peerId} 的凭据无法打开。`, {
           cause: error
         });
       }
@@ -819,7 +804,7 @@ export function defineSecretsBoxPeerCredentials(deps: SecretsBoxPeerCredentialsD
         Array.isArray(headers) ||
         Object.entries(headers).some(([, value]) => typeof value !== 'string')
       )
-        throw new Error(`peer ${request.peerId} credential configuration is malformed`);
+        throw new Error(`对等节点 ${request.peerId} 的凭据配置格式错误。`);
       return headers as Record<string, string>;
     },
 
@@ -828,13 +813,13 @@ export function defineSecretsBoxPeerCredentials(deps: SecretsBoxPeerCredentialsD
       const approval = await requireLiveApproval(input.peerId);
       for (const [name, value] of Object.entries(input.headers)) {
         if (name.trim() === '' || typeof value !== 'string')
-          throw new Error('peer credential headers must be non-empty names with string values');
+          throw new Error('对等节点凭据请求头必须是非空名称和字符串值。');
       }
       let origin: string;
       try {
         origin = new URL(approval.baseUrl).origin;
       } catch {
-        throw new Error(`peer ${input.peerId} approval carries an unparseable origin`);
+        throw new Error(`对等节点 ${input.peerId} 的审批包含无法解析的来源。`);
       }
       const current = await vault.getCredential({
         tenantId: scope.tenantId,
@@ -879,7 +864,7 @@ export function defineSecretsBoxPeerCredentials(deps: SecretsBoxPeerCredentialsD
           now
         });
         if (linked === null)
-          throw new Error(`peer ${input.peerId} approval disappeared during credential linking`);
+          throw new Error(`在凭据关联过程中，对等节点 ${input.peerId} 的审批消失了。`);
       }
       return {
         peerId: stored.peerId,
@@ -926,10 +911,8 @@ export function defineA2AProductionPlugin(
   if (!deps.peerApprovals) missing.push('peerApprovals');
   if (!deps.scope) missing.push('scope');
   if (missing.length > 0)
-    throw new Error(
-      `a2a production plugin: refusing activation, missing deps: ${missing.join(', ')}`
-    );
-  if (!config?.cookieName) throw new Error('a2a production plugin: cookieName is required');
+    throw new Error(`a2a 生产插件：拒绝激活，缺少依赖：${missing.join(', ')}`);
+  if (!config?.cookieName) throw new Error('a2a 生产插件：需要提供 cookieName。');
 
   const trustedOrigins = [new URL(config.baseUrl).origin, ...(config.trustedOrigins ?? [])];
   const securitySchemes: NonNullable<A2APublishedAgent['security']>['securitySchemes'] = {

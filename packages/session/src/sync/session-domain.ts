@@ -131,7 +131,7 @@ export class SessionSyncDomain implements SyncDomainPort<SessionSyncItem> {
       position = frozen.position;
       snapshotId = frozen.snapshotId ?? snapshotIdFor(scope, watermarkValue);
       if (!Number.isFinite(watermarkValue))
-        throw new SyncError('sync_cursor_invalid', 400, 'Snapshot cursor watermark is invalid');
+        throw new SyncError('sync_cursor_invalid', 400, '快照游标水位无效。');
     } else {
       // The snapshot cut lags: a row read must be provably committed, so the
       // cut never passes the same horizon the incremental stream uses.
@@ -180,11 +180,11 @@ export class SessionSyncDomain implements SyncDomainPort<SessionSyncItem> {
     request: SyncPageRequest
   ): Promise<SyncIncrementalPage<SessionSyncItem>> {
     if (request.cursor === null)
-      throw new SyncError('sync_cursor_unknown', 409, 'Incremental sync needs a baseline cursor');
+      throw new SyncError('sync_cursor_unknown', 409, '增量同步需要基线游标。');
     const cursor = decodeCursor(request.cursor);
     const watermark = Number(cursor.watermark);
     if (!Number.isFinite(watermark))
-      throw new SyncError('sync_cursor_invalid', 400, 'Cursor watermark is invalid');
+      throw new SyncError('sync_cursor_invalid', 400, '游标水位无效。');
     const after = parsePosition(cursor.position);
     // S16: never serve a row whose commit could still be in flight. The bound
     // is the database clock minus the enforced transaction horizon, read

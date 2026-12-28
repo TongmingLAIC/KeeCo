@@ -46,19 +46,19 @@ export function decodeDingtalkEvent(
     Buffer.byteLength(supplied) !== Buffer.byteLength(expected) ||
     !timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))
   )
-    throw new ChannelError('channel_event_unauthorized', 'DingTalk callback verification failed.');
+    throw new ChannelError('channel_event_unauthorized', '钉钉回调校验失败。');
   let event: Record<string, unknown>;
   try {
     const parsed: unknown = JSON.parse(body.toString('utf8'));
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
     event = parsed as Record<string, unknown>;
   } catch {
-    throw new ChannelError('channel_invalid', 'DingTalk callback is not an object.');
+    throw new ChannelError('channel_invalid', '钉钉回调不是对象。');
   }
   const str = (key: string) =>
     typeof event[key] === 'string' ? (event[key] as string).trim() : '';
   if (str('robotCode') !== credentials.robotCode)
-    throw new ChannelError('channel_event_unauthorized', 'DingTalk robot identity mismatch.');
+    throw new ChannelError('channel_event_unauthorized', '钉钉机器人身份不匹配。');
   if (str('msgtype') !== 'text') return { ignored: 'unsupported_message_type' };
   const rawText = event['text'];
   const text =
@@ -79,10 +79,7 @@ export function decodeDingtalkEvent(
   const eventId = str('msgId');
   const conversation = type === '2' ? str('conversationId') : userId;
   if (!userId || !tenantId || !eventId || !conversation)
-    throw new ChannelError(
-      'channel_invalid',
-      'DingTalk message is missing routable identity fields.'
-    );
+    throw new ChannelError('channel_invalid', '钉钉消息缺少可路由的身份字段。');
   const binding = /^(?:绑定|bind|\/start)\s+([0-9a-fA-F]{4,16})$/.exec(text);
   if (binding)
     return {
@@ -163,10 +160,7 @@ export function createDingtalkChannelAdapter(
   const resolve = async (): Promise<DingtalkCredentials> => {
     const view = await options.credentials.resolve('dingtalk');
     if (!view || !view.appId.trim() || !view.appSecret.trim() || !view.botOpenId.trim())
-      throw new ChannelError(
-        'channel_event_credentials',
-        'DingTalk channel credentials are incomplete.'
-      );
+      throw new ChannelError('channel_event_credentials', '钉钉渠道凭据不完整。');
     return { appId: view.appId, appSecret: view.appSecret, robotCode: view.botOpenId };
   };
   return {

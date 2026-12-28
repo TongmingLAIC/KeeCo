@@ -67,7 +67,7 @@ export function createWorkflowInstallationHost(options: {
       if (!actor)
         throw new AgentPlatformError(
           'workflow_installation_not_authorized',
-          'Verified account required'
+          '请先登录已验证的账号。'
         );
       const { runtime } = await service.resolve(actor, id, version);
       return { workflowId: runtime.workflowId, runtimeRevisionId: runtime.id };

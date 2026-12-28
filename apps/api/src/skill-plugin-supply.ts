@@ -7,7 +7,7 @@ export function skillPluginSupply(files: { path: string; content: Uint8Array }[]
   } catch (cause) {
     throw new StandardPluginError(
       'invalid_package',
-      cause instanceof Error ? cause.message : 'Invalid skill directory'
+      cause instanceof Error ? cause.message : '技能目录无效'
     );
   }
 }

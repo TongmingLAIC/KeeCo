@@ -812,13 +812,13 @@ export function registerServiceMonitorRoutes(
     const actor = options.resolveActor(request);
     if (!actor) {
       await reply.code(401).send({
-        error: { code: 'authentication_required', message: 'Authentication is required.' }
+        error: { code: 'authentication_required', message: '请先登录。' }
       });
       return false;
     }
     if (!(await options.authorize(actor, permission))) {
       await reply.code(403).send({
-        error: { code: 'forbidden', message: 'Permission is required.' }
+        error: { code: 'forbidden', message: '没有执行此操作的权限。' }
       });
       return false;
     }

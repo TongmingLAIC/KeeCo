@@ -246,7 +246,7 @@ export async function createLocalHttpApp(options: LocalHttpAppOptions): Promise<
         .send({
           error: {
             code: 'AUTHENTICATION_REQUIRED',
-            message: 'Authentication required',
+            message: '请先登录。',
             requestId: request.id
           }
         });
@@ -317,7 +317,7 @@ export async function createLocalHttpApp(options: LocalHttpAppOptions): Promise<
               : 'INVALID_REQUEST',
         message:
           publicMessage ??
-          (statusCode === 500 ? 'Request could not be completed' : 'Invalid request'),
+          (statusCode === 500 ? '服务暂时异常，请稍后重试。' : '请求内容无效，请检查后重试。'),
         requestId: request.id
       }
     });
@@ -334,7 +334,7 @@ export async function createLocalHttpApp(options: LocalHttpAppOptions): Promise<
     }
     return reply
       .code(404)
-      .send({ error: { code: 'NOT_FOUND', message: 'Route not found', requestId: request.id } });
+      .send({ error: { code: 'NOT_FOUND', message: '未找到该路由。', requestId: request.id } });
   });
   registerHtmlRenderer(app);
   app.get('/api/v1/system/local-runtime', async () => options.status());
@@ -405,12 +405,12 @@ export async function createLocalHttpApp(options: LocalHttpAppOptions): Promise<
    */
   const serveStatic = async (reply: FastifyReply, pathname: string, fallback: boolean) => {
     if (staticRoot === null || indexHtml === null) {
-      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Not found' } });
+      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: '未找到该资源。' } });
     }
     const relative = pathname.replace(/^\/+/, '');
     const candidate = resolve(staticRoot, relative);
     if (candidate !== staticRoot && !candidate.startsWith(staticRoot + sep)) {
-      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Not found' } });
+      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: '未找到该资源。' } });
     }
     const stats = await stat(candidate).catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return undefined;
@@ -418,7 +418,7 @@ export async function createLocalHttpApp(options: LocalHttpAppOptions): Promise<
     });
     const filePath = stats?.isFile() ? candidate : fallback ? indexHtml : null;
     if (filePath === null) {
-      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Not found' } });
+      return reply.code(404).send({ error: { code: 'NOT_FOUND', message: '未找到该资源。' } });
     }
     const type = CONTENT_TYPES[extname(filePath).toLowerCase()] ?? 'application/octet-stream';
     reply.header('content-type', type);
@@ -474,7 +474,7 @@ export async function createLocalHttpApp(options: LocalHttpAppOptions): Promise<
       // Unknown service paths keep their 404.
       if (pathname === null || isServicePath(pathname)) {
         return reply.code(404).send({
-          error: { code: 'NOT_FOUND', message: 'Route not found', requestId: request.id }
+          error: { code: 'NOT_FOUND', message: '未找到该路由。', requestId: request.id }
         });
       }
       return serveStatic(reply, pathname, true);

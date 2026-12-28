@@ -328,13 +328,13 @@ export class SqlRoleDirectoryStore implements RoleDirectoryStore {
     const db = this.writer(input.tx);
     await db.query(LOCK_GOVERNANCE_TENANT_SQL, [userId]);
     if ((await db.query(LOCK_GOVERNANCE_SUBJECT_SQL, [userId])).changes === 0)
-      throw new Error('User not found');
+      throw new Error('未找到该用户。');
     const deleted = await db.query(
       `DELETE FROM identity_user_roles WHERE user_id IN (
          SELECT u.id FROM identity_users u WHERE u.tenant_id = ? AND u.id = ? AND u.status <> 'archived')`,
       [tenantId, userId]
     );
-    if (roleIds.length === 0 && deleted.changes === 0) throw new Error('User not found');
+    if (roleIds.length === 0 && deleted.changes === 0) throw new Error('未找到该用户。');
     if (roleIds.length > 0) {
       const inserted = await db.query(
         `INSERT INTO identity_user_roles (user_id, role_id)
@@ -343,7 +343,7 @@ export class SqlRoleDirectoryStore implements RoleDirectoryStore {
          WHERE u.tenant_id = ? AND u.id = ? AND u.status <> 'archived'`,
         [...roleIds, tenantId, userId]
       );
-      if (inserted.changes !== roleIds.length) throw new Error('Unknown role id or user');
+      if (inserted.changes !== roleIds.length) throw new Error('角色标识或用户不存在。');
     }
     const bound = await db.query(
       `SELECT r.code FROM identity_user_roles ur JOIN identity_roles r ON r.id = ur.role_id
@@ -358,14 +358,14 @@ export class SqlRoleDirectoryStore implements RoleDirectoryStore {
         userId
       ]
     );
-    if (projected.changes === 0) throw new Error('User not found');
+    if (projected.changes === 0) throw new Error('未找到该用户。');
   }
 
   /** A role id already owned by another tenant is never taken over. */
   async defineTenantRole(input: TenantRoleDefinitionInput, tx: DirectoryTx): Promise<void> {
-    if (input.tenantId === '') throw new Error('tenant id required for tenant roles');
+    if (input.tenantId === '') throw new Error('租户角色需要提供租户标识。');
     if (!isTenantRoleTemplate(input.permissionTemplate))
-      throw new Error(`invalid permission template: ${input.permissionTemplate}`);
+      throw new Error(`权限模板无效：${input.permissionTemplate}。`);
     const result = await this.writer(tx).query(
       `INSERT INTO identity_tenant_roles (id, tenant_id, name, permission_template, status, created_at)
        VALUES (?, ?, ?, ?, ?, ?)
@@ -388,7 +388,7 @@ export class SqlRoleDirectoryStore implements RoleDirectoryStore {
   }
 
   async assignTenantRole(input: TenantRoleAssignmentInput, tx: DirectoryTx): Promise<void> {
-    if (input.tenantId === '') throw new Error('tenant id required for tenant role assignments');
+    if (input.tenantId === '') throw new Error('租户角色分配需要提供租户标识。');
     await this.writer(tx).query(
       `INSERT INTO identity_tenant_role_assignments (tenant_id, user_id, role_id, scope, status, created_at)
        VALUES (?, ?, ?, ?, ?, ?)

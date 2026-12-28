@@ -56,7 +56,7 @@ export class WorkflowLifecycleService {
 
   private async requireWorkflow(tenantId: string, workflowId: string) {
     const workflow = await this.store.getWorkflow(tenantId, workflowId);
-    if (!workflow) throw new AgentPlatformError('workflow_not_found', 'workflow not found');
+    if (!workflow) throw new AgentPlatformError('workflow_not_found', '未找到此工作流。');
     return workflow;
   }
 
@@ -71,18 +71,17 @@ export class WorkflowLifecycleService {
     candidate: WorkflowCandidateRecord;
     created: boolean;
   }> {
-    if (input.actor.trim() === '')
-      throw new AgentPlatformError('agent_invalid', 'actor is required');
+    if (input.actor.trim() === '') throw new AgentPlatformError('agent_invalid', '缺少操作者。');
     await this.requireWorkflow(input.tenantId, input.workflowId);
     const draft = await this.store.getWorkflowDraft(input.tenantId, input.workflowId);
-    if (!draft) throw new AgentPlatformError('workflow_draft_not_found', 'draft not found');
+    if (!draft) throw new AgentPlatformError('workflow_draft_not_found', '未找到草稿。');
     let canonical;
     try {
       canonical = canonicalizeWorkflowSpec(draft.spec);
     } catch {
       throw new AgentPlatformError(
         'agent_spec_not_valid',
-        'draft spec has validation errors; resolve them before creating a candidate'
+        '草稿配置存在校验错误，请先修复后再创建候选版本。'
       );
     }
     const editor = await this.store.getWorkflowEditorDocument(input.tenantId, input.workflowId);
@@ -152,7 +151,7 @@ export class WorkflowLifecycleService {
   async getCandidate(tenantId: string, id: string): Promise<WorkflowCandidateRecord> {
     const candidate = await this.store.getWorkflowCandidate(tenantId, id);
     if (!candidate)
-      throw new AgentPlatformError('workflow_candidate_not_found', 'candidate not found');
+      throw new AgentPlatformError('workflow_candidate_not_found', '未找到候选版本。');
     return candidate;
   }
 
@@ -174,11 +173,10 @@ export class WorkflowLifecycleService {
     reasonCodes?: readonly string[];
     findings?: readonly WorkflowValidationFinding[];
   }): Promise<WorkflowValidationEvidenceRecord[]> {
-    if (input.actor.trim() === '')
-      throw new AgentPlatformError('agent_invalid', 'actor is required');
+    if (input.actor.trim() === '') throw new AgentPlatformError('agent_invalid', '缺少操作者。');
     const candidate = await this.getCandidate(input.tenantId, input.candidateId);
     if (candidate.workflowId !== input.workflowId)
-      throw new AgentPlatformError('workflow_candidate_not_found', 'candidate not found');
+      throw new AgentPlatformError('workflow_candidate_not_found', '未找到候选版本。');
 
     let suite: string;
     let result: WorkflowValidationResult;
@@ -203,12 +201,12 @@ export class WorkflowLifecycleService {
     } else {
       suite = input.suite.trim();
       if (suite === '' || suite.length > 128)
-        throw new AgentPlatformError('agent_invalid', 'suite is required (≤128 chars)');
+        throw new AgentPlatformError('agent_invalid', '缺少套件名称（不超过 128 个字符）。');
       if (
         input.result === undefined ||
         !['passed', 'failed', 'inconclusive'].includes(input.result)
       )
-        throw new AgentPlatformError('agent_invalid', 'result must be passed/failed/inconclusive');
+        throw new AgentPlatformError('agent_invalid', '结果必须为 passed/failed/inconclusive。');
       result = input.result;
       reasonCodes = normalizeWorkflowReasonCodes(input.reasonCodes ?? []);
       findings = input.findings ?? [];
@@ -244,8 +242,7 @@ export class WorkflowLifecycleService {
 
   async getDecision(tenantId: string, id: string): Promise<WorkflowAdmissionDecisionRecord> {
     const decision = await this.store.getWorkflowDecision(tenantId, id);
-    if (!decision)
-      throw new AgentPlatformError('workflow_decision_not_found', 'decision not found');
+    if (!decision) throw new AgentPlatformError('workflow_decision_not_found', '未找到审批决定。');
     return decision;
   }
 
@@ -265,19 +262,15 @@ export class WorkflowLifecycleService {
     decision: WorkflowAdmissionDecisionRecord;
     revision: WorkflowRevisionRecord | null;
   }> {
-    if (input.actor.trim() === '')
-      throw new AgentPlatformError('agent_invalid', 'actor is required');
+    if (input.actor.trim() === '') throw new AgentPlatformError('agent_invalid', '缺少操作者。');
     const candidate = await this.getCandidate(input.tenantId, input.candidateId);
     if (candidate.workflowId !== input.workflowId)
-      throw new AgentPlatformError('workflow_candidate_not_found', 'candidate not found');
+      throw new AgentPlatformError('workflow_candidate_not_found', '未找到候选版本。');
     const status = workflowAdmissionStatusOf(
       await this.store.listWorkflowDecisionsForCandidate(input.tenantId, candidate.id)
     );
     if (status === 'approved')
-      throw new AgentPlatformError(
-        'agent_invalid',
-        'candidate already approved; revoke the decision before re-admitting'
-      );
+      throw new AgentPlatformError('agent_invalid', '候选版本已批准，请先撤销决定再重新准入。');
     const evidence = await this.store.listWorkflowEvidence(input.tenantId, candidate.id);
     // Definition compatibility is not runtime conformance: every spec shape —
     // including graph specs, which the workflow lane executes — is
@@ -328,22 +321,18 @@ export class WorkflowLifecycleService {
     reasonCodes: readonly string[];
     actor: string;
   }): Promise<WorkflowAdmissionDecisionRecord> {
-    if (input.actor.trim() === '')
-      throw new AgentPlatformError('agent_invalid', 'actor is required');
+    if (input.actor.trim() === '') throw new AgentPlatformError('agent_invalid', '缺少操作者。');
     const candidate = await this.getCandidate(input.tenantId, input.candidateId);
     if (candidate.workflowId !== input.workflowId)
-      throw new AgentPlatformError('workflow_candidate_not_found', 'candidate not found');
+      throw new AgentPlatformError('workflow_candidate_not_found', '未找到候选版本。');
     const supersedes = await this.store.getWorkflowDecision(input.tenantId, input.decisionId);
     if (!supersedes || supersedes.candidateId !== candidate.id)
-      throw new AgentPlatformError('workflow_decision_not_found', 'decision not found');
+      throw new AgentPlatformError('workflow_decision_not_found', '未找到审批决定。');
     if (supersedes.outcome !== 'approved')
-      throw new AgentPlatformError(
-        'agent_approval_required',
-        'revocation must supersede an approved decision'
-      );
+      throw new AgentPlatformError('agent_approval_required', '撤销必须替代已批准的决定。');
     const reasonCodes = normalizeWorkflowReasonCodes(input.reasonCodes);
     if (reasonCodes.length === 0)
-      throw new AgentPlatformError('agent_invalid', 'at least one reason code is required');
+      throw new AgentPlatformError('agent_invalid', '至少需要一个原因码。');
     const base = {
       tenantId: input.tenantId,
       workflowId: input.workflowId,
@@ -438,30 +427,26 @@ export class WorkflowLifecycleService {
     runtimeRevision: WorkflowRuntimeRevisionRecord;
     replayed: boolean;
   }> {
-    if (input.actor.trim() === '')
-      throw new AgentPlatformError('agent_invalid', 'actor is required');
+    if (input.actor.trim() === '') throw new AgentPlatformError('agent_invalid', '缺少操作者。');
     const environmentId = input.environmentId.trim();
     if (environmentId === '' || environmentId.length > 256)
-      throw new AgentPlatformError('agent_invalid', 'environmentId is required (≤256 chars)');
+      throw new AgentPlatformError('agent_invalid', '缺少 environmentId（不超过 256 个字符）。');
     const revision = await this.store.getWorkflowRevision(input.tenantId, input.revisionId);
     if (!revision || revision.workflowId !== input.workflowId)
-      throw new AgentPlatformError('workflow_revision_not_found', 'revision not found');
+      throw new AgentPlatformError('workflow_revision_not_found', '未找到修订版本。');
     if (revision.decisionId === null || revision.candidateId === null)
-      throw new AgentPlatformError(
-        'agent_approval_required',
-        'revision was not minted by an admission approval'
-      );
+      throw new AgentPlatformError('agent_approval_required', '修订版本不是由准入审批生成的。');
     const status = await this.admissionStatus(input.tenantId, revision.candidateId);
     if (status === 'revoked')
-      throw new AgentPlatformError('agent_approval_revoked', 'the approving decision was revoked');
+      throw new AgentPlatformError('agent_approval_revoked', '批准决定已撤销。');
     if (status !== 'approved')
-      throw new AgentPlatformError('agent_approval_required', 'candidate is not approved');
+      throw new AgentPlatformError('agent_approval_required', '候选版本尚未批准。');
     const candidate = await this.getCandidate(input.tenantId, revision.candidateId);
     const pluginClosure = await workflowPluginClosure(this.store, candidate);
     if (pluginClosure.reasonCode)
       throw new AgentPlatformError(
         'plugin_resolution_binding_conflict',
-        'Workflow plugin provider closure is no longer available.'
+        '工作流插件提供方闭包已不可用。'
       );
 
     const base = {
@@ -516,10 +501,10 @@ export class WorkflowLifecycleService {
   }): Promise<{ revocation: WorkflowReleaseRevocationRecord; replayed: boolean }> {
     const release = await this.store.getWorkflowRelease(input.tenantId, input.releaseId);
     if (!release || release.workflowId !== input.workflowId)
-      throw new AgentPlatformError('workflow_release_not_found', 'release not found');
+      throw new AgentPlatformError('workflow_release_not_found', '未找到发布版本。');
     const reasonCode = input.reasonCode.trim();
     if (reasonCode === '' || reasonCode.length > 128)
-      throw new AgentPlatformError('agent_invalid', 'reasonCode is required (≤128 chars)');
+      throw new AgentPlatformError('agent_invalid', '缺少 reasonCode（不超过 128 个字符）。');
     const revocation: WorkflowReleaseRevocationRecord = {
       id: newWorkflowRevocationId(),
       tenantId: input.tenantId,
@@ -535,7 +520,7 @@ export class WorkflowLifecycleService {
       input.tenantId,
       input.releaseId
     );
-    if (!existing) throw new AgentPlatformError('agent_invalid', 'revocation replay lookup failed');
+    if (!existing) throw new AgentPlatformError('agent_invalid', '查询撤销重放记录失败。');
     return { revocation: existing, replayed: true };
   }
 
@@ -557,10 +542,7 @@ export class WorkflowLifecycleService {
   async getRuntimeRevision(tenantId: string, id: string): Promise<WorkflowRuntimeRevisionRecord> {
     const revision = await this.store.getWorkflowRuntimeRevision(tenantId, id);
     if (!revision)
-      throw new AgentPlatformError(
-        'workflow_runtime_revision_not_found',
-        'runtime revision not found'
-      );
+      throw new AgentPlatformError('workflow_runtime_revision_not_found', '未找到运行修订版本。');
     return revision;
   }
 }

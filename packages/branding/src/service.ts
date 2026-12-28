@@ -132,18 +132,10 @@ export class BrandingService {
    */
   async authorizeManage(actor: BrandingActor): Promise<void> {
     if (actor.userId.trim() === '') {
-      throw new BrandingError(
-        'unauthenticated',
-        'authentication_required',
-        'Authentication is required.'
-      );
+      throw new BrandingError('unauthenticated', 'authentication_required', '请先登录。');
     }
     if (!this.permission) {
-      throw new BrandingError(
-        'unavailable',
-        'branding_unavailable',
-        'Branding permission authority is unavailable.'
-      );
+      throw new BrandingError('unavailable', 'branding_unavailable', '品牌管理权限服务暂不可用。');
     }
     const query: BrandingPermissionQuery = {
       tenantId: actor.tenantId.trim(),
@@ -154,14 +146,10 @@ export class BrandingService {
     try {
       decision = await this.permission.authorize(query);
     } catch {
-      throw new BrandingError(
-        'unavailable',
-        'branding_unavailable',
-        'Branding permission authority is unavailable.'
-      );
+      throw new BrandingError('unavailable', 'branding_unavailable', '品牌管理权限服务暂不可用。');
     }
     if (decision !== 'allow') {
-      throw new BrandingError('forbidden', 'branding_forbidden', 'Permission is required.');
+      throw new BrandingError('forbidden', 'branding_forbidden', '没有执行此操作的权限。');
     }
   }
 

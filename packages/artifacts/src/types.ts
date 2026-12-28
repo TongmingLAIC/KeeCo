@@ -28,7 +28,7 @@ export class ArtifactError extends Error {
 
 export class ArtifactUploadCapacityError extends ArtifactError {
   constructor() {
-    super('artifact_invalid', 'Artifact storage or upload capacity exceeded');
+    super('artifact_invalid', '产物存储或上传容量超出上限。');
   }
 }
 

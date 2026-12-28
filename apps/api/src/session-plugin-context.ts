@@ -51,6 +51,6 @@ export class SessionPluginContextCache {
         if (generation === this.generation) throw error;
       }
     }
-    throw new Error('Plugin context changed during discovery; retry the request');
+    throw new Error('发现期间插件上下文已变化，请重试请求。');
   }
 }

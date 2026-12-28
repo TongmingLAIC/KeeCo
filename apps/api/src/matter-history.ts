@@ -53,7 +53,7 @@ function sendError(error: unknown, request: FastifyRequest, reply: FastifyReply)
     fail(reply, request, ERROR_STATUS[error.code] ?? 500, error.code, error.message);
     return;
   }
-  fail(reply, request, 503, 'matter_unavailable', 'Matter service is unavailable.');
+  fail(reply, request, 503, 'matter_unavailable', '事项服务暂不可用。');
 }
 
 function queryInt(request: FastifyRequest, key: string, fallback: number): number {
@@ -61,7 +61,7 @@ function queryInt(request: FastifyRequest, key: string, fallback: number): numbe
   if (raw === undefined || raw === '') return fallback;
   const value = Number(raw);
   if (!Number.isInteger(value) || value < 0)
-    throw new MatterError('matter_invalid', 'Invalid Matter request.');
+    throw new MatterError('matter_invalid', '事项请求无效。');
   return value;
 }
 
@@ -302,7 +302,7 @@ export function registerMatterHistoryRoutes(
     return reply.code(405).send({
       error: {
         code: 'method_not_allowed',
-        message: 'POST /api/self/v1/matter/update.'
+        message: '请使用 POST /api/self/v1/matter/update。'
       }
     });
   });

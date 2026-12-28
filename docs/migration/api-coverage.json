@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-12-27T07:49:58.846Z",
+  "updatedAt": "2026-12-28T07:32:15.042Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -82,7 +82,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:586",
+        "locator": "apps/api/src/auth.ts:565",
         "route": "POST /api/center/v1/auth/change-password"
       },
       "evidence": [
@@ -513,7 +513,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:530",
+        "locator": "apps/api/src/auth.ts:509",
         "route": "POST /api/center/v1/auth/logout"
       },
       "evidence": [
@@ -623,7 +623,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/branding.ts:244",
+        "locator": "apps/api/src/branding.ts:240",
         "route": "GET /api/center/v1/branding"
       },
       "evidence": [
@@ -660,7 +660,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/branding.ts:255",
+        "locator": "apps/api/src/branding.ts:251",
         "route": "GET /api/center/v1/branding/assets"
       },
       "evidence": [
@@ -695,7 +695,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/branding.ts:372",
+        "locator": "apps/api/src/branding.ts:356",
         "route": "POST /api/center/v1/branding/assets/delete"
       },
       "evidence": [
@@ -732,7 +732,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/branding.ts:314",
+        "locator": "apps/api/src/branding.ts:302",
         "route": "POST /api/center/v1/branding/assets/upsert"
       },
       "evidence": [
@@ -769,7 +769,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/branding.ts:278",
+        "locator": "apps/api/src/branding.ts:270",
         "route": "POST /api/center/v1/branding/update"
       },
       "evidence": [
@@ -806,13 +806,17 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/channels.ts:376",
+        "locator": "apps/api/src/channels.ts:315",
         "route": "GET /api/center/v1/integrations/:provider/bot-link"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-channels.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -849,7 +853,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:559",
+        "locator": "apps/api/src/auth.ts:538",
         "route": "GET /api/center/v1/me"
       },
       "evidence": [
@@ -1040,7 +1044,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:643",
+        "locator": "apps/api/src/residual.ts:642",
         "route": "POST /api/center/v1/observability/alerts/actions"
       },
       "evidence": [
@@ -1077,7 +1081,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:648",
+        "locator": "apps/api/src/residual.ts:647",
         "route": "POST /api/center/v1/observability/notification-channels/upsert"
       },
       "evidence": [
@@ -1114,7 +1118,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:638",
+        "locator": "apps/api/src/residual.ts:637",
         "route": "GET /api/center/v1/observability/summary"
       },
       "evidence": [
@@ -1576,7 +1580,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/sandboxes.ts:133",
+        "locator": "apps/api/src/sandboxes.ts:132",
         "route": "POST /api/center/v1/sandboxes/fleet/dry-run"
       },
       "evidence": [
@@ -1613,7 +1617,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/sandboxes.ts:144",
+        "locator": "apps/api/src/sandboxes.ts:143",
         "route": "POST /api/center/v1/sandboxes/repair/preview"
       },
       "evidence": [
@@ -1650,7 +1654,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/asr.ts:153",
+        "locator": "apps/api/src/asr.ts:154",
         "route": "GET /api/center/v1/settings/asr"
       },
       "evidence": [
@@ -1691,7 +1695,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/asr.ts:165",
+        "locator": "apps/api/src/asr.ts:166",
         "route": "POST /api/center/v1/settings/asr/update"
       },
       "evidence": [
@@ -1851,7 +1855,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/login-hosts.ts:181",
+        "locator": "apps/api/src/login-hosts.ts:179",
         "route": "POST /api/center/v1/settings/login-hosts"
       },
       "evidence": [
@@ -1937,7 +1941,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/login-hosts.ts:333",
+        "locator": "apps/api/src/login-hosts.ts:331",
         "route": "GET /api/center/v1/settings/login-hosts/oauth/detail"
       },
       "evidence": [
@@ -1978,7 +1982,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/login-hosts.ts:348",
+        "locator": "apps/api/src/login-hosts.ts:346",
         "route": "POST /api/center/v1/settings/login-hosts/oauth/update"
       },
       "evidence": [
@@ -2019,7 +2023,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/login-hosts.ts:237",
+        "locator": "apps/api/src/login-hosts.ts:235",
         "route": "POST /api/center/v1/settings/login-hosts/update"
       },
       "evidence": [
@@ -2468,7 +2472,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/gateway.ts:411",
+        "locator": "apps/api/src/gateway.ts:415",
         "route": "GET /api/llm/anthropic"
       },
       "evidence": [
@@ -2479,6 +2483,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/model-protocol-surface.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -2508,7 +2516,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/gateway.ts:392",
+        "locator": "apps/api/src/gateway.ts:396",
         "route": "GET /api/llm/anthropic/v1/messages"
       },
       "evidence": [
@@ -2556,7 +2564,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/gateway.ts:316",
+        "locator": "apps/api/src/gateway.ts:320",
         "route": "GET /api/llm/v1/chat/completions"
       },
       "evidence": [
@@ -2575,6 +2583,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/web-request-policy.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -2611,7 +2623,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/gateway.ts:184",
+        "locator": "apps/api/src/gateway.ts:188",
         "route": "POST /api/llm/v1/chat/completions"
       },
       "evidence": [
@@ -2630,6 +2642,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/web-request-policy.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -2659,7 +2675,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/gateway.ts:343",
+        "locator": "apps/api/src/gateway.ts:347",
         "route": "GET /api/llm/v1/embeddings"
       },
       "evidence": [
@@ -2700,7 +2716,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/gateway.ts:164",
+        "locator": "apps/api/src/gateway.ts:168",
         "route": "GET /api/llm/v1/models"
       },
       "evidence": [
@@ -2719,6 +2735,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/management-credentials-isolated.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -2748,7 +2768,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/gateway.ts:360",
+        "locator": "apps/api/src/gateway.ts:364",
         "route": "GET /api/llm/v1/models/*"
       },
       "evidence": [
@@ -2763,6 +2783,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/model-native-gateway.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -2849,7 +2873,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/gateway.ts:326",
+        "locator": "apps/api/src/gateway.ts:330",
         "route": "GET /api/llm/v1/responses"
       },
       "evidence": [
@@ -2868,6 +2892,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/model-native-gateway.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -3051,7 +3079,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:343",
+        "locator": "apps/api/src/auth.ts:327",
         "route": "GET /api/public/v1/login-config"
       },
       "evidence": [
@@ -3147,7 +3175,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/native-agent-executions.ts:440",
+        "locator": "apps/api/src/native-agent-executions.ts:405",
         "route": "POST /api/runtime/v1/agent-executions"
       },
       "evidence": [
@@ -3184,7 +3212,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/native-agent-executions.ts:448",
+        "locator": "apps/api/src/native-agent-executions.ts:413",
         "route": "POST /api/runtime/v1/agent-executions/cancel"
       },
       "evidence": [],
@@ -3216,7 +3244,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/native-agent-executions.ts:442",
+        "locator": "apps/api/src/native-agent-executions.ts:407",
         "route": "GET /api/runtime/v1/agent-executions/detail"
       },
       "evidence": [
@@ -3253,7 +3281,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/native-agent-executions.ts:444",
+        "locator": "apps/api/src/native-agent-executions.ts:409",
         "route": "GET /api/runtime/v1/agent-executions/observation"
       },
       "evidence": [],
@@ -3285,7 +3313,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/native-agent-executions.ts:450",
+        "locator": "apps/api/src/native-agent-executions.ts:415",
         "route": "GET /api/runtime/v1/agent-executions/plugins"
       },
       "evidence": [],
@@ -3317,7 +3345,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/native-agent-executions.ts:452",
+        "locator": "apps/api/src/native-agent-executions.ts:417",
         "route": "POST /api/runtime/v1/agent-executions/plugins/revisions"
       },
       "evidence": [],
@@ -3349,7 +3377,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/native-agent-executions.ts:446",
+        "locator": "apps/api/src/native-agent-executions.ts:411",
         "route": "GET /api/runtime/v1/agent-executions/result"
       },
       "evidence": [
@@ -3500,7 +3528,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflow-executions.ts:443",
+        "locator": "apps/api/src/workflow-executions.ts:438",
         "route": "POST /api/runtime/v1/executions/cancel"
       },
       "evidence": [
@@ -3541,7 +3569,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflow-executions.ts:361",
+        "locator": "apps/api/src/workflow-executions.ts:360",
         "route": "GET /api/runtime/v1/executions/delivery"
       },
       "evidence": [
@@ -3576,7 +3604,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflow-executions.ts:378",
+        "locator": "apps/api/src/workflow-executions.ts:377",
         "route": "GET /api/runtime/v1/executions/detail"
       },
       "evidence": [
@@ -3629,7 +3657,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflow-executions.ts:531",
+        "locator": "apps/api/src/workflow-executions.ts:526",
         "route": "GET /api/runtime/v1/executions/effects/resolve"
       },
       "evidence": [
@@ -3670,7 +3698,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflow-executions.ts:540",
+        "locator": "apps/api/src/workflow-executions.ts:535",
         "route": "POST /api/runtime/v1/executions/effects/resolve"
       },
       "evidence": [
@@ -3756,7 +3784,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflow-executions.ts:635",
+        "locator": "apps/api/src/workflow-executions.ts:630",
         "route": "POST /api/runtime/v1/executions/question-answer"
       },
       "evidence": [
@@ -3797,7 +3825,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflow-executions.ts:423",
+        "locator": "apps/api/src/workflow-executions.ts:420",
         "route": "GET /api/runtime/v1/executions/result"
       },
       "evidence": [
@@ -3838,7 +3866,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflow-executions.ts:625",
+        "locator": "apps/api/src/workflow-executions.ts:620",
         "route": "POST /api/runtime/v1/executions/signals"
       },
       "evidence": [
@@ -3879,7 +3907,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflow-executions.ts:646",
+        "locator": "apps/api/src/workflow-executions.ts:641",
         "route": "POST /api/runtime/v1/human-tasks/decisions"
       },
       "evidence": [
@@ -3939,6 +3967,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/model-selection-execution.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -4371,7 +4403,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:248",
+        "locator": "apps/api/src/residual.ts:249",
         "route": "POST /api/self/v1/agent-center/agents/launch"
       },
       "evidence": [
@@ -4703,7 +4735,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:272",
+        "locator": "apps/api/src/residual.ts:273",
         "route": "POST /api/self/v1/channel-bindings/issue"
       },
       "evidence": [
@@ -6257,7 +6289,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:115",
+        "locator": "apps/api/src/residual.ts:117",
         "route": "GET /api/self/v1/entry-capabilities"
       },
       "evidence": [
@@ -6298,7 +6330,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:121",
+        "locator": "apps/api/src/residual.ts:123",
         "route": "GET /api/self/v1/entry-context"
       },
       "evidence": [
@@ -6339,7 +6371,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:157",
+        "locator": "apps/api/src/residual.ts:159",
         "route": "POST /api/self/v1/entry/resolve"
       },
       "evidence": [
@@ -6376,7 +6408,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:308",
+        "locator": "apps/api/src/residual.ts:309",
         "route": "GET /api/self/v1/external-identities"
       },
       "evidence": [
@@ -6417,7 +6449,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:322",
+        "locator": "apps/api/src/residual.ts:323",
         "route": "POST /api/self/v1/external-identities/delete"
       },
       "evidence": [
@@ -6454,7 +6486,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:240",
+        "locator": "apps/api/src/residual.ts:241",
         "route": "POST /api/self/v1/feedback"
       },
       "evidence": [
@@ -6545,6 +6577,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/model-service-install.sqlite.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -6581,6 +6617,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/personal-provider-native-isolated.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -6777,7 +6817,12 @@
         "locator": "apps/api/src/self-gateway.ts:175",
         "route": "POST /api/self/v1/gateway/api-keys/delete"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
+        }
+      ],
       "status": "partial",
       "statusReason": "Historical wire/error acceptance does not establish a completed business operation.",
       "gaps": ["no-test-locator-found", "business-effect-acceptance-required"],
@@ -6873,6 +6918,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-gateway-key-surface.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -6908,6 +6957,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-gateway-key-surface.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -6981,6 +7034,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/production-execution-wiring.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -7036,6 +7093,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/production-execution-wiring.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -7069,7 +7130,12 @@
         "locator": "apps/api/src/self-gateway.ts:260",
         "route": "GET /api/self/v1/gateway/models"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
+        }
+      ],
       "status": "partial",
       "statusReason": "Historical wire/error acceptance does not establish a completed business operation.",
       "gaps": ["no-test-locator-found", "business-effect-acceptance-required"],
@@ -7104,6 +7170,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-batch28-reads.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -7182,6 +7252,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/production-execution-wiring.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -7266,7 +7340,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:548",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:551",
         "route": "POST /api/self/v1/knowledge"
       },
       "evidence": [
@@ -7311,7 +7385,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:557",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:560",
         "route": "POST /api/self/v1/knowledge/chunks"
       },
       "evidence": [],
@@ -7343,7 +7417,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:563",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:566",
         "route": "POST /api/self/v1/knowledge/chunks/delete"
       },
       "evidence": [],
@@ -7375,7 +7449,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:556",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:559",
         "route": "POST /api/self/v1/knowledge/chunks/query"
       },
       "evidence": [],
@@ -7407,7 +7481,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:558",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:561",
         "route": "POST /api/self/v1/knowledge/chunks/update"
       },
       "evidence": [],
@@ -7439,7 +7513,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:550",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:553",
         "route": "POST /api/self/v1/knowledge/delete"
       },
       "evidence": [
@@ -7476,7 +7550,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:553",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:556",
         "route": "POST /api/self/v1/knowledge/documents"
       },
       "evidence": [
@@ -7513,7 +7587,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:555",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:558",
         "route": "POST /api/self/v1/knowledge/documents/delete"
       },
       "evidence": [],
@@ -7545,7 +7619,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:552",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:555",
         "route": "POST /api/self/v1/knowledge/documents/get"
       },
       "evidence": [],
@@ -7577,7 +7651,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:551",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:554",
         "route": "POST /api/self/v1/knowledge/documents/query"
       },
       "evidence": [],
@@ -7609,7 +7683,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:554",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:557",
         "route": "POST /api/self/v1/knowledge/documents/refresh"
       },
       "evidence": [],
@@ -7641,7 +7715,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:547",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:550",
         "route": "POST /api/self/v1/knowledge/get"
       },
       "evidence": [],
@@ -7673,7 +7747,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:546",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:549",
         "route": "POST /api/self/v1/knowledge/query"
       },
       "evidence": [
@@ -7718,7 +7792,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:564",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:567",
         "route": "POST /api/self/v1/knowledge/retrieval/query"
       },
       "evidence": [],
@@ -7750,7 +7824,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:549",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:552",
         "route": "POST /api/self/v1/knowledge/update"
       },
       "evidence": [],
@@ -7782,7 +7856,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:569",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:572",
         "route": "POST /api/self/v1/knowledge/workflow-usage"
       },
       "evidence": [],
@@ -7976,7 +8050,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:649",
+        "locator": "apps/api/src/model-catalog.ts:645",
         "route": "POST /api/self/v1/maas/models/delete"
       },
       "evidence": [
@@ -8408,6 +8482,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-model-catalog.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -8687,7 +8765,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:341",
+        "locator": "apps/api/src/residual.ts:342",
         "route": "GET /api/self/v1/matter-impact"
       },
       "evidence": [
@@ -8810,7 +8888,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:347",
+        "locator": "apps/api/src/residual.ts:348",
         "route": "GET /api/self/v1/matter-message-assignments"
       },
       "evidence": [
@@ -9171,7 +9249,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:806",
+        "locator": "apps/api/src/model-catalog.ts:802",
         "route": "GET /api/self/v1/models/detail"
       },
       "evidence": [
@@ -9219,6 +9297,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/model-protocol-route-graph-isolated.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -9249,7 +9331,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:363",
+        "locator": "apps/api/src/residual.ts:364",
         "route": "GET /api/self/v1/models/revisions"
       },
       "evidence": [
@@ -9473,7 +9555,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:561",
+        "locator": "apps/api/src/auth.ts:540",
         "route": "GET /api/self/v1/profile"
       },
       "evidence": [
@@ -9522,7 +9604,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:370",
+        "locator": "apps/api/src/residual.ts:371",
         "route": "GET /api/self/v1/quota"
       },
       "evidence": [
@@ -9610,7 +9692,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1051",
+        "locator": "apps/api/src/skill.ts:1038",
         "route": "GET /api/self/v1/skill"
       },
       "evidence": [
@@ -9661,7 +9743,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1054",
+        "locator": "apps/api/src/skill.ts:1041",
         "route": "GET /api/self/v1/skill/assets/detail"
       },
       "evidence": [],
@@ -9694,7 +9776,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1052",
+        "locator": "apps/api/src/skill.ts:1039",
         "route": "GET /api/self/v1/skill/detail"
       },
       "evidence": [
@@ -9731,7 +9813,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1055",
+        "locator": "apps/api/src/skill.ts:1042",
         "route": "GET /api/self/v1/skill/draft"
       },
       "evidence": [
@@ -9768,7 +9850,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1056",
+        "locator": "apps/api/src/skill.ts:1043",
         "route": "POST /api/self/v1/skill/draft"
       },
       "evidence": [
@@ -9811,7 +9893,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1053",
+        "locator": "apps/api/src/skill.ts:1040",
         "route": "GET /api/self/v1/skill/revisions/detail"
       },
       "evidence": [],
@@ -10208,7 +10290,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:406",
+        "locator": "apps/api/src/residual.ts:407",
         "route": "GET /api/self/v1/workspace/sandbox"
       },
       "evidence": [
@@ -10244,7 +10326,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:424",
+        "locator": "apps/api/src/residual.ts:425",
         "route": "GET /api/self/v1/workspace/sandboxes/:sandboxId/services/:serviceName/:scope"
       },
       "evidence": [
@@ -11107,7 +11189,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:254",
+        "locator": "apps/api/src/auth.ts:243",
         "route": "GET /api/v1/account/login-methods"
       },
       "evidence": [
@@ -11142,7 +11224,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:315",
+        "locator": "apps/api/src/auth.ts:299",
         "route": "POST /api/v1/account/login-methods/feishu/unlink"
       },
       "evidence": [
@@ -11203,7 +11285,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:314",
+        "locator": "apps/api/src/auth.ts:298",
         "route": "POST /api/v1/account/password/setup"
       },
       "evidence": [
@@ -11631,7 +11713,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:438",
+        "locator": "apps/api/src/residual.ts:439",
         "route": "GET /api/v1/agent-center/agents"
       },
       "evidence": [
@@ -11960,7 +12042,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/native-agent-executions.ts:421",
+        "locator": "apps/api/src/native-agent-executions.ts:386",
         "route": "POST /api/v1/agent-executions/conversation"
       },
       "evidence": [
@@ -12377,7 +12459,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:673",
+        "locator": "apps/api/src/workflows.ts:661",
         "route": "POST /api/v1/agents/bound-workflow/delete"
       },
       "evidence": [
@@ -12388,6 +12470,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/local-workflow-routes-isolated.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -12418,7 +12504,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:654",
+        "locator": "apps/api/src/workflows.ts:642",
         "route": "POST /api/v1/agents/bound-workflow/upsert"
       },
       "evidence": [
@@ -12429,6 +12515,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/local-workflow-routes-isolated.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -12638,6 +12728,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-agent-candidate-evidence.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -12668,7 +12762,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-plugin-resolutions.ts:146",
+        "locator": "apps/api/src/agent-plugin-resolutions.ts:143",
         "route": "POST /api/v1/agents/candidates/plugin-resolutions"
       },
       "evidence": [
@@ -12732,6 +12826,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/model-publication.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -12819,7 +12917,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-construction.ts:247",
+        "locator": "apps/api/src/agent-construction.ts:244",
         "route": "GET /api/v1/agents/construction-runs/detail"
       },
       "evidence": [
@@ -12834,6 +12932,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/native-construction.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -12864,13 +12966,17 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-construction.ts:225",
+        "locator": "apps/api/src/agent-construction.ts:222",
         "route": "POST /api/v1/agents/construction-runs/list"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-agent-construction.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -12901,13 +13007,17 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-construction.ts:269",
+        "locator": "apps/api/src/agent-construction.ts:266",
         "route": "GET /api/v1/agents/construction-runs/output"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-agent-construction.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -12949,6 +13059,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/local-agent-publish-flow.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -12996,6 +13110,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/local-agent-publish-flow.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -13159,6 +13277,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/asset-i18n-roundtrip.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -13196,6 +13318,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-agent-platform.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -13245,6 +13371,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/enterprise-creator-reviews-isolated.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -13539,6 +13669,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/boundaries-api-coverage.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -13576,6 +13710,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-agent-platform.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -13788,7 +13926,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:495",
+        "locator": "apps/api/src/auth.ts:474",
         "route": "POST /api/v1/auth/active"
       },
       "evidence": [
@@ -14055,7 +14193,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:412",
+        "locator": "apps/api/src/auth.ts:391",
         "route": "POST /api/v1/auth/login"
       },
       "evidence": [
@@ -14112,7 +14250,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/management-credentials.ts:400",
+        "locator": "apps/api/src/management-credentials.ts:397",
         "route": "DELETE /api/v1/auth/management-session"
       },
       "evidence": [
@@ -14240,7 +14378,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/management-credentials.ts:306",
+        "locator": "apps/api/src/management-credentials.ts:305",
         "route": "POST /api/v1/auth/management-session"
       },
       "evidence": [
@@ -14295,7 +14433,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/management-credentials.ts:368",
+        "locator": "apps/api/src/management-credentials.ts:366",
         "route": "POST /api/v1/auth/management-session/:key"
       },
       "evidence": [
@@ -14974,13 +15112,17 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-construction.ts:289",
+        "locator": "apps/api/src/agent-construction.ts:283",
         "route": "POST /api/v1/build-environment/diagnostics"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-agent-construction.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -18900,7 +19042,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:92",
+        "locator": "apps/api/src/residual.ts:94",
         "route": "GET /api/v1/gateway/security-policy"
       },
       "evidence": [
@@ -18937,7 +19079,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:97",
+        "locator": "apps/api/src/residual.ts:99",
         "route": "POST /api/v1/gateway/security-policy/upsert"
       },
       "evidence": [
@@ -19024,6 +19166,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/personal-local-a2-runs-ledger.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -19095,7 +19241,7 @@
         }
       ],
       "node": {
-        "locator": "packages/execution-plane/src/run-approval-routes.ts:277",
+        "locator": "packages/execution-plane/src/run-approval-routes.ts:273",
         "route": "POST /api/v1/genui/runs/:runId/permissions/:callId"
       },
       "evidence": [
@@ -19948,7 +20094,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:446",
+        "locator": "apps/api/src/residual.ts:447",
         "route": "GET /api/v1/identity/sso-governance"
       },
       "evidence": [
@@ -21010,7 +21156,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:522",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:525",
         "route": "POST /api/v1/knowledge"
       },
       "evidence": [
@@ -21695,7 +21841,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:531",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:534",
         "route": "POST /api/v1/knowledge/chunks"
       },
       "evidence": [
@@ -21732,7 +21878,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:533",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:536",
         "route": "POST /api/v1/knowledge/chunks/delete"
       },
       "evidence": [
@@ -21769,7 +21915,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:530",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:533",
         "route": "POST /api/v1/knowledge/chunks/query"
       },
       "evidence": [
@@ -21806,7 +21952,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:532",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:535",
         "route": "POST /api/v1/knowledge/chunks/update"
       },
       "evidence": [
@@ -21843,7 +21989,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:524",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:527",
         "route": "POST /api/v1/knowledge/delete"
       },
       "evidence": [
@@ -21880,7 +22026,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:527",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:530",
         "route": "POST /api/v1/knowledge/documents"
       },
       "evidence": [
@@ -21917,7 +22063,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:529",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:532",
         "route": "POST /api/v1/knowledge/documents/delete"
       },
       "evidence": [],
@@ -21949,7 +22095,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:526",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:529",
         "route": "POST /api/v1/knowledge/documents/get"
       },
       "evidence": [],
@@ -21981,7 +22127,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:525",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:528",
         "route": "POST /api/v1/knowledge/documents/query"
       },
       "evidence": [
@@ -22018,7 +22164,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:528",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:531",
         "route": "POST /api/v1/knowledge/documents/refresh"
       },
       "evidence": [
@@ -22055,7 +22201,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:521",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:524",
         "route": "POST /api/v1/knowledge/get"
       },
       "evidence": [
@@ -22096,7 +22242,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:520",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:523",
         "route": "POST /api/v1/knowledge/query"
       },
       "evidence": [
@@ -22133,7 +22279,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:534",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:537",
         "route": "POST /api/v1/knowledge/retrieval/query"
       },
       "evidence": [
@@ -22174,7 +22320,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:523",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:526",
         "route": "POST /api/v1/knowledge/update"
       },
       "evidence": [],
@@ -22206,7 +22352,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/knowledge/routes.ts:535",
+        "locator": "packages/plugins/src/modules/knowledge/routes.ts:538",
         "route": "POST /api/v1/knowledge/workflow-usage"
       },
       "evidence": [
@@ -22415,7 +22561,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/mcp-admin.ts:187",
+        "locator": "apps/api/src/mcp-admin.ts:193",
         "route": "GET /api/v1/mcp/approvals"
       },
       "evidence": [
@@ -22470,7 +22616,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/mcp-admin.ts:253",
+        "locator": "apps/api/src/mcp-admin.ts:265",
         "route": "POST /api/v1/mcp/approvals"
       },
       "evidence": [
@@ -22525,7 +22671,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/mcp-admin.ts:280",
+        "locator": "apps/api/src/mcp-admin.ts:292",
         "route": "POST /api/v1/mcp/approvals/revoke"
       },
       "evidence": [
@@ -22548,6 +22694,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/p13-worker-mcp-sync.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -22576,7 +22726,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/mcp-admin.ts:232",
+        "locator": "apps/api/src/mcp-admin.ts:238",
         "route": "POST /api/v1/mcp/endpoint-addresses"
       },
       "evidence": [
@@ -22587,6 +22737,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/fixtures/harness-ready-resources.mjs"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -22615,7 +22769,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/mcp-admin.ts:307",
+        "locator": "apps/api/src/mcp-admin.ts:319",
         "route": "GET /api/v1/mcp/input-requests"
       },
       "evidence": [
@@ -22658,7 +22812,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/mcp-admin.ts:314",
+        "locator": "apps/api/src/mcp-admin.ts:326",
         "route": "POST /api/v1/mcp/input-requests/decide"
       },
       "evidence": [
@@ -22673,6 +22827,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/execution-worker-mcp-recovery.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -22701,7 +22859,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/auth.ts:560",
+        "locator": "apps/api/src/auth.ts:539",
         "route": "GET /api/v1/me"
       },
       "evidence": [
@@ -22870,7 +23028,7 @@
         },
         {
           "file": "packages/plugins/src/modules/meeting-agenda/client/open-meeting.tsx",
-          "line": 137,
+          "line": 141,
           "group": "result",
           "anchor": "/api/v1/meeting-agenda"
         },
@@ -23160,6 +23318,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/personal-local-composition.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -23669,7 +23831,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:736",
+        "locator": "apps/api/src/model-catalog.ts:732",
         "route": "GET /api/v1/model-grants"
       },
       "evidence": [
@@ -23726,7 +23888,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:757",
+        "locator": "apps/api/src/model-catalog.ts:753",
         "route": "POST /api/v1/model-grants"
       },
       "evidence": [
@@ -23783,7 +23945,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:769",
+        "locator": "apps/api/src/model-catalog.ts:765",
         "route": "POST /api/v1/model-grants/delete"
       },
       "evidence": [
@@ -23794,6 +23956,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/enterprise-speech-binding.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -23992,7 +24158,12 @@
         "locator": "apps/api/src/model-catalog.ts:399",
         "route": "POST /api/v1/model-providers/delete"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
+        }
+      ],
       "status": "partial",
       "statusReason": "Historical wire/error acceptance does not establish a completed business operation.",
       "gaps": ["no-test-locator-found", "business-effect-acceptance-required"],
@@ -24069,6 +24240,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/management-credentials-isolated.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -24178,6 +24353,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-model-catalog.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -24265,7 +24444,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:720",
+        "locator": "apps/api/src/model-catalog.ts:716",
         "route": "POST /api/v1/model-routes/delete"
       },
       "evidence": [
@@ -24302,13 +24481,17 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:704",
+        "locator": "apps/api/src/model-catalog.ts:700",
         "route": "POST /api/v1/model-routes/update"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/app-store-model-root.local.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -24574,6 +24757,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/published-agent-mcp-worker.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -24765,6 +24952,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/model-catalog-default.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -24812,6 +25003,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/model-catalog-default.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -24914,13 +25109,17 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:648",
+        "locator": "apps/api/src/model-catalog.ts:644",
         "route": "POST /api/v1/models/delete"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-model-catalog.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -24951,13 +25150,17 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:805",
+        "locator": "apps/api/src/model-catalog.ts:801",
         "route": "GET /api/v1/models/detail"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/person-model-ownership.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -24993,6 +25196,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/model-protocol-route-graph-isolated.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -25026,7 +25233,12 @@
         "locator": "apps/api/src/model-catalog.ts:599",
         "route": "POST /api/v1/models/protocol-route-graph/upsert"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
+        }
+      ],
       "status": "partial",
       "statusReason": "Historical wire/error acceptance does not establish a completed business operation.",
       "gaps": ["no-test-locator-found", "business-effect-acceptance-required"],
@@ -25058,7 +25270,12 @@
         "locator": "apps/api/src/model-catalog.ts:559",
         "route": "POST /api/v1/models/protocol-route-graph/verify"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
+        }
+      ],
       "status": "partial",
       "statusReason": "Historical wire/error acceptance does not establish a completed business operation.",
       "gaps": ["no-test-locator-found", "business-effect-acceptance-required"],
@@ -25087,7 +25304,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:665",
+        "locator": "apps/api/src/model-catalog.ts:661",
         "route": "GET /api/v1/models/routes"
       },
       "evidence": [
@@ -25098,6 +25315,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/app-store-model-root.local.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -25128,7 +25349,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:688",
+        "locator": "apps/api/src/model-catalog.ts:684",
         "route": "POST /api/v1/models/routes"
       },
       "evidence": [
@@ -25139,6 +25360,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/app-store-model-root.local.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -25596,7 +25821,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflow-executions.ts:560",
+        "locator": "apps/api/src/workflow-executions.ts:555",
         "route": "GET /api/v1/observability/workflows/attestation"
       },
       "evidence": [],
@@ -25626,7 +25851,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflow-executions.ts:587",
+        "locator": "apps/api/src/workflow-executions.ts:582",
         "route": "POST /api/v1/observability/workflows/attestations"
       },
       "evidence": [],
@@ -25656,7 +25881,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflow-executions.ts:550",
+        "locator": "apps/api/src/workflow-executions.ts:545",
         "route": "GET /api/v1/observability/workflows/evidence-candidate"
       },
       "evidence": [],
@@ -26168,7 +26393,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:502",
+        "locator": "apps/api/src/residual.ts:501",
         "route": "POST /api/v1/org/sync/apply"
       },
       "evidence": [
@@ -26209,7 +26434,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:499",
+        "locator": "apps/api/src/residual.ts:498",
         "route": "POST /api/v1/org/sync/preview"
       },
       "evidence": [
@@ -26883,6 +27108,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/p08-publication-roles-diagnostics.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -27190,7 +27419,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market.ts:434",
+        "locator": "apps/api/src/plugin-market.ts:431",
         "route": "POST /api/v1/plugins/markets/{id}/{action}"
       },
       "evidence": [],
@@ -27220,7 +27449,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market.ts:434",
+        "locator": "apps/api/src/plugin-market.ts:431",
         "route": "POST /api/v1/plugins/markets/{id}/{action}"
       },
       "evidence": [],
@@ -30753,6 +30982,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/run-approvals.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -30792,6 +31025,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/run-approvals.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -30937,6 +31174,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/personal-local-approval-projection.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -30972,6 +31213,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/personal-local-approval-projection.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -31003,7 +31248,12 @@
         "locator": "apps/api/src/runs.ts:371",
         "route": "GET /api/v1/runs/:runId/calls/:callId/progress"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -31041,6 +31291,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/asset-i18n-roundtrip.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -31083,6 +31337,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/model-selection-execution.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -31649,6 +31907,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/mobile-private-files.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -31690,6 +31952,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/app-service-accounts.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -31727,6 +31993,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/app-service-accounts.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -31807,6 +32077,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/app-service-accounts.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -31848,6 +32122,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/app-service-accounts.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -33264,6 +33542,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/personal-local-a2-runs-ledger.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -33342,6 +33624,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/session-event-routes.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -34669,7 +34955,12 @@
         "locator": "packages/execution-plane/src/memory-call-route.ts:11",
         "route": "GET /api/v1/sessions/:sessionId/memory-calls/:itemId"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -35152,7 +35443,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:507",
+        "locator": "apps/api/src/residual.ts:506",
         "route": "GET /api/v1/settings/default-initial-password"
       },
       "evidence": [
@@ -35193,7 +35484,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:512",
+        "locator": "apps/api/src/residual.ts:511",
         "route": "POST /api/v1/settings/default-initial-password/upsert"
       },
       "evidence": [
@@ -35230,7 +35521,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:517",
+        "locator": "apps/api/src/residual.ts:516",
         "route": "GET /api/v1/settings/email-domains"
       },
       "evidence": [
@@ -35271,7 +35562,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:522",
+        "locator": "apps/api/src/residual.ts:521",
         "route": "POST /api/v1/settings/email-domains/upsert"
       },
       "evidence": [
@@ -35573,7 +35864,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:911",
+        "locator": "apps/api/src/skill.ts:899",
         "route": "GET /api/v1/skill"
       },
       "evidence": [
@@ -35630,7 +35921,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:976",
+        "locator": "apps/api/src/skill.ts:964",
         "route": "POST /api/v1/skill"
       },
       "evidence": [
@@ -35687,7 +35978,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:529",
+        "locator": "apps/api/src/residual.ts:528",
         "route": "POST /api/v1/skill-imports"
       },
       "evidence": [
@@ -35732,7 +36023,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:556",
+        "locator": "apps/api/src/residual.ts:555",
         "route": "GET /api/v1/skill-imports/markets"
       },
       "evidence": [
@@ -35769,7 +36060,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:570",
+        "locator": "apps/api/src/residual.ts:569",
         "route": "POST /api/v1/skill-imports/preview"
       },
       "evidence": [
@@ -35806,7 +36097,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:591",
+        "locator": "apps/api/src/residual.ts:590",
         "route": "POST /api/v1/skill-imports/search"
       },
       "evidence": [
@@ -35843,7 +36134,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1043",
+        "locator": "apps/api/src/skill.ts:1030",
         "route": "POST /api/v1/skill/assets"
       },
       "evidence": [
@@ -35893,7 +36184,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1045",
+        "locator": "apps/api/src/skill.ts:1032",
         "route": "GET /api/v1/skill/assets/detail"
       },
       "evidence": [
@@ -35935,7 +36226,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:996",
+        "locator": "apps/api/src/skill.ts:983",
         "route": "POST /api/v1/skill/delete"
       },
       "evidence": [
@@ -35980,7 +36271,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:975",
+        "locator": "apps/api/src/skill.ts:963",
         "route": "GET /api/v1/skill/detail"
       },
       "evidence": [
@@ -36037,7 +36328,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:912",
+        "locator": "apps/api/src/skill.ts:900",
         "route": "GET /api/v1/skill/installed"
       },
       "evidence": [
@@ -36084,7 +36375,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:930",
+        "locator": "apps/api/src/skill.ts:918",
         "route": "GET /api/v1/skill/installed/document"
       },
       "evidence": [
@@ -36119,7 +36410,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:999",
+        "locator": "apps/api/src/skill.ts:986",
         "route": "POST /api/v1/skill/personal"
       },
       "evidence": [
@@ -36166,7 +36457,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1000",
+        "locator": "apps/api/src/skill.ts:987",
         "route": "POST /api/v1/skill/personal/revisions"
       },
       "evidence": [
@@ -36209,7 +36500,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:977",
+        "locator": "apps/api/src/skill.ts:965",
         "route": "POST /api/v1/skill/profile"
       },
       "evidence": [
@@ -36248,7 +36539,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:997",
+        "locator": "apps/api/src/skill.ts:984",
         "route": "GET /api/v1/skill/revisions"
       },
       "evidence": [
@@ -36303,7 +36594,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:998",
+        "locator": "apps/api/src/skill.ts:985",
         "route": "POST /api/v1/skill/revisions"
       },
       "evidence": [
@@ -36360,7 +36651,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1001",
+        "locator": "apps/api/src/skill.ts:988",
         "route": "GET /api/v1/skill/revisions/detail"
       },
       "evidence": [
@@ -36405,7 +36696,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:1002",
+        "locator": "apps/api/src/skill.ts:989",
         "route": "POST /api/v1/skill/revisions/revocations"
       },
       "evidence": [
@@ -36454,7 +36745,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:974",
+        "locator": "apps/api/src/skill.ts:962",
         "route": "GET /api/v1/skill/standard-packages"
       },
       "evidence": [
@@ -36501,7 +36792,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:306",
+        "locator": "apps/api/src/skill-hub.ts:305",
         "route": "GET /api/v1/skills/hub/:sourceKey/items/:remoteAssetId"
       },
       "evidence": [
@@ -36536,7 +36827,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:362",
+        "locator": "apps/api/src/skill-hub.ts:360",
         "route": "GET /api/v1/skills/hub/:sourceKey/items/:remoteAssetId/file"
       },
       "evidence": [],
@@ -36566,7 +36857,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:327",
+        "locator": "apps/api/src/skill-hub.ts:326",
         "route": "GET /api/v1/skills/hub/:sourceKey/items/:remoteAssetId/filesystem"
       },
       "evidence": [
@@ -36607,7 +36898,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:765",
+        "locator": "apps/api/src/skill-hub.ts:745",
         "route": "POST /api/v1/skills/hub/acquisitions"
       },
       "evidence": [
@@ -36642,7 +36933,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:801",
+        "locator": "apps/api/src/skill-hub.ts:780",
         "route": "GET /api/v1/skills/hub/acquisitions/:id"
       },
       "evidence": [
@@ -36681,7 +36972,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:733",
+        "locator": "apps/api/src/skill-hub.ts:715",
         "route": "POST /api/v1/skills/hub/acquisitions/preview"
       },
       "evidence": [
@@ -36720,7 +37011,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:386",
+        "locator": "apps/api/src/skill-hub.ts:384",
         "route": "GET /api/v1/skills/hub/contributions"
       },
       "evidence": [],
@@ -36750,7 +37041,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:419",
+        "locator": "apps/api/src/skill-hub.ts:417",
         "route": "POST /api/v1/skills/hub/contributions"
       },
       "evidence": [],
@@ -36780,7 +37071,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:814",
+        "locator": "apps/api/src/skill-hub.ts:793",
         "route": "GET /api/v1/skills/hub/installed"
       },
       "evidence": [
@@ -36823,7 +37114,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:710",
+        "locator": "apps/api/src/skill-hub.ts:693",
         "route": "POST /api/v1/skills/hub/public/preview"
       },
       "evidence": [
@@ -36858,7 +37149,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:688",
+        "locator": "apps/api/src/skill-hub.ts:671",
         "route": "POST /api/v1/skills/hub/public/search"
       },
       "evidence": [],
@@ -36974,7 +37265,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:663",
+        "locator": "apps/api/src/skill-hub.ts:647",
         "route": "POST /api/v1/skills/hub/updates/check"
       },
       "evidence": [],
@@ -37004,7 +37295,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:901",
+        "locator": "apps/api/src/skill-hub.ts:874",
         "route": "GET /api/v1/skills/hub/use-facts"
       },
       "evidence": [
@@ -37047,7 +37338,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:944",
+        "locator": "apps/api/src/skill-hub.ts:917",
         "route": "POST /api/v1/skills/hub/use-facts"
       },
       "evidence": [
@@ -37490,7 +37781,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugin-platform/src/standard-plugin-routes.ts:97",
+        "locator": "packages/plugin-platform/src/standard-plugin-routes.ts:106",
         "route": "GET /api/v1/standard-plugins/cordis"
       },
       "evidence": [],
@@ -37757,7 +38048,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:910",
+        "locator": "apps/api/src/standard-plugin-import.ts:907",
         "route": "POST /api/v1/standard-plugins/imports"
       },
       "evidence": [
@@ -37836,7 +38127,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugin-platform/src/standard-plugin-routes.ts:115",
+        "locator": "packages/plugin-platform/src/standard-plugin-routes.ts:124",
         "route": "GET /api/v1/standard-plugins/installations"
       },
       "evidence": [
@@ -37891,7 +38182,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:1047",
+        "locator": "apps/api/src/standard-plugin-import.ts:1041",
         "route": "POST /api/v1/standard-plugins/installations"
       },
       "evidence": [
@@ -37946,7 +38237,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugin-platform/src/standard-plugin-routes.ts:152",
+        "locator": "packages/plugin-platform/src/standard-plugin-routes.ts:161",
         "route": "POST /api/v1/standard-plugins/installations/:id/:action"
       },
       "evidence": [
@@ -38001,7 +38292,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugin-platform/src/standard-plugin-routes.ts:152",
+        "locator": "packages/plugin-platform/src/standard-plugin-routes.ts:161",
         "route": "POST /api/v1/standard-plugins/installations/:id/:action"
       },
       "evidence": [
@@ -38062,7 +38353,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugin-platform/src/standard-plugin-routes.ts:152",
+        "locator": "packages/plugin-platform/src/standard-plugin-routes.ts:161",
         "route": "POST /api/v1/standard-plugins/installations/:id/:action"
       },
       "evidence": [
@@ -38262,7 +38553,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugin-platform/src/standard-plugin-routes.ts:152",
+        "locator": "packages/plugin-platform/src/standard-plugin-routes.ts:161",
         "route": "POST /api/v1/standard-plugins/installations/:id/:action"
       },
       "evidence": [
@@ -38309,7 +38600,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugin-platform/src/standard-plugin-routes.ts:152",
+        "locator": "packages/plugin-platform/src/standard-plugin-routes.ts:161",
         "route": "POST /api/v1/standard-plugins/installations/:id/:action"
       },
       "evidence": [
@@ -38364,7 +38655,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-market.ts:413",
+        "locator": "apps/api/src/plugin-market.ts:410",
         "route": "POST /api/v1/standard-plugins/manifest-dependencies/installations"
       },
       "evidence": [
@@ -38405,7 +38696,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:866",
+        "locator": "apps/api/src/standard-plugin-import.ts:863",
         "route": "GET /api/v1/standard-plugins/mcp-registrations"
       },
       "evidence": [
@@ -38462,7 +38753,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:880",
+        "locator": "apps/api/src/standard-plugin-import.ts:877",
         "route": "POST /api/v1/standard-plugins/mcp-registrations"
       },
       "evidence": [
@@ -38513,7 +38804,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/memory-library-console.ts:216",
+        "locator": "apps/api/src/memory-library-console.ts:219",
         "route": "GET /api/v1/standard-plugins/mcp-registrations/:id/console-graph"
       },
       "evidence": [],
@@ -38549,7 +38840,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/memory-library-console.ts:216",
+        "locator": "apps/api/src/memory-library-console.ts:219",
         "route": "POST /api/v1/standard-plugins/mcp-registrations/:id/console-graph"
       },
       "evidence": [],
@@ -38674,7 +38965,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:789",
+        "locator": "apps/api/src/standard-plugin-import.ts:786",
         "route": "GET /api/v1/standard-plugins/mcp-registry"
       },
       "evidence": [
@@ -38721,7 +39012,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:819",
+        "locator": "apps/api/src/standard-plugin-import.ts:816",
         "route": "GET /api/v1/standard-plugins/mcp-registry/client-installations"
       },
       "evidence": [],
@@ -38751,7 +39042,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:834",
+        "locator": "apps/api/src/standard-plugin-import.ts:831",
         "route": "POST /api/v1/standard-plugins/mcp-registry/framework"
       },
       "evidence": [
@@ -38796,7 +39087,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugin-platform/src/standard-plugin-routes.ts:90",
+        "locator": "packages/plugin-platform/src/standard-plugin-routes.ts:99",
         "route": "GET /api/v1/standard-plugins/packages"
       },
       "evidence": [
@@ -38886,7 +39177,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugin-platform/src/standard-plugin-routes.ts:108",
+        "locator": "packages/plugin-platform/src/standard-plugin-routes.ts:117",
         "route": "GET /api/v1/standard-plugins/runtime-capabilities"
       },
       "evidence": [
@@ -38925,7 +39216,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:723",
+        "locator": "apps/api/src/standard-plugin-import.ts:720",
         "route": "GET /api/v1/standard-plugins/updates"
       },
       "evidence": [
@@ -39496,7 +39787,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/organization-team-commands.ts:91",
+        "locator": "apps/api/src/organization-team-commands.ts:90",
         "route": "POST /api/v1/teams"
       },
       "evidence": [
@@ -39549,7 +39840,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/organization-team-commands.ts:91",
+        "locator": "apps/api/src/organization-team-commands.ts:90",
         "route": "POST /api/v1/teams/delete"
       },
       "evidence": [
@@ -39590,7 +39881,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/organization-team-commands.ts:91",
+        "locator": "apps/api/src/organization-team-commands.ts:90",
         "route": "POST /api/v1/teams/members"
       },
       "evidence": [
@@ -39639,7 +39930,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/organization-team-commands.ts:91",
+        "locator": "apps/api/src/organization-team-commands.ts:90",
         "route": "POST /api/v1/teams/members/delete"
       },
       "evidence": [
@@ -39684,7 +39975,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/organization-team-commands.ts:91",
+        "locator": "apps/api/src/organization-team-commands.ts:90",
         "route": "POST /api/v1/teams/update"
       },
       "evidence": [
@@ -39788,7 +40079,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:598",
+        "locator": "apps/api/src/residual.ts:597",
         "route": "POST /api/v1/usage/exports"
       },
       "evidence": [
@@ -39825,7 +40116,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:603",
+        "locator": "apps/api/src/residual.ts:602",
         "route": "GET /api/v1/usage/exports/detail"
       },
       "evidence": [
@@ -39862,7 +40153,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:608",
+        "locator": "apps/api/src/residual.ts:607",
         "route": "GET /api/v1/usage/health"
       },
       "evidence": [
@@ -39899,7 +40190,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:618",
+        "locator": "apps/api/src/residual.ts:617",
         "route": "POST /api/v1/usage/recalculations"
       },
       "evidence": [
@@ -41150,7 +41441,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/residual.ts:625",
+        "locator": "apps/api/src/residual.ts:624",
         "route": "GET /api/v1/workflow-materials/security"
       },
       "evidence": [
@@ -41191,7 +41482,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:409",
+        "locator": "apps/api/src/workflows.ts:397",
         "route": "GET /api/v1/workflows"
       },
       "evidence": [
@@ -41248,7 +41539,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:437",
+        "locator": "apps/api/src/workflows.ts:425",
         "route": "POST /api/v1/workflows"
       },
       "evidence": [
@@ -41316,6 +41607,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/workflow-approvers.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -41344,7 +41639,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:384",
+        "locator": "apps/api/src/workflows.ts:372",
         "route": "GET /api/v1/workflows/authorization-mode"
       },
       "evidence": [
@@ -41355,6 +41650,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/local-workflow-routes-isolated.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -41385,7 +41684,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:389",
+        "locator": "apps/api/src/workflows.ts:377",
         "route": "POST /api/v1/workflows/authorization-mode"
       },
       "evidence": [
@@ -41396,6 +41695,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/local-workflow-routes-isolated.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -41426,7 +41729,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:690",
+        "locator": "apps/api/src/workflows.ts:678",
         "route": "POST /api/v1/workflows/candidates"
       },
       "evidence": [
@@ -41471,7 +41774,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:744",
+        "locator": "apps/api/src/workflows.ts:732",
         "route": "POST /api/v1/workflows/candidates/admission-decisions"
       },
       "evidence": [
@@ -41486,6 +41789,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/local-workflow-routes-isolated.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -41516,13 +41823,17 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:766",
+        "locator": "apps/api/src/workflows.ts:754",
         "route": "POST /api/v1/workflows/candidates/admission-decisions/revocations"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-workflow-production.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -41553,7 +41864,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflow-plugin-resolutions.ts:132",
+        "locator": "apps/api/src/workflow-plugin-resolutions.ts:129",
         "route": "POST /api/v1/workflows/candidates/plugin-resolutions"
       },
       "evidence": [
@@ -41592,7 +41903,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:709",
+        "locator": "apps/api/src/workflows.ts:697",
         "route": "POST /api/v1/workflows/candidates/validations"
       },
       "evidence": [
@@ -41607,6 +41918,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/local-workflow-routes-isolated.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -41637,7 +41952,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:961",
+        "locator": "apps/api/src/workflows.ts:949",
         "route": "POST /api/v1/workflows/debug-runtime-revisions/executions"
       },
       "evidence": [
@@ -41694,7 +42009,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:906",
+        "locator": "apps/api/src/workflows.ts:894",
         "route": "POST /api/v1/workflows/debug-snapshots"
       },
       "evidence": [
@@ -41713,6 +42028,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/local-workflow-routes-isolated.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -41743,7 +42062,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:921",
+        "locator": "apps/api/src/workflows.ts:909",
         "route": "POST /api/v1/workflows/debug-snapshots/runtime-revisions"
       },
       "evidence": [
@@ -41762,6 +42081,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/local-workflow-routes-isolated.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -41792,7 +42115,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:496",
+        "locator": "apps/api/src/workflows.ts:484",
         "route": "GET /api/v1/workflows/detail"
       },
       "evidence": [
@@ -41833,7 +42156,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:530",
+        "locator": "apps/api/src/workflows.ts:518",
         "route": "GET /api/v1/workflows/draft"
       },
       "evidence": [
@@ -41882,7 +42205,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:548",
+        "locator": "apps/api/src/workflows.ts:536",
         "route": "POST /api/v1/workflows/draft/save"
       },
       "evidence": [
@@ -41931,7 +42254,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:568",
+        "locator": "apps/api/src/workflows.ts:556",
         "route": "GET /api/v1/workflows/editor-document"
       },
       "evidence": [
@@ -41972,7 +42295,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:578",
+        "locator": "apps/api/src/workflows.ts:566",
         "route": "POST /api/v1/workflows/editor-document/save"
       },
       "evidence": [
@@ -42013,13 +42336,17 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:462",
+        "locator": "apps/api/src/workflows.ts:450",
         "route": "POST /api/v1/workflows/imports"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-workflows.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -42050,7 +42377,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:839",
+        "locator": "apps/api/src/workflows.ts:827",
         "route": "GET /api/v1/workflows/releases"
       },
       "evidence": [
@@ -42065,6 +42392,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/local-workflow-routes-isolated.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -42095,7 +42426,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:793",
+        "locator": "apps/api/src/workflows.ts:781",
         "route": "POST /api/v1/workflows/releases"
       },
       "evidence": [
@@ -42110,6 +42441,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/local-workflow-routes-isolated.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -42140,7 +42475,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:861",
+        "locator": "apps/api/src/workflows.ts:849",
         "route": "POST /api/v1/workflows/releases/revocations"
       },
       "evidence": [
@@ -42151,6 +42486,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/local-workflow-routes-isolated.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -42181,7 +42520,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:509",
+        "locator": "apps/api/src/workflows.ts:497",
         "route": "POST /api/v1/workflows/rename"
       },
       "evidence": [
@@ -42192,6 +42531,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/local-workflow-routes-isolated.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -42222,7 +42565,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:609",
+        "locator": "apps/api/src/workflows.ts:597",
         "route": "GET /api/v1/workflows/revisions"
       },
       "evidence": [
@@ -42259,7 +42602,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:622",
+        "locator": "apps/api/src/workflows.ts:610",
         "route": "GET /api/v1/workflows/revisions/detail"
       },
       "evidence": [
@@ -42302,7 +42645,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:887",
+        "locator": "apps/api/src/workflows.ts:875",
         "route": "GET /api/v1/workflows/runtime-revisions/detail"
       },
       "evidence": [
@@ -42313,6 +42656,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/local-workflow-routes-isolated.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "partial",
@@ -45358,7 +45705,7 @@
       "frontendCallers": [],
       "node": {
         "route": "GET /api/llm/anthropic/v1",
-        "locator": "apps/api/src/gateway.ts:416"
+        "locator": "apps/api/src/gateway.ts:420"
       },
       "evidence": [
         {
@@ -49279,37 +49626,37 @@
       "method": "GET",
       "path": "/api/v1/a2a-peers",
       "matchPath": "/api/v1/a2a-peers",
-      "locator": "apps/api/src/a2a-peers.ts:147"
+      "locator": "apps/api/src/a2a-peers.ts:135"
     },
     {
       "method": "POST",
       "path": "/api/v1/a2a-peers/approve",
       "matchPath": "/api/v1/a2a-peers/approve",
-      "locator": "apps/api/src/a2a-peers.ts:154"
+      "locator": "apps/api/src/a2a-peers.ts:142"
     },
     {
       "method": "POST",
       "path": "/api/v1/a2a-peers/update",
       "matchPath": "/api/v1/a2a-peers/update",
-      "locator": "apps/api/src/a2a-peers.ts:190"
+      "locator": "apps/api/src/a2a-peers.ts:166"
     },
     {
       "method": "POST",
       "path": "/api/v1/a2a-peers/revoke",
       "matchPath": "/api/v1/a2a-peers/revoke",
-      "locator": "apps/api/src/a2a-peers.ts:233"
+      "locator": "apps/api/src/a2a-peers.ts:197"
     },
     {
       "method": "POST",
       "path": "/api/v1/a2a-peers/credentials",
       "matchPath": "/api/v1/a2a-peers/credentials",
-      "locator": "apps/api/src/a2a-peers.ts:250"
+      "locator": "apps/api/src/a2a-peers.ts:214"
     },
     {
       "method": "POST",
       "path": "/api/v1/a2a-peers/credentials/delete",
       "matchPath": "/api/v1/a2a-peers/credentials/delete",
-      "locator": "apps/api/src/a2a-peers.ts:300"
+      "locator": "apps/api/src/a2a-peers.ts:246"
     },
     {
       "method": "POST",
@@ -49381,19 +49728,19 @@
       "method": "POST",
       "path": "/api/self/v1/agent/conversations/update",
       "matchPath": "/api/self/v1/agent/conversations/update",
-      "locator": "apps/api/src/agent-conversations.ts:124"
+      "locator": "apps/api/src/agent-conversations.ts:122"
     },
     {
       "method": "POST",
       "path": "/api/self/v1/agent/conversations/messages",
       "matchPath": "/api/self/v1/agent/conversations/messages",
-      "locator": "apps/api/src/agent-conversations.ts:125"
+      "locator": "apps/api/src/agent-conversations.ts:123"
     },
     {
       "method": "POST",
       "path": "/api/self/v1/agent/conversations/delete",
       "matchPath": "/api/self/v1/agent/conversations/delete",
-      "locator": "apps/api/src/agent-conversations.ts:126"
+      "locator": "apps/api/src/agent-conversations.ts:124"
     },
     {
       "method": "POST",
@@ -49459,7 +49806,7 @@
       "method": "GET",
       "path": "/api/v1/agents/candidates/plugin-resolutions",
       "matchPath": "/api/v1/agents/candidates/plugin-resolutions",
-      "locator": "apps/api/src/agent-plugin-resolutions.ts:178"
+      "locator": "apps/api/src/agent-plugin-resolutions.ts:175"
     },
     {
       "method": "POST",
@@ -49489,61 +49836,61 @@
       "method": "POST",
       "path": "/api/v1/account/password",
       "matchPath": "/api/v1/account/password",
-      "locator": "apps/api/src/auth.ts:229"
+      "locator": "apps/api/src/auth.ts:224"
     },
     {
       "method": "POST",
       "path": "/api/v1/auth/register",
       "matchPath": "/api/v1/auth/register",
-      "locator": "apps/api/src/auth.ts:363"
+      "locator": "apps/api/src/auth.ts:347"
     },
     {
       "method": "POST",
       "path": "/api/v1/auth/logout",
       "matchPath": "/api/v1/auth/logout",
-      "locator": "apps/api/src/auth.ts:529"
+      "locator": "apps/api/src/auth.ts:508"
     },
     {
       "method": "POST",
       "path": "/api/v1/auth/change-password",
       "matchPath": "/api/v1/auth/change-password",
-      "locator": "apps/api/src/auth.ts:585"
+      "locator": "apps/api/src/auth.ts:564"
     },
     {
       "method": "GET",
       "path": "/api/v1/account/deletion-status",
       "matchPath": "/api/v1/account/deletion-status",
-      "locator": "apps/api/src/auth.ts:598"
+      "locator": "apps/api/src/auth.ts:577"
     },
     {
       "method": "GET",
       "path": "/api/v1/account/closure-status",
       "matchPath": "/api/v1/account/closure-status",
-      "locator": "apps/api/src/auth.ts:607"
+      "locator": "apps/api/src/auth.ts:586"
     },
     {
       "method": "GET",
       "path": "/api/v1/account/closure-preview",
       "matchPath": "/api/v1/account/closure-preview",
-      "locator": "apps/api/src/auth.ts:615"
+      "locator": "apps/api/src/auth.ts:594"
     },
     {
       "method": "POST",
       "path": "/api/v1/account/close",
       "matchPath": "/api/v1/account/close",
-      "locator": "apps/api/src/auth.ts:673"
+      "locator": "apps/api/src/auth.ts:637"
     },
     {
       "method": "POST",
       "path": "/api/v1/account/purge",
       "matchPath": "/api/v1/account/purge",
-      "locator": "apps/api/src/auth.ts:720"
+      "locator": "apps/api/src/auth.ts:684"
     },
     {
       "method": "POST",
       "path": "/api/v1/account/personal-space/delete",
       "matchPath": "/api/v1/account/personal-space/delete",
-      "locator": "apps/api/src/auth.ts:725"
+      "locator": "apps/api/src/auth.ts:689"
     },
     {
       "method": "POST",
@@ -49759,25 +50106,25 @@
       "method": "POST",
       "path": "/api/runtime/v1/conversion-jobs",
       "matchPath": "/api/runtime/v1/conversion-jobs",
-      "locator": "apps/api/src/conversion.ts:319"
+      "locator": "apps/api/src/conversion.ts:311"
     },
     {
       "method": "GET",
       "path": "/api/runtime/v1/conversion-jobs",
       "matchPath": "/api/runtime/v1/conversion-jobs",
-      "locator": "apps/api/src/conversion.ts:320"
+      "locator": "apps/api/src/conversion.ts:312"
     },
     {
       "method": "GET",
       "path": "/api/runtime/v1/conversion-jobs/detail",
       "matchPath": "/api/runtime/v1/conversion-jobs/detail",
-      "locator": "apps/api/src/conversion.ts:321"
+      "locator": "apps/api/src/conversion.ts:313"
     },
     {
       "method": "POST",
       "path": "/api/runtime/v1/conversion-jobs/cancel",
       "matchPath": "/api/runtime/v1/conversion-jobs/cancel",
-      "locator": "apps/api/src/conversion.ts:322"
+      "locator": "apps/api/src/conversion.ts:314"
     },
     {
       "method": "GET",
@@ -49795,31 +50142,31 @@
       "method": "POST",
       "path": "/api/v1/delegation-orders",
       "matchPath": "/api/v1/delegation-orders",
-      "locator": "apps/api/src/delegation-transport.ts:170"
+      "locator": "apps/api/src/delegation-transport.ts:168"
     },
     {
       "method": "POST",
       "path": "/api/v1/delegation-orders/:orderKey/cancel",
       "matchPath": "/api/v1/delegation-orders/{}/cancel",
-      "locator": "apps/api/src/delegation-transport.ts:213"
+      "locator": "apps/api/src/delegation-transport.ts:211"
     },
     {
       "method": "POST",
       "path": "/api/v1/delegation-orders/:orderKey/renew",
       "matchPath": "/api/v1/delegation-orders/{}/renew",
-      "locator": "apps/api/src/delegation-transport.ts:259"
+      "locator": "apps/api/src/delegation-transport.ts:257"
     },
     {
       "method": "GET",
       "path": "/api/v1/delegation-orders/:orderKey/receipt",
       "matchPath": "/api/v1/delegation-orders/{}/receipt",
-      "locator": "apps/api/src/delegation-transport.ts:308"
+      "locator": "apps/api/src/delegation-transport.ts:306"
     },
     {
       "method": "GET",
       "path": "/api/v1/delegation-orders/:orderKey/result",
       "matchPath": "/api/v1/delegation-orders/{}/result",
-      "locator": "apps/api/src/delegation-transport.ts:320"
+      "locator": "apps/api/src/delegation-transport.ts:318"
     },
     {
       "method": "GET",
@@ -49945,43 +50292,43 @@
       "method": "POST",
       "path": "/api/llm/v1/responses",
       "matchPath": "/api/llm/v1/responses",
-      "locator": "apps/api/src/gateway.ts:334"
+      "locator": "apps/api/src/gateway.ts:338"
     },
     {
       "method": "POST",
       "path": "/api/llm/v1/embeddings",
       "matchPath": "/api/llm/v1/embeddings",
-      "locator": "apps/api/src/gateway.ts:351"
+      "locator": "apps/api/src/gateway.ts:355"
     },
     {
       "method": "POST",
       "path": "/api/llm/v1/models/*",
       "matchPath": "/api/llm/v1/models/{}",
-      "locator": "apps/api/src/gateway.ts:368"
+      "locator": "apps/api/src/gateway.ts:372"
     },
     {
       "method": "POST",
       "path": "/api/llm/anthropic/v1/messages",
       "matchPath": "/api/llm/anthropic/v1/messages",
-      "locator": "apps/api/src/gateway.ts:400"
+      "locator": "apps/api/src/gateway.ts:404"
     },
     {
       "method": "GET",
       "path": "/api/llm/anthropic/v1",
       "matchPath": "/api/llm/anthropic/v1",
-      "locator": "apps/api/src/gateway.ts:416"
+      "locator": "apps/api/src/gateway.ts:420"
     },
     {
       "method": "POST",
       "path": "/api/llm/v1/responses/input_tokens",
       "matchPath": "/api/llm/v1/responses/input_tokens",
-      "locator": "apps/api/src/gateway.ts:422"
+      "locator": "apps/api/src/gateway.ts:426"
     },
     {
       "method": "POST",
       "path": "/api/llm/anthropic/v1/messages/count_tokens",
       "matchPath": "/api/llm/anthropic/v1/messages/count_tokens",
-      "locator": "apps/api/src/gateway.ts:432"
+      "locator": "apps/api/src/gateway.ts:436"
     },
     {
       "method": "POST",
@@ -50005,19 +50352,19 @@
       "method": "POST",
       "path": "/api/v1/imports",
       "matchPath": "/api/v1/imports",
-      "locator": "apps/api/src/imports.ts:200"
+      "locator": "apps/api/src/imports.ts:188"
     },
     {
       "method": "GET",
       "path": "/api/v1/imports",
       "matchPath": "/api/v1/imports",
-      "locator": "apps/api/src/imports.ts:228"
+      "locator": "apps/api/src/imports.ts:216"
     },
     {
       "method": "GET",
       "path": "/api/v1/imports/:importId",
       "matchPath": "/api/v1/imports/{}",
-      "locator": "apps/api/src/imports.ts:236"
+      "locator": "apps/api/src/imports.ts:224"
     },
     {
       "method": "GET",
@@ -50059,7 +50406,7 @@
       "method": "PUT",
       "path": "/api/v1/interactions/node-broker/capabilities",
       "matchPath": "/api/v1/interactions/node-broker/capabilities",
-      "locator": "apps/api/src/interaction-node-broker.ts:296"
+      "locator": "apps/api/src/interaction-node-broker.ts:294"
     },
     {
       "method": "GET",
@@ -50311,7 +50658,7 @@
       "method": "GET",
       "path": "/api/v1/mcp/capabilities",
       "matchPath": "/api/v1/mcp/capabilities",
-      "locator": "apps/api/src/mcp-admin.ts:298"
+      "locator": "apps/api/src/mcp-admin.ts:310"
     },
     {
       "method": "POST",
@@ -50323,13 +50670,13 @@
       "method": "GET",
       "path": "/api/v1/models/capabilities",
       "matchPath": "/api/v1/models/capabilities",
-      "locator": "apps/api/src/model-catalog.ts:784"
+      "locator": "apps/api/src/model-catalog.ts:780"
     },
     {
       "method": "GET",
       "path": "/api/self/v1/models/capabilities",
       "matchPath": "/api/self/v1/models/capabilities",
-      "locator": "apps/api/src/model-catalog.ts:789"
+      "locator": "apps/api/src/model-catalog.ts:785"
     },
     {
       "method": "POST",
@@ -50353,43 +50700,43 @@
       "method": "POST",
       "path": "/api/v1/agent-executions",
       "matchPath": "/api/v1/agent-executions",
-      "locator": "apps/api/src/native-agent-executions.ts:439"
+      "locator": "apps/api/src/native-agent-executions.ts:404"
     },
     {
       "method": "GET",
       "path": "/api/v1/agent-executions/detail",
       "matchPath": "/api/v1/agent-executions/detail",
-      "locator": "apps/api/src/native-agent-executions.ts:441"
+      "locator": "apps/api/src/native-agent-executions.ts:406"
     },
     {
       "method": "GET",
       "path": "/api/v1/agent-executions/observation",
       "matchPath": "/api/v1/agent-executions/observation",
-      "locator": "apps/api/src/native-agent-executions.ts:443"
+      "locator": "apps/api/src/native-agent-executions.ts:408"
     },
     {
       "method": "GET",
       "path": "/api/v1/agent-executions/result",
       "matchPath": "/api/v1/agent-executions/result",
-      "locator": "apps/api/src/native-agent-executions.ts:445"
+      "locator": "apps/api/src/native-agent-executions.ts:410"
     },
     {
       "method": "POST",
       "path": "/api/v1/agent-executions/cancel",
       "matchPath": "/api/v1/agent-executions/cancel",
-      "locator": "apps/api/src/native-agent-executions.ts:447"
+      "locator": "apps/api/src/native-agent-executions.ts:412"
     },
     {
       "method": "GET",
       "path": "/api/v1/agent-executions/plugins",
       "matchPath": "/api/v1/agent-executions/plugins",
-      "locator": "apps/api/src/native-agent-executions.ts:449"
+      "locator": "apps/api/src/native-agent-executions.ts:414"
     },
     {
       "method": "POST",
       "path": "/api/v1/agent-executions/plugins/revisions",
       "matchPath": "/api/v1/agent-executions/plugins/revisions",
-      "locator": "apps/api/src/native-agent-executions.ts:451"
+      "locator": "apps/api/src/native-agent-executions.ts:416"
     },
     {
       "method": "GET",
@@ -50437,19 +50784,19 @@
       "method": "GET",
       "path": "/api/v1/runtime-compositions/publications/head",
       "matchPath": "/api/v1/runtime-compositions/publications/head",
-      "locator": "apps/api/src/plugin-composition-publications.ts:107"
+      "locator": "apps/api/src/plugin-composition-publications.ts:103"
     },
     {
       "method": "POST",
       "path": "/api/v1/runtime-compositions/publications",
       "matchPath": "/api/v1/runtime-compositions/publications",
-      "locator": "apps/api/src/plugin-composition-publications.ts:115"
+      "locator": "apps/api/src/plugin-composition-publications.ts:111"
     },
     {
       "method": "POST",
       "path": "/api/v1/runtime-compositions/publications/publish",
       "matchPath": "/api/v1/runtime-compositions/publications/publish",
-      "locator": "apps/api/src/plugin-composition-publications.ts:159"
+      "locator": "apps/api/src/plugin-composition-publications.ts:155"
     },
     {
       "method": "GET",
@@ -50533,19 +50880,19 @@
       "method": "GET",
       "path": "/api/v1/plugin-installations/:id/versions",
       "matchPath": "/api/v1/plugin-installations/{}/versions",
-      "locator": "apps/api/src/plugin-platform.ts:271"
+      "locator": "apps/api/src/plugin-platform.ts:265"
     },
     {
       "method": "POST",
       "path": "/api/v1/plugin-installations/:id/version",
       "matchPath": "/api/v1/plugin-installations/{}/version",
-      "locator": "apps/api/src/plugin-platform.ts:286"
+      "locator": "apps/api/src/plugin-platform.ts:277"
     },
     {
       "method": "POST",
       "path": "/api/v1/plugin-installations/{action}",
       "matchPath": "/api/v1/plugin-installations/{}",
-      "locator": "apps/api/src/plugin-platform.ts:308"
+      "locator": "apps/api/src/plugin-platform.ts:296"
     },
     {
       "method": "POST",
@@ -50665,55 +51012,55 @@
       "method": "POST",
       "path": "/api/v1/entry/resolve",
       "matchPath": "/api/v1/entry/resolve",
-      "locator": "apps/api/src/residual.ts:156"
+      "locator": "apps/api/src/residual.ts:158"
     },
     {
       "method": "GET",
       "path": "/prometheus/api/v1/query",
       "matchPath": "/prometheus/api/v1/query",
-      "locator": "apps/api/src/residual.ts:164"
+      "locator": "apps/api/src/residual.ts:166"
     },
     {
       "method": "GET",
       "path": "/prometheus/api/v1/query_range",
       "matchPath": "/prometheus/api/v1/query_range",
-      "locator": "apps/api/src/residual.ts:173"
+      "locator": "apps/api/src/residual.ts:175"
     },
     {
       "method": "POST",
       "path": "/api/self/v1/aaas/requests",
       "matchPath": "/api/self/v1/aaas/requests",
-      "locator": "apps/api/src/residual.ts:242"
+      "locator": "apps/api/src/residual.ts:243"
     },
     {
       "method": "POST",
       "path": "/api/self/v1/matter-message-assignments",
       "matchPath": "/api/self/v1/matter-message-assignments",
-      "locator": "apps/api/src/residual.ts:352"
+      "locator": "apps/api/src/residual.ts:353"
     },
     {
       "method": "POST",
       "path": "/api/self/v1/matter-relations",
       "matchPath": "/api/self/v1/matter-relations",
-      "locator": "apps/api/src/residual.ts:357"
+      "locator": "apps/api/src/residual.ts:358"
     },
     {
       "method": "GET",
       "path": "/api/self/v1/workspace/sandboxes/:sandboxId/services/:serviceName",
       "matchPath": "/api/self/v1/workspace/sandboxes/{}/services/{}",
-      "locator": "apps/api/src/residual.ts:428"
+      "locator": "apps/api/src/residual.ts:429"
     },
     {
       "method": "GET",
       "path": "/api/self/v1/workspace/sandboxes/:sandboxId/services/:serviceName",
       "matchPath": "/api/self/v1/workspace/sandboxes/{}/services/{}",
-      "locator": "apps/api/src/residual.ts:432"
+      "locator": "apps/api/src/residual.ts:433"
     },
     {
       "method": "GET",
       "path": "/api/center/v1/integrations/feishu/events",
       "matchPath": "/api/center/v1/integrations/feishu/events",
-      "locator": "apps/api/src/residual.ts:632"
+      "locator": "apps/api/src/residual.ts:631"
     },
     {
       "method": "POST",
@@ -50791,31 +51138,31 @@
       "method": "POST",
       "path": "/api/self/v1/gateway/responses",
       "matchPath": "/api/self/v1/gateway/responses",
-      "locator": "apps/api/src/self-gateway.ts:474"
+      "locator": "apps/api/src/self-gateway.ts:473"
     },
     {
       "method": "POST",
       "path": "/api/self/v1/gateway/embeddings",
       "matchPath": "/api/self/v1/gateway/embeddings",
-      "locator": "apps/api/src/self-gateway.ts:483"
+      "locator": "apps/api/src/self-gateway.ts:482"
     },
     {
       "method": "POST",
       "path": "/api/self/v1/gateway/responses/input_tokens",
       "matchPath": "/api/self/v1/gateway/responses/input_tokens",
-      "locator": "apps/api/src/self-gateway.ts:492"
+      "locator": "apps/api/src/self-gateway.ts:491"
     },
     {
       "method": "POST",
       "path": "/api/self/v1/gateway/anthropic/messages",
       "matchPath": "/api/self/v1/gateway/anthropic/messages",
-      "locator": "apps/api/src/self-gateway.ts:502"
+      "locator": "apps/api/src/self-gateway.ts:501"
     },
     {
       "method": "POST",
       "path": "/api/self/v1/gateway/anthropic/messages/count_tokens",
       "matchPath": "/api/self/v1/gateway/anthropic/messages/count_tokens",
-      "locator": "apps/api/src/self-gateway.ts:512"
+      "locator": "apps/api/src/self-gateway.ts:511"
     },
     {
       "method": "GET",
@@ -50959,25 +51306,25 @@
       "method": "POST",
       "path": "/api/v1/skills/hub/installed/:skillId/uninstall",
       "matchPath": "/api/v1/skills/hub/installed/{}/uninstall",
-      "locator": "apps/api/src/skill-hub.ts:674"
+      "locator": "apps/api/src/skill-hub.ts:658"
     },
     {
       "method": "PUT",
       "path": "/api/v1/skills/hub/credentials",
       "matchPath": "/api/v1/skills/hub/credentials",
-      "locator": "apps/api/src/skill-hub.ts:841"
+      "locator": "apps/api/src/skill-hub.ts:820"
     },
     {
       "method": "DELETE",
       "path": "/api/v1/skills/hub/credentials",
       "matchPath": "/api/v1/skills/hub/credentials",
-      "locator": "apps/api/src/skill-hub.ts:863"
+      "locator": "apps/api/src/skill-hub.ts:840"
     },
     {
       "method": "GET",
       "path": "/api/v1/skills/hub/credentials",
       "matchPath": "/api/v1/skills/hub/credentials",
-      "locator": "apps/api/src/skill-hub.ts:881"
+      "locator": "apps/api/src/skill-hub.ts:856"
     },
     {
       "method": "POST",
@@ -50989,25 +51336,25 @@
       "method": "POST",
       "path": "/api/v1/skill/revisions/:id/publication-revisions",
       "matchPath": "/api/v1/skill/revisions/{}/publication-revisions",
-      "locator": "apps/api/src/skill.ts:1003"
+      "locator": "apps/api/src/skill.ts:990"
     },
     {
       "method": "GET",
       "path": "/api/v1/skill/draft",
       "matchPath": "/api/v1/skill/draft",
-      "locator": "apps/api/src/skill.ts:1046"
+      "locator": "apps/api/src/skill.ts:1033"
     },
     {
       "method": "POST",
       "path": "/api/v1/skill/draft",
       "matchPath": "/api/v1/skill/draft",
-      "locator": "apps/api/src/skill.ts:1047"
+      "locator": "apps/api/src/skill.ts:1034"
     },
     {
       "method": "DELETE",
       "path": "/api/v1/skill/draft",
       "matchPath": "/api/v1/skill/draft",
-      "locator": "apps/api/src/skill.ts:1048"
+      "locator": "apps/api/src/skill.ts:1035"
     },
     {
       "method": "GET",
@@ -51019,13 +51366,13 @@
       "method": "GET",
       "path": "/api/v1/standard-plugins/installations/:id/providers",
       "matchPath": "/api/v1/standard-plugins/installations/{}/providers",
-      "locator": "apps/api/src/standard-plugin-import.ts:1088"
+      "locator": "apps/api/src/standard-plugin-import.ts:1082"
     },
     {
       "method": "GET",
       "path": "/api/v1/standard-plugins/installations/:id/access",
       "matchPath": "/api/v1/standard-plugins/installations/{}/access",
-      "locator": "apps/api/src/standard-plugin-import.ts:1117"
+      "locator": "apps/api/src/standard-plugin-import.ts:1111"
     },
     {
       "method": "POST",
@@ -51217,25 +51564,25 @@
       "method": "POST",
       "path": "/api/v1/account-claims/plan",
       "matchPath": "/api/v1/account-claims/plan",
-      "locator": "apps/api/src/sync-transport.ts:1002"
+      "locator": "apps/api/src/sync-transport.ts:1001"
     },
     {
       "method": "POST",
       "path": "/api/v1/account-claims/execute",
       "matchPath": "/api/v1/account-claims/execute",
-      "locator": "apps/api/src/sync-transport.ts:1118"
+      "locator": "apps/api/src/sync-transport.ts:1117"
     },
     {
       "method": "GET",
       "path": "/api/v1/account-claims/:planId",
       "matchPath": "/api/v1/account-claims/{}",
-      "locator": "apps/api/src/sync-transport.ts:1207"
+      "locator": "apps/api/src/sync-transport.ts:1206"
     },
     {
       "method": "POST",
       "path": "/api/v1/sync/exit-plan",
       "matchPath": "/api/v1/sync/exit-plan",
-      "locator": "apps/api/src/sync-transport.ts:1242"
+      "locator": "apps/api/src/sync-transport.ts:1241"
     },
     {
       "method": "POST",
@@ -51361,19 +51708,19 @@
       "method": "GET",
       "path": "/api/v1/workflows/candidates/plugin-resolutions",
       "matchPath": "/api/v1/workflows/candidates/plugin-resolutions",
-      "locator": "apps/api/src/workflow-plugin-resolutions.ts:161"
+      "locator": "apps/api/src/workflow-plugin-resolutions.ts:158"
     },
     {
       "method": "GET",
       "path": "/api/v1/workflows/draft/validation",
       "matchPath": "/api/v1/workflows/draft/validation",
-      "locator": "apps/api/src/workflows.ts:598"
+      "locator": "apps/api/src/workflows.ts:586"
     },
     {
       "method": "POST",
       "path": "/api/v1/workflows/revisions/pin",
       "matchPath": "/api/v1/workflows/revisions/pin",
-      "locator": "apps/api/src/workflows.ts:636"
+      "locator": "apps/api/src/workflows.ts:624"
     },
     {
       "method": "POST",
@@ -51433,13 +51780,13 @@
       "method": "GET",
       "path": "/api/v1/standard-plugins/installations/:id",
       "matchPath": "/api/v1/standard-plugins/installations/{}",
-      "locator": "packages/plugin-platform/src/standard-plugin-routes.ts:142"
+      "locator": "packages/plugin-platform/src/standard-plugin-routes.ts:151"
     },
     {
       "method": "POST",
       "path": "/api/v1/standard-plugins/packages/:id/code-approval",
       "matchPath": "/api/v1/standard-plugins/packages/{}/code-approval",
-      "locator": "packages/plugin-platform/src/standard-plugin-routes.ts:189"
+      "locator": "packages/plugin-platform/src/standard-plugin-routes.ts:198"
     },
     {
       "method": "GET",

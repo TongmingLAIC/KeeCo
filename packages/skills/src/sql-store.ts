@@ -400,7 +400,7 @@ export class SqlSkillStore implements SkillStore {
             tenantId
           ])
         ).rows[0];
-        if (!row) throw new SkillError('skill_not_found', 'Skill source state is unavailable');
+        if (!row) throw new SkillError('skill_not_found', '技能来源状态不可用。');
         return fence(
           [
             {
@@ -541,7 +541,7 @@ export class SqlSkillStore implements SkillStore {
           },
           advance(record.tenantId)
         ])
-        .catch(draftConflict('Skill draft changed before this save'));
+        .catch(draftConflict('保存前技能草稿已变化。'));
       return;
     }
     await this.engine
@@ -592,7 +592,7 @@ export class SqlSkillStore implements SkillStore {
   ): Promise<{ revision: SkillRevisionRecord; action: 'created' | 'skipped' }> {
     return this.engine.transact(async (tx) => {
       const row = await this.holdSkill(tx, input.tenantId, input.skillId);
-      if (!row) throw new SkillError('skill_not_found', 'skill not found');
+      if (!row) throw new SkillError('skill_not_found', '未找到此技能。');
       const skill = toSkill(row);
       if (input.expectedDraft) {
         const expected = input.expectedDraft;
@@ -617,15 +617,15 @@ export class SqlSkillStore implements SkillStore {
           JSON.stringify(skill.name) !== JSON.stringify(expected.name) ||
           JSON.stringify(skill.description) !== JSON.stringify(expected.description)
         )
-          throw new SkillError('skill_conflict', 'Confirmed Skill draft changed');
+          throw new SkillError('skill_conflict', '已确认的技能草稿已变化。');
       }
       if (skill.status !== 'active')
-        throw new SkillError('skill_archived', 'archived skills accept no new revisions');
+        throw new SkillError('skill_archived', '已归档的技能不能再创建新版本。');
       if (
         input.expectedLatestRevisionId !== undefined &&
         skill.latestRevisionId !== input.expectedLatestRevisionId
       )
-        throw new SkillError('skill_conflict', 'Skill latest revision changed');
+        throw new SkillError('skill_conflict', '技能最新版本已变化。');
       if (
         input.skipIfLatestDigest !== undefined &&
         skill.latestRevisionDigest === input.skipIfLatestDigest &&
@@ -731,7 +731,7 @@ export class SqlSkillStore implements SkillStore {
           input.revisionId
         ])
       ).rows[0];
-      if (!owner) throw new SkillError('revision_not_found', 'revision not found');
+      if (!owner) throw new SkillError('revision_not_found', '未找到此版本。');
       await tx.lock(skillLockKey(input.tenantId, String(owner['skill_id'])));
       const held = (
         await tx.query(

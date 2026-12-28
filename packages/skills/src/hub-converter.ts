@@ -7,10 +7,10 @@ import { parseAgentSkill } from '@keeco/imports';
 export function parseCommunitySkill(bytes: Uint8Array) {
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
-  if (!match) throw new Error('SKILL.md requires YAML frontmatter');
+  if (!match) throw new Error('SKILL.md 需要 YAML frontmatter。');
   const document = parseDocument(match[1]!, { uniqueKeys: true });
   if (document.errors.length || document.warnings.length)
-    throw new Error('Invalid skill frontmatter');
+    throw new Error('技能 frontmatter 无效。');
   const metadata: unknown = document.toJS({ maxAliasCount: 32 });
   const name = z.object({ name: z.string().min(1).max(64) }).parse(metadata).name;
   return parseAgentSkill(bytes, name);

@@ -22,7 +22,7 @@ export const admissionDigest = (value: unknown): string =>
 function unverified(): never {
   throw new AgentPlatformError(
     'agent_approval_unverified',
-    'This approval has no matching server validation batch; request validation and publish a new revision.'
+    '此审批没有对应的服务端校验记录，请重新校验并发布新版本。'
   );
 }
 

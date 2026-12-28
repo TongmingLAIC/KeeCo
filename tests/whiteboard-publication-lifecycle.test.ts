@@ -83,7 +83,7 @@ it.each(['disposal', 'unexpected'] as const)(
         });
         expect(response.statusCode).toBe(500);
         expect(response.json()).toMatchObject({
-          error: { code: 'INTERNAL_ERROR', message: 'Request could not be completed' }
+          error: { code: 'INTERNAL_ERROR', message: '服务暂时异常，请稍后重试。' }
         });
         expect(response.body).not.toContain('private byte-store');
         return;

@@ -487,7 +487,7 @@ describe('host control listener over a unix socket', () => {
       );
       await assert.rejects(
         () => provider.rotate({ keyId: 'master_3', key: new Uint8Array(16) }),
-        /32 bytes/u
+        /32 字节/
       );
     } finally {
       await provider.close();

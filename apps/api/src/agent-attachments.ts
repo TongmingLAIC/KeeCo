@@ -345,7 +345,7 @@ export function registerAgentAttachmentRoutes(
           'Agent attachments require the Document attachment plane.'
         );
       }
-      return fail(reply, request, 404, 'document_not_found', 'Attachment not found.');
+      return fail(reply, request, 404, 'document_not_found', '未找到该附件。');
     }
     reply.header('cache-control', 'no-store');
     return viewOf(request, actor, attachment);
@@ -361,7 +361,7 @@ export function registerAgentAttachmentRoutes(
     }
     const attachment = await readAttachment(actor, attachmentId);
     if (attachment === null) {
-      return fail(reply, request, 404, 'document_not_found', 'Attachment not found.');
+      return fail(reply, request, 404, 'document_not_found', '未找到该附件。');
     }
     let parsed: import('@keeco/document/portable').AttachmentTextExtraction | undefined;
     if (!isTextual(attachment.mediaType) && options.extractAttachmentText) {
@@ -430,7 +430,7 @@ export function registerAgentAttachmentRoutes(
     }
     const attachment = await readAttachment(actor, attachmentId);
     if (attachment === null) {
-      return fail(reply, request, 404, 'document_not_found', 'Attachment not found.');
+      return fail(reply, request, 404, 'document_not_found', '未找到该附件。');
     }
     // Retry is idempotent for text types (extraction is deterministic);
     // binary formats honestly stay pending until P14 adapters land.

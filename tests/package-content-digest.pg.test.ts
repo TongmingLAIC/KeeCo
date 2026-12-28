@@ -78,7 +78,7 @@ describePg('migration 0149 content_digest seal', () => {
     // Sealing addresses (tenant, package): another tenant's store view does
     // not find the row, so it cannot seal it either.
     await expect(store.sealContentDigest('tenant-b', 'pkg-1', 'c'.repeat(64))).rejects.toThrow(
-      /not found/
+      /未找到插件包/
     );
     // The import digest and the content digest remain distinct domains.
     expect(sealed?.digest).toBe(`sha256:${'a'.repeat(64)}`);
@@ -88,7 +88,7 @@ describePg('migration 0149 content_digest seal', () => {
     const { pool } = await freshSchema();
     const store = pgPluginPlatformStore(pool);
     await expect(store.sealContentDigest('tenant-a', 'absent', 'd'.repeat(64))).rejects.toThrow(
-      /not found/
+      /未找到插件包/
     );
   });
 

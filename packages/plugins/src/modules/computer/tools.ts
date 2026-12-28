@@ -376,6 +376,6 @@ export function createComputerUseToolAccess(service: ComputerUseService): ToolIn
 }
 
 function requireResource(resourceId: string | undefined): string {
-  if (!resourceId) throw new Error('computer_resource_required: open a computer resource first');
+  if (!resourceId) throw new Error('computer_resource_required: 请先打开一个计算机资源。');
   return resourceIdSchema.parse(resourceId);
 }

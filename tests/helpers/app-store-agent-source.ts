@@ -363,20 +363,20 @@ export function agentStoreSourceContract(
       };
       await expect(
         w.source.publish({ ...input, owner: { kind: 'account', id: newEntityId() } })
-      ).rejects.toThrow('cannot transfer');
+      ).rejects.toThrow('发布不能转移来源所有权。');
       await w.lifecycle.revokeRelease({
         tenantId: w.scope.tenantId,
         releaseId: fresh.release.id,
         reasonCode: 'incoming-source-revoked',
         actor: w.scope.userId
       });
-      await expect(w.source.publish(input)).rejects.toThrow('revoked');
+      await expect(w.source.publish(input)).rejects.toThrow('已被撤销');
       await w.edit('Current publisher authority is separate');
       const authorizedSource = await w.release();
       w.deny();
       await expect(
         w.source.publish({ ...input, release: authorizedSource.release })
-      ).rejects.toThrow('authoring');
+      ).rejects.toThrow('编写权限');
       expect((await w.catalog.getItem(w.owner, before.item.id))!.head.versionId).toBeNull();
       expect(await w.catalog.listVersions(w.owner, before.item.id)).toHaveLength(1);
     } finally {
@@ -579,7 +579,7 @@ export function agentStoreSourceContract(
           release: imported.release,
           visibility: 'owner'
         })
-      ).rejects.toThrow('external source verification');
+      ).rejects.toThrow('外部来源校验');
       const accepted = await w.source.publish({
         principal: w.principal,
         owner: w.owner,
@@ -653,7 +653,7 @@ export function agentStoreSourceContract(
           release,
           visibility: 'public'
         })
-      ).rejects.toThrow('cannot transfer');
+      ).rejects.toThrow('发布不能转移来源所有权。');
       await expect(
         w.source.publish({
           principal: { ...w.principal, accountId: newEntityId() },
@@ -661,11 +661,11 @@ export function agentStoreSourceContract(
           release,
           visibility: 'owner'
         })
-      ).rejects.toThrow('authoring');
+      ).rejects.toThrow('编写权限');
       w.deny();
       await expect(
         w.source.publish({ principal: w.principal, owner: w.owner, release, visibility: 'owner' })
-      ).rejects.toThrow('authoring');
+      ).rejects.toThrow('编写权限');
       expect(
         (await w.catalog.listItems(w.owner, 'agent')).filter((item) => item.owner.id === w.owner.id)
       ).toEqual([]);
@@ -706,7 +706,7 @@ export function agentStoreSourceContract(
       await expect(w.management.createPlan(w.owner, input, testHost)).rejects.toThrow();
       await expect(
         w.source.revalidate(w.owner, [{ itemId: receipt.item.id, versionId: receipt.version.id }])
-      ).rejects.toThrow('revoked');
+      ).rejects.toThrow('已被撤销');
       expect(
         await w.source.publish({
           principal: w.principal,
@@ -776,7 +776,7 @@ export function agentStoreSourceContract(
           release: built.release,
           visibility: 'owner'
         })
-      ).rejects.toThrow('revoked');
+      ).rejects.toThrow('已被撤销');
       expect(
         (await w.catalog.listItems(w.owner, 'agent')).filter((item) => item.owner.id === w.owner.id)
       ).toEqual([]);
@@ -847,14 +847,14 @@ export function agentStoreSourceContract(
         reasonCode: 'source-revoked',
         actor: w.scope.userId
       });
-      await expect(w.management.createPlan(consumer, input, testHost)).rejects.toThrow('revoked');
+      await expect(w.management.createPlan(consumer, input, testHost)).rejects.toThrow('已被撤销');
       await expect(
         w.management.control(consumer, committed.installation.id, {
           action: 'enable',
           expectedRevision: disabled.installation.controlRevision,
           idempotencyKey: 'enable-after-revoke'
         })
-      ).rejects.toThrow('revoked');
+      ).rejects.toThrow('已被撤销');
       expect(await w.management.commit(consumer, plan.id, 'foreign-install')).toEqual(committed);
     } finally {
       await w.close();
@@ -897,10 +897,10 @@ export function agentStoreSourceContract(
           },
           testHost
         )
-      ).rejects.toThrow('revoked');
+      ).rejects.toThrow('已被撤销');
       await expect(
         w.source.revalidate(w.owner, [{ itemId: receipt.item.id, versionId: receipt.version.id }])
-      ).rejects.toThrow('revoked');
+      ).rejects.toThrow('已被撤销');
     } finally {
       vi.restoreAllMocks();
       await w.close();

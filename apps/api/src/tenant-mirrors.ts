@@ -23,7 +23,7 @@ export function registerTenantMirrorRoutes(
     const actor = resolveActor(request);
     if (!actor) {
       reply.code(401).send({
-        error: { code: 'authentication_required', message: 'Authentication is required.' }
+        error: { code: 'authentication_required', message: '请先登录。' }
       });
       return null;
     }
@@ -34,7 +34,7 @@ export function registerTenantMirrorRoutes(
     reply.code(501).send({
       error: {
         code: 'business_operation_not_implemented',
-        message: 'This business operation is not implemented.'
+        message: '当前部署未提供此功能，请在支持该功能的环境中操作。'
       }
     });
 
@@ -55,7 +55,7 @@ export function registerTenantMirrorRoutes(
     return reply.code(501).send({
       error: {
         code: 'business_operation_not_implemented',
-        message: 'This business operation is not implemented.'
+        message: '当前部署未提供此功能，请在支持该功能的环境中操作。'
       }
     });
   });
@@ -75,7 +75,7 @@ export function registerTenantMirrorRoutes(
     return reply.code(501).send({
       error: {
         code: 'business_operation_not_implemented',
-        message: 'This business operation is not implemented.'
+        message: '当前部署未提供此功能，请在支持该功能的环境中操作。'
       }
     });
   });
@@ -98,7 +98,7 @@ export function registerTenantMirrorRoutes(
   const fleetUnavailable = async (request: FastifyRequest, reply: FastifyReply) => {
     if (!(await requireActor(request, reply))) return reply;
     return reply.code(503).send({
-      error: { code: 'sandbox_fleet_unavailable', message: 'No fleet adapter composed.' }
+      error: { code: 'sandbox_fleet_unavailable', message: '当前部署未组合沙箱集群适配器。' }
     });
   };
   app.get('/api/v1/sandboxes', fleetUnavailable);
@@ -107,21 +107,21 @@ export function registerTenantMirrorRoutes(
     await requireActor(request, reply);
     if (reply.sent) return reply;
     return reply.code(503).send({
-      error: { code: 'sandbox_fleet_unavailable', message: 'No fleet adapter composed.' }
+      error: { code: 'sandbox_fleet_unavailable', message: '当前部署未组合沙箱集群适配器。' }
     });
   });
   app.post('/api/v1/sandboxes/fleet/dry-run', async (request, reply) => {
     await requireActor(request, reply);
     if (reply.sent) return reply;
     return reply.code(503).send({
-      error: { code: 'sandbox_fleet_unavailable', message: 'No fleet adapter composed.' }
+      error: { code: 'sandbox_fleet_unavailable', message: '当前部署未组合沙箱集群适配器。' }
     });
   });
   app.post('/api/v1/sandboxes/repair/preview', async (request, reply) => {
     await requireActor(request, reply);
     if (reply.sent) return reply;
     return reply.code(503).send({
-      error: { code: 'sandbox_fleet_unavailable', message: 'No fleet adapter composed.' }
+      error: { code: 'sandbox_fleet_unavailable', message: '当前部署未组合沙箱集群适配器。' }
     });
   });
 
@@ -137,7 +137,7 @@ export function registerTenantMirrorRoutes(
     return reply.code(501).send({
       error: {
         code: 'business_operation_not_implemented',
-        message: 'This business operation is not implemented.'
+        message: '当前部署未提供此功能，请在支持该功能的环境中操作。'
       }
     });
   });
@@ -147,7 +147,7 @@ export function registerTenantMirrorRoutes(
     return reply.code(501).send({
       error: {
         code: 'business_operation_not_implemented',
-        message: 'This business operation is not implemented.'
+        message: '当前部署未提供此功能，请在支持该功能的环境中操作。'
       }
     });
   });

@@ -71,19 +71,19 @@ export class LocalResourceHandoff {
         const rows = await deps.store.localResource(actor.tenantId, actor.userId, deps.kind, id);
         for (const { record, owner } of rows) {
           if (owner.role === 'source' && write && frozen.has(record.phase))
-            fail('Resource authority is frozen or sealed');
+            fail('资源授权已冻结或封存。');
           if (
             owner.role === 'target' &&
             record.phase !== 'aborted' &&
             (!['target-active', 'completed'].includes(record.phase) || record.supersededBy)
           )
-            fail('Resource authority is not active here');
+            fail('此处的资源授权未生效。');
         }
         // Historical HTTP handoff records also fence the original owner, even without a new peer binding.
         if (write)
           for (const r of await deps.store.listByResource(actor.tenantId, deps.kind, id)) {
             if (r.source.nodeId === deps.nodeId() && frozen.has(r.phase))
-              fail('Resource authority is frozen or sealed');
+              fail('资源授权已冻结或封存。');
           }
       },
       (actor, ids) => deps.store.localResourceIds(actor.tenantId, actor.userId, deps.kind, ids)
@@ -104,8 +104,7 @@ export class LocalResourceHandoff {
           const owner = await deps.store.localOwner(record.transferId);
           if (record.resourceKind !== this.deps.kind) return [];
           if (owner?.role !== 'target') {
-            if (record.target.nodeId === deps.nodeId())
-              return fail('No verified local target preparation');
+            if (record.target.nodeId === deps.nodeId()) return fail('没有经过验证的本地目标准备。');
             return [];
           }
           return resources.activation(
@@ -132,7 +131,7 @@ export class LocalResourceHandoff {
       record.manifest?.pendingIntents.length ||
       record.manifest?.deletions.length
     )
-      return fail('Unsupported resource manifest');
+      return fail('不支持的资源清单。');
     return entries[0].digest!;
   }
   private coordinator(owner?: Owner) {
@@ -196,7 +195,7 @@ export class LocalResourceHandoff {
     targetNodeId: string
   ): Promise<{ record: HandoffRecord; snapshot: string }> {
     const nodeId = this.deps.nodeId();
-    if (!nodeId || targetNodeId === nodeId) return fail('Invalid handoff target');
+    if (!nodeId || targetNodeId === nodeId) return fail('无效的移交目标。');
     const policy = await this.deps.governance.verify({
       tenantId: owner.tenantId,
       resourceKind: this.deps.kind,
@@ -205,7 +204,7 @@ export class LocalResourceHandoff {
       manifest: buildManifest({ governance: { policyRevision: 0, source: owner.grantId } })
     });
     if (!policy.allowed)
-      throw new SyncError('sync_governance_stale', 409, policy.reason ?? 'Migration denied');
+      throw new SyncError('sync_governance_stale', 409, policy.reason ?? '迁移被拒绝。');
     // Reads use the original owner and cannot resolve another local user's document by UUID alone.
     await this.deps.read(owner, resourceId);
     const records = await this.deps.store.localResource(
@@ -223,7 +222,7 @@ export class LocalResourceHandoff {
     const coordinator = this.coordinator(owner);
     if (!record) {
       if (records.some((row) => row.owner.role === 'source' && sealed.has(row.record.phase)))
-        return fail('Resource authority was already sealed out');
+        return fail('资源授权已被封存移出。');
       record = await coordinator.request({
         transferId: newEntityId(),
         tenantId: owner.tenantId,
@@ -241,7 +240,7 @@ export class LocalResourceHandoff {
         target: { nodeId: targetNodeId, epoch: 0 }
       });
     }
-    if (record.target.nodeId !== targetNodeId) return fail('Handoff target differs');
+    if (record.target.nodeId !== targetNodeId) return fail('移交目标不一致。');
     if (record.phase === 'requested') record = await coordinator.validate(record.transferId);
     if (record.phase === 'validated') record = await coordinator.freeze(record.transferId);
     const snapshot = await this.resources.snapshot(
@@ -268,7 +267,7 @@ export class LocalResourceHandoff {
           governance: { policyRevision: policy.policyRevision, source: owner.grantId }
         })
       });
-    if (this.snapshotDigest(record) !== digest(snapshot)) return fail('Frozen resource changed');
+    if (this.snapshotDigest(record) !== digest(snapshot)) return fail('已冻结的资源发生了变化。');
     return { record, snapshot };
   }
   async stage(owner: Owner, record: HandoffRecord, snapshot: string): Promise<HandoffRecord> {
@@ -284,7 +283,7 @@ export class LocalResourceHandoff {
       ].includes(record.phase) ||
       this.snapshotDigest(record) !== digest(snapshot)
     )
-      return fail('Resource snapshot does not match handoff');
+      return fail('资源快照与移交记录不匹配。');
     const described = this.deps.describe(owner, record.resourceId, snapshot);
     const comparable = (entries: readonly HandoffManifestEntry[]) =>
       entries.map((e) => [e.resourceId, e.version, e.digest, e.disposition, e.note ?? null]);
@@ -292,7 +291,7 @@ export class LocalResourceHandoff {
       JSON.stringify(comparable(record.manifest!.entries.slice(1))) !==
       JSON.stringify(comparable(described.dependencies ?? []))
     )
-      return fail('Resource dependency manifest differs');
+      return fail('资源依赖清单不一致。');
     const local = await this.resources.coordinate(owner, record.resourceId, async () => {
       const existing = await this.deps.store.read(record.transferId);
       if (existing) {
@@ -310,7 +309,7 @@ export class LocalResourceHandoff {
           existing.source.nodeId !== record.source.nodeId ||
           existing.target.nodeId !== record.target.nodeId
         )
-          return fail('Handoff binding conflict');
+          return fail('移交绑定冲突。');
         if (existing.activation) return existing;
       } else {
         await this.resources.assertVacant(owner, record.resourceId);
@@ -337,9 +336,9 @@ export class LocalResourceHandoff {
   }
   async seal(transferId: string): Promise<{ record: HandoffRecord; proof: HandoffProof }> {
     const record = await this.deps.store.read(transferId);
-    if (!record) return fail('Handoff not found');
+    if (!record) return fail('未找到移交记录。');
     const owner = await this.deps.store.localOwner(transferId);
-    if (!owner || owner.role !== 'source') return fail('Not the source owner');
+    if (!owner || owner.role !== 'source') return fail('不是源所有者。');
     const decision = await this.deps.governance.verify({
       tenantId: owner.tenantId,
       resourceKind: record.resourceKind,
@@ -348,11 +347,7 @@ export class LocalResourceHandoff {
       manifest: record.manifest!
     });
     if (!decision.allowed || decision.policyRevision < record.manifest!.governance.policyRevision)
-      throw new SyncError(
-        'sync_governance_stale',
-        409,
-        decision.reason ?? 'Migration policy changed'
-      );
+      throw new SyncError('sync_governance_stale', 409, decision.reason ?? '迁移策略已变更。');
     const coordinator = this.coordinator(owner);
     if (record.phase === 'snapshot-ready') await coordinator.prepare(transferId);
     if (sealed.has(record.phase)) return { record, proof: await coordinator.proof(transferId) };
@@ -381,7 +376,7 @@ export class LocalResourceHandoff {
       !source.sealed ||
       !sealed.has(source.phase)
     )
-      return fail('Unproven source seal');
+      return fail('源封存未经验证。');
     if (local.phase === 'target-prepared') {
       await store.update(local.transferId, local.revision, (r) => ({
         ...r,
@@ -393,14 +388,14 @@ export class LocalResourceHandoff {
   }
   async complete(transferId: string, proof: HandoffProof): Promise<HandoffRecord> {
     const owner = await this.deps.store.localOwner(transferId);
-    if (!owner) return fail('Handoff owner unavailable');
+    if (!owner) return fail('移交所有者不可用。');
     const coordinator = this.coordinator(owner);
     await coordinator.activate(transferId, proof);
     return coordinator.complete(transferId);
   }
   async abort(transferId: string): Promise<HandoffRecord> {
     const owner = await this.deps.store.localOwner(transferId);
-    if (!owner) return fail('Handoff owner unavailable');
+    if (!owner) return fail('移交所有者不可用。');
     const result = await this.coordinator(owner).abort(transferId, 'explicit-cancellation');
     if (owner.role === 'target') await this.resources.discard(owner, transferId);
     return result;

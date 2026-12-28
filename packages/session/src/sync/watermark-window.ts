@@ -106,7 +106,7 @@ export class SyncWatermarkWindow {
       throw new SyncError(
         'sync_scope_mismatch',
         400,
-        'maxTransactionDurationMs must be a non-negative finite number'
+        'maxTransactionDurationMs 必须是非负有限数字。'
       );
     this.maxTransactionDurationMs = duration;
     this.clock = options.clock ?? (() => Promise.resolve(Date.now()));
@@ -143,9 +143,9 @@ const clockUnreadable = (detail: unknown): SyncError =>
   new SyncError(
     'sync_gap',
     502,
-    `Database clock is unreadable (${String(
+    `数据库时钟不可读（${String(
       detail instanceof Error ? detail.message : detail
-    )}); refusing to guess a sync horizon`
+    )}），拒绝猜测同步时间边界。`
   );
 
 /** PostgreSQL clock: the database's own transaction-independent instant. */

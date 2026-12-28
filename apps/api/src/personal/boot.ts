@@ -658,7 +658,7 @@ export async function composeBoot(d: Entry) {
               return {
                 ok: false,
                 reason: 'credential_revoked',
-                message: 'Peer task authorization unavailable'
+                message: '对端任务授权暂不可用。'
               };
             }
             return revalidate(claim);

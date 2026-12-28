@@ -65,7 +65,7 @@ export interface CandidateConfigurationServiceOptions {
 function unresolvedDependency(id: string): never {
   throw new AgentPlatformError(
     'deployment_dependency_unresolved',
-    `Dependency "${id}" did not resolve to its exact revision.`
+    `依赖 "${id}" 未解析到其确切修订版本。`
   );
 }
 
@@ -120,19 +120,16 @@ function candidateConfigurationPluginPin(
 function mapPluginGateError(error: unknown): never {
   if (error instanceof AgentPlatformError) {
     if (error.code === 'plugin_provider_revoked')
-      throw new AgentPlatformError(
-        'plugin_provider_revoked',
-        'Plugin provider revision has been revoked.'
-      );
+      throw new AgentPlatformError('plugin_provider_revoked', '插件提供方修订版本已撤销。');
     if (error.code === 'plugin_operation_not_allowed')
       throw new AgentPlatformError(
         'plugin_permission_contracted',
-        'Plugin provider no longer allows the resolved operations.'
+        '插件提供方不再允许已解析的操作。'
       );
   }
   throw new AgentPlatformError(
     'plugin_provider_schema_drift',
-    'Plugin provider digest or schema no longer matches the resolution.'
+    '插件提供方摘要或架构已不再与解析结果匹配。'
   );
 }
 
@@ -162,7 +159,7 @@ export class CandidateConfigurationService {
     if (agentId === '' || candidateId === '')
       throw new AgentPlatformError(
         'candidate_configuration_target_invalid',
-        'Agent and candidate are required.'
+        '必须提供智能体和候选版本。'
       );
     const result = await this.resolveClosure(actor, agentId, candidateId);
     const { resolution: stored } =
@@ -170,7 +167,7 @@ export class CandidateConfigurationService {
     if (stored.closureDigest !== result.closureDigest)
       throw new AgentPlatformError(
         'candidate_configuration_binding_conflict',
-        'Candidate is already bound to a different resolved configuration closure.'
+        '候选版本已绑定到其他已解析的配置闭包。'
       );
     return stored;
   }
@@ -188,7 +185,7 @@ export class CandidateConfigurationService {
     if (!value || value.agentId !== agentId.trim())
       throw new AgentPlatformError(
         'candidate_configuration_not_found',
-        'Candidate configuration resolution was not found.'
+        '未找到候选版本的配置解析结果。'
       );
     return value;
   }
@@ -201,14 +198,11 @@ export class CandidateConfigurationService {
   ): Promise<CandidateConfigurationResolutionRecord> {
     const candidate = await this.store.getCandidate(actor.tenantId, candidateId);
     if (!candidate || candidate.agentId !== agentId || candidate.tenantId !== actor.tenantId)
-      throw new AgentPlatformError('agent_candidate_not_found', 'candidate not found');
+      throw new AgentPlatformError('agent_candidate_not_found', '未找到候选版本。');
     const spec = candidate.canonicalSpec;
     const artifact = await this.store.getCandidateArtifactRevision(actor.tenantId, candidate.id);
     if (!artifact)
-      throw new AgentPlatformError(
-        'artifact_revision_not_found',
-        'Candidate artifact revision was not found.'
-      );
+      throw new AgentPlatformError('artifact_revision_not_found', '未找到候选版本的产物修订版本。');
 
     if (artifact.sourceKind === 'native') verifyNativeCandidate(candidate, artifact);
     const pluginPins = await this.resolveConfigurationPlugins(actor, candidate);
@@ -221,7 +215,7 @@ export class CandidateConfigurationService {
           if (!this.models)
             throw new AgentPlatformError(
               'candidate_configuration_resolvers_unavailable',
-              'Model revision resolver unavailable.'
+              '模型修订版本解析服务暂不可用。'
             );
           const resolution = await this.models.resolveModelRevision(actor, dependency);
           if (
@@ -261,7 +255,7 @@ export class CandidateConfigurationService {
           if (!this.dependencies)
             throw new AgentPlatformError(
               'candidate_configuration_resolvers_unavailable',
-              'Skill/agent dependency revision resolver unavailable.'
+              '技能或智能体依赖修订版本解析服务暂不可用。'
             );
           const pin = await this.dependencies.resolveDependencyRevision(actor, dependency);
           if (
@@ -280,7 +274,7 @@ export class CandidateConfigurationService {
     if (!artifactBound)
       throw new AgentPlatformError(
         'candidate_configuration_artifact_missing',
-        'Candidate configuration requires an exact artifact dependency.'
+        '候选版本配置需要精确的产物依赖。'
       );
     return newCandidateConfigurationResolution({
       tenantId: actor.tenantId,
@@ -314,13 +308,10 @@ export class CandidateConfigurationService {
       )
         throw new AgentPlatformError(
           'plugin_resolution_identity_mismatch',
-          'Plugin resolution is not bound to the candidate configuration.'
+          '插件解析结果未绑定到候选版本配置。'
         );
       if (byBinding.has(resolution.bindingId))
-        throw new AgentPlatformError(
-          'plugin_resolution_duplicate',
-          'Plugin binding has more than one resolution.'
-        );
+        throw new AgentPlatformError('plugin_resolution_duplicate', '插件绑定包含多个解析结果。');
       byBinding.set(resolution.bindingId, resolution);
     }
     const requirements = new Map(
@@ -347,7 +338,7 @@ export class CandidateConfigurationService {
       if (!provider)
         throw new AgentPlatformError(
           'plugin_provider_revision_not_found',
-          'Plugin provider revision was not found.'
+          '未找到插件提供方修订版本。'
         );
       try {
         assertProviderGate(resolution, provider);
@@ -360,7 +351,7 @@ export class CandidateConfigurationService {
     if (byBinding.size !== 0)
       throw new AgentPlatformError(
         'plugin_resolution_unreferenced',
-        'Candidate contains plugin resolutions that are not declared by its snapshot.'
+        '候选版本包含其快照未声明的插件解析结果。'
       );
     return pins;
   }

@@ -214,7 +214,7 @@ export class ConstructionService {
   private adapterFor(source: ConstructionSource): SourceAdapter {
     const adapter = adapterForKind(source.kind);
     if (!adapter || adapter.kind !== source.kind || adapter.version !== source.version) {
-      return invalid('construction_source_invalid', 'construction source adapter is unavailable');
+      return invalid('construction_source_invalid', '构建来源适配器暂不可用。');
     }
     return adapter;
   }
@@ -225,22 +225,22 @@ export class ConstructionService {
   ): Promise<{ run: ConstructionRun; replayed: boolean }> {
     const agentId = command.agentId.trim();
     if (agentId === '' || command.expectedDraftVersion <= 0) {
-      invalid('construction_invalid', 'construction agent and expected draft version are required');
+      invalid('construction_invalid', '必须提供构建智能体和期望草稿版本。');
     }
     const idempotencyKey = command.idempotencyKey.trim();
     if (idempotencyKey === '' || idempotencyKey.length > 256) {
-      invalid('construction_invalid', 'idempotency key is required (≤256 chars)');
+      invalid('construction_invalid', '缺少幂等键（不超过 256 个字符）。');
     }
     // Legacy normalizeConstructionSourceRequest: the native envelope is
     // validated without a spec (materialized from the draft below).
     let sourceRequest: ConstructionSource;
     if (command.source.kind === 'native') {
       if (command.source.version !== 'native/v1') {
-        invalid('construction_source_invalid', 'native construction source envelope is invalid');
+        invalid('construction_source_invalid', '原生构建来源信封无效。');
       }
       const draftForNative = await this.store.getDraft(actor.tenantId, agentId);
       if (!draftForNative) {
-        throw new AgentPlatformError('agent_draft_not_found', 'draft not found');
+        throw new AgentPlatformError('agent_draft_not_found', '未找到草稿。');
       }
       sourceRequest = {
         kind: 'native',
@@ -270,18 +270,15 @@ export class ConstructionService {
     );
     if (replay) {
       if (replay.idempotencyFingerprint !== fingerprint) {
-        conflict(
-          'construction_idempotency_conflict',
-          'idempotency key is already used for a different construction'
-        );
+        conflict('construction_idempotency_conflict', '幂等键已用于其他构建。');
       }
       return { run: replay, replayed: true };
     }
 
     const draft = await this.store.getDraft(actor.tenantId, agentId);
-    if (!draft) throw new AgentPlatformError('agent_draft_not_found', 'draft not found');
+    if (!draft) throw new AgentPlatformError('agent_draft_not_found', '未找到草稿。');
     if (draft.version !== command.expectedDraftVersion) {
-      conflict('construction_draft_version_conflict', 'construction draft version has changed');
+      conflict('construction_draft_version_conflict', '构建草稿版本已变化。');
     }
 
     const now = this.now();
@@ -310,10 +307,7 @@ export class ConstructionService {
 
     const coordinator = this.options.coordinator;
     if (!coordinator) {
-      throw new AgentPlatformError(
-        'construction_unavailable',
-        'construction execution coordinator is unavailable'
-      );
+      throw new AgentPlatformError('construction_unavailable', '构建执行协调服务暂不可用。');
     }
     coordinator.dispatch(`construction:${actor.tenantId}:${run.id}`, () =>
       this.executeConstruction(actor.tenantId, run.id)
@@ -329,7 +323,7 @@ export class ConstructionService {
   ): Promise<ConstructionRun> {
     const run = await this.store.getConstructionRun(tenantId, runId.trim());
     if (!run || run.agentId !== agentId.trim()) {
-      throw new AgentPlatformError('construction_not_found', 'construction run not found');
+      throw new AgentPlatformError('construction_not_found', '未找到构建任务。');
     }
     return run;
   }
@@ -341,13 +335,13 @@ export class ConstructionService {
     limit: number
   ): Promise<ConstructionRunSummary[]> {
     if (agentId.trim() === '' || limit < 1 || limit > 100) {
-      invalid('construction_invalid', 'construction list parameters are invalid');
+      invalid('construction_invalid', '构建列表参数无效。');
     }
     const agent = await this.store.getAgent(tenantId, agentId.trim());
-    if (!agent) throw new AgentPlatformError('agent_not_found', 'agent not found');
+    if (!agent) throw new AgentPlatformError('agent_not_found', '未找到此智能体。');
     if (sourceKind !== undefined && sourceKind !== '') {
       if (!['native', 'git', 'template'].includes(sourceKind)) {
-        invalid('construction_source_invalid', 'construction source kind is invalid');
+        invalid('construction_source_invalid', '构建来源类型无效。');
       }
     }
     return this.store.listConstructionRuns(tenantId, agentId.trim(), {
@@ -384,8 +378,7 @@ export class ConstructionService {
   ): Promise<ConstructionSource> {
     const run = await this.getConstruction(tenantId, agentId, runId);
     const input = await this.store.getConstructionInput(run.tenantId, run.id);
-    if (!input)
-      throw new AgentPlatformError('construction_not_found', 'construction input not found');
+    if (!input) throw new AgentPlatformError('construction_not_found', '未找到构建输入。');
     return input.source;
   }
 
@@ -399,7 +392,7 @@ export class ConstructionService {
       const run = await this.store.beginConstructionRun(tenantId, runId, this.now());
       const input = await this.store.getConstructionInput(tenantId, runId);
       if (!input) {
-        throw new AgentPlatformError('construction_not_found', 'construction input not found');
+        throw new AgentPlatformError('construction_not_found', '未找到构建输入。');
       }
       const execution: ConstructionExecution = { run, input, fenceToken: run.fenceToken };
       await this.processExecution(execution);
@@ -493,10 +486,7 @@ export class ConstructionService {
           return;
         }
         default:
-          throw new AgentPlatformError(
-            'construction_execution_conflict',
-            'construction status cannot be executed'
-          );
+          throw new AgentPlatformError('construction_execution_conflict', '当前构建状态无法执行。');
       }
     }
   }
@@ -512,7 +502,7 @@ export class ConstructionService {
         conversion.report.adapterKind !== execution.input.source.kind ||
         conversion.report.adapterVersion !== execution.input.source.version
       ) {
-        invalid('construction_source_invalid', 'source_schema_invalid: adapter identity mismatch');
+        invalid('construction_source_invalid', 'source_schema_invalid: 适配器标识不匹配。');
       }
       return { conversion, outputDigest: constructionConversionDigest(conversion) };
     } catch (error) {
@@ -615,13 +605,13 @@ export class ConstructionService {
     }
     const locked = await this.store.getConstructionRun(execution.run.tenantId, execution.run.id);
     if (!locked || locked.fenceToken !== execution.fenceToken) {
-      conflict('construction_execution_conflict', 'construction execution fence has changed');
+      conflict('construction_execution_conflict', '构建执行栅栏已变化。');
     }
     const { revision: persisted } = await this.store.createOrGetArtifactRevision(revision);
     if (persisted.revisionDigest !== revision.revisionDigest) {
       conflict(
         'source_snapshot_binding_conflict',
-        'artifact_revision_binding_conflict: artifact build digest is already bound to different evidence'
+        'artifact_revision_binding_conflict: 产物构建摘要已绑定到其他证据。'
       );
     }
     await this.store.insertConstructionArtifactBinding({
@@ -750,27 +740,21 @@ export class ConstructionService {
       conversion.report.adapterVersion !== execution.input.source.version ||
       !candidateEligible(conversion)
     ) {
-      invalid(
-        'construction_candidate_ineligible',
-        'construction output is not eligible for a candidate'
-      );
+      invalid('construction_candidate_ineligible', '构建输出不符合创建候选版本的条件。');
     }
     let canonical: CanonicalSpec;
     try {
       canonical = canonicalizeSpec(conversion.spec);
     } catch {
-      return invalid(
-        'construction_candidate_ineligible',
-        'construction canonical output is inconsistent'
-      );
+      return invalid('construction_candidate_ineligible', '构建规范输出不一致。');
     }
     if (canonical.digest !== conversion.canonicalDigest) {
-      invalid('construction_candidate_ineligible', 'construction canonical output is inconsistent');
+      invalid('construction_candidate_ineligible', '构建规范输出不一致。');
     }
     const normalizedSpec = agentSpecSchema.parse(JSON.parse(canonical.json));
 
     const draft = await this.store.getDraft(execution.run.tenantId, execution.run.agentId);
-    if (!draft) throw new AgentPlatformError('agent_draft_not_found', 'draft not found');
+    if (!draft) throw new AgentPlatformError('agent_draft_not_found', '未找到草稿。');
     if (draft.version !== execution.input.baseDraftVersion) {
       await this.blockDraftConflict(execution, outputDigest, now);
       return { draftDrift: true };
@@ -801,7 +785,7 @@ export class ConstructionService {
     await this.store.persistConstructionConversion({ output, resolutionItems: [] });
 
     const agent = await this.store.getAgent(execution.run.tenantId, execution.run.agentId);
-    if (!agent) throw new AgentPlatformError('agent_not_found', 'agent not found');
+    if (!agent) throw new AgentPlatformError('agent_not_found', '未找到此智能体。');
     const bindings = await this.resolveWorkflowBindings(
       execution.run.tenantId,
       agent.boundWorkflowId,
@@ -855,10 +839,7 @@ export class ConstructionService {
         execution.run.id
       );
       if (!revision) {
-        throw new AgentPlatformError(
-          'construction_unavailable',
-          'artifact revision is missing for a built source'
-        );
+        throw new AgentPlatformError('construction_unavailable', '已构建的来源缺少产物修订版本。');
       }
       await this.store.insertCandidateArtifactBinding(
         newCandidateArtifactBinding(candidate, revision, now)
@@ -982,10 +963,9 @@ export class ConstructionService {
 
   private async lockedRun(execution: ConstructionExecution): Promise<ConstructionRun> {
     const locked = await this.store.getConstructionRun(execution.run.tenantId, execution.run.id);
-    if (!locked)
-      throw new AgentPlatformError('construction_not_found', 'construction run not found');
+    if (!locked) throw new AgentPlatformError('construction_not_found', '未找到构建任务。');
     if (locked.fenceToken !== execution.fenceToken) {
-      conflict('construction_execution_conflict', 'construction execution fence has changed');
+      conflict('construction_execution_conflict', '构建执行栅栏已变化。');
     }
     return locked;
   }
@@ -1010,10 +990,7 @@ export class ConstructionService {
     };
     const { snapshot } = await this.store.createOrGetSourceSnapshot(requested);
     if (!sameSourceSnapshotBinding(snapshot, requested, true)) {
-      conflict(
-        'source_snapshot_binding_conflict',
-        'source snapshot digest is already bound to different provenance'
-      );
+      conflict('source_snapshot_binding_conflict', '来源快照摘要已绑定到其他来源信息。');
     }
     return snapshot;
   }
@@ -1093,7 +1070,7 @@ export class ConstructionService {
       if (!release) {
         throw new AgentPlatformError(
           'construction_unavailable',
-          'workflow_production_binding_unavailable: no active Workflow release for the binding'
+          'workflow_production_binding_unavailable: 绑定没有生效的工作流发布版本。'
         );
       }
       const revision = await this.store.getWorkflowRevision(tenantId, release.revisionId);
@@ -1107,7 +1084,7 @@ export class ConstructionService {
       ) {
         return conflict(
           'source_snapshot_binding_conflict',
-          'workflow_production_binding_mismatch: bound Workflow release does not match its immutable revision'
+          'workflow_production_binding_mismatch: 绑定的工作流发布版本与其不可变修订版本不匹配。'
         );
       }
       return {
@@ -1135,7 +1112,7 @@ export class ConstructionService {
       ) {
         return conflict(
           'source_snapshot_binding_conflict',
-          'workflow_dependency_revision_mismatch: Workflow dependency does not match its immutable revision'
+          'workflow_dependency_revision_mismatch: 工作流依赖与其不可变修订版本不匹配。'
         );
       }
       const binding = await resolveLatest(
@@ -1152,7 +1129,7 @@ export class ConstructionService {
         ) {
           conflict(
             'source_snapshot_binding_conflict',
-            'workflow_production_binding_conflict: Workflow dependencies resolve to conflicting immutable releases'
+            'workflow_production_binding_conflict: 工作流依赖解析到冲突的不可变发布版本。'
           );
         }
         continue;

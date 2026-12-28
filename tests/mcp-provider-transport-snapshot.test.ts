@@ -148,13 +148,15 @@ it.each([
 ])('rejects changed stdio identity even if a caller keeps an old digest: %j', (patch) => {
   const { provider, resolution } = records();
   const drifted = { ...provider, mcp: { ...stdio, ...patch } };
-  expect(() => assertProviderGate(resolution, drifted)).toThrow('Plugin MCP identity drifted');
-  expect(() => encodePluginProviderRevisionSnapshot(drifted)).toThrow('digest does not match');
+  expect(() => assertProviderGate(resolution, drifted)).toThrow('插件 MCP 身份已偏离解析结果。');
+  expect(() => encodePluginProviderRevisionSnapshot(drifted)).toThrow(
+    '插件提供方修订版本摘要与内容不匹配。'
+  );
 });
 
 it('rejects switching transports under an existing seal', () => {
   const { provider, resolution } = records();
   expect(() =>
     assertProviderGate(resolution, { ...provider, mcp: legacy.provider.persisted.mcp })
-  ).toThrow('Plugin MCP identity drifted');
+  ).toThrow('插件 MCP 身份已偏离解析结果。');
 });

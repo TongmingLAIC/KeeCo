@@ -177,7 +177,7 @@ export class LocalPeerDelegation {
             return {
               outcome: 'refused',
               reason: 'missing_service',
-              message: 'Execution unavailable'
+              message: '执行服务暂不可用。'
             };
           return agent.submit(input, context);
         }
