@@ -182,7 +182,7 @@ describe('native memory context authority', () => {
           }
         }
       )
-    ).rejects.toThrow('owner mismatch');
+    ).rejects.toThrow('记忆上下文所有者不匹配。');
     expect(source.readMaterials).not.toHaveBeenCalled();
   });
 
@@ -193,7 +193,9 @@ describe('native memory context authority', () => {
       ...(await read(request)),
       scope: { kind: 'resource', tenantId: 'foreign', userId: 'user', sessionId: null }
     });
-    await expect(readAgentMemory(source, { principal, scope })).rejects.toThrow('scope mismatch');
+    await expect(readAgentMemory(source, { principal, scope })).rejects.toThrow(
+      '记忆材料作用域不匹配。'
+    );
     state.allowed = false;
     await expect(readAgentMemory(source, { principal, scope })).rejects.toThrow(
       'membership revoked'

@@ -240,7 +240,7 @@ describe('project context contributor', () => {
         scope: { tenantId: 'foreign', workspaceId: 'workspace' },
         sessionId: 'linked'
       })
-    ).rejects.toThrow('scope');
+    ).rejects.toThrow('项目上下文作用域与提交主体不匹配。');
     expect(source).not.toHaveBeenCalled();
   });
 
