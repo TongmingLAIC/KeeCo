@@ -7,6 +7,7 @@ import {
   bubblewrapArguments,
   hasBubblewrap
 } from '../packages/execution-plane/src/shell-sandbox-linux.js';
+import { executionPolicy } from '../packages/plugins/src/composition/execution-policy.js';
 import type { ExecutionGrant } from '../packages/plugins/src/modules/execution.js';
 
 const protectedNames = Object.freeze([
@@ -90,7 +91,7 @@ describe('bubblewrapArguments protected bind mounts', () => {
     });
   });
 
-  it('resolves symlinked protected entries to target type and skips dangling or out-of-sandbox links', async () => {
+  it('masks canonical targets once and skips dangling or out-of-sandbox links', async () => {
     const { base, root, scratch, owner } = await makeWorkspace();
     const extraDir = join(root, 'sub');
     await mkdir(extraDir, { recursive: true });
@@ -108,6 +109,7 @@ describe('bubblewrapArguments protected bind mounts', () => {
     const outsideLink = join(root, 'credentials.json');
     await symlink('real-ssh', symlinkDir);
     await symlink('shared-secret', symlinkFile);
+    await symlink('shared-secret', join(root, '.env.local'));
     await symlink('/nonexistent/keeco-missing-npmrc', danglingLink);
     await symlink(outsideSecret, outsideLink);
 
@@ -127,15 +129,100 @@ describe('bubblewrapArguments protected bind mounts', () => {
     const binds = roBindTargets(sandbox.args);
     expect(binds).toContainEqual({
       source: join(owner, 'denied', 'directory'),
-      target: symlinkDir
+      target: join(root, 'real-ssh')
     });
     expect(binds).toContainEqual({
       source: join(owner, 'denied', 'file'),
-      target: symlinkFile
+      target: join(root, 'shared-secret')
     });
-    expect(binds.some((b) => b.target === danglingLink)).toBe(false);
-    expect(binds.some((b) => b.target === outsideLink)).toBe(false);
     expect(binds.filter((b) => b.target === join(extraDir, '.env'))).toHaveLength(1);
+    expect(binds.filter((b) => b.source.startsWith(join(owner, 'denied')))).toHaveLength(3);
+  });
+
+  it('does not mask a link ancestor, a mounted root or its parent', async () => {
+    const { root, scratch, owner } = await makeWorkspace();
+    const extra = join(root, 'shared', 'data');
+    const nested = join(root, 'project', 'nested');
+    await mkdir(extra, { recursive: true });
+    await mkdir(nested, { recursive: true });
+    await symlink('.', join(root, '.git'));
+    await symlink('..', join(nested, '.env'));
+    await symlink('shared/data', join(root, '.ssh'));
+    await symlink('shared', join(root, 'credentials'));
+
+    const sandbox = await bubblewrapArguments({
+      grant: makeGrant(root, { directories: [{ path: extra, access: 'read' }] }),
+      scratch,
+      owner,
+      node: process.execPath,
+      cwd: root,
+      argv: ['/bin/true'],
+      proxyPort: undefined,
+      env: {}
+    });
+
+    expect(
+      roBindTargets(sandbox.args).some((b) => b.source.startsWith(join(owner, 'denied')))
+    ).toBe(false);
+  });
+
+  it('maps canonical targets under a symlinked workspace mount path', async () => {
+    const { base, root, scratch, owner } = await makeWorkspace();
+    const linkedRoot = join(base, 'linked-root');
+    await symlink(root, linkedRoot);
+    await writeFile(join(root, 'shared-secret'), 'SECRET=1\n');
+    await symlink('shared-secret', join(root, '.env'));
+
+    const sandbox = await bubblewrapArguments({
+      grant: makeGrant(linkedRoot),
+      scratch,
+      owner,
+      node: process.execPath,
+      cwd: linkedRoot,
+      argv: ['/bin/true'],
+      proxyPort: undefined,
+      env: {}
+    });
+
+    const binds = roBindTargets(sandbox.args);
+    expect(binds).toContainEqual({
+      source: join(owner, 'denied', 'file'),
+      target: join(linkedRoot, 'shared-secret')
+    });
+  });
+
+  it('prunes protected descendants inside a directory masked via symlink under production policy', async () => {
+    const { root, scratch, owner } = await makeWorkspace();
+    const policy = executionPolicy.isolated(root, 1024 * 1024 * 1024);
+    await mkdir(join(root, 'a-real-ssh'), { recursive: true });
+    await writeFile(join(root, 'a-real-ssh', 'id_rsa'), 'PRIVATE');
+    await writeFile(join(root, 'a-real-ssh', 'cert.pem'), 'CERT');
+    await mkdir(join(root, 'a-real-ssh-public'), { recursive: true });
+    await writeFile(join(root, 'a-real-ssh-public', 'id_rsa'), 'OTHER');
+    await mkdir(join(root, 'z-real-ssh'), { recursive: true });
+    await writeFile(join(root, 'z-real-ssh', 'id_rsa'), 'PRIVATE');
+    await symlink('a-real-ssh', join(root, '.aws'));
+    await symlink('z-real-ssh', join(root, '.ssh'));
+
+    const sandbox = await bubblewrapArguments({
+      grant: policy,
+      scratch,
+      owner,
+      node: process.execPath,
+      cwd: root,
+      argv: ['/bin/true'],
+      proxyPort: undefined,
+      env: {}
+    });
+
+    const deniedBinds = roBindTargets(sandbox.args).filter((b) =>
+      b.source.startsWith(join(owner, 'denied'))
+    );
+    expect(deniedBinds).toEqual([
+      { source: join(owner, 'denied', 'directory'), target: join(root, 'a-real-ssh') },
+      { source: join(owner, 'denied', 'directory'), target: join(root, 'z-real-ssh') },
+      { source: join(owner, 'denied', 'file'), target: join(root, 'a-real-ssh-public', 'id_rsa') }
+    ]);
   });
 
   describe.skipIf(process.platform !== 'linux' || !hasBubblewrap())(
@@ -157,7 +244,7 @@ describe('bubblewrapArguments protected bind mounts', () => {
         await symlink(outsideSecret, join(root, 'credentials.json'));
 
         const sandbox = await bubblewrapArguments({
-          grant: makeGrant(root),
+          grant: executionPolicy.isolated(root, 1024 * 1024 * 1024),
           scratch,
           owner,
           node: process.execPath,
