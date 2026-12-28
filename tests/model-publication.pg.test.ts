@@ -807,7 +807,7 @@ describePg('personal model publication revisions', () => {
           person.actor.tenantId,
           skillPin.revisionDigest
         )
-      ).rejects.toThrow('integrity failure');
+      ).rejects.toThrow('完整性校验失败');
 
       const updateProvider = (payload: Record<string, unknown>) =>
         app.inject({

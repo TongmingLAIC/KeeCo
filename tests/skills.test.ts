@@ -352,7 +352,7 @@ describe('canonical skill manifest', () => {
       })
     ).toThrowError(SkillError);
     expect(() => canonicalSkillManifest(v2Manifest('# x', SCHEMA_DIGEST_A))).toThrowError(
-      /invalid|duplicate|closure/i
+      /无效|重复|闭包/
     );
     expect(() =>
       canonicalSkillManifest({

@@ -372,7 +372,7 @@ it('assembles a host Bundle with the original Loader and fences reads/writes aft
     );
     await expect(
       service.componentBinding({ ...actor, subjectId: newEntityId() }, installation.id, 'host')
-    ).rejects.toThrow('authorized');
+    ).rejects.toThrow('当前账号无权执行此操作。');
 
     releaseGate = new Promise<void>((resolve) => {
       finishRelease = resolve;

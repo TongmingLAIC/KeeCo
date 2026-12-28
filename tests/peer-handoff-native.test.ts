@@ -79,7 +79,7 @@ it('migrates document authority over real pinned TLS, resumes a lost seal respon
   );
   await expect(
     a.runtime.runtime.context.document.store.readDocument(target, documentId, 0)
-  ).rejects.toThrow('not active');
+  ).rejects.toThrow('此处的资源授权未生效。');
   await b.command('revoke-grant', { pairingId, grantId: grant.id });
   await expect(execute('receive')).rejects.toThrow('peer_grant_unavailable');
   grant = await b.command<PeerGrantView>('grant', {
@@ -121,7 +121,7 @@ it('migrates document authority over real pinned TLS, resumes a lost seal respon
       proposals: [],
       receipt: { key: 'stale-write', digest: documentDigest(content), response: {} }
     })
-  ).rejects.toThrow('frozen or sealed');
+  ).rejects.toThrow('资源授权已冻结或封存。');
   await b.command('revoke-grant', { pairingId, grantId: grant.id });
   await expect(execute('receive')).rejects.toThrow('peer_grant_unavailable');
   const updated = Buffer.from('target continues version history');

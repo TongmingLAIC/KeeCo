@@ -61,7 +61,7 @@ it('moves complete memory versions under the original ID into an independently a
     });
     const prepared = await a.handoff.prepare(a.owner, first.id, b.nodeId);
     await expect(a.core.forget(a.principal, { commandId: 'late', scope: a.scope })).rejects.toThrow(
-      'frozen or sealed'
+      '资源授权已冻结或封存。'
     );
     await b.handoff.stage(b.owner, prepared.record, prepared.snapshot);
     expect(await b.core.current(b.principal, b.scope)).toBeNull();

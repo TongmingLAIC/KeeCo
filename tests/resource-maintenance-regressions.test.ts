@@ -60,7 +60,7 @@ it('refuses bytes before exceeding shared storage and upload reservations', asyn
         yield Buffer.from('no');
       })()
     )
-  ).rejects.toThrow('capacity');
+  ).rejects.toThrow('产物存储或上传容量超出上限。');
   gate.resolve();
   await first;
   await expect(
@@ -70,7 +70,7 @@ it('refuses bytes before exceeding shared storage and upload reservations', asyn
         yield Buffer.alloc(11);
       })()
     )
-  ).rejects.toThrow('resource limit');
+  ).rejects.toThrow('产物上传超出资源限制。');
   await a.close();
   await b.close();
 });

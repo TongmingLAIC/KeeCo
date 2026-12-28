@@ -154,7 +154,7 @@ it('persists standard Skill ownership and fences admission while sealed SQLite r
     expect(
       (await skills.service.getRevision(actor.tenantId, acquisition.resourceId!)).revoked
     ).toBe(false);
-    await expect(skills.owner.acquire(context)).rejects.toThrow('released');
+    await expect(skills.owner.acquire(context)).rejects.toThrow('标准技能获取已被释放。');
     await db.query("UPDATE agent_runs SET status='succeeded' WHERE id=?", [runId]);
     expect(await standard.reconcileTransitions()).toMatchObject({ completed: 1, failed: [] });
     expect((await standard.inspect(actor, active.id)).installation.observedState).toBe(
@@ -163,7 +163,7 @@ it('persists standard Skill ownership and fences admission while sealed SQLite r
     expect(
       (await skills.service.getRevision(actor.tenantId, acquisition.resourceId!)).revoked
     ).toBe(true);
-    await expect(skills.owner.acquire(context)).rejects.toThrow('released');
+    await expect(skills.owner.acquire(context)).rejects.toThrow('标准技能获取已被释放。');
   } finally {
     await db.close();
     await rm(root, { recursive: true, force: true });

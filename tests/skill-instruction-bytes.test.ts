@@ -243,7 +243,7 @@ describe('skill instruction bytes: artifact-plane resource authorization (round-
       })
     ).rejects.toMatchObject({
       code: 'skill_bytes_missing',
-      message: expect.stringContaining('upload the bytes through the artifact plane')
+      message: expect.stringContaining('通过产物存储上传内容')
     });
     expect(a.record.digest).toBe(sha256Digest(bytes));
   });
@@ -321,7 +321,7 @@ describe('skill instruction bytes: artifact-plane resource authorization (round-
       })
     ).rejects.toMatchObject({
       code: 'skill_bytes_missing',
-      message: expect.stringContaining('declares')
+      message: expect.stringContaining('声明为')
     });
   });
 
@@ -332,7 +332,7 @@ describe('skill instruction bytes: artifact-plane resource authorization (round-
     await plane.artifacts.remove(TENANT_A, document.artifactId!);
     await expect(plane.skills.readInstruction(TENANT_A, revisionId)).rejects.toMatchObject({
       code: 'skill_bytes_missing',
-      message: expect.stringContaining('a content digest alone authorizes nothing')
+      message: expect.stringContaining('仅有内容摘要无法授权')
     });
   });
 
@@ -363,7 +363,7 @@ describe('skill instruction bytes: artifact-plane resource authorization (round-
     plane.blobs.blobs.set(artifact!.blobKey!, encoder.encode('# seal NE\n'));
     await expect(plane.skills.readInstruction(TENANT_A, revisionId)).rejects.toMatchObject({
       code: 'skill_bytes_missing',
-      message: expect.stringContaining('do not match the sealed digest')
+      message: expect.stringContaining('与封存摘要不匹配')
     });
   });
 
@@ -406,7 +406,7 @@ describe('skill instruction bytes: artifact-plane resource authorization (round-
     blobs.blobs.set(record.blobKey!, encoder.encode('x'.repeat(96)));
     await expect(skills.readInstruction(TENANT_A, revision.id)).rejects.toMatchObject({
       code: 'skill_bytes_missing',
-      message: expect.stringContaining('stream aborted at')
+      message: expect.stringContaining('字节处中止')
     });
     expect(blobs.counts.pulls).toBe(6); // 5 within the limit + the one that crossed it
     expect(blobs.counts.pulls).toBeLessThan(12); // 96/8 chunks were available — never drained
@@ -502,7 +502,7 @@ describe('skill instruction bytes: artifact-plane resource authorization (round-
     });
     await expect(skills.readInstruction(TENANT_A, v2.id)).rejects.toMatchObject({
       code: 'skill_bytes_missing',
-      message: expect.stringContaining('no artifact byte port')
+      message: expect.stringContaining('未接入产物字节端口')
     });
   });
 });
@@ -763,7 +763,7 @@ describe('skill instruction reads: bounded proof/open/close and first-cause lock
     const error = (await pending.catch((caught) => caught)) as SkillError;
     expect(error).toBeInstanceOf(SkillError);
     expect(error.code).toBe('skill_read_timeout'); // NOT success
-    expect(error.message).toContain('did not confirm'); // unconfirmed, honestly reported
+    expect(error.message).toContain('未确认'); // unconfirmed, honestly reported
     expect(plane.blobs.counts.pulls).toBeGreaterThan(0); // the bytes had fully arrived
     expect(plane.blobs.counts.closes).toBe(1); // the close WAS issued once
     expect(error.cleanup).toBeDefined();

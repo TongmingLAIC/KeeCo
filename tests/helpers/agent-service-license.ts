@@ -368,9 +368,9 @@ export function serviceLicenseContract(make: () => Promise<LicenseWorld>) {
       const [next, receipt] = pair;
       expect(next.terms.forms).toEqual(['a2a']);
       expect(next.supersedes?.id).toBe(old.id);
-      await expect(w.store.insertServiceLicense(next)).rejects.toThrow('atomic receipt');
+      await expect(w.store.insertServiceLicense(next)).rejects.toThrow('替换需要原子回执。');
       await expect(w.store.insertServiceLicenseRevocation(receipt)).rejects.toThrow(
-        'atomic receipt'
+        '替换需要原子回执。'
       );
       const { contentDigest: _digest, ...snapshot } = receipt;
       const broken = { ...snapshot, replacement: { ...snapshot.replacement!, id: newEntityId() } };

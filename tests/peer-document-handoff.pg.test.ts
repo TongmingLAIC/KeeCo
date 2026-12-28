@@ -95,9 +95,11 @@ it('commits PostgreSQL original-ID document authority with the original history 
       receipt: { key: 'edit', digest: documentDigest(content), response: { version: 2 } }
     });
     const prepared = await a.service.prepare(a.owner, id, b.nodeId);
-    await expect(write(a, 'frozen', 3)).rejects.toThrow('frozen or sealed');
+    await expect(write(a, 'frozen', 3)).rejects.toThrow('资源授权已冻结或封存。');
     await b.service.stage(b.owner, prepared.record, prepared.snapshot);
-    await expect(b.documents.readDocument(b.owner, id, 0)).rejects.toThrow('not active');
+    await expect(b.documents.readDocument(b.owner, id, 0)).rejects.toThrow(
+      '此处的资源授权未生效。'
+    );
     await expect(
       b.store.bindLocalOwner({
         ...b.owner,
@@ -139,7 +141,7 @@ it('commits PostgreSQL original-ID document authority with the original history 
     expect((await b.documents.readDocument(b.owner, id, 0)).version).toBe(2);
     expect((await b.documents.readProposal(b.owner, id, proposalId)).status).toBe('pending');
     expect((await b.documents.readReceipt(b.owner, id, 'edit')).response).toEqual({ version: 2 });
-    await expect(b.documents.readDocument(a.owner, id, 0)).rejects.toThrow('not found');
+    await expect(b.documents.readDocument(a.owner, id, 0)).rejects.toThrow('document: not found');
     expect(
       (
         await b.documents.commitBatch(b.owner, id, {
@@ -165,7 +167,7 @@ it('commits PostgreSQL original-ID document authority with the original history 
         proposals: [],
         receipt: { key: 'restart', digest: documentDigest(content), response: {} }
       })
-    ).rejects.toThrow('frozen or sealed');
+    ).rejects.toThrow('资源授权已冻结或封存。');
     expect((await b.pool.query('SELECT * FROM document_handoff_staging')).rowCount).toBe(0);
     expect(a.owner.accountId).not.toBe(b.owner.accountId);
   } finally {

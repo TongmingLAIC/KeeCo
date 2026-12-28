@@ -906,7 +906,7 @@ describe.skipIf(!chromiumReady)('WP05 Playwright provider (real browser)', () =>
       nodeId: newEntityId(),
       launchMode: 'attach' as const
     };
-    await expect(provider.open(spec, new AbortController().signal)).rejects.toThrow(/attach/);
+    await expect(provider.open(spec, new AbortController().signal)).rejects.toThrow(/附加端点/);
     await expect(
       provider.open(
         { ...spec, launchMode: 'isolated' as const, providerId: 'someone-else' },

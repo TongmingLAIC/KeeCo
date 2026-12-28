@@ -745,7 +745,7 @@ describe('skill hub REST surface (route contract, in-memory ports)', () => {
       payload: { skillId: 'skl_installed01', useKind: 'read' }
     });
     expect(refused.statusCode).toBe(400);
-    expect(refused.json().error.message).toContain('discovery');
+    expect(refused.json().error.message).toContain('发现记录');
     expect(h.acquisitions.state.calls.recordUse).toBe(0);
 
     const discovered = await h.app.inject({

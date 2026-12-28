@@ -85,15 +85,17 @@ it('moves full document authority atomically between independent owners and perm
         proposals: [],
         receipt: { key: 'late-write', digest: documentDigest(content), response: {} }
       });
-    await expect(forbidden()).rejects.toThrow('frozen or sealed');
+    await expect(forbidden()).rejects.toThrow('资源授权已冻结或封存。');
     expect(await a.service.prepare(a.owner, id, b.nodeId)).toEqual(prepared);
     await b.service.stage(b.owner, prepared.record, prepared.snapshot);
-    await expect(b.documents.readDocument(b.owner, id, 0)).rejects.toThrow('not active');
+    await expect(b.documents.readDocument(b.owner, id, 0)).rejects.toThrow(
+      '此处的资源授权未生效。'
+    );
     const sealed = await a.service.seal(prepared.record.transferId);
-    await expect(a.service.abort(sealed.record.transferId)).rejects.toThrow('cannot be aborted');
+    await expect(a.service.abort(sealed.record.transferId)).rejects.toThrow('无法中止');
     await expect(
       b.service.activate(b.owner, sealed.record, { ...sealed.proof, epoch: sealed.proof.epoch + 1 })
-    ).rejects.toThrow('Proof');
+    ).rejects.toThrow('证明与此移交不匹配。');
     expect(
       (await b.db.query('SELECT DISTINCT document_id FROM document_revisions')).rows
     ).toHaveLength(0);
@@ -133,9 +135,9 @@ it('moves full document authority atomically between independent owners and perm
     });
     expect(replay.replayed).toBe(true);
     expect(replay.receipt.response).toEqual({ version: 2 });
-    await expect(forbidden()).rejects.toThrow('frozen or sealed');
+    await expect(forbidden()).rejects.toThrow('资源授权已冻结或封存。');
     expect(a.owner.ownerId).not.toBe(b.owner.ownerId);
-    await expect(b.documents.readDocument(a.owner, id, 0)).rejects.toThrow('not found');
+    await expect(b.documents.readDocument(a.owner, id, 0)).rejects.toThrow('document: not found');
     const restoredDocuments = new SqliteDocumentStore(a.db);
     await restoredDocuments.initialize();
     const restoredHandoffs = await openSqliteHandoffStore(a.db);
@@ -152,7 +154,7 @@ it('moves full document authority atomically between independent owners and perm
         proposals: [],
         receipt: { key: 'restart-write', digest: documentDigest(content), response: {} }
       })
-    ).rejects.toThrow('frozen or sealed');
+    ).rejects.toThrow('资源授权已冻结或封存。');
     expect(
       (await b.db.query('SELECT transfer_id FROM document_handoff_staging')).rows
     ).toHaveLength(0);
@@ -162,7 +164,7 @@ it('moves full document authority atomically between independent owners and perm
         id,
         newEntityId()
       )
-    ).rejects.toThrow('already sealed out');
+    ).rejects.toThrow('资源授权已被封存移出。');
     const invalid = JSON.parse(prepared.snapshot);
     invalid.revisions[0].content = Buffer.from('tampered history').toString('base64');
     expect(() => documentHandoffState(b.owner, id, JSON.stringify(invalid))).toThrow(
@@ -178,7 +180,7 @@ it('moves full document authority atomically between independent owners and perm
       });
     const collision = await a.service.prepare(a.owner, collisionId, b.nodeId);
     await expect(b.service.stage(b.owner, collision.record, collision.snapshot)).rejects.toThrow(
-      'already owns this identity'
+      'document: target already owns this identity'
     );
     expect(Buffer.from((await b.documents.readDocument(b.owner, collisionId, 0)).content)).toEqual(
       content

@@ -154,7 +154,7 @@ const interruptCode = (guard: ReadGuard): 'skill_read_canceled' | 'skill_read_ti
   guard.cause() === 'deadline' ? 'skill_read_timeout' : 'skill_read_canceled';
 
 const interruptWord = (guard: ReadGuard): string =>
-  guard.cause() === 'deadline' ? 'cut off by its deadline' : 'canceled';
+  guard.cause() === 'deadline' ? '因超时被中止' : '已取消';
 
 function interruptError(
   entry: SkillAssetEntry,
@@ -164,7 +164,7 @@ function interruptError(
 ): SkillError {
   return new SkillError(
     interruptCode(guard),
-    `the read of ${entry.path} (revision ${revision.id}) was ${interruptWord(guard)} ${where}`
+    `读取 ${entry.path}（版本 ${revision.id}）时${interruptWord(guard)}，${where}`
   );
 }
 
@@ -359,8 +359,7 @@ export async function readInstructionDocument(input: {
   // released exactly once on every exit below.
   const guard = guardRead(input.signal, input.deadlineMs ?? SKILL_READ_DEADLINE_MS);
   try {
-    if (guard.signal.aborted)
-      throw interruptError(entry, revision, guard, 'before any byte was read');
+    if (guard.signal.aborted) throw interruptError(entry, revision, guard, '在读取任何字节之前');
     if (canonical.manifest.instructionTemplate !== undefined) {
       const text = canonical.manifest.instructionTemplate ?? '';
       if (sha256Digest(text) !== entry.contentDigest)
@@ -427,7 +426,7 @@ async function readEntryBytes(
     guard
   );
   if (proofBounded.kind === 'guard')
-    throw interruptError(entry, revision, guard, 'while proving the entry bytes');
+    throw interruptError(entry, revision, guard, '在校验入口字节期间');
   if (proofBounded.kind === 'error')
     throw new SkillError(
       'skill_bytes_missing',
@@ -460,9 +459,9 @@ async function readEntryBytes(
     guard
   );
   if (openBounded.kind === 'guard') {
-    const refused = interruptError(entry, revision, guard, 'while opening the entry bytes');
+    const refused = interruptError(entry, revision, guard, '在打开入口字节期间');
     refused.cleanup = {
-      resource: `late-opened byte reader of ${entry.path} (revision ${revision.id}, artifact ${proof.artifactId})`,
+      resource: `${entry.path} 的延迟打开字节读取器（版本 ${revision.id}，产物 ${proof.artifactId}）`,
       settled: openBounded.late.then((result) => {
         if (result.status === 'rejected') {
           // The owner refused the open past the bound: its own rejection is
@@ -480,8 +479,7 @@ async function readEntryBytes(
   if (openBounded.kind === 'error') {
     // An open that fails BECAUSE the read was canceled keeps the locked
     // cause (round-8); only a genuine owner failure is a bytes refusal.
-    if (guard.cause() !== null)
-      throw interruptError(entry, revision, guard, 'while opening the entry bytes');
+    if (guard.cause() !== null) throw interruptError(entry, revision, guard, '在打开入口字节期间');
     throw new SkillError(
       'skill_bytes_missing',
       `无法通过企业产物记录打开版本 ${revision.id} 的文件 ${entry.path}：${describeError(openBounded.error)}`
@@ -569,7 +567,7 @@ async function readEntryBytes(
   if (closeBounded.kind === 'guard') {
     closeUnconfirmed = true;
     closeWatch = {
-      resource: `byte source of ${entry.path} (revision ${revision.id})`,
+      resource: `${entry.path} 的字节源（版本 ${revision.id}）`,
       settled: closeBounded.late.then((result): { released: boolean; failure?: string } =>
         result.status === 'rejected'
           ? { released: false, failure: describeError(result.reason) }
@@ -582,14 +580,13 @@ async function readEntryBytes(
   if (closeUnconfirmed) {
     // Locked first cause stays primary (round-8); the unconfirmed release is
     // attached, never swallowed and never faked as released.
-    const unconfirmed =
-      '; its byte source release did not confirm within the read bound and stays tracked';
+    const unconfirmed = '；其字节源释放在读取时限内未确认，仍在跟踪中';
     const refused =
       failure instanceof SkillError
         ? new SkillError(failure.code, `${failure.message}${unconfirmed}`)
         : new SkillError(
             interruptCode(guard),
-            `the read of ${entry.path} (revision ${revision.id}) was ${interruptWord(guard)} before completion${unconfirmed}`
+            `读取 ${entry.path}（版本 ${revision.id}）在完成前${interruptWord(guard)}${unconfirmed}`
           );
     refused.cleanup = closeWatch!;
     throw refused;
@@ -605,15 +602,15 @@ async function readEntryBytes(
       failure !== null
         ? describeError(failure)
         : interrupted
-          ? `the read of ${entry.path} (revision ${revision.id}) was ${interruptWord(guard)}, and releasing its byte source failed`
-          : `the byte read of ${entry.path} (revision ${revision.id}) succeeded but its release failed`;
+          ? `读取 ${entry.path}（版本 ${revision.id}）时${interruptWord(guard)}，且释放其字节源失败`
+          : `${entry.path}（版本 ${revision.id}）的字节读取成功，但释放失败`;
     throw new SkillError(code, `${base}: ${describeError(closeFailure)}`);
   }
   if (failure !== null) throw failure;
   if (interrupted)
     throw new SkillError(
       interruptCode(guard),
-      `the read of ${entry.path} (revision ${revision.id}) was ${interruptWord(guard)} before completion; the byte source was released`
+      `读取 ${entry.path}（版本 ${revision.id}）在完成前${interruptWord(guard)}；字节源已释放`
     );
   if (exceeded)
     throw new SkillError(

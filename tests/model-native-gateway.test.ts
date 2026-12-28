@@ -363,7 +363,7 @@ describe('native gateway composition without shared database writes', () => {
       error: {
         code: 'model_protocol_mismatch',
         message:
-          'This model has no route for the requested API protocol. Use a model with a matching route or configure a supported route; retrying this request will not help.',
+          '该模型没有适用于所请求 API 协议的路由，请使用匹配路由的模型或配置受支持的路由，重试此请求无济于事。',
         details: {
           reason: 'protocol_mismatch',
           requiredProtocol: 'openai.responses',
@@ -400,7 +400,7 @@ describe('native gateway composition without shared database writes', () => {
     expect(result.statusCode).toBe(503);
     expect(result.json().error).toEqual({
       code: 'model_route_unavailable',
-      message: 'This model has no available route to an active provider.'
+      message: '该模型当前没有可用的提供方路由。'
     });
     expect(f.captured).toHaveLength(0);
   });

@@ -51,16 +51,16 @@ it('hands the original artifact identity to an independent account with atomic a
     ).record;
     const prepared = await a.handoff.prepare(a.owner, original.id, b.nodeId);
     await expect(a.artifacts.remove(a.owner.tenantId, original.id)).rejects.toThrow(
-      'frozen or sealed'
+      '资源授权已冻结或封存。'
     );
     await b.handoff.stage(b.owner, prepared.record, prepared.snapshot);
-    await expect(b.artifacts.get(b.owner.tenantId, original.id)).rejects.toThrow('not found');
+    await expect(b.artifacts.get(b.owner.tenantId, original.id)).rejects.toThrow('未找到该产物。');
     await b.handoff.stage(b.owner, prepared.record, prepared.snapshot);
     const sealed = await a.handoff.seal(prepared.record.transferId);
     await expect(
       b.handoff.activate(b.owner, sealed.record, { ...sealed.proof, epoch: sealed.proof.epoch + 1 })
     ).rejects.toThrow();
-    await expect(b.artifacts.get(b.owner.tenantId, original.id)).rejects.toThrow('not found');
+    await expect(b.artifacts.get(b.owner.tenantId, original.id)).rejects.toThrow('未找到该产物。');
     await b.handoff.activate(b.owner, sealed.record, sealed.proof);
     await a.handoff.complete(sealed.record.transferId, sealed.proof);
     await b.handoff.complete(sealed.record.transferId, sealed.proof);
@@ -75,9 +75,9 @@ it('hands the original artifact identity to an independent account with atomic a
       (await b.meta.storageUsage({ tenantId: b.owner.tenantId, createdBy: b.owner.userId })).bytes
     ).toBe(bytes.length);
     await expect(a.artifacts.remove(a.owner.tenantId, original.id)).rejects.toThrow(
-      'frozen or sealed'
+      '资源授权已冻结或封存。'
     );
-    await expect(a.handoff.abort(sealed.record.transferId)).rejects.toThrow('cannot be aborted');
+    await expect(a.handoff.abort(sealed.record.transferId)).rejects.toThrow('无法中止');
     await expect(
       b.handoff.prepare({ ...b.owner, userId: newEntityId() }, original.id, a.nodeId)
     ).rejects.toThrow();
@@ -90,11 +90,11 @@ it('hands the original artifact identity to an independent account with atomic a
     await b.handoff.complete(onward.record.transferId, onwardSeal.proof);
     await c.handoff.complete(onward.record.transferId, onwardSeal.proof);
     await expect(b.handoff.activate(b.owner, sealed.record, sealed.proof)).rejects.toThrow(
-      'superseded'
+      '后续移交取代了此链。'
     );
     await expect(b.artifacts.remove(b.owner.tenantId, original.id)).rejects.toThrow();
     await c.artifacts.remove(c.owner.tenantId, original.id);
-    await expect(c.artifacts.open(c.owner.tenantId, original.id)).rejects.toThrow('deleted');
+    await expect(c.artifacts.open(c.owner.tenantId, original.id)).rejects.toThrow('产物已删除。');
   } finally {
     for (const db of databases.reverse()) await db.close();
     await rm(root, { recursive: true, force: true });

@@ -46,7 +46,7 @@ export const workflowDigest = (value: unknown): string =>
     .digest('hex')}`;
 function requireText(value: unknown, name: string): string {
   if (typeof value !== 'string' || !value.trim() || value.length > 8192)
-    return refused('workflow_interaction_invalid', `${name} must be nonempty text`);
+    return refused('workflow_interaction_invalid', `${name} 必须是非空文本。`);
   return value;
 }
 export function projectNodeOutputs(request: GraphNodeRequest, value: GraphValue): GraphValue {
@@ -102,7 +102,7 @@ export class StoredWorkflowInteractions {
   }
   private async execution(tenantId: string, executionId: string) {
     const row = await this.store.execution(tenantId, executionId);
-    return row ?? refused('workflow_interaction_not_found', 'Execution not found');
+    return row ?? refused('workflow_interaction_not_found', '未找到此执行。');
   }
   private waitView(row: WorkflowWaitRecord, executionId: string): Record<string, unknown> {
     return {
@@ -153,7 +153,7 @@ export class StoredWorkflowInteractions {
       !Number.isSafeInteger(version) ||
       row.version !== version
     )
-      refused('workflow_interaction_conflict', 'Interaction version or status changed');
+      refused('workflow_interaction_conflict', '交互版本或状态已变化。');
   }
   private updated(
     row: WorkflowWaitRecord,
@@ -175,25 +175,25 @@ export class StoredWorkflowInteractions {
     for (let attempt = 0; attempt < 2; attempt++) {
       const row = await this.store.wait(tenantId, id);
       if (!row || row.run_id !== execution.runId)
-        return refused('workflow_interaction_not_found', 'Wait not found');
+        return refused('workflow_interaction_not_found', '未找到等待项。');
       if (
         row.node_kind === 'HumanApproval' ||
         (answer ? row.node_kind !== 'Question' : row.node_kind === 'Question')
       )
-        return refused('workflow_interaction_invalid', 'Use the matching decision/answer endpoint');
+        return refused('workflow_interaction_invalid', '请使用对应的审批决定或回答接口。');
       const payload = answer
         ? { answer: requireText(body.answer, 'answer') }
         : (body.payload ?? { signalKey: requireText(body.signalKey, 'signalKey') });
       const digest = workflowDigest(payload),
         key = answer ? digest : requireText(body.signalKey, 'signalKey');
       if (!answer && requireText(body.signalDigest, 'signalDigest') !== digest)
-        return refused('workflow_interaction_invalid', 'Signal digest does not match payload');
+        return refused('workflow_interaction_invalid', '信号摘要与载荷不匹配。');
       if (
         answer &&
         row.configuration.options?.length &&
         !row.configuration.options.includes((payload as { answer: string }).answer)
       )
-        return refused('workflow_interaction_invalid', 'Answer is outside the declared options');
+        return refused('workflow_interaction_invalid', '回答不在声明的选项内。');
       if (row.signal_key === key && row.signal_digest === digest)
         return this.waitView(row, executionId);
       const now = this.now();
@@ -209,7 +209,7 @@ export class StoredWorkflowInteractions {
       if (await this.store.updateWait(row, update, now))
         return this.waitView(this.updated(row, update, now), executionId);
     }
-    return refused('workflow_interaction_conflict', 'Wait changed during signal');
+    return refused('workflow_interaction_conflict', '发送信号期间等待项已变化。');
   }
   async decide(
     tenantId: string,
@@ -219,24 +219,24 @@ export class StoredWorkflowInteractions {
   ): Promise<Record<string, unknown>> {
     for (let attempt = 0; attempt < 2; attempt++) {
       const row = await this.store.wait(tenantId, taskId);
-      if (!row) return refused('workflow_interaction_not_found', 'Task not found');
+      if (!row) return refused('workflow_interaction_not_found', '未找到任务。');
       if (row.node_kind !== 'HumanApproval')
-        return refused('workflow_interaction_invalid', 'Not an approval task');
+        return refused('workflow_interaction_invalid', '该任务不是审批任务。');
       const config = row.configuration;
       if (!config.approverUserIds?.includes(userId))
-        return refused('workflow_interaction_forbidden', 'User is not a declared approver');
+        return refused('workflow_interaction_forbidden', '用户不是声明的审批人。');
       if (typeof body.approved !== 'boolean')
-        return refused('workflow_interaction_invalid', 'approved must be boolean');
+        return refused('workflow_interaction_invalid', 'approved 必须是布尔值。');
       const key = requireText(body.decisionKey, 'decisionKey'),
         digest = workflowDigest({ approved: body.approved });
       if (requireText(body.decisionDigest, 'decisionDigest') !== digest)
-        return refused('workflow_interaction_invalid', 'Decision digest mismatch');
+        return refused('workflow_interaction_invalid', '审批决定摘要不匹配。');
       const existing = row.decisions.find(
         (decision) => decision.userId === userId || decision.key === key
       );
       if (existing) {
         if (existing.userId !== userId || existing.key !== key || existing.digest !== digest)
-          return refused('workflow_interaction_conflict', 'Decision identity conflicts');
+          return refused('workflow_interaction_conflict', '审批决定身份冲突。');
         return this.humanView(row, row.execution_id);
       }
       const now = this.now();
@@ -259,7 +259,7 @@ export class StoredWorkflowInteractions {
       if (await this.store.updateWait(row, update, now))
         return this.humanView(this.updated(row, update, now), row.execution_id);
     }
-    return refused('workflow_interaction_conflict', 'Task changed during decision');
+    return refused('workflow_interaction_conflict', '审批期间任务已变化。');
   }
   private canAttest(call: WorkflowEffectRecord) {
     return (
@@ -286,7 +286,7 @@ export class StoredWorkflowInteractions {
       call.resolved_outcome ||
       (evidenceOnly && !this.canAttest(call))
     )
-      return refused('workflow_interaction_not_found', 'Unknown effect not found');
+      return refused('workflow_interaction_not_found', '未找到未知效果。');
     return {
       effectId: call.id,
       effectKey: call.id,
@@ -318,7 +318,7 @@ export class StoredWorkflowInteractions {
         { callId, generation: call.generation },
         true
       ));
-    if (!receipt) return refused('workflow_interaction_not_found', 'Attestation not found');
+    if (!receipt) return refused('workflow_interaction_not_found', '未找到证明。');
     return this.resolutionView(receipt, false, true);
   }
   async recordAttestation(
@@ -341,7 +341,7 @@ export class StoredWorkflowInteractions {
       key = requireText(body.resolutionKey, 'resolutionKey');
     const outcome = body.outcome;
     if (outcome !== 'confirmed_applied' && outcome !== 'confirmed_not_applied')
-      return refused('workflow_interaction_invalid', 'Invalid resolution outcome');
+      return refused('workflow_interaction_invalid', '解决结果无效。');
     const receiptRef = requireText(body.receiptRef, 'receiptRef'),
       reason = requireText(body.reason, 'reason'),
       result = body.result ?? null,
@@ -353,19 +353,16 @@ export class StoredWorkflowInteractions {
     )
       return refused(
         'workflow_interaction_invalid',
-        'Applied resolution needs result bytes matching receiptDigest'
+        '已应用的解决结果需要与 receiptDigest 匹配的结果数据。'
       );
     if (evidenceOnly && body.result !== undefined)
-      return refused(
-        'workflow_interaction_invalid',
-        'An attestation cannot supply an execution result'
-      );
+      return refused('workflow_interaction_invalid', '证明不能提供执行结果。');
     const intentDigest = workflowDigest(evidenceOnly ? { userId, body } : body);
     for (let attempt = 0; attempt < 2; attempt++) {
       const replay = await this.store.resolution(tenantId, execution.runId, { key }, evidenceOnly);
       if (replay) {
         if (replay.intent_digest !== intentDigest)
-          return refused('workflow_interaction_conflict', 'Resolution key conflicts');
+          return refused('workflow_interaction_conflict', '解决键冲突。');
         return this.resolutionView(replay, false, evidenceOnly);
       }
       const call = await this.store.effect(tenantId, execution.runId, callId);
@@ -382,10 +379,7 @@ export class StoredWorkflowInteractions {
       ) {
         // A concurrent writer may have committed this same key after our first lookup.
         if (attempt === 0) continue;
-        return refused(
-          'workflow_interaction_conflict',
-          'Effect identity, version or fence changed'
-        );
+        return refused('workflow_interaction_conflict', '效果身份、版本或栅栏已变化。');
       }
       const resolution: WorkflowEffectResolution = {
         tenant_id: tenantId,
@@ -407,7 +401,7 @@ export class StoredWorkflowInteractions {
       if (await this.store.insertResolution(call, resolution, evidenceOnly))
         return this.resolutionView(resolution, true, evidenceOnly);
     }
-    return refused('workflow_interaction_conflict', 'Resolution identity or effect changed');
+    return refused('workflow_interaction_conflict', '解决身份或效果已变化。');
   }
   private resolutionView(row: WorkflowEffectResolution, created: boolean, evidenceOnly: boolean) {
     return {
@@ -474,7 +468,7 @@ export class StoredWorkflowInteractions {
     // Never let a caller combine one execution's presentation ID with another Run's facts.
     const execution = await this.execution(tenantId, executionId);
     if (execution.runId !== runId)
-      return refused('workflow_interaction_not_found', 'Execution not found');
+      return refused('workflow_interaction_not_found', '未找到此执行。');
     const { waits, effects } = await this.store.observe(tenantId, runId, this.now());
     return {
       waits: waits

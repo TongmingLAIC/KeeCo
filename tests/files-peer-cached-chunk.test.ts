@@ -82,8 +82,8 @@ it('rechecks personal owner/source and read/peer policy for persisted handoff ch
       internal = (await put(owner.userId, false)).record,
       foreign = (await put(newEntityId(), true)).record;
     expect(await isPersonalFileArtifact(meta, owner, internal)).toBe(false);
-    await expect(read(owner, internal.id, async () => true)).rejects.toThrow('not found');
-    await expect(read(owner, foreign.id, async () => true)).rejects.toThrow('not found');
+    await expect(read(owner, internal.id, async () => true)).rejects.toThrow('未找到该产物。');
+    await expect(read(owner, foreign.id, async () => true)).rejects.toThrow('未找到该产物。');
     expect((await artifacts.get(owner.tenantId, internal.id)).id).toBe(internal.id);
     const grant = {
       id: owner.grantId,

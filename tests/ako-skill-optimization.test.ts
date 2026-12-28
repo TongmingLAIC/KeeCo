@@ -434,7 +434,7 @@ describe('@keeco/skills optimization', () => {
     });
     await Promise.resolve();
     expect(closed).toBe(false);
-    await expect(host.enter(async () => 'late')).rejects.toThrow('closing');
+    await expect(host.enter(async () => 'late')).rejects.toThrow('技能优化服务正在关闭。');
     release();
     expect(await operation).toBe('done');
     await disposal;
