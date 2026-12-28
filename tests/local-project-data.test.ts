@@ -585,5 +585,7 @@ it('rejects cached extraction lookup and completion when the Office host closes'
     })
   ).rejects.toThrow('office_unavailable');
   await closing;
-  await expect(office.withCachedFileText(async () => {})).rejects.toThrow('closed');
+  await expect(office.withCachedFileText(async () => {})).rejects.toThrow(
+    'Office Cordis 插件已关闭。'
+  );
 });

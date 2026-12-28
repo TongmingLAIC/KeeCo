@@ -128,7 +128,7 @@ describe('data: personal local service accounts store', () => {
         ctx.store.create(write('tenant-a', 'no-tx', owner), {
           directoryTx: 'identity-directory-tx'
         } as never)
-      ).rejects.toThrow('transaction handle required');
+      ).rejects.toThrow('SqlServiceAccountStore 需要事务句柄。');
     } finally {
       await ctx.cleanup();
     }

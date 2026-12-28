@@ -39,7 +39,7 @@ describe('resource cleanup confirmation', () => {
         if (++attempts === 1) throw Error('release failed');
       };
     });
-    await expect(ctx.fiber.dispose()).rejects.toThrow('cleanup failed');
+    await expect(ctx.fiber.dispose()).rejects.toThrow('Fiber 清理失败。');
     expect(released).toBe(1);
     expect(ctx.fiber.getEffects()).toHaveLength(1);
     await ctx.fiber.dispose();
@@ -55,7 +55,7 @@ describe('resource cleanup confirmation', () => {
         if (fail) throw Error('child');
       });
     });
-    await expect(root.fiber.dispose()).rejects.toThrow('cleanup failed');
+    await expect(root.fiber.dispose()).rejects.toThrow('Fiber 清理失败。');
     fail = false;
     await root.fiber.dispose();
   });
@@ -68,8 +68,8 @@ describe('resource cleanup confirmation', () => {
       attempts++;
       return gate.promise;
     });
-    await expect(root.fiber.dispose()).rejects.toThrow('cleanup failed');
-    await expect(root.fiber.dispose()).rejects.toThrow('cleanup failed');
+    await expect(root.fiber.dispose()).rejects.toThrow('Fiber 清理失败。');
+    await expect(root.fiber.dispose()).rejects.toThrow('Fiber 清理失败。');
     expect(attempts).toBe(1);
     gate.resolve();
     await root.fiber.dispose();

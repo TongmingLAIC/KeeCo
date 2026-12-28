@@ -84,7 +84,7 @@ describe('Cordis service and event namespaces', () => {
     };
     try {
       await left.ready;
-      await expect(left.context.fiber.restart()).rejects.toThrow('namespace root');
+      await expect(left.context.fiber.restart()).rejects.toThrow('不能重启命名空间根节点。');
       const raw = left.context.get('counter');
       expect(Object.keys(raw)).toEqual(['read']);
       expect(left.context.root.fiber.parent.get('hostCounter')).toBeUndefined();

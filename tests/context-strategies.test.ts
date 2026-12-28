@@ -105,7 +105,7 @@ describe('context strategy contract', () => {
         if (mode === 'duplicate') transcript.unshift(structuredClone(transcript[0]!));
         if (mode === 'changed') transcript[0]!.toolCalls![0]!.arguments = '{"changed":true}';
         await expect(ctx.agentContext.assemble({ ...source, transcript })).rejects.toThrow(
-          'unbound historical invocation'
+          '上下文策略返回了未绑定的历史调用。'
         );
       } finally {
         await fiber.dispose();
@@ -136,7 +136,9 @@ describe('context strategy contract', () => {
       expect(result.transcript[1]?.content).toBe('reference');
       expect(result.strategyVersion).toBe('fixture-1');
       remove();
-      await expect(ctx.agentContext.assemble(source)).rejects.toThrow('strategy unavailable');
+      await expect(ctx.agentContext.assemble(source)).rejects.toThrow(
+        '上下文策略不可用：fixture-v1'
+      );
     } finally {
       await fiber.dispose();
     }
@@ -163,7 +165,7 @@ describe('context strategy contract', () => {
           }
         });
         await expect(ctx.agentContext.assemble(request())).rejects.toThrow(
-          'unbound historical replacement'
+          '上下文策略返回了未绑定的历史替换内容。'
         );
       } finally {
         await fiber.dispose();
@@ -186,7 +188,7 @@ describe('context strategy contract', () => {
           return new Promise(() => {});
         }
       });
-      await expect(ctx.agentContext.assemble(request())).rejects.toThrow('timed out');
+      await expect(ctx.agentContext.assemble(request())).rejects.toThrow('上下文组装超时。');
       expect(signal?.aborted).toBe(true);
     } finally {
       await fiber.dispose();

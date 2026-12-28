@@ -545,7 +545,7 @@ describePg('whole account closure', { timeout: 60_000 }, () => {
       ).rowCount
     ).toBe(2);
     const unavailable = new PersonalSpaceCleanup(pool, null, null);
-    await expect(unavailable.runOnce()).rejects.toThrow('remains pending');
+    await expect(unavailable.runOnce()).rejects.toThrow('个人空间清理仍未完成。');
     const blobs = new InMemoryBlobStore();
     blobs.blobs.set('private/old', Buffer.from('private data'));
     blobs.staging.set('old-private-artifact', Buffer.from('staging'));

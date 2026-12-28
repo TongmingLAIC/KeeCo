@@ -439,7 +439,7 @@ describePg('P01c PostgreSQL service-account rehearsal', () => {
     };
     for (const bad of [null, undefined, {}, { gatewayKeyTx: 'forged' }]) {
       await expect(governedStore.insertKey(record, bad as never)).rejects.toThrow(
-        'transaction handle required'
+        'SqlGovernedKeyStore 需要事务句柄。'
       );
     }
   });

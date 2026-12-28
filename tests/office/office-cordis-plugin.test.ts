@@ -96,7 +96,9 @@ describe('Cordis Office plugin', () => {
       await fiber.dispose();
     }
     expect(office.released).toBe(true);
-    await expect(office.invoke(actor, 'capabilities', '{}', '')).rejects.toThrow('closed');
+    await expect(office.invoke(actor, 'capabilities', '{}', '')).rejects.toThrow(
+      'Office Cordis 插件已关闭。'
+    );
   });
 
   test('stops admission and waits for an in-flight call before disposal resolves', async () => {
@@ -122,7 +124,9 @@ describe('Cordis Office plugin', () => {
     });
     await Promise.resolve();
     expect(disposed).toBe(false);
-    await expect(office.invoke(actor, 'capabilities', '{}', '')).rejects.toThrow('closed');
+    await expect(office.invoke(actor, 'capabilities', '{}', '')).rejects.toThrow(
+      'Office Cordis 插件已关闭。'
+    );
     authorize(false);
     await expect(call).rejects.toThrow();
     await disposal;
@@ -207,7 +211,9 @@ describe('Cordis Office plugin', () => {
       createdAt: now,
       updatedAt: now
     };
-    await expect(activator.activate(pkg, installation)).rejects.toThrow('unavailable');
+    await expect(activator.activate(pkg, installation)).rejects.toThrow(
+      'Cordis Office 服务不可用。'
+    );
     const fiber = root.plugin(
       createOfficePlugin({
         store: new InMemoryDocumentStore(),

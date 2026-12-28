@@ -39,7 +39,7 @@ it('retries failed disposers in reverse registration order', async () => {
       events.push(name);
       if (failing) throw new Error(name);
     });
-  await expect(root.fiber.dispose()).rejects.toThrow('cleanup failed');
+  await expect(root.fiber.dispose()).rejects.toThrow('Fiber 清理失败。');
   failing = false;
   await root.fiber.dispose();
   expect(events).toEqual(['writer', 'connection', 'writer', 'connection']);
@@ -136,13 +136,13 @@ it('fences failed dependency cleanup until explicit recovery without withdrawing
   });
   try {
     await consumer;
-    await expect(withdraw()).rejects.toThrow('cleanup failed');
+    await expect(withdraw()).rejects.toThrow('效果清理失败');
     expect(consumer.state).toBe(FiberState.FAILED);
     const replacement = { value: 2 };
     root.provide('lifecycleDependency', replacement);
-    await expect(consumer.await()).rejects.toThrow('cleanup failed');
+    await expect(consumer.await()).rejects.toThrow('效果清理失败');
     consumer.update({ revision: 2 });
-    await expect(consumer.await()).rejects.toThrow('cleanup failed');
+    await expect(consumer.await()).rejects.toThrow('效果清理失败');
     expect({ starts, live }).toEqual({ starts: 1, live: 1 });
     failing = false;
     await withdraw();

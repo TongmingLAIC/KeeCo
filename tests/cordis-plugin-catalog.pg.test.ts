@@ -247,10 +247,10 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
         resolveSessionPlugins(options, targets, principal, [
           { ...selection, operations: ['removed.operation'] }
         ])
-      ).rejects.toThrow('unavailable');
+      ).rejects.toThrow('原生插件或所选操作不可用。');
       await expect(
         resolveSessionPlugins(options, targets, { ...principal, tenantId: 'other' }, [selection])
-      ).rejects.toThrow('unavailable');
+      ).rejects.toThrow('原生插件或所选操作不可用。');
       await s.lifecycle.service.disable({
         tenantId: 'local',
         installationId: before.id,

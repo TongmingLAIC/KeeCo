@@ -559,7 +559,7 @@ describe('the plugin lifecycle observer', () => {
         [{ name: 'knowledge', plugin: waiting }]
       )
     );
-    await expect(fiber).rejects.toThrow(/not active/);
+    await expect(fiber).rejects.toThrow(/未处于激活状态/);
     observed.failed(new Error('Plugin knowledge is not active'));
     await until(() => updates.at(-1)?.state === 'failed');
     // The fibers left behind by the failed mount do not turn it into a release.

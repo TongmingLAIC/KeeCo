@@ -506,7 +506,7 @@ it('resolves installed-latest for new tests, pins a comparison series and never 
     f.installed.row.controlVersion
   );
   const enabled = await f.h.service.enable(actor, disabled.id, disabled.controlVersion);
-  await expect(f.port.validate(f.actor, pinned)).rejects.toThrow('changed');
+  await expect(f.port.validate(f.actor, pinned)).rejects.toThrow('MCP 安装选择已变化。');
   await expect(
     old.invoke(f.capability, { operation: 'echo', arguments: { value: 'stale' } }, 'stale', signal)
   ).rejects.toThrow();

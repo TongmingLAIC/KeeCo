@@ -171,7 +171,9 @@ describe('runs command dispatch', () => {
     } finally {
       restore();
     }
-    await expect(runsCommand(['show', 'run_missing'], store, scope)).rejects.toThrow('not found');
+    await expect(runsCommand(['show', 'run_missing'], store, scope)).rejects.toThrow(
+      '未找到运行 run_missing。'
+    );
     await expect(runsCommand(['show'], store, scope)).rejects.toThrow('Usage');
     await expect(runsCommand(['list', '--status', 'exploded'], store, scope)).rejects.toThrow(
       'Usage'

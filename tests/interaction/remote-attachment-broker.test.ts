@@ -141,7 +141,7 @@ describe('real HTTP authenticated remote attachment byte bridge', () => {
     expect('bytes' in read && Buffer.from(read.bytes)).toEqual(s.bytes);
     await expect(
       s.bridge.open({ attachmentId: s.attachmentId, asSubjectId: s.subjectId })
-    ).rejects.toThrow('admitted invocation');
+    ).rejects.toThrow('附件访问需要已准入的调用。');
   });
   it('refuses foreign owners, attachment substitution, wrong nodes, expired calls and altered digests', async () => {
     const s = await stack(),
@@ -151,12 +151,12 @@ describe('real HTTP authenticated remote attachment byte bridge', () => {
       { attachmentId: s.attachmentId, asSubjectId: newEntityId() }
     ])
       await expect(s.bridge.withInvocation(upload, () => s.bridge.open(input))).rejects.toThrow(
-        'refused'
+        '远程附件传输被拒绝。'
       );
     for (const options of [{ wrongNode: true }, { expired: true }])
       await expect(
         s.bridge.withInvocation(s.stage('files', options), () => s.bridge.write(s.write))
-      ).rejects.toThrow('refused');
+      ).rejects.toThrow('远程附件传输被拒绝。');
     for (const input of [
       { ...s.write, ownerSubjectId: newEntityId() },
       { ...s.write, runId: newEntityId() },
@@ -164,7 +164,7 @@ describe('real HTTP authenticated remote attachment byte bridge', () => {
     ])
       await expect(
         s.bridge.withInvocation(s.stage('files'), () => s.bridge.write(input))
-      ).rejects.toThrow('refused');
+      ).rejects.toThrow('远程附件传输被拒绝。');
     expect(s.state.reads).toBe(0);
     expect(s.state.writes).toBe(0);
   });
@@ -175,12 +175,12 @@ describe('real HTTP authenticated remote attachment byte bridge', () => {
       s.bridge.withInvocation(s.stage('upload'), () =>
         s.bridge.open({ attachmentId: s.attachmentId, asSubjectId: s.subjectId })
       )
-    ).rejects.toThrow('refused');
+    ).rejects.toThrow('远程附件传输被拒绝。');
     s.state.allowed = true;
     s.state.revokeDuringWrite = true;
     await expect(
       s.bridge.withInvocation(s.stage('files'), () => s.bridge.write(s.write))
-    ).rejects.toThrow('refused');
+    ).rejects.toThrow('远程附件传输被拒绝。');
     expect(s.state.reads).toBe(1);
     expect(s.state.writes).toBe(1);
   });

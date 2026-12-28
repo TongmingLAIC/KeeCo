@@ -262,7 +262,7 @@ describe.skipIf(!hasDatabase)('O06 execution worker (PostgreSQL)', () => {
     expect(document?.released).toBe(true);
     await expect(
       budget?.quota.checkRequest({ tenantId: 'tenant', subject: 'test', limit: 1, windowMs: 1000 })
-    ).rejects.toThrow(/closed/u);
+    ).rejects.toThrow(/预算插件已关闭。/);
   });
 
   it('reports cleanup failure together with the candidate activation error', async () => {

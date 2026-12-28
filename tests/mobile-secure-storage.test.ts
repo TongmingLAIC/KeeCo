@@ -40,7 +40,7 @@ describe('secure storage shape', () => {
   it('refuses a binding that does not implement the port', () => {
     expect(() =>
       openMobileSecureStorage({ get: () => null } as unknown as SecureStorageBinding)
-    ).toThrow(/missing set\(\)/u);
+    ).toThrow(/缺少 set\(\)/);
     expect(() => openMobileSecureStorage(undefined as unknown as SecureStorageBinding)).toThrow(
       /must be an object/u
     );
@@ -70,7 +70,7 @@ describe('device credential slot', () => {
     const binding = fakeBinding();
     const storage = openMobileSecureStorage(binding);
     storage.saveDeviceCredential('cred-1');
-    expect(() => storage.saveDeviceCredential('')).toThrow(/non-empty/u);
+    expect(() => storage.saveDeviceCredential('')).toThrow(/非空字符串/);
     expect(storage.loadDeviceCredential()).toBe('cred-1');
   });
 
@@ -81,7 +81,7 @@ describe('device credential slot', () => {
     // 4096 two-byte characters = 8192 bytes (at the bound) — allowed.
     storage.saveDeviceCredential('é'.repeat(4096));
     // 4097 = 8194 bytes — refused, and the bound value stays.
-    expect(() => storage.saveDeviceCredential('é'.repeat(4097))).toThrow(/exceeds/u);
+    expect(() => storage.saveDeviceCredential('é'.repeat(4097))).toThrow(/超过 8192 字节/);
     expect(storage.loadDeviceCredential()).toBe('é'.repeat(4096));
   });
 

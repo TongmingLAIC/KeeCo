@@ -424,7 +424,7 @@ describePg('automation durable owner-scoped work', () => {
       drained = true;
     });
     expect(dispatcher.close()).toBe(close);
-    await expect(dispatcher.runOnce()).rejects.toThrow('自动化服务已关闭。');
+    await expect(dispatcher.runOnce()).rejects.toThrow('自动化调度器已关闭。');
     expect(drained).toBe(false);
     unblock();
     await running;
@@ -571,7 +571,7 @@ describePg('automation durable owner-scoped work', () => {
       expect(await operation).toMatchObject({ enabled: false });
       await disposing;
       expect(host.released).toBe(true);
-      await expect(host.runOnce()).rejects.toThrow('自动化服务已关闭。');
+      await expect(host.runOnce()).rejects.toThrow('自动化调度器已关闭。');
       expect((await pool.query('SELECT 1 AS alive')).rows[0]).toEqual({ alive: 1 });
     } finally {
       await blocker.query('ROLLBACK');

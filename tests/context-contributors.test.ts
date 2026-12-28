@@ -75,7 +75,7 @@ describe('Cordis context contributors', () => {
         return new Promise(() => {});
       }
     });
-    await expect(ctx.agentContext.assemble(request)).rejects.toThrow('timed out');
+    await expect(ctx.agentContext.assemble(request)).rejects.toThrow('上下文组装超时。');
     expect(signal?.aborted).toBe(true);
     await fiber.dispose();
   });

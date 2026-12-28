@@ -406,7 +406,7 @@ describe('ComputerToolTarget — declaration surface', () => {
     if (!capability) return;
     expect(capability.version).toBe('1.0.0');
     expect(capability.sideEffect).toBe('none');
-    await expect(capability.run({})).rejects.toThrow(/sealed dispatch/);
+    await expect(capability.run({})).rejects.toThrow(/封存派发/);
     expect(target.describeCapability('browser.open')).toBeNull();
   });
 });

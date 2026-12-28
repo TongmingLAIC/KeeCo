@@ -110,10 +110,10 @@ suite('identity authentication mainline: isolated full application', () => {
         sourceSchema: 'unused',
         apply: true
       })
-    ).rejects.toThrow('frozen');
+    ).rejects.toThrow('统一账号升级后生产账号导入已冻结，需要经过审计的 P5 迁移。');
     await expect(
       migrateProductionIdentity(pool, { sourceSchema: 'unused', apply: true })
-    ).rejects.toThrow('frozen');
+    ).rejects.toThrow('统一账号升级后生产账号导入已冻结，需要经过审计的 P5 迁移。');
     expect(
       (await app.inject({ method: 'POST', url: '/api/v1/auth/local-default', payload: {} }))
         .statusCode

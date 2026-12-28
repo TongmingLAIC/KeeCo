@@ -252,7 +252,7 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
             composition: { api: [{ id: 'keeco-budget', disabled: true }] }
           })
         )
-      ).rejects.toThrow(/disabled/);
+      ).rejects.toThrow(/disabled|已禁用/);
       expect(closeOwner).toHaveBeenCalledTimes(1);
     } finally {
       closeOwner.mockRestore();

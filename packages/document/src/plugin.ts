@@ -52,7 +52,7 @@ export class DocumentHost extends Service {
   }
 
   private enter<T>(work: () => Promise<T>): Promise<T> {
-    if (this.closing) return Promise.reject(new Error('Document plugin is closed'));
+    if (this.closing) return Promise.reject(new Error('Document 插件已关闭。'));
     const task = Promise.resolve().then(work);
     this.pending.add(task);
     void task.finally(() => this.pending.delete(task)).catch(() => {});
