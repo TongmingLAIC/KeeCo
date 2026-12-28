@@ -112,9 +112,7 @@ export async function migrateLegacyIdentity(
     (await pool.query("SELECT to_regprocedure('preserve_account_identity()') AS guard")).rows[0]
       ?.guard
   )
-    throw new Error(
-      'Legacy account import is frozen after the unified-account upgrade; an audited P5 migration is required'
-    );
+    throw new Error('统一账号升级后生产账号导入已冻结，需要经过审计的 P5 迁移。');
 
   const users = (
     await pool.query<LegacyUser>(
