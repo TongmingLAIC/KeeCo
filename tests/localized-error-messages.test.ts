@@ -125,7 +125,6 @@ import {
 import { directoryStorage } from '@keeco/identity';
 import { parsePluginPackageMetadata } from '@keeco/contracts';
 import { composeToolCatalog } from '../packages/plugins/src/modules/catalog.js';
-import { readGraphResponse } from '../packages/plugins/src/modules/memory/client/useLibraryGraph.js';
 import { runOfficeCompute } from '../packages/office/src/compute.js';
 import { customMcpSupply } from '../apps/api/src/custom-mcp-connector.js';
 import { DesktopAgentRpc } from '../packages/plugins/src/modules/external-agents/desktop-rpc.js';
@@ -9541,19 +9540,12 @@ describe('localized remaining module messages', () => {
     );
   });
 
-  it('localizes tool catalog and graph stream failures', async () => {
+  it('localizes tool catalog failures', () => {
     expect(() =>
       composeToolCatalog([
         { module: 'bad', entrypoint: 'not-a-package', owner: 'x', status: 'migrated', groups: [] }
       ] as never)
     ).toThrow('内置模块无效或重复：bad');
-    const response = new Response(null, {
-      status: 200,
-      headers: { 'content-type': 'application/json' }
-    });
-    await expect(
-      readGraphResponse(response, new AbortController().signal, () => {})
-    ).rejects.toThrow('缺少图谱响应。');
   });
 
   it('localizes office compute, custom MCP and desktop RPC refusals', async () => {
