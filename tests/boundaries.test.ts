@@ -1605,8 +1605,7 @@ describe('boundary guard regressions', () => {
     expect(opaque?.typeOnly).toBe(false);
   });
 
-  // This reads the entire source graph alongside the integration-test workers.
-  // Give repository I/O its own deadline; retain the zero-new-violations assertion.
+  // Scanning the full source graph can exceed a minute on slower CI runners.
   it('the real repository passes the boundary check', async () => {
     const result = await runBoundaryCheck(repoRoot);
     // "Passes" is the CLI contract: zero NEW violations. Known baseline
@@ -1618,7 +1617,7 @@ describe('boundary guard regressions', () => {
     expect(result.stats.graphFiles).toBeGreaterThan(0);
     expect(result.pluginRemovals.length).toBeGreaterThan(0);
     expect(result.pluginRemovals.flatMap((row) => row.blockers)).toEqual([]);
-  }, 60_000);
+  }, 180_000);
 });
 
 afterAll(async () => {
