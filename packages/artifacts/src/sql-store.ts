@@ -101,7 +101,7 @@ export class SqlArtifactMetaStore implements ArtifactMetaStore {
     },
     assertVacant: async (id) => {
       if ((await this.engine.query('SELECT 1 FROM artifacts WHERE id=?', [id])).rows.length)
-        throw new ArtifactError('artifact_invalid', 'Artifact identity already exists');
+        throw new ArtifactError('artifact_invalid', '产物标识已存在。');
     },
     stage: async (actor, id, transferId, digest, record, publicationId) => {
       const { rows } = await this.engine.query(
@@ -120,8 +120,7 @@ export class SqlArtifactMetaStore implements ArtifactMetaStore {
           publicationId
         ]
       );
-      if (rows.length !== 1)
-        throw new ArtifactError('artifact_invalid', 'Artifact preparation conflict');
+      if (rows.length !== 1) throw new ArtifactError('artifact_invalid', '产物准备冲突。');
     },
     activation: async (actor, id, transferId, digest) => {
       const row = (
@@ -131,7 +130,7 @@ export class SqlArtifactMetaStore implements ArtifactMetaStore {
           [transferId, actor.tenantId, actor.userId, id, digest]
         )
       ).rows[0];
-      if (!row) throw new ArtifactError('artifact_not_found', 'Artifact preparation unavailable');
+      if (!row) throw new ArtifactError('artifact_not_found', '产物准备暂不可用。');
       const staged = JSON.parse(String(row['record'])) as ArtifactRecord;
       return [
         {

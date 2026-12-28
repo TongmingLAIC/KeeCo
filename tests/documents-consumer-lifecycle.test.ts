@@ -519,7 +519,7 @@ it('retries only proven retired artifact identity, reserves capacity and exclude
       { expectedDigest: `sha256:${'f'.repeat(64)}` }
     ])
       await expect(f.artifacts.retryRetiredPublication({ ...input(), ...change })).rejects.toThrow(
-        'identity conflict'
+        '发布重试标识冲突。'
       );
     const constrained = new ArtifactService(f.meta, f.blobs, () => new Date(), {
       maxObjectBytes: 100,
@@ -528,7 +528,9 @@ it('retries only proven retired artifact identity, reserves capacity and exclude
       maxUploads: 0,
       maxOwnerUploads: 0
     });
-    await expect(constrained.retryRetiredPublication(input())).rejects.toThrow('capacity');
+    await expect(constrained.retryRetiredPublication(input())).rejects.toThrow(
+      '产物存储或上传容量超出上限。'
+    );
     expect((await f.meta.get(f.owner.tenantId, original.record.id))?.status).toBe('failed');
     const gate = pause(),
       put = f.blobs.putStaging.bind(f.blobs);
@@ -539,7 +541,7 @@ it('retries only proven retired artifact identity, reserves capacity and exclude
     const pending = f.artifacts.retryRetiredPublication(input());
     await gate.reached;
     await expect(f.artifacts.retryRetiredPublication(input())).rejects.toThrow(
-      'not proven retired'
+      '发布尚未确认结束。'
     );
     gate.resume();
     expect((await pending).record).toMatchObject({
@@ -551,7 +553,7 @@ it('retries only proven retired artifact identity, reserves capacity and exclude
     for (const status of ['verifying', 'uploading', 'deleted'] as const) {
       await f.meta.updateStatus(f.owner.tenantId, original.record.id, { status }, new Date());
       await expect(f.artifacts.retryRetiredPublication(input())).rejects.toThrow(
-        'not proven retired'
+        '发布尚未确认结束。'
       );
     }
   } finally {

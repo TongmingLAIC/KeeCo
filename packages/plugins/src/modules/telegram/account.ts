@@ -4,7 +4,7 @@ import { ChannelError } from '@keeco/channels';
 /** The public bot ID survives secret rotation. Never use the token as routing identity. */
 export function telegramAccountId(token: string): string {
   const match = /^([1-9][0-9]*):[A-Za-z0-9_-]+$/.exec(token.trim());
-  if (!match) throw new ChannelError('channel_event_credentials', 'Telegram bot token is invalid.');
+  if (!match) throw new ChannelError('channel_event_credentials', 'Telegram 机器人令牌无效。');
   return 'telegram-bot:' + match[1];
 }
 

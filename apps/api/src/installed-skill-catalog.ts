@@ -214,8 +214,7 @@ async function publishedEntries(
 ) {
   const service = options.resourceManagement?.();
   if (!principal) return [];
-  if (!service && options.resourceManagement)
-    throw new Error('Skill installation service unavailable');
+  if (!service && options.resourceManagement) throw new Error('技能安装服务暂不可用。');
   if (!service) return [];
   const owner = await service.resolveOwner(principal);
   const entries: InstalledSkillEntry[] = [];
@@ -226,7 +225,7 @@ async function publishedEntries(
     if (row.realizationState === 'uninstalled') continue;
     const resource = detail.resource ?? (await service.detail(owner, row.itemId));
     if (row.id !== listed.id || resource.item.kind !== 'skill' || resource.item.id !== row.itemId)
-      throw new Error('Skill installation changed');
+      throw new Error('技能安装状态已变化。');
     const entry: InstalledSkillEntry = {
       name: resource.item.name,
       description: resource.item.summary,
@@ -250,7 +249,7 @@ async function publishedEntries(
     if (entry.state === 'active' && detail.actions.useInSessionAvailable) {
       const { skills } = await service.sessionSelection(owner, row.id, 8);
       if (!skills.length || skills.some((s) => s.storeInstallationId !== row.id))
-        throw new Error('Skill installation changed');
+        throw new Error('技能安装状态已变化。');
       entry.skillId = skills[0]!.skillId;
       entry.versions.push({
         label: detail.effective?.version?.label ?? resource.version.label,
@@ -394,6 +393,6 @@ export async function installedSkillCatalog(
     !catalog.data.length &&
     sources.every(([source]) => source === 'builtin' || catalog.unavailable.includes(source))
   )
-    throw new SkillError('skill_unavailable', 'Installed skill catalog unavailable.');
+    throw new SkillError('skill_unavailable', '已安装技能目录暂不可用。');
   return catalog;
 }

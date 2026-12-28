@@ -260,7 +260,7 @@ function verifyPinnedInstruction(
   )
     throw new SkillError(
       'skill_bytes_missing',
-      `skill revision ${revision.id} bytes no longer match the sealed pin digests; refusing instead of serving drifted content`
+      `技能版本 ${revision.id} 的内容与封存摘要不再匹配，已拒绝返回已漂移的内容。`
     );
   return document;
 }
@@ -285,75 +285,59 @@ export async function readInstructionDocument(input: {
 }): Promise<SkillInstructionDocument> {
   const { tenantId, revision } = input;
   if (revision.externalSource != null)
-    throw new SkillError(
-      'skill_bytes_missing',
-      'External revision requires its original encrypted source reader'
-    );
+    throw new SkillError('skill_bytes_missing', '外部版本需要其原始加密来源读取器。');
   const artifacts = input.artifacts ?? null;
   const pinned = input.pinned ?? null;
   if (revision.tenantId !== tenantId || !isTrustedRevision(tenantId, revision))
-    throw new SkillError(
-      'revision_not_found',
-      `skill revision ${revision.id} does not belong to tenant ${tenantId}`
-    );
+    throw new SkillError('revision_not_found', `技能版本 ${revision.id} 不属于企业 ${tenantId}。`);
   if (revision.revoked && !pinned)
-    throw new SkillError(
-      'skill_revoked',
-      `skill revision ${revision.id} is revoked; its instruction bytes are not readable`
-    );
+    throw new SkillError('skill_revoked', `技能版本 ${revision.id} 已撤销，无法读取其指令内容。`);
   if (revision.manifest === null || revision.manifestDigest === null)
     throw new SkillError(
       'skill_bytes_missing',
-      `skill revision ${revision.id} stores no canonical manifest to verify instruction bytes against`
+      `技能版本 ${revision.id} 未存储规范清单，无法校验指令内容。`
     );
   // A pinned read proves the freeze by digests alone; metadata status is a
   // seal-time concern, not a byte-availability fact.
   if (!pinned && revision.status !== 'ready')
-    throw new SkillError(
-      'skill_bytes_missing',
-      `skill revision ${revision.id} is not resolved to verifiable bytes`
-    );
+    throw new SkillError('skill_bytes_missing', `技能版本 ${revision.id} 尚未解析为可校验的内容。`);
   let canonical: CanonicalManifestResult;
   try {
     canonical = canonicalSkillManifest(revision.manifest as SkillManifest);
   } catch {
     throw new SkillError(
       'skill_bytes_missing',
-      `skill revision ${revision.id} stores a non-canonical manifest; refusing unverifiable instruction bytes`
+      `技能版本 ${revision.id} 存储的清单不规范，已拒绝无法校验的指令内容。`
     );
   }
   if (canonical.digest !== revision.manifestDigest)
     throw new SkillError(
       'skill_bytes_missing',
-      `skill revision ${revision.id} manifest no longer matches its sealed digest`
+      `技能版本 ${revision.id} 的清单与封存摘要不再匹配。`
     );
   const entry = instructionAsset(canonical.manifest);
   if (!entry)
     throw new SkillError(
       'skill_bytes_missing',
-      `skill revision ${revision.id} manifest carries no entry instruction asset`
+      `技能版本 ${revision.id} 的清单未声明入口指令资产。`
     );
 
   if (input.path && input.path !== entry.path) {
     if (!validAssetPath(input.path) || !/^(references|scripts)\//.test(input.path))
       throw new SkillError(
         'skill_bytes_missing',
-        'Only manifest references/ or scripts/ assets may be read.'
+        '仅可读取清单中的 references/ 或 scripts/ 资产。'
       );
     if (
       pinned &&
       (canonical.digest !== pinned.manifestDigest ||
         entry.contentDigest !== pinned.entryContentDigest)
     )
-      throw new SkillError(
-        'skill_bytes_missing',
-        'Skill asset closure differs from the sealed pin.'
-      );
+      throw new SkillError('skill_bytes_missing', '技能资产闭包与封存版本不一致。');
     const asset = canonical.manifest.assets?.find(
       (item) => item.path === input.path && item.kind !== 'instruction'
     );
-    if (!asset || !artifacts)
-      throw new SkillError('skill_bytes_missing', 'The pinned asset is unavailable.');
+    if (!asset || !artifacts) throw new SkillError('skill_bytes_missing', '固定的技能资产不可用。');
     const guard = guardRead(input.signal, input.deadlineMs ?? SKILL_READ_DEADLINE_MS);
     try {
       return await readEntryBytes(
@@ -382,7 +366,7 @@ export async function readInstructionDocument(input: {
       if (sha256Digest(text) !== entry.contentDigest)
         throw new SkillError(
           'skill_bytes_missing',
-          `skill revision ${revision.id} inline template does not match its sealed digest`
+          `技能版本 ${revision.id} 的内联模板与封存摘要不匹配。`
         );
       return verifyPinnedInstruction(
         pinned,
@@ -401,7 +385,7 @@ export async function readInstructionDocument(input: {
     if (!artifacts)
       throw new SkillError(
         'skill_bytes_missing',
-        `the skills service has no artifact byte port assembled; v2 instruction bytes of revision ${revision.id} cannot be read — a content digest alone authorizes nothing`
+        `技能服务未接入产物字节端口，无法读取版本 ${revision.id} 的 v2 指令内容——仅有内容摘要无法授权。`
       );
     return verifyPinnedInstruction(
       pinned,
@@ -447,23 +431,23 @@ async function readEntryBytes(
   if (proofBounded.kind === 'error')
     throw new SkillError(
       'skill_bytes_missing',
-      `artifact authority failed while proving entry bytes of revision ${revision.id}: ${describeError(proofBounded.error)}`
+      `校验版本 ${revision.id} 的入口字节时产物授权失败：${describeError(proofBounded.error)}`
     );
   const proof = proofBounded.value!;
   if (!proof)
     throw new SkillError(
       'skill_bytes_missing',
-      `entry bytes ${entry.path} of revision ${revision.id} have no available artifact record in this tenant; a content digest alone authorizes nothing`
+      `当前企业中未找到版本 ${revision.id} 入口字节 ${entry.path} 的产物记录，仅有内容摘要无法授权。`
     );
   if (proof.digest !== entry.contentDigest || proof.status !== 'available')
     throw new SkillError(
       'skill_bytes_missing',
-      `the artifact record proving ${entry.path} of revision ${revision.id} no longer matches its digest/status`
+      `证明版本 ${revision.id} 文件 ${entry.path} 的产物记录与其摘要或状态不再匹配。`
     );
   if (proof.sizeBytes !== entry.sizeBytes)
     throw new SkillError(
       'skill_bytes_missing',
-      `entry ${entry.path} of revision ${revision.id} declares ${entry.sizeBytes} bytes but the proven artifact holds ${proof.sizeBytes}; refusing declared/actual drift`
+      `版本 ${revision.id} 的文件 ${entry.path} 声明为 ${entry.sizeBytes} 字节，但产物实际为 ${proof.sizeBytes} 字节，已拒绝不一致内容。`
     );
 
   // ---- open, bounded and taken over when late (round-8) ----
@@ -500,7 +484,7 @@ async function readEntryBytes(
       throw interruptError(entry, revision, guard, 'while opening the entry bytes');
     throw new SkillError(
       'skill_bytes_missing',
-      `entry bytes ${entry.path} of revision ${revision.id} could not be opened through the tenant's artifact record: ${describeError(openBounded.error)}`
+      `无法通过企业产物记录打开版本 ${revision.id} 的文件 ${entry.path}：${describeError(openBounded.error)}`
     );
   }
   const stream = openBounded.value!;
@@ -547,7 +531,7 @@ async function readEntryBytes(
       if (outcome.kind === 'error') {
         failure = new SkillError(
           'skill_bytes_missing',
-          `reading entry bytes ${entry.path} of revision ${revision.id} failed: ${describeError(outcome.error)}`
+          `读取版本 ${revision.id} 的文件 ${entry.path} 失败：${describeError(outcome.error)}`
         );
         break;
       }
@@ -634,12 +618,12 @@ async function readEntryBytes(
   if (exceeded)
     throw new SkillError(
       'skill_bytes_missing',
-      `entry bytes ${entry.path} of revision ${revision.id} exceed the declared size ${entry.sizeBytes} / domain cap ${byteLimit}; stream aborted at ${sizeBytes} bytes`
+      `版本 ${revision.id} 的文件 ${entry.path} 超过声明大小 ${entry.sizeBytes} 或领域上限 ${byteLimit}，已在 ${sizeBytes} 字节处中止。`
     );
   if (sizeBytes !== entry.sizeBytes)
     throw new SkillError(
       'skill_bytes_missing',
-      `entry bytes ${entry.path} of revision ${revision.id} ended at ${sizeBytes} bytes, not the declared ${entry.sizeBytes}`
+      `版本 ${revision.id} 的文件 ${entry.path} 实际为 ${sizeBytes} 字节，与声明的 ${entry.sizeBytes} 字节不符。`
     );
   const bytes = new Uint8Array(sizeBytes);
   let offset = 0;
@@ -650,7 +634,7 @@ async function readEntryBytes(
   if (sha256Digest(bytes) !== entry.contentDigest)
     throw new SkillError(
       'skill_bytes_missing',
-      `entry bytes ${entry.path} of revision ${revision.id} do not match the sealed digest`
+      `版本 ${revision.id} 的文件 ${entry.path} 与封存摘要不匹配。`
     );
   return {
     text: new TextDecoder().decode(bytes),

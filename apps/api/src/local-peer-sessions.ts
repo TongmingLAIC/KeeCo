@@ -93,7 +93,7 @@ export async function localPeerSessions(deps: {
         current.getStore()?.authority ?? {
           ok: false,
           code: 'authority_subject_unknown',
-          message: 'authority facts unresolved'
+          message: '权限事实尚未解析。'
         }
     },
     requestEvidence: () => {

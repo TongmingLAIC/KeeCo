@@ -46,7 +46,7 @@ export class SkillsAdmin {
 
   private async permit(actor: AkoActor, permission: string): Promise<void> {
     if (!(await this.authorize(actor, permission)))
-      throw new AkoError('ako_forbidden', 'Skill permission is required');
+      throw new AkoError('ako_forbidden', '需要技能管理权限。');
   }
 
   private pin(invocation: SkillsAdminInvocation, skillId: string, revisionId: string): void {
@@ -56,7 +56,7 @@ export class SkillsAdmin {
         (skill) => skill.skillId === skillId && skill.revisionId === revisionId
       )
     )
-      throw new AkoError('ako_skill_not_pinned', 'Skill revision is not in this session run');
+      throw new AkoError('ako_skill_not_pinned', '技能版本不在本次会话运行中。');
   }
 
   async listSkills(invocation: SkillsAdminInvocation, limit = 50) {
@@ -146,7 +146,7 @@ export class SkillsAdmin {
         !suite.skillId ||
         !invocation.pinnedSkills.some((skill) => skill.skillId === suite.skillId)
       )
-        throw new AkoError('ako_skill_not_pinned', 'Suite Skill is not in this session run');
+        throw new AkoError('ako_skill_not_pinned', '评测套件技能不在本次会话运行中。');
       return suite;
     });
   }
@@ -261,7 +261,7 @@ export class SkillsAdmin {
     if (!decision) return null;
     await this.permit(input.actor, 'workspace.content.manage');
     if (!(await this.isSessionOwner(input.actor, input.sessionId)))
-      throw new AkoError('ako_upgrade_forbidden', 'Session owner is required');
+      throw new AkoError('ako_upgrade_forbidden', '需要会话所有者身份。');
     const result = await this.host.enter((service) =>
       service.decideUpgrade(input.actor, input.sessionId, decision.requestId, decision.approved)
     );

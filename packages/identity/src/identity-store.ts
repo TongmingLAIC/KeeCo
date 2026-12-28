@@ -344,7 +344,7 @@ export async function purgePersonalSpaceIn(
     'UPDATE identity_users SET status = status WHERE id = ? AND tenant_id = ?',
     [input.userId, input.tenantId]
   );
-  if (user.changes !== 1) throw new Error('User not found in the personal space');
+  if (user.changes !== 1) throw new Error('个人空间中未找到该用户。');
   const stranded = await tx.query(
     `SELECT 1 AS stranded FROM identity_account_memberships m
      JOIN identity_accounts a ON a.id = m.account_id AND a.authentication_mode = 'legacy'
@@ -522,7 +522,7 @@ export class SqlIdentityStore implements IdentityStore {
   }
 
   private async updateUser(sql: string, params: EngineValue[]): Promise<void> {
-    if ((await this.engine.query(sql, params)).changes === 0) throw new Error('User not found');
+    if ((await this.engine.query(sql, params)).changes === 0) throw new Error('未找到该用户。');
   }
 
   updatePassword(userId: string, passwordHash: string, updatedAt: string): Promise<void> {

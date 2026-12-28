@@ -89,10 +89,7 @@ export class GrantChannelCredentialsReader implements ChannelCredentialsReader {
     try {
       if (scope) {
         if (!this.store.readRecord)
-          throw new ChannelError(
-            'channel_event_credentials',
-            'Scoped credential storage unavailable.'
-          );
+          throw new ChannelError('channel_event_credentials', '限定范围的凭据存储不可用。');
         const payload = await this.store.readRecord(
           scope.tenantId,
           channelCredentialKey(provider, scope.connectionId)
@@ -101,26 +98,17 @@ export class GrantChannelCredentialsReader implements ChannelCredentialsReader {
       } else opened = await this.store.readSole(channelCredentialKey(provider));
     } catch (error) {
       if (error instanceof CredentialError && error.code === 'credential_ambiguous') {
-        throw new ChannelError(
-          'channel_event_credentials',
-          'Channel credentials are ambiguous for this provider.'
-        );
+        throw new ChannelError('channel_event_credentials', '此提供方的渠道凭据存在歧义。');
       }
       if (error instanceof CredentialError && error.code === 'credential_unreadable') {
-        throw new ChannelError(
-          'channel_event_credentials',
-          'Channel credential record could not be opened.'
-        );
+        throw new ChannelError('channel_event_credentials', '渠道凭据记录无法打开。');
       }
       throw error;
     }
     if (opened === undefined) return (await this.legacy?.resolve(provider, scope)) ?? null;
     const grant = channelGrantFromPayload(opened.payload);
     if (grant === null) {
-      throw new ChannelError(
-        'channel_event_credentials',
-        'Channel credential record is malformed.'
-      );
+      throw new ChannelError('channel_event_credentials', '渠道凭据记录格式错误。');
     }
     return { ...grant, tenantId: opened.tenantId, provider };
   }

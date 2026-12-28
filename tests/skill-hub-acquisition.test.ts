@@ -188,15 +188,9 @@ class ScriptedHub {
     this.calls.verifyDeclared += 1;
     const declared = view.download.digest;
     if (declared !== null && declared !== download.digest)
-      throw new SkillHubError(
-        'hub_digest_mismatch',
-        'Package bytes do not match the digest declared by the hub.'
-      );
+      throw new SkillHubError('hub_digest_mismatch', '技能包内容与技能社区声明的摘要不一致。');
     if (view.download.bytes !== null && view.download.bytes !== download.bytes.length)
-      throw new SkillHubError(
-        'hub_digest_mismatch',
-        'Package size does not match the manifest declared by the hub.'
-      );
+      throw new SkillHubError('hub_digest_mismatch', '技能包大小与技能社区声明的清单不一致。');
   }
 }
 

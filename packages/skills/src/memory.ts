@@ -124,7 +124,7 @@ export class SkillState implements SkillStore {
       (current?.contentDigest ?? null) !== expectedContentDigest &&
       current?.contentDigest !== record.contentDigest
     )
-      throw new SkillError('skill_conflict', 'Skill draft changed before this save');
+      throw new SkillError('skill_conflict', '保存前技能草稿已变化。');
     this.drafts.set(key, clone(record));
   }
 
@@ -144,7 +144,7 @@ export class SkillState implements SkillStore {
   private mustSkill(tenantId: string, skillId: string): SkillRecord {
     const skill = this.skills.get(skillId);
     if (!skill || skill.tenantId !== tenantId)
-      throw new SkillError('skill_not_found', 'skill not found');
+      throw new SkillError('skill_not_found', '未找到此技能。');
     return skill;
   }
 
@@ -165,16 +165,16 @@ export class SkillState implements SkillStore {
         JSON.stringify(skill.name) !== JSON.stringify(expected.name) ||
         JSON.stringify(skill.description) !== JSON.stringify(expected.description)
       )
-        throw new SkillError('skill_conflict', 'Confirmed Skill draft changed');
+        throw new SkillError('skill_conflict', '已确认的技能草稿已变化。');
     }
     if (skill.status !== 'active') {
-      throw new SkillError('skill_archived', 'archived skills accept no new revisions');
+      throw new SkillError('skill_archived', '已归档的技能不能再创建新版本。');
     }
     if (
       input.expectedLatestRevisionId !== undefined &&
       skill.latestRevisionId !== input.expectedLatestRevisionId
     )
-      throw new SkillError('skill_conflict', 'Skill latest revision changed');
+      throw new SkillError('skill_conflict', '技能最新版本已变化。');
     if (
       input.skipIfLatestDigest !== undefined &&
       skill.latestRevisionDigest === input.skipIfLatestDigest &&
@@ -232,7 +232,7 @@ export class SkillState implements SkillStore {
   }): Promise<{ revocation: SkillRevocationRecord; replayed: boolean }> {
     const revision = this.revisions.get(input.revisionId);
     if (!revision || revision.tenantId !== input.tenantId)
-      throw new SkillError('revision_not_found', 'revision not found');
+      throw new SkillError('revision_not_found', '未找到此版本。');
     if (revision.revoked) {
       const existing = this.revocations.get(`${input.tenantId}${input.revisionId}`);
       if (existing) return { revocation: clone(existing), replayed: true };

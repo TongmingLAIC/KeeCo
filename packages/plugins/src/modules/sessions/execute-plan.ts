@@ -84,11 +84,11 @@ async function planOperations(
   const operations: Record<string, SessionPlanOperation> = {};
   for (const op of new Set(sessionPlanCalls(proposal).map(({ call }) => call.op))) {
     if (!run.binding!.tools.some((tool) => tool.capability === op))
-      throw new Error(`session_plan_operation_unbound:${op}. Load it with tools.load first.`);
+      throw new Error(`session_plan_operation_unbound:${op}。请先用 tools.load 加载它。`);
     const operation = sessionReads[op] ?? (await host.operation(run, op));
     if (!operation)
       throw new Error(
-        `session_plan_operation_unsupported:${op}. A plan runs reads with a declared result that need no confirmation. Call this tool directly.`
+        `session_plan_operation_unsupported:${op}。计划只运行具有声明结果且无需确认的读取操作，请直接调用此工具。`
       );
     operations[op] = operation;
   }
@@ -327,7 +327,7 @@ async function verifySettlement(
   )
     throw new Error('session_plan_settlement_mismatch');
   if (new TextEncoder().encode(child.output).length > MAX_RESULT_BYTES)
-    throw new Error('session_plan_result_too_large. Return fewer fields or narrow the request.');
+    throw new Error('session_plan_result_too_large。请返回更少的字段或缩小请求范围。');
   const declared = sessionPlanCalls(proposal);
   const trace = planTrace(declared, calls, true);
   if (

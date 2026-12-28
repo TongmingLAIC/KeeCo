@@ -45,10 +45,10 @@ if (
   new Set(sources.map((source) => source.id)).size !== sources.length ||
   sources.some((source) => !/^[a-z][a-z0-9-]*$/.test(source.id))
 )
-  throw new Error('Invalid plugin market registration');
+  throw new Error('插件市场注册信息无效。');
 function defaultSource() {
   const source = sources.find((source) => source.default);
-  if (!source) throw new StandardPluginError('not_found', 'Default plugin market unavailable');
+  if (!source) throw new StandardPluginError('not_found', '默认插件市场暂不可用。');
   return source;
 }
 
@@ -122,7 +122,7 @@ export class PluginMarketAcquisition {
           allowTruncation: false,
           manualRedirects: true,
           authorizeUrl: (value) => {
-            if (!authorizeUrl(new URL(value))) throw new Error('Package origin is not approved');
+            if (!authorizeUrl(new URL(value))) throw new Error('插件包来源未被允许。');
           },
           policy: () =>
             this.options.policy?.(actor) ??
@@ -144,7 +144,7 @@ export class PluginMarketAcquisition {
         const url = new URL(source.url);
         const match = /^\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/.exec(url.pathname);
         if (url.hostname !== 'github.com' || !match)
-          throw new Error('This Git host needs an archive transport adapter');
+          throw new Error('此 Git 主机需要归档传输适配器。');
         const archiveUrl = new URL(
           `https://codeload.github.com/${match[1]}/${match[2]}/tar.gz/${source.commit}`
         );
@@ -154,7 +154,7 @@ export class PluginMarketAcquisition {
           64 * 1024 * 1024
         );
         const roots = new Set(entries.map((entry) => entry.path.split('/')[0]));
-        if (roots.size !== 1) throw new Error('Git archive has multiple roots');
+        if (roots.size !== 1) throw new Error('Git 归档包含多个根目录。');
         const prefix = `${[...roots][0]}/${source.path ? `${source.path}/` : ''}`;
         return entries
           .filter((entry) => entry.path.startsWith(prefix) && entry.path.length > prefix.length)
@@ -210,7 +210,7 @@ export class PluginMarketAcquisition {
         new Set(inventory).size !== inventory.length ||
         inventory.some((path) => /[*?[\]{}]/.test(path) || path.split('/').includes('node_modules'))
       )
-        throw Error('Expected explicit release files in package.json');
+        throw Error('package.json 中需要显式声明发布文件。');
       const files = [manifest, pkg];
       for (const path of inventory)
         if (path !== 'keeco.yaml' && path !== 'package.json')
@@ -230,10 +230,7 @@ export class PluginMarketAcquisition {
       !Object.hasOwn(declared, input.alias) ||
       declared[input.alias]?.manifest !== input.source
     )
-      throw new StandardPluginError(
-        'invalid_package',
-        'Dependency source differs from the declaration'
-      );
+      throw new StandardPluginError('invalid_package', '依赖来源与声明不一致。');
     await this.options.service.assertAction(actor, 'import');
     const url = new URL(input.source);
     let child: ReturnType<typeof parseManifest>;
@@ -241,10 +238,10 @@ export class PluginMarketAcquisition {
     if (url.protocol === 'keeco:') {
       const key = '@keeco/plugins/' + url.pathname.split('/')[1];
       const bundle = this.options.hostBundles?.find(({ supply }) => supply.packageKey === key);
-      if (!bundle) throw new StandardPluginError('not_found', 'Plugin is unavailable on this host');
+      if (!bundle) throw new StandardPluginError('not_found', '当前主机未提供该插件。');
       release = bundle.supply;
       const file = release.files.find((item) => item.path === 'keeco.yaml');
-      if (!file) throw new StandardPluginError('invalid_package', 'Missing published manifest');
+      if (!file) throw new StandardPluginError('invalid_package', '缺少已发布的清单文件。');
       child = parseManifest(new TextDecoder('utf-8', { fatal: true }).decode(file.content));
     } else {
       ({ child, release } = await this.remoteManifest(actor, url, declared[input.alias]!.digest));
@@ -331,7 +328,7 @@ export class PluginMarketAcquisition {
     const input = installInput.parse(value);
     const index = await this.readIndex(actor, input.indexUrl, provider);
     const source = index.select(input.name, input.version);
-    if (!source) throw new StandardPluginError('not_found', 'Market plugin was not found');
+    if (!source) throw new StandardPluginError('not_found', '未找到该市场插件。');
     const root = await mkdtemp(join(tmpdir(), 'keeco-market-acquisition-'));
     try {
       const origins = new Set([

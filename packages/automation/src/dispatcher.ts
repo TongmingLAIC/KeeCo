@@ -66,14 +66,14 @@ export class AutomationDispatcher {
       [options.pollMs ?? 2000, 86_400_000]
     ]) {
       if (!Number.isInteger(value) || value! < 1 || value! > max!)
-        throw new Error('Invalid automation dispatcher limits');
+        throw new Error('无效的自动化调度器限制。');
     }
   }
   get hadActivity(): boolean {
     return this.lastPassActive;
   }
   runOnce(): Promise<void> {
-    if (this.closing) return Promise.reject(new Error('Automation dispatcher is closed'));
+    if (this.closing) return Promise.reject(new Error('自动化调度器已关闭。'));
     if (this.pass) return this.pass;
     this.pass = this.dispatch().finally(() => {
       this.pass = null;
@@ -112,8 +112,7 @@ export class AutomationDispatcher {
     } finally {
       this.lastPassActive = materialized > 0 || claimed > 0;
     }
-    if (errors.length)
-      throw new AggregateError(errors, 'Automation work remains recoverable after failures');
+    if (errors.length) throw new AggregateError(errors, '自动化工作失败后仍可恢复。');
   }
   private async process(work: AutomationWork): Promise<void> {
     const stopped = work.run.reason === 'task_paused' || work.run.reason === 'task_deleted';
@@ -138,7 +137,7 @@ export class AutomationDispatcher {
     // admitted execution must not replace it with a changed current publication.
     const found = await this.execution.find(work);
     if (found) {
-      if (!work.prepared) throw new Error('Execution exists without a durable automation handoff');
+      if (!work.prepared) throw new Error('存在执行记录但没有持久化的自动化移交。');
       await this.store.started(work, found);
       return;
     }

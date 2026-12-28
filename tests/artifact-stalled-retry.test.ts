@@ -112,7 +112,7 @@ describe('stalled idempotent artifact retry', () => {
             yield bytes;
           })()
         });
-      await expect(retry()).rejects.toThrow('Upload is in progress or retired');
+      await expect(retry()).rejects.toThrow('上传正在进行或已结束，请使用上传回执或新的幂等键。');
       gate.resolve();
       const finished = await inFlight;
       expect(finished.record.status).toBe('available');
@@ -173,7 +173,7 @@ describe('stalled idempotent artifact retry', () => {
               yield body.bytes;
             })()
           })
-        ).rejects.toThrow('Upload is in progress or retired');
+        ).rejects.toThrow('上传正在进行或已结束，请使用上传回执或新的幂等键。');
     } finally {
       await db.close();
       await rm(root, { recursive: true, force: true });

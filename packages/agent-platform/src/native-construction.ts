@@ -53,7 +53,7 @@ export function replayNativeConstruction(
   )
     throw new AgentPlatformError(
       'construction_idempotency_conflict',
-      'construction key belongs to another request or an earlier construction protocol'
+      '构建幂等键属于其他请求或更早的构建协议。'
     );
   return { run, replayed: true };
 }

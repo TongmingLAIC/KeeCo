@@ -128,7 +128,7 @@ export class DocumentSyncDomain implements SyncDomainPort<DocumentSyncItem> {
     if (frozen) {
       watermarkValue = Number(frozen.watermark);
       if (!Number.isFinite(watermarkValue))
-        throw new SyncError('sync_cursor_invalid', 400, 'Snapshot cursor watermark is invalid');
+        throw new SyncError('sync_cursor_invalid', 400, '快照游标水位无效。');
       position = frozen.position;
       snapshotId = frozen.snapshotId ?? snapshotIdFor(scope, watermarkValue);
     } else {
@@ -180,11 +180,11 @@ export class DocumentSyncDomain implements SyncDomainPort<DocumentSyncItem> {
   ): Promise<SyncIncrementalPage<DocumentSyncItem>> {
     this.assertPrincipal(scope);
     if (request.cursor === null)
-      throw new SyncError('sync_cursor_unknown', 409, 'Incremental sync needs a baseline cursor');
+      throw new SyncError('sync_cursor_unknown', 409, '增量同步需要基线游标。');
     const cursor = decodeCursor(request.cursor);
     const watermark = Number(cursor.watermark);
     if (!Number.isFinite(watermark))
-      throw new SyncError('sync_cursor_invalid', 400, 'Cursor watermark is invalid');
+      throw new SyncError('sync_cursor_invalid', 400, '游标水位无效。');
     // S16: never serve a row whose commit could still be in flight. The bound
     // is the database clock minus the enforced transaction horizon, read
     // BEFORE the page query (a conservative earlier instant on both sides).
@@ -226,11 +226,7 @@ export class DocumentSyncDomain implements SyncDomainPort<DocumentSyncItem> {
   /** Documents are owner-scoped user data; a device/agent needs a user scope. */
   private assertPrincipal(scope: SyncScope): void {
     if (scope.principal.type !== 'user')
-      throw new SyncError(
-        'sync_scope_mismatch',
-        403,
-        'Document sync requires a resolved user principal'
-      );
+      throw new SyncError('sync_scope_mismatch', 403, '文档同步需要已解析的用户主体。');
   }
 
   private pageSql(

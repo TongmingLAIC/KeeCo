@@ -52,7 +52,7 @@ export function registerEnterpriseCodeRoutes(
     const actor = resolveActor(request);
     if (!actor) {
       reply.code(401).send({
-        error: { code: 'authentication_required', message: 'Authentication is required.' }
+        error: { code: 'authentication_required', message: '请先登录。' }
       });
       return null;
     }
@@ -66,7 +66,7 @@ export function registerEnterpriseCodeRoutes(
     const actor = await requireActor(request, reply);
     if (!actor) return null;
     if (!(await authorize(actor, 'user.create'))) {
-      reply.code(403).send({ error: { code: 'forbidden', message: 'Permission is required.' } });
+      reply.code(403).send({ error: { code: 'forbidden', message: '没有执行此操作的权限。' } });
       return null;
     }
     return actor;
@@ -76,7 +76,7 @@ export function registerEnterpriseCodeRoutes(
     reply.code(503).send({
       error: {
         code: 'identity_unavailable',
-        message: 'Enterprise codes are unavailable without a configured database'
+        message: '未配置数据库，企业邀请码功能暂不可用。'
       }
     });
 
@@ -93,7 +93,7 @@ export function registerEnterpriseCodeRoutes(
     if (!resolved) {
       return reply
         .code(404)
-        .send({ error: { code: 'code_not_found', message: 'Enterprise code not found' } });
+        .send({ error: { code: 'code_not_found', message: '企业邀请码不存在。' } });
     }
     return { tenantId: resolved.tenantId, organizationName: resolved.organizationName };
   });

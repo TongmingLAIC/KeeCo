@@ -307,11 +307,7 @@ export function createBridgedRunRouter(options: BridgedRunRouterOptions): Bridge
       ) {
         if (!options.instructions || !run.binding) {
           if (run.status === 'pending')
-            await refuse(
-              run,
-              ownership,
-              'Skill instruction authority unavailable; run refused (fail closed)'
-            );
+            await refuse(run, ownership, '技能指令授权服务暂不可用，已拒绝执行。');
           else note(runId, 'unrouted', 'skill instruction authority unavailable');
           return 'unrouted';
         }

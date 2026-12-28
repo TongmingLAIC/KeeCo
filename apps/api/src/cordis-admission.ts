@@ -10,7 +10,7 @@ export function registerCordisAdmission(
     if (!issues.length) return;
     return reply.code(503).send({
       code: 'runtime_unavailable',
-      message: 'Required runtime capabilities are unavailable'
+      message: '运行时能力暂不可用，请稍后重试。'
     });
   });
 }

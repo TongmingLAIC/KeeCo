@@ -349,7 +349,7 @@ export class AgentRuntimeTrigger {
   }): Promise<string> {
     const { run, session, ownerUserId } = input;
     const agent = run.binding?.agent;
-    if (!agent) throw new Error('Manual execution Run has no agent binding');
+    if (!agent) throw new Error('手动执行的运行没有绑定代理。');
     const id = newEntityId();
     await this.options.pool.query(
       `INSERT INTO agent_executions
@@ -395,7 +395,7 @@ export class AgentRuntimeTrigger {
       recorded.native_run_id !== run.id ||
       recorded.runtime_session_id !== session.id
     )
-      throw new Error('Manual execution identity conflict');
+      throw new Error('手动执行的标识冲突。');
     return recorded.id;
   }
 
@@ -423,14 +423,14 @@ export class AgentRuntimeTrigger {
         ok: false,
         status: 404,
         code: 'runtime_session_not_found',
-        message: 'Runtime session not found.'
+        message: '未找到此运行时会话，请重新打开应用。'
       };
     if (!sessionUsable(session))
       return {
         ok: false,
         status: 410,
         code: 'runtime_session_expired',
-        message: 'Runtime session is expired or closed; launch again.'
+        message: '运行时会话已过期或已关闭，请重新启动。'
       };
     await this.options.store.touch(session.id);
     let installed;
@@ -453,7 +453,7 @@ export class AgentRuntimeTrigger {
         ok: false,
         status: 409,
         code: 'runtime_session_stale',
-        message: 'The installed publication changed after this session; launch again.'
+        message: '安装的发布内容已在此会话之后发生变化，请重新启动。'
       };
     const principal = {
       ...(actor.accountAuthentication
@@ -479,7 +479,7 @@ export class AgentRuntimeTrigger {
         ok: false,
         status: 400,
         code: 'execution_input_invalid',
-        message: 'Trigger payload does not produce a valid execution input.'
+        message: '触发内容无法生成有效的执行输入。'
       };
     // Idempotent replay: the same session + requestKey resolves the same Run.
     const existing = await this.options.ledger.getRunByIdempotency(
@@ -496,7 +496,7 @@ export class AgentRuntimeTrigger {
           ok: false,
           status: 409,
           code: 'execution_conflict',
-          message: 'Idempotency key resolves to a different execution.'
+          message: '该幂等键对应了另一次执行。'
         };
       // Replay also (re)projects: a first attempt may have failed between
       // the durable accept and the session binding.
@@ -558,7 +558,7 @@ export class AgentRuntimeTrigger {
           ok: false,
           status: 503,
           code: 'execution_authority_unavailable',
-          message: 'Execution authority is unavailable on this executor.'
+          message: '当前执行器未提供执行权限服务。'
         };
       return {
         ok: false,
@@ -586,7 +586,7 @@ export class AgentRuntimeTrigger {
           ok: false,
           status: 409,
           code: 'plugin_not_in_publication',
-          message: 'A selected plugin is not part of the installed publication.'
+          message: '所选插件不在已安装的发布内容中。'
         };
     }
     const entry = this.options.sessionEntry?.();
@@ -632,7 +632,7 @@ export class AgentRuntimeTrigger {
           ok: false,
           status: 503,
           code: 'execution_authority_unavailable',
-          message: 'Execution authority is unavailable on this executor.'
+          message: '当前执行器未提供执行权限服务。'
         };
       return {
         ok: false,

@@ -342,7 +342,7 @@ export async function openLocalAgents(options: {
     checkGraph: (spec) => {
       const plan = compileSealedPlan(spec);
       if (!plan)
-        throw new AgentPlatformError('native_execution_unsupported', 'Graph plan unavailable');
+        throw new AgentPlatformError('native_execution_unsupported', '图执行计划暂不可用。');
       checkGraph(plan);
     },
     resolveActor: (request) => request.localActor

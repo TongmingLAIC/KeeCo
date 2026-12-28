@@ -154,7 +154,7 @@ export class ProviderRouter implements BrowserDriverProvider {
     signal: AbortSignal
   ) {
     const driver = this.routed(envelope.binding.providerId);
-    if (!driver.humanDrag) throw new Error('capability_unavailable: live drag unavailable');
+    if (!driver.humanDrag) throw new Error('capability_unavailable: 实时拖拽不可用');
     return driver.humanDrag(action, envelope, signal);
   }
 
@@ -181,15 +181,13 @@ export class ProviderRouter implements BrowserDriverProvider {
 
   async navigationInfo(binding: ResourceBinding) {
     const provider = this.routed(binding.providerId);
-    if (!provider.navigationInfo)
-      throw new Error('capability_unavailable: browser history unavailable');
+    if (!provider.navigationInfo) throw new Error('capability_unavailable: 浏览器历史不可用');
     return provider.navigationInfo(binding);
   }
 
   async navigateHistory(binding: ResourceBinding, command: 'back' | 'forward' | 'reload') {
     const provider = this.routed(binding.providerId);
-    if (!provider.navigateHistory)
-      throw new Error('capability_unavailable: browser history unavailable');
+    if (!provider.navigateHistory) throw new Error('capability_unavailable: 浏览器历史不可用');
     await provider.navigateHistory(binding, command);
   }
 
@@ -245,10 +243,10 @@ export class ProviderRouter implements BrowserDriverProvider {
     const provider = this.resolve(alias);
     if (provider === null)
       throw new Error(
-        `capability_unavailable: provider alias ${alias} is not registered on this host (registered: ${[
+        `capability_unavailable: 提供方别名 ${alias} 未在此主机注册（已注册：${[
           this.options.defaultAlias,
           ...this.remoteAliases()
-        ].join(', ')})`
+        ].join(', ')}）`
       );
     return provider;
   }

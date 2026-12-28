@@ -113,25 +113,13 @@ export class TagsService {
   /** Router-level permission check consumed by the HTTP registrar. */
   async authorize(actor: TagsActor, permission: string): Promise<void> {
     if (actor.userId.trim() === '') {
-      throw new TagsError(
-        'unauthenticated',
-        'authentication_required',
-        'Authentication is required.'
-      );
+      throw new TagsError('unauthenticated', 'authentication_required', '请先登录。');
     }
     if (permission === PERMISSION_WORKSPACE_ACCESS && actor.tenantId.trim() === '') {
-      throw new TagsError(
-        'unauthenticated',
-        'tenant_context_required',
-        'Tenant context is required.'
-      );
+      throw new TagsError('unauthenticated', 'tenant_context_required', '需要工作空间上下文。');
     }
     if (!this.permission) {
-      throw new TagsError(
-        'unavailable',
-        'tags_permission_unavailable',
-        'Tags permission authority is unavailable.'
-      );
+      throw new TagsError('unavailable', 'tags_permission_unavailable', '标签权限服务暂不可用。');
     }
     const query: TagsPermissionQuery = {
       tenantId: actor.tenantId.trim(),
@@ -144,17 +132,13 @@ export class TagsService {
     try {
       decision = await this.permission.authorize(query);
     } catch {
-      throw new TagsError(
-        'unavailable',
-        'tags_permission_unavailable',
-        'Tags permission authority is unavailable.'
-      );
+      throw new TagsError('unavailable', 'tags_permission_unavailable', '标签权限服务暂不可用。');
     }
     if (decision !== 'allow') {
       throw new TagsError(
         'forbidden',
         'platform_catalog_permission_required',
-        'Permission to manage the platform catalog is required.'
+        '需要平台目录管理权限。'
       );
     }
   }

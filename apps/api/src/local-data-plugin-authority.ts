@@ -27,7 +27,7 @@ export class LocalDataPluginAuthority extends LocalPluginAuthority implements Da
       tool.plugin.packageVersion !== `content:${current.packageDigest}` ||
       tool.operations.length !== 0
     )
-      throw new StandardPluginError('conflict', 'Data execution binding changed');
+      throw new StandardPluginError('conflict', '数据执行绑定已变更。');
     return { plugin: current, operation: operation.id as DataChatTool };
   }
 }

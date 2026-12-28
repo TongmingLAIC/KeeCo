@@ -206,6 +206,6 @@ export function assertStoredInstallationConfiguration(
   )
     throw new AgentPlatformError(
       'installation_configuration_corrupt',
-      'Installation desired configuration does not match its stored identity.'
+      '安装期望配置与其存储的标识不匹配。'
     );
 }

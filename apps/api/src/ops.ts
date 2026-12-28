@@ -26,7 +26,7 @@ function withStoreErrors(
       return reply.code(503).send({
         error: {
           code: 'ops_store_unavailable',
-          message: 'Operations data is temporarily unavailable.'
+          message: '运营数据暂不可用，请稍后重试。'
         }
       });
     }
@@ -44,12 +44,12 @@ export function registerOpsRoutes(app: FastifyInstance, options: OpsRouteOptions
     const actor = resolveActor(request);
     if (!actor) {
       reply.code(401).send({
-        error: { code: 'authentication_required', message: 'Authentication is required.' }
+        error: { code: 'authentication_required', message: '请先登录。' }
       });
       return null;
     }
     if (!(await authorize(actor, permission))) {
-      reply.code(403).send({ error: { code: 'forbidden', message: 'Permission is required.' } });
+      reply.code(403).send({ error: { code: 'forbidden', message: '没有执行此操作的权限。' } });
       return null;
     }
     return actor;
@@ -86,7 +86,7 @@ export function registerOpsRoutes(app: FastifyInstance, options: OpsRouteOptions
     return reply.code(501).send({
       error: {
         code: 'capability_unavailable',
-        message: 'This operations capability is not available.'
+        message: '当前部署未提供此运营能力。'
       }
     });
   };

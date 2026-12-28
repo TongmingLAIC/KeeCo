@@ -38,17 +38,15 @@ export function encodeCursor(payload: SyncCursorPayload): string {
 export function decodeCursor(cursor: string): SyncCursorPayload {
   const [body, mac, ...rest] = cursor.split('.');
   if (!body || !mac || rest.length)
-    throw new SyncError('sync_cursor_invalid', 400, 'Malformed cursor');
-  if (checksum(body) !== mac)
-    throw new SyncError('sync_cursor_invalid', 400, 'Cursor checksum mismatch');
+    throw new SyncError('sync_cursor_invalid', 400, '游标格式错误。');
+  if (checksum(body) !== mac) throw new SyncError('sync_cursor_invalid', 400, '游标校验和不匹配。');
   let payload: unknown;
   try {
     payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as unknown;
   } catch {
-    throw new SyncError('sync_cursor_invalid', 400, 'Malformed cursor');
+    throw new SyncError('sync_cursor_invalid', 400, '游标格式错误。');
   }
-  if (!isCursorPayload(payload))
-    throw new SyncError('sync_cursor_invalid', 400, 'Malformed cursor');
+  if (!isCursorPayload(payload)) throw new SyncError('sync_cursor_invalid', 400, '游标格式错误。');
   return payload;
 }
 
@@ -112,15 +110,11 @@ export function assertCursorBound(
     payload.resourceKind !== scope.resourceKind ||
     payload.resourceId !== scope.resourceId
   )
-    throw new SyncError('sync_scope_mismatch', 409, 'Cursor belongs to another scope');
+    throw new SyncError('sync_scope_mismatch', 409, '游标属于其他范围。');
   if (payload.authorization !== authorization.generation)
-    throw new SyncError(
-      'sync_authorization_stale',
-      409,
-      'Authorization changed; rebuild the stream'
-    );
+    throw new SyncError('sync_authorization_stale', 409, '授权已变更，请重建同步流。');
   if (payload.projection !== authorization.projection)
-    throw new SyncError('sync_projection_stale', 409, 'Projection changed; rebuild the stream');
+    throw new SyncError('sync_projection_stale', 409, '投影已变更，请重建同步流。');
 }
 
 /** A domain-returned cursor must continue the same stream and never regress. */
@@ -138,6 +132,6 @@ export function assertCursorContinuation(
     next.watermarkOrdinal !== undefined &&
     next.watermarkOrdinal < previous.watermarkOrdinal
   )
-    throw new SyncError('sync_cursor_regression', 502, 'Domain cursor regressed');
+    throw new SyncError('sync_cursor_regression', 502, '领域游标回退了。');
   return next;
 }

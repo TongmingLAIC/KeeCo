@@ -129,7 +129,7 @@ export function registerInteractionNodeBrokerRoute(
     scope.get(`${INTERACTION_NODE_BROKER_PREFIX}/args/:invocationId`, (request, reply) => {
       const auth = authenticate(request, '');
       if (auth.status === 'refused') {
-        reply.code(401).send({ error: 'broker auth refused' });
+        reply.code(401).send({ error: '代理认证被拒绝。' });
         return;
       }
       if (
@@ -138,18 +138,18 @@ export function registerInteractionNodeBrokerRoute(
           auth.nodeId
         ) === null
       )
-        return reply.code(403).send({ error: 'invocation belongs to another node or expired' });
+        return reply.code(403).send({ error: '该调用属于其他节点或已过期。' });
       const digest = (request.query as { digest?: string }).digest ?? '';
       const staged = options.staging.take(
         (request.params as { invocationId: string }).invocationId,
         digest
       );
       if (staged.status === 'miss') {
-        reply.code(404).send({ error: 'args not staged' });
+        reply.code(404).send({ error: '调用参数尚未暂存。' });
         return;
       }
       if (staged.status === 'digest_conflict') {
-        reply.code(409).send({ error: 'args digest conflict' });
+        reply.code(409).send({ error: '调用参数摘要冲突。' });
         return;
       }
       reply.send({ args: staged.args });
@@ -162,7 +162,7 @@ export function registerInteractionNodeBrokerRoute(
         const raw = rawBodies.get(request) ?? '';
         const auth = authenticate(request, raw);
         if (auth.status === 'refused') {
-          reply.code(401).send({ error: 'broker auth refused' });
+          reply.code(401).send({ error: '代理认证被拒绝。' });
           return;
         }
         if (
@@ -171,10 +171,10 @@ export function registerInteractionNodeBrokerRoute(
             auth.nodeId
           ) === null
         )
-          return reply.code(403).send({ error: 'invocation belongs to another node or expired' });
+          return reply.code(403).send({ error: '该调用属于其他节点或已过期。' });
         const body = request.body as { operationId?: unknown; result?: unknown } | undefined;
         if (typeof body !== 'object' || body === null || !('result' in body)) {
-          reply.code(400).send({ error: 'result payload required' });
+          reply.code(400).send({ error: '缺少结果内容。' });
           return;
         }
         const operationId =
@@ -187,7 +187,7 @@ export function registerInteractionNodeBrokerRoute(
           result: body.result
         });
         if (published.status === 'conflict') {
-          reply.code(409).send({ error: 'result already published with different payload' });
+          reply.code(409).send({ error: '该结果已发布且内容不同。' });
           return;
         }
         reply.code(204).send();
@@ -199,8 +199,7 @@ export function registerInteractionNodeBrokerRoute(
       { bodyLimit: RESULTS_BODY_LIMIT },
       async (request, reply) => {
         const auth = authenticate(request, rawBodies.get(request) ?? '');
-        if (auth.status !== 'verified')
-          return reply.code(401).send({ error: 'broker auth refused' });
+        if (auth.status !== 'verified') return reply.code(401).send({ error: '代理认证被拒绝。' });
         const call = remoteCallSchema.safeParse(
           options.staging.forNode(
             (request.params as { invocationId: string }).invocationId,
@@ -213,7 +212,7 @@ export function registerInteractionNodeBrokerRoute(
           !options.attachments ||
           !options.authorizeResourceUse
         )
-          return reply.code(403).send({ error: 'attachment invocation unavailable' });
+          return reply.code(403).send({ error: '附件调用不可用。' });
         const args = call.data;
         const invocationLive = () =>
           Date.parse(args.tee.deadline) > now() &&
@@ -221,23 +220,22 @@ export function registerInteractionNodeBrokerRoute(
             (request.params as { invocationId: string }).invocationId,
             auth.nodeId
           ) !== null;
-        if (!invocationLive())
-          return reply.code(403).send({ error: 'attachment invocation expired' });
+        if (!invocationLive()) return reply.code(403).send({ error: '附件调用已过期。' });
         const guard = await options.authorizeResourceUse({
           subjectId: args.tee.subjectId,
           resourceId: args.binding.resourceId
         });
-        if ('refused' in guard) return reply.code(403).send({ error: 'resource use revoked' });
+        if ('refused' in guard) return reply.code(403).send({ error: '资源使用授权已撤销。' });
         const body = request.body as Record<string, unknown> | null;
         if (!body || typeof body !== 'object')
-          return reply.code(400).send({ error: 'invalid transfer request' });
+          return reply.code(400).send({ error: '传输请求无效。' });
         if (body['op'] === 'open') {
           if (
             args.op !== 'upload' ||
             body['attachmentId'] !== args.input.attachmentId ||
             body['asSubjectId'] !== args.tee.subjectId
           )
-            return reply.code(403).send({ error: 'attachment outside invocation scope' });
+            return reply.code(403).send({ error: '附件超出本次调用范围。' });
           const opened = await options.attachments.open({
             attachmentId: args.input.attachmentId,
             asSubjectId: args.tee.subjectId
@@ -248,9 +246,9 @@ export function registerInteractionNodeBrokerRoute(
             resourceId: args.binding.resourceId
           });
           if ('refused' in publishGuard || !invocationLive())
-            return reply.code(403).send({ error: 'resource use revoked or invocation expired' });
+            return reply.code(403).send({ error: '资源使用授权已撤销或调用已过期。' });
           if (opened.bytes.length > 6 * 1024 * 1024)
-            return reply.code(413).send({ error: 'attachment exceeds 6 MiB' });
+            return reply.code(413).send({ error: '附件超过 6 MiB 上限。' });
           return reply.send({ ...opened, bytes: Buffer.from(opened.bytes).toString('base64') });
         }
         if (
@@ -259,13 +257,13 @@ export function registerInteractionNodeBrokerRoute(
           body['ownerSubjectId'] !== args.tee.subjectId ||
           body['runId'] !== args.tee.runId
         )
-          return reply.code(403).send({ error: 'attachment outside invocation scope' });
+          return reply.code(403).send({ error: '附件超出本次调用范围。' });
         if (
           typeof body['bytes'] !== 'string' ||
           typeof body['mimeType'] !== 'string' ||
           body['mimeType'].length > 200
         )
-          return reply.code(400).send({ error: 'invalid attachment metadata' });
+          return reply.code(400).send({ error: '附件元数据无效。' });
         const bytes = Buffer.from(body['bytes'], 'base64');
         const digest = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
         if (
@@ -274,7 +272,7 @@ export function registerInteractionNodeBrokerRoute(
           bytes.length !== body['byteSize'] ||
           digest !== body['digest']
         )
-          return reply.code(400).send({ error: 'attachment integrity or size mismatch' });
+          return reply.code(400).send({ error: '附件完整性或大小不匹配。' });
         const written = await options.attachments.write({
           ownerSubjectId: args.tee.subjectId,
           runId: args.tee.runId,
@@ -288,7 +286,7 @@ export function registerInteractionNodeBrokerRoute(
           resourceId: args.binding.resourceId
         });
         if ('refused' in publishGuard || !invocationLive())
-          return reply.code(403).send({ error: 'resource use revoked or invocation expired' });
+          return reply.code(403).send({ error: '资源使用授权已撤销或调用已过期。' });
         return reply.send(written);
       }
     );
@@ -300,16 +298,16 @@ export function registerInteractionNodeBrokerRoute(
         const raw = rawBodies.get(request) ?? '';
         const auth = authenticate(request, raw);
         if (auth.status === 'refused') {
-          reply.code(401).send({ error: 'broker auth refused' });
+          reply.code(401).send({ error: '代理认证被拒绝。' });
           return;
         }
         const providers = (request.body as { providers?: unknown } | undefined)?.providers;
         if (!Array.isArray(providers) || providers.length === 0 || providers.length > 8) {
-          reply.code(400).send({ error: 'providers array (1..8) required' });
+          reply.code(400).send({ error: '需要 1 到 8 个提供方报告。' });
           return;
         }
         if (!providers.every((report) => providerReportShape(report))) {
-          reply.code(400).send({ error: 'provider report shape invalid' });
+          reply.code(400).send({ error: '提供方报告格式无效。' });
           return;
         }
         const published = options.capabilities.publish(

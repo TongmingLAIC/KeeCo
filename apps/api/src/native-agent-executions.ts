@@ -83,7 +83,7 @@ export function registerAgentExecutionRoutes(
   const read = async (request: FastifyRequest, reply: FastifyReply, executionId?: string) => {
     const actor = options.resolveActor(request);
     if (!actor) {
-      fail(reply, 401, 'authentication_required', 'Authentication is required.');
+      fail(reply, 401, 'authentication_required', '请先登录。');
       return null;
     }
     const parsed = query.safeParse(executionId ? { executionID: executionId } : request.query);
@@ -98,12 +98,12 @@ export function registerAgentExecutionRoutes(
       )
     ).rows[0];
     if (!row) {
-      fail(reply, 404, 'not_found', 'Execution not found.');
+      fail(reply, 404, 'not_found', '未找到此执行。');
       return null;
     }
     if (!row['native_run_id']) return { row, run: null, calls: [] as CallRecord[] };
     if (!options.ledger) {
-      fail(reply, 503, 'execution_authority_unavailable', 'Execution authority unavailable.');
+      fail(reply, 503, 'execution_authority_unavailable', '执行服务暂不可用，请稍后重试。');
       return null;
     }
     const run = await options.ledger.getRun(String(row['native_run_id']));
@@ -115,7 +115,7 @@ export function registerAgentExecutionRoutes(
       run.input.principal?.subject.kind !== 'user' ||
       run.input.principal.subject.id !== actor.userId
     ) {
-      fail(reply, 404, 'not_found', 'Execution not found.');
+      fail(reply, 404, 'not_found', '未找到此执行。');
       return null;
     }
     const calls = await options.ledger.listCalls(run.id);
@@ -192,12 +192,7 @@ export function registerAgentExecutionRoutes(
     const execution = await read(request, reply);
     if (!execution) return reply;
     if (!execution.run)
-      return fail(
-        reply,
-        503,
-        'execution_authority_unavailable',
-        'Historical execution has no connected execution authority.'
-      );
+      return fail(reply, 503, 'execution_authority_unavailable', '历史执行没有关联的执行服务。');
     return reply.send({
       execution: wire(execution),
       operations: execution.calls.map((call, index) => ({
@@ -226,19 +221,14 @@ export function registerAgentExecutionRoutes(
     if (!execution) return reply;
     if (!execution.run) {
       if (!['succeeded', 'failed', 'cancelled'].includes(String(execution.row['status'])))
-        return fail(
-          reply,
-          503,
-          'execution_authority_unavailable',
-          'Historical execution has no connected execution authority.'
-        );
+        return fail(reply, 503, 'execution_authority_unavailable', '历史执行没有关联的执行服务。');
       return reply.send({
         executionId: execution.row['id'],
         payload: execution.row['result'] || null
       });
     }
     if (!['succeeded', 'failed', 'canceled'].includes(execution.run.status))
-      return fail(reply, 409, 'execution_not_terminal', 'Execution has not finished.');
+      return fail(reply, 409, 'execution_not_terminal', '执行尚未结束，请稍后重试。');
     const reports = savedExecutionReports(execution.calls);
     return reply.send({
       executionId: execution.row['id'],
@@ -250,23 +240,13 @@ export function registerAgentExecutionRoutes(
     const execution = await read(request, reply);
     if (!execution) return reply;
     if (!execution.run)
-      return fail(
-        reply,
-        503,
-        'execution_authority_unavailable',
-        'Historical execution has no connected execution authority.'
-      );
+      return fail(reply, 503, 'execution_authority_unavailable', '历史执行没有关联的执行服务。');
     const body = z
       .strictObject({ expectedVersion: z.number().int().positive() })
       .safeParse(request.body);
     if (!body.success) return fail(reply, 400, 'invalid_request', '缺少版本号。');
     if (!options.runs)
-      return fail(
-        reply,
-        503,
-        'execution_authority_unavailable',
-        'Execution authority unavailable.'
-      );
+      return fail(reply, 503, 'execution_authority_unavailable', '执行服务暂不可用，请稍后重试。');
     const canceled = await options.runs.cancel(execution.run.id, body.data.expectedVersion - 1);
     if (canceled.outcome === 'rejected')
       return fail(reply, 409, canceled.reason, '执行已变化或已结束。');
@@ -306,12 +286,7 @@ export function registerAgentExecutionRoutes(
     const execution = await read(request, reply);
     if (!execution) return reply;
     if (!execution.run)
-      return fail(
-        reply,
-        503,
-        'execution_authority_unavailable',
-        'Historical execution has no connected execution authority.'
-      );
+      return fail(reply, 503, 'execution_authority_unavailable', '历史执行没有关联的执行服务。');
     const actor = options.resolveActor(request)!;
     const current = options.cordis
       ? cordisSessionItems(
@@ -349,24 +324,19 @@ export function registerAgentExecutionRoutes(
     const execution = await read(request, reply, body.data.executionId);
     if (!execution) return reply;
     if (!execution.run)
-      return fail(
-        reply,
-        503,
-        'execution_authority_unavailable',
-        'Historical execution has no connected execution authority.'
-      );
+      return fail(reply, 503, 'execution_authority_unavailable', '历史执行没有关联的执行服务。');
     const publications = options.publications ?? null;
     if (!publications) {
       return fail(
         reply,
         409,
         'execution_configuration_immutable',
-        'Running executions retain their approved publication; publish a new configuration for a new execution.'
+        '运行中的执行保留原配置；如需更改，请发布新配置后新建执行。'
       );
     }
     const actor = options.resolveActor(request);
     if (!actor) {
-      return fail(reply, 401, 'authentication_required', 'Authentication is required.');
+      return fail(reply, 401, 'authentication_required', '请先登录。');
     }
     // Cordis-native revision (2026-09-24 design): derive the NEXT publication
     // from this run's sealed closure. The in-flight run keeps its own
@@ -396,32 +366,27 @@ export function registerAgentExecutionRoutes(
   };
   const trigger = async (request: FastifyRequest, reply: FastifyReply) => {
     const actor = options.resolveActor(request);
-    if (!actor) return fail(reply, 401, 'authentication_required', 'Authentication is required.');
+    if (!actor) return fail(reply, 401, 'authentication_required', '请先登录。');
     const adapter = options.runtimeTrigger ?? null;
     if (!adapter)
       return fail(
         reply,
         501,
         'runtime_session_not_migrated',
-        'Manual execution requires the production runtime session adapter.'
+        '当前环境无法手动执行，需要运行时会话适配器。'
       );
     const result = await adapter.trigger(actor, request.body);
     if (!result.ok) return fail(reply, result.status, result.code, result.message);
     const execution = await read(request, reply, result.executionId);
     if (!execution) return reply;
     if (!execution.run)
-      return fail(
-        reply,
-        503,
-        'execution_authority_unavailable',
-        'Execution authority unavailable.'
-      );
+      return fail(reply, 503, 'execution_authority_unavailable', '执行服务暂不可用，请稍后重试。');
     return reply.code(201).send({ ...wire(execution), created: true });
   };
   app.post('/api/v1/agent-executions/conversation', async (request, reply) => {
     const actor = options.resolveActor(request);
     const body = z.object({ runtimeSessionId: z.string().min(1).max(120) }).safeParse(request.body);
-    if (!actor) return fail(reply, 401, 'authentication_required', 'Authentication is required.');
+    if (!actor) return fail(reply, 401, 'authentication_required', '请先登录。');
     if (!body.success) return fail(reply, 400, 'invalid_request', '缺少运行时会话标识。');
     if (!options.runtimeTrigger)
       return fail(reply, 503, 'session_entry_unavailable', '会话暂不可用。');

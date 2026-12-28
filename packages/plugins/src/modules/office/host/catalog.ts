@@ -53,10 +53,7 @@ export class FirstPartyOfficeCatalog
 
   async listPlugins(audience: PluginAudience, limit: number): Promise<readonly AgentPluginView[]> {
     if (!Number.isSafeInteger(limit) || limit < 0)
-      throw new AgentPlatformError(
-        'plugin_catalog_query_invalid',
-        'Plugin catalog query is invalid.'
-      );
+      throw new AgentPlatformError('plugin_catalog_query_invalid', '插件目录查询无效。');
     const existing = this.fallback ? await this.fallback.listPlugins(audience, 0) : [];
     const office = await this.officeProjection(audience);
     const views = [...existing, ...(office ? [office.view] : [])].sort((left, right) =>
@@ -82,15 +79,12 @@ export class FirstPartyOfficeCatalog
       )
         throw new AgentPlatformError(
           'plugin_provider_conflict',
-          'Office package projection changed before it could be bound.'
+          'Office 插件包投影在绑定前已变化。'
         );
       return structuredClone(office.source);
     }
     if (this.fallback) return this.fallback.resolvePackageProviderSource(actor, selection);
-    throw new AgentPlatformError(
-      'plugin_provider_revoked',
-      'Plugin package provider is not active.'
-    );
+    throw new AgentPlatformError('plugin_provider_revoked', '插件包提供方未激活。');
   }
 
   async bindPlugin(
@@ -116,15 +110,12 @@ export class FirstPartyOfficeCatalog
       )
         throw new AgentPlatformError(
           'plugin_resolution_binding_conflict',
-          'Office package binding changed before it could be sealed.'
+          'Office 插件包绑定在封存前已变化。'
         );
       return;
     }
     if (this.fallback) return this.fallback.bindPlugin(actor, binding);
-    throw new AgentPlatformError(
-      'plugin_resolution_binding_conflict',
-      'Plugin package binding is not active.'
-    );
+    throw new AgentPlatformError('plugin_resolution_binding_conflict', '插件包绑定未激活。');
   }
 
   private async officeProjection(audience: PluginAudience): Promise<OfficeProjection | null> {

@@ -184,9 +184,9 @@ it('refuses to adopt tenant-keyed plugin rows when the host cannot name their ow
     await db.query('INSERT INTO standard_plugin_state VALUES(?,?,?)', [tenant, 1, '{}']);
     await expect(
       openSqliteStandardPluginStore(db, async () => {
-        throw new Error('Plugin owner is unavailable');
+        throw new Error('插件所有者暂不可用。');
       })
-    ).rejects.toThrow('Plugin owner is unavailable');
+    ).rejects.toThrow('插件所有者暂不可用。');
     expect((await db.query('SELECT owner,owner_key FROM standard_plugin_state')).rows).toEqual([
       { owner: null, owner_key: null }
     ]);

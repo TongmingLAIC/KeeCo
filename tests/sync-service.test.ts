@@ -141,7 +141,7 @@ describe('SyncService', () => {
   it('refuses a resource kind with no registered domain', async () => {
     const sync = await service();
     await expect(sync.snapshotPage({ ...scope, resourceKind: 'document' }, null)).rejects.toThrow(
-      /No sync domain registered/
+      /未为 document 注册同步领域/
     );
   });
 

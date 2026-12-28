@@ -1927,11 +1927,7 @@ export class AgentRunService {
           message: 'No instruction provider is wired for a skill-pinned run',
           runId
         });
-        await this.failRun(
-          run,
-          'model_unavailable',
-          'Skill instruction authority unavailable; run refused (fail closed)'
-        );
+        await this.failRun(run, 'model_unavailable', '技能指令授权服务暂不可用，已拒绝执行。');
         return;
       }
       // E01 round-7: the instruction read is IN-FLIGHT WORK of this run —

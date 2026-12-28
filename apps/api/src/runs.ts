@@ -754,7 +754,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     return reply.code(missing ? 404 : 409).send({
       error: {
         code: missing ? 'NOT_FOUND' : 'REWIND_REJECTED',
-        message: `Rewind rejected: ${rewound.reason}`,
+        message: `回退被拒绝（${rewound.reason}）。`,
         requestId: request.id
       }
     });

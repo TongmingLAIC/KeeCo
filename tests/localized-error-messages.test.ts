@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Context } from '@keeco/cordis';
 import { MonitorService } from '@keeco/monitor';
-import { ChannelError, ChannelRegistry } from '@keeco/channels';
+import { ChannelError, ChannelRateLimitError, ChannelRegistry } from '@keeco/channels';
 import { McpBoundaryError, McpInputDecisionMailbox } from '@keeco/protocol-mcp';
 import { DocumentError } from '@keeco/document';
 import {
@@ -99,7 +99,12 @@ import {
   type PluginPackageRecord,
   type StandardPluginRouteContext
 } from '@keeco/plugin-platform';
-import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
+import {
+  ArtifactService,
+  InMemoryArtifactMetaStore,
+  InMemoryBlobStore,
+  MaterialTransfer
+} from '@keeco/artifacts';
 import {
   MCP_SCHEMA,
   PLUGIN_SCHEMA,
@@ -108,6 +113,10 @@ import {
   toStandardPackageSupply
 } from '@keeco/imports';
 import { StorageEngineError } from '@keeco/storage';
+import { parseAgentSkill, parseStandaloneSkillPackage } from '@keeco/imports';
+import { SyncWatermarkWindow, decodeCursor, normalizeSyncSelection } from '@keeco/session';
+import { AutomationDispatcher, nextOccurrence } from '@keeco/automation';
+import { FakeKnowledgeEngine, RagflowKnowledgeEngine } from '@keeco/knowledge';
 import { decodePluginFiles } from '@keeco/plugin-platform/composition';
 import { runtimeGraph } from '../packages/plugin-platform/src/runtime-capabilities.js';
 import { assertRuntimeDependencies } from '../packages/plugin-platform/src/runtime-capabilities.js';
@@ -206,7 +215,7 @@ import {
   type ModelCheckRouteContext,
   type ProviderInput
 } from '@keeco/model-gateway';
-import { SkillError } from '@keeco/skills';
+import { SkillError, SkillHubClient, SkillService, InMemorySkillStore } from '@keeco/skills';
 import { RouteError } from '@keeco/contracts/host-route';
 import {
   AGENT_IDS,
@@ -9410,5 +9419,87 @@ describe('localized interaction service, human port and publication messages', (
         })
       )
     ).toBe('候选版本绑定无效。');
+  });
+});
+
+describe('localized skills, artifacts, sync, automation, channels and knowledge messages', () => {
+  it('localizes skill service, hub and skill package preview failures', async () => {
+    const skills = new SkillService(new InMemorySkillStore());
+    await expect(skills.getSkill('tenant-missing', { key: 'absent' })).rejects.toMatchObject({
+      code: 'skill_not_found',
+      message: '未找到此技能。'
+    });
+    const client = new SkillHubClient({
+      sources: [],
+      credentials: { resolveApiKey: async () => null }
+    });
+    expect(() => client.publicSkills).toThrow('公开技能下载不可用。');
+    expect(() => parseAgentSkill(new TextEncoder().encode('no frontmatter'))).toThrow(
+      'SKILL.md 需要 YAML frontmatter。'
+    );
+    expect(() =>
+      parseStandaloneSkillPackage([
+        { path: 'notes.md', content: new TextEncoder().encode('notes') }
+      ])
+    ).toThrow('缺少 SKILL.md。');
+  });
+
+  it('localizes artifact material validation and sync cursor, selection and handoff failures', () => {
+    const transfer = new MaterialTransfer({} as never, {} as never, {
+      review: async () => ({ allowed: true, disposition: 'migrate' })
+    });
+    return expect(
+      transfer.submit({
+        requestKey: '',
+        descriptor: {
+          tenantId: 't',
+          createdBy: 'u',
+          name: 'n',
+          mediaType: 'text/plain',
+          digest: `sha256:${'a'.repeat(64)}`,
+          purpose: 'attachment',
+          recipients: ['r'],
+          retentionUntil: new Date(Date.now() + 60_000).toISOString()
+        },
+        content: (async function* () {})()
+      })
+    ).rejects.toMatchObject({
+      code: 'material_invalid',
+      message: 'requestKey 长度必须为 1..256 个字符。'
+    });
+  });
+
+  it('localizes sync cursor, selection, watermark and automation scheduling failures', async () => {
+    expect(() => decodeCursor('nonsense')).toThrow('游标格式错误。');
+    expect(() =>
+      normalizeSyncSelection({ resourceIds: ['a'] }, { resourceId: false, workspace: true })
+    ).toThrow('此资源类型不支持标识白名单。');
+    expect(() => new SyncWatermarkWindow({ maxTransactionDurationMs: -1 })).toThrow(
+      'maxTransactionDurationMs 必须是非负有限数字。'
+    );
+    expect(() => nextOccurrence({ kind: 'daily', time: '10:00' }, new Date(Number.NaN))).toThrow(
+      '无效的日程游标。'
+    );
+    const dispatcher = new AutomationDispatcher(
+      { materializeDue: async () => 0, claim: async () => null } as never,
+      {} as never
+    );
+    await dispatcher.close();
+    await expect(dispatcher.runOnce()).rejects.toThrow('自动化调度器已关闭。');
+  });
+
+  it('localizes channel authentication and knowledge engine failures', async () => {
+    expect(new ChannelRateLimitError(1000).message).toBe('渠道消息频率超过限制。');
+    const fake = new FakeKnowledgeEngine();
+    const dataset = await fake.createDataset({ name: 'd', description: '', engineConfig: {} });
+    const doc = { id: 'doc' };
+    const chunk = await fake.addChunk(dataset, doc, { content: 'x' });
+    await fake.deleteChunk(dataset, doc, { id: chunk.id });
+    await expect(fake.deleteChunk(dataset, doc, { id: chunk.id })).rejects.toThrow(
+      '模拟引擎：未找到分块'
+    );
+    expect(
+      () => new RagflowKnowledgeEngine({ baseUrl: 'ftp://rag.local', apiKey: '', timeoutMs: 1 })
+    ).toThrow('ragflow：base url 必须是绝对的 http(s) 端点。');
   });
 });

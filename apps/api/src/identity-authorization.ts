@@ -101,7 +101,7 @@ async function requirePermission(
     problem(
       reply,
       request,
-      new RoleAdministrationError('unauthenticated', 'unauthenticated', 'Authentication required')
+      new RoleAdministrationError('unauthenticated', 'unauthenticated', '请先登录。')
     );
     return null;
   }

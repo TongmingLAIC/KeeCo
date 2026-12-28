@@ -148,7 +148,7 @@ export function createSessionGuard(options: {
         await reply.code(error.code === 'context_selection_required' ? 409 : 403).send({
           error: {
             code: error.code,
-            message: 'Account or resource authorization is not available.',
+            message: '账号或资源授权暂不可用，请稍后重试。',
             requestId: request.id
           }
         });
@@ -158,7 +158,7 @@ export function createSessionGuard(options: {
         await reply.code(401).send({
           error: {
             code: IDENTITY_ERRORS.invalidCredentials,
-            message: 'Authentication required',
+            message: '请先登录。',
             requestId: request.id
           }
         });

@@ -17,8 +17,7 @@ class TeamError extends Error {
     super(message);
   }
 }
-const missing = () =>
-  new TeamError(404, 'not_found', 'Team or member is unavailable in this organization.');
+const missing = () => new TeamError(404, 'not_found', '团队或成员在当前企业中不存在或不可用。');
 const invalid = (message: string) => new TeamError(400, 'invalid_request', message);
 const units = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional();
 const fields = z.object({
@@ -122,7 +121,7 @@ export function registerOrganizationTeamCommands<Tx>(
           return reply.code(409).send({
             error: {
               code: 'team_name_conflict',
-              message: 'team name already exists under the same parent'
+              message: '同一上级团队下已存在同名团队。'
             }
           });
         throw error;
@@ -266,7 +265,7 @@ export function registerOrganizationTeamCommands<Tx>(
     for (const userId of uniqueUsers) {
       if (remove) {
         const removed = await store.execute(client, 'deleteMember', [teamId, userId]);
-        if (!removed.rowCount) throw new TeamError(404, 'not_found', 'team member not found');
+        if (!removed.rowCount) throw new TeamError(404, 'not_found', '未找到该团队成员。');
         changedPrimary ||= Boolean(removed.rows[0]?.is_primary);
       } else {
         if (primary) await store.execute(client, 'clearPrimary', [actor.tenantId, userId, teamId]);

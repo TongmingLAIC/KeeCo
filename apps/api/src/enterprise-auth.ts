@@ -90,12 +90,12 @@ export function registerEnterpriseAuthRoutes(
     const actor = resolveActor(request);
     if (!actor) {
       reply.code(401).send({
-        error: { code: 'authentication_required', message: 'Authentication is required.' }
+        error: { code: 'authentication_required', message: '请先登录。' }
       });
       return null;
     }
     if (!(await authorize(actor, permission))) {
-      reply.code(403).send({ error: { code: 'forbidden', message: 'Permission is required.' } });
+      reply.code(403).send({ error: { code: 'forbidden', message: '没有执行此操作的权限。' } });
       return null;
     }
     return actor;
@@ -136,7 +136,7 @@ export function registerEnterpriseAuthRoutes(
     if (provider === '') {
       return reply
         .code(400)
-        .send({ error: { code: 'invalid_provider', message: 'A valid provider is required.' } });
+        .send({ error: { code: 'invalid_provider', message: '请选择有效的服务提供商。' } });
     }
     const body = (request.body ?? {}) as Record<string, unknown>;
     const enabled = body['enabled'] === true;
@@ -185,7 +185,9 @@ export function registerEnterpriseAuthRoutes(
     } catch {
       return reply
         .code(500)
-        .send({ error: { code: 'update_failed', message: 'Unable to save provider settings.' } });
+        .send({
+          error: { code: 'update_failed', message: '保存服务提供商设置失败，请稍后重试。' }
+        });
     }
     const row = (await store.get(actor.tenantId, provider))!;
     return reply.send(await bindingView(row));
@@ -198,14 +200,14 @@ export function registerEnterpriseAuthRoutes(
     if (provider === '') {
       return reply
         .code(400)
-        .send({ error: { code: 'invalid_provider', message: 'A valid provider is required.' } });
+        .send({ error: { code: 'invalid_provider', message: '请选择有效的服务提供商。' } });
     }
     await store.disable(actor.tenantId, provider);
     const row = await store.get(actor.tenantId, provider);
     if (!row) {
       return reply
         .code(404)
-        .send({ error: { code: 'not_found', message: 'Provider settings not found.' } });
+        .send({ error: { code: 'not_found', message: '未找到该服务提供商设置。' } });
     }
     return reply.send(await bindingView(row));
   });
@@ -223,23 +225,23 @@ export function registerEnterpriseAuthRoutes(
     if (providerOf(request) === '') {
       return reply
         .code(400)
-        .send({ error: { code: 'invalid_provider', message: 'A valid provider is required.' } });
+        .send({ error: { code: 'invalid_provider', message: '请选择有效的服务提供商。' } });
     }
     return reply.code(503).send({
       error: {
         code: 'sso_provider_unavailable',
-        message: `The ${operation} requires a live provider adapter; none is composed in this profile.`
+        message: `${operation}需要可用的服务提供商适配器，当前部署未组合该适配器。`
       }
     });
   };
   app.post('/api/v1/settings/enterprise-auth/test', async (request, reply) =>
-    liveUnavailable(request, reply, 'connection test')
+    liveUnavailable(request, reply, '连接测试')
   );
   app.post('/api/v1/settings/enterprise-auth/sync-dry-run', async (request, reply) =>
-    liveUnavailable(request, reply, 'organization sync dry-run')
+    liveUnavailable(request, reply, '组织同步试运行')
   );
   app.post('/api/v1/settings/enterprise-auth/rotate-certificate', async (request, reply) =>
-    liveUnavailable(request, reply, 'certificate rotation')
+    liveUnavailable(request, reply, '证书轮换')
   );
 
   // ---- platform (center) Feishu OAuth ----

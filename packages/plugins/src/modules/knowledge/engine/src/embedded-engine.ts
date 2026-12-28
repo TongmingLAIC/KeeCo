@@ -96,7 +96,7 @@ export class EmbeddedKnowledgeEngine implements KnowledgeEngineAdapter {
     );
     const row = result.rows[0];
     if (!row) {
-      throw new KnowledgeError('resource_not_found', 'Resource not found.');
+      throw new KnowledgeError('resource_not_found', '未找到该资源。');
     }
     await this.indexDocument(ref.id, doc.id, Buffer.from(row['source_content'] as Uint8Array));
   }
@@ -140,7 +140,7 @@ export class EmbeddedKnowledgeEngine implements KnowledgeEngineAdapter {
     );
     const row = result.rows[0];
     if (!row) {
-      throw new KnowledgeError('resource_not_found', 'Resource not found.');
+      throw new KnowledgeError('resource_not_found', '未找到该资源。');
     }
     const status = String(row['status']);
     return {
@@ -252,7 +252,7 @@ export class EmbeddedKnowledgeEngine implements KnowledgeEngineAdapter {
   private async indexDocument(datasetId: string, documentId: string, data: Buffer): Promise<void> {
     const chunks = splitContent(data.toString('utf8'));
     if (chunks.length === 0) {
-      throw new Error('embedded knowledge: document contains no indexable text');
+      throw new Error('内嵌知识库：文档不包含可索引的文本。');
     }
     const now = await this.engine.now();
     await this.engine.transaction([
@@ -347,6 +347,6 @@ export function lexicalTerms(value: string): Set<string> {
 /** Legacy affected(): zero rows maps to the not-found error. */
 function affected(rowCount: number): void {
   if (!rowCount) {
-    throw new KnowledgeError('resource_not_found', 'Resource not found.');
+    throw new KnowledgeError('resource_not_found', '未找到该资源。');
   }
 }

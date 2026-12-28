@@ -60,7 +60,7 @@ export interface ChannelCapabilities {
 }
 
 export function validateChannelContent(value: unknown): ChannelContent {
-  const invalid = () => new ChannelError('channel_outbound_invalid', 'Invalid channel content.');
+  const invalid = () => new ChannelError('channel_outbound_invalid', '渠道内容无效。');
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid();
   const c = value as Record<string, unknown>;
   if (c['type'] === 'card') {
@@ -191,8 +191,7 @@ export function splitChannelText(text: string, maxBytes: number): string[] {
 }
 
 function validateCardEnvelope(value: unknown): Readonly<Record<string, unknown>> {
-  const invalid = () =>
-    new ChannelError('channel_outbound_invalid', 'Invalid native card envelope.');
+  const invalid = () => new ChannelError('channel_outbound_invalid', '原生卡片信封无效。');
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid();
   try {
     const json = JSON.stringify(value);

@@ -257,9 +257,9 @@ describe('artifact service (filesystem blobs)', () => {
 
   it('confines blob keys inside the root and never escapes', async () => {
     const { blobs: fsBlobs } = await makeFs();
-    await expect(fsBlobs.openRead('../../etc/passwd')).rejects.toThrow(/escapes root/);
-    await expect(fsBlobs.openRead('/etc/passwd')).rejects.toThrow(/escapes root/);
-    await expect(fsBlobs.deleteBlob('objects/../..')).rejects.toThrow(/escapes root/);
+    await expect(fsBlobs.openRead('../../etc/passwd')).rejects.toThrow(/越出根目录/);
+    await expect(fsBlobs.openRead('/etc/passwd')).rejects.toThrow(/越出根目录/);
+    await expect(fsBlobs.deleteBlob('objects/../..')).rejects.toThrow(/越出根目录/);
   });
 });
 

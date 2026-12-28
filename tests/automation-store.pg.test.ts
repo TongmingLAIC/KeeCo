@@ -374,7 +374,7 @@ describePg('automation durable owner-scoped work', () => {
       outcome: async () => ({ status: 'succeeded' })
     };
     const dispatcher = new AutomationDispatcher(store, port);
-    await expect(dispatcher.runOnce()).rejects.toThrow('recoverable');
+    await expect(dispatcher.runOnce()).rejects.toThrow('仍可恢复');
     expect((await store.listRuns(actor))[0]?.status).toBe('pending');
     await store.write(actor, { prompt: 'new definition', patchFields: ['prompt'] }, task.id);
     now = new Date(now.getTime() + 10_001);
@@ -424,7 +424,7 @@ describePg('automation durable owner-scoped work', () => {
       drained = true;
     });
     expect(dispatcher.close()).toBe(close);
-    await expect(dispatcher.runOnce()).rejects.toThrow('closed');
+    await expect(dispatcher.runOnce()).rejects.toThrow('自动化调度器已关闭');
     expect(drained).toBe(false);
     unblock();
     await running;
@@ -571,7 +571,7 @@ describePg('automation durable owner-scoped work', () => {
       expect(await operation).toMatchObject({ enabled: false });
       await disposing;
       expect(host.released).toBe(true);
-      await expect(host.runOnce()).rejects.toThrow('closed');
+      await expect(host.runOnce()).rejects.toThrow('自动化调度器已关闭');
       expect((await pool.query('SELECT 1 AS alive')).rows[0]).toEqual({ alive: 1 });
     } finally {
       await blocker.query('ROLLBACK');

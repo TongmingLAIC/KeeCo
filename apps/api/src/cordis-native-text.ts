@@ -271,10 +271,7 @@ export class CordisNativeCatalog
   }
   async listPlugins(audience: PluginAudience, limit: number, read?: CatalogInstallations) {
     if (!Number.isSafeInteger(limit) || limit < 0)
-      throw new AgentPlatformError(
-        'plugin_catalog_query_invalid',
-        'Plugin catalog query is invalid.'
-      );
+      throw new AgentPlatformError('plugin_catalog_query_invalid', '插件目录查询无效。');
     const views = [
       ...(this.fallback ? await this.fallback.listPlugins(audience, 0) : []),
       ...(await this.projections(audience, read)).map((p) => p.view)
@@ -294,7 +291,7 @@ export class CordisNativeCatalog
     );
     if (!projection) {
       if (this.fallback) return this.fallback.resolvePackageProviderSource(actor, selection);
-      throw new AgentPlatformError('plugin_provider_revoked', 'Cordis plugin is not active.');
+      throw new AgentPlatformError('plugin_provider_revoked', 'Cordis 插件当前未启用。');
     }
     if (
       projection.view.componentKey !== selection.componentKey ||
@@ -303,7 +300,7 @@ export class CordisNativeCatalog
     )
       throw new AgentPlatformError(
         'plugin_provider_conflict',
-        'Cordis plugin publication changed before binding.'
+        'Cordis 插件发布内容在绑定前已变化。'
       );
     return structuredClone(projection.source);
   }
@@ -313,10 +310,7 @@ export class CordisNativeCatalog
     );
     if (!projection) {
       if (this.fallback) return this.fallback.bindPlugin(actor, binding);
-      throw new AgentPlatformError(
-        'plugin_resolution_binding_conflict',
-        'Cordis plugin is not active.'
-      );
+      throw new AgentPlatformError('plugin_resolution_binding_conflict', 'Cordis 插件当前未启用。');
     }
     const { view, source } = projection;
     if (

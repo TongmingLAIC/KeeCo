@@ -113,7 +113,7 @@ export class InstallationConfigurationService {
     if (installationId === '' || environmentId === '' || command.expectedGeneration < 0)
       throw new AgentPlatformError(
         'installation_configuration_target_invalid',
-        'installationId, environmentId and a non-negative expectedGeneration are required.'
+        '必须提供 installationId、environmentId 和非负的 expectedGeneration。'
       );
     const resolved = await this.resolveTarget(actor, { installationId, environmentId });
     const bindings = normalizeInstallationConfiguration(command.configuration, resolved.schema);
@@ -149,7 +149,7 @@ export class InstallationConfigurationService {
     if (!replay)
       throw new AgentPlatformError(
         'installation_configuration_corrupt',
-        'Installation desired configuration replay lookup failed.'
+        '查询安装期望配置的重放记录失败。'
       );
     assertStoredInstallationConfiguration(replay, actor.tenantId, installationId, environmentId);
     return { desired: replay, schema: resolved.schema };
@@ -165,43 +165,42 @@ export class InstallationConfigurationService {
     if (installationId === '' || environmentId === '')
       throw new AgentPlatformError(
         'installation_configuration_target_invalid',
-        'installationId and environmentId are required.'
+        '必须提供 installationId 和 environmentId。'
       );
     const installation = await this.store.getInstallationById(actor.tenantId, installationId);
     if (!installation)
-      throw new AgentPlatformError('agent_installation_not_found', 'installation not found');
+      throw new AgentPlatformError('agent_installation_not_found', '未找到安装记录。');
     const release = await this.store.getRelease(actor.tenantId, installation.releaseId);
-    if (!release)
-      throw new AgentPlatformError('agent_release_not_found', 'agent release not found');
+    if (!release) throw new AgentPlatformError('agent_release_not_found', '未找到智能体发布版本。');
     const revocation = await this.store.getRevocationForRelease(actor.tenantId, release.id);
     if (revocation)
-      throw new AgentPlatformError('agent_release_not_found', 'agent release not found');
+      throw new AgentPlatformError('agent_release_not_found', '未找到智能体发布版本。');
     const revision = await this.store.getRevision(actor.tenantId, release.revisionId);
     if (!revision || revision.revisionDigest !== release.revisionDigest)
-      throw new AgentPlatformError('agent_revision_not_found', 'agent revision not found');
+      throw new AgentPlatformError('agent_revision_not_found', '未找到智能体修订版本。');
     if (!hasArtifactOperation(revision))
       throw new AgentPlatformError(
         'installation_configuration_not_supported',
-        'The installed revision does not execute a runtime artifact.'
+        '已安装的修订版本不执行运行时产物。'
       );
     const artifact = revision.candidateId
       ? await this.store.getCandidateArtifactRevision(actor.tenantId, revision.candidateId)
       : null;
     if (!artifact)
-      throw new AgentPlatformError('artifact_revision_not_found', 'artifact revision not found');
+      throw new AgentPlatformError('artifact_revision_not_found', '未找到产物修订版本。');
     let manifest;
     try {
       manifest = decodePackageManifest(artifact.runtimeManifest);
     } catch {
       throw new AgentPlatformError(
         'installation_manifest_invalid',
-        'The installed artifact runtime manifest is not decodable.'
+        '无法解码已安装产物的运行时清单。'
       );
     }
     if (manifest.digest !== artifact.manifestDigest)
       throw new AgentPlatformError(
         'installation_manifest_digest_mismatch',
-        'The installed artifact manifest digest does not match its recorded digest.'
+        '已安装产物的清单摘要与记录不一致。'
       );
     return { schema: manifest.operatorConfig };
   }

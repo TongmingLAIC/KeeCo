@@ -77,11 +77,7 @@ export class OrgSyncService {
       [input.tenantId]
     );
     if (tenant.rows[0]?.kind !== 'organization')
-      throw new OrgSyncError(
-        'organization_required',
-        'Organization sync requires an organization tenant',
-        404
-      );
+      throw new OrgSyncError('organization_required', '组织同步只能用于企业空间。', 404);
     if (
       input.targetTeamId &&
       !(
@@ -91,11 +87,7 @@ export class OrgSyncService {
         )
       ).rowCount
     )
-      throw new OrgSyncError(
-        'target_team_missing',
-        'Target team does not belong to this tenant',
-        404
-      );
+      throw new OrgSyncError('target_team_missing', '目标团队不属于当前企业。', 404);
     const snapshot = structuredClone(
       await this.load(input.tenantId, input.provider, input.loginHostname)
     );
@@ -112,11 +104,7 @@ export class OrgSyncService {
         [input.tenantId]
       );
       if (currentTenant.rows[0]?.kind !== 'organization')
-        throw new OrgSyncError(
-          'organization_required',
-          'Organization sync requires an organization tenant',
-          404
-        );
+        throw new OrgSyncError('organization_required', '组织同步只能用于企业空间。', 404);
       const matchedUsers = new Map<string, string>();
       for (const user of snapshot.users) {
         const match = await this.emailMatch(
@@ -178,11 +166,7 @@ export class OrgSyncService {
       const known = new Map(knownTeams.map((team) => [team.id, team]));
       const target = input.targetTeamId ? known.get(input.targetTeamId) : undefined;
       if (input.targetTeamId && !target)
-        throw new OrgSyncError(
-          'target_team_missing',
-          'Target team is unavailable in this tenant',
-          404
-        );
+        throw new OrgSyncError('target_team_missing', '目标团队在当前企业中不可用。', 404);
       const observed = new Map<string, { name: string; parent_team_id: string | null }>();
       if (target) observed.set(target.id, target);
       const mapped = new Map<string, string>();
@@ -272,11 +256,7 @@ export class OrgSyncService {
           mappedUser &&
           (!knownUsers.has(mappedUser) || (matchedUser && mappedUser !== matchedUser))
         )
-          throw new OrgSyncError(
-            'org_email_conflict',
-            'Directory member binding changed; preview again',
-            409
-          );
+          throw new OrgSyncError('org_email_conflict', '成员目录绑定已变化，请重新预览。', 409);
         const userId = mappedUser ?? matchedUser;
         if (userId) {
           memberIds.add(userId);
@@ -334,15 +314,9 @@ export class OrgSyncService {
   async apply(input: OrgSyncInput) {
     input = structuredClone(input);
     if (!input.snapshotDigest || !input.idempotencyKey || input.idempotencyKey.length > 200)
-      throw new OrgSyncError(
-        'invalid_sync_request',
-        'Snapshot digest and idempotency key are required'
-      );
+      throw new OrgSyncError('invalid_sync_request', '需要提供快照摘要和幂等键。');
     if (input.strategy === 'replace' && !input.confirmReplace)
-      throw new OrgSyncError(
-        'replace_confirmation_required',
-        'Replace requires explicit confirmation'
-      );
+      throw new OrgSyncError('replace_confirmation_required', '替换同步需要先明确确认。');
     const requestDigest = digest({ ...input, idempotencyKey: undefined });
     return pgTransaction(this.pool, async (client) => {
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
@@ -357,11 +331,7 @@ export class OrgSyncService {
       );
       if (previous.rows[0]) {
         if (previous.rows[0].request_digest !== requestDigest)
-          throw new OrgSyncError(
-            'idempotency_conflict',
-            'Idempotency key belongs to a different sync',
-            409
-          );
+          throw new OrgSyncError('idempotency_conflict', '幂等键属于其他同步请求。', 409);
         return { ...previous.rows[0].result, reused: true };
       }
       const stored = await client.query<{
@@ -384,11 +354,7 @@ export class OrgSyncService {
         snapshot.targetTeamId !== input.targetTeamId ||
         (snapshot.loginHostname ?? '') !== (input.loginHostname ?? '')
       )
-        throw new OrgSyncError(
-          'snapshot_conflict',
-          'Preview expired or does not match this operation',
-          409
-        );
+        throw new OrgSyncError('snapshot_conflict', '预览已过期或与当前操作不匹配。', 409);
       this.validate(snapshot);
       if (!this.sourceAuthority)
         throw new OrgSyncError('org_source_authority_unavailable', '目录来源验证尚不可用。', 503);
@@ -400,7 +366,7 @@ export class OrgSyncService {
         this.replacementDigest(provenOrgSnapshotDigest(input, snapshot), replacementPlan) !==
         input.snapshotDigest
       )
-        throw new OrgSyncError('snapshot_conflict', 'Preview content changed; preview again', 409);
+        throw new OrgSyncError('snapshot_conflict', '预览内容已变化，请重新预览。', 409);
       await this.verifySource(client, input, proof, 'apply');
       const destinations = new Map<string, { name: string; parent_team_id: string | null }>();
       if (input.targetTeamId) {
@@ -409,11 +375,7 @@ export class OrgSyncService {
           [input.tenantId, input.targetTeamId]
         );
         if (!target.rows[0])
-          throw new OrgSyncError(
-            'target_team_missing',
-            'Target team is unavailable in this tenant',
-            404
-          );
+          throw new OrgSyncError('target_team_missing', '目标团队在当前企业中不可用。', 404);
         destinations.set(input.targetTeamId, target.rows[0]);
       }
       const tenant = await client.query<{ kind: string }>(
@@ -421,11 +383,7 @@ export class OrgSyncService {
         [input.tenantId]
       );
       if (tenant.rows[0]?.kind !== 'organization')
-        throw new OrgSyncError(
-          'organization_required',
-          'Organization sync requires an organization tenant',
-          404
-        );
+        throw new OrgSyncError('organization_required', '组织同步只能用于企业空间。', 404);
       const summary = {
         departmentsCreated: 0,
         departmentsUpdated: 0,
@@ -445,7 +403,7 @@ export class OrgSyncService {
       if (source.rows[0]?.external_org_id !== snapshot.externalOrgId)
         throw new OrgSyncError(
           'source_organization_conflict',
-          'Sync source changed organization; explicit migration is required',
+          '同步来源已切换到其他企业，需要显式迁移。',
           409
         );
       const teams = new Map<string, string>();
@@ -620,7 +578,7 @@ export class OrgSyncService {
             if (!team.rows[0] || !member.rowCount)
               throw new OrgSyncError(
                 'org_membership_conflict',
-                'Source membership no longer belongs to this organization',
+                '来源成员关系已不属于当前企业。',
                 409
               );
             if (!destinations.has(row.team_id)) destinations.set(row.team_id, team.rows[0]);
@@ -669,11 +627,7 @@ export class OrgSyncService {
           )
         ).rowCount !== removalSubjects.size
       )
-        throw new OrgSyncError(
-          'org_membership_conflict',
-          'Source membership no longer belongs to this organization',
-          409
-        );
+        throw new OrgSyncError('org_membership_conflict', '来源成员关系已不属于当前企业。', 409);
       await this.verifySourceTime(client, proof);
       return result;
     });
@@ -801,11 +755,7 @@ export class OrgSyncService {
         [row.user_id, input.tenantId]
       );
       if (!team.rowCount || !member.rowCount)
-        throw new OrgSyncError(
-          'org_membership_conflict',
-          'Source membership no longer belongs to this organization',
-          409
-        );
+        throw new OrgSyncError('org_membership_conflict', '来源成员关系已不属于当前企业。', 409);
       const current = await client.query<{ revision: string }>(
         "SELECT xmin::text||':'||ctid::text AS revision FROM team_members WHERE team_id=$1 AND user_id=$2 FOR UPDATE",
         [row.team_id, row.user_id]
@@ -828,7 +778,7 @@ export class OrgSyncService {
   private teamConflict(): never {
     throw new OrgSyncError(
       'target_team_conflict',
-      'Organization team destination changed or is invalid; review the directory before retrying',
+      '组织团队目标已变化或无效，请核对目录后重试。',
       409
     );
   }
@@ -933,18 +883,10 @@ export class OrgSyncService {
     const reader: OrgSyncSourceReader = {
       async query(sql, values) {
         if (!active)
-          throw new OrgSyncError(
-            'org_source_reader_closed',
-            'Directory source verification ended',
-            409
-          );
+          throw new OrgSyncError('org_source_reader_closed', '目录来源验证已结束。', 409);
         const result = await client.query(sql, values ? structuredClone(values) : undefined);
         if (!active)
-          throw new OrgSyncError(
-            'org_source_reader_closed',
-            'Directory source verification ended',
-            409
-          );
+          throw new OrgSyncError('org_source_reader_closed', '目录来源验证已结束。', 409);
         return result;
       }
     };
@@ -1018,19 +960,19 @@ export class OrgSyncService {
       snapshot.departments.length > 1000 ||
       snapshot.users.length > 10000
     )
-      throw new OrgSyncError('invalid_snapshot', 'Organization snapshot is invalid or too large');
+      throw new OrgSyncError('invalid_snapshot', '组织快照无效或过大。');
     if (
       snapshot.departments.filter((department) => department.representsOrganization).length > 1 ||
       snapshot.departments.some(
         (department) => department.representsOrganization && department.parentId !== null
       )
     )
-      throw new OrgSyncError('invalid_snapshot', 'Invalid organization root');
+      throw new OrgSyncError('invalid_snapshot', '组织根节点无效。');
     const ids = new Set(snapshot.departments.map((item) => item.id));
     const users = new Set<string>();
     const emails = new Set<string>();
     if (ids.size !== snapshot.departments.length)
-      throw new OrgSyncError('invalid_snapshot', 'Duplicate department');
+      throw new OrgSyncError('invalid_snapshot', '部门重复。');
     for (const department of snapshot.departments) {
       if (
         typeof department.id !== 'string' ||
@@ -1038,16 +980,16 @@ export class OrgSyncService {
         typeof department.name !== 'string' ||
         !department.name.trim()
       )
-        throw new OrgSyncError('invalid_snapshot', 'Invalid department');
+        throw new OrgSyncError('invalid_snapshot', '部门无效。');
       if (
         department.parentId !== null &&
         (typeof department.parentId !== 'string' || !ids.has(department.parentId))
       )
-        throw new OrgSyncError('invalid_snapshot', 'Department parent outside snapshot');
+        throw new OrgSyncError('invalid_snapshot', '部门上级不在快照内。');
       const seen = new Set<string>([department.id]);
       let parent = department.parentId;
       while (parent && ids.has(parent)) {
-        if (seen.has(parent)) throw new OrgSyncError('invalid_snapshot', 'Department cycle');
+        if (seen.has(parent)) throw new OrgSyncError('invalid_snapshot', '部门存在循环。');
         seen.add(parent);
         parent = snapshot.departments.find((item) => item.id === parent)!.parentId;
       }
@@ -1065,10 +1007,7 @@ export class OrgSyncService {
         !Array.isArray(user.departmentIds) ||
         user.departmentIds.some((id) => !ids.has(id))
       )
-        throw new OrgSyncError(
-          'invalid_snapshot',
-          'Users require unique identities/emails and valid departments'
-        );
+        throw new OrgSyncError('invalid_snapshot', '用户需要唯一标识和邮箱，并归属有效部门。');
       users.add(user.id);
       emails.add(email);
     }

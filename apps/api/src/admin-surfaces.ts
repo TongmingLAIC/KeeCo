@@ -41,12 +41,12 @@ export function registerAdminRoutes<Tx>(
     const actor = resolveActor(request);
     if (!actor) {
       reply.code(401).send({
-        error: { code: 'authentication_required', message: 'Authentication is required.' }
+        error: { code: 'authentication_required', message: '请先登录。' }
       });
       return null;
     }
     if (permission !== '' && !(await authorize(actor, permission))) {
-      reply.code(403).send({ error: { code: 'forbidden', message: 'Permission is required.' } });
+      reply.code(403).send({ error: { code: 'forbidden', message: '没有执行此操作的权限。' } });
       return null;
     }
     return actor;
@@ -210,7 +210,7 @@ export function registerAdminRoutes<Tx>(
     return reply.code(501).send({
       error: {
         code: 'business_operation_not_implemented',
-        message: 'This business operation is not implemented.'
+        message: '当前部署未提供此功能，请在支持该功能的环境中操作。'
       }
     });
   });
@@ -238,7 +238,7 @@ export function registerAdminRoutes<Tx>(
     return reply.code(501).send({
       error: {
         code: 'business_operation_not_implemented',
-        message: 'This business operation is not implemented.'
+        message: '当前部署未提供此功能，请在支持该功能的环境中操作。'
       }
     });
   });

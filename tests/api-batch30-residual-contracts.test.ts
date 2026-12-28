@@ -145,7 +145,7 @@ const contracts: ContractCase[] = [
     method: 'GET',
     url: '/api/self/v1/quota',
     status: 503,
-    body: { error: { code: 'billing_policy_unavailable', message: 'Quota is unavailable' } }
+    body: { error: { code: 'billing_policy_unavailable', message: '配额服务暂不可用。' } }
   },
   {
     method: 'GET',
@@ -160,7 +160,7 @@ const contracts: ContractCase[] = [
     url: '/api/self/v1/aaas/requests',
     status: 400,
     body: {
-      error: { code: 'invalid_request', message: 'A title and description are required.' }
+      error: { code: 'invalid_request', message: '请填写标题和描述。' }
     }
   },
   {

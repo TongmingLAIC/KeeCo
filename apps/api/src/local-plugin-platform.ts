@@ -166,7 +166,7 @@ export async function openLocalPluginHost(options: {
           let size = 0;
           for await (const chunk of stream) {
             size += chunk.byteLength;
-            if (size > 8 * 1024 * 1024) throw new Error('Native package asset exceeds limit');
+            if (size > 8 * 1024 * 1024) throw new Error('原生插件包资源超过上限。');
             chunks.push(Buffer.from(chunk));
           }
           return Buffer.concat(chunks);

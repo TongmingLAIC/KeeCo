@@ -225,7 +225,7 @@ const fail: (code: SyncError['code'], status: number, message: string) => never 
 
 const assertPhase = (record: HandoffRecord, expected: HandoffPhase): void => {
   if (record.phase !== expected)
-    fail('sync_phase_invalid', 409, `Transfer is ${record.phase}, expected ${expected}`);
+    fail('sync_phase_invalid', 409, `移交处于 ${record.phase} 阶段，期望 ${expected}。`);
 };
 
 export class AuthorityHandoffCoordinator {
@@ -251,7 +251,7 @@ export class AuthorityHandoffCoordinator {
     target: AuthorityRef;
   }): Promise<HandoffRecord> {
     if (input.source.nodeId === input.target.nodeId)
-      fail('sync_phase_invalid', 409, 'Source and target must differ');
+      fail('sync_phase_invalid', 409, '源和目标必须不同。');
     const siblings = await this.store.listByResource(
       input.tenantId,
       input.resourceKind,
@@ -261,8 +261,7 @@ export class AuthorityHandoffCoordinator {
       (record) =>
         record.phase !== 'completed' && record.phase !== 'aborted' && record.supersededBy === null
     );
-    if (live)
-      fail('sync_phase_invalid', 409, `Transfer ${live.transferId} already owns this resource`);
+    if (live) fail('sync_phase_invalid', 409, `移交 ${live.transferId} 已拥有此资源。`);
     const at = this.now().toISOString();
     const record: HandoffRecord = {
       ...input,
@@ -283,8 +282,7 @@ export class AuthorityHandoffCoordinator {
       supersededBy: null
     };
     const created = await this.store.create(record);
-    if (created === 'exists')
-      fail('sync_phase_invalid', 409, `Transfer ${input.transferId} already exists`);
+    if (created === 'exists') fail('sync_phase_invalid', 409, `移交 ${input.transferId} 已存在。`);
     return record;
   }
 
@@ -307,7 +305,7 @@ export class AuthorityHandoffCoordinator {
   ): Promise<HandoffRecord> {
     const { digest, ...body } = final.manifest;
     if (digest !== manifestDigest(body))
-      fail('sync_phase_invalid', 409, 'Manifest digest does not match its contents');
+      fail('sync_phase_invalid', 409, '清单摘要与其内容不匹配。');
     return this.step(transferId, ['freezing'], 'snapshot-ready', (record) => ({
       ...record,
       finalCursor: final.finalCursor,
@@ -325,8 +323,7 @@ export class AuthorityHandoffCoordinator {
   async prepare(transferId: string): Promise<HandoffRecord> {
     const record = await this.mustRead(transferId);
     if (record.phase === 'source-sealed') {
-      if (record.supersededBy !== null)
-        fail('sync_handoff_epoch_stale', 409, 'Transfer chain was superseded');
+      if (record.supersededBy !== null) fail('sync_handoff_epoch_stale', 409, '移交链已被取代。');
       const at = this.now();
       return this.commit(record, {
         ...record,
@@ -357,7 +354,7 @@ export class AuthorityHandoffCoordinator {
   async seal(transferId: string): Promise<{ record: HandoffRecord; proof: HandoffProof }> {
     const record = await this.step(transferId, ['target-prepared'], 'source-sealed', (current) => {
       if (current.manifest === null || current.snapshotDigest === null)
-        fail('sync_handoff_seal_unproven', 409, 'No committed snapshot to seal');
+        fail('sync_handoff_seal_unproven', 409, '没有可封存的已提交快照。');
       return {
         ...current,
         sealed: {
@@ -386,14 +383,14 @@ export class AuthorityHandoffCoordinator {
       record.phase !== 'target-active' &&
       record.phase !== 'completed'
     )
-      fail('sync_phase_invalid', 409, 'Transfer is not sealed');
-    if (record.sealed === null) fail('sync_handoff_seal_unproven', 409, 'No seal fact');
+      fail('sync_phase_invalid', 409, '移交尚未封存。');
+    if (record.sealed === null) fail('sync_handoff_seal_unproven', 409, '没有封存记录。');
     const body = this.proofBody(record);
     const digest = proofDigestOf(body);
     // A crash after committing the seal but before its digest is recoverable
     // from that same durable fact. Never manufacture a seal from a prepared row.
     if (record.sealed.proofDigest && record.sealed.proofDigest !== digest)
-      fail('sync_handoff_seal_unproven', 409, 'Stored seal digest is inconsistent');
+      fail('sync_handoff_seal_unproven', 409, '存储的封存摘要不一致。');
     const committed = record.sealed.proofDigest
       ? record
       : await this.commit(record, { ...record, sealed: { ...record.sealed, proofDigest: digest } });
@@ -410,20 +407,19 @@ export class AuthorityHandoffCoordinator {
     const record = await this.mustRead(transferId);
     const activated = record.phase === 'target-active' || record.phase === 'completed';
     if (!activated) assertPhase(record, 'source-sealed');
-    if (record.supersededBy !== null)
-      fail('sync_handoff_epoch_stale', 409, 'A later transfer superseded this chain');
-    if (record.sealed === null) fail('sync_handoff_seal_unproven', 409, 'No seal fact');
+    if (record.supersededBy !== null) fail('sync_handoff_epoch_stale', 409, '后续移交取代了此链。');
+    if (record.sealed === null) fail('sync_handoff_seal_unproven', 409, '没有封存记录。');
     const expected = this.proofBody(record);
     const recomputed = proofDigestOf(expected);
     if (proof.digest !== record.sealed.proofDigest || recomputed !== record.sealed.proofDigest)
-      fail('sync_handoff_seal_unproven', 409, 'Proof digest does not match the seal fact');
+      fail('sync_handoff_seal_unproven', 409, '证明摘要与封存记录不匹配。');
     const { digest: suppliedDigest, ...suppliedBody } = proof;
     if (suppliedDigest !== recomputed || canonicalJson(suppliedBody) !== canonicalJson(expected))
-      fail('sync_handoff_seal_unproven', 409, 'Proof does not match this transfer');
+      fail('sync_handoff_seal_unproven', 409, '证明与此移交不匹配。');
     if (activated) {
       if (record.activation?.epoch === record.epoch && record.activation.proofDigest === recomputed)
         return record;
-      fail('sync_phase_invalid', 409, 'Transfer already activated at another epoch');
+      fail('sync_phase_invalid', 409, '移交已在其他纪元激活。');
     }
     // Governance is re-verified at activation, never inherited from the seal:
     // a withdrawn grant, moved account claim or regressed policy revision
@@ -437,27 +433,15 @@ export class AuthorityHandoffCoordinator {
         manifest: record.manifest
       });
       if (!decision.allowed)
-        fail(
-          'sync_governance_stale',
-          409,
-          decision.reason ?? 'Governance no longer permits activation'
-        );
+        fail('sync_governance_stale', 409, decision.reason ?? '治理策略不再允许激活。');
       if (decision.policyRevision < record.manifest.governance.policyRevision)
-        fail(
-          'sync_governance_stale',
-          409,
-          'Governance policy revision regressed below the sealed revision'
-        );
+        fail('sync_governance_stale', 409, '治理策略修订号回退到了封存修订号之下。');
     }
     const prepared = record.prepared;
     if (prepared === null || prepared.epoch !== record.epoch)
-      fail('sync_handoff_prepared_expired', 409, 'Target was never prepared');
+      fail('sync_handoff_prepared_expired', 409, '目标从未准备。');
     if (Date.parse(prepared.expiresAt) <= this.now().getTime())
-      fail(
-        'sync_handoff_prepared_expired',
-        409,
-        'Prepared material expired; re-prepare forward from the same manifest'
-      );
+      fail('sync_handoff_prepared_expired', 409, '已准备的材料已过期，请基于同一清单重新准备。');
     return this.transition(record, 'target-active', (current) => ({
       ...current,
       activation: {
@@ -479,7 +463,7 @@ export class AuthorityHandoffCoordinator {
   async abort(transferId: string, reason: string): Promise<HandoffRecord> {
     const record = await this.mustRead(transferId);
     if (!HANDOFF_TRANSITIONS[record.phase].includes('aborted'))
-      fail('sync_phase_invalid', 409, `Transfer is ${record.phase}; it cannot be aborted`);
+      fail('sync_phase_invalid', 409, `移交处于 ${record.phase} 阶段，无法中止。`);
     return this.transition(record, 'aborted', (current) => ({
       ...current,
       aborted: { at: this.now().toISOString(), reason }
@@ -533,7 +517,7 @@ export class AuthorityHandoffCoordinator {
 
   private async mustRead(transferId: string): Promise<HandoffRecord> {
     const record = await this.store.read(transferId);
-    if (!record) fail('sync_not_found', 404, `Transfer ${transferId} not found`);
+    if (!record) fail('sync_not_found', 404, `未找到移交 ${transferId}。`);
     return record;
   }
 
@@ -546,9 +530,9 @@ export class AuthorityHandoffCoordinator {
     const record = await this.mustRead(transferId);
     if (record.phase === to) return record; // idempotent repeat
     if (!from.includes(record.phase))
-      fail('sync_phase_invalid', 409, `Transfer is ${record.phase}, expected ${from.join('|')}`);
+      fail('sync_phase_invalid', 409, `移交处于 ${record.phase} 阶段，期望 ${from.join('|')}。`);
     if (!HANDOFF_TRANSITIONS[record.phase].includes(to))
-      fail('sync_phase_invalid', 409, `Illegal transition ${record.phase} → ${to}`);
+      fail('sync_phase_invalid', 409, `非法的阶段转换：${record.phase} → ${to}。`);
     return this.transition(record, to, mutate);
   }
 
@@ -558,7 +542,7 @@ export class AuthorityHandoffCoordinator {
     mutate: (record: HandoffRecord) => HandoffRecord
   ): Promise<HandoffRecord> {
     if (!HANDOFF_TRANSITIONS[record.phase].includes(to))
-      fail('sync_phase_invalid', 409, `Illegal transition ${record.phase} → ${to}`);
+      fail('sync_phase_invalid', 409, `非法的阶段转换：${record.phase} → ${to}。`);
     const at = this.now().toISOString();
     const next: HandoffRecord = {
       ...mutate(record),
@@ -576,13 +560,13 @@ export class AuthorityHandoffCoordinator {
       revision: record.revision + 1,
       updatedAt: this.now().toISOString()
     }));
-    if (!updated) fail('sync_phase_invalid', 409, 'Transfer changed concurrently');
+    if (!updated) fail('sync_phase_invalid', 409, '移交在并发中被修改。');
     return updated;
   }
 
   private proofBody(record: HandoffRecord): Omit<HandoffProof, 'digest'> {
     if (!record.sealed || !record.manifest || record.snapshotDigest === null)
-      fail('sync_handoff_seal_unproven', 409, 'No committed seal to prove');
+      fail('sync_handoff_seal_unproven', 409, '没有可证明的已提交封存。');
     return {
       transferId: record.transferId,
       tenantId: record.tenantId,

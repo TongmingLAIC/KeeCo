@@ -108,7 +108,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
         reply,
         503,
         IDENTITY_ERRORS.identityUnavailable,
-        'Identity is unavailable without a configured database'
+        '未配置数据库，身份服务暂不可用。'
       );
       return null;
     }
@@ -127,7 +127,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
       return null;
     }
     if (!principal) {
-      await flatError(reply, 401, IDENTITY_ERRORS.invalidCredentials, 'Authentication required');
+      await flatError(reply, 401, IDENTITY_ERRORS.invalidCredentials, '请先登录。');
       return null;
     }
     return principal;
@@ -213,12 +213,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
   app.get('/api/v1/account/profile', async (request, reply) => {
     const account = request.accountPrincipal;
     if (!account)
-      return flatError(
-        reply,
-        401,
-        'account_authentication_required',
-        'Independent account authentication required'
-      );
+      return flatError(reply, 401, 'account_authentication_required', '请先登录账号，再继续操作。');
     return accountProfileSchema.parse({
       accountId: account.authentication.accountId,
       email: account.email,
@@ -229,15 +224,9 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
   app.post('/api/v1/account/password', async (request, reply) => {
     const account = request.accountPrincipal;
     if (!account || !options.accounts)
-      return flatError(
-        reply,
-        401,
-        'account_authentication_required',
-        'Independent account authentication required'
-      );
+      return flatError(reply, 401, 'account_authentication_required', '请先登录账号，再继续操作。');
     const parsed = changePasswordRequestSchema.safeParse(request.body);
-    if (!parsed.success)
-      return flatError(reply, 400, 'invalid_password', 'Invalid password request');
+    if (!parsed.success) return flatError(reply, 400, 'invalid_password', '密码请求内容无效。');
     try {
       await options.accounts.changePassword(
         account.authentication,
@@ -253,12 +242,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
 
   app.get('/api/v1/account/login-methods', async (request, reply) => {
     if (!request.accountPrincipal || !options.accounts)
-      return flatError(
-        reply,
-        401,
-        'account_authentication_required',
-        'Independent account authentication required'
-      );
+      return flatError(reply, 401, 'account_authentication_required', '请先登录账号，再继续操作。');
     return options.accounts.loginMethods(request.accountPrincipal.authentication);
   });
   const credentialOperation =
@@ -268,7 +252,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
           reply,
           401,
           'account_authentication_required',
-          'Independent account authentication required'
+          '请先登录账号，再继续操作。'
         );
       const body = request.body as {
         newPassword?: unknown;
@@ -291,7 +275,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
             body.currentPassword.length > 256 ||
             !isEntityId(body.bindingId))
       )
-        return flatError(reply, 400, 'invalid_password', 'Invalid credential request');
+        return flatError(reply, 400, 'invalid_password', '凭据请求内容无效。');
       try {
         if (operation === 'setup')
           await options.accounts.setInitialPassword(
@@ -366,17 +350,12 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
         reply,
         503,
         IDENTITY_ERRORS.identityUnavailable,
-        'Identity is unavailable without a configured database'
+        '未配置数据库，身份服务暂不可用。'
       );
     }
     const parsed = registerRequestSchema.safeParse(request.body);
     if (!parsed.success) {
-      return flatError(
-        reply,
-        400,
-        REGISTRATION_ERRORS.invalidRegistration,
-        'Invalid registration request'
-      );
+      return flatError(reply, 400, REGISTRATION_ERRORS.invalidRegistration, '注册请求内容无效。');
     }
     if (!(await allowPasswordSession(request, reply))) return reply;
     if (options.accounts) {
@@ -415,12 +394,12 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
         reply,
         503,
         IDENTITY_ERRORS.identityUnavailable,
-        'Identity is unavailable without a configured database'
+        '未配置数据库，身份服务暂不可用。'
       );
     }
     const parsed = loginRequestSchema.safeParse(request.body);
     if (!parsed.success) {
-      return flatError(reply, 400, IDENTITY_ERRORS.invalidLogin, 'Invalid login request');
+      return flatError(reply, 400, IDENTITY_ERRORS.invalidLogin, '登录请求内容无效。');
     }
 
     if (!(await allowPasswordSession(request, reply))) return reply;
@@ -509,7 +488,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
         reply,
         401,
         IDENTITY_ERRORS.activationInvalid,
-        'Login activation is not valid for this session'
+        '该登录激活方式对当前会话无效。'
       );
     }
     return {
@@ -534,7 +513,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
     if (!principal) return reply;
     const accountId = principal.accountId;
     if (options.accounts && !accountId)
-      return flatError(reply, 403, 'account_unavailable', 'Account identity is unavailable');
+      return flatError(reply, 403, 'account_unavailable', '账号身份服务暂不可用。');
     if (accountId && options.initializeAccount)
       await options
         .initializeAccount({
@@ -565,7 +544,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
     if (!principal) return reply;
     const parsed = changePasswordRequestSchema.safeParse(request.body);
     if (!parsed.success) {
-      return flatError(reply, 400, IDENTITY_ERRORS.invalidLogin, 'Invalid change-password request');
+      return flatError(reply, 400, IDENTITY_ERRORS.invalidLogin, '修改密码请求内容无效。');
     }
     if (request.accountPrincipal && options.accounts) {
       try {
@@ -614,12 +593,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
   });
   app.get('/api/v1/account/closure-preview', async (request, reply) => {
     if (!request.accountPrincipal || !options.accounts)
-      return flatError(
-        reply,
-        401,
-        'account_authentication_required',
-        'Independent account authentication required'
-      );
+      return flatError(reply, 401, 'account_authentication_required', '请先登录账号，再继续操作。');
     try {
       return await options.accounts.previewClosure(request.accountPrincipal.authentication);
     } catch (error) {
@@ -629,20 +603,10 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
   });
   const closeAccount = async (request: FastifyRequest, reply: FastifyReply) => {
     if (!request.accountPrincipal || !options.accounts)
-      return flatError(
-        reply,
-        401,
-        'account_authentication_required',
-        'Independent account authentication required'
-      );
+      return flatError(reply, 401, 'account_authentication_required', '请先登录账号，再继续操作。');
     const parsed = closeAccountRequestSchema.safeParse(request.body);
     if (!parsed.success)
-      return flatError(
-        reply,
-        400,
-        'invalid_account_closure',
-        'Current password and explicit account closure confirmation required'
-      );
+      return flatError(reply, 400, 'invalid_account_closure', '请输入当前密码并明确确认注销账号。');
     try {
       const result = await options.accounts.closeAccount(
         request.accountPrincipal.authentication,
@@ -724,12 +688,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
   });
   app.post('/api/v1/account/personal-space/delete', (request, reply) => {
     if (!request.accountPrincipal)
-      return flatError(
-        reply,
-        401,
-        'account_authentication_required',
-        'Independent account authentication required'
-      );
+      return flatError(reply, 401, 'account_authentication_required', '请先登录账号，再继续操作。');
     return purgeSpace(request, reply, true);
   });
 }

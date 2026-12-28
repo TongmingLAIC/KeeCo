@@ -603,7 +603,7 @@ describe('document human and AI collaboration boundary', () => {
     );
     expect(stale).toMatchObject({
       outcome: 'failed',
-      error: { code: 'review_scope_denied', message: expect.stringContaining('Stop retrying') }
+      error: { code: 'review_scope_denied', message: expect.stringContaining('请停止重试') }
     });
     expect(stale.output).toBeUndefined();
   });

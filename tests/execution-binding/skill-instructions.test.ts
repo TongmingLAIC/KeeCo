@@ -138,7 +138,7 @@ describe('execution-binding authority: skill instructions reach the model (round
     const run = await fixture.store.getRun(submitted.run.id);
     expect(run?.status).toBe('failed');
     expect(run?.failure?.code).toBe('model_unavailable');
-    expect(run?.failure?.message).toContain('Skill instruction authority unavailable');
+    expect(run?.failure?.message).toContain('技能指令授权服务暂不可用');
     expect(fixture.state.modelCalls).toEqual([]);
   });
 });

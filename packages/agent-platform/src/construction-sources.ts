@@ -39,7 +39,7 @@ const STABLE_CODE_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]*$/;
 const CONTROL_PATTERN = /\p{Cc}/u;
 
 const invalidInput = (): never => {
-  throw new AgentPlatformError('construction_source_invalid', 'source adapter input is invalid');
+  throw new AgentPlatformError('construction_source_invalid', '来源适配器输入无效。');
 };
 
 const sha256 = (body: string): string =>

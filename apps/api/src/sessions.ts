@@ -225,7 +225,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       return {
         status: 401,
         code: 'AUTHENTICATION_REQUIRED',
-        message: 'authentication required'
+        message: '请先登录。'
       };
     }
     // A typed ceiling refusal (E-CEIL) is the actor failing closed — surface

@@ -596,7 +596,7 @@ export class LocalPeerSyncContent {
         commandId: `peer-import:${key}`,
         scope,
         expectedRevision: 0,
-        title: 'Imported memory',
+        title: '导入的记忆',
         body: data.body,
         enabled: false,
         private: data.private

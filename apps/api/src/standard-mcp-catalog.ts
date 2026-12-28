@@ -120,10 +120,7 @@ export class StandardMcpPluginCatalog
 
   async listPlugins(audience: PluginAudience, limit: number): Promise<readonly AgentPluginView[]> {
     if (!Number.isSafeInteger(limit) || limit < 0) {
-      throw new AgentPlatformError(
-        'plugin_catalog_query_invalid',
-        'Plugin catalog query is invalid.'
-      );
+      throw new AgentPlatformError('plugin_catalog_query_invalid', '插件目录查询无效。');
     }
 
     const projections = await this.activeProjections(audience);

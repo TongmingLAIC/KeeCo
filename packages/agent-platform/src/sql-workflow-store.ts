@@ -780,10 +780,7 @@ export class SqlWorkflowStore implements SqlWorkflowMethods {
         params
       );
       if (inserted.rows.length !== 1)
-        throw new AgentPlatformError(
-          'workflow_installation_conflict',
-          'Workflow installation already exists'
-        );
+        throw new AgentPlatformError('workflow_installation_conflict', '工作流安装已存在。');
       return;
     }
     const { changes } = await this.engine.query(
@@ -804,10 +801,7 @@ export class SqlWorkflowStore implements SqlWorkflowMethods {
       ]
     );
     if (changes !== 1)
-      throw new AgentPlatformError(
-        'workflow_installation_conflict',
-        'Workflow installation changed'
-      );
+      throw new AgentPlatformError('workflow_installation_conflict', '工作流安装已变化。');
   }
 
   private toInstallation(row: Row): WorkflowInstallationRecord {
@@ -900,10 +894,10 @@ export class SqlWorkflowStore implements SqlWorkflowMethods {
     );
     if (changes === 1) return;
     const current = await this.getWorkflow(workflow.tenantId, workflow.id);
-    if (!current) throw new AgentPlatformError('workflow_not_found', 'workflow not found');
+    if (!current) throw new AgentPlatformError('workflow_not_found', '未找到此工作流。');
     throw new AgentPlatformError(
       'agent_version_conflict',
-      `expected workflow version ${expectedVersion}, current is ${current.version}`
+      `期望工作流版本 ${expectedVersion}，当前为 ${current.version}。`
     );
   }
 
@@ -968,11 +962,10 @@ export class SqlWorkflowStore implements SqlWorkflowMethods {
     );
     if (changes === 1) return;
     const current = await this.getWorkflowDraft(draft.tenantId, draft.workflowId);
-    if (!current)
-      throw new AgentPlatformError('workflow_draft_not_found', 'workflow draft not found');
+    if (!current) throw new AgentPlatformError('workflow_draft_not_found', '未找到工作流草稿。');
     throw new AgentPlatformError(
       'agent_version_conflict',
-      `expected draft version ${expectedVersion}, current is ${current.version}`
+      `期望草稿版本 ${expectedVersion}，当前为 ${current.version}。`
     );
   }
 
@@ -1010,13 +1003,10 @@ export class SqlWorkflowStore implements SqlWorkflowMethods {
     if (changes === 1) return;
     const current = await this.getWorkflowEditorDocument(document.tenantId, document.workflowId);
     if (!current)
-      throw new AgentPlatformError(
-        'workflow_editor_document_not_found',
-        'workflow editor document not found'
-      );
+      throw new AgentPlatformError('workflow_editor_document_not_found', '未找到工作流编辑文档。');
     throw new AgentPlatformError(
       'agent_version_conflict',
-      `expected view version ${expectedViewVersion}, current is ${current.viewVersion}`
+      `期望视图版本 ${expectedViewVersion}，当前为 ${current.viewVersion}。`
     );
   }
 
@@ -1188,7 +1178,7 @@ export class SqlWorkflowStore implements SqlWorkflowMethods {
       runtimeRevision.revisionId !== release.revisionId ||
       runtimeRevision.revisionDigest !== release.revisionDigest
     )
-      throw new AgentPlatformError('agent_invalid', 'publication pins mismatch');
+      throw new AgentPlatformError('agent_invalid', '发布固定信息不匹配。');
     return this.engine.transact(async (tx) => {
       const { sql, params } = insertIgnoring(
         workflowRowInserts.release(release),
@@ -1208,7 +1198,7 @@ export class SqlWorkflowStore implements SqlWorkflowMethods {
           [release.tenantId, release.workflowId, release.revisionId, release.channel]
         )
       ).rows[0];
-      if (!prior) throw new AgentPlatformError('agent_invalid', 'release replay lookup failed');
+      if (!prior) throw new AgentPlatformError('agent_invalid', '查询发布重放记录失败。');
       const priorPins = (
         await tx.query(
           `SELECT ${runtimeColumns} FROM workflow_runtime_revisions
@@ -1219,7 +1209,7 @@ export class SqlWorkflowStore implements SqlWorkflowMethods {
       if (!priorPins)
         throw new AgentPlatformError(
           'workflow_runtime_revision_not_found',
-          'runtime revision missing for replayed release'
+          '重放发布版本缺少运行修订版本。'
         );
       return {
         release: toWorkflowRelease(prior),
@@ -1317,7 +1307,7 @@ export class SqlWorkflowStore implements SqlWorkflowMethods {
       )
         throw new AgentPlatformError(
           'plugin_resolution_binding_conflict',
-          'Workflow candidate plugin resolution set is inconsistent.'
+          '工作流候选版本插件解析集合不一致。'
         );
       requested.set(resolution.bindingId, resolution);
       ids.add(resolution.id);
@@ -1338,7 +1328,7 @@ export class SqlWorkflowStore implements SqlWorkflowMethods {
         if (!expectationFailed(error)) throw error;
         throw new AgentPlatformError(
           'plugin_resolution_binding_conflict',
-          'Workflow plugin resolution candidate identity is invalid.'
+          '工作流插件解析的候选版本标识无效。'
         );
       }
       const existing = (
@@ -1358,7 +1348,7 @@ export class SqlWorkflowStore implements SqlWorkflowMethods {
         )
           throw new AgentPlatformError(
             'plugin_resolution_binding_conflict',
-            'Workflow candidate plugin resolution set conflicts with stored content.'
+            '工作流候选版本插件解析集合与已存储内容冲突。'
           );
         return existing;
       }
@@ -1571,7 +1561,7 @@ const toWorkflowPluginResolution = (row: Row): WorkflowPluginResolutionRecord =>
   )
     throw new AgentPlatformError(
       'plugin_definition_mismatch',
-      'Workflow plugin resolution row does not match its sealed snapshot.'
+      '工作流插件解析记录与其封印快照不匹配。'
     );
   return resolution;
 };

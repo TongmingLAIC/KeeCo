@@ -137,8 +137,8 @@ it('preserves declared application unavailability while redacting unknown failur
         publicError
           ? testCase.applicationPublicMessage
           : clientError
-            ? 'Invalid request'
-            : 'Request could not be completed'
+            ? '请求内容无效，请检查后重试。'
+            : '服务暂时异常，请稍后重试。'
       );
       expect(response.json().error.code, testCase.id).toBe(
         expectedStatus === 500

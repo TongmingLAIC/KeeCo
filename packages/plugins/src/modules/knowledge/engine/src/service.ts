@@ -41,7 +41,7 @@ const MAXIMUM_CHUNK_CONTENT_LENGTH = 65536;
 /** Legacy requireTenant. */
 function requireTenant(tenantId: string): void {
   if (tenantId.trim() === '') {
-    throw new KnowledgeError('tenant_context_required', 'Tenant context is required.');
+    throw new KnowledgeError('tenant_context_required', '当前工作区上下文缺失，请重新登录后再试。');
   }
 }
 
@@ -68,13 +68,10 @@ function canWrite(base: KnowledgeBase, actor: KnowledgeActor): boolean {
 /** Legacy validateChunkContent. */
 function validateChunkContent(content: KnowledgeChunkContent): void {
   if (content.content.trim() === '') {
-    throw new KnowledgeError('chunk_content_required', 'Chunk content is required.');
+    throw new KnowledgeError('chunk_content_required', '请填写分块内容。');
   }
   if (content.content.length > MAXIMUM_CHUNK_CONTENT_LENGTH) {
-    throw new KnowledgeError(
-      'chunk_content_too_large',
-      'Chunk content exceeds the maximum length.'
-    );
+    throw new KnowledgeError('chunk_content_too_large', '分块内容超出长度上限。');
   }
 }
 
@@ -113,10 +110,7 @@ export class KnowledgeService {
     requireTenant(actor.tenantId);
     const base = await this.repository.get(actor.tenantId, id);
     if (!canRead(base, actor)) {
-      throw new KnowledgeError(
-        'knowledge_forbidden',
-        'You do not have access to this knowledge base.'
-      );
+      throw new KnowledgeError('knowledge_forbidden', '你没有访问此知识库的权限。');
     }
     return base;
   }
@@ -125,7 +119,7 @@ export class KnowledgeService {
     requireTenant(actor.tenantId);
     const name = input.name.trim();
     if (name === '') {
-      throw new KnowledgeError('knowledge_name_required', 'Knowledge base name is required.');
+      throw new KnowledgeError('knowledge_name_required', '请填写知识库名称。');
     }
     const kind = input.kind === '' ? 'vector' : input.kind;
     const visibility = input.visibility === '' ? 'tenant' : input.visibility;
@@ -135,24 +129,15 @@ export class KnowledgeService {
     let ownerUserId = '';
     if (visibility === 'tenant') {
       if (!knowledgeActorHasPermission(actor, KNOWLEDGE_PERM_CONTENT_MANAGE)) {
-        throw new KnowledgeError(
-          'knowledge_forbidden',
-          'Only content managers may create a shared knowledge base.'
-        );
+        throw new KnowledgeError('knowledge_forbidden', '只有内容管理员可以创建共享知识库。');
       }
     } else if (visibility === 'private') {
       if (actor.userId.trim() === '') {
-        throw new KnowledgeError(
-          'knowledge_owner_required',
-          'A personal knowledge base requires an authenticated owner.'
-        );
+        throw new KnowledgeError('knowledge_owner_required', '个人知识库需要已验证的所有者。');
       }
       ownerUserId = actor.userId;
     } else {
-      throw new KnowledgeError(
-        'knowledge_visibility_invalid',
-        'Visibility must be tenant or private.'
-      );
+      throw new KnowledgeError('knowledge_visibility_invalid', '可见范围必须为企业或私有。');
     }
 
     const created = await this.repository.create(actor.tenantId, {
@@ -199,7 +184,7 @@ export class KnowledgeService {
     requireTenant(actor.tenantId);
     const base = await this.repository.get(actor.tenantId, id);
     if (!canWrite(base, actor)) {
-      throw new KnowledgeError('knowledge_forbidden', 'You may not modify this knowledge base.');
+      throw new KnowledgeError('knowledge_forbidden', '你没有修改此知识库的权限。');
     }
     if (
       input.engineConfig !== undefined &&
@@ -209,14 +194,14 @@ export class KnowledgeService {
     ) {
       throw new KnowledgeError(
         'knowledge_engine_config_immutable',
-        'Index settings are fixed after engine binding. Create a new knowledge base to change embedding or chunking settings.'
+        '引擎绑定后索引设置不可更改，如需调整嵌入或分块设置请新建知识库。'
       );
     }
     let name = input.name;
     if (name !== undefined) {
       name = name.trim();
       if (name === '') {
-        throw new KnowledgeError('knowledge_name_required', 'Knowledge base name is required.');
+        throw new KnowledgeError('knowledge_name_required', '请填写知识库名称。');
       }
     }
     return this.repository.update(actor.tenantId, id, {
@@ -229,7 +214,7 @@ export class KnowledgeService {
     requireTenant(actor.tenantId);
     const base = await this.repository.get(actor.tenantId, id);
     if (!canWrite(base, actor)) {
-      throw new KnowledgeError('knowledge_forbidden', 'You may not delete this knowledge base.');
+      throw new KnowledgeError('knowledge_forbidden', '你没有删除此知识库的权限。');
     }
     await this.repository.delete(actor.tenantId, id);
     // Legacy: engine cleanup failure is logged, never reverses the deletion.
@@ -268,28 +253,19 @@ export class KnowledgeService {
     requireTenant(actor.tenantId);
     let base = await this.repository.get(actor.tenantId, knowledgeBaseId);
     if (!canWrite(base, actor)) {
-      throw new KnowledgeError(
-        'knowledge_forbidden',
-        'You may not add documents to this knowledge base.'
-      );
+      throw new KnowledgeError('knowledge_forbidden', '你没有向此知识库添加文档的权限。');
     }
     if (this.engine === null) {
-      throw new KnowledgeError(
-        'knowledge_engine_unavailable',
-        'No retrieval engine is configured for document ingestion.'
-      );
+      throw new KnowledgeError('knowledge_engine_unavailable', '尚未配置用于文档入库的检索引擎。');
     }
     const name = input.name.trim();
     if (name === '') {
-      throw new KnowledgeError('knowledge_document_name_required', 'Document name is required.');
+      throw new KnowledgeError('knowledge_document_name_required', '请填写文档名称。');
     }
     // Lazy-bind bases created before auto-provisioning or in degraded mode.
     base = await this.bindEngineDataset(base);
     if (base.engineDatasetId === '') {
-      throw new KnowledgeError(
-        'knowledge_engine_unavailable',
-        'The knowledge base is not bound to a retrieval engine yet.'
-      );
+      throw new KnowledgeError('knowledge_engine_unavailable', '此知识库尚未绑定检索引擎。');
     }
     const document = await this.repository.createDocument(actor.tenantId, {
       knowledgeBaseId,
@@ -345,7 +321,7 @@ export class KnowledgeService {
     const document = await this.repository.getDocument(actor.tenantId, id);
     const base = await this.repository.get(actor.tenantId, document.knowledgeBaseId);
     if (!canWrite(base, actor)) {
-      throw new KnowledgeError('knowledge_forbidden', 'You may not delete this document.');
+      throw new KnowledgeError('knowledge_forbidden', '你没有删除此文档的权限。');
     }
     await this.repository.deleteDocument(actor.tenantId, id);
     // Legacy: the tombstone is durable; cleanup failure defers to the poller.
@@ -462,22 +438,19 @@ export class KnowledgeService {
     requireTenant(actor.tenantId);
     const base = await this.requireReadableBase(actor, knowledgeBaseId);
     if (this.engine === null) {
-      throw new KnowledgeError(
-        'knowledge_engine_unavailable',
-        'No retrieval engine is configured.'
-      );
+      throw new KnowledgeError('knowledge_engine_unavailable', '尚未配置检索引擎。');
     }
     if (!base.enabled || base.status === 'disabled') {
-      throw new KnowledgeError('knowledge_disabled', 'This knowledge base is disabled.');
+      throw new KnowledgeError('knowledge_disabled', '此知识库已停用。');
     }
     if (!this.supportsRetrieval(base)) {
       throw new KnowledgeError(
         'knowledge_index_unavailable',
-        'This knowledge base has no ready index for the configured engine.'
+        '此知识库在已配置的引擎上还没有可用索引。'
       );
     }
     if (query.query.trim() === '') {
-      throw new KnowledgeError('knowledge_query_required', 'A retrieval query is required.');
+      throw new KnowledgeError('knowledge_query_required', '请填写检索问题。');
     }
     let topK = query.topK;
     if (topK <= 0) topK = DEFAULT_TOP_K;
@@ -486,19 +459,14 @@ export class KnowledgeService {
     try {
       results = await this.engine.retrieve({ id: base.engineDatasetId }, { ...query, topK });
     } catch (error) {
-      throw new KnowledgeError(
-        'knowledge_retrieval_failed',
-        'The retrieval engine could not complete this query.',
-        { cause: error }
-      );
+      throw new KnowledgeError('knowledge_retrieval_failed', '检索引擎未能完成此查询。', {
+        cause: error
+      });
     }
     const ids: string[] = [];
     for (const hit of results) {
       if (hit.engineDocumentId === '') {
-        throw new KnowledgeError(
-          'knowledge_source_identity_missing',
-          'The retrieval engine did not identify a source document.'
-        );
+        throw new KnowledgeError('knowledge_source_identity_missing', '检索引擎未返回来源文档。');
       }
       ids.push(hit.engineDocumentId);
     }
@@ -510,10 +478,7 @@ export class KnowledgeService {
     const visible: KnowledgeRetrievalHit[] = [];
     for (const hit of results) {
       if (!Number.isFinite(hit.score)) {
-        throw new KnowledgeError(
-          'knowledge_result_invalid',
-          'The retrieval engine returned an invalid score.'
-        );
+        throw new KnowledgeError('knowledge_result_invalid', '检索引擎返回的分数无效。');
       }
       if (deleted.has(hit.engineDocumentId) || hit.text.trim() === '') continue;
       const metadata: Record<string, unknown> = { ...hit.metadata };
@@ -536,10 +501,7 @@ export class KnowledgeService {
   private async requireReadableBase(actor: KnowledgeActor, id: string): Promise<KnowledgeBase> {
     const base = await this.repository.get(actor.tenantId, id);
     if (!canRead(base, actor)) {
-      throw new KnowledgeError(
-        'knowledge_forbidden',
-        'You do not have access to this knowledge base.'
-      );
+      throw new KnowledgeError('knowledge_forbidden', '你没有访问此知识库的权限。');
     }
     return base;
   }
@@ -555,17 +517,11 @@ export class KnowledgeService {
     const base = await this.repository.get(actor.tenantId, knowledgeBaseId);
     const authorized = write ? canWrite(base, actor) : canRead(base, actor);
     if (!authorized) {
-      throw new KnowledgeError(
-        'knowledge_forbidden',
-        'You do not have access to this knowledge base.'
-      );
+      throw new KnowledgeError('knowledge_forbidden', '你没有访问此知识库的权限。');
     }
     const document = await this.repository.getDocument(actor.tenantId, documentId);
     if (document.knowledgeBaseId !== base.id) {
-      throw new KnowledgeError(
-        'knowledge_document_not_found',
-        'The document does not belong to this knowledge base.'
-      );
+      throw new KnowledgeError('knowledge_document_not_found', '此文档不属于当前知识库。');
     }
     return { base, document };
   }
@@ -573,16 +529,10 @@ export class KnowledgeService {
   /** Legacy requireChunkEngine. */
   private requireChunkEngine(base: KnowledgeBase, document: KnowledgeDocument): void {
     if (this.engine === null) {
-      throw new KnowledgeError(
-        'knowledge_engine_unavailable',
-        'No retrieval engine is configured for chunk editing.'
-      );
+      throw new KnowledgeError('knowledge_engine_unavailable', '尚未配置用于分块编辑的检索引擎。');
     }
     if (base.engineDatasetId.trim() === '' || document.engineDocumentId.trim() === '') {
-      throw new KnowledgeError(
-        'knowledge_engine_unavailable',
-        'The document is not bound to a retrieval engine yet.'
-      );
+      throw new KnowledgeError('knowledge_engine_unavailable', '此文档尚未绑定检索引擎。');
     }
   }
 
@@ -640,7 +590,7 @@ export class KnowledgeService {
     content: KnowledgeChunkContent
   ): Promise<KnowledgeChunk> {
     if (chunkId.trim() === '') {
-      throw new KnowledgeError('chunk_id_required', 'A chunk id is required.');
+      throw new KnowledgeError('chunk_id_required', '缺少分块标识。');
     }
     const { base, document } = await this.resolveChunkTarget(
       actor,
@@ -666,7 +616,7 @@ export class KnowledgeService {
     chunkId: string
   ): Promise<void> {
     if (chunkId.trim() === '') {
-      throw new KnowledgeError('chunk_id_required', 'A chunk id is required.');
+      throw new KnowledgeError('chunk_id_required', '缺少分块标识。');
     }
     const { base, document } = await this.resolveChunkTarget(
       actor,

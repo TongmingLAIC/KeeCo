@@ -29,11 +29,11 @@ export function nativeFinalizationRefusal(
     plans.length > 1 ||
     batch.some((call) => !['agent.finish', 'agent.plan'].includes(call.name))
   )
-    return 'Observe work results before finalizing; only one final plan update may share the finalization batch.';
+    return '请先观察工作结果再结束；只有一次最终计划更新可以与结束批次同批。';
   if (plans.length) {
     const plan = proposedPlan(state);
     if (!plan || plan.some((step) => step.status !== 'completed'))
-      return 'A final plan update must contain only verified completed steps.';
+      return '最终计划更新只能包含已验证完成的步骤。';
     const receipt = calls.find(
       (call) =>
         call.runId === runId &&

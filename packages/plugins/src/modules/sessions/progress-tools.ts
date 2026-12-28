@@ -188,12 +188,12 @@ export function sessionProgressTools(
             ctx.addIssue({
               code: 'custom',
               path: ['ifVerified'],
-              message: 'ifVerified goes only with status completed and a summary.'
+              message: 'ifVerified 只能与 status 为 completed 且提供 summary 一起使用。'
             });
         }),
       async run(input, run, signal) {
         if (input['ifVerified'] && !mayFinishOnCondition(run.input.sessionContext))
-          throw new Error('Observe the result of this work first, then finish without ifVerified.');
+          throw new Error('请先观察此项工作的结果，再在不带 ifVerified 的情况下完成。');
         const state = run.driverState as {
           plan?: DriverState['plan'];
           pendingTools?: { name: string; arguments?: string }[];
@@ -204,9 +204,7 @@ export function sessionProgressTools(
             state.pendingTools.filter((tool) => tool.name === 'agent.plan').length > 1 ||
             state.pendingTools.some((tool) => !['agent.finish', 'agent.plan'].includes(tool.name)))
         )
-          throw new Error(
-            'Observe work results before finalizing; only a final plan update may share this round.'
-          );
+          throw new Error('请先观察工作结果再结束；只有最后一次计划更新可以与结束同批。');
         let currentPlan = state?.plan ?? (await nativePlan(run.id));
         const finalPlan = state?.pendingTools?.find((tool) => tool.name === 'agent.plan');
         if (finalPlan) {

@@ -170,7 +170,7 @@ describe('single-port development proxy', () => {
     expect(response.json()).toEqual({
       error: {
         code: 'NOT_FOUND',
-        message: 'Route not found',
+        message: '未找到该路由。',
         requestId: expect.any(String) as string
       }
     });

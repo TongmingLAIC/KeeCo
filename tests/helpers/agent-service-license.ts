@@ -426,7 +426,7 @@ export function serviceLicenseContract(make: () => Promise<LicenseWorld>) {
           ...forgedReceipt,
           contentDigest: authorizationSnapshotDigest(forgedReceipt)
         })
-      ).rejects.toThrow('Matching durable license authorization');
+      ).rejects.toThrow('需要匹配的持久化许可授权。');
       expect(await w.store.getServiceLicenseRevocation(f.scope.tenantId, old.id)).toBeNull();
       expect(
         await w.store.findServiceLicenseByKey(f.scope.tenantId, command.idempotencyKey)

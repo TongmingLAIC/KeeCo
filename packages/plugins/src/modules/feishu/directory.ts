@@ -50,11 +50,7 @@ export function createFeishuDirectoryLoader(
       token?: string
     ): Promise<Record<string, unknown>> => {
       if (++requests > 500)
-        throw new OrgSyncError(
-          'org_snapshot_too_large',
-          'Organization snapshot exceeded request budget',
-          503
-        );
+        throw new OrgSyncError('org_snapshot_too_large', '组织数据快照超出请求预算。', 503);
       await check?.();
       const response = await fetchImpl(url, {
         signal,
@@ -67,21 +63,13 @@ export function createFeishuDirectoryLoader(
         ...(body ? { body: JSON.stringify(body) } : {})
       });
       if (!response.ok)
-        throw new OrgSyncError(
-          'org_provider_unavailable',
-          'Organization provider request failed',
-          503
-        );
+        throw new OrgSyncError('org_provider_unavailable', '组织提供方请求失败。', 503);
       const data = (await response.json()) as Record<string, unknown>;
       if (
         (data['code'] !== undefined && data['code'] !== 0) ||
         (data['errcode'] !== undefined && data['errcode'] !== 0)
       )
-        throw new OrgSyncError(
-          'org_provider_unavailable',
-          'Organization provider refused the directory request',
-          503
-        );
+        throw new OrgSyncError('org_provider_unavailable', '组织提供方拒绝了通讯录请求。', 503);
       return data;
     };
     const snapshot: OrgSnapshot = { externalOrgId: settings.corp_id, departments: [], users: [] };
@@ -106,7 +94,7 @@ export function createFeishuDirectoryLoader(
       );
       const token = auth['tenant_access_token'];
       if (typeof token !== 'string')
-        throw new OrgSyncError('org_provider_unavailable', 'Provider token unavailable', 503);
+        throw new OrgSyncError('org_provider_unavailable', '提供方令牌不可用。', 503);
       // Both enterprise credentials and the login Host fallback must prove the
       // configured enterprise with this exact token before any directory read.
       // tenant/query takes no target tenant parameter; corp_id is not proof.
@@ -165,14 +153,10 @@ export function createFeishuDirectoryLoader(
           !data ||
           (!Array.isArray(data.items) && !(data.items === undefined && data.has_more === false))
         )
-          throw new OrgSyncError('invalid_snapshot', 'Provider departments missing', 503);
+          throw new OrgSyncError('invalid_snapshot', '缺少提供方部门数据。', 503);
         for (const item of data.items ?? []) {
           if (!item.open_department_id || typeof item.parent_department_id !== 'string')
-            throw new OrgSyncError(
-              'invalid_snapshot',
-              'Provider department identity or parent missing',
-              503
-            );
+            throw new OrgSyncError('invalid_snapshot', '提供方部门标识或上级缺失。', 503);
           if (!item.name?.trim())
             throw new OrgSyncError(
               'org_directory_fields_missing',
@@ -194,11 +178,7 @@ export function createFeishuDirectoryLoader(
         if (department.parentId !== null) {
           const parentId = departmentAliases.get(department.parentId);
           if (!parentId)
-            throw new OrgSyncError(
-              'invalid_snapshot',
-              'Provider department parent outside snapshot',
-              503
-            );
+            throw new OrgSyncError('invalid_snapshot', '提供方部门的上级不在快照内。', 503);
           department.parentId = parentId;
         }
       }
@@ -221,7 +201,7 @@ export function createFeishuDirectoryLoader(
             !data ||
             (!Array.isArray(data.items) && !(data.items === undefined && data.has_more === false))
           )
-            throw new OrgSyncError('invalid_snapshot', 'Provider users missing', 503);
+            throw new OrgSyncError('invalid_snapshot', '缺少提供方用户数据。', 503);
           for (const item of data.items ?? []) {
             if (typeof item.open_id !== 'string' || !item.open_id.trim())
               throw new OrgSyncError('invalid_snapshot', '飞书未返回成员标识，请重新同步。', 503);

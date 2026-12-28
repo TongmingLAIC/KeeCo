@@ -233,7 +233,7 @@ function parse<T>(
 ): T | undefined {
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    reply.code(400).send(invalid(request, 'Invalid sync transport request'));
+    reply.code(400).send(invalid(request, '同步传输请求无效。'));
     return undefined;
   }
   const declared = (parsed.data as { protocolVersion?: unknown } | undefined)?.protocolVersion;
@@ -245,7 +245,7 @@ function parse<T>(
       reply.code(400).send({
         error: {
           code: 'sync_version_unsupported',
-          message: `Sync transport protocol version ${String(declared)} is not supported`,
+          message: `不支持同步传输协议版本 ${String(declared)}。`,
           supportedProtocolVersions: SUPPORTED_SYNC_TRANSPORT_PROTOCOL_VERSIONS
         }
       });
@@ -262,7 +262,7 @@ function assertScopeOwnership(scope: SyncScope, caller: SyncTransportPrincipal):
     scope.principal.type !== caller.principal.type ||
     scope.principal.id !== caller.principal.id
   ) {
-    throw new SyncError('sync_scope_mismatch', 403, 'Scope does not belong to the caller');
+    throw new SyncError('sync_scope_mismatch', 403, '该同步范围不属于当前调用方。');
   }
 }
 
@@ -648,7 +648,7 @@ export function registerSyncTransportRoutes(
           reply.code(403).send({
             error: {
               code: 'claim_source_unbound',
-              message: 'The authenticated principal names no account to issue a claim material for'
+              message: '当前登录身份未关联账号，无法签发账号合并凭据。'
             }
           });
           return reply;
@@ -675,7 +675,7 @@ export function registerSyncTransportRoutes(
           reply.code(401).send({
             error: {
               code: 'claim_material_invalid',
-              message: 'Claim material consumption requires a paired device credential'
+              message: '使用账号合并凭据需要已配对的设备凭据。'
             }
           });
           return reply;
@@ -687,7 +687,7 @@ export function registerSyncTransportRoutes(
           reply.code(403).send({
             error: {
               code: 'claim_material_unknown',
-              message: 'No claim material matches this request'
+              message: '没有匹配此请求的账号合并凭据。'
             }
           });
           return reply;
@@ -704,8 +704,8 @@ export function registerSyncTransportRoutes(
               code: outcome.reason,
               message:
                 outcome.reason === 'claim_material_expired'
-                  ? 'Claim material expired; issue a fresh one'
-                  : 'No claim material matches this request'
+                  ? '账号合并凭据已过期，请重新签发。'
+                  : '没有匹配此请求的账号合并凭据。'
             }
           });
           return reply;
@@ -772,12 +772,12 @@ export function registerSyncTransportRoutes(
   ) => {
     const record = await options.handoffStore.read(transferId);
     if (!record) {
-      reply.code(404).send({ error: { code: 'sync_not_found', message: 'Transfer not found' } });
+      reply.code(404).send({ error: { code: 'sync_not_found', message: '未找到该转移记录。' } });
       return null;
     }
     if (record.tenantId !== tenantId) {
       // Existence of another tenant's transfer is never disclosed.
-      reply.code(404).send({ error: { code: 'sync_not_found', message: 'Transfer not found' } });
+      reply.code(404).send({ error: { code: 'sync_not_found', message: '未找到该转移记录。' } });
       return null;
     }
     return record;
@@ -789,7 +789,7 @@ export function registerSyncTransportRoutes(
       const body = parse(request, reply, handoffCreateRequestSchema, request.body);
       if (!body) return reply;
       if (body.tenantId !== principal.tenantId)
-        throw new SyncError('sync_scope_mismatch', 403, 'Transfer tenant is not the caller');
+        throw new SyncError('sync_scope_mismatch', 403, '转移记录所属企业不是当前调用方。');
       return await options.service.requestHandoff(body);
     } catch (error) {
       if (!failWith(error, reply)) throw error;
@@ -810,7 +810,7 @@ export function registerSyncTransportRoutes(
     const params = handoffResourceKindSchema.safeParse(
       (request.params as { resourceKind: unknown }).resourceKind
     );
-    if (!params.success) throw new SyncError('sync_not_found', 404, 'Unknown resource kind');
+    if (!params.success) throw new SyncError('sync_not_found', 404, '未知的资源类型。');
     const { resourceId } = request.params as { resourceId: string };
     return await options.handoffStore.listByResource(principal.tenantId, params.data, resourceId);
   });
@@ -977,8 +977,7 @@ export function registerSyncTransportRoutes(
         reply.code(403).send({
           error: {
             code: 'claim_source_unbound',
-            message:
-              'Authenticated principal is not bound to an account; claims need the caller own account',
+            message: '当前登录身份未绑定账号，账号合并需要使用调用方自己的账号。',
             requestId
           }
         });
@@ -993,7 +992,7 @@ export function registerSyncTransportRoutes(
       reply.code(403).send({
         error: {
           code: 'claim_source_not_caller',
-          message: 'Claim source account is not the authenticated caller',
+          message: '账号合并的来源账号不是当前登录账号。',
           requestId
         }
       });
@@ -1007,7 +1006,7 @@ export function registerSyncTransportRoutes(
         const body = parse(request, reply, accountClaimPlanRequestSchema, request.body);
         if (!body) return reply;
         if (body.tenantId !== principal.tenantId)
-          throw new SyncError('sync_scope_mismatch', 403, 'Claim tenant is not the caller');
+          throw new SyncError('sync_scope_mismatch', 403, '账号合并所属企业不是当前调用方。');
         if (!bindFrom(body.from, principal, reply, request.id)) return;
         // Hole (b): the same-human fact is SERVER-VERIFIED or the plan
         // refuses. The proof face binds the caller's principal to the
@@ -1132,7 +1131,7 @@ export function registerSyncTransportRoutes(
           reply.code(403).send({
             error: {
               code: 'claim_control_unsupported',
-              message: 'This host has no claim authorizer; claimControl cannot be executed'
+              message: '当前主机未提供账号合并授权服务，无法执行 claimControl。'
             }
           });
           return;
@@ -1148,14 +1147,14 @@ export function registerSyncTransportRoutes(
           // Existence of another tenant's plan is never disclosed.
           reply
             .code(404)
-            .send({ error: { code: 'sync_not_found', message: 'Claim plan not found' } });
+            .send({ error: { code: 'sync_not_found', message: '未找到该账号合并计划。' } });
           return;
         }
         if (stored.digest !== body.plan.digest) {
           throw new SyncError(
             'claim_plan_shape_mismatch',
             409,
-            'Claim plan echo does not match the server-planned shape'
+            '提交的账号合并计划与服务器生成的计划不一致。'
           );
         }
         if (!bindFrom(stored.from, principal, reply, request.id)) return;
@@ -1178,7 +1177,7 @@ export function registerSyncTransportRoutes(
             reply.code(403).send({
               error: {
                 code: 'claim_remote_proof_unresolvable',
-                message: `Claim remote proof unresolvable: ${outcome.reason ?? 'unspecified'}`,
+                message: `无法解析账号合并的远端证明：${outcome.reason ?? '未说明原因'}`,
                 reason: outcome.reason ?? 'unspecified',
                 requestId: request.id
               }
@@ -1189,7 +1188,7 @@ export function registerSyncTransportRoutes(
             reply.code(403).send({
               error: {
                 code: 'claim_authorization_refused',
-                message: `Claim authorization refused: ${outcome.reason ?? 'unspecified'}`,
+                message: `账号合并授权被拒绝：${outcome.reason ?? '未说明原因'}`,
                 reason: outcome.reason ?? 'unspecified',
                 requestId: request.id
               }
@@ -1211,7 +1210,7 @@ export function registerSyncTransportRoutes(
       if (!plan || plan.tenantId !== principal.tenantId) {
         reply
           .code(404)
-          .send({ error: { code: 'sync_not_found', message: 'Claim plan not found' } });
+          .send({ error: { code: 'sync_not_found', message: '未找到该账号合并计划。' } });
         return;
       }
       return { plan, receipts: await claims.store.listReceipts(planId) };
@@ -1246,7 +1245,7 @@ export function registerCloudExitPlanRoute(
     if (parsed.tenantId !== principal.tenantId) {
       reply
         .code(403)
-        .send({ error: { code: 'sync_scope_mismatch', message: 'Exit tenant is not the caller' } });
+        .send({ error: { code: 'sync_scope_mismatch', message: '退出所属企业不是当前调用方。' } });
       return;
     }
     try {
@@ -1271,7 +1270,7 @@ export function registerCloudExitPlanRoute(
       reply.code(503).send({
         error: {
           code: 'exit_facts_unreadable',
-          message: error instanceof Error ? error.message : 'Exit facts could not be read'
+          message: error instanceof Error ? error.message : '无法读取退出所需的事实数据。'
         }
       });
     }

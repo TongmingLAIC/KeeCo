@@ -15,7 +15,7 @@ export class PersonalSkillOwner<Request> {
   private async actor(request: Request, write: boolean) {
     const actor = await this.resolve(request, write);
     if (!actor || !isEntityId(actor.subjectId))
-      throw new SkillError('skill_not_found', 'Personal method is not accessible');
+      throw new SkillError('skill_not_found', '无法访问个人技能。');
     return actor;
   }
   async search(request: Request, input: { query: string; offset: number; limit: number }) {
@@ -29,7 +29,7 @@ export class PersonalSkillOwner<Request> {
     );
     const current = await this.actor(request, false);
     if (current.subjectId !== actor.subjectId || current.tenantId !== actor.tenantId)
-      throw new SkillError('skill_not_found', 'Personal method is not accessible');
+      throw new SkillError('skill_not_found', '无法访问个人技能。');
     return {
       items: skills.slice(input.offset, input.offset + input.limit).map((skill) => ({
         skillId: skill.id,
@@ -53,7 +53,7 @@ export class PersonalSkillOwner<Request> {
     const actor = await this.actor(request, write);
     const skill = await this.service.getSkill(actor.tenantId, { id });
     if (skill.createdBy !== actor.subjectId)
-      throw new SkillError('skill_not_found', 'Personal method is not accessible');
+      throw new SkillError('skill_not_found', '无法访问个人技能。');
     return { actor, skill };
   }
   async update(
@@ -76,12 +76,11 @@ export class PersonalSkillOwner<Request> {
   }
   async read(request: Request, id: string) {
     const { actor, skill } = await this.owned(request, id, false);
-    if (!skill.latestRevisionId)
-      throw new SkillError('revision_not_found', 'Method has no published version');
+    if (!skill.latestRevisionId) throw new SkillError('revision_not_found', '技能尚未发布版本。');
     const result = await this.service.readInstruction(actor.tenantId, skill.latestRevisionId);
     const current = await this.actor(request, false);
     if (current.subjectId !== actor.subjectId || current.tenantId !== actor.tenantId)
-      throw new SkillError('skill_not_found', 'Personal method is not accessible');
+      throw new SkillError('skill_not_found', '无法访问个人技能。');
     return { skill, instruction: result };
   }
 }

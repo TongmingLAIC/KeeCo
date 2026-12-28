@@ -158,7 +158,7 @@ export function registerWorkflowExecutionRoutes(
     const actor = await resolveActor(request);
     if (!actor) {
       reply.code(401).send({
-        error: { code: 'authentication_required', message: 'Authentication is required.' }
+        error: { code: 'authentication_required', message: '请先登录。' }
       });
       return null;
     }
@@ -171,7 +171,7 @@ export function registerWorkflowExecutionRoutes(
       permission = 'agent.manage';
     }
     if (!(await authorize(actor, permission))) {
-      reply.code(403).send({ error: { code: 'forbidden', message: 'Permission is required.' } });
+      reply.code(403).send({ error: { code: 'forbidden', message: '没有执行此操作的权限。' } });
       return null;
     }
     return actor;
@@ -184,7 +184,7 @@ export function registerWorkflowExecutionRoutes(
     reply.code(status).send({
       error: {
         code,
-        message: error instanceof Error ? error.message : 'workflow admission refused'
+        message: error instanceof Error ? error.message : '工作流准入被拒绝。'
       }
     });
     return true;
@@ -193,7 +193,7 @@ export function registerWorkflowExecutionRoutes(
   const ownedExecution = async (actor: Actor, id: string, reply: FastifyReply) => {
     const row = await executions.get(actor.tenantId, id);
     if (!row || row.createdBy !== actor.userId) {
-      reply.code(404).send({ error: { code: 'not_found', message: 'Execution not found.' } });
+      reply.code(404).send({ error: { code: 'not_found', message: '未找到此执行。' } });
       return null;
     }
     return row;
@@ -260,8 +260,7 @@ export function registerWorkflowExecutionRoutes(
       return reply.code(503).send({
         error: {
           code: 'workflow_runtime_unavailable',
-          message:
-            'Workflow execution admission requires the workflow runtime, which is not composed in this profile.'
+          message: '工作流执行准入需要工作流运行时，当前部署未组合该运行时。'
         }
       });
     const parsed = admissionBody.safeParse(request.body);
@@ -311,7 +310,7 @@ export function registerWorkflowExecutionRoutes(
     )
       return reply
         .code(404)
-        .send({ error: { code: 'workflow_not_found', message: 'Workflow not found.' } });
+        .send({ error: { code: 'workflow_not_found', message: '未找到此工作流，请刷新后重试。' } });
     // Admission seals the executable identity NOW (chain proof, plan
     // compilation, fail-closed node admission, live model pins); the drain
     // later submits under the sealed revision id, so a republication between
@@ -391,7 +390,7 @@ export function registerWorkflowExecutionRoutes(
       return reply.code(503).send({
         error: {
           code: 'workflow_runtime_unavailable',
-          message: 'Observation projection requires the workflow runtime.'
+          message: '查看执行观测需要工作流运行时，当前部署未组合该运行时。'
         }
       });
     const id = String((request.query as { executionID?: string }).executionID ?? '').trim();
@@ -403,9 +402,7 @@ export function registerWorkflowExecutionRoutes(
     // approvals and effects come from the actual interaction ledger.
     const observed = await workflowRuntime.observe(actor.tenantId, id);
     if (!observed)
-      return reply
-        .code(404)
-        .send({ error: { code: 'not_found', message: 'Execution not found.' } });
+      return reply.code(404).send({ error: { code: 'not_found', message: '未找到此执行。' } });
     return reply.send({
       execution: { ...(await wire(actor, owned)), ...wfExecWireOf(observed.execution) },
       nodeRuns: observed.nodeRuns,
@@ -427,16 +424,14 @@ export function registerWorkflowExecutionRoutes(
       return reply.code(503).send({
         error: {
           code: 'workflow_runtime_unavailable',
-          message: 'Result projection requires the workflow runtime.'
+          message: '查看执行结果需要工作流运行时，当前部署未组合该运行时。'
         }
       });
     const id = String((request.query as { executionID?: string }).executionID ?? '').trim();
     if (!(await ownedExecution(actor, id, reply))) return reply;
     const result = await workflowRuntime.result(actor.tenantId, id);
     if (!result)
-      return reply
-        .code(404)
-        .send({ error: { code: 'not_found', message: 'Execution not found.' } });
+      return reply.code(404).send({ error: { code: 'not_found', message: '未找到此执行。' } });
     return reply.send({ executionId: result.executionId, outputs: result.outputs });
   });
 
@@ -447,7 +442,7 @@ export function registerWorkflowExecutionRoutes(
       return reply.code(503).send({
         error: {
           code: 'workflow_runtime_unavailable',
-          message: 'Cancellation requires the workflow runtime.'
+          message: '取消执行需要工作流运行时，当前部署未组合该运行时。'
         }
       });
     const body = (request.body ?? {}) as Record<string, unknown>;
@@ -472,7 +467,7 @@ export function registerWorkflowExecutionRoutes(
     const accepted = await workflowRuntime.requestCancel(actor.tenantId, id);
     if (!accepted)
       return reply.code(404).send({
-        error: { code: 'not_found', message: 'Execution not found or already terminal.' }
+        error: { code: 'not_found', message: '未找到此执行或该执行已结束。' }
       });
     const row = await executions.get(actor.tenantId, id);
     options.wakeWorkflow?.();
@@ -498,7 +493,7 @@ export function registerWorkflowExecutionRoutes(
     if (!actor) return reply;
     if (!workflowRuntime)
       return reply.code(503).send({
-        error: { code: 'workflow_runtime_unavailable', message: 'Workflow runtime unavailable' }
+        error: { code: 'workflow_runtime_unavailable', message: '工作流运行时暂不可用。' }
       });
     // Human approvals use the declared approver set inside decide(); being a tenant
     // member or execution owner alone never grants approval authority.
@@ -523,7 +518,7 @@ export function registerWorkflowExecutionRoutes(
     String((request.query as { executionID?: string }).executionID ?? '');
   const bodyOf = (request: FastifyRequest): Record<string, unknown> => {
     if (!request.body || typeof request.body !== 'object' || Array.isArray(request.body))
-      throw Object.assign(new Error('Interaction body must be an object'), {
+      throw Object.assign(new Error('交互请求内容必须是对象。'), {
         code: 'workflow_interaction_invalid'
       });
     return request.body as Record<string, unknown>;

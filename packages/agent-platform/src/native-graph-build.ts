@@ -33,18 +33,18 @@ export function compileNativeGraphBuild(
     draft.agentId !== command.agentId ||
     !command.actor.trim()
   )
-    throw new AgentPlatformError('agent_invalid', 'native graph build identity mismatch');
+    throw new AgentPlatformError('agent_invalid', '原生图构建标识不匹配。');
   if (draft.version !== command.expectedDraftVersion)
-    throw new AgentPlatformError('agent_version_conflict', 'draft changed before build');
+    throw new AgentPlatformError('agent_version_conflict', '构建前草稿已变化。');
   let source;
   try {
     source = canonicalizeSpec(draft.spec);
   } catch {
-    throw new AgentPlatformError('agent_spec_not_valid', 'invalid native graph source');
+    throw new AgentPlatformError('agent_spec_not_valid', '原生图来源无效。');
   }
   const spec = parseAgentSpec(JSON.parse(source.json));
   if (!isGraphAgentSpec(spec))
-    throw new AgentPlatformError('agent_spec_not_valid', 'versioned graph definition required');
+    throw new AgentPlatformError('agent_spec_not_valid', '需要带版本的图定义。');
   if (
     spec.dependencyRequirements.some(
       (dependency) => dependency.kind === 'artifact' || dependency.id === NATIVE_ARTIFACT_DEPENDENCY
@@ -52,7 +52,7 @@ export function compileNativeGraphBuild(
   )
     throw new AgentPlatformError(
       'native_build_artifact_conflict',
-      'native graph source cannot contain an artifact or use the reserved bundle dependency'
+      '原生图来源不能包含产物或使用保留的包依赖。'
     );
 
   // Compile from the source BEFORE adding its own artifact reference. The plan
@@ -107,7 +107,7 @@ export function compileNativeGraphBuild(
   };
   const nativeBundle = json({ schema: NATIVE_GRAPH_BUILD_VERSION, spec, plan, reports });
   if (Buffer.byteLength(nativeBundle, 'utf8') > NATIVE_GRAPH_BUNDLE_MAX_BYTES)
-    throw new AgentPlatformError('native_build_too_large', 'native graph bundle exceeds 12 MiB');
+    throw new AgentPlatformError('native_build_too_large', '原生图包超过 12 MiB。');
   const artifactDigest = hash(nativeBundle);
   const runtimeManifest = json({
     schema: NATIVE_GRAPH_BUILD_VERSION,

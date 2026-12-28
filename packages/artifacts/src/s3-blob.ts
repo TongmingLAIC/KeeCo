@@ -78,26 +78,26 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
   constructor(private readonly config: S3BlobStoreConfig) {
     this.endpointUrl = new URL(config.endpoint);
     if (this.endpointUrl.protocol !== 'http:' && this.endpointUrl.protocol !== 'https:') {
-      throw new Error('S3 endpoint must use http or https');
+      throw new Error('S3 端点必须使用 http 或 https。');
     }
     if (this.endpointUrl.username || this.endpointUrl.password) {
-      throw new Error('S3 endpoint must not embed credentials');
+      throw new Error('S3 端点不能包含内嵌凭据。');
     }
     if (this.endpointUrl.search || this.endpointUrl.hash) {
-      throw new Error('S3 endpoint must not carry query parameters or fragments');
+      throw new Error('S3 端点不能携带查询参数或片段。');
     }
     if (this.endpointUrl.pathname !== '/' && this.endpointUrl.pathname !== '') {
-      throw new Error('S3 endpoint must not carry a path');
+      throw new Error('S3 端点不能携带路径。');
     }
     if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(config.bucket) || config.bucket.includes('..')) {
-      throw new Error('S3 bucket must be a valid DNS-safe bucket name');
+      throw new Error('S3 存储桶必须是合法的 DNS 名称。');
     }
     if (!Number.isSafeInteger(config.timeoutMs) || config.timeoutMs < 1) {
-      throw new Error('S3 timeoutMs must be a positive integer');
+      throw new Error('S3 timeoutMs 必须是正整数。');
     }
     this.partSizeBytes = config.partSizeBytes ?? DEFAULT_PART_SIZE_BYTES;
     if (!Number.isInteger(this.partSizeBytes) || this.partSizeBytes < 1) {
-      throw new Error('S3 partSizeBytes must be a positive integer');
+      throw new Error('S3 partSizeBytes 必须是正整数。');
     }
   }
 
@@ -210,7 +210,7 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
     }
     if (errors.length === 1) throw errors[0];
     if (errors.length > 1) {
-      throw new AggregateError(errors, `S3 discardStaging failed for ${stagingId}`);
+      throw new AggregateError(errors, `S3 discardStaging 失败：${stagingId}`);
     }
   }
 
@@ -255,10 +255,10 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
     );
     if (response.status === 404) {
       await response.arrayBuffer().catch(() => {});
-      throw new Error(`blob not found: ${key}`);
+      throw new Error(`未找到产物数据：${key}。`);
     }
     if (!response.ok) throw await this.error('get', key, response);
-    if (response.body === null) throw new Error(`S3 get returned no body: ${key}`);
+    if (response.body === null) throw new Error(`S3 读取未返回内容：${key}。`);
     return Readable.fromWeb(response.body as unknown as ReadableStream<Uint8Array>);
   }
 
@@ -268,7 +268,7 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
     const length = response.headers.get('content-length');
     const sizeBytes = Number(length);
     if (!length || !Number.isSafeInteger(sizeBytes) || sizeBytes < 0)
-      throw new Error('S3 head returned an invalid Content-Length');
+      throw new Error('S3 HEAD 返回了无效的 Content-Length。');
     return { sizeBytes };
   }
 
@@ -325,7 +325,7 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
     if (!response.ok) throw await this.error('create_multipart_upload', key, response);
     const text = await response.text();
     const uploadId = /<UploadId>([^<]+)<\/UploadId>/.exec(text)?.[1];
-    if (!uploadId) throw new Error('S3 create_multipart_upload returned no UploadId');
+    if (!uploadId) throw new Error('S3 create_multipart_upload 未返回 UploadId。');
     return decodeXmlEntities(uploadId);
   }
 
@@ -345,7 +345,7 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
     if (!response.ok) throw await this.error('upload_part', key, response);
     const etag = response.headers.get('etag');
     await response.arrayBuffer().catch(() => {});
-    if (etag === null) throw new Error('S3 upload_part returned no ETag');
+    if (etag === null) throw new Error('S3 upload_part 未返回 ETag。');
     return { partNumber, etag };
   }
 
@@ -438,15 +438,15 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
       const truncated = /<IsTruncated>true<\/IsTruncated>/.test(text);
       const token = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(text)?.[1];
       if (!truncated) return;
-      if (!token) throw new Error('S3 list truncated without a continuation token');
+      if (!token) throw new Error('S3 列表被截断但未返回续页令牌。');
       const nextToken = decodeXmlEntities(token);
       if (seenTokens.has(nextToken)) {
-        throw new Error('S3 list returned a repeated continuation token');
+        throw new Error('S3 列表返回了重复的续页令牌。');
       }
       seenTokens.add(nextToken);
       continuationToken = nextToken;
     }
-    throw new Error(`S3 list exceeded ${MAX_LIST_PAGES} pages`);
+    throw new Error(`S3 列表超过 ${MAX_LIST_PAGES} 页。`);
   }
 
   /** Pending multipart uploads under a logical prefix (for staging GC). */
@@ -491,19 +491,19 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
         text
       )?.[1];
       if (!nextKeyMarker || !nextUploadIdMarker) {
-        throw new Error('S3 multipart-upload list truncated without markers');
+        throw new Error('S3 分片上传列表被截断但未返回分页标记。');
       }
       const decodedKeyMarker = decodeXmlEntities(nextKeyMarker);
       const decodedUploadIdMarker = decodeXmlEntities(nextUploadIdMarker);
       const markerKey = `${decodedKeyMarker}\0${decodedUploadIdMarker}`;
       if (seenMarkers.has(markerKey)) {
-        throw new Error('S3 multipart-upload list returned repeated pagination markers');
+        throw new Error('S3 分片上传列表返回了重复的分页标记。');
       }
       seenMarkers.add(markerKey);
       keyMarker = decodedKeyMarker;
       uploadIdMarker = decodedUploadIdMarker;
     }
-    throw new Error(`S3 multipart-upload list exceeded ${MAX_LIST_PAGES} pages`);
+    throw new Error(`S3 分片上传列表超过 ${MAX_LIST_PAGES} 页。`);
   }
 
   // --- request plumbing (mirrors S3ObjectStore, plus streaming GETs) ------
@@ -607,7 +607,7 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
     }
     const controller = new AbortController();
     const timer = setTimeout(
-      () => controller.abort(new Error('S3 request timed out')),
+      () => controller.abort(new Error('S3 请求超时。')),
       this.config.timeoutMs
     );
     try {
@@ -629,12 +629,10 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
   private async error(op: string, key: string, response: Response): Promise<Error> {
     if (isRedirectResponse(response)) {
       await response.body?.cancel().catch(() => {});
-      return new Error(`S3 ${op} refused redirect (HTTP ${response.status}) for ${key}`);
+      return new Error(`S3 ${op} 拒绝了重定向（HTTP ${response.status}）：${key}`);
     }
     const body = await response.text().catch(() => '');
-    return new Error(
-      `S3 ${op} failed: ${parseS3ErrorCode(body)} (HTTP ${response.status}) for ${key}`
-    );
+    return new Error(`S3 ${op} 失败：${parseS3ErrorCode(body)}（HTTP ${response.status}）：${key}`);
   }
 }
 
@@ -649,19 +647,19 @@ async function confirmS3Result(
 ): Promise<void> {
   if (isRedirectResponse(response)) {
     await response.body?.cancel().catch(() => {});
-    throw new Error(`S3 ${operation} refused redirect (HTTP ${response.status})`);
+    throw new Error(`S3 ${operation} 拒绝了重定向（HTTP ${response.status}）`);
   }
   const expectedRoot = `${operation}Result`;
   const text = await response.text();
   if (!response.ok)
-    throw new Error(`S3 ${operation} failed: ${parseS3ErrorCode(text)} (HTTP ${response.status})`);
+    throw new Error(`S3 ${operation} 失败：${parseS3ErrorCode(text)}（HTTP ${response.status}）`);
   const root = new DOMParser({
     onError: () => {
-      throw new Error('Malformed S3 XML response');
+      throw new Error('S3 XML 响应格式错误。');
     }
   }).parseFromString(text.trimStart(), 'application/xml').documentElement;
   if (root?.localName === 'Error')
-    throw new Error(`S3 ${operation} failed: ${parseS3ErrorCode(text)}`);
+    throw new Error(`S3 ${operation} 失败：${parseS3ErrorCode(text)}`);
   if (
     root?.localName !== expectedRoot ||
     !Array.from(root.childNodes).some(
@@ -669,7 +667,7 @@ async function confirmS3Result(
         child.nodeType === 1 && child.localName === 'ETag' && (child.textContent ?? '').trim()
     )
   )
-    throw new Error(`S3 returned an invalid ${expectedRoot}`);
+    throw new Error(`S3 返回了无效的 ${expectedRoot}。`);
 }
 
 function parseS3ErrorCode(body: string): string {

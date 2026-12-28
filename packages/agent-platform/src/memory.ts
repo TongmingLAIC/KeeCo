@@ -129,19 +129,13 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
         Date.parse(record.terms.validFrom) > now ||
         (record.terms.expiresAt !== null && Date.parse(record.terms.expiresAt) <= now)
       )
-        throw new AgentPlatformError(
-          'agent_service_license_forbidden',
-          'License ancestor changed before commit'
-        );
+        throw new AgentPlatformError('agent_service_license_forbidden', '提交前许可上级已变化。');
     }
   }
   async insertServiceLicense(raw: AgentServiceLicense): Promise<AgentServiceLicense> {
     const record = validateServiceLicense(raw);
     if (record.supersedes)
-      throw new AgentPlatformError(
-        'agent_service_license_invalid',
-        'Replacement requires an atomic receipt'
-      );
+      throw new AgentPlatformError('agent_service_license_invalid', '替换需要原子回执。');
     assertServiceLicenseBinding(
       record,
       await this.getCandidate(record.scope.tenantId, record.candidateId),
@@ -162,22 +156,19 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
         existing.idempotencyKey === record.idempotencyKey
       ) {
         if (existing.commandDigest !== record.commandDigest)
-          throw new AgentPlatformError(
-            'agent_service_license_conflict',
-            'License idempotency conflict'
-          );
+          throw new AgentPlatformError('agent_service_license_conflict', '服务许可幂等键冲突。');
         return validateServiceLicense(existing);
       }
     }
     if (this.serviceLicenses.has(this.key(record.scope.tenantId, record.id)))
-      throw new AgentPlatformError('agent_service_license_conflict', 'License already exists');
+      throw new AgentPlatformError('agent_service_license_conflict', '服务许可已存在。');
     this.serviceLicenses.set(this.key(record.scope.tenantId, record.id), structuredClone(record));
     return record;
   }
   getServiceLicense(tenantId: string, id: string): Promise<AgentServiceLicense | null> {
     const record = this.serviceLicenses.get(this.key(tenantId, id));
     if (record && (record.id !== id || record.scope.tenantId !== tenantId))
-      throw new AgentPlatformError('agent_service_license_invalid', 'License index mismatch');
+      throw new AgentPlatformError('agent_service_license_invalid', '服务许可索引不一致。');
     return Promise.resolve(record ? validateServiceLicense(record) : null);
   }
   async replaceServiceLicense(
@@ -211,18 +202,12 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     );
     if (existing) {
       if (existing.commandDigest !== record.commandDigest)
-        throw new AgentPlatformError(
-          'agent_service_license_conflict',
-          'License idempotency conflict'
-        );
+        throw new AgentPlatformError('agent_service_license_conflict', '服务许可幂等键冲突。');
       assertServiceLicenseReplacement(old, existing, priorRevocation ?? null);
       return validateServiceLicense(existing);
     }
     if (priorRevocation || this.serviceLicenses.has(this.key(record.scope.tenantId, record.id)))
-      throw new AgentPlatformError(
-        'agent_service_license_conflict',
-        'License was already revoked or replaced'
-      );
+      throw new AgentPlatformError('agent_service_license_conflict', '服务许可已撤销或已被替换。');
     this.serviceLicenses.set(this.key(record.scope.tenantId, record.id), structuredClone(record));
     this.serviceLicenseRevocations.set(revokedKey, structuredClone(revocation));
     return record;
@@ -238,20 +223,14 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
   ): Promise<AgentServiceLicenseRevocation> {
     const record = validateServiceLicenseRevocation(raw);
     if (record.replacement)
-      throw new AgentPlatformError(
-        'agent_service_license_invalid',
-        'Replacement requires an atomic receipt'
-      );
+      throw new AgentPlatformError('agent_service_license_invalid', '替换需要原子回执。');
     const license = this.serviceLicenses.get(this.key(record.scope.tenantId, record.licenseId));
     if (
       !license ||
       validateServiceLicense(license).contentDigest !== record.licenseDigest ||
       license.scope.userId !== record.scope.userId
     )
-      throw new AgentPlatformError(
-        'agent_service_license_invalid',
-        'Revocation does not bind the license'
-      );
+      throw new AgentPlatformError('agent_service_license_invalid', '撤销记录未绑定此许可。');
     const key = this.key(record.scope.tenantId, record.licenseId);
     const previous = this.serviceLicenseRevocations.get(key);
     if (previous) return Promise.resolve(validateServiceLicenseRevocation(previous));
@@ -264,7 +243,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
   ): Promise<AgentServiceLicenseRevocation | null> {
     const record = this.serviceLicenseRevocations.get(this.key(tenantId, licenseId));
     if (record && (record.licenseId !== licenseId || record.scope.tenantId !== tenantId))
-      throw new AgentPlatformError('agent_service_license_invalid', 'Revocation index mismatch');
+      throw new AgentPlatformError('agent_service_license_invalid', '撤销记录索引不一致。');
     return Promise.resolve(record ? validateServiceLicenseRevocation(record) : null);
   }
   private readonly agents = new Map<string, AgentRecord>();
@@ -286,7 +265,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
   ): Promise<void> {
     const key = this.key(agent.tenantId, agent.id);
     if (this.agents.has(key))
-      return Promise.reject(new AgentPlatformError('agent_invalid', 'agent id already exists'));
+      return Promise.reject(new AgentPlatformError('agent_invalid', '智能体标识已存在。'));
     if (
       agent.idempotencyKey !== null &&
       [...this.agents.values()].some(
@@ -294,22 +273,16 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
           entry.tenantId === agent.tenantId && entry.idempotencyKey === agent.idempotencyKey
       )
     )
-      throw new AgentPlatformError('agent_idempotency_conflict', 'Creation key already exists');
+      throw new AgentPlatformError('agent_idempotency_conflict', '创建幂等键已存在。');
     const evidence = creation ? validateAgentCreationCommit(agent, draft, editor, creation) : null;
     if (evidence && [...this.creationEvidence.values()].some((entry) => entry.id === evidence.id))
-      throw new AgentPlatformError(
-        'agent_creation_evidence_invalid',
-        'Creation evidence id already exists'
-      );
+      throw new AgentPlatformError('agent_creation_evidence_invalid', '创建证据标识已存在。');
     const reference = upstream ? agentDerivationSourceSchema.parse(upstream) : undefined;
     const source = reference
       ? this.candidates.get(this.key(agent.tenantId, reference.id))
       : undefined;
     if (reference && (!source || source.candidateDigest !== reference.digest))
-      throw new AgentPlatformError(
-        'agent_source_evidence_invalid',
-        'Upstream candidate changed or is missing'
-      );
+      throw new AgentPlatformError('agent_source_evidence_invalid', '上游候选版本已变化或缺失。');
     if (source) candidateWithValidatedSource(source);
     const storedDraft = {
       ...structuredClone(draft),
@@ -369,9 +342,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     input: { actor: string; reasonCode: string }
   ): Promise<AgentDeletionSummary> {
     if (input.actor.trim() === '' || input.reasonCode.trim() === '')
-      return Promise.reject(
-        new AgentPlatformError('agent_invalid', 'actor and reason are required')
-      );
+      return Promise.reject(new AgentPlatformError('agent_invalid', '必须提供操作者和原因。'));
     const key = this.key(tenantId, agentId);
     if (!this.agents.has(key)) {
       return Promise.resolve({
@@ -479,12 +450,12 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     const key = this.key(draft.tenantId, draft.agentId);
     const current = this.drafts.get(key);
     if (!current)
-      return Promise.reject(new AgentPlatformError('agent_draft_not_found', 'draft not found'));
+      return Promise.reject(new AgentPlatformError('agent_draft_not_found', '未找到草稿。'));
     if (current.version !== expectedVersion)
       return Promise.reject(
         new AgentPlatformError(
           'agent_version_conflict',
-          `expected draft version ${expectedVersion}, current is ${current.version}`
+          `期望草稿版本 ${expectedVersion}，当前为 ${current.version}。`
         )
       );
     const run = source
@@ -494,10 +465,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
       ? this.constructionInputs.get(this.key(draft.tenantId, source.runId))
       : undefined;
     if (source && (!run || !input))
-      throw new AgentPlatformError(
-        'agent_source_evidence_invalid',
-        'Construction source is missing'
-      );
+      throw new AgentPlatformError('agent_source_evidence_invalid', '缺少构建来源。');
     const stored = preserveDraftSource(
       current,
       draft,
@@ -519,22 +487,22 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     // same all-or-nothing guarantee the PG transaction provides.
     const currentDraft = this.drafts.get(draftKey);
     if (!currentDraft)
-      return Promise.reject(new AgentPlatformError('agent_draft_not_found', 'draft not found'));
+      return Promise.reject(new AgentPlatformError('agent_draft_not_found', '未找到草稿。'));
     if (currentDraft.version !== expectedDraftVersion)
       return Promise.reject(
         new AgentPlatformError(
           'agent_version_conflict',
-          `expected draft version ${expectedDraftVersion}, current is ${currentDraft.version}`
+          `期望草稿版本 ${expectedDraftVersion}，当前为 ${currentDraft.version}。`
         )
       );
     const currentAgent = this.agents.get(agentKey);
     if (!currentAgent)
-      return Promise.reject(new AgentPlatformError('agent_not_found', 'agent not found'));
+      return Promise.reject(new AgentPlatformError('agent_not_found', '未找到此智能体。'));
     if (currentAgent.version !== expectedAgentVersion)
       return Promise.reject(
         new AgentPlatformError(
           'agent_version_conflict',
-          `expected agent version ${expectedAgentVersion}, current is ${currentAgent.version}`
+          `期望智能体版本 ${expectedAgentVersion}，当前为 ${currentAgent.version}。`
         )
       );
     const stored = preserveDraftSource(currentDraft, draft);
@@ -555,13 +523,13 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     const current = this.editors.get(key);
     if (!current)
       return Promise.reject(
-        new AgentPlatformError('agent_editor_document_not_found', 'editor document not found')
+        new AgentPlatformError('agent_editor_document_not_found', '未找到编辑文档。')
       );
     if (current.viewVersion !== expectedViewVersion)
       return Promise.reject(
         new AgentPlatformError(
           'agent_version_conflict',
-          `expected view version ${expectedViewVersion}, current is ${current.viewVersion}`
+          `期望视图版本 ${expectedViewVersion}，当前为 ${current.viewVersion}。`
         )
       );
     this.editors.set(key, structuredClone(document));
@@ -571,7 +539,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
   insertRevision(revision: AgentRevisionRecord): Promise<void> {
     const key = this.key(revision.tenantId, revision.id);
     if (this.revisions.has(key))
-      return Promise.reject(new AgentPlatformError('agent_invalid', 'revision id already exists'));
+      return Promise.reject(new AgentPlatformError('agent_invalid', '修订版本标识已存在。'));
     this.revisions.set(key, structuredClone(revision));
     return Promise.resolve();
   }
@@ -607,7 +575,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
 
   private prepareNativeBuild(command: NativeBuildCommand) {
     const storedDraft = this.drafts.get(this.key(command.tenantId, command.agentId));
-    if (!storedDraft) throw new AgentPlatformError('agent_draft_not_found', 'draft not found');
+    if (!storedDraft) throw new AgentPlatformError('agent_draft_not_found', '未找到草稿。');
     const draft = draftWithValidatedSource(storedDraft);
     const built = compileNativeBuild(draft, command);
     const artifact =
@@ -630,10 +598,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
       (oldBinding.artifactRevisionId !== artifact.id ||
         oldBinding.artifactRevisionDigest !== artifact.revisionDigest)
     )
-      throw new AgentPlatformError(
-        'native_artifact_invalid',
-        'candidate artifact binding conflicts'
-      );
+      throw new AgentPlatformError('native_artifact_invalid', '候选版本产物绑定冲突。');
     const result = structuredClone({ candidate, artifact, replayed: existing !== undefined });
     const savedBinding = structuredClone(oldBinding ?? binding);
     return { result, binding: savedBinding, draft };
@@ -705,16 +670,16 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
 
   insertCandidate(candidate: AgentCandidateRecord, expectedDraftVersion?: number): Promise<void> {
     if (this.candidates.has(this.key(candidate.tenantId, candidate.id)))
-      throw new AgentPlatformError('agent_invalid', 'Candidate already exists');
+      throw new AgentPlatformError('agent_invalid', '候选版本已存在。');
     if (expectedDraftVersion !== undefined) {
       const draft = this.drafts.get(this.key(candidate.tenantId, candidate.agentId));
       if (!draft || draft.version !== expectedDraftVersion)
-        throw new AgentPlatformError('agent_version_conflict', 'Candidate source draft changed');
+        throw new AgentPlatformError('agent_version_conflict', '候选版本的来源草稿已变化。');
       validateCandidateSourceCommit(candidate, draft);
     } else if (candidate.sourceEvidence !== undefined) {
       throw new AgentPlatformError(
         'agent_source_evidence_invalid',
-        'Candidate source requires a draft commit'
+        '候选版本的来源需要先提交草稿。'
       );
     }
     this.candidates.set(
@@ -757,8 +722,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     revisionId: string
   ): Promise<AdmissionCommit> {
     const candidate = this.candidates.get(this.key(input.tenantId, input.candidateId));
-    if (!candidate)
-      throw new AgentPlatformError('agent_candidate_not_found', 'candidate not found');
+    if (!candidate) throw new AgentPlatformError('agent_candidate_not_found', '未找到候选版本。');
     candidateWithValidatedSource(candidate);
     const prior = [...this.decisions.values()].filter(
       (row) => row.tenantId === input.tenantId && row.candidateId === input.candidateId
@@ -770,14 +734,14 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
       prepared.insertDecision &&
       [...this.decisions.values()].some((row) => row.id === decision.id)
     )
-      throw new AgentPlatformError('agent_invalid', 'decision id already exists');
+      throw new AgentPlatformError('agent_invalid', '审批决定标识已存在。');
     if (revision) {
       const existing = [...this.revisions.values()].find(
         (row) => row.tenantId === input.tenantId && row.decisionId === decision.id
       );
       if (existing) revision = existingAdmissionRevision(revision, existing);
       else if ([...this.revisions.values()].some((row) => row.id === revision!.id))
-        throw new AgentPlatformError('agent_invalid', 'revision id already exists');
+        throw new AgentPlatformError('agent_invalid', '修订版本标识已存在。');
     }
     // No awaits or overridable insert calls: validate and clone everything
     // before publishing either map mutation to another operation.
@@ -863,19 +827,17 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     const current = this.installations.get(key);
     if (expectedVersion === null) {
       if (current)
-        return Promise.reject(
-          new AgentPlatformError('agent_invalid', 'installation already exists')
-        );
+        return Promise.reject(new AgentPlatformError('agent_invalid', '安装记录已存在。'));
     } else {
       if (!current)
         return Promise.reject(
-          new AgentPlatformError('agent_installation_not_found', 'installation not found')
+          new AgentPlatformError('agent_installation_not_found', '未找到安装记录。')
         );
       if (current.version !== expectedVersion)
         return Promise.reject(
           new AgentPlatformError(
             'agent_version_conflict',
-            `expected installation version ${expectedVersion}, current is ${current.version}`
+            `期望安装版本 ${expectedVersion}，当前为 ${current.version}。`
           )
         );
     }
@@ -912,12 +874,12 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     const key = this.key(agent.tenantId, agent.id);
     const current = this.agents.get(key);
     if (!current)
-      return Promise.reject(new AgentPlatformError('agent_not_found', 'agent not found'));
+      return Promise.reject(new AgentPlatformError('agent_not_found', '未找到此智能体。'));
     if (current.version !== expectedVersion)
       return Promise.reject(
         new AgentPlatformError(
           'agent_version_conflict',
-          `expected agent version ${expectedVersion}, current is ${current.version}`
+          `期望智能体版本 ${expectedVersion}，当前为 ${current.version}。`
         )
       );
     this.agents.set(key, structuredClone(agent));
@@ -945,7 +907,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
   ): Promise<void> {
     const key = this.key(workflow.tenantId, workflow.id);
     if (this.workflows.has(key))
-      return Promise.reject(new AgentPlatformError('agent_invalid', 'workflow id already exists'));
+      return Promise.reject(new AgentPlatformError('agent_invalid', '工作流标识已存在。'));
     this.workflows.set(key, structuredClone(workflow));
     this.workflowDrafts.set(this.key(draft.tenantId, draft.workflowId), structuredClone(draft));
     this.workflowEditors.set(this.key(editor.tenantId, editor.workflowId), structuredClone(editor));
@@ -986,12 +948,12 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     const key = this.key(workflow.tenantId, workflow.id);
     const current = this.workflows.get(key);
     if (!current)
-      return Promise.reject(new AgentPlatformError('workflow_not_found', 'workflow not found'));
+      return Promise.reject(new AgentPlatformError('workflow_not_found', '未找到此工作流。'));
     if (current.version !== expectedVersion)
       return Promise.reject(
         new AgentPlatformError(
           'agent_version_conflict',
-          `expected workflow version ${expectedVersion}, current is ${current.version}`
+          `期望工作流版本 ${expectedVersion}，当前为 ${current.version}。`
         )
       );
     this.workflows.set(key, structuredClone(workflow));
@@ -1009,13 +971,13 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     const current = this.workflowDrafts.get(key);
     if (!current)
       return Promise.reject(
-        new AgentPlatformError('workflow_draft_not_found', 'workflow draft not found')
+        new AgentPlatformError('workflow_draft_not_found', '未找到工作流草稿。')
       );
     if (current.version !== expectedVersion)
       return Promise.reject(
         new AgentPlatformError(
           'agent_version_conflict',
-          `expected draft version ${expectedVersion}, current is ${current.version}`
+          `期望草稿版本 ${expectedVersion}，当前为 ${current.version}。`
         )
       );
     this.workflowDrafts.set(key, structuredClone(draft));
@@ -1039,16 +1001,13 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     const current = this.workflowEditors.get(key);
     if (!current)
       return Promise.reject(
-        new AgentPlatformError(
-          'workflow_editor_document_not_found',
-          'workflow editor document not found'
-        )
+        new AgentPlatformError('workflow_editor_document_not_found', '未找到工作流编辑文档。')
       );
     if (current.viewVersion !== expectedViewVersion)
       return Promise.reject(
         new AgentPlatformError(
           'agent_version_conflict',
-          `expected view version ${expectedViewVersion}, current is ${current.viewVersion}`
+          `期望视图版本 ${expectedViewVersion}，当前为 ${current.viewVersion}。`
         )
       );
     this.workflowEditors.set(key, structuredClone(document));
@@ -1058,9 +1017,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
   insertWorkflowRevision(revision: WorkflowRevisionRecord): Promise<void> {
     const key = this.key(revision.tenantId, revision.id);
     if (this.workflowRevisions.has(key))
-      return Promise.reject(
-        new AgentPlatformError('agent_invalid', 'workflow revision id already exists')
-      );
+      return Promise.reject(new AgentPlatformError('agent_invalid', '工作流修订版本标识已存在。'));
     this.workflowRevisions.set(key, structuredClone(revision));
     return Promise.resolve();
   }
@@ -1089,9 +1046,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
   insertWorkflowSnapshot(snapshot: WorkflowAuthoringSnapshotRecord): Promise<void> {
     const key = this.key(snapshot.tenantId, snapshot.id);
     if (this.workflowSnapshots.has(key))
-      return Promise.reject(
-        new AgentPlatformError('agent_invalid', 'workflow snapshot id already exists')
-      );
+      return Promise.reject(new AgentPlatformError('agent_invalid', '工作流快照标识已存在。'));
     this.workflowSnapshots.set(key, structuredClone(snapshot));
     return Promise.resolve();
   }
@@ -1168,9 +1123,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
   insertWorkflowCandidate(candidate: WorkflowCandidateRecord): Promise<void> {
     const key = this.key(candidate.tenantId, candidate.id);
     if (this.workflowCandidates.has(key))
-      return Promise.reject(
-        new AgentPlatformError('agent_invalid', 'workflow candidate id already exists')
-      );
+      return Promise.reject(new AgentPlatformError('agent_invalid', '工作流候选版本标识已存在。'));
     this.workflowCandidates.set(key, structuredClone(candidate));
     return Promise.resolve();
   }
@@ -1228,9 +1181,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
       (row) => row.tenantId === decision.tenantId && row.decisionDigest === decision.decisionDigest
     );
     if (duplicate)
-      return Promise.reject(
-        new AgentPlatformError('agent_invalid', 'workflow decision digest already exists')
-      );
+      return Promise.reject(new AgentPlatformError('agent_invalid', '工作流审批决定摘要已存在。'));
     this.workflowDecisions.set(this.key(decision.tenantId, decision.id), structuredClone(decision));
     return Promise.resolve();
   }
@@ -1269,7 +1220,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
       runtimeRevision.revisionId !== release.revisionId ||
       runtimeRevision.revisionDigest !== release.revisionDigest
     )
-      return Promise.reject(new AgentPlatformError('agent_invalid', 'publication pins mismatch'));
+      return Promise.reject(new AgentPlatformError('agent_invalid', '发布固定信息不匹配。'));
     const duplicate = [...this.workflowReleases.values()].find(
       (row) =>
         row.tenantId === release.tenantId &&
@@ -1285,7 +1236,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
         return Promise.reject(
           new AgentPlatformError(
             'workflow_runtime_revision_not_found',
-            'runtime revision missing for replayed release'
+            '重放发布版本缺少运行修订版本。'
           )
         );
       return Promise.resolve({
@@ -1301,9 +1252,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
         (row) => row.tenantId === release.tenantId && row.releaseId === release.id
       )
     )
-      return Promise.reject(
-        new AgentPlatformError('agent_invalid', 'workflow runtime revision already exists')
-      );
+      return Promise.reject(new AgentPlatformError('agent_invalid', '工作流运行修订版本已存在。'));
     this.workflowReleases.set(this.key(release.tenantId, release.id), structuredClone(release));
     this.workflowRuntimeRevisions.set(key, structuredClone(runtimeRevision));
     return Promise.resolve({
@@ -1355,10 +1304,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     assertWorkflowInstallationChange(previous, row, expectedVersion);
     const collision = this.workflowInstallations.get(row.id);
     if (collision && collision !== previous)
-      throw new AgentPlatformError(
-        'workflow_installation_conflict',
-        'Installation identity already exists'
-      );
+      throw new AgentPlatformError('workflow_installation_conflict', '安装标识已存在。');
     this.workflowInstallations.set(row.id, structuredClone(row));
     return Promise.resolve();
   }
@@ -1474,7 +1420,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
 
   insertConstructionRun(run: ConstructionRun): Promise<void> {
     if (this.constructionRuns.has(this.key(run.tenantId, run.id)))
-      throw new AgentPlatformError('construction_invalid', 'Construction run already exists');
+      throw new AgentPlatformError('construction_invalid', '构建任务已存在。');
     this.constructionRuns.set(this.key(run.tenantId, run.id), structuredClone(run));
     return Promise.resolve();
   }
@@ -1518,12 +1464,9 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
   private fencedRun(tenantId: string, runId: string, fenceToken: number): ConstructionRun {
     const key = this.key(tenantId, runId);
     const run = this.constructionRuns.get(key);
-    if (!run) throw new AgentPlatformError('construction_not_found', 'construction run not found');
+    if (!run) throw new AgentPlatformError('construction_not_found', '未找到构建任务。');
     if (run.fenceToken !== fenceToken) {
-      throw new AgentPlatformError(
-        'construction_execution_conflict',
-        'construction execution fence has changed'
-      );
+      throw new AgentPlatformError('construction_execution_conflict', '构建执行栅栏已变化。');
     }
     return run;
   }
@@ -1531,12 +1474,9 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
   beginConstructionRun(tenantId: string, runId: string, now: Date): Promise<ConstructionRun> {
     const key = this.key(tenantId, runId);
     const run = this.constructionRuns.get(key);
-    if (!run) throw new AgentPlatformError('construction_not_found', 'construction run not found');
+    if (!run) throw new AgentPlatformError('construction_not_found', '未找到构建任务。');
     if (isTerminalConstructionStatus(run.status)) {
-      throw new AgentPlatformError(
-        'construction_execution_conflict',
-        'construction status cannot be executed'
-      );
+      throw new AgentPlatformError('construction_execution_conflict', '当前构建状态无法执行。');
     }
     const next: ConstructionRun = {
       ...run,
@@ -1556,10 +1496,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
       !validConstructionTransition(run.status, command.toStatus) ||
       (command.toStatus === 'candidate_ready' && (command.candidateId ?? '').trim() === '')
     ) {
-      throw new AgentPlatformError(
-        'construction_execution_conflict',
-        'construction advance precondition failed'
-      );
+      throw new AgentPlatformError('construction_execution_conflict', '构建推进前置条件失败。');
     }
     const next: ConstructionRun = {
       ...run,
@@ -1579,10 +1516,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
       !isTerminalConstructionStatus(command.status) ||
       (command.status === 'succeeded' && (command.candidateId ?? run.candidateId) === null)
     ) {
-      throw new AgentPlatformError(
-        'construction_execution_conflict',
-        'construction completion precondition failed'
-      );
+      throw new AgentPlatformError('construction_execution_conflict', '构建完成前置条件失败。');
     }
     const next: ConstructionRun = {
       ...run,
@@ -1612,7 +1546,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
 
   insertConstructionInput(input: ConstructionInput): Promise<void> {
     if (this.constructionInputs.has(this.key(input.tenantId, input.runId)))
-      throw new AgentPlatformError('construction_invalid', 'Construction input already exists');
+      throw new AgentPlatformError('construction_invalid', '构建输入已存在。');
     this.constructionInputs.set(this.key(input.tenantId, input.runId), structuredClone(input));
     return Promise.resolve();
   }
@@ -1806,7 +1740,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
       )
         throw new AgentPlatformError(
           'plugin_resolution_binding_conflict',
-          'Candidate plugin resolution set is inconsistent.'
+          '候选版本插件解析集合不一致。'
         );
       requested.set(resolution.bindingId, resolution);
       ids.add(resolution.id);
@@ -1824,7 +1758,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
       )
         throw new AgentPlatformError(
           'plugin_resolution_binding_conflict',
-          'Candidate plugin resolution set conflicts with stored content.'
+          '候选版本插件解析集合与已存储内容冲突。'
         );
       return Promise.resolve(
         structuredClone(existing.sort((a, b) => a.bindingId.localeCompare(b.bindingId)))
@@ -1837,7 +1771,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     )
       throw new AgentPlatformError(
         'plugin_resolution_binding_conflict',
-        'Candidate plugin resolution ID conflicts with stored content.'
+        '候选版本插件解析标识与已存储内容冲突。'
       );
     for (const resolution of resolutions)
       this.pluginResolutions.set(
@@ -1881,7 +1815,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
       )
         throw new AgentPlatformError(
           'plugin_resolution_binding_conflict',
-          'Workflow candidate plugin resolution set is inconsistent.'
+          '工作流候选版本插件解析集合不一致。'
         );
       requested.set(resolution.bindingId, resolution);
       ids.add(resolution.id);
@@ -1894,7 +1828,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     )
       throw new AgentPlatformError(
         'plugin_resolution_binding_conflict',
-        'Workflow plugin resolution candidate identity is invalid.'
+        '工作流插件解析的候选版本标识无效。'
       );
     const existing = [...this.workflowPluginResolutions.values()].filter(
       (resolution) => resolution.tenantId === tenantId && resolution.candidateId === candidateId
@@ -1909,7 +1843,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
       )
         throw new AgentPlatformError(
           'plugin_resolution_binding_conflict',
-          'Workflow candidate plugin resolution set conflicts with stored content.'
+          '工作流候选版本插件解析集合与已存储内容冲突。'
         );
       return Promise.resolve(
         structuredClone(existing.sort((a, b) => a.bindingId.localeCompare(b.bindingId)))
@@ -1922,7 +1856,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     )
       throw new AgentPlatformError(
         'plugin_resolution_binding_conflict',
-        'Workflow candidate plugin resolution ID conflicts with stored content.'
+        '工作流候选版本插件解析标识与已存储内容冲突。'
       );
     for (const resolution of resolutions)
       this.workflowPluginResolutions.set(
@@ -2027,7 +1961,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
       return Promise.reject(
         new AgentPlatformError(
           'installation_configuration_generation_conflict',
-          `expected generation ${expectedGeneration}, current is ${currentGeneration}`
+          `期望代际 ${expectedGeneration}，当前为 ${currentGeneration}。`
         )
       );
     this.installationConfigurations.set(key, structuredClone(desired));

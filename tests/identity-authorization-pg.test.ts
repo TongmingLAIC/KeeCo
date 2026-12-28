@@ -691,7 +691,7 @@ describePg('P01b PostgreSQL authority rehearsal', () => {
           (error: unknown) => error
         );
       expect(invalid).toBeInstanceOf(Error);
-      expect((invalid as Error).message).toBe('invalid permission template: system_admin');
+      expect((invalid as Error).message).toBe('权限模板无效：system_admin。');
       // Complete valid baseline row; permission_template is the ONLY invalid
       // field, so the violation is the 0279 CHECK itself (23514), not a
       // 23502 not-null miss.

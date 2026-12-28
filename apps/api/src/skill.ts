@@ -78,12 +78,12 @@ function fail(reply: FastifyReply, code: string, message: string, status: number
 
 function sendError(error: unknown, reply: FastifyReply): FastifyReply {
   if (error instanceof Error && error.name === 'ZodError')
-    return fail(reply, 'invalid_skill', 'Invalid bilingual asset metadata.', 400);
+    return fail(reply, 'invalid_skill', '技能资产元数据无效。', 400);
   if (error instanceof SkillError) {
     return fail(reply, error.code, error.message, ERROR_STATUS[error.code] ?? 500);
   }
   reply.log.error({ err: error }, 'Skill request failed');
-  return fail(reply, 'skill_unavailable', 'Skill service is unavailable.', 503);
+  return fail(reply, 'skill_unavailable', '技能服务暂不可用，请稍后重试。', 503);
 }
 
 function skillWire(skill: SkillRecord, latestPublicationDigest?: string): Record<string, unknown> {
@@ -158,20 +158,20 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
   const authoringPrincipal = (request: FastifyRequest) => {
     const principal = options.authoringPrincipal?.(request);
     if (options.authoringPrincipal && !principal)
-      throw new SkillError('skill_forbidden', 'Authenticated author is required.');
+      throw new SkillError('skill_forbidden', '需要已登录的作者身份。');
     const target = (request.query as { enterpriseId?: unknown }).enterpriseId;
     const bodyTarget = ((request.body ?? {}) as { enterpriseId?: unknown }).enterpriseId;
     if (
       (bodyTarget !== undefined && bodyTarget !== target) ||
       (target !== undefined && (typeof target !== 'string' || !target))
     )
-      throw new SkillError('invalid_skill', 'Skill authoring target is invalid.');
+      throw new SkillError('invalid_skill', '技能创建目标无效。');
     if (
       target !== undefined &&
       principal &&
       (principal.kind !== 'account' || principal.scope.tenantId !== target)
     )
-      throw new SkillError('skill_forbidden', 'The requested authoring scope is unavailable.');
+      throw new SkillError('skill_forbidden', '当前无法在该范围内创建技能。');
     return principal;
   };
 
@@ -191,7 +191,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
   };
 
   const requireService = (): SkillService => {
-    if (service === null) throw new SkillError('invalid_skill', 'Skill service is unavailable.');
+    if (service === null) throw new SkillError('invalid_skill', '技能服务暂不可用，请稍后重试。');
     return service;
   };
 
@@ -277,13 +277,13 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
   const onList = async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const actor = await requireActor(request, READ);
-      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      if (!actor) return fail(reply, 'skill_unauthorized', '请先登录。', 401);
       await refreshCatalog(actor).catch((error: unknown) =>
         request.log.warn({ err: error }, 'Installed skill refresh failed')
       );
       const files = await options.localFiles?.(actor);
       if (!(await authorize(actor, READ)))
-        return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+        return fail(reply, 'skill_unauthorized', '请先登录。', 401);
       const skills = await requireService().listSkills(actor.tenantId);
       const available = skills.filter(
         (skill) => !files?.has(skill.id) || files.get(skill.id)?.state === 'available'
@@ -331,7 +331,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
 
   const onStandardPackageCatalog = async (request: FastifyRequest, reply: FastifyReply) => {
     const actor = await requireActor(request, READ);
-    if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+    if (!actor) return fail(reply, 'skill_unauthorized', '请先登录。', 401);
     if (!options.standard || !(await authorize(actor, 'plugin.read')))
       return reply.send({ data: [] });
     try {
@@ -457,11 +457,11 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
   const onDetail = async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const actor = await requireActor(request, READ);
-      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      if (!actor) return fail(reply, 'skill_unauthorized', '请先登录。', 401);
       const id = ((request.query as { id?: string }).id ?? '').trim();
-      if (id === '') return fail(reply, 'invalid_skill', 'Skill id is required.', 400);
+      if (id === '') return fail(reply, 'invalid_skill', '缺少技能标识。', 400);
       const skill = await requireService().getSkill(actor.tenantId, { id });
-      if (!skill) return fail(reply, 'skill_not_found', 'Skill not found.', 404);
+      if (!skill) return fail(reply, 'skill_not_found', '技能不存在或当前不可访问。', 404);
       return reply.send({
         ...skillWire(skill),
         ...(await catalogMetadata(actor, skill)),
@@ -476,9 +476,9 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
   const onRevisionList = async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const actor = await requireActor(request, READ);
-      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      if (!actor) return fail(reply, 'skill_unauthorized', '请先登录。', 401);
       const id = ((request.query as { id?: string }).id ?? '').trim();
-      if (!id) return fail(reply, 'invalid_skill', 'Skill id is required.', 400);
+      if (!id) return fail(reply, 'invalid_skill', '缺少技能标识。', 400);
       const skill = await requireService().getSkill(actor.tenantId, { id });
       const revisions = await requireService().listRevisions(actor.tenantId, skill.id);
       return reply.send({
@@ -492,9 +492,9 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
   const onRevisionDetail = async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const actor = await requireActor(request, READ);
-      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      if (!actor) return fail(reply, 'skill_unauthorized', '请先登录。', 401);
       const id = ((request.query as { id?: string }).id ?? '').trim();
-      if (id === '') return fail(reply, 'invalid_revision', 'Revision id is required.', 400);
+      if (id === '') return fail(reply, 'invalid_revision', '缺少技能版本标识。', 400);
       return reply.send(revisionWire(await requireService().getRevision(actor.tenantId, id)));
     } catch (error) {
       return sendError(error, reply);
@@ -504,10 +504,10 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
   const onAssetDetail = async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const actor = await requireActor(request, READ);
-      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      if (!actor) return fail(reply, 'skill_unauthorized', '请先登录。', 401);
       const query = request.query as { digest?: string; format?: string; revisionId?: string };
       const digest = (query.digest ?? '').trim();
-      if (digest === '') return fail(reply, 'invalid_asset', 'Asset digest is required.', 400);
+      if (digest === '') return fail(reply, 'invalid_asset', '缺少技能附件摘要。', 400);
       if (query.format === 'content' || query.format === 'edit') {
         const editing = query.format === 'edit';
         if (editing || !query.revisionId) {
@@ -530,7 +530,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
         return reply.send({ content });
       }
       const meta = await requireService().getAssetMeta(actor.tenantId, digest);
-      if (!meta) return fail(reply, 'skill_not_found', 'Asset not found.', 404);
+      if (!meta) return fail(reply, 'skill_not_found', '未找到技能附件。', 404);
       return reply.send(assetWire(meta));
     } catch (error) {
       return sendError(error, reply);
@@ -541,8 +541,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
   const onCreate = async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const actor = await requireActor(request, WRITE);
-      if (!actor)
-        return fail(reply, 'skill_forbidden', 'Skill management permission is required.', 403);
+      if (!actor) return fail(reply, 'skill_forbidden', '需要技能管理权限。', 403);
       const body = (request.body ?? {}) as {
         key?: string;
         name?: string;
@@ -552,7 +551,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
       const localization = assetLocalization(body);
       if (body.instruction !== undefined) {
         if (typeof body.instruction !== 'string')
-          throw new SkillError('invalid_skill', 'Skill instruction must be text.');
+          throw new SkillError('invalid_skill', '技能指令必须是文本。');
         const principal = authoringPrincipal(request);
         const input = {
           ...localization,
@@ -585,10 +584,9 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
   const onDelete = async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const actor = await requireActor(request, WRITE);
-      if (!actor)
-        return fail(reply, 'skill_forbidden', 'Skill management permission is required.', 403);
+      if (!actor) return fail(reply, 'skill_forbidden', '需要技能管理权限。', 403);
       const id = ((request.query as { id?: string }).id ?? '').trim();
-      if (id === '') return fail(reply, 'invalid_skill', 'Skill id is required.', 400);
+      if (id === '') return fail(reply, 'invalid_skill', '缺少技能标识。', 400);
       await requireManage(actor, id);
       await requireService().archiveSkill(actor.tenantId, id);
       return reply.code(204).send();
@@ -600,10 +598,9 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
   const onRevisionCreate = async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const actor = await requireActor(request, WRITE);
-      if (!actor)
-        return fail(reply, 'skill_forbidden', 'Skill management permission is required.', 403);
+      if (!actor) return fail(reply, 'skill_forbidden', '需要技能管理权限。', 403);
       const id = ((request.query as { id?: string }).id ?? '').trim();
-      if (id === '') return fail(reply, 'invalid_skill', 'Skill id is required.', 400);
+      if (id === '') return fail(reply, 'invalid_skill', '缺少技能标识。', 400);
       const body = (request.body ?? {}) as {
         expectedLatestRevisionId?: string | null;
         manifest?: unknown;
@@ -663,10 +660,9 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
   const onRevisionRevoke = async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const actor = await requireActor(request, WRITE);
-      if (!actor)
-        return fail(reply, 'skill_forbidden', 'Skill management permission is required.', 403);
+      if (!actor) return fail(reply, 'skill_forbidden', '需要技能管理权限。', 403);
       const id = ((request.query as { id?: string }).id ?? '').trim();
-      if (id === '') return fail(reply, 'invalid_revision', 'Revision id is required.', 400);
+      if (id === '') return fail(reply, 'invalid_revision', '缺少技能版本标识。', 400);
       const body = (request.body ?? {}) as { reasonCode?: string };
       const revision = await requireService().getRevision(actor.tenantId, id);
       await requireManage(actor, revision.skillId);
@@ -685,8 +681,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
   const onAssetUpload = async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const actor = await requireActor(request, WRITE);
-      if (!actor)
-        return fail(reply, 'skill_forbidden', 'Skill management permission is required.', 403);
+      if (!actor) return fail(reply, 'skill_forbidden', '需要技能管理权限。', 403);
       const transport = String(request.headers['content-type'] ?? '')
         .split(';')[0]!
         .trim();
@@ -695,14 +690,14 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
           ? (request.query as { mediaType?: string }).mediaType
           : transport;
       if (!mediaType || !validSkillMediaType(mediaType))
-        return fail(reply, 'invalid_asset', 'Unsupported skill asset media type.', 400);
+        return fail(reply, 'invalid_asset', '不支持的技能附件类型。', 400);
       const bytes = request.body;
       if (
         !Buffer.isBuffer(bytes) ||
         !bytes.length ||
         !bytes.equals(Buffer.from(bytes.toString('utf8')))
       )
-        return fail(reply, 'invalid_asset', 'A nonempty UTF-8 asset is required.', 400);
+        return fail(reply, 'invalid_asset', '技能附件必须是非空 UTF-8 内容。', 400);
       if (!options.artifacts) throw new SkillError('skill_unavailable', '技能资产存储不可用。');
       const meta = await storeSkillAsset(
         options.artifacts,
@@ -729,7 +724,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
     })
     .refine((body) => body.instruction.trim() !== '', {
       path: ['instruction'],
-      message: 'Skill instruction is required.'
+      message: '请填写技能指令。'
     });
   const ownRevisionInput = ownSkillInput.extend({
     skillId: z.string().uuid(),
@@ -743,14 +738,12 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
     if (options.authoringPrincipal && !principal) return null;
     return { actor, principal };
   };
-  const ownInputProblem = (error: z.ZodError) =>
-    error.issues[0]?.message ?? 'Skill fields are invalid.';
+  const ownInputProblem = (error: z.ZodError) => error.issues[0]?.message ?? '技能信息无效。';
 
   const onOwnCreate = async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const creator = await requireCreator(request);
-      if (!creator)
-        return fail(reply, 'skill_forbidden', 'Sign in to create your own skills.', 403);
+      if (!creator) return fail(reply, 'skill_forbidden', '请先登录后创建自己的技能。', 403);
       const parsed = ownSkillInput.safeParse(request.body ?? {});
       if (!parsed.success) return fail(reply, 'invalid_skill', ownInputProblem(parsed.error), 400);
       const body = parsed.data;
@@ -774,7 +767,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
   const onOwnRevise = async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const creator = await requireCreator(request);
-      if (!creator) return fail(reply, 'skill_forbidden', 'Sign in to edit your own skills.', 403);
+      if (!creator) return fail(reply, 'skill_forbidden', '请先登录后编辑自己的技能。', 403);
       const parsed = ownRevisionInput.safeParse(request.body ?? {});
       if (!parsed.success) return fail(reply, 'invalid_skill', ownInputProblem(parsed.error), 400);
       const body = parsed.data;
@@ -782,22 +775,17 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
       const { tenantId } = creator.actor;
       const skill = await service.getSkill(tenantId, { id: body.skillId });
       if (skill.createdBy !== creator.actor.userId || skill.status !== 'active')
-        return fail(reply, 'skill_forbidden', 'Only a skill you made can be edited here.', 403);
+        return fail(reply, 'skill_forbidden', '只能编辑自己创建的技能。', 403);
       // Another edit, or a creator session, may have published since this one was opened.
       if (skill.latestRevisionId !== body.expectedLatestRevisionId)
-        return fail(reply, 'skill_conflict', 'This skill changed. Open it again to edit.', 409);
+        return fail(reply, 'skill_conflict', '技能内容已变化，请重新打开后再编辑。', 409);
       const latest = skill.latestRevisionId
         ? await service.getRevision(tenantId, skill.latestRevisionId)
         : null;
       const previous = latest?.manifest as SkillManifest | null | undefined;
       // The editor changes the entry text and the profile. A skill with attached files keeps them.
       if (previous?.entry || previous?.assets?.length)
-        return fail(
-          reply,
-          'invalid_revision',
-          'This skill has attached files, which this editor does not change.',
-          400
-        );
+        return fail(reply, 'invalid_revision', '该技能包含附件文件，此编辑器无法修改。', 400);
       const profileChanged =
         localizedAsset(skill, 'zh-CN').name.trim() !== body.name ||
         localizedAsset(skill, 'zh-CN').description.trim() !== body.description.trim();
@@ -858,11 +846,11 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
   const onDraftGet = async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const actor = await requireActor(request, '');
-      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      if (!actor) return fail(reply, 'skill_unauthorized', '请先登录。', 401);
       const skillId = ((request.query as { skillId?: string }).skillId ?? '').trim();
-      if (skillId === '') return fail(reply, 'invalid_draft', 'Skill id is required.', 400);
+      if (skillId === '') return fail(reply, 'invalid_draft', '缺少技能标识。', 400);
       const draft = await requireService().getDraft(actor.tenantId, skillId, actor.userId);
-      if (!draft) return fail(reply, 'skill_not_found', 'Draft not found.', 404);
+      if (!draft) return fail(reply, 'skill_not_found', '未找到技能草稿。', 404);
       return reply.send(draftWire(draft));
     } catch (error) {
       return sendError(error, reply);
@@ -872,7 +860,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
   const onDraftPut = async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const actor = await requireActor(request, '');
-      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      if (!actor) return fail(reply, 'skill_unauthorized', '请先登录。', 401);
       const body = (request.body ?? {}) as {
         skillId?: string;
         sourceRef?: string;
@@ -896,11 +884,11 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
   const onDraftDelete = async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const actor = await requireActor(request, '');
-      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      if (!actor) return fail(reply, 'skill_unauthorized', '请先登录。', 401);
       const skillId = ((request.query as { skillId?: string }).skillId ?? '').trim();
-      if (skillId === '') return fail(reply, 'invalid_draft', 'Skill id is required.', 400);
+      if (skillId === '') return fail(reply, 'invalid_draft', '缺少技能标识。', 400);
       if (!(await requireService().discardDraft(actor.tenantId, skillId, actor.userId)))
-        return fail(reply, 'skill_not_found', 'Draft not found.', 404);
+        return fail(reply, 'skill_not_found', '未找到技能草稿。', 404);
       return reply.code(204).send();
     } catch (error) {
       return sendError(error, reply);
@@ -912,7 +900,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
   app.get('/api/v1/skill/installed', async (request, reply) => {
     try {
       const actor = await requireActor(request, READ);
-      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      if (!actor) return fail(reply, 'skill_unauthorized', '请先登录。', 401);
       requireService();
       const catalog = await installedSkillCatalog(
         options,
@@ -921,7 +909,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
         await authorize(actor, 'plugin.read')
       );
       if (!(await authorize(actor, READ)))
-        return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+        return fail(reply, 'skill_unauthorized', '请先登录。', 401);
       return reply.send(catalog);
     } catch (error) {
       return sendError(error, reply);
@@ -930,11 +918,11 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
   app.get('/api/v1/skill/installed/document', async (request, reply) => {
     try {
       const actor = await requireActor(request, READ);
-      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      if (!actor) return fail(reply, 'skill_unauthorized', '请先登录。', 401);
       const query = z
         .object({ skillId: z.uuid(), revisionId: z.uuid(), acquisitionId: z.uuid().optional() })
         .safeParse(request.query);
-      if (!query.success) return fail(reply, 'invalid_revision', 'Invalid skill version.', 400);
+      if (!query.success) return fail(reply, 'invalid_revision', '技能版本无效。', 400);
 
       const { skillId, revisionId, acquisitionId } = query.data;
       const skills = requireService();
@@ -961,11 +949,11 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
         revision.revoked ||
         revision.externalSource
       )
-        return fail(reply, 'skill_not_found', 'Installed skill version not found.', 404);
+        return fail(reply, 'skill_not_found', '未找到已安装的技能版本。', 404);
 
       const document = await skills.readInstruction(actor.tenantId, revisionId);
       if (!(await authorize(actor, READ)))
-        return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+        return fail(reply, 'skill_unauthorized', '请先登录。', 401);
       return reply.header('cache-control', 'private, no-store').send({ content: document.text });
     } catch (error) {
       return sendError(error, reply);
@@ -977,8 +965,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
   app.post('/api/v1/skill/profile', async (request, reply) => {
     try {
       const actor = await requireActor(request, WRITE);
-      if (!actor)
-        return fail(reply, 'skill_forbidden', 'Skill management permission is required.', 403);
+      if (!actor) return fail(reply, 'skill_forbidden', '需要技能管理权限。', 403);
       const id = ((request.query as { id?: string }).id ?? '').trim();
       const body = (request.body ?? {}) as Record<string, unknown>;
       await requireManage(actor, id);
@@ -1015,11 +1002,11 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
     async (request, reply) => {
       try {
         const actor = resolveActor(request);
-        if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+        if (!actor) return fail(reply, 'skill_unauthorized', '请先登录。', 401);
         if (!(await authorize(actor, READ)))
-          return fail(reply, 'skill_forbidden', 'Workspace access is required.', 403);
+          return fail(reply, 'skill_forbidden', '需要工作空间访问权限。', 403);
         if (!options.publications)
-          return fail(reply, 'skill_unavailable', 'Skill publication service is unavailable.', 503);
+          return fail(reply, 'skill_unavailable', '技能发布服务暂不可用。', 503);
         const id = (request.params as { id: string }).id;
         const revision = await options.publications.capture(actor.tenantId, id);
         return reply.code(201).send({

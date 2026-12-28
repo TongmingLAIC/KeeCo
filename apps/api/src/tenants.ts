@@ -105,7 +105,7 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
     const actor = resolveActor(request);
     if (!actor) {
       reply.code(401).send({
-        error: { code: 'authentication_required', message: 'Authentication is required.' }
+        error: { code: 'authentication_required', message: '请先登录。' }
       });
       return null;
     }
@@ -114,7 +114,7 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
       ? actor.tenantId === '' && (await options.authorizePlatform?.(actor, 'tenant.manage'))
       : await authorize(actor, permission);
     if (!allowed) {
-      reply.code(403).send({ error: { code: 'forbidden', message: 'Permission is required.' } });
+      reply.code(403).send({ error: { code: 'forbidden', message: '没有执行此操作的权限。' } });
       return null;
     }
     return actor;
@@ -242,7 +242,7 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
     const body = (request.body ?? {}) as Record<string, unknown>;
     const existing = await store.get(id);
     if (!existing) {
-      return reply.code(404).send({ error: { code: 'not_found', message: 'Tenant not found.' } });
+      return reply.code(404).send({ error: { code: 'not_found', message: '未找到该企业。' } });
     }
     const changes: Record<string, unknown> = {};
     const add = (field: string, value: unknown): void => {
@@ -294,7 +294,7 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
         .send({ error: { code: 'invalid_request', message: '请填写冻结原因并确认影响范围。' } });
     const updated = await store.suspend(id, reason, actor.userId);
     if (!updated) {
-      return reply.code(404).send({ error: { code: 'not_found', message: 'Tenant not found.' } });
+      return reply.code(404).send({ error: { code: 'not_found', message: '未找到该企业。' } });
     }
     return reply.send({ id, status: 'suspended' });
   });
@@ -310,7 +310,7 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
     }
     const row = await store.get(id);
     if (!row) {
-      return reply.code(404).send({ error: { code: 'not_found', message: 'Tenant not found.' } });
+      return reply.code(404).send({ error: { code: 'not_found', message: '未找到该企业。' } });
     }
     return reply.send(governanceWire(row));
   });
@@ -327,7 +327,7 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
     const body = (request.body ?? {}) as Record<string, unknown>;
     const existing = await store.get(id);
     if (!existing) {
-      return reply.code(404).send({ error: { code: 'not_found', message: 'Tenant not found.' } });
+      return reply.code(404).send({ error: { code: 'not_found', message: '未找到该企业。' } });
     }
     const changes: Record<string, unknown> = {};
     const add = (field: string, value: unknown): void => {
@@ -372,7 +372,7 @@ export function registerTenantRoutes(app: FastifyInstance, options: TenantRouteO
     try {
       const row = await store.quota(id);
       if (!row)
-        return reply.code(404).send({ error: { code: 'not_found', message: 'Tenant not found.' } });
+        return reply.code(404).send({ error: { code: 'not_found', message: '未找到该企业。' } });
       return reply.send(quotaWire(row));
     } catch (error) {
       if (error instanceof MonthlyBudgetError)

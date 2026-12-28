@@ -209,7 +209,7 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
       expect(await f.graph.interactions.signal('t', 'execution', 'owner', body)).toEqual(first);
       await expect(
         f.graph.interactions.signal('other', 'execution', 'owner', body)
-      ).rejects.toThrow('Execution not found');
+      ).rejects.toThrow('未找到此执行。');
       await expect(
         f.graph.interactions.signal('t', 'execution', 'owner', {
           ...body,

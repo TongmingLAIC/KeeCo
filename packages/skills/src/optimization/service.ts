@@ -33,12 +33,11 @@ const TRIAL_DEADLINE_MS = 60_000;
 
 function requireActor(actor: AkoActor): void {
   if (!actor.tenantId?.trim() || !actor.userId?.trim())
-    throw new AkoError('ako_actor_invalid', 'Authenticated tenant and user are required');
+    throw new AkoError('ako_actor_invalid', '需要已认证的企业和用户身份。');
 }
 
 function validInstruction(value: string): string {
-  if (typeof value !== 'string')
-    throw new AkoError('ako_candidate_invalid', 'Instruction is required');
+  if (typeof value !== 'string') throw new AkoError('ako_candidate_invalid', '需要提供指令内容。');
   const content = value.trim();
   const bytes = new TextEncoder().encode(content);
   if (
@@ -47,7 +46,7 @@ function validInstruction(value: string): string {
     content.includes('\0') ||
     /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(content)
   )
-    throw new AkoError('ako_candidate_invalid', 'Instruction bytes are invalid or exceed 64 KiB');
+    throw new AkoError('ako_candidate_invalid', '指令内容无效或超过 64 KiB。');
   return content;
 }
 
@@ -205,12 +204,12 @@ export class AkoService {
   async createSuite(actor: AkoActor, input: AkoSuiteInput): Promise<AkoSuite> {
     requireActor(actor);
     const parsed = suiteInputSchema.safeParse(input);
-    if (!parsed.success) throw new AkoError('ako_suite_invalid', 'Evaluation suite is invalid');
+    if (!parsed.success) throw new AkoError('ako_suite_invalid', '评测套件无效。');
     const body = parsed.data;
     if (body.skillId) {
       const skill = await this.options.skills.getSkill(actor.tenantId, { id: body.skillId });
       if (skill.status !== 'active')
-        throw new AkoError('ako_suite_invalid', 'Suite Skill must be active');
+        throw new AkoError('ako_suite_invalid', '评测套件技能必须处于启用状态。');
     }
     if (
       new Set(body.cases.map((item) => item.id)).size !== body.cases.length ||
@@ -220,7 +219,7 @@ export class AkoService {
     )
       throw new AkoError(
         'ako_suite_invalid',
-        'Suite needs unique case ids, train and holdout, within 48 model calls'
+        '评测套件需要唯一的用例标识、训练集与保留集，且模型调用不超过 48 次。'
       );
     const suite: AkoSuite = {
       id: newEntityId(),
@@ -243,7 +242,7 @@ export class AkoService {
   async getSuite(actor: AkoActor, id: string): Promise<AkoSuite> {
     requireActor(actor);
     const suite = await this.options.store.getSuite(actor.tenantId, id);
-    if (!suite) throw new AkoError('ako_suite_not_found', 'Suite not found');
+    if (!suite) throw new AkoError('ako_suite_not_found', '未找到评测套件。');
     const { skillId, name, cases, repeats, minGain, maxCandidateTokens, maxCandidateLatencyMs } =
       suite;
     if (
@@ -260,7 +259,7 @@ export class AkoService {
         }
       ]) !== suite.digest
     )
-      throw new AkoError('ako_integrity_error', 'Suite digest has drifted');
+      throw new AkoError('ako_integrity_error', '评测套件摘要已变化。');
     return suite;
   }
 
@@ -277,20 +276,20 @@ export class AkoService {
     const skill = await this.options.skills.getSkill(actor.tenantId, { id: input.skillId });
     const revision = await this.options.skills.getRevision(actor.tenantId, input.baseRevisionId);
     if (skill.status !== 'active' || revision.skillId !== skill.id || revision.revoked)
-      throw new AkoError('ako_base_invalid', 'Active Skill and matching revision are required');
+      throw new AkoError('ako_base_invalid', '需要启用中的技能及匹配版本。');
     const baseline = await this.options.skills.readInstruction(actor.tenantId, revision.id);
     if (!revision.manifestDigest || baseline.manifestDigest !== revision.manifestDigest)
-      throw new AkoError('ako_base_invalid', 'Base Skill bytes failed verification');
+      throw new AkoError('ako_base_invalid', '基础技能内容校验失败。');
     const instruction = validInstruction(input.instruction);
     if (instruction === baseline.text.trim())
-      throw new AkoError('ako_candidate_invalid', 'Candidate must change the instruction');
+      throw new AkoError('ako_candidate_invalid', '候选修改必须改变指令内容。');
     let parentCandidateId: string | null = null;
     if (input.parentCandidateId) {
       const parent = await this.getCandidate(actor, input.parentCandidateId);
       if (parent.skillId !== skill.id || parent.baseRevisionId !== revision.id)
-        throw new AkoError('ako_candidate_invalid', 'Parent candidate has another base');
+        throw new AkoError('ako_candidate_invalid', '父候选版本基于其他基础技能。');
       if (parent.instruction === instruction)
-        throw new AkoError('ako_candidate_invalid', 'Candidate must change its parent instruction');
+        throw new AkoError('ako_candidate_invalid', '候选修改必须改变其父版本的指令内容。');
       parentCandidateId = parent.id;
     }
     const candidate: AkoCandidate = {
@@ -312,19 +311,19 @@ export class AkoService {
   async getCandidate(actor: AkoActor, id: string): Promise<AkoCandidate> {
     requireActor(actor);
     const candidate = await this.options.store.getCandidate(actor.tenantId, id);
-    if (!candidate) throw new AkoError('ako_candidate_not_found', 'Candidate not found');
+    if (!candidate) throw new AkoError('ako_candidate_not_found', '未找到候选修改。');
     if (sha256Digest(candidate.instruction) !== candidate.instructionDigest)
-      throw new AkoError('ako_integrity_error', 'Candidate instruction digest has drifted');
+      throw new AkoError('ako_integrity_error', '候选指令摘要已变化。');
     return candidate;
   }
 
   async getReport(actor: AkoActor, id: string): Promise<AkoReport> {
     requireActor(actor);
     const report = await this.options.store.getReport(actor.tenantId, id);
-    if (!report) throw new AkoError('ako_report_not_found', 'Report not found');
+    if (!report) throw new AkoError('ako_report_not_found', '未找到评测报告。');
     const { reportDigest, ...body } = report;
     if (reportDigest !== digest(['keeco.ako-report/v1', body]))
-      throw new AkoError('ako_integrity_error', 'Evaluation report digest has drifted');
+      throw new AkoError('ako_integrity_error', '评测报告摘要已变化。');
     return report;
   }
 
@@ -347,10 +346,10 @@ export class AkoService {
     const suite = await this.getSuite(actor, input.suiteId);
     const candidate = await this.getCandidate(actor, input.candidateId);
     if (suite.skillId && suite.skillId !== candidate.skillId)
-      throw new AkoError('ako_suite_invalid', 'Suite belongs to another Skill');
+      throw new AkoError('ako_suite_invalid', '评测套件属于其他技能。');
     const modelIdentifier = input.modelIdentifier?.trim();
     if (!modelIdentifier || modelIdentifier.length > 256)
-      throw new AkoError('ako_model_invalid', 'A model identifier is required');
+      throw new AkoError('ako_model_invalid', '需要提供模型标识。');
     const revision = await this.options.skills.getRevision(
       actor.tenantId,
       candidate.baseRevisionId
@@ -361,7 +360,7 @@ export class AkoService {
       revision.manifestDigest !== candidate.baseManifestDigest ||
       baseline.manifestDigest !== candidate.baseManifestDigest
     )
-      throw new AkoError('ako_base_invalid', 'Base Skill revision drifted');
+      throw new AkoError('ako_base_invalid', '基础技能版本已变化。');
 
     const trials: AkoTrial[] = [];
     let interrupted = false;
@@ -452,15 +451,15 @@ export class AkoService {
         prompt: item.prompt,
         signal
       });
-      if (signal.aborted) throw new AkoError('ako_trial_canceled', 'Model call was interrupted');
+      if (signal.aborted) throw new AkoError('ako_trial_canceled', '模型调用已中断。');
       const content = response.content;
       if (!/^sha256:[0-9a-f]{64}$/.test(response.modelFingerprint))
-        throw new AkoError('ako_model_invalid', 'Model fingerprint is unavailable');
+        throw new AkoError('ako_model_invalid', '模型指纹不可用。');
       if (
         typeof content !== 'string' ||
         Buffer.byteLength(content, 'utf8') > MAX_MODEL_OUTPUT_BYTES
       )
-        throw new AkoError('ako_output_invalid', 'Model output is missing or too large');
+        throw new AkoError('ako_output_invalid', '模型返回内容缺失或过大。');
       const failedChecks = item.checks.flatMap((check, index) =>
         checkOutput(content, check) ? [] : [index]
       );
@@ -514,24 +513,22 @@ export class AkoService {
       signal?: AbortSignal;
     }
   ): Promise<{ candidates: AkoCandidate[]; reports: AkoReport[] }> {
-    if (!this.options.proposer)
-      throw new AkoError('ako_proposer_unavailable', 'No optimizer is configured');
+    if (!this.options.proposer) throw new AkoError('ako_proposer_unavailable', '尚未配置优化器。');
     if (!Number.isInteger(input.rounds) || input.rounds < 1 || input.rounds > 3)
-      throw new AkoError('ako_rounds_invalid', 'Rounds must be between one and three');
+      throw new AkoError('ako_rounds_invalid', '优化轮次必须在 1 到 3 之间。');
     const suite = await this.getSuite(actor, input.suiteId);
     if (suite.skillId && suite.skillId !== input.skillId)
-      throw new AkoError('ako_suite_invalid', 'Suite belongs to another Skill');
+      throw new AkoError('ako_suite_invalid', '评测套件属于其他技能。');
     if (suite.cases.length * suite.repeats * 2 * input.rounds > 96)
-      throw new AkoError('ako_rounds_invalid', 'Optimization exceeds 96 evaluation model calls');
+      throw new AkoError('ako_rounds_invalid', '优化超过 96 次评测模型调用。');
     const revision = await this.options.skills.getRevision(actor.tenantId, input.baseRevisionId);
-    if (revision.skillId !== input.skillId)
-      throw new AkoError('ako_base_invalid', 'Skill mismatch');
+    if (revision.skillId !== input.skillId) throw new AkoError('ako_base_invalid', '技能不匹配。');
     const baseline = await this.options.skills.readInstruction(actor.tenantId, revision.id);
     let parent = input.parentCandidateId
       ? await this.getCandidate(actor, input.parentCandidateId)
       : null;
     if (parent && (parent.skillId !== input.skillId || parent.baseRevisionId !== revision.id))
-      throw new AkoError('ako_candidate_invalid', 'Parent candidate has another base');
+      throw new AkoError('ako_candidate_invalid', '父候选版本基于其他基础技能。');
     let previousReport = parent
       ? ((await this.listReports(actor, parent.id)).find(
           (report) =>
@@ -591,7 +588,7 @@ export class AkoService {
     requireActor(actor);
     const report = await this.getReport(actor, reportId);
     if (!report.complete || !report.eligible || report.reasonCodes.length > 0)
-      throw new AkoError('ako_report_ineligible', 'Evaluation did not pass the promotion gate');
+      throw new AkoError('ako_report_ineligible', '评测未通过升级条件。');
     const suite = await this.getSuite(actor, report.suiteId);
     const candidate = await this.getCandidate(actor, report.candidateId);
     const assessment = assess(suite, report.trials);
@@ -614,7 +611,7 @@ export class AkoService {
           suite.digest
         ])
     )
-      throw new AkoError('ako_integrity_error', 'Evaluation inputs drifted');
+      throw new AkoError('ako_integrity_error', '评测输入已变化。');
     const skill = await this.options.skills.getSkill(actor.tenantId, { id: candidate.skillId });
     const base = await this.options.skills.getRevision(actor.tenantId, candidate.baseRevisionId);
     const document = await this.options.skills.readInstruction(actor.tenantId, base.id);
@@ -625,25 +622,22 @@ export class AkoService {
       base.manifestDigest !== candidate.baseManifestDigest ||
       document.manifestDigest !== candidate.baseManifestDigest
     )
-      throw new AkoError('ako_base_invalid', 'Base is no longer the current usable revision');
+      throw new AkoError('ako_base_invalid', '基础版本不再是当前可用版本。');
     const canonical = canonicalSkillManifest(base.manifest as SkillManifest);
     let manifest: SkillManifest;
     if (typeof canonical.manifest.instructionTemplate === 'string') {
       manifest = { ...canonical.manifest, instructionTemplate: candidate.instruction };
     } else {
       if (!this.options.assetWriter)
-        throw new AkoError(
-          'ako_asset_writer_unavailable',
-          'Instruction asset writer is unavailable'
-        );
+        throw new AkoError('ako_asset_writer_unavailable', '指令资产写入暂不可用。');
       const asset = instructionAsset(canonical.manifest);
-      if (!asset) throw new AkoError('ako_base_invalid', 'Base entry asset is missing');
+      if (!asset) throw new AkoError('ako_base_invalid', '基础入口资产缺失。');
       const written = await this.options.assetWriter.write(actor, candidate.instruction);
       if (
         written.digest !== candidate.instructionDigest ||
         written.sizeBytes !== Buffer.byteLength(candidate.instruction, 'utf8')
       )
-        throw new AkoError('ako_integrity_error', 'Written asset differs from evaluated candidate');
+        throw new AkoError('ako_integrity_error', '写入的资产与已评测候选不一致。');
       manifest = {
         ...canonical.manifest,
         assets: (canonical.manifest.assets ?? []).map((entry) =>
@@ -673,13 +667,13 @@ export class AkoService {
     answeringInputSeq?: number
   ): Promise<SkillUpgradeRequest> {
     requireActor(actor);
-    if (!sessionId.trim()) throw new AkoError('ako_upgrade_invalid', 'Session is required');
+    if (!sessionId.trim()) throw new AkoError('ako_upgrade_invalid', '需要提供会话。');
     const report = await this.getReport(actor, reportId);
     if (!report.complete || !report.eligible || report.reasonCodes.length > 0)
-      throw new AkoError('ako_report_ineligible', 'Evaluation did not pass the upgrade gate');
+      throw new AkoError('ako_report_ineligible', '评测未通过升级条件。');
     const candidate = await this.getCandidate(actor, report.candidateId);
     if (candidate.baseRevisionId !== report.baseRevisionId)
-      throw new AkoError('ako_integrity_error', 'Upgrade candidate differs from report');
+      throw new AkoError('ako_integrity_error', '升级候选与报告不一致。');
     const id = `sug_${digest([actor.tenantId, sessionId, reportId]).slice(7, 39)}`;
     return this.options.store.saveUpgrade({
       id,
@@ -704,7 +698,7 @@ export class AkoService {
   async getUpgrade(actor: AkoActor, id: string): Promise<SkillUpgradeRequest> {
     requireActor(actor);
     const request = await this.options.store.getUpgrade(actor.tenantId, id);
-    if (!request) throw new AkoError('ako_upgrade_not_found', 'Upgrade request not found');
+    if (!request) throw new AkoError('ako_upgrade_not_found', '未找到此技能升级请求。');
     return request;
   }
 
@@ -715,19 +709,19 @@ export class AkoService {
     approved: boolean
   ): Promise<SkillUpgradeRequest> {
     if (!(await this.options.authorizeUpgradeDecision?.(actor, sessionId)))
-      throw new AkoError('ako_upgrade_forbidden', 'Session owner permission is required');
+      throw new AkoError('ako_upgrade_forbidden', '需要会话所有者权限。');
     const request = await this.getUpgrade(actor, id);
     if (request.sessionId !== sessionId)
-      throw new AkoError('ako_upgrade_forbidden', 'Upgrade belongs to another session');
+      throw new AkoError('ako_upgrade_forbidden', '此升级属于其他会话。');
     if (request.status === 'published' || request.status === 'rejected') {
       if ((request.status === 'published') !== approved)
-        throw new AkoError('ako_upgrade_conflict', 'Upgrade decision cannot be changed on replay');
+        throw new AkoError('ako_upgrade_conflict', '重放时不能更改升级决定。');
       return request;
     }
     if (request.status === 'failed')
-      throw new AkoError('ako_upgrade_conflict', 'Upgrade failed and must be evaluated again');
+      throw new AkoError('ako_upgrade_conflict', '升级失败，需要重新评测。');
     if ((request.status === 'approved' || request.status === 'publishing') && !approved)
-      throw new AkoError('ako_upgrade_conflict', 'Approved upgrade cannot be reversed');
+      throw new AkoError('ako_upgrade_conflict', '已批准的升级不能撤销。');
     const decided =
       request.status === 'pending'
         ? await this.options.store.decideUpgrade({
@@ -739,14 +733,14 @@ export class AkoService {
           })
         : request;
     if (!decided || !decided.decidedBy)
-      throw new AkoError('ako_upgrade_conflict', 'Upgrade decision changed');
+      throw new AkoError('ako_upgrade_conflict', '升级决定已变化。');
     if (decided.status === 'rejected' || decided.status === 'published') {
       if ((decided.status === 'published') !== approved)
-        throw new AkoError('ako_upgrade_conflict', 'Upgrade decision changed');
+        throw new AkoError('ako_upgrade_conflict', '升级决定已变化。');
       return decided;
     }
     if (!approved || (decided.status !== 'approved' && decided.status !== 'publishing'))
-      throw new AkoError('ako_upgrade_conflict', 'Upgrade decision changed');
+      throw new AkoError('ako_upgrade_conflict', '升级决定已变化。');
     const now = this.now();
     const claimId = newEntityId();
     const claimed = await this.options.store.claimUpgrade({
@@ -757,7 +751,7 @@ export class AkoService {
       claimId
     });
     if (!claimed || claimed.status !== 'publishing')
-      throw new AkoError('ako_upgrade_conflict', 'Upgrade claim changed');
+      throw new AkoError('ako_upgrade_conflict', '升级认领已变化。');
     if (claimed.promotionClaimId !== claimId) return claimed;
     const publisher = { tenantId: actor.tenantId, userId: claimed.decidedBy! };
     try {

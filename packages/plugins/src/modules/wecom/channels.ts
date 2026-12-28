@@ -93,10 +93,10 @@ function wecomAesKey(encodingAesKey: string): Buffer {
   try {
     key = Buffer.from(`${encodingAesKey.trim()}=`, 'base64');
   } catch {
-    throw new ChannelError('channel_event_credentials', 'WeCom encoding AES key is invalid.');
+    throw new ChannelError('channel_event_credentials', '企业微信加密 AES 密钥无效。');
   }
   if (key.length !== 32)
-    throw new ChannelError('channel_event_credentials', 'WeCom encoding AES key is invalid.');
+    throw new ChannelError('channel_event_credentials', '企业微信加密 AES 密钥无效。');
   return key;
 }
 
@@ -132,31 +132,30 @@ export function wecomDecrypt(encodingAesKey: string, ciphertext: string): [strin
   try {
     raw = Buffer.from(ciphertext.trim(), 'base64');
   } catch {
-    throw new ChannelError('channel_invalid', 'WeCom ciphertext is not valid base64.');
+    throw new ChannelError('channel_invalid', '企业微信密文不是有效的 base64。');
   }
   if (raw.length < 32 || raw.length % 32 !== 0)
-    throw new ChannelError('channel_invalid', 'WeCom ciphertext has invalid length.');
+    throw new ChannelError('channel_invalid', '企业微信密文长度无效。');
   const decipher = createDecipheriv('aes-256-cbc', key, key.subarray(0, 16));
   decipher.setAutoPadding(false);
   let plain: Buffer;
   try {
     plain = Buffer.concat([decipher.update(raw), decipher.final()]);
   } catch {
-    throw new ChannelError('channel_invalid', 'WeCom ciphertext failed to decrypt.');
+    throw new ChannelError('channel_invalid', '企业微信密文解密失败。');
   }
   // The callback protocol pads to 32 bytes; Node's AES block padding is 16.
   // Validate and remove the protocol layer exactly once.
   const amount = plain[plain.length - 1]!;
   if (amount < 1 || amount > 32 || amount > plain.length)
-    throw new ChannelError('channel_invalid', 'WeCom ciphertext has invalid padding.');
+    throw new ChannelError('channel_invalid', '企业微信密文填充无效。');
   for (const value of plain.subarray(plain.length - amount))
-    if (value !== amount)
-      throw new ChannelError('channel_invalid', 'WeCom ciphertext has invalid padding.');
+    if (value !== amount) throw new ChannelError('channel_invalid', '企业微信密文填充无效。');
   plain = plain.subarray(0, plain.length - amount);
-  if (plain.length < 20) throw new ChannelError('channel_invalid', 'WeCom plaintext is too short.');
+  if (plain.length < 20) throw new ChannelError('channel_invalid', '企业微信明文过短。');
   const messageLength = plain.readUInt32BE(16);
   if (20 + messageLength > plain.length)
-    throw new ChannelError('channel_invalid', 'WeCom plaintext length is invalid.');
+    throw new ChannelError('channel_invalid', '企业微信明文长度无效。');
   return [
     plain.subarray(20, 20 + messageLength).toString('utf8'),
     plain.subarray(20 + messageLength).toString('utf8')
@@ -220,24 +219,21 @@ export function decodeWecomEvent(
   query: Query,
   body: Buffer
 ): ChannelDecodeOutcome {
-  if (body.length === 0) throw new ChannelError('channel_invalid', 'WeCom event body is empty.');
+  if (body.length === 0) throw new ChannelError('channel_invalid', '企业微信事件内容为空。');
   const document = body.toString('utf8');
   const ciphertext = xmlTag(document, 'Encrypt').trim();
   if (ciphertext === '')
-    throw new ChannelError('channel_invalid', 'WeCom event envelope has no Encrypt element.');
+    throw new ChannelError('channel_invalid', '企业微信事件信封缺少 Encrypt 元素。');
   const timestamp = queryString(query, 'timestamp');
   const nonce = queryString(query, 'nonce');
   const signature = queryString(query, 'msg_signature');
   if (!wecomVerify(credentials.token, timestamp, nonce, ciphertext, signature))
-    throw new ChannelError(
-      'channel_event_unauthorized',
-      'WeCom event signature verification failed.'
-    );
+    throw new ChannelError('channel_event_unauthorized', '企业微信事件签名校验失败。');
   const [message, receiveId] = wecomDecrypt(credentials.encodingAesKey, ciphertext);
   if (receiveId !== credentials.corpId)
-    throw new ChannelError('channel_event_unauthorized', 'WeCom event receive id mismatch.');
+    throw new ChannelError('channel_event_unauthorized', '企业微信事件 receive id 不匹配。');
   const plain = parsePlainMessage(message);
-  if (plain === null) throw new ChannelError('channel_invalid', 'WeCom message is not valid XML.');
+  if (plain === null) throw new ChannelError('channel_invalid', '企业微信消息不是有效的 XML。');
   if (plain.msgType !== 'text') return { ignored: 'unsupported_message_type' };
   const text = plain.content.trim();
   if (text === '') return { ignored: 'empty_message' };
@@ -348,20 +344,14 @@ export function createWecomChannelAdapter(options: WecomChannelAdapterOptions): 
   const resolve = async (): Promise<WecomCredentials> => {
     const view = await credentials.resolve('wecom');
     if (view === null)
-      throw new ChannelError(
-        'channel_event_credentials',
-        'WeCom channel credentials are not configured.'
-      );
+      throw new ChannelError('channel_event_credentials', '未配置企业微信渠道凭据。');
     // Legacy activation requires the full callback material; fail closed.
     if (
       view.appId.trim() === '' ||
       view.verificationToken.trim() === '' ||
       view.encryptKey.trim() === ''
     )
-      throw new ChannelError(
-        'channel_event_credentials',
-        'WeCom channel credentials carry no verification material.'
-      );
+      throw new ChannelError('channel_event_credentials', '企业微信渠道凭据缺少验证材料。');
     return {
       corpId: view.appId,
       token: view.verificationToken,
@@ -396,7 +386,7 @@ export function createWecomChannelAdapter(options: WecomChannelAdapterOptions): 
       async send(delivery) {
         return withChannelDelivery('wecom', credentials, delivery, async (view, selected) => {
           if (!view.appSecret.trim())
-            throw new ChannelError('channel_event_credentials', 'Application secret unavailable.');
+            throw new ChannelError('channel_event_credentials', '应用密钥不可用。');
           await sendWecomMessage(view, selected, options.apiBase);
         });
       }

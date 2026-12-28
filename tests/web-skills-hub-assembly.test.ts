@@ -225,7 +225,7 @@ describe('optional Web skill providers', () => {
     const { assembly, hooks } = await load();
     const client = assembly.skillHubFor('tenant')?.client;
     expect(client?.listSources()).toMatchObject([{ key: 'community' }]);
-    expect(() => client?.publicSkills).toThrow('Public skill downloads are unavailable.');
+    expect(() => client?.publicSkills).toThrow('公开技能下载不可用。');
     expect(hooks).toEqual([]);
   });
 
@@ -233,9 +233,7 @@ describe('optional Web skill providers', () => {
     const revalidate = vi.fn(async () => {});
     const request = vi.fn<PublicNetwork['request']>(async ({ authorizeUrl, url }) => {
       authorizeUrl(url);
-      expect(() => authorizeUrl('http://redirect.invalid/')).toThrow(
-        'Skill downloads require public HTTPS.'
-      );
+      expect(() => authorizeUrl('http://redirect.invalid/')).toThrow('技能下载需要公开的 HTTPS。');
       return { statusCode: 200, body: Buffer.from('{"items":[]}'), revalidate };
     });
     vi.doMock('@keeco/plugins/composition/bindings/web.public-network', () => ({

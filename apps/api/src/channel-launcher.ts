@@ -80,7 +80,7 @@ export class SessionChannelRunLauncher implements RunLauncher, RunOutcomeReader 
   }
 
   async launch(request: RunLaunchRequest, completion: RunCompletion): Promise<void> {
-    if (this.closing) throw new ChannelError('channel_unavailable', 'Channel launcher is closed');
+    if (this.closing) throw new ChannelError('channel_unavailable', '渠道启动器已关闭。');
     const inputId = request.runId.trim();
     const tenantId = request.actor.tenantId.trim();
     if (inputId === '' || tenantId === '') {

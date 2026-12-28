@@ -169,6 +169,15 @@ describe('TeamsPage member detail', () => {
     expect(teamErrorMessage(new Error('team name already exists under the same parent'), 'x')).toBe(
       '同一上级团队下已存在同名团队'
     );
+    expect(teamErrorMessage(new Error('同一上级团队下已存在同名团队。'), 'x')).toBe(
+      '同一上级团队下已存在同名团队'
+    );
+    expect(teamMembersErrorMessage(new Error('未找到该团队成员。'), 'x')).toBe(
+      '该成员已不在当前团队。'
+    );
+    expect(teamErrorMessage(new Error('团队或成员在当前企业中不存在或不可用。'), 'x')).toBe(
+      '团队或成员已不存在，请刷新后重试。'
+    );
   });
 
   it('dates when the member joined, matching the user management list', async () => {

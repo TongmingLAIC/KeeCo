@@ -235,10 +235,7 @@ export class SqlRunCompletionRouteStore implements RunCompletionRouteStore {
       ]
     );
     if (rows.length === 0)
-      throw new ChannelError(
-        'channel_route_conflict',
-        'messaging: run completion route conflicts with durable identity'
-      );
+      throw new ChannelError('channel_route_conflict', 'messaging: 运行完成路由与持久化身份冲突。');
   }
 
   async claimDue(now: Date, staleBefore: Date, limit: number): Promise<RunCompletionRoute[]> {

@@ -18,7 +18,7 @@ export function registerAgentNativeBuildRoutes(
     const body = request.body as { expectedDraftVersion?: unknown } | null;
     if (!query['agentId']?.trim() || typeof body?.expectedDraftVersion !== 'number')
       return reply.code(400).send({
-        error: { code: 'agent_invalid', message: 'agentId and expectedDraftVersion are required' }
+        error: { code: 'agent_invalid', message: '缺少智能体标识或期望草稿版本。' }
       });
     try {
       const result = await service.build(actor, {

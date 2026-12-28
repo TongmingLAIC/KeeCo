@@ -277,11 +277,7 @@ export class SyncService {
   private domain<T>(scope: SyncScope): SyncDomainPort<T> {
     const domain = this.domains[scope.resourceKind] as SyncDomainPort<T> | undefined;
     if (!domain)
-      throw new SyncError(
-        'sync_not_found',
-        404,
-        `No sync domain registered for ${scope.resourceKind}`
-      );
+      throw new SyncError('sync_not_found', 404, `未为 ${scope.resourceKind} 注册同步领域。`);
     return domain;
   }
 }

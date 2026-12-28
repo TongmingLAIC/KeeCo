@@ -108,7 +108,7 @@ export class SyncEngine {
     });
     if (frozen) {
       if (page.snapshotId !== frozen.snapshotId || page.highWater.value !== frozen.watermark)
-        throw new SyncError('sync_gap', 409, 'Snapshot baseline moved; restart the snapshot');
+        throw new SyncError('sync_gap', 409, '快照基线已变化，请重新开始快照。');
     }
     const next = page.nextCursor;
     if (next === null) {
@@ -137,7 +137,7 @@ export class SyncEngine {
         ? decoded.watermarkOrdinal > page.highWater.ordinal
         : decoded.watermark !== page.highWater.value;
     if (decoded.snapshotId !== page.snapshotId || escapesBaseline)
-      throw new SyncError('sync_gap', 502, 'Snapshot cursor escapes its baseline');
+      throw new SyncError('sync_gap', 502, '快照游标超出了其基线。');
     return { page, cursor: next, complete: false };
   }
 
@@ -163,7 +163,7 @@ export class SyncEngine {
       stored = await this.state.readCursor(scope, checkpointId);
     }
     if (stored === null)
-      throw new SyncError('sync_cursor_unknown', 409, 'No baseline; run a snapshot first');
+      throw new SyncError('sync_cursor_unknown', 409, '没有基线，请先执行快照。');
     // Deletions older than the tombstone retention have already been swept, so
     // a checkpoint that has not advanced within that window cannot be repaired
     // incrementally: it would silently miss those deletions. Rebuild instead
@@ -172,11 +172,7 @@ export class SyncEngine {
       lastCommitted !== null &&
       this.now().getTime() - lastCommitted.getTime() >= SYNC_TOMBSTONE_TTL_MS
     )
-      throw new SyncError(
-        'sync_cursor_expired',
-        409,
-        'Checkpoint is older than tombstone retention; rebuild from a snapshot'
-      );
+      throw new SyncError('sync_cursor_expired', 409, '检查点早于墓碑保留期，请从快照重建。');
     let previous: SyncCursorPayload;
     try {
       previous = decodeCursor(stored);
@@ -187,7 +183,7 @@ export class SyncEngine {
         (error.code === 'sync_authorization_stale' || error.code === 'sync_projection_stale')
       )
         throw error;
-      throw new SyncError('sync_cursor_unknown', 409, 'Stored cursor is no longer readable');
+      throw new SyncError('sync_cursor_unknown', 409, '存储的游标已无法读取。');
     }
     const page = await domain.incremental(scope, {
       cursor: stored,
@@ -201,7 +197,7 @@ export class SyncEngine {
       page.highWater.ordinal !== undefined &&
       page.highWater.ordinal < previous.watermarkOrdinal
     )
-      throw new SyncError('sync_cursor_regression', 502, 'Domain high-water regressed');
+      throw new SyncError('sync_cursor_regression', 502, '领域高水位回退了。');
     // S16: a domain cursor may never run AHEAD of the high-water the same page
     // reported. The lagging window only works if the watermark stops at
     // `dbNow - maxTransactionDurationMs`; a cursor minted past its own bound is
@@ -214,11 +210,7 @@ export class SyncEngine {
         page.highWater.ordinal !== undefined &&
         minted.watermarkOrdinal > page.highWater.ordinal
       )
-        throw new SyncError(
-          'sync_cursor_regression',
-          502,
-          'Domain cursor advanced past its reported high-water'
-        );
+        throw new SyncError('sync_cursor_regression', 502, '领域游标超出了其报告的高水位。');
     }
     return { page, previous, stored };
   }
@@ -321,7 +313,7 @@ export class SyncEngine {
     const existing = await this.state.findIntent(scope.tenantId, input.requestKey);
     if (existing) {
       if (existing.digest !== digest)
-        throw new SyncError('sync_conflict', 409, 'requestKey already used with another payload');
+        throw new SyncError('sync_conflict', 409, 'requestKey 已用于其他内容。');
       // A queued write carries the grant it was authorized under. After a
       // revocation that grant no longer holds, so the write is superseded and
       // refused — never applied silently under the new generation.
@@ -342,17 +334,13 @@ export class SyncEngine {
           },
           scope.principal
         );
-        throw new SyncError(
-          'sync_authorization_stale',
-          409,
-          'Queued write was authorized by a superseded grant'
-        );
+        throw new SyncError('sync_authorization_stale', 409, '排队的写入所依据的授权已被取代。');
       }
       if (existing.settled?.status === 'superseded')
         throw new SyncError(
           'sync_authorization_stale',
           409,
-          'Queued write was superseded; resubmit under the current grant'
+          '排队的写入已被取代，请使用当前授权重新提交。'
         );
       return { outcome: existing.settled ? 'replayed' : 'queued', intent: existing };
     }
@@ -374,7 +362,7 @@ export class SyncEngine {
       // A concurrent writer won the key; re-read and enforce digest equality.
       const winner = await this.state.findIntent(scope.tenantId, input.requestKey);
       if (!winner || winner.digest !== digest)
-        throw new SyncError('sync_conflict', 409, 'requestKey already used with another payload');
+        throw new SyncError('sync_conflict', 409, 'requestKey 已用于其他内容。');
       return { outcome: winner.settled ? 'replayed' : 'queued', intent: winner };
     }
     return { outcome: 'queued', intent };

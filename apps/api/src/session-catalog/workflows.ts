@@ -46,7 +46,7 @@ function verifiedPin(
     selected.runtimeRevisionId !== listed.runtimeRevisionId ||
     selected.runtimeRevisionDigest !== listed.runtimeRevisionDigest
   )
-    throw new AgentPlatformError('agent_binding_drift', 'Installed workflow pin changed');
+    throw new AgentPlatformError('agent_binding_drift', '已安装工作流的版本固定信息已变化。');
 }
 
 // Only an exact installed read may populate this cache. The caller must first

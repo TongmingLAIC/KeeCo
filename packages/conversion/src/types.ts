@@ -301,11 +301,7 @@ export class ConversionError extends Error {
 }
 
 export function unauthenticatedError(): ConversionError {
-  return new ConversionError(
-    'unauthenticated',
-    'authentication_required',
-    'Authentication required.'
-  );
+  return new ConversionError('unauthenticated', 'authentication_required', '请先登录。');
 }
 
 export function jobNotFoundError(): ConversionError {

@@ -32,5 +32,5 @@ it('settles close() cleanly when an in-flight runOnce() fails and on repeated cl
   await expect(inFlight).rejects.toThrow('transient store outage');
   await expect(closing).resolves.toBeUndefined();
   await expect(dispatcher.close()).resolves.toBeUndefined();
-  await expect(dispatcher.runOnce()).rejects.toThrow('Automation dispatcher is closed');
+  await expect(dispatcher.runOnce()).rejects.toThrow('自动化调度器已关闭。');
 });

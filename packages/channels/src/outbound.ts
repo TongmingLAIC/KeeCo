@@ -217,7 +217,7 @@ export class OutboundService {
       text === '' ||
       text.length > MAX_CHANNEL_TEXT_LENGTH
     )
-      throw new ChannelError('channel_outbound_invalid', 'messaging: outbound message is invalid');
+      throw new ChannelError('channel_outbound_invalid', 'messaging: 出站消息无效。');
     // Legacy: delivery key from the full routing identity (48 hex chars).
     const routingAccountId =
       (await this.options.routingIdentity?.({
@@ -263,10 +263,7 @@ export class OutboundService {
     };
     const ciphertext = await this.cipher.seal(payload, outboundAad(message));
     if (ciphertext === '')
-      throw new ChannelError(
-        'channel_outbound_unavailable',
-        'messaging: outbound delivery is unavailable'
-      );
+      throw new ChannelError('channel_outbound_unavailable', 'messaging: 出站投递不可用。');
     return this.store.enqueue({ ...message, payloadCiphertext: ciphertext });
   }
 }

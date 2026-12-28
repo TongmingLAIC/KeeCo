@@ -49,7 +49,7 @@ export function registerDevUiProxy(app: FastifyInstance, upstream: URL): void {
     handler: async (request, reply) => {
       if (isServicePath(request.url)) {
         return reply.code(404).send({
-          error: { code: 'NOT_FOUND', message: 'Route not found', requestId: request.id }
+          error: { code: 'NOT_FOUND', message: '未找到该路由。', requestId: request.id }
         });
       }
       let body: string | Buffer | undefined;
@@ -92,7 +92,7 @@ export function registerDevUiProxy(app: FastifyInstance, upstream: URL): void {
             reply.code(502).send({
               error: {
                 code: 'DEV_UI_UPSTREAM_UNAVAILABLE',
-                message: 'Development UI upstream is not responding',
+                message: '开发界面上游服务无响应。',
                 requestId: request.id
               }
             });

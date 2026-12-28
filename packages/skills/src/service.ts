@@ -47,7 +47,7 @@ const MAX_DRAFT_CONTENT_BYTES = 64 * 1024;
 
 function requireDraftOwner(ownerUserId: string): void {
   if (typeof ownerUserId !== 'string' || ownerUserId.trim() === '')
-    throw new SkillError('invalid_draft', 'draft author is required');
+    throw new SkillError('invalid_draft', '需要提供草稿作者。');
 }
 
 export class SkillService {
@@ -79,23 +79,23 @@ export class SkillService {
 
   withReadCommitGuard<T>(tenantId: string, task: () => Promise<T>): Promise<T> {
     if (!this.store.withReadCommitGuard)
-      throw new SkillError('invalid_revision', 'Skill storage has no consumer commit guard');
+      throw new SkillError('invalid_revision', '技能存储缺少消费端提交保护。');
     return this.store.withReadCommitGuard(tenantId, task);
   }
 
   readOnly(): Pick<SkillService, 'getSkill' | 'getRevision' | 'listRevisions' | 'readInstruction'> {
     const reader = this.store.readOnly?.();
-    if (!reader) throw new SkillError('invalid_revision', 'Skill storage has no read-only view');
+    if (!reader) throw new SkillError('invalid_revision', '技能存储缺少只读视图。');
     const getRevision = async (tenantId: string, revisionId: string) => {
       const revision = await reader.getRevision(tenantId, revisionId);
-      if (!revision) throw new SkillError('revision_not_found', 'revision not found');
+      if (!revision) throw new SkillError('revision_not_found', '未找到此版本。');
       readSkillExternalSource(revision.externalSource);
       return revision;
     };
     return {
       getSkill: async (tenantId, key) => {
         const skill = await reader.getSkill(tenantId, key);
-        if (!skill) throw new SkillError('skill_not_found', 'skill not found');
+        if (!skill) throw new SkillError('skill_not_found', '未找到此技能。');
         return skill;
       },
       getRevision,
@@ -114,7 +114,7 @@ export class SkillService {
       (principal.kind !== 'account' && principal.kind !== 'local-owner') ||
       !(await this.externalPackages.authorize(principal))
     )
-      throw new SkillError('skill_forbidden', 'Verified external source access is required');
+      throw new SkillError('skill_forbidden', '需要已验证的外部来源访问权限。');
     const { tenantId, userId: actor } = principal.scope;
     const files = await this.externalPackages.read(tenantId, source);
     try {
@@ -135,7 +135,7 @@ export class SkillService {
         }
       }
       if (!skill || skill.creation || skill.createdBy !== actor || skill.status !== 'active')
-        throw new SkillError('skill_forbidden', 'Original external skill owner is unavailable');
+        throw new SkillError('skill_forbidden', '原始外部技能所有者不可用。');
       for (let retry = 0; retry < 4; retry++) {
         const current = await this.mustSkill(tenantId, skill.id);
         const revisions = await this.store.listRevisions(tenantId, skill.id);
@@ -145,7 +145,7 @@ export class SkillService {
           current.creation ||
           !(await this.externalPackages.authorize(principal))
         )
-          throw new SkillError('skill_forbidden', 'External source access changed');
+          throw new SkillError('skill_forbidden', '外部来源访问权限已变化。');
         const existing = revisions.find(
           (row) => row.externalSource?.versionId === source.versionId
         );
@@ -156,10 +156,7 @@ export class SkillService {
             JSON.stringify(readSkillExternalSource(existing.externalSource)) !==
               JSON.stringify(source)
           )
-            throw new SkillError(
-              'invalid_revision',
-              'External version differs from its retained source'
-            );
+            throw new SkillError('invalid_revision', '外部版本与其保留的来源不一致。');
           return { skill: current, revision: existing, action: 'skipped' as const };
         }
         try {
@@ -186,7 +183,7 @@ export class SkillService {
           if (!(error instanceof SkillError) || error.code !== 'skill_conflict') throw error;
         }
       }
-      throw new SkillError('skill_conflict', 'External skill changed during import');
+      throw new SkillError('skill_conflict', '导入期间外部技能已变化。');
     } finally {
       for (const file of files) file.content.fill(0);
     }
@@ -219,7 +216,7 @@ export class SkillService {
       description.length > 8000 ||
       !identifierPattern.test(key)
     ) {
-      throw new SkillError('invalid_skill', 'skill identity fields are invalid');
+      throw new SkillError('invalid_skill', '技能标识字段无效。');
     }
     const now = this.now();
     const record: SkillRecord = {
@@ -245,7 +242,7 @@ export class SkillService {
       updatedAt: now
     };
     if ((await this.store.createSkill(record)) === 'conflict') {
-      throw new SkillError('skill_key_conflict', `skill key "${key}" already exists`);
+      throw new SkillError('skill_key_conflict', `技能标识 "${key}" 已存在。`);
     }
     return record;
   }
@@ -324,7 +321,7 @@ export class SkillService {
         localizedAsset(skill, 'zh-CN').name !== localizedAsset(input, 'zh-CN').name.trim() ||
         localizedAsset(skill, 'zh-CN').description !== localizedAsset(input, 'zh-CN').description
       )
-        throw new SkillError('skill_key_conflict', 'This skill key is already in use.');
+        throw new SkillError('skill_key_conflict', '此技能标识已被使用。');
     }
     if (skill.latestRevisionId) {
       const revision = await this.getRevision(input.tenantId, skill.latestRevisionId);
@@ -333,10 +330,7 @@ export class SkillService {
         revision.revoked ||
         revision.status !== 'ready'
       )
-        throw new SkillError(
-          'skill_key_conflict',
-          'This skill already has another revision. Open it to edit.'
-        );
+        throw new SkillError('skill_key_conflict', '此技能已有其他版本，请打开后编辑。');
       return skill;
     }
     try {
@@ -377,13 +371,13 @@ export class SkillService {
   ): Promise<SkillRecord> {
     const skill = await this.mustSkill(input.tenantId, input.skillId);
     if (skill.status !== 'active') {
-      throw new SkillError('skill_archived', 'archived skills accept no profile updates');
+      throw new SkillError('skill_archived', '已归档的技能不能更新资料。');
     }
     const merged = mergeAssetLocalization(skill, input);
     const name = localizedAsset(merged, 'zh-CN').name.trim();
     const description = localizedAsset(merged, 'zh-CN').description.trim();
     if (name === '' || name.length > 200 || description.length > 8000) {
-      throw new SkillError('invalid_skill', 'skill profile fields are invalid');
+      throw new SkillError('invalid_skill', '技能资料字段无效。');
     }
     const updated = await this.store.updateSkillProfile(
       input.tenantId,
@@ -393,7 +387,7 @@ export class SkillService {
       input.expectedLatestRevisionId
     );
     if (!updated && input.expectedLatestRevisionId !== undefined)
-      throw new SkillError('skill_conflict', 'Skill latest revision changed');
+      throw new SkillError('skill_conflict', '技能最新版本已变化。');
     return this.mustSkill(input.tenantId, skill.id);
   }
 
@@ -411,7 +405,7 @@ export class SkillService {
 
   async getSkill(tenantId: string, key: { id?: string; key?: string }): Promise<SkillRecord> {
     const skill = await this.store.getSkill(tenantId, key);
-    if (!skill) throw new SkillError('skill_not_found', 'skill not found');
+    if (!skill) throw new SkillError('skill_not_found', '未找到此技能。');
     return skill;
   }
 
@@ -455,14 +449,10 @@ export class SkillService {
     content: string;
     expectedContentDigest: string | null;
   }): Promise<SkillDraftRecord> {
-    if (!isEntityId(input.sessionId))
-      throw new SkillError('invalid_draft', 'Session identity required');
+    if (!isEntityId(input.sessionId)) throw new SkillError('invalid_draft', '需要提供会话身份。');
     const skill = await this.mustSkill(input.tenantId, input.skillId);
     if (skill.createdBy !== input.ownerUserId || skill.status !== 'active')
-      throw new SkillError(
-        'invalid_draft',
-        'Only the active Skill owner can create a Session draft'
-      );
+      throw new SkillError('invalid_draft', '只有当前技能所有者可以创建会话草稿。');
     return this.writeDraft({ ...input, sourceRef: `session:${input.sessionId}` }, true);
   }
 
@@ -496,7 +486,7 @@ export class SkillService {
       !wellFormed ||
       input.content.includes('\0')
     ) {
-      throw new SkillError('invalid_draft', 'draft fields are invalid');
+      throw new SkillError('invalid_draft', '草稿字段无效。');
     }
     const record: SkillDraftRecord = {
       tenantId: input.tenantId,
@@ -513,7 +503,7 @@ export class SkillService {
       input.expectedContentDigest !== null &&
       !digestPattern.test(input.expectedContentDigest)
     )
-      throw new SkillError('invalid_draft', 'Expected draft digest must be sha256');
+      throw new SkillError('invalid_draft', '期望的草稿摘要必须是 sha256 格式。');
     await this.store.putDraft(record, input.expectedContentDigest);
     return record;
   }
@@ -541,7 +531,7 @@ export class SkillService {
     actor: string;
   }): Promise<{ meta: SkillAssetMetaRecord; created: boolean }> {
     if (input.tenantId.trim() === '' || input.actor.trim() === '') {
-      throw new SkillError('invalid_manifest', 'tenant/actor required');
+      throw new SkillError('invalid_manifest', '需要提供企业和操作者。');
     }
     const meta: SkillAssetMetaRecord = {
       tenantId: input.tenantId,
@@ -605,20 +595,14 @@ export class SkillService {
         (revision) => revision.externalSource != null
       )
     )
-      throw new SkillError(
-        'invalid_revision',
-        'External skill revisions require their original verified source'
-      );
+      throw new SkillError('invalid_revision', '外部技能版本需要其原始已验证来源。');
     const author = principal
       ? nativeSkillAuthor(principal, input.tenantId, input.actor)
       : undefined;
     const importedSource = readSkillImportedSource(input.importedSource ?? null);
     if (importedSource && author)
-      throw new SkillError(
-        'invalid_revision',
-        'Import provenance cannot be combined with native authoring'
-      );
-    if (input.actor.trim() === '') throw new SkillError('invalid_revision', 'actor required');
+      throw new SkillError('invalid_revision', '导入来源不能与本机编写混用。');
+    if (input.actor.trim() === '') throw new SkillError('invalid_revision', '需要提供操作者。');
     const canonical = canonicalSkillManifest({
       ...input.manifest,
       ...assetLocalization(input.manifest),
@@ -629,7 +613,7 @@ export class SkillService {
       ? native.entry.contentDigest
       : input.sourceDigest?.trim() || canonical.digest;
     if (!digestPattern.test(sourceDigest)) {
-      throw new SkillError('invalid_revision', 'sourceDigest must be sha256:<hex>');
+      throw new SkillError('invalid_revision', 'sourceDigest 必须是 sha256:<hex> 格式。');
     }
     if (this.artifacts && (canonical.manifest.assets?.length ?? 0) > 0) {
       for (const asset of canonical.manifest.assets ?? []) {
@@ -640,12 +624,12 @@ export class SkillService {
         if (!proof || proof.status !== 'available' || proof.digest !== asset.contentDigest)
           throw new SkillError(
             'skill_bytes_missing',
-            `asset ${asset.path} has no available artifact record in this tenant; upload the bytes through the artifact plane before publishing`
+            `当前企业中未找到资产 ${asset.path} 的产物记录，发布前请先通过产物存储上传内容。`
           );
         if (proof.sizeBytes !== asset.sizeBytes)
           throw new SkillError(
             'skill_bytes_missing',
-            `asset ${asset.path} declares ${asset.sizeBytes} bytes but the tenant's artifact holds ${proof.sizeBytes}; publish refused`
+            `资产 ${asset.path} 声明为 ${asset.sizeBytes} 字节，但企业产物实际为 ${proof.sizeBytes} 字节，已拒绝发布。`
           );
       }
     }
@@ -719,7 +703,7 @@ export class SkillService {
       reasonCodes.length === 0 ||
       reasonCodes.some((code) => !identifierPattern.test(code))
     ) {
-      throw new SkillError('invalid_revision', 'needs-resolution revision fields are invalid');
+      throw new SkillError('invalid_revision', '待处理版本的字段无效。');
     }
     const { revision } = await this.store.appendRevision({
       tenantId: input.tenantId,
@@ -749,7 +733,7 @@ export class SkillService {
   }): Promise<{ revocation: SkillRevocationRecord; replayed: boolean }> {
     const reasonCode = input.reasonCode.trim();
     if (input.actor.trim() === '' || !identifierPattern.test(reasonCode)) {
-      throw new SkillError('invalid_revision', 'revocation reason code is invalid');
+      throw new SkillError('invalid_revision', '撤销原因码无效。');
     }
     return this.store.revokeRevision({
       tenantId: input.tenantId,
@@ -768,7 +752,7 @@ export class SkillService {
 
   async getRevision(tenantId: string, revisionId: string): Promise<SkillRevisionRecord> {
     const revision = await this.store.getRevision(tenantId, revisionId);
-    if (!revision) throw new SkillError('revision_not_found', 'revision not found');
+    if (!revision) throw new SkillError('revision_not_found', '未找到此版本。');
     readSkillExternalSource(revision.externalSource);
     return revision;
   }
@@ -802,10 +786,7 @@ export class SkillService {
   ) {
     if (readSkillExternalSource(revision.externalSource)) {
       if (!this.externalPackages)
-        throw new SkillError(
-          'skill_bytes_missing',
-          'External skill requires its original encrypted source reader'
-        );
+        throw new SkillError('skill_bytes_missing', '外部技能需要其原始加密来源读取器。');
       return readExternalSkillDocument(tenantId, revision, this.externalPackages, options);
     }
     return readInstructionDocument({
@@ -829,7 +810,7 @@ export class SkillService {
 
   private async mustSkill(tenantId: string, skillId: string): Promise<SkillRecord> {
     const skill = await this.store.getSkill(tenantId, { id: skillId });
-    if (!skill) throw new SkillError('skill_not_found', 'skill not found');
+    if (!skill) throw new SkillError('skill_not_found', '未找到此技能。');
     return skill;
   }
 }

@@ -121,10 +121,7 @@ export class EnterpriseCodeService {
       [input.tenantId]
     );
     if (tenant.rows[0]?.kind !== 'organization') {
-      throw new EnterpriseCodeError(
-        'not_organization',
-        'Enterprise codes only exist for organization tenants'
-      );
+      throw new EnterpriseCodeError('not_organization', '企业邀请码仅适用于企业空间。');
     }
     const client = await this.pool.connect();
     try {
@@ -174,7 +171,7 @@ export class EnterpriseCodeService {
         [input.codeId, input.tenantId]
       );
       if (result.rowCount !== 1) {
-        throw new EnterpriseCodeError('code_not_found', 'Enterprise code not found');
+        throw new EnterpriseCodeError('code_not_found', '企业邀请码不存在。');
       }
       await this.recordAudit(client, {
         tenantId: input.tenantId,
@@ -249,12 +246,12 @@ export class EnterpriseCodeService {
         [code]
       );
       const found = codeRow.rows[0];
-      if (!found) throw new EnterpriseCodeError('code_not_found', 'Enterprise code not found');
+      if (!found) throw new EnterpriseCodeError('code_not_found', '企业邀请码不存在。');
       if (found['status'] !== 'active') {
-        throw new EnterpriseCodeError('code_revoked', 'Enterprise code has been revoked');
+        throw new EnterpriseCodeError('code_revoked', '企业邀请码已撤销。');
       }
       if (found['expires_at'] && Date.parse(String(found['expires_at'])) <= this.now().getTime()) {
-        throw new EnterpriseCodeError('code_expired', 'Enterprise code has expired');
+        throw new EnterpriseCodeError('code_expired', '企业邀请码已过期。');
       }
       const orgTenantId = found['tenant_id'] as string;
 
@@ -276,14 +273,14 @@ export class EnterpriseCodeService {
               [input.actorUserId]
             );
       const actor = actorRow.rows[0];
-      if (!actor) throw new EnterpriseCodeError('code_not_found', 'Unknown actor');
+      if (!actor) throw new EnterpriseCodeError('code_not_found', '未找到当前账号。');
       if (
         typeof input.actorUserId === 'string' &&
         (actor as QueryResultRow)['account_owner'] !== true
       )
         throw new EnterpriseCodeError(
           'account_authentication_required',
-          'Authenticate with personal credentials before joining another organization'
+          '请先使用个人凭据登录，再加入其他企业。'
         );
       const email = normalizeEmail(String(actor['email']));
 
@@ -293,10 +290,7 @@ export class EnterpriseCodeService {
         [orgTenantId, email, actor['account_id']]
       );
       if (existing.rows.length > 0) {
-        throw new EnterpriseCodeError(
-          'already_member',
-          'This email already has an identity in the organization'
-        );
+        throw new EnterpriseCodeError('already_member', '该邮箱已在该企业中拥有身份。');
       }
 
       const userId = this.makeId('usr');

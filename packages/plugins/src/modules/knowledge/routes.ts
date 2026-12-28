@@ -90,7 +90,7 @@ function sendError(error: unknown, request: FastifyRequest, reply: FastifyReply)
   if (error instanceof KnowledgeError || error instanceof TransportError) {
     return fail(reply, request, ERROR_STATUS[error.code] ?? 500, error.code, error.message);
   }
-  return fail(reply, request, 503, 'knowledge_unavailable', 'Knowledge service is unavailable.');
+  return fail(reply, request, 503, 'knowledge_unavailable', '知识库服务暂不可用，请稍后重试。');
 }
 
 /** Legacy strconv.Atoi: an unparsable limit is a 400, not a silent default. */
@@ -98,7 +98,7 @@ function parseLimit(raw: string | undefined): number {
   const trimmed = (raw ?? '').trim();
   if (trimmed === '') return 0;
   if (!/^[+-]?\d+$/.test(trimmed)) {
-    throw new TransportError('invalid_limit', 'Limit must be an integer.');
+    throw new TransportError('invalid_limit', 'limit 必须是整数。');
   }
   return Number.parseInt(trimmed, 10);
 }
@@ -186,14 +186,17 @@ export function registerKnowledgeRoutes(
   const actorOf = async (request: FastifyRequest): Promise<KnowledgeActor> => {
     const actor = await resolveActor(request);
     if (actor.tenantId.trim() === '') {
-      throw new TransportError('tenant_context_required', 'Tenant context is required.');
+      throw new TransportError(
+        'tenant_context_required',
+        '当前工作区上下文缺失，请重新登录后再试。'
+      );
     }
     return actor;
   };
 
   const requireService = (): KnowledgeService => {
     if (service === null) {
-      throw new TransportError('knowledge_unavailable', 'Knowledge service is unavailable.');
+      throw new TransportError('knowledge_unavailable', '知识库服务暂不可用，请稍后重试。');
     }
     return service;
   };
@@ -322,7 +325,7 @@ export function registerKnowledgeRoutes(
       const actor = await actorOf(request);
       const raw = request.body;
       if (!Buffer.isBuffer(raw)) {
-        throw new TransportError('upload_file_required', 'A file is required.');
+        throw new TransportError('upload_file_required', '请选择要上传的文件。');
       }
       const contentType = String(request.headers['content-type'] ?? '');
       let form: FormData;
@@ -331,20 +334,20 @@ export function registerKnowledgeRoutes(
           headers: { 'content-type': contentType }
         }).formData();
       } catch {
-        throw new TransportError('upload_too_large', 'Upload exceeds the maximum size.');
+        throw new TransportError('upload_too_large', '上传文件超出大小上限。');
       }
       const knowledgeBaseId = String(form.get('knowledgeBaseId') ?? '').trim();
       let name = String(form.get('name') ?? '').trim();
       const file = form.get('file');
       if (!(file instanceof File)) {
-        throw new TransportError('upload_file_required', 'A file is required.');
+        throw new TransportError('upload_file_required', '请选择要上传的文件。');
       }
       if (name === '') name = file.name;
       if (name === '') {
-        throw new TransportError('upload_name_required', 'A document name is required.');
+        throw new TransportError('upload_name_required', '请填写文档名称。');
       }
       if (!allowedMIMEType(file.type)) {
-        throw new TransportError('upload_type_unsupported', 'The file type is not supported.');
+        throw new TransportError('upload_type_unsupported', '不支持此文件类型。');
       }
       const data = Buffer.from(await file.arrayBuffer());
       const document = await requireService().createDocument(actor, knowledgeBaseId, {

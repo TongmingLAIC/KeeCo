@@ -249,7 +249,7 @@ export function registerAgentPlatformRoutes(
           request,
           409,
           'agent_deletion_confirmation_required',
-          `Deleting this agent removes ${preview.releases} release(s) and ${preview.installations} installation(s); resend with confirm=true`
+          `删除此智能体会移除 ${preview.releases} 个发布版本和 ${preview.installations} 条安装记录，请确认后再删除。`
         );
       const summary = await service.deleteAgent({
         tenantId: who.tenantId,

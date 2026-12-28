@@ -131,10 +131,7 @@ export class InMemoryRunCompletionRouteStore implements RunCompletionRouteStore 
         existing.providerConversation === route.providerConversation;
       if (!sameIdentity)
         return Promise.reject(
-          new ChannelError(
-            'channel_route_conflict',
-            'messaging: run completion route conflicts with durable identity'
-          )
+          new ChannelError('channel_route_conflict', 'messaging: 运行完成路由与持久化身份冲突。')
         );
       if (route.nextCheckAt.getTime() < existing.nextCheckAt.getTime())
         this.routes.set(route.runId, { ...existing, nextCheckAt: route.nextCheckAt });

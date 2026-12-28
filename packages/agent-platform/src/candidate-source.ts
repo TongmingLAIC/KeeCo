@@ -36,10 +36,7 @@ export const agentCandidateSourceEvidenceSchema = snapshotSchema.extend({ conten
 export type AgentCandidateSourceEvidence = z.infer<typeof agentCandidateSourceEvidenceSchema>;
 
 const invalid = (): never => {
-  throw new AgentPlatformError(
-    'agent_source_evidence_invalid',
-    'Candidate source evidence is inconsistent'
-  );
+  throw new AgentPlatformError('agent_source_evidence_invalid', '候选版本的来源证据不一致。');
 };
 
 /** Called with the owning store's draft. This preserves facts; it does not grant source trust. */
@@ -145,7 +142,7 @@ async function readCandidateSourceNode(
 }> {
   const candidate = await store.getCandidate(tenantId, candidateId);
   if (!candidate || candidate.tenantId !== tenantId || candidate.id !== candidateId)
-    throw new AgentPlatformError('agent_candidate_not_found', 'Candidate not found');
+    throw new AgentPlatformError('agent_candidate_not_found', '未找到候选版本。');
   candidateWithValidatedSource(candidate);
   const evidence = candidate.sourceEvidence ?? null;
   let creation: AgentCreationEvidence | null = null;

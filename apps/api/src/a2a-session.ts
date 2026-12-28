@@ -106,8 +106,7 @@ export class SessionA2AProjection implements A2ASessionProjection {
       this.now()
     );
     if (input.cardConversation) {
-      if (binding.outcome !== 'bound')
-        throw new Error('Card run could not be bound to its Session.');
+      if (binding.outcome !== 'bound') throw new Error('卡片运行无法绑定到其会话。');
       if (!session.mainRunId) await this.store.setMainRun(scope, session.id, input.run.id);
       const eventId = `a2a:${input.run.id}:input`;
       await this.store.appendEvents(scope, session.id, [

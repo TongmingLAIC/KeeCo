@@ -619,7 +619,7 @@ export async function mountRealtime(d: ProductRoutesScope) {
     }
     return reply
       .code(404)
-      .send({ error: { code: 'NOT_FOUND', message: 'Route not found', requestId: request.id } });
+      .send({ error: { code: 'NOT_FOUND', message: '未找到该路由。', requestId: request.id } });
   });
   // Published-composition admission: verify the Loader composition this
   // process ALREADY mounted above — every startup fiber, including the five

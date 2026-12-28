@@ -120,7 +120,7 @@ export class AutomationHost extends Service {
     super(ctx, 'automation');
     this.authorize = options.authorize;
     this.now = options.now ?? (() => new Date());
-    if (!options.store) throw new Error('Automation requires a storage authority');
+    if (!options.store) throw new Error('自动化需要存储授权。');
     this.store = options.store;
     this.execution = options.execution;
     this.dispatcher = new AutomationDispatcher(this.store, options.execution, {
@@ -129,7 +129,7 @@ export class AutomationHost extends Service {
     });
   }
   private enter<T>(call: () => Promise<T>): Promise<T> {
-    if (this.closing) return Promise.reject(new Error('Automation service is closed'));
+    if (this.closing) return Promise.reject(new Error('自动化服务已关闭。'));
     const operation = Promise.resolve().then(call);
     this.operations.add(operation);
     void operation.finally(() => this.operations.delete(operation)).catch(() => {});
@@ -453,7 +453,7 @@ export class AutomationHost extends Service {
 export function createAutomationPlugin(options: AutomationPluginOptions): Plugin.Object {
   const tickMs = options.tickMs ?? 2000;
   if (!Number.isInteger(tickMs) || tickMs < 10 || tickMs > 60_000)
-    throw new Error('Invalid automation poll interval');
+    throw new Error('无效的自动化轮询间隔。');
   const maxTickMs =
     options.idleMaxTickMs !== undefined
       ? options.idleMaxTickMs
@@ -461,7 +461,7 @@ export function createAutomationPlugin(options: AutomationPluginOptions): Plugin
         ? 15_000
         : tickMs;
   if (!Number.isInteger(maxTickMs) || maxTickMs < tickMs || maxTickMs > 86_400_000)
-    throw new Error('Invalid automation max poll interval');
+    throw new Error('无效的自动化最大轮询间隔。');
   return {
     name: 'keeco-automation',
     apply(ctx) {

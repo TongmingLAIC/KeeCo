@@ -106,7 +106,7 @@ export class IdentityService {
   async purgeOwnAccount(userId: string): Promise<PurgeOwnAccountResult> {
     const user = await this.store.getUser(userId);
     if (!user) {
-      return { ok: false, code: ACCOUNT_ERRORS.notFound, message: 'User not found' };
+      return { ok: false, code: ACCOUNT_ERRORS.notFound, message: '未找到该用户。' };
     }
     try {
       const deletion = await this.store.purgePersonalSpace({

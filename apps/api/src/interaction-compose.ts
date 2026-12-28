@@ -300,7 +300,7 @@ export function createLedgerAuthoritySource(input: {
             kind: 'revoked',
             error: interactionError(
               'authorization_revoked',
-              'the owning run is not live or its session authorization was revoked',
+              '所属任务已不在运行中，或其会话授权已撤销。',
               false
             )
           }
@@ -351,7 +351,7 @@ export function createLedgerPreRunFacts(input: {
           : {
               ok: false,
               code: 'precondition_node_offline',
-              message: 'the local interaction provider is not composed in this process',
+              message: '当前进程未组合本机交互提供方。',
               recovery: 'reconfigure'
             };
       }
@@ -359,7 +359,7 @@ export function createLedgerPreRunFacts(input: {
         return {
           ok: false,
           code: 'precondition_node_offline',
-          message: `unknown node ${nodeId}: no local provider and no remote node registry composed`,
+          message: `未知节点 ${nodeId}：当前未组合本机提供方和远端节点注册表。`,
           recovery: 'reconfigure'
         };
       }
@@ -369,7 +369,7 @@ export function createLedgerPreRunFacts(input: {
         : {
             ok: false,
             code: 'precondition_node_offline',
-            message: `node ${nodeId} has no live control session`,
+            message: `节点 ${nodeId} 没有活跃的控制会话。`,
             recovery: 'retry'
           };
     },
@@ -379,7 +379,7 @@ export function createLedgerPreRunFacts(input: {
         return {
           ok: false,
           code: 'precondition_run_dead',
-          message: 'the owning run is not live',
+          message: '所属任务当前未在运行。',
           recovery: 'reconfigure'
         };
       }
@@ -392,14 +392,14 @@ export function createLedgerPreRunFacts(input: {
           return {
             ok: false,
             code: 'precondition_login_expired',
-            message: 'the driving login is no longer valid — request a human takeover',
+            message: '当前登录已失效，请申请人工接管。',
             recovery: 'takeover'
           };
         }
         return {
           ok: false,
           code: 'precondition_authorization_revoked',
-          message: 'the run principal cannot be resolved to an authoritative account',
+          message: '无法将任务主体解析为权威账号。',
           recovery: 'reconfigure'
         };
       }
@@ -409,7 +409,7 @@ export function createLedgerPreRunFacts(input: {
           return {
             ok: false,
             code: 'precondition_authorization_revoked',
-            message: `${verdict.message} (reason: ${verdict.reason})`,
+            message: `${verdict.message}（原因：${verdict.reason}）`,
             recovery: 'reconfigure'
           };
         }
@@ -425,7 +425,7 @@ export function createLedgerPreRunFacts(input: {
         return {
           ok: false,
           code: 'precondition_deadline_passed',
-          message: 'the run deadline has passed',
+          message: '任务已超过截止时间。',
           recovery: 'reconfigure'
         };
       }
@@ -434,7 +434,7 @@ export function createLedgerPreRunFacts(input: {
         return {
           ok: false,
           code: 'precondition_budget_exhausted',
-          message: `the run call budget is exhausted (${used}/${run.budget.maxCalls} calls)`,
+          message: `任务调用次数已用尽（${used}/${run.budget.maxCalls} 次）。`,
           recovery: 'reconfigure'
         };
       }
@@ -893,7 +893,7 @@ export class BrowserToolTarget implements ExecutionTarget {
               : error instanceof Error
                 ? error.message.slice(0, 60)
                 : 'browser_tool_failed',
-          message: error instanceof Error ? error.message : 'Browser tool failed'
+          message: error instanceof Error ? error.message : '浏览器工具执行失败。'
         },
         effectReport: { sideEffect: 'none', completed: false }
       };
@@ -1018,8 +1018,7 @@ export function createComputerToolInvoker(input: {
             // Lookup failure only — fall through to the honest refusal.
           }
         }
-        if (!resourceId)
-          throw new Error('computer_resource_required: open a computer resource first');
+        if (!resourceId) throw new Error('computer_resource_required: 请先打开一个计算机资源。');
       }
     }
     const context: ComputerToolContext = {
@@ -1187,7 +1186,7 @@ export class ComputerToolTarget implements ExecutionTarget {
         outcome: 'failed',
         error: {
           code: error instanceof Error ? error.message.slice(0, 60) : 'computer_tool_failed',
-          message: error instanceof Error ? error.message : 'Computer tool failed'
+          message: error instanceof Error ? error.message : '电脑操作工具执行失败。'
         },
         effectReport: { sideEffect: 'none', completed: false }
       };

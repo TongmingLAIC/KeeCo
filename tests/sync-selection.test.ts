@@ -124,7 +124,7 @@ describe('session selection', () => {
           placeholder: sqlite(),
           selection: { workspaceIds: ['w1'] }
         })
-    ).toThrowError(/workspace\/project allow-list/);
+    ).toThrowError(/工作区或项目白名单/);
   });
 });
 
@@ -222,7 +222,7 @@ describe('document selection (S09)', () => {
     );
     expect(() =>
       assertCursorBound(decodeCursor(cursor), scope, authorization(after.projectionGeneration))
-    ).toThrowError(/Projection changed/);
+    ).toThrowError(/投影已变更/);
   });
 
   it('normalizes an unordered, duplicated allow-list to one stable generation', () => {

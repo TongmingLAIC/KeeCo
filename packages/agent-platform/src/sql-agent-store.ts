@@ -200,7 +200,7 @@ function licenseFromRow(row: Row, tenantId: string, id: string): AgentServiceLic
     license.agentId !== String(row['agent_id']) ||
     license.idempotencyKey !== String(row['idempotency_key'])
   )
-    throw new AgentPlatformError('agent_service_license_invalid', 'License index mismatch');
+    throw new AgentPlatformError('agent_service_license_invalid', '服务许可索引不一致。');
   return license;
 }
 
@@ -316,10 +316,7 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
           if (!row) return null;
           const receipt = validateServiceLicenseRevocation(json(row['payload']));
           if (receipt.scope.tenantId !== tenantId || receipt.licenseId !== licenseId)
-            throw new AgentPlatformError(
-              'agent_service_license_invalid',
-              'Revocation index mismatch'
-            );
+            throw new AgentPlatformError('agent_service_license_invalid', '撤销记录索引不一致。');
           return receipt;
         }
       },
@@ -411,10 +408,7 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
           existing.idempotencyKey !== record.idempotencyKey ||
           existing.commandDigest !== record.commandDigest
         )
-          throw new AgentPlatformError(
-            'agent_service_license_conflict',
-            'License idempotency conflict'
-          );
+          throw new AgentPlatformError('agent_service_license_conflict', '服务许可幂等键冲突。');
         assertServiceLicenseReplacement(
           old,
           existing,
@@ -425,7 +419,7 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
       if (prior)
         throw new AgentPlatformError(
           'agent_service_license_conflict',
-          'License was already revoked or replaced'
+          '服务许可已撤销或已被替换。'
         );
       await this.licenseBinding(tx, record);
       const inserted = await run(
@@ -433,10 +427,7 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
         returning(agentRowInserts.serviceLicense(record), 'tenant_id, idempotency_key', 'id')
       );
       if (!inserted.rows.length)
-        throw new AgentPlatformError(
-          'agent_service_license_conflict',
-          'License idempotency conflict'
-        );
+        throw new AgentPlatformError('agent_service_license_conflict', '服务许可幂等键冲突。');
       await run(tx, agentRowInserts.serviceLicenseRevocation(revocation));
       return record;
     });
@@ -445,10 +436,7 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
   async insertServiceLicense(raw: AgentServiceLicense): Promise<AgentServiceLicense> {
     const record = validateServiceLicense(raw);
     if (record.supersedes)
-      throw new AgentPlatformError(
-        'agent_service_license_invalid',
-        'Replacement requires an atomic receipt'
-      );
+      throw new AgentPlatformError('agent_service_license_invalid', '替换需要原子回执。');
     const audit = await this.readDecision(record);
     return this.engine.transact(async (tx) => {
       await this.holdLicenseParents(tx, record);
@@ -467,10 +455,7 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
       );
       const existing = validateServiceLicense(json(row?.['payload']));
       if (existing.commandDigest !== record.commandDigest)
-        throw new AgentPlatformError(
-          'agent_service_license_conflict',
-          'License idempotency conflict'
-        );
+        throw new AgentPlatformError('agent_service_license_conflict', '服务许可幂等键冲突。');
       return existing;
     });
   }
@@ -495,7 +480,7 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
     );
     const result = row ? await this.getServiceLicense(tenantId, String(row['id'])) : null;
     if (result && result.idempotencyKey !== key)
-      throw new AgentPlatformError('agent_service_license_invalid', 'License key mismatch');
+      throw new AgentPlatformError('agent_service_license_invalid', '服务许可键不一致。');
     return result;
   }
 
@@ -504,10 +489,7 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
   ): Promise<AgentServiceLicenseRevocation> {
     const record = validateServiceLicenseRevocation(raw);
     if (record.replacement)
-      throw new AgentPlatformError(
-        'agent_service_license_invalid',
-        'Replacement requires an atomic receipt'
-      );
+      throw new AgentPlatformError('agent_service_license_invalid', '替换需要原子回执。');
     const audit = await this.readDecision(record);
     return this.engine.transact(async (tx) => {
       const license = await this.takeLicense(tx, record.scope.tenantId, record.licenseId);
@@ -516,10 +498,7 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
         license.contentDigest !== record.licenseDigest ||
         license.scope.userId !== record.scope.userId
       )
-        throw new AgentPlatformError(
-          'agent_service_license_invalid',
-          'Revocation does not bind the license'
-        );
+        throw new AgentPlatformError('agent_service_license_invalid', '撤销记录未绑定此许可。');
       assertServiceLicenseAudit(record, audit);
       const inserted = await run(
         tx,
@@ -554,10 +533,7 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
       record.id !== String(row['id']) ||
       record.scope.userId !== String(row['user_id'])
     )
-      throw new AgentPlatformError(
-        'agent_service_license_invalid',
-        'License revocation index mismatch'
-      );
+      throw new AgentPlatformError('agent_service_license_invalid', '服务许可撤销索引不一致。');
     return record;
   }
 
@@ -580,17 +556,14 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
           ? await this.readCandidate(tx, agent.tenantId, reference.id)
           : undefined;
       if (reference && (!candidate || candidate.candidateDigest !== reference.digest))
-        throw new AgentPlatformError(
-          'agent_source_evidence_invalid',
-          'Upstream candidate changed or is missing'
-        );
+        throw new AgentPlatformError('agent_source_evidence_invalid', '上游候选版本已变化或缺失。');
       const sourceEvidence = initialDraftSourceEvidence(draft, evidence, candidate ?? undefined);
       const created = await run(
         tx,
         returning(agentRowInserts.agent(agent), 'tenant_id, idempotency_key', 'id')
       );
       if (!created.rows.length)
-        throw new AgentPlatformError('agent_idempotency_conflict', 'Creation key already exists');
+        throw new AgentPlatformError('agent_idempotency_conflict', '创建幂等键已存在。');
       await run(tx, agentRowInserts.draft({ ...draft, sourceEvidence }));
       await run(tx, agentRowInserts.editor(editor));
       if (evidence) await run(tx, agentRowInserts.creationEvidence(evidence));
@@ -676,7 +649,7 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
     const actor = input.actor.trim();
     const reasonCode = input.reasonCode.trim();
     if (actor === '' || reasonCode === '' || reasonCode.length > 128)
-      throw new AgentPlatformError('agent_invalid', 'actor and reasonCode are required');
+      throw new AgentPlatformError('agent_invalid', '必须提供操作者和 reasonCode。');
     const deletedAt = iso(new Date());
     const deletionScope =
       'SELECT count(*) FROM agent_releases WHERE tenant_id = ? AND agent_id = ?';
@@ -892,12 +865,12 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
     source?: DraftConstructionSource
   ): Promise<void> {
     const found = await this.readDraft(tx, draft.tenantId, draft.agentId);
-    if (!found) throw new AgentPlatformError('agent_draft_not_found', 'draft not found');
+    if (!found) throw new AgentPlatformError('agent_draft_not_found', '未找到草稿。');
     const current = found.draft;
     if (current.version !== expectedVersion)
       throw new AgentPlatformError(
         'agent_version_conflict',
-        `expected draft version ${expectedVersion}, current is ${current.version}`
+        `期望草稿版本 ${expectedVersion}，当前为 ${current.version}。`
       );
     let construction: Parameters<typeof preserveDraftSource>[2];
     if (source) {
@@ -914,10 +887,7 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
           [draft.tenantId, source.runId]
         )) && (await this.readInput(tx, draft.tenantId, source.runId));
       if (!constructionRun || !input)
-        throw new AgentPlatformError(
-          'agent_source_evidence_invalid',
-          'Construction source is missing'
-        );
+        throw new AgentPlatformError('agent_source_evidence_invalid', '缺少构建来源。');
       construction = { reference: source, run: constructionRun, input };
     }
     const stored = preserveDraftSource(current, draft, construction);
@@ -938,10 +908,7 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
       ]
     );
     if (changes !== 1)
-      throw new AgentPlatformError(
-        'agent_version_conflict',
-        `expected draft version ${expectedVersion}`
-      );
+      throw new AgentPlatformError('agent_version_conflict', `期望草稿版本 ${expectedVersion}。`);
   }
 
   async saveDraftWithAgent(
@@ -976,9 +943,9 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
         throw current
           ? new AgentPlatformError(
               'agent_version_conflict',
-              `expected agent version ${expectedAgentVersion}, current is ${Number(current['version'])}`
+              `期望智能体版本 ${expectedAgentVersion}，当前为 ${Number(current['version'])}。`
             )
-          : new AgentPlatformError('agent_not_found', 'agent not found');
+          : new AgentPlatformError('agent_not_found', '未找到此智能体。');
       }
       await this.advance(tx, agent.tenantId);
     });
@@ -1018,10 +985,10 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
     if (changes === 1) return;
     const current = await this.getEditorDocument(document.tenantId, document.agentId);
     if (!current)
-      throw new AgentPlatformError('agent_editor_document_not_found', 'editor document not found');
+      throw new AgentPlatformError('agent_editor_document_not_found', '未找到编辑文档。');
     throw new AgentPlatformError(
       'agent_version_conflict',
-      `expected view version ${expectedViewVersion}, current is ${current.viewVersion}`
+      `期望视图版本 ${expectedViewVersion}，当前为 ${current.viewVersion}。`
     );
   }
 
@@ -1073,7 +1040,7 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
         command.tenantId,
         command.agentId
       ])) && (await this.readDraft(tx, command.tenantId, command.agentId));
-    if (!found) throw new AgentPlatformError('agent_draft_not_found', 'draft not found');
+    if (!found) throw new AgentPlatformError('agent_draft_not_found', '未找到草稿。');
     const built = compileNativeBuild(found.draft, command);
     const { revision: artifact } = await this.writeArtifactRevision(tx, built.artifact);
     const row = await one(
@@ -1110,10 +1077,7 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
       binding?.['artifact_revision_id'] !== artifact.id ||
       binding?.['artifact_revision_digest'] !== artifact.revisionDigest
     )
-      throw new AgentPlatformError(
-        'native_artifact_invalid',
-        'candidate artifact binding conflicts'
-      );
+      throw new AgentPlatformError('native_artifact_invalid', '候选版本产物绑定冲突。');
     return { candidate, artifact, replayed: row !== null, draft: found.draft };
   }
 
@@ -1141,7 +1105,7 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
       if (!inserted.rows.length)
         throw new AgentPlatformError(
           'construction_idempotency_conflict',
-          'construction request conflicts with an existing record'
+          '构建请求与已有记录冲突。'
         );
       await run(tx, agentRowInserts.constructionInput(records.input));
       await run(
@@ -1181,7 +1145,7 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
       if (candidate.sourceEvidence !== undefined)
         throw new AgentPlatformError(
           'agent_source_evidence_invalid',
-          'Candidate source requires a draft commit'
+          '候选版本的来源需要先提交草稿。'
         );
       candidateWithValidatedSource(candidate);
       await this.engine.transaction([
@@ -1198,7 +1162,7 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
           [candidate.tenantId, candidate.agentId, expectedDraftVersion]
         )) && (await this.readDraft(tx, candidate.tenantId, candidate.agentId));
       if (!found || found.draft.version !== expectedDraftVersion)
-        throw new AgentPlatformError('agent_version_conflict', 'Candidate source draft changed');
+        throw new AgentPlatformError('agent_version_conflict', '候选版本的来源草稿已变化。');
       validateCandidateSourceCommit(candidate, found.draft);
       await this.writeCandidate(tx, candidate);
       await this.advance(tx, candidate.tenantId);
@@ -1271,8 +1235,7 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
       const candidate =
         (await this.holdCandidateDecisions(tx, input.tenantId, input.candidateId)) &&
         (await this.readCandidate(tx, input.tenantId, input.candidateId));
-      if (!candidate)
-        throw new AgentPlatformError('agent_candidate_not_found', 'candidate not found');
+      if (!candidate) throw new AgentPlatformError('agent_candidate_not_found', '未找到候选版本。');
       const prior = await tx.query(
         `SELECT ${decisionColumns} FROM agent_admission_decisions
          WHERE tenant_id = ? AND candidate_id = ? ORDER BY created_at ASC`,
@@ -1411,11 +1374,10 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
     );
     if (changes === 1) return;
     const current = await this.getInstallation(installation.tenantId, installation.agentId);
-    if (!current)
-      throw new AgentPlatformError('agent_installation_not_found', 'installation not found');
+    if (!current) throw new AgentPlatformError('agent_installation_not_found', '未找到安装记录。');
     throw new AgentPlatformError(
       'agent_version_conflict',
-      `expected installation version ${expectedVersion}, current is ${current.version}`
+      `期望安装版本 ${expectedVersion}，当前为 ${current.version}。`
     );
   }
 
@@ -1477,10 +1439,10 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
           agent.tenantId,
           agent.id
         ]);
-        if (!current) throw new AgentPlatformError('agent_not_found', 'agent not found');
+        if (!current) throw new AgentPlatformError('agent_not_found', '未找到此智能体。');
         throw new AgentPlatformError(
           'agent_version_conflict',
-          `expected agent version ${expectedVersion}, current is ${Number(current['version'])}`
+          `期望智能体版本 ${expectedVersion}，当前为 ${Number(current['version'])}。`
         );
       }
       await this.advance(tx, agent.tenantId);
@@ -1569,21 +1531,15 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
       },
       async (tx) => {
         if (!(await this.readRun(tx, tenantId, runId)))
-          throw new AgentPlatformError('construction_not_found', 'construction run not found');
-        throw new AgentPlatformError(
-          'construction_execution_conflict',
-          'construction status cannot be executed'
-        );
+          throw new AgentPlatformError('construction_not_found', '未找到构建任务。');
+        throw new AgentPlatformError('construction_execution_conflict', '当前构建状态无法执行。');
       }
     );
   }
 
   async advanceConstructionRun(command: AdvanceConstructionCommand): Promise<ConstructionRun> {
     if (!validConstructionTransition(command.fromStatus, command.toStatus))
-      throw new AgentPlatformError(
-        'construction_execution_conflict',
-        'construction transition is invalid'
-      );
+      throw new AgentPlatformError('construction_execution_conflict', '构建状态转换无效。');
     return this.transition(
       command.tenantId,
       {
@@ -1604,20 +1560,14 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
       },
       () =>
         Promise.reject(
-          new AgentPlatformError(
-            'construction_execution_conflict',
-            'construction advance precondition failed'
-          )
+          new AgentPlatformError('construction_execution_conflict', '构建推进前置条件失败。')
         )
     );
   }
 
   async completeConstructionRun(command: CompleteConstructionCommand): Promise<ConstructionRun> {
     if (!isTerminalConstructionStatus(command.status))
-      throw new AgentPlatformError(
-        'construction_execution_conflict',
-        'construction completion status is not terminal'
-      );
+      throw new AgentPlatformError('construction_execution_conflict', '构建完成状态不是终态。');
     return this.transition(
       command.tenantId,
       {
@@ -1641,10 +1591,7 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
       },
       () =>
         Promise.reject(
-          new AgentPlatformError(
-            'construction_execution_conflict',
-            'construction completion precondition failed'
-          )
+          new AgentPlatformError('construction_execution_conflict', '构建完成前置条件失败。')
         )
     );
   }
@@ -1668,10 +1615,7 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
       },
       () =>
         Promise.reject(
-          new AgentPlatformError(
-            'construction_execution_conflict',
-            'construction retry release precondition failed'
-          )
+          new AgentPlatformError('construction_execution_conflict', '构建重试释放前置条件失败。')
         )
     );
   }
@@ -1767,8 +1711,7 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
        WHERE tenant_id = ? AND agent_id = ? AND provenance_digest = ? AND content_digest = ?`,
       [snapshot.tenantId, snapshot.agentId, snapshot.provenanceDigest, snapshot.contentDigest]
     );
-    if (!row)
-      throw new AgentPlatformError('construction_invalid', 'source snapshot replay lookup failed');
+    if (!row) throw new AgentPlatformError('construction_invalid', '查询来源快照重放记录失败。');
     return { snapshot: agentRows.sourceSnapshot(row), created: false };
   }
 
@@ -1821,10 +1764,7 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
       [revision.tenantId, revision.revisionDigest]
     );
     if (!row)
-      throw new AgentPlatformError(
-        'construction_invalid',
-        'artifact revision replay lookup failed'
-      );
+      throw new AgentPlatformError('construction_invalid', '查询产物修订版本重放记录失败。');
     return { revision: agentRows.artifactRevision(row), created: false };
   }
 
@@ -1882,7 +1822,7 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
       if (!row)
         throw new AgentPlatformError(
           'candidate_configuration_invalid',
-          'candidate configuration replay lookup failed'
+          '查询候选版本配置重放记录失败。'
         );
       return { resolution: agentRows.candidateConfiguration(row), created: false };
     });
@@ -1942,10 +1882,7 @@ export class SqlAgentStore extends SqlWorkflowStore implements SqlAgentMethods {
         [evidence.tenantId, evidence.candidateId, evidence.evidenceDigest]
       );
       if (!row)
-        throw new AgentPlatformError(
-          'validation_evidence_invalid',
-          'validation evidence replay lookup failed'
-        );
+        throw new AgentPlatformError('validation_evidence_invalid', '查询校验证据重放记录失败。');
       return { evidence: agentRows.evidence(row), created: false };
     });
   }

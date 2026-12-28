@@ -106,7 +106,7 @@ export class PublicSkillSource {
     const bytes = await this.read(download, HUB_COMMUNITY_PACKAGE_MAX_BYTES);
     const pinned = revision ?? hubArchiveDigest(bytes);
     if (version && version !== pinned)
-      throw new SkillHubError('hub_source_conflict', 'Source content changed. Preview it again.');
+      throw new SkillHubError('hub_source_conflict', '来源内容已变化，请重新预览。');
     const raw = !repoArchive && (bytes[0] !== 0x50 || bytes[1] !== 0x4b);
     if (raw) {
       if (bytes.length > 65536) return invalid('A SKILL.md entry exceeds 64 KiB.');
@@ -120,16 +120,13 @@ export class PublicSkillSource {
     try {
       zip = parseZip(raw ? zipFromParts({ 'SKILL.md': bytes }) : bytes);
     } catch {
-      throw new SkillHubError('hub_archive_unsafe', 'The source is not a readable Skill ZIP.');
+      throw new SkillHubError('hub_archive_unsafe', '来源不是可读取的技能 ZIP 包。');
     }
     if (
       zip.entries.length > 4096 ||
       zip.entries.reduce((sum, e) => sum + e.uncompressedSize, 0) > 64 * 1024 * 1024
     )
-      throw new SkillHubError(
-        'hub_package_too_large',
-        'Skill source archive exceeds the inspection limit.'
-      );
+      throw new SkillHubError('hub_package_too_large', '技能来源压缩包超过检查上限。');
     const root = repoArchive ? zip.entries[0]?.name.split('/')[0] + '/' : '';
     const files = zip.entries.filter((e) => !e.name.endsWith('/'));
     const paths = new Set<string>();
@@ -141,10 +138,7 @@ export class PublicSkillSource {
         file.name.includes(String.fromCharCode(0)) ||
         file.name.split('/').some((part) => !part || part === '.' || part === '..')
       )
-        throw new SkillHubError(
-          'hub_archive_unsafe',
-          'Archive contains an invalid or duplicate path.'
-        );
+        throw new SkillHubError('hub_archive_unsafe', '压缩包包含无效或重复的路径。');
       paths.add(file.name);
     }
     const entries = files
@@ -180,20 +174,15 @@ export class PublicSkillSource {
           (f) => f.name.startsWith(prefix) && !nested.some((path) => f.name.startsWith(path))
         )) {
           if (file.flagBits & 1 || ((file.externalAttr >>> 16) & 0o170000) === 0o120000)
-            throw new SkillHubError(
-              'hub_archive_unsafe',
-              'Skill directory contains a link or encrypted file.'
-            );
+            throw new SkillHubError('hub_archive_unsafe', '技能目录包含链接或加密文件。');
           if (file.uncompressedSize > 8 * 1024 * 1024)
-            throw new SkillHubError('hub_package_too_large', 'Skill file exceeds the size limit.');
+            throw new SkillHubError('hub_package_too_large', '技能文件超过大小上限。');
           try {
             parts['skill/' + file.name.slice(prefix.length)] = readPartBytes(file, nodeZipHost);
           } catch (cause) {
-            throw new SkillHubError(
-              'hub_archive_unsafe',
-              'Skill file failed size or checksum verification.',
-              { cause }
-            );
+            throw new SkillHubError('hub_archive_unsafe', '技能文件未通过大小或校验和验证。', {
+              cause
+            });
           }
         }
         const archive = zipFromParts(parts);

@@ -139,9 +139,9 @@ export function authorityDigest(
   sourceEvidenceDigest?: string
 ): string {
   if (!DIGEST_PATTERN.test(behaviorDigest))
-    throw new AgentPlatformError('agent_invalid', 'behavior digest malformed');
+    throw new AgentPlatformError('agent_invalid', '行为摘要格式无效。');
   if (sourceEvidenceDigest !== undefined && !DIGEST_PATTERN.test(sourceEvidenceDigest))
-    throw new AgentPlatformError('agent_source_evidence_invalid', 'source digest malformed');
+    throw new AgentPlatformError('agent_source_evidence_invalid', '来源摘要格式无效。');
   return sha256(
     stableStringify({
       schemaVersion:
@@ -163,19 +163,19 @@ const ATTESTATION = /^[\x21-\x7e]{1,4096}$/;
 
 export function assertEvidenceIdentity(value: string, field: string): void {
   if (!EVIDENCE_IDENTITY.test(value) || value.trim() !== value)
-    throw new AgentPlatformError('agent_invalid', `${field} identity malformed`);
+    throw new AgentPlatformError('agent_invalid', `${field} 标识格式无效。`);
 }
 
 function assertDigest(value: string, field: string): void {
   if (!DIGEST_PATTERN.test(value))
-    throw new AgentPlatformError('agent_invalid', `${field} must be sha256:<64 hex>`);
+    throw new AgentPlatformError('agent_invalid', `${field} 必须是 sha256:<64 hex> 格式。`);
 }
 
 export function normalizeReasonCodes(codes: readonly string[]): string[] {
   const unique = [...new Set(codes.map((code) => code.trim()))].sort();
   for (const code of unique) {
     if (!POLICY_CODE.test(code))
-      throw new AgentPlatformError('agent_invalid', `reason code '${code}' malformed`);
+      throw new AgentPlatformError('agent_invalid', `原因码 '${code}' 格式无效。`);
   }
   return unique;
 }
@@ -225,41 +225,38 @@ export function buildAdmissionDecision(input: DecisionInput): AdmissionDecisionR
     candidate.agentId.trim() === '' ||
     input.actor.trim() === ''
   )
-    throw new AgentPlatformError('agent_invalid', 'decision identity fields are required');
+    throw new AgentPlatformError('agent_invalid', '缺少审批决定标识字段。');
   assertDigest(candidate.candidateDigest, 'candidateDigest');
   assertDigest(input.evidenceSetDigest, 'evidenceSetDigest');
   assertDigest(input.waiverSetDigest, 'waiverSetDigest');
   assertEvidenceIdentity(input.policyRevision, 'policyRevision');
   assertEvidenceIdentity(input.attestationKeyId, 'attestationKeyId');
   if (!ATTESTATION.test(input.attestation))
-    throw new AgentPlatformError('agent_invalid', 'attestation must be printable ASCII ≤ 4096');
+    throw new AgentPlatformError(
+      'agent_invalid',
+      '证明内容必须是不超过 4096 个字符的可打印 ASCII。'
+    );
   const reasonCodes = normalizeReasonCodes(input.reasonCodes);
 
   switch (input.outcome) {
     case 'approved':
     case 'denied':
       if (input.supersedes !== null)
-        throw new AgentPlatformError('agent_invalid', 'supersession is only valid for revocation');
+        throw new AgentPlatformError('agent_invalid', '替代仅适用于撤销。');
       break;
     case 'revoked':
       if (input.supersedes === null || input.supersedes.outcome !== 'approved')
-        throw new AgentPlatformError(
-          'agent_approval_required',
-          'revocation must supersede an approved decision'
-        );
+        throw new AgentPlatformError('agent_approval_required', '撤销必须替代已批准的决定。');
       if (
         input.supersedes.tenantId !== candidate.tenantId ||
         input.supersedes.agentId !== candidate.agentId ||
         input.supersedes.candidateId !== candidate.id ||
         input.supersedes.candidateDigest !== candidate.candidateDigest
       )
-        throw new AgentPlatformError(
-          'agent_invalid',
-          'superseded decision does not match this candidate'
-        );
+        throw new AgentPlatformError('agent_invalid', '被替代的决定与此候选版本不匹配。');
       break;
     default:
-      throw new AgentPlatformError('agent_invalid', 'unknown admission outcome');
+      throw new AgentPlatformError('agent_invalid', '未知的准入结果。');
   }
 
   const base = {

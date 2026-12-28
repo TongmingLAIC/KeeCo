@@ -67,11 +67,11 @@ const encoded = (text: string) => new TextEncoder().encode(text);
 const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
 const skillMessage = (message: string, directory: string) =>
-  message.startsWith('Skill name')
+  message.startsWith('技能名称')
     ? `SKILL.md 的 name 需要与文件夹同名（${directory}），使用小写字母、数字和短横线。`
-    : message.startsWith('Invalid skill description')
+    : message.startsWith('技能描述无效')
       ? 'SKILL.md 缺少 description，或超过 1024 个字。助手靠它判断什么时候使用这个技能。'
-      : message.startsWith('SKILL.md requires')
+      : message.startsWith('SKILL.md 需要 YAML frontmatter')
         ? 'SKILL.md 开头需要一段用 --- 包住的 name 和 description。'
         : message;
 

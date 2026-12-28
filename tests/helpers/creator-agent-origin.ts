@@ -59,13 +59,13 @@ export async function creatorAgentOriginContract(jobs: CreatorStore, agents: Age
   const root = await agents.getCreationEvidence(job.tenantId, agent.id);
   expect(root).toMatchObject({ schemaVersion: 3, origin: 'creator-job', source: origin.source });
   expect((await service.createAgent(command, undefined, undefined, origin)).replayed).toBe(true);
-  await expect(service.createAgent(command)).rejects.toThrow('Creator origin does not match');
+  await expect(service.createAgent(command)).rejects.toThrow('创建来源不匹配。');
   await expect(
     service.createAgent(command, undefined, undefined, {
       ...origin,
       source: { ...origin.source, creationId: newEntityId() }
     })
-  ).rejects.toThrow('Creator origin does not match');
+  ).rejects.toThrow('创建来源不匹配。');
   for (const changed of [
     { ...input, operationKey: `${job.id}:2:draft:agent` },
     { ...input, content: { instruction: 'substituted' } },
@@ -109,7 +109,7 @@ export async function creatorAgentOriginContract(jobs: CreatorStore, agents: Age
       undefined,
       recovery
     )
-  ).rejects.toThrow('Ambiguous creation origin');
+  ).rejects.toThrow('创建来源不明确。');
   expect(await agents.getCreationEvidence(job.tenantId, agent.id)).toEqual(root);
   expect(await agents.listAgents(job.tenantId)).toHaveLength(1);
   expect(creatorDigest(input.operationKey)).toBe(origin.source.operationKeyDigest);

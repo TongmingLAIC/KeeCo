@@ -49,7 +49,9 @@ it('does not turn a newly created derivative and successful native admission int
     const owner = { kind: 'account' as const, id: h.actor.userId };
     await expect(
       source.publish({ principal: h.principal, owner, release, visibility: 'public' })
-    ).rejects.toThrow('Derived source requires upstream publication rights verification.');
+    ).rejects.toThrow(
+      '派生来源需要上游发布权校验（Derived source requires upstream publication rights verification.）。'
+    );
     expect(await catalog.listItems(owner, 'agent')).toEqual([]);
   } finally {
     await db.close();

@@ -98,7 +98,7 @@ export interface AuthorizationDecision {
 
 /** Dependency failure — never a deny, never an allow. */
 export class AuthorizationUnavailableError extends Error {
-  constructor(message = 'Identity authorization authority is unavailable') {
+  constructor(message = '身份授权服务暂不可用。') {
     super(message);
     this.name = 'AuthorizationUnavailableError';
   }
@@ -220,7 +220,7 @@ export class IdentityAuthorizationService {
   }
 
   private assertOpen(): void {
-    if (this.closedFlag) throw new AuthorizationUnavailableError('Authorization service is closed');
+    if (this.closedFlag) throw new AuthorizationUnavailableError('授权服务已关闭。');
   }
 
   private get operationProfile(): OperationProfile {
@@ -582,7 +582,7 @@ export class IdentityAuthorizationService {
         'user.create',
         async (directory, tx, governance) => {
           if (actor.userId === input.userId) {
-            throw new RoleAdministrationError('forbidden', 'forbidden', 'Not allowed');
+            throw new RoleAdministrationError('forbidden', 'forbidden', '没有执行此操作的权限。');
           }
           const target = await directory.governanceSubject(input.userId, tx);
           if (!target || target.tenantId !== actor.tenantId) {
@@ -649,17 +649,17 @@ export class IdentityAuthorizationService {
       throw new RoleAdministrationError(
         'unavailable',
         'identity_unavailable',
-        'Identity role administration is not fully wired'
+        '身份角色管理服务尚未完整接入。'
       );
     }
     if (actor.tenantId === '') {
-      throw new RoleAdministrationError('forbidden', 'forbidden', 'Not allowed');
+      throw new RoleAdministrationError('forbidden', 'forbidden', '没有执行此操作的权限。');
     }
     const directory = this.directory;
     return this.transactor.within(async (tx) => {
       const locked = await directory.lockGovernanceSubject(actor.userId, tx);
       if (!locked) {
-        throw new RoleAdministrationError('unauthenticated', 'unauthenticated', 'Unknown actor');
+        throw new RoleAdministrationError('unauthenticated', 'unauthenticated', '未找到当前账号。');
       }
       const access = await this.actorAccess(actor, tx);
       if (!access.permissions.includes(permission)) {
@@ -730,12 +730,12 @@ export class IdentityAuthorizationService {
         throw new RoleAdministrationError(
           'unavailable',
           'identity_unavailable',
-          'Identity role administration is not fully wired'
+          '身份角色管理服务尚未完整接入。'
         );
       }
       const { actor, tenantId, userId } = input;
       if (actor.tenantId === '' || actor.tenantId !== tenantId || actor.userId === userId) {
-        throw new RoleAdministrationError('forbidden', 'forbidden', 'Not allowed');
+        throw new RoleAdministrationError('forbidden', 'forbidden', '没有执行此操作的权限。');
       }
       const entry: IdentityAuditEntry = {
         tenantId,
@@ -754,11 +754,19 @@ export class IdentityAuthorizationService {
         // below cannot be mooted by a racing suspension or revocation.
         const locked = await directory.lockGovernanceSubject(actor.userId, tx);
         if (!locked) {
-          throw new RoleAdministrationError('unauthenticated', 'unauthenticated', 'Unknown actor');
+          throw new RoleAdministrationError(
+            'unauthenticated',
+            'unauthenticated',
+            '未找到当前账号。'
+          );
         }
         const subject = await this.subjectFacts(actor.userId, tx);
         if (!subject) {
-          throw new RoleAdministrationError('unauthenticated', 'unauthenticated', 'Unknown actor');
+          throw new RoleAdministrationError(
+            'unauthenticated',
+            'unauthenticated',
+            '未找到当前账号。'
+          );
         }
         if (!subject.active) {
           throw new RoleAdministrationError('forbidden', 'subject_inactive', '操作者已停用。');
@@ -899,7 +907,7 @@ export class IdentityAuthorizationService {
     const directory = this.requireDirectory();
     const subject = await this.subjectFacts(actor.userId, tx);
     if (!subject) {
-      throw new RoleAdministrationError('unauthenticated', 'unauthenticated', 'Unknown actor');
+      throw new RoleAdministrationError('unauthenticated', 'unauthenticated', '未找到当前账号。');
     }
     if (!subject.active) {
       throw new RoleAdministrationError('forbidden', 'subject_inactive', '操作者已停用。');

@@ -35,12 +35,12 @@ export function registerSandboxRoutes(app: FastifyInstance, options: SandboxRout
     const actor = resolveActor(request);
     if (!actor) {
       reply.code(401).send({
-        error: { code: 'authentication_required', message: 'Authentication is required.' }
+        error: { code: 'authentication_required', message: '请先登录。' }
       });
       return null;
     }
     if (actor.tenantId !== '' || !(await authorize(actor, 'tenant.manage'))) {
-      reply.code(403).send({ error: { code: 'forbidden', message: 'Permission is required.' } });
+      reply.code(403).send({ error: { code: 'forbidden', message: '没有执行此操作的权限。' } });
       return null;
     }
     return actor;
@@ -100,7 +100,7 @@ export function registerSandboxRoutes(app: FastifyInstance, options: SandboxRout
       return reply.code(503).send({
         error: {
           code: 'sandbox_fleet_unavailable',
-          message: 'Sandbox diagnostics require a composed sandbox lane; none is configured.'
+          message: '沙箱诊断需要已组合的沙箱执行通道，当前未配置。'
         }
       });
     return reply.send({
@@ -110,20 +110,19 @@ export function registerSandboxRoutes(app: FastifyInstance, options: SandboxRout
           name: 'os-isolation',
           status: facts.osIsolation ? 'ok' : 'degraded',
           detail: facts.osIsolation
-            ? 'OS-level isolation verified (macOS Seatbelt): untrusted tools run in a per-call sandbox with denied egress, a per-call scratch directory and a bounded wall clock.'
-            : 'No verified OS isolation in this configuration: untrusted tools are refused (isolation_unavailable) and sandbox-pinned graph specs are not admitted.'
+            ? '已验证操作系统级隔离（macOS Seatbelt）：不受信任的工具在每次调用独立的沙箱中运行，禁止外网访问，使用临时目录并限制执行时长。'
+            : '当前配置未启用经过验证的操作系统级隔离：不受信任的工具会被拒绝（isolation_unavailable），绑定沙箱的图执行规格也不会被接纳。'
         },
         {
           name: 'network-policy',
           status: 'ok',
-          detail:
-            'Egress is denied except the loopback tool transport; declared-egress specs are refused.'
+          detail: '除回环工具传输外禁止外网访问；声明外网访问的执行规格会被拒绝。'
         },
         {
           name: 'cleanup',
           status: 'ok',
           detail:
-            'Untrusted calls kill the host tree and remove the scratch directory before the receipt; cancel and timeout both await containment.'
+            '不受信任的调用会在返回回执前终止宿主进程树并清理临时目录；取消和超时都会等待隔离收尾完成。'
         }
       ],
       capabilities: laneTools()
@@ -136,7 +135,7 @@ export function registerSandboxRoutes(app: FastifyInstance, options: SandboxRout
     return reply.code(503).send({
       error: {
         code: 'sandbox_fleet_unavailable',
-        message: 'Fleet dry-run requires the sandbox fleet adapter; none is composed.'
+        message: '集群试运行需要沙箱集群适配器，当前部署未组合该适配器。'
       }
     });
   });
@@ -147,7 +146,7 @@ export function registerSandboxRoutes(app: FastifyInstance, options: SandboxRout
     return reply.code(503).send({
       error: {
         code: 'sandbox_fleet_unavailable',
-        message: 'Repair preview requires the sandbox fleet adapter; none is composed.'
+        message: '修复预览需要沙箱集群适配器，当前部署未组合该适配器。'
       }
     });
   });

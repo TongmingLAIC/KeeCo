@@ -59,7 +59,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     const actor = resolveActor(request);
     if (!actor) {
       reply.code(401).send({
-        error: { code: 'authentication_required', message: 'Authentication is required.' }
+        error: { code: 'authentication_required', message: '请先登录。' }
       });
       return null;
     }
@@ -70,7 +70,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     reply.code(501).send({
       error: {
         code: 'business_operation_not_implemented',
-        message: 'This business operation is not implemented.'
+        message: '当前部署未提供此功能，请在支持该功能的环境中操作。'
       }
     });
   const policies = new GatewaySecurityPolicyService(pool);
@@ -78,7 +78,9 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     const actor = await auth(request, reply);
     if (!actor) return null;
     if (!(await options.authorize(actor, permission))) {
-      await reply.code(403).send({ error: { code: 'forbidden', message: 'Permission denied.' } });
+      await reply
+        .code(403)
+        .send({ error: { code: 'forbidden', message: '没有执行此操作的权限。' } });
       return null;
     }
     return actor;
@@ -104,7 +106,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
         return reply.code(400).send({
           error: {
             code: 'invalid_security_policy',
-            message: 'Invalid policy or unsupported rule kind.'
+            message: '安全策略无效或包含不支持规则类型。'
           }
         });
       throw error;
@@ -167,7 +169,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     return reply.code(503).send({
       status: 'error',
       errorType: 'unavailable',
-      error: 'Prometheus query requires the Prometheus sidecar adapter, which is not composed.'
+      error: 'Prometheus 查询需要 Prometheus sidecar 适配器，当前部署未组合该适配器。'
     });
   });
   app.get('/prometheus/api/v1/query_range', async (request, reply) => {
@@ -176,8 +178,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     return reply.code(503).send({
       status: 'error',
       errorType: 'unavailable',
-      error:
-        'Prometheus query_range requires the Prometheus sidecar adapter, which is not composed.'
+      error: 'Prometheus query_range 需要 Prometheus sidecar 适配器，当前部署未组合该适配器。'
     });
   });
 
@@ -202,7 +203,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     const body = feedbackBodySchema.safeParse(request.body ?? {});
     if (!body.success) {
       return reply.code(400).send({
-        error: { code: 'invalid_request', message: 'A title and description are required.' }
+        error: { code: 'invalid_request', message: '请填写标题和描述。' }
       });
     }
     const id = newEntityId();
@@ -253,7 +254,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
       return reply.code(503).send({
         error: {
           code: 'agent_launch_unavailable',
-          message: 'Agent launch requires the execution plane.'
+          message: '智能体启动需要执行平面支持，当前部署未组合该能力。'
         }
       });
     const id = String((request.query as { id?: unknown }).id ?? '').trim();
@@ -280,14 +281,14 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
       return reply.code(503).send({
         error: {
           code: 'channel_binding_unavailable',
-          message: 'Channel binding requires the channel plane.'
+          message: '渠道绑定需要渠道平面支持，当前部署未组合该能力。'
         }
       });
     const body = (request.body ?? {}) as { provider?: unknown };
     const provider = typeof body['provider'] === 'string' ? body['provider'].trim() : '';
     if (!provider || !/^[a-z][a-z0-9-]{0,63}$/.test(provider))
       return reply.code(400).send({
-        error: { code: 'channel_binding_invalid', message: 'Provider is required.' }
+        error: { code: 'channel_binding_invalid', message: '请选择渠道提供方。' }
       });
     let code: string;
     try {
@@ -295,10 +296,10 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     } catch (error) {
       if (error instanceof ChannelBindingError)
         return reply.code(400).send({
-          error: { code: 'channel_binding_invalid', message: 'Provider is required.' }
+          error: { code: 'channel_binding_invalid', message: '请选择渠道提供方。' }
         });
       return reply.code(503).send({
-        error: { code: 'channel_binding_unavailable', message: 'Channel binding is unavailable.' }
+        error: { code: 'channel_binding_unavailable', message: '渠道绑定暂不可用。' }
       });
     }
     return reply.send({ provider, code, expiresInSeconds: CHANNEL_BINDING_CODE_TTL_MS / 1000 });
@@ -329,7 +330,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
       [id, actor.tenantId, actor.userId]
     );
     if (!deleted.rowCount)
-      return reply.code(404).send({ error: { code: 'not_found', message: 'Identity not found.' } });
+      return reply.code(404).send({ error: { code: 'not_found', message: '未找到该身份信息。' } });
     return reply.send({ id, status: 'deleted' });
   });
 
@@ -374,7 +375,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     if (query.month !== undefined && typeof query.month !== 'string')
       return reply
         .code(400)
-        .send({ error: { code: 'invalid_billing_month', message: 'Invalid month' } });
+        .send({ error: { code: 'invalid_billing_month', message: '月份无效。' } });
     try {
       return reply.send(
         await new MonthlyBudgetService(pool).userView(
@@ -387,7 +388,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
       if (error instanceof MonthlyBudgetError)
         return reply
           .code(error.httpStatus)
-          .send({ error: { code: error.code, message: 'Quota is unavailable' } });
+          .send({ error: { code: error.code, message: '配额服务暂不可用。' } });
       throw error;
     }
   });
@@ -418,7 +419,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     reply.code(503).send({
       error: {
         code: 'sandbox_service_unavailable',
-        message: 'Sandbox service workspaces require the sandbox fleet adapter, not composed.'
+        message: '沙箱服务工作空间需要沙箱集群适配器，当前部署未组合该适配器。'
       }
     });
   app.get(
@@ -457,9 +458,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     const actor = await permitted(request, reply, 'team.manage');
     if (!actor) return reply;
     if (!(await options.authorize(actor, 'user.create')))
-      return reply
-        .code(403)
-        .send({ error: { code: 'forbidden', message: 'User creation permission required.' } });
+      return reply.code(403).send({ error: { code: 'forbidden', message: '需要用户创建权限。' } });
     if (!options.orgSync) return unavailable(reply);
     const provider = (request.query as { provider?: string }).provider;
     const body = (request.body ?? {}) as Record<string, unknown>;
@@ -468,7 +467,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
       (body['strategy'] !== 'merge' && body['strategy'] !== 'replace')
     )
       return reply.code(400).send({
-        error: { code: 'invalid_sync_request', message: 'Provider and strategy are required.' }
+        error: { code: 'invalid_sync_request', message: '请选择组织来源和同步策略。' }
       });
     const input: OrgSyncInput = {
       ...actor,
@@ -491,7 +490,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
           .code(error.status)
           .send({ error: { code: error.code, message: error.message } });
       return reply.code(503).send({
-        error: { code: 'org_sync_unavailable', message: 'Organization sync could not complete.' }
+        error: { code: 'org_sync_unavailable', message: '组织同步未能完成，请稍后重试。' }
       });
     }
   };
@@ -533,7 +532,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     if (!request.body || typeof request.body !== 'object' || Array.isArray(request.body))
       return reply
         .code(400)
-        .send({ error: { code: 'invalid_skill', message: 'A skill source is required.' } });
+        .send({ error: { code: 'invalid_skill', message: '请提供技能来源。' } });
     try {
       return await options.skillImports.import(
         actor.tenantId,
@@ -548,7 +547,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
       return reply.code(503).send({
         error: {
           code: 'skill_source_unavailable',
-          message: 'Skill source could not be imported.'
+          message: '技能来源导入失败，请稍后重试。'
         }
       });
     }
@@ -574,7 +573,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     if (!request.body || typeof request.body !== 'object' || Array.isArray(request.body))
       return reply
         .code(400)
-        .send({ error: { code: 'invalid_skill', message: 'A skill source is required.' } });
+        .send({ error: { code: 'invalid_skill', message: '请提供技能来源。' } });
     try {
       return await options.skillImports.preview(actor.tenantId, request.body as SkillImportRequest);
     } catch (error) {
@@ -583,7 +582,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
       return reply.code(503).send({
         error: {
           code: 'skill_source_unavailable',
-          message: 'Skill source could not be imported.'
+          message: '技能来源导入失败，请稍后重试。'
         }
       });
     }

@@ -134,7 +134,8 @@ export function registerAsrRoutes(app: FastifyInstance, options: AsrRouteOptions
           url: path,
           handler: async (request, reply) => {
             const actor = await resolveActor(request);
-            if (!actor.admin) return fail(reply, request, 403, 'forbidden', 'Forbidden.');
+            if (!actor.admin)
+              return fail(reply, request, 403, 'forbidden', '没有执行此操作的权限。');
             try {
               return method === 'GET'
                 ? await enterpriseBinding.settings(actor.tenantId)
@@ -153,7 +154,7 @@ export function registerAsrRoutes(app: FastifyInstance, options: AsrRouteOptions
       scope.get('/api/center/v1/settings/asr', async (request, reply) => {
         const actor = await resolveActor(request);
         if (!actor.admin) {
-          return fail(reply, request, 403, 'forbidden', 'Forbidden.');
+          return fail(reply, request, 403, 'forbidden', '没有执行此操作的权限。');
         }
         try {
           return reply.send(settingsWire(await service().getSettingsView(actor.tenantId)));
@@ -168,7 +169,7 @@ export function registerAsrRoutes(app: FastifyInstance, options: AsrRouteOptions
         async (request, reply) => {
           const actor = await resolveActor(request);
           if (!actor.admin) {
-            return fail(reply, request, 403, 'forbidden', 'Forbidden.');
+            return fail(reply, request, 403, 'forbidden', '没有执行此操作的权限。');
           }
           const body = (request.body ?? {}) as {
             enabled?: boolean;

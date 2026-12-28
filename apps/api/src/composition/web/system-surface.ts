@@ -369,7 +369,7 @@ export function registerMonitorStream(app: FastifyInstance, deps: MonitorStreamD
       return reply.code(503).send({
         error: {
           code: 'STREAM_LIMIT',
-          message: 'Monitor stream limit reached',
+          message: '实时连接数量已达上限，请稍后重试。',
           requestId: request.id
         }
       });

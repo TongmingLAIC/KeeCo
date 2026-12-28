@@ -62,10 +62,7 @@ export class SqlChannelCredentialsReader implements ChannelCredentialsReader {
     );
     if (rows.length === 0) return null;
     if (rows.length > 1)
-      throw new ChannelError(
-        'channel_event_credentials',
-        'Channel credentials are ambiguous for this provider.'
-      );
+      throw new ChannelError('channel_event_credentials', '此提供方的渠道凭据存在歧义。');
     const row = rows[0]!;
     return {
       tenantId: String(row['tenant_id']),

@@ -98,10 +98,10 @@ function wechatAesKey(encodingAesKey: string): Buffer {
   try {
     key = Buffer.from(`${encodingAesKey.trim()}=`, 'base64');
   } catch {
-    throw new ChannelError('channel_event_credentials', 'WeChat encoding AES key is invalid.');
+    throw new ChannelError('channel_event_credentials', '微信加密 AES 密钥无效。');
   }
   if (key.length !== 32)
-    throw new ChannelError('channel_event_credentials', 'WeChat encoding AES key is invalid.');
+    throw new ChannelError('channel_event_credentials', '微信加密 AES 密钥无效。');
   return key;
 }
 
@@ -159,31 +159,29 @@ export function wechatDecrypt(encodingAesKey: string, ciphertext: string): [stri
   try {
     raw = Buffer.from(ciphertext.trim(), 'base64');
   } catch {
-    throw new ChannelError('channel_invalid', 'WeChat ciphertext is not valid base64.');
+    throw new ChannelError('channel_invalid', '微信密文不是有效的 base64。');
   }
   if (raw.length < 32 || raw.length % 32 !== 0)
-    throw new ChannelError('channel_invalid', 'WeChat ciphertext has invalid length.');
+    throw new ChannelError('channel_invalid', '微信密文长度无效。');
   const decipher = createDecipheriv('aes-256-cbc', key, key.subarray(0, 16));
   decipher.setAutoPadding(false);
   let plain: Buffer;
   try {
     plain = Buffer.concat([decipher.update(raw), decipher.final()]);
   } catch {
-    throw new ChannelError('channel_invalid', 'WeChat ciphertext failed to decrypt.');
+    throw new ChannelError('channel_invalid', '微信密文解密失败。');
   }
   // The platform uses one 32-byte PKCS#7 layer, not Node's 16-byte AES padding.
   const amount = plain[plain.length - 1]!;
   if (amount < 1 || amount > 32 || amount > plain.length)
-    throw new ChannelError('channel_invalid', 'WeChat ciphertext has invalid padding.');
+    throw new ChannelError('channel_invalid', '微信密文填充无效。');
   for (const value of plain.subarray(plain.length - amount))
-    if (value !== amount)
-      throw new ChannelError('channel_invalid', 'WeChat ciphertext has invalid padding.');
+    if (value !== amount) throw new ChannelError('channel_invalid', '微信密文填充无效。');
   plain = plain.subarray(0, plain.length - amount);
-  if (plain.length < 20)
-    throw new ChannelError('channel_invalid', 'WeChat plaintext is too short.');
+  if (plain.length < 20) throw new ChannelError('channel_invalid', '微信明文过短。');
   const messageLength = plain.readUInt32BE(16);
   if (20 + messageLength > plain.length)
-    throw new ChannelError('channel_invalid', 'WeChat plaintext length is invalid.');
+    throw new ChannelError('channel_invalid', '微信明文长度无效。');
   return [
     plain.subarray(20, 20 + messageLength).toString('utf8'),
     plain.subarray(20 + messageLength).toString('utf8')
@@ -242,38 +240,32 @@ export function decodeWechatEvent(
   query: Query,
   body: Buffer
 ): ChannelDecodeOutcome {
-  if (body.length === 0) throw new ChannelError('channel_invalid', 'WeChat event body is empty.');
+  if (body.length === 0) throw new ChannelError('channel_invalid', '微信事件内容为空。');
   let envelope: WechatEnvelope;
   try {
     envelope = parseEnvelope(body.toString('utf8'));
   } catch {
-    throw new ChannelError('channel_invalid', 'WeChat event body is not parseable XML.');
+    throw new ChannelError('channel_invalid', '微信事件内容不是可解析的 XML。');
   }
   // Legacy decodes any XML-parseable document: a vacuous struct (e.g.
   // <html/>) flows to ignored unsupported_message_type below, while a body
   // with no XML markup at all is not XML (legacy unmarshal error → invalid).
   if (!body.toString('utf8').includes('<'))
-    throw new ChannelError('channel_invalid', 'WeChat event body is not parseable XML.');
+    throw new ChannelError('channel_invalid', '微信事件内容不是可解析的 XML。');
   if (!credentials.appId.trim() || !credentials.token.trim())
-    throw new ChannelError(
-      'channel_event_credentials',
-      'WeChat callback credentials are incomplete.'
-    );
+    throw new ChannelError('channel_event_credentials', '微信回调凭据不完整。');
   const encrypted = envelope.encrypt.trim() !== '';
   if (
     (!encrypted &&
       (queryString(query, 'encrypt_type') === 'aes' || query['msg_signature'] !== undefined)) ||
     !callbackAuthenticated(credentials, query, encrypted ? envelope.encrypt : undefined)
   )
-    throw new ChannelError(
-      'channel_event_unauthorized',
-      'WeChat event signature verification failed.'
-    );
+    throw new ChannelError('channel_event_unauthorized', '微信事件签名校验失败。');
   let plain = envelope;
   if (encrypted) {
     const [message, receiveId] = wechatDecrypt(credentials.encodingAesKey, envelope.encrypt);
     if (receiveId !== credentials.appId)
-      throw new ChannelError('channel_event_unauthorized', 'WeChat event receive id mismatch.');
+      throw new ChannelError('channel_event_unauthorized', '微信事件 receive id 不匹配。');
     plain = parseEnvelope(message);
   }
   if (plain.msgType === 'event' && plain.event === 'subscribe')
@@ -363,16 +355,9 @@ export function createWechatChannelAdapter(options: WechatChannelAdapterOptions)
   const apiBase = options.apiBase ?? DEFAULT_API_BASE;
   const resolve = async (): Promise<WechatCredentials> => {
     const view = await credentials.resolve('wechat');
-    if (view === null)
-      throw new ChannelError(
-        'channel_event_credentials',
-        'WeChat channel credentials are not configured.'
-      );
+    if (view === null) throw new ChannelError('channel_event_credentials', '未配置微信渠道凭据。');
     if (view.appId.trim() === '')
-      throw new ChannelError(
-        'channel_event_credentials',
-        'WeChat channel credentials carry no app id.'
-      );
+      throw new ChannelError('channel_event_credentials', '微信渠道凭据缺少 app id。');
     return {
       appId: view.appId,
       appSecret: view.appSecret,
@@ -383,10 +368,7 @@ export function createWechatChannelAdapter(options: WechatChannelAdapterOptions)
   const callbackCredentials = async (): Promise<WechatCredentials> => {
     const view = await resolve();
     if (view.token.trim() === '')
-      throw new ChannelError(
-        'channel_event_credentials',
-        'WeChat channel callback credentials are incomplete.'
-      );
+      throw new ChannelError('channel_event_credentials', '微信渠道回调凭据不完整。');
     return view;
   };
   const decoder: ChannelEventVerifier & {
@@ -413,7 +395,7 @@ export function createWechatChannelAdapter(options: WechatChannelAdapterOptions)
       async send(delivery: OutboundDelivery): Promise<void> {
         return withChannelDelivery('wechat', credentials, delivery, async (view, selected) => {
           if (!view.appSecret.trim())
-            throw new ChannelError('channel_event_credentials', 'Application secret unavailable.');
+            throw new ChannelError('channel_event_credentials', '应用密钥不可用。');
           await sendWechatMessage(view, selected, apiBase);
         });
       }

@@ -165,14 +165,9 @@ const definitionColumns = (definition: TaskDefinition): EngineValue[] => [
   typeof definition.targetSessionId === 'string' ? definition.targetSessionId : null,
   definition.schedule.kind
 ];
-const missing = () =>
-  new AutomationError('automation_task_not_found', 404, 'Automation task not found.');
+const missing = () => new AutomationError('automation_task_not_found', 404, '未找到自动化任务。');
 const conflict = () =>
-  new AutomationError(
-    'automation_idempotency_conflict',
-    409,
-    'Write key already used for a different request.'
-  );
+  new AutomationError('automation_idempotency_conflict', 409, '写入键已用于其他请求。');
 const boundedLimit = (value: number) =>
   Number.isFinite(value) ? Math.min(200, Math.max(1, Math.floor(value))) : 50;
 const fenceOf = (work: AutomationWork) => {
@@ -293,7 +288,7 @@ export class SqlAutomationStore implements AutomationStore {
   async findWrite(actor: AutomationActor, key: string): Promise<AutomationTask | null> {
     actor = actorSchema.parse(actor);
     if (!key.trim())
-      throw new AutomationError('automation_write_key_required', 400, 'A write key is required.');
+      throw new AutomationError('automation_write_key_required', 400, '需要提供写入键。');
     const receipt = (
       await this.engine.query(
         'SELECT task_id FROM automation_write_receipts WHERE tenant_id=? AND owner_user_id=? AND idempotency_key=?',
@@ -456,7 +451,7 @@ export class SqlAutomationStore implements AutomationStore {
    * exactly-once against a concurrent finish.
    */
   async settleCanceling(runId: string, reason: string): Promise<boolean> {
-    if (reason && reason.length > 500) throw new Error('Automation reason exceeds 500 characters');
+    if (reason && reason.length > 500) throw new Error('自动化原因超过 500 个字符。');
     const now = this.now().toISOString();
     const { changes } = await this.engine.query(
       `UPDATE automation_runs SET status='failed',reason=?,finished_at=?,lease_until=NULL
@@ -669,7 +664,7 @@ export class SqlAutomationStore implements AutomationStore {
   /** The lease is taken only while the chosen occurrence still has the fence it was read with and no live lease. */
   async claim(leaseMs = 120_000): Promise<AutomationWork | null> {
     if (!Number.isInteger(leaseMs) || leaseMs < 1 || leaseMs > 600_000)
-      throw new Error('Invalid automation lease');
+      throw new Error('无效的自动化租约。');
     const owns = this.owns();
     return this.engine.coordinate('automation-runs/claim', async () => {
       const now = this.now();
@@ -728,7 +723,7 @@ export class SqlAutomationStore implements AutomationStore {
     });
   }
   async started(work: AutomationWork, executionId: string): Promise<boolean> {
-    if (!executionId.trim()) throw new Error('Execution authority must return a real ID');
+    if (!executionId.trim()) throw new Error('执行授权必须返回真实的 ID。');
     if (fenceOf(work) === null) return false;
     const now = this.now().toISOString();
     const lease = this.leased(work, now);
@@ -744,7 +739,7 @@ export class SqlAutomationStore implements AutomationStore {
     status: 'succeeded' | 'failed' | 'skipped',
     reason: string | null = null
   ): Promise<boolean> {
-    if (reason && reason.length > 500) throw new Error('Automation reason exceeds 500 characters');
+    if (reason && reason.length > 500) throw new Error('自动化原因超过 500 个字符。');
     if (fenceOf(work) === null) return false;
     const now = this.now().toISOString();
     const lease = this.leased(work, now);
@@ -759,7 +754,7 @@ export class SqlAutomationStore implements AutomationStore {
   }
   async release(work: AutomationWork, delayMs: number): Promise<boolean> {
     if (!Number.isInteger(delayMs) || delayMs < 1 || delayMs > 86_400_000)
-      throw new Error('Invalid automation retry delay');
+      throw new Error('无效的自动化重试延迟。');
     if (fenceOf(work) === null) return false;
     const now = this.now();
     const lease = this.leased(work, now.toISOString());

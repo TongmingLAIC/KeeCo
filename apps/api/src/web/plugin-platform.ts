@@ -165,7 +165,7 @@ export async function composePluginPlatform(d: StorageScope) {
         ownsAlias: (revision, control): boolean => nativeBundleOwner.ownsAlias(revision, control),
         artifacts,
         service: () => {
-          if (!standardPluginsRef.current) throw new Error('Plugin platform unavailable');
+          if (!standardPluginsRef.current) throw new Error('插件平台暂不可用。');
           return standardPluginsRef.current;
         },
         approved: (context) =>
@@ -182,7 +182,7 @@ export async function composePluginPlatform(d: StorageScope) {
           runtimeRoot: join(config.artifacts.directory, 'plugins', 'runtime'),
           hostPeers: bundlePeers,
           service: () => {
-            if (!standardPluginsRef.current) throw new Error('Plugin platform unavailable');
+            if (!standardPluginsRef.current) throw new Error('插件平台暂不可用。');
             return standardPluginsRef.current;
           },
           services: (context, request) =>
@@ -227,7 +227,7 @@ export async function composePluginPlatform(d: StorageScope) {
             let size = 0;
             for await (const chunk of stream) {
               size += chunk.byteLength;
-              if (size > 8 * 1024 * 1024) throw new Error('Native package asset exceeds limit');
+              if (size > 8 * 1024 * 1024) throw new Error('原生插件包资源超过上限。');
               chunks.push(Buffer.from(chunk));
             }
             return Buffer.concat(chunks);
@@ -247,7 +247,7 @@ export async function composePluginPlatform(d: StorageScope) {
     ownership: 'shared',
     ...(webBundleHost && { runtime: webBundleHost }),
     service: () => {
-      if (!standardPluginsRef.current) throw new Error('Plugin platform unavailable');
+      if (!standardPluginsRef.current) throw new Error('插件平台暂不可用。');
       return standardPluginsRef.current;
     }
   });

@@ -75,10 +75,7 @@ function inspectForInstall({ filesystem, download, restriction }: ReviewPackage)
   if (!restriction || !inspection.installable) return inspection;
   const { metadata } = parseCommunitySkill(inspection.entry.bytes);
   if ('compatibility' in metadata || 'allowed-tools' in metadata)
-    throw new SkillHubError(
-      'hub_incompatible_platform',
-      'The skill instructions have their own runtime requirements.'
-    );
+    throw new SkillHubError('hub_incompatible_platform', '技能说明声明了自身的运行环境要求。');
   // Inspect the entire archive before limiting both the reviewed manifest and publication.
   return {
     ...inspection,
@@ -268,7 +265,7 @@ export class SkillHubAcquisitionService {
 
   async uninstall(tenantId: string, skillId: string): Promise<void> {
     if (!(await this.store.findInstalledByLocalSkill(tenantId, skillId)))
-      throw new SkillHubError('hub_not_found', 'Installed community skill was not found.');
+      throw new SkillHubError('hub_not_found', '未找到已安装的社区技能。');
     // Preserve immutable revisions and audit facts; live authorization rejects archived skills.
     await this.skills.archiveSkill(tenantId, skillId);
   }
@@ -354,9 +351,9 @@ export class SkillHubAcquisitionService {
       return (publicReader ?? this.client.publicSkills.packageReader())(remoteAssetId, version);
     const filesystem = await this.client.filesystem(sourceKey, remoteAssetId, version);
     if (filesystem.stale)
-      throw new SkillHubError('hub_unreachable', 'A fresh hub filesystem declaration is required.');
+      throw new SkillHubError('hub_unreachable', '需要重新获取技能社区的文件清单。');
     if (filesystem.version !== version)
-      throw new SkillHubError('hub_source_conflict', 'The hub returned a different skill version.');
+      throw new SkillHubError('hub_source_conflict', '技能社区返回了不同的技能版本。');
     const restriction = this.reviewCompatibility(filesystem, offerInstructions);
     const download = await this.client.packageArchive(sourceKey, remoteAssetId, version);
     this.client.verifyDeclared(download, filesystem);
@@ -370,8 +367,7 @@ export class SkillHubAcquisitionService {
     version?: string | undefined;
     entry?: string | undefined;
   }) {
-    if (!this.artifacts)
-      throw new SkillHubError('hub_artifact_unavailable', 'Artifact storage is unavailable.');
+    if (!this.artifacts) throw new SkillHubError('hub_artifact_unavailable', '产物存储暂不可用。');
     const url = URL.parse(input.url);
     if (
       url?.pathname === '/api/skills/package' &&
@@ -401,7 +397,7 @@ export class SkillHubAcquisitionService {
       )
         throw new SkillHubError(
           'hub_invalid_request',
-          'Use a community package link with only a skill ID and a release version.'
+          '请使用只包含技能标识和发布版本的社区包链接。'
         );
       const pkg = await this.readPackage('community', remoteAssetId, version, undefined, true);
       return [
@@ -411,7 +407,7 @@ export class SkillHubAcquisitionService {
     const source = await this.client.publicSkills.discover(input.url, input.version);
     const choices = source.candidates.filter((c) => !input.entry || c.entry === input.entry);
     if (!choices.length || choices.length > 32)
-      throw new SkillHubError('hub_invalid_request', 'Choose a skill entry from this source.', {
+      throw new SkillHubError('hub_invalid_request', '请从此来源中选择技能入口。', {
         cause: source.candidates.map((c) => c.entry)
       });
     const previews = [];
@@ -427,14 +423,11 @@ export class SkillHubAcquisitionService {
       input.sourceKey !== PUBLIC_SKILL_SOURCE &&
       !hubRemoteAssetIdPattern.test(input.remoteAssetId)
     )
-      throw new SkillHubError('hub_invalid_request', 'Remote asset id must be a hub UUID v7.');
+      throw new SkillHubError('hub_invalid_request', '远程资产标识必须是技能社区的 UUID v7。');
     if (input.version.trim() === '')
-      throw new SkillHubError('hub_invalid_request', 'A concrete version is required.');
+      throw new SkillHubError('hub_invalid_request', '需要指定具体版本。');
     if (!this.artifacts)
-      throw new SkillHubError(
-        'hub_artifact_unavailable',
-        'Artifact storage is not configured; skill acquisition is unavailable.'
-      );
+      throw new SkillHubError('hub_artifact_unavailable', '尚未配置产物存储，暂无法获取技能。');
     const { filesystem, download } = await this.readPackage(
       input.sourceKey,
       input.remoteAssetId,
@@ -583,14 +576,13 @@ export class SkillHubAcquisitionService {
     publicReader?: ReturnType<PublicSkillSource['packageReader']>
   ): Promise<HubAcquisitionRecord> {
     if (!input.acquisitionId && !input.token)
-      throw new SkillHubError('hub_invalid_request', 'An acquisition id or token is required.');
+      throw new SkillHubError('hub_invalid_request', '需要提供获取记录标识或令牌。');
     const record = input.acquisitionId
       ? await this.store.getAcquisition(input.tenantId, input.acquisitionId)
       : await this.store.getAcquisitionByToken(input.tenantId, input.token!);
-    if (!record)
-      throw new SkillHubError('hub_not_found', 'Hub acquisition was not found for this tenant.');
+    if (!record) throw new SkillHubError('hub_not_found', '当前企业下未找到此技能获取记录。');
     if (record.tenantId !== input.tenantId || record.actorUserId !== input.actorUserId)
-      throw new SkillHubError('hub_not_found', 'Hub acquisition belongs to another actor.');
+      throw new SkillHubError('hub_not_found', '此技能获取记录属于其他操作者。');
     if (record.status === 'installed' || record.status === 'linked') return record;
     if (record.status === 'failed' || !record.installable)
       throw new SkillHubError(
@@ -654,10 +646,7 @@ export class SkillHubAcquisitionService {
     publicReader?: ReturnType<PublicSkillSource['packageReader']>
   ): Promise<HubAcquisitionRecord> {
     if (!this.artifacts)
-      throw new SkillHubError(
-        'hub_artifact_unavailable',
-        'Artifact storage is not configured; skill installation is unavailable.'
-      );
+      throw new SkillHubError('hub_artifact_unavailable', '尚未配置产物存储，暂无法安装技能。');
     // Re-download and re-verify: identical remote version with different
     // bytes is a source conflict — refuse, never overwrite the prior install.
     const limited = instructionsOnly(record);
@@ -670,36 +659,24 @@ export class SkillHubAcquisitionService {
     );
     const { filesystem, download } = pkg;
     if (limited !== !!pkg.restriction)
-      throw new SkillHubError(
-        'hub_source_conflict',
-        'Platform support changed. Review the package again.'
-      );
+      throw new SkillHubError('hub_source_conflict', '平台支持已变化，请重新预览此技能包。');
     if (filesystem.version !== record.actualVersion)
-      throw new SkillHubError(
-        'hub_source_conflict',
-        'The hub version differs from the approved preview.'
-      );
+      throw new SkillHubError('hub_source_conflict', '技能社区版本与已确认的预览不一致。');
     if (hubArchiveDigest(download.bytes) !== record.archiveDigest)
       throw new SkillHubError(
         'hub_source_conflict',
-        'The hub served different bytes for the same version; the existing install is untouched.'
+        '技能社区为同一版本返回了不同内容，现有安装未受影响。'
       );
     const inspection = inspectForInstall(pkg);
     if (!inspection.installable)
-      throw new SkillHubError(
-        'hub_asset_bounds_exceeded',
-        'The current package is not installable.'
-      );
+      throw new SkillHubError('hub_asset_bounds_exceeded', '当前技能包不可安装。');
     const previewDigest = canonicalSkillManifest(manifestOf(inspection.files)).digest;
     if (
       !record.previewManifestDigest ||
       previewDigest !== record.previewManifestDigest ||
       inspection.entry.digest !== record.entryContentDigest
     )
-      throw new SkillHubError(
-        'hub_source_conflict',
-        'The package entry or file manifest differs from the approved preview.'
-      );
+      throw new SkillHubError('hub_source_conflict', '技能包入口或文件清单与已确认的预览不一致。');
 
     // Same tenant/source/version/digest confirms reuse the existing local
     // revision instead of publishing a duplicate.
@@ -795,11 +772,9 @@ export class SkillHubAcquisitionService {
         (committed ? [] : createdArtifacts).map((id) => this.artifacts!.remove(record.tenantId, id))
       );
       if (cleanup.some((result) => result.status === 'rejected'))
-        throw new SkillHubError(
-          'hub_import_failed',
-          'Installation failed and artifact cleanup requires retry.',
-          { cause: error }
-        );
+        throw new SkillHubError('hub_import_failed', '安装失败，产物清理需要重试。', {
+          cause: error
+        });
       throw error;
     }
     const publication = await this.publications.capture(record.tenantId, published.revision.id);
@@ -813,7 +788,7 @@ export class SkillHubAcquisitionService {
         manifestDigest,
         entryContentDigest: hubArchiveDigest(entry.bytes)
       })) ?? (await this.store.getAcquisition(record.tenantId, record.id));
-    if (!installed) throw new SkillHubError('hub_import_failed', 'Acquisition receipt was lost.');
+    if (!installed) throw new SkillHubError('hub_import_failed', '技能获取回执已丢失。');
     return installed;
   }
 
@@ -826,7 +801,7 @@ export class SkillHubAcquisitionService {
       if (revision.revoked || revision.status !== 'ready')
         throw new SkillHubError(
           'hub_import_failed',
-          'The previously installed revision is revoked or unavailable; select another version.'
+          '此前安装的版本已撤销或不可用，请选择其他版本。'
         );
       const skill = await this.skills.getSkill(record.tenantId, { id: prior.localSkillId! });
       if (prior.publicationDigest)
@@ -945,13 +920,10 @@ export class SkillHubAcquisitionService {
     if (input.revisionId) {
       const revision = await this.skills.getRevision(input.tenantId, input.revisionId);
       if (revision.skillId !== input.skillId)
-        throw new SkillHubError('hub_not_found', 'Revision does not belong to the skill.');
+        throw new SkillHubError('hub_not_found', '该版本不属于此技能。');
     }
     if (input.useKind === 'applied' && !input.revisionId)
-      throw new SkillHubError(
-        'hub_invalid_request',
-        'Applied facts must reference the pinned revision they were applied under.'
-      );
+      throw new SkillHubError('hub_invalid_request', '应用记录必须引用其应用时固定的技能版本。');
     const fact: HubSkillUseFacts = {
       id: newEntityId(),
       tenantId: input.tenantId,
@@ -1000,7 +972,7 @@ function resolveEntryFilePath(entries: readonly { name: string }[], declared: st
   if (!resolved)
     throw new SkillHubError(
       'hub_entry_invalid',
-      `Declared entry ${declared} matches no SKILL.md in the package (tried ${candidates.join(', ')}).`
+      `声明的入口 ${declared} 在技能包中找不到对应的 SKILL.md（已尝试 ${candidates.join(', ')}）。`
     );
   return resolved;
 }
@@ -1021,12 +993,12 @@ export function inspectHubPackage(
   filesystem: HubFilesystemView
 ): HubPackageInspection {
   if (bytes.length > HUB_COMMUNITY_PACKAGE_MAX_BYTES)
-    throw new SkillHubError('hub_package_too_large', 'Package exceeds the 16 MiB community cap.');
+    throw new SkillHubError('hub_package_too_large', '技能包超过社区 16 MiB 上限。');
   let parsed;
   try {
     parsed = parseZip(bytes);
   } catch (cause) {
-    throw new SkillHubError('hub_archive_unsafe', 'Package is not a readable ZIP archive.', {
+    throw new SkillHubError('hub_archive_unsafe', '技能包不是可读取的 ZIP 压缩包。', {
       cause
     });
   }
@@ -1039,11 +1011,10 @@ export function inspectHubPackage(
   for (const entry of fileEntries) {
     const name = entry.name;
     if ((entry.flagBits & 0x0001) !== 0)
-      throw new SkillHubError('hub_archive_unsafe', `Encrypted entry ${name} is not allowed.`);
+      throw new SkillHubError('hub_archive_unsafe', `不允许包含加密条目 ${name}。`);
     if ((unixMode(entry) & 0o170000) === 0o120000)
-      throw new SkillHubError('hub_archive_unsafe', `Symlink entry ${name} is not allowed.`);
-    if (seen.has(name))
-      throw new SkillHubError('hub_archive_unsafe', `Duplicate entry path ${name}.`);
+      throw new SkillHubError('hub_archive_unsafe', `不允许包含符号链接条目 ${name}。`);
+    if (seen.has(name)) throw new SkillHubError('hub_archive_unsafe', `条目路径重复：${name}。`);
     seen.add(name);
     totalUncompressed += entry.uncompressedSize;
     if (entry.uncompressedSize > HUB_COMMUNITY_FILE_MAX_BYTES)
@@ -1095,7 +1066,7 @@ export function inspectHubPackage(
     } catch (cause) {
       throw new SkillHubError(
         'hub_archive_unsafe',
-        `Entry ${candidate.name} failed CRC/size verification.`,
+        `条目 ${candidate.name} 未通过 CRC 或大小校验。`,
         { cause }
       );
     }
@@ -1125,10 +1096,7 @@ export function inspectHubPackage(
 
   const entryFile = files.find((file) => file.path === SKILL_ENTRY_PATH);
   if (!entryFile)
-    throw new SkillHubError(
-      'hub_entry_invalid',
-      'The package entry is not exactly SKILL.md within its directory.'
-    );
+    throw new SkillHubError('hub_entry_invalid', '技能包入口必须是其目录下的 SKILL.md。');
 
   // KeeCo import bounds are stricter than the community's; exceeding them
   // fails with an explicit finding instead of truncating.

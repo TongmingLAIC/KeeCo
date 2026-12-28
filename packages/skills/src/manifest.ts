@@ -144,7 +144,7 @@ function manifestSchemaVersion(manifest: SkillManifest): string {
   if (v2 && !v1) return nested ? SKILL_MANIFEST_SCHEMA_V3 : SKILL_MANIFEST_SCHEMA_V2;
   throw new SkillError(
     'invalid_manifest',
-    'manifest must be exactly one of schema v1 (inline template) or v2 (asset closure)'
+    '清单必须且只能是 schema v1（内联模板）或 v2（资产闭包）。'
   );
 }
 
@@ -213,11 +213,11 @@ export function canonicalSkillManifest(input: SkillManifest): CanonicalManifestR
   const pluginKeys = normalizedIdentifiers(input.pluginKeys ?? []);
   const operations = normalizedIdentifiers(input.operations);
   if (pluginKeys === null || operations === null)
-    throw new SkillError('invalid_manifest', 'pluginKeys/operations must be valid identifiers');
+    throw new SkillError('invalid_manifest', 'pluginKeys/operations 必须是有效标识符。');
   if (!validDigest(inputSchemaDigest) || !validDigest(outputSchemaDigest))
-    throw new SkillError('invalid_manifest', 'schema digests must be non-zero sha256:<hex>');
+    throw new SkillError('invalid_manifest', 'schema 摘要必须是非零的 sha256:<hex>。');
   if (pluginKeys.length > 256 || operations.length === 0 || operations.length > 256)
-    throw new SkillError('invalid_manifest', 'operations/pluginKeys count out of bounds');
+    throw new SkillError('invalid_manifest', 'operations/pluginKeys 数量超出范围。');
 
   const assets = [...(input.assets ?? [])]
     .map((asset) => ({
@@ -230,7 +230,7 @@ export function canonicalSkillManifest(input: SkillManifest): CanonicalManifestR
     .sort((a, b) => a.path.localeCompare(b.path));
   for (let index = 1; index < assets.length; index += 1) {
     if (assets[index]!.path === assets[index - 1]!.path)
-      throw new SkillError('invalid_manifest', 'duplicate asset path');
+      throw new SkillError('invalid_manifest', '资产路径重复。');
   }
 
   const manifest: SkillManifest = {
@@ -254,12 +254,9 @@ export function canonicalSkillManifest(input: SkillManifest): CanonicalManifestR
       new TextEncoder().encode(template).byteLength > MAX_SKILL_ENTRY_BYTES ||
       secretLike(template)
     )
-      throw new SkillError(
-        'invalid_manifest',
-        'instruction template exceeds 64KiB or looks secret-bearing'
-      );
+      throw new SkillError('invalid_manifest', '指令模板超过 64KiB 或疑似包含密钥。');
   } else if (!validAssetClosure(manifest)) {
-    throw new SkillError('invalid_manifest', 'asset closure is invalid');
+    throw new SkillError('invalid_manifest', '资产闭包无效。');
   }
 
   // Canonical wire: fixed field order, schema-versioned shape.

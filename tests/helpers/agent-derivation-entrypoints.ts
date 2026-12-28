@@ -334,7 +334,7 @@ export async function creatorDerivationContract(jobs: CreatorStore, agents: Agen
       undefined,
       creation
     )
-  ).rejects.toThrow('Current source subject does not match Creator origin');
+  ).rejects.toThrow('当前来源主体与创建来源不匹配。');
   current = null;
   await expect(
     creator.create(
@@ -423,7 +423,7 @@ export async function creatorDerivationContract(jobs: CreatorStore, agents: Agen
       undefined,
       creation
     )
-  ).rejects.toThrow('Current source identity changed during authorization');
+  ).rejects.toThrow('授权期间当前来源身份已变化。');
   expect(await agents.listAgents(h.scope.tenantId)).toEqual(before);
   return { actor, jobId: job.id, agentId: draft.entityId, source: h.input.sourceCandidate };
 }

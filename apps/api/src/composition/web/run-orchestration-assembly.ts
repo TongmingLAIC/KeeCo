@@ -146,7 +146,7 @@ export function assembleRunLedger(deps: RunOrchestrationAssemblyDeps) {
       if (entry.native && bundleSession && (await bundleSession.handles(actor, entry.selection))) {
         const owned = await bundleSession.owned(actor, entry.native.installationId);
         if (!owned || owned.generation.id !== entry.native.generationId)
-          throw new Error('Bundle generation unavailable');
+          throw new Error('Bundle 生成暂不可用。');
         return resolveSealedSessionModule(entry, composition, { bootstrap: runtime.harness });
       }
       const registration = await resolveSealedSessionModule(
@@ -160,7 +160,7 @@ export function assembleRunLedger(deps: RunOrchestrationAssemblyDeps) {
       });
       const current = documents.find((row) => row.sessionModule?.entryId === entry.entry.id);
       if (!registration || (!entry.native && current?.sessionExecution?.version !== entry.version))
-        throw new Error('Sealed Cordis module is unavailable');
+        throw new Error('封存的 Cordis 模块暂不可用。');
       return registration;
     },
     guard: (sealed, task, options) => {
@@ -265,7 +265,7 @@ export function assembleRunRouting(
               (await deps.executionBinding()?.instructionsFor(binding, context)) ?? {
                 ok: false,
                 reason: 'missing_service',
-                message: 'Skill instruction authority unavailable'
+                message: '技能指令授权服务暂不可用。'
               }
           },
           sessions,

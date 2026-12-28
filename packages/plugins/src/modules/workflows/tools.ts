@@ -53,7 +53,7 @@ export function workflowAuthoringTools(host: WorkflowAuthoringHost): BuiltinTool
   const accessible = async (who: AuthoringActor, id: string) => {
     const record = await host.workflows.getWorkflow(who.tenantId, id);
     if (host.canAccess && !(await host.canAccess(who, record)))
-      throw new AgentPlatformError('workflow_not_found', 'workflow not found');
+      throw new AgentPlatformError('workflow_not_found', '未找到此工作流。');
   };
   const definition = (
     operation: string,

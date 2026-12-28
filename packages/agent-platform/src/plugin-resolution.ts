@@ -463,7 +463,7 @@ export function newPluginDefinition(input: {
     operations.length === 0 ||
     actor === ''
   )
-    pluginInvalid('plugin definition identity, schema digest or operations are invalid');
+    pluginInvalid('插件定义标识、架构摘要或操作无效。');
   return {
     id,
     key,
@@ -482,10 +482,10 @@ export function normalizeMcpProviderSnapshot(
   operations: readonly string[]
 ): McpProviderSnapshot | null {
   if (protocol !== 'mcp') {
-    if (value !== null) pluginInvalid('MCP snapshot is only valid for the mcp protocol');
+    if (value !== null) pluginInvalid('MCP 快照仅适用于 mcp 协议。');
     return null;
   }
-  if (value === null) pluginInvalid('mcp protocol providers require an MCP snapshot');
+  if (value === null) pluginInvalid('mcp 协议提供方需要 MCP 快照。');
   const snapshot = readMcpWire(value)!;
   const normalized: McpProviderSnapshot = {
     serverIdentity: snapshot.serverIdentity.trim(),
@@ -515,7 +515,7 @@ export function normalizeMcpProviderSnapshot(
     normalized.allowedMethods.length !== operations.length ||
     !normalized.allowedMethods.every((method, index) => method === operations[index])
   )
-    pluginInvalid('MCP provider snapshot is invalid');
+    pluginInvalid('MCP 提供方快照无效。');
   return normalized;
 }
 
@@ -559,7 +559,7 @@ export function newPluginProviderRevision(input: {
     operations.length === 0 ||
     !stringSubset(operations, input.definition.operations)
   )
-    pluginInvalid('plugin provider revision identity, digests or operations are invalid');
+    pluginInvalid('插件提供方修订版本标识、摘要或操作无效。');
   const mcp = normalizeMcpProviderSnapshot(input.mcp, input.protocol, operations);
   const base = {
     id,
@@ -626,7 +626,7 @@ function resolvedProviderFields(
     binding.pluginDependencyId !== dependency.id ||
     binding.id === ''
   )
-    pluginInvalid('plugin resolution identity or binding reference is invalid');
+    pluginInvalid('插件解析标识或绑定引用无效。');
   if (
     dependency.revisionDigest !== definition.revisionDigest ||
     provider.pluginDefinitionId !== definition.id ||
@@ -637,13 +637,10 @@ function resolvedProviderFields(
   )
     throw new AgentPlatformError(
       'plugin_definition_mismatch',
-      'Plugin definition or schema digest does not match the provider.'
+      '插件定义或架构摘要与提供方不匹配。'
     );
   if (provider.revoked)
-    throw new AgentPlatformError(
-      'plugin_provider_revoked',
-      'Plugin provider revision has been revoked.'
-    );
+    throw new AgentPlatformError('plugin_provider_revoked', '插件提供方修订版本已撤销。');
   if (
     binding.packageSource &&
     (provider.kind !== 'package' ||
@@ -652,7 +649,7 @@ function resolvedProviderFields(
   )
     throw new AgentPlatformError(
       'plugin_resolution_binding_conflict',
-      'Provider differs from the installed component selected by the author.'
+      '提供方与作者选择的已安装组件不一致。'
     );
   const allowed = normalizePluginOperations(binding.operations);
   if (
@@ -663,7 +660,7 @@ function resolvedProviderFields(
   )
     throw new AgentPlatformError(
       'plugin_operation_not_allowed',
-      'Plugin provider does not allow every requested operation.'
+      '插件提供方不允许所请求的全部操作。'
     );
   let mcp: McpProviderSnapshot | null = null;
   if (provider.mcp !== null) mcp = { ...provider.mcp, allowedMethods: [...allowed] };
@@ -699,7 +696,7 @@ export function newPluginResolution(
   const id = input.id.trim();
   const actor = input.actor.trim();
   if (id === '' || actor === '' || input.candidate.agentId.trim() === '')
-    pluginInvalid('plugin resolution identity or binding reference is invalid');
+    pluginInvalid('插件解析标识或绑定引用无效。');
   const base = {
     ...resolvedProviderFields(input),
     agentId: input.candidate.agentId,
@@ -726,7 +723,7 @@ export function newWorkflowPluginResolution(
   const id = input.id.trim();
   const actor = input.actor.trim();
   if (id === '' || actor === '' || input.candidate.workflowId.trim() === '')
-    pluginInvalid('workflow plugin resolution identity or binding reference is invalid');
+    pluginInvalid('工作流插件解析标识或绑定引用无效。');
   const base = {
     ...resolvedProviderFields(input),
     workflowId: input.candidate.workflowId,
@@ -756,7 +753,7 @@ export function newAgentDebugPluginSeal(
   }
 ): AgentDebugPluginSealRecord {
   if (input.agentId.trim() === '' || !isValidPluginDigest(input.candidate.candidateDigest))
-    pluginInvalid('debug seal agent or snapshot identity is invalid');
+    pluginInvalid('调试封印的智能体或快照标识无效。');
   const base = {
     ...resolvedProviderFields(input),
     agentId: input.agentId,
@@ -788,7 +785,7 @@ export function encodeAgentDebugPluginSeal(
   if (debugPluginSealDigest(seal) !== seal.sealDigest)
     throw new AgentPlatformError(
       'plugin_definition_mismatch',
-      'Agent debug plugin seal digest does not match its content.'
+      '智能体调试插件封印摘要与内容不匹配。'
     );
   return {
     ...(JSON.parse(debugSealWireJson(seal)) as Record<string, unknown>),
@@ -801,7 +798,7 @@ export function decodeAgentDebugPluginSeal(
   persisted: { tenantId: string; agentId: string; snapshotId: string }
 ): AgentDebugPluginSealRecord {
   if (typeof snapshot !== 'object' || snapshot === null || Array.isArray(snapshot))
-    pluginInvalid('agent debug plugin seal is malformed');
+    pluginInvalid('智能体调试插件封印格式无效。');
   const wire = snapshot as Record<string, unknown>;
   const allowedKeys = new Set([
     'schemaVersion',
@@ -813,10 +810,10 @@ export function decodeAgentDebugPluginSeal(
   ]);
   for (const key of Object.keys(wire)) {
     if (!allowedKeys.has(key) || key === 'candidateId' || key === 'candidateDigest')
-      pluginInvalid(`agent debug plugin seal has unknown field '${key}'`);
+      pluginInvalid(`智能体调试插件封印包含未知字段 '${key}'。`);
   }
   if (wire['schemaVersion'] !== DEBUG_PLUGIN_SEAL_SCHEMA_V1 || 'candidateId' in wire)
-    pluginInvalid('agent debug plugin seal schema mismatch');
+    pluginInvalid('智能体调试插件封印架构不匹配。');
   const content: Omit<AgentDebugPluginSealRecord, 'sealDigest'> = {
     tenantId: readWireString(wire, 'tenantId'),
     agentId: readWireString(wire, 'agentId'),
@@ -854,7 +851,7 @@ export function decodeAgentDebugPluginSeal(
     seal.agentId !== persisted.agentId ||
     seal.snapshotId !== persisted.snapshotId
   )
-    pluginInvalid('agent debug plugin seal does not belong to this snapshot');
+    pluginInvalid('智能体调试插件封印不属于此快照。');
   if (
     !PROVIDER_KINDS.includes(seal.providerKind) ||
     !PROVIDER_PROTOCOLS.includes(seal.providerProtocol) ||
@@ -863,13 +860,13 @@ export function decodeAgentDebugPluginSeal(
     !isValidPluginDigest(seal.providerRevisionDigest) ||
     !isNormalizedPluginIdentifier(seal.pluginKey)
   )
-    pluginInvalid('agent debug plugin seal content is invalid');
+    pluginInvalid('智能体调试插件封印内容无效。');
   if (normalizePluginOperations(seal.allowedOperations) === null)
-    pluginInvalid('agent debug plugin seal operations are not normalized');
+    pluginInvalid('智能体调试插件封印操作未规范化。');
   if (debugPluginSealDigest(seal) !== seal.sealDigest)
     throw new AgentPlatformError(
       'plugin_definition_mismatch',
-      'Agent debug plugin seal digest does not match its content.'
+      '智能体调试插件封印摘要与内容不匹配。'
     );
   return seal;
 }
@@ -883,12 +880,9 @@ export function assertProviderGate(
     provider.id !== resolution.providerRevisionId ||
     provider.tenantId !== resolution.tenantId
   )
-    pluginInvalid('plugin provider does not match the resolution identity');
+    pluginInvalid('插件提供方与解析标识不匹配。');
   if (provider.revoked)
-    throw new AgentPlatformError(
-      'plugin_provider_revoked',
-      'Plugin provider revision has been revoked.'
-    );
+    throw new AgentPlatformError('plugin_provider_revoked', '插件提供方修订版本已撤销。');
   if (
     provider.revisionDigest !== resolution.providerRevisionDigest ||
     provider.interfaceSchemaDigest !== resolution.interfaceSchemaDigest ||
@@ -898,12 +892,12 @@ export function assertProviderGate(
   )
     throw new AgentPlatformError(
       'plugin_definition_mismatch',
-      'Plugin definition or schema digest drifted from the resolution.'
+      '插件定义或架构摘要已偏离解析结果。'
     );
   if (!stringSubset(resolution.allowedOperations, provider.operations))
     throw new AgentPlatformError(
       'plugin_operation_not_allowed',
-      'Plugin provider no longer allows every resolved operation.'
+      '插件提供方不再允许已解析的全部操作。'
     );
   if (resolution.mcp !== null) {
     if (
@@ -914,17 +908,14 @@ export function assertProviderGate(
       wireJson(mcpTransportFields(resolution.mcp)) !== wireJson(mcpTransportFields(provider.mcp)) ||
       resolution.mcp.authorizationPolicyRef !== provider.mcp.authorizationPolicyRef
     )
-      throw new AgentPlatformError(
-        'plugin_definition_mismatch',
-        'Plugin MCP identity drifted from the resolution.'
-      );
+      throw new AgentPlatformError('plugin_definition_mismatch', '插件 MCP 身份已偏离解析结果。');
     if (
       !stringSubset(resolution.mcp.allowedMethods, provider.mcp.allowedMethods) ||
       !stringSubset(resolution.allowedOperations, resolution.mcp.allowedMethods)
     )
       throw new AgentPlatformError(
         'plugin_operation_not_allowed',
-        'Plugin MCP allowed methods contracted below the resolution.'
+        '插件 MCP 允许的方法少于解析结果。'
       );
   }
 }
@@ -943,14 +934,14 @@ export function encodePluginProviderRevisionSnapshot(
   if (pluginProviderRevisionDigest(provider) !== provider.revisionDigest)
     throw new AgentPlatformError(
       'plugin_definition_mismatch',
-      'Plugin provider revision digest does not match its content.'
+      '插件提供方修订版本摘要与内容不匹配。'
     );
   return JSON.parse(providerWireJson(provider)) as Record<string, unknown>;
 }
 
 function readMcpWire(value: unknown): McpProviderSnapshot | null {
   if (value === undefined || value === null) return null;
-  if (typeof value !== 'object' || Array.isArray(value)) pluginInvalid('mcp snapshot malformed');
+  if (typeof value !== 'object' || Array.isArray(value)) pluginInvalid('MCP 快照格式无效。');
   const wire = value as Record<string, unknown>;
   const keys = Object.keys(wire).sort();
   const expected = [
@@ -962,7 +953,7 @@ function readMcpWire(value: unknown): McpProviderSnapshot | null {
     'transport'
   ].sort();
   if (keys.length !== expected.length || !keys.every((key, i) => key === expected[i]))
-    pluginInvalid('mcp snapshot has unknown or missing fields');
+    pluginInvalid('MCP 快照包含未知或缺失字段。');
   if (
     typeof wire['serverIdentity'] !== 'string' ||
     (wire['transport'] === 'stdio'
@@ -973,7 +964,7 @@ function readMcpWire(value: unknown): McpProviderSnapshot | null {
     !Array.isArray(wire['allowedMethods']) ||
     !wire['allowedMethods'].every((method) => typeof method === 'string')
   )
-    pluginInvalid('mcp snapshot field types are invalid');
+    pluginInvalid('MCP 快照字段类型无效。');
   return {
     serverIdentity: wire['serverIdentity'],
     ...(wire['transport'] === 'stdio'
@@ -991,13 +982,13 @@ function readMcpWire(value: unknown): McpProviderSnapshot | null {
 
 function readStringArray(value: unknown): string[] {
   if (!Array.isArray(value) || !value.every((entry) => typeof entry === 'string'))
-    pluginInvalid('string array field is malformed');
+    pluginInvalid('字符串数组字段格式无效。');
   return value as string[];
 }
 
 function readWireString(wire: Record<string, unknown>, field: string): string {
   const value = wire[field];
-  if (typeof value !== 'string') pluginInvalid(`wire field '${field}' must be a string`);
+  if (typeof value !== 'string') pluginInvalid(`传输字段 '${field}' 必须是字符串。`);
   return value;
 }
 
@@ -1029,14 +1020,13 @@ export function decodePluginProviderRevisionSnapshot(
   }
 ): PluginProviderRevisionRecord {
   if (typeof snapshot !== 'object' || snapshot === null || Array.isArray(snapshot))
-    pluginInvalid('plugin provider snapshot is malformed');
+    pluginInvalid('插件提供方快照格式无效。');
   const wire = snapshot as Record<string, unknown>;
   for (const key of Object.keys(wire)) {
-    if (!PROVIDER_WIRE_FIELDS.includes(key))
-      pluginInvalid(`plugin provider snapshot has unknown field '${key}'`);
+    if (!PROVIDER_WIRE_FIELDS.includes(key)) pluginInvalid(`插件提供方快照包含未知字段 '${key}'。`);
   }
   if (wire['schemaVersion'] !== PLUGIN_PROVIDER_SCHEMA_V2)
-    pluginInvalid('plugin provider snapshot schema mismatch');
+    pluginInvalid('插件提供方快照架构不匹配。');
   const provider: PluginProviderRevisionRecord = {
     id: persisted.id.trim(),
     tenantId: persisted.tenantId.trim(),
@@ -1075,19 +1065,19 @@ export function decodePluginProviderRevisionSnapshot(
     !isValidPluginDigest(provider.revisionDigest) ||
     provider.createdBy === ''
   )
-    pluginInvalid('persisted plugin provider revision is invalid');
+    pluginInvalid('已存储的插件提供方修订版本无效。');
   const normalizedOperations = normalizePluginOperations(provider.operations);
   if (
     normalizedOperations === null ||
     normalizedOperations.length !== provider.operations.length ||
     !normalizedOperations.every((operation, index) => operation === provider.operations[index])
   )
-    pluginInvalid('persisted plugin provider operations are not normalized');
+    pluginInvalid('已存储的插件提供方操作未规范化。');
   normalizeMcpProviderSnapshot(provider.mcp, provider.protocol, provider.operations);
   if (pluginProviderRevisionDigest(provider) !== provider.revisionDigest)
     throw new AgentPlatformError(
       'plugin_definition_mismatch',
-      'Persisted plugin provider revision digest does not match its content.'
+      '已存储的插件提供方修订版本摘要与内容不匹配。'
     );
   return provider;
 }
@@ -1096,10 +1086,7 @@ export function encodePluginResolutionSnapshot(
   resolution: PluginResolutionRecord
 ): Record<string, unknown> {
   if (pluginResolutionDigest(resolution) !== resolution.resolutionDigest)
-    throw new AgentPlatformError(
-      'plugin_definition_mismatch',
-      'Plugin resolution digest does not match its content.'
-    );
+    throw new AgentPlatformError('plugin_definition_mismatch', '插件解析摘要与内容不匹配。');
   return JSON.parse(resolutionWireJson(resolution)) as Record<string, unknown>;
 }
 
@@ -1132,14 +1119,13 @@ export function decodePluginResolutionSnapshot(
   persisted: { id: string; resolutionDigest: string; createdBy: string; createdAt: Date }
 ): PluginResolutionRecord {
   if (typeof snapshot !== 'object' || snapshot === null || Array.isArray(snapshot))
-    pluginInvalid('plugin resolution snapshot is malformed');
+    pluginInvalid('插件解析快照格式无效。');
   const wire = snapshot as Record<string, unknown>;
   for (const key of Object.keys(wire)) {
-    if (!RESOLUTION_WIRE_FIELDS.includes(key))
-      pluginInvalid(`plugin resolution snapshot has unknown field '${key}'`);
+    if (!RESOLUTION_WIRE_FIELDS.includes(key)) pluginInvalid(`插件解析快照包含未知字段 '${key}'。`);
   }
   if (wire['schemaVersion'] !== PLUGIN_RESOLUTION_SCHEMA_V2)
-    pluginInvalid('plugin resolution snapshot schema mismatch');
+    pluginInvalid('插件解析快照架构不匹配。');
   const resolution: PluginResolutionRecord = {
     id: persisted.id.trim(),
     tenantId: readWireString(wire, 'tenantId'),
@@ -1191,7 +1177,7 @@ export function decodePluginResolutionSnapshot(
     !isValidPluginDigest(resolution.resolutionDigest) ||
     resolution.createdBy === ''
   )
-    pluginInvalid('persisted plugin resolution is invalid');
+    pluginInvalid('已存储的插件解析无效。');
   const normalizedAllowed = normalizePluginOperations(resolution.allowedOperations);
   if (
     normalizedAllowed === null ||
@@ -1200,7 +1186,7 @@ export function decodePluginResolutionSnapshot(
       (operation, index) => operation === resolution.allowedOperations[index]
     )
   )
-    pluginInvalid('persisted plugin resolution operations are not normalized');
+    pluginInvalid('已存储的插件解析操作未规范化。');
   normalizeMcpProviderSnapshot(
     resolution.mcp,
     resolution.providerProtocol,
@@ -1209,7 +1195,7 @@ export function decodePluginResolutionSnapshot(
   if (pluginResolutionDigest(resolution) !== resolution.resolutionDigest)
     throw new AgentPlatformError(
       'plugin_definition_mismatch',
-      'Persisted plugin resolution digest does not match its content.'
+      '已存储的插件解析摘要与内容不匹配。'
     );
   return resolution;
 }
@@ -1218,10 +1204,7 @@ export function encodeWorkflowPluginResolutionSnapshot(
   resolution: WorkflowPluginResolutionRecord
 ): Record<string, unknown> {
   if (workflowPluginResolutionDigest(resolution) !== resolution.resolutionDigest)
-    throw new AgentPlatformError(
-      'plugin_definition_mismatch',
-      'Workflow plugin resolution digest does not match its content.'
-    );
+    throw new AgentPlatformError('plugin_definition_mismatch', '工作流插件解析摘要与内容不匹配。');
   return JSON.parse(workflowResolutionWireJson(resolution)) as Record<string, unknown>;
 }
 
@@ -1230,14 +1213,14 @@ export function decodeWorkflowPluginResolutionSnapshot(
   persisted: { id: string; resolutionDigest: string; createdBy: string; createdAt: Date }
 ): WorkflowPluginResolutionRecord {
   if (typeof snapshot !== 'object' || snapshot === null || Array.isArray(snapshot))
-    pluginInvalid('workflow plugin resolution snapshot is malformed');
+    pluginInvalid('工作流插件解析快照格式无效。');
   const wire = snapshot as Record<string, unknown>;
   for (const key of Object.keys(wire)) {
     if (key !== 'workflowId' && !RESOLUTION_WIRE_FIELDS.includes(key))
-      pluginInvalid(`workflow plugin resolution snapshot has unknown field '${key}'`);
+      pluginInvalid(`工作流插件解析快照包含未知字段 '${key}'。`);
   }
   if (wire['schemaVersion'] !== WORKFLOW_PLUGIN_RESOLUTION_SCHEMA_V1 || 'agentId' in wire)
-    pluginInvalid('workflow plugin resolution snapshot schema mismatch');
+    pluginInvalid('工作流插件解析快照架构不匹配。');
   const resolution: WorkflowPluginResolutionRecord = {
     id: persisted.id.trim(),
     tenantId: readWireString(wire, 'tenantId'),
@@ -1288,14 +1271,14 @@ export function decodeWorkflowPluginResolutionSnapshot(
     !isValidPluginDigest(resolution.resolutionDigest) ||
     resolution.createdBy === ''
   )
-    pluginInvalid('persisted workflow plugin resolution is invalid');
+    pluginInvalid('已存储的工作流插件解析无效。');
   const allowed = normalizePluginOperations(resolution.allowedOperations);
   if (
     allowed === null ||
     allowed.length !== resolution.allowedOperations.length ||
     !allowed.every((operation, index) => operation === resolution.allowedOperations[index])
   )
-    pluginInvalid('persisted workflow plugin operations are not normalized');
+    pluginInvalid('已存储的工作流插件操作未规范化。');
   normalizeMcpProviderSnapshot(
     resolution.mcp,
     resolution.providerProtocol,
@@ -1304,7 +1287,7 @@ export function decodeWorkflowPluginResolutionSnapshot(
   if (workflowPluginResolutionDigest(resolution) !== resolution.resolutionDigest)
     throw new AgentPlatformError(
       'plugin_definition_mismatch',
-      'Persisted workflow plugin resolution digest does not match its content.'
+      '已存储的工作流插件解析摘要与内容不匹配。'
     );
   return resolution;
 }

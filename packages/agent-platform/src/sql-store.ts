@@ -481,7 +481,7 @@ export class SqlAgentPlatformStore extends SqlAgentStore implements AgentPlatfor
       );
       throw new AgentPlatformError(
         'installation_configuration_generation_conflict',
-        `expected generation ${expectedGeneration}, current is ${current?.generation ?? 0}`
+        `期望代际 ${expectedGeneration}，当前为 ${current?.generation ?? 0}。`
       );
     }
   }
@@ -496,8 +496,7 @@ export class SqlAgentPlatformStore extends SqlAgentStore implements AgentPlatfor
     const inserted = (await this.engine.query(sql, params)).rows[0];
     if (inserted) return { definition: toPluginDefinition(inserted), created: true };
     const existing = await this.getPluginDefinitionByDigest(definition.revisionDigest);
-    if (!existing)
-      throw new AgentPlatformError('plugin_invalid', 'plugin definition replay lookup failed');
+    if (!existing) throw new AgentPlatformError('plugin_invalid', '查询插件定义重放记录失败。');
     return { definition: existing, created: false };
   }
 
@@ -525,8 +524,7 @@ export class SqlAgentPlatformStore extends SqlAgentStore implements AgentPlatfor
         [provider.tenantId, provider.revisionDigest]
       )
     ).rows[0];
-    if (!row)
-      throw new AgentPlatformError('plugin_invalid', 'plugin provider replay lookup failed');
+    if (!row) throw new AgentPlatformError('plugin_invalid', '查询插件提供方重放记录失败。');
     return { provider: toPluginProviderRevision(row), created: false };
   }
 
@@ -561,8 +559,7 @@ export class SqlAgentPlatformStore extends SqlAgentStore implements AgentPlatfor
           [resolution.tenantId, resolution.candidateId, resolution.bindingId]
         )
       ).rows[0];
-      if (!row)
-        throw new AgentPlatformError('plugin_invalid', 'plugin resolution replay lookup failed');
+      if (!row) throw new AgentPlatformError('plugin_invalid', '查询插件解析重放记录失败。');
       return { resolution: toPluginResolution(row), created: false };
     });
   }
@@ -583,7 +580,7 @@ export class SqlAgentPlatformStore extends SqlAgentStore implements AgentPlatfor
       )
         throw new AgentPlatformError(
           'plugin_resolution_binding_conflict',
-          'Candidate plugin resolution set is inconsistent.'
+          '候选版本插件解析集合不一致。'
         );
       requested.set(resolution.bindingId, resolution);
       ids.add(resolution.id);
@@ -607,7 +604,7 @@ export class SqlAgentPlatformStore extends SqlAgentStore implements AgentPlatfor
         )
           throw new AgentPlatformError(
             'plugin_resolution_binding_conflict',
-            'Candidate plugin resolution set conflicts with stored content.'
+            '候选版本插件解析集合与已存储内容冲突。'
           );
         return existing;
       }

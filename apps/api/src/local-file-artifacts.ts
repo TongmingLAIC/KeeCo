@@ -24,8 +24,7 @@ export function localFileArtifacts(
   const visible = (record: ArtifactRecord) => isPersonalFileArtifact(meta, actor, record);
   const owned = async (id: string) => {
     const record = await service.get(actor.tenantId, id);
-    if (!(await visible(record)))
-      throw new ArtifactError('artifact_not_found', 'Artifact not found');
+    if (!(await visible(record))) throw new ArtifactError('artifact_not_found', '未找到该产物。');
     return record;
   };
   return {
@@ -37,7 +36,7 @@ export function localFileArtifacts(
             invocation.kind !== 'human' ||
             invocation.principal.kind !== 'local-owner'
           )
-            throw new ArtifactError('artifact_not_found', 'Artifact not found');
+            throw new ArtifactError('artifact_not_found', '未找到该产物。');
           // Sent and queued attachments live in session inputs independently of resource links.
           return service.removeUnreferencedOriginal(actor, id, (commit) =>
             fenceOriginal(
@@ -75,11 +74,11 @@ export function localFileArtifacts(
     put: (input) =>
       call('files.import', {}, async () => {
         if (input.tenantId !== actor.tenantId || input.createdBy !== actor.userId)
-          throw new ArtifactError('artifact_not_found', 'Artifact not found');
+          throw new ArtifactError('artifact_not_found', '未找到该产物。');
         if (input.idempotencyKey) {
           const prior = await meta.findByIdempotencyKey(actor.tenantId, input.idempotencyKey);
           if (prior && !(await visible(prior)))
-            throw new ArtifactError('artifact_not_found', 'Artifact not found');
+            throw new ArtifactError('artifact_not_found', '未找到该产物。');
         }
         return service.put({
           ...input,

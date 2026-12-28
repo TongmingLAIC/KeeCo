@@ -192,26 +192,23 @@ async function assertPublicHost(
     normalized.endsWith('.localhost') ||
     normalized.endsWith('.internal')
   )
-    throw new SkillHubError('hub_redirect_refused', 'Target is not a public host.');
+    throw new SkillHubError('hub_redirect_refused', '目标不是公网主机。');
   let addresses: HubResolvedAddress[];
   try {
     const family = isIP(bare);
     addresses = family ? [{ address: bare, family }] : await resolve(bare);
   } catch {
-    throw new SkillHubError('hub_unreachable', 'Hub host does not resolve.');
+    throw new SkillHubError('hub_unreachable', '无法解析技能社区主机。');
   }
   if (addresses.length === 0)
-    throw new SkillHubError('hub_unreachable', 'Hub host has no addresses.');
+    throw new SkillHubError('hub_unreachable', '技能社区主机没有可用地址。');
   for (const { address, family } of addresses) {
     if (
       isIP(address) !== family ||
       (family !== 4 && family !== 6) ||
       (family === 4 ? isPrivateIpv4(address) : isPrivateIpv6(address))
     )
-      throw new SkillHubError(
-        'hub_redirect_refused',
-        'Target resolves to a private or reserved address.'
-      );
+      throw new SkillHubError('hub_redirect_refused', '目标解析到私有或保留地址。');
   }
   return addresses;
 }
@@ -220,12 +217,9 @@ async function assertPublicHost(
 export class DefaultHubRedirectGuard implements HubRedirectGuard {
   async assertAllowedHop(url: URL): Promise<void> {
     if (url.protocol !== 'https:')
-      throw new SkillHubError('hub_redirect_refused', 'Redirect target is not https.');
+      throw new SkillHubError('hub_redirect_refused', '跳转目标不是 HTTPS。');
     if (url.username || url.password)
-      throw new SkillHubError(
-        'hub_redirect_refused',
-        'Redirect target carries embedded credentials.'
-      );
+      throw new SkillHubError('hub_redirect_refused', '跳转目标包含内嵌凭据。');
     await assertPublicHost(url.hostname);
   }
 }
@@ -321,10 +315,7 @@ export class SkillHubClient {
 
   get publicSkills(): PublicSkillSource {
     if (!this.publicSource)
-      throw new SkillHubError(
-        'hub_source_not_configured',
-        'Public skill downloads are unavailable.'
-      );
+      throw new SkillHubError('hub_source_not_configured', '公开技能下载不可用。');
     return this.publicSource;
   }
 
@@ -342,12 +333,9 @@ export class SkillHubClient {
   ): Promise<unknown> {
     const source = this.source(sourceKey);
     if (!source.publishOrigin)
-      throw new SkillHubError(
-        'hub_source_not_configured',
-        'The publishing platform is not configured.'
-      );
+      throw new SkillHubError('hub_source_not_configured', '尚未配置技能发布平台。');
     if (!token || /[\r\n]/.test(token) || token.length > 4096)
-      throw new SkillHubError('hub_invalid_request', 'Invalid community token.');
+      throw new SkillHubError('hub_invalid_request', '社区令牌无效。');
     const response = await this.rawFetch(new URL(path, source.publishOrigin).toString(), {
       method: body === undefined ? 'GET' : 'POST',
       redirect: 'error',
@@ -368,18 +356,13 @@ export class SkillHubClient {
     }
     if (response.status === 409) {
       await response.body?.cancel();
-      throw new SkillHubError(
-        'hub_source_conflict',
-        'This version or publication key already exists.'
-      );
+      throw new SkillHubError('hub_source_conflict', '该版本或发布标识已存在。');
     }
     if (!response.ok) {
       await response.body?.cancel();
-      throw new SkillHubError(
-        'hub_http_error',
-        `Community publication failed (${response.status}).`,
-        { status: response.status }
-      );
+      throw new SkillHubError('hub_http_error', `社区发布失败（HTTP ${response.status}）。`, {
+        status: response.status
+      });
     }
     try {
       return JSON.parse(
@@ -389,17 +372,14 @@ export class SkillHubClient {
       );
     } catch (error) {
       if (error instanceof SkillHubError) throw error;
-      throw new SkillHubError('hub_protocol_error', 'Invalid community publication response.');
+      throw new SkillHubError('hub_protocol_error', '社区发布响应无效。');
     }
   }
 
   source(sourceKey: string): HubSourceConfig {
     const source = this.sources.get(sourceKey);
     if (!source)
-      throw new SkillHubError(
-        'hub_source_not_configured',
-        `Hub source ${sourceKey} is not configured.`
-      );
+      throw new SkillHubError('hub_source_not_configured', `尚未配置技能社区来源 ${sourceKey}。`);
     return source;
   }
 
@@ -419,7 +399,7 @@ export class SkillHubClient {
       endpoint,
       fetch: async (url, init) => {
         if (String(url) !== endpoint.toString())
-          throw new SkillHubError('hub_redirect_refused', 'MCP endpoint changed.');
+          throw new SkillHubError('hub_redirect_refused', 'MCP 端点已变化。');
         const response = await this.rawFetch(
           endpoint.toString(),
           {
@@ -443,7 +423,7 @@ export class SkillHubClient {
         // This source contract uses bounded JSON responses, never an unbounded event stream.
         if (response.ok && response.status !== 202 && response.status !== 204) {
           await response.body?.cancel();
-          throw new SkillHubError('hub_protocol_error', 'Skill Hub MCP requires JSON responses.');
+          throw new SkillHubError('hub_protocol_error', '技能社区 MCP 需要 JSON 响应。');
         }
         return response;
       }
@@ -456,10 +436,7 @@ export class SkillHubClient {
         !tool?.inputSchema.properties?.['operatingSystem'] ||
         !tool.inputSchema.properties['clientType']
       )
-        throw new SkillHubError(
-          'hub_protocol_error',
-          'Skill Hub search does not declare platform parameters.'
-        );
+        throw new SkillHubError('hub_protocol_error', '技能社区搜索未声明平台参数。');
       const result = await client.callTool(
         {
           name: 'search_skills',
@@ -473,8 +450,7 @@ export class SkillHubClient {
         },
         { ...(signal ? { signal } : {}), timeout: source.timeoutMs ?? 15000 }
       );
-      if (result.isError)
-        throw new SkillHubError('hub_business_error', 'Skill Hub MCP search failed.');
+      if (result.isError) throw new SkillHubError('hub_business_error', '技能社区 MCP 搜索失败。');
       const blocks = z
         .array(z.object({ type: z.string(), text: z.string().optional() }))
         .parse(result.content ?? []);
@@ -483,10 +459,7 @@ export class SkillHubClient {
         JSON.parse(blocks.find((block) => block.type === 'text')?.text ?? 'null');
       const parsed = hubSearchPageBoWire.parse(this.unwrapBo(payload));
       if (!parsed.rows)
-        throw new SkillHubError(
-          'hub_protocol_error',
-          'Skill Hub MCP search returned no result page.'
-        );
+        throw new SkillHubError('hub_protocol_error', '技能社区 MCP 搜索未返回结果页。');
       return {
         sourceKey,
         page: query.page ?? 1,
@@ -761,7 +734,7 @@ export class SkillHubClient {
       if (cause instanceof SkillHubError && cause.code === 'hub_not_found')
         throw new SkillHubError(
           'hub_version_not_found',
-          `Version ${version} of ${remoteAssetId} is not available.`,
+          `技能 ${remoteAssetId} 的版本 ${version} 不可用。`,
           { status: 404 }
         );
       throw cause;
@@ -771,11 +744,10 @@ export class SkillHubClient {
     let finalUrl = new URL(url, source.origin).toString();
     while (current.status >= 300 && current.status < 400) {
       const location = current.headers.get('location');
-      if (!location)
-        throw new SkillHubError('hub_protocol_error', 'Redirect without a Location header.');
+      if (!location) throw new SkillHubError('hub_protocol_error', '跳转响应缺少 Location 头。');
       hops += 1;
       if (hops > HUB_MAX_REDIRECTS)
-        throw new SkillHubError('hub_redirect_refused', 'Too many package redirect hops.');
+        throw new SkillHubError('hub_redirect_refused', '技能包跳转次数过多。');
       const target = new URL(location, finalUrl);
       if (!(this.redirectGuard instanceof DefaultHubRedirectGuard))
         await this.redirectGuard.assertAllowedHop(target, hops);
@@ -826,20 +798,11 @@ export class SkillHubClient {
     const declared = filesystem.download.digest;
     const matchesDigest = declared !== null && declared === download.digest;
     if (declared !== null && !matchesDigest)
-      throw new SkillHubError(
-        'hub_digest_mismatch',
-        'Package bytes do not match the digest declared by the hub.'
-      );
+      throw new SkillHubError('hub_digest_mismatch', '技能包内容与技能社区声明的摘要不一致。');
     if (filesystem.download.bytes !== null && filesystem.download.bytes !== download.bytes.length)
-      throw new SkillHubError(
-        'hub_digest_mismatch',
-        'Package size does not match the manifest declared by the hub.'
-      );
+      throw new SkillHubError('hub_digest_mismatch', '技能包大小与技能社区声明的清单不一致。');
     if (download.version !== null && download.version !== filesystem.version)
-      throw new SkillHubError(
-        'hub_digest_mismatch',
-        'Delivered package version does not match the requested version.'
-      );
+      throw new SkillHubError('hub_digest_mismatch', '下发的技能包版本与请求的版本不一致。');
   }
 
   // -------------------------------------------------------------------------
@@ -853,7 +816,7 @@ export class SkillHubClient {
     } catch (cause) {
       throw new SkillHubError(
         'hub_credential_unavailable',
-        `API key for hub source ${source.key} could not be resolved.`,
+        `无法解析技能社区来源 ${source.key} 的 API 密钥。`,
         { cause }
       );
     }
@@ -876,7 +839,7 @@ export class SkillHubClient {
     if (target.protocol !== 'https:' || target.username || target.password)
       throw new SkillHubError(
         'hub_redirect_refused',
-        'Hub target must be https without embedded credentials.'
+        '技能社区目标必须是 HTTPS 且不能包含内嵌凭据。'
       );
     try {
       if (
@@ -903,8 +866,8 @@ export class SkillHubClient {
         init.signal?.aborted ||
         (cause instanceof Error && (cause.name === 'TimeoutError' || cause.name === 'AbortError'));
       throw aborted
-        ? new SkillHubError('hub_timeout', 'Hub request timed out.')
-        : new SkillHubError('hub_unreachable', 'Hub request failed.');
+        ? new SkillHubError('hub_timeout', '技能社区请求超时。')
+        : new SkillHubError('hub_unreachable', '技能社区请求失败。');
     }
   }
 
@@ -948,16 +911,13 @@ export class SkillHubClient {
         while (response.status >= 300 && response.status < 400) {
           const location = response.headers.get('location');
           if (!location)
-            throw new SkillHubError('hub_protocol_error', 'Redirect without a Location header.');
+            throw new SkillHubError('hub_protocol_error', '跳转响应缺少 Location 头。');
           hops += 1;
           if (hops > HUB_MAX_REDIRECTS)
-            throw new SkillHubError('hub_redirect_refused', 'Too many redirect hops.');
+            throw new SkillHubError('hub_redirect_refused', '跳转次数过多。');
           const target = new URL(location, source.origin);
           if (target.origin !== new URL(source.origin).origin)
-            throw new SkillHubError(
-              'hub_redirect_refused',
-              'Read endpoints may not redirect cross-origin.'
-            );
+            throw new SkillHubError('hub_redirect_refused', '读取端点不允许跨源跳转。');
           response = await this.rawFetch(
             target.toString(),
             {
@@ -970,19 +930,19 @@ export class SkillHubClient {
           );
         }
         if (response.status === 401)
-          throw new SkillHubError('hub_unauthorized', 'Hub rejected the configured API key.', {
+          throw new SkillHubError('hub_unauthorized', '技能社区拒绝了已配置的 API 密钥。', {
             status: 401
           });
         if (response.status === 403)
-          throw new SkillHubError('hub_forbidden', 'Hub refused the request.', { status: 403 });
+          throw new SkillHubError('hub_forbidden', '技能社区拒绝了此请求。', { status: 403 });
         if (response.status === 404)
-          throw new SkillHubError('hub_not_found', 'Hub resource not found.', { status: 404 });
+          throw new SkillHubError('hub_not_found', '技能社区未找到该资源。', { status: 404 });
         if (response.status === 413)
-          throw new SkillHubError('hub_payload_too_large', 'Hub rejected the request size.', {
+          throw new SkillHubError('hub_payload_too_large', '技能社区拒绝了请求大小。', {
             status: 413
           });
         if (response.status === 429)
-          throw new SkillHubError('hub_rate_limited', 'Hub rate limited the request.', {
+          throw new SkillHubError('hub_rate_limited', '技能社区限制了请求频率。', {
             status: 429
           });
         if (!response.ok)
@@ -991,7 +951,7 @@ export class SkillHubClient {
         if (!contentType.includes('json'))
           throw new SkillHubError(
             'hub_protocol_error',
-            `Hub returned non-JSON content-type ${contentType}.`
+            `技能社区返回了非 JSON 的 content-type：${contentType}。`
           );
         const text = new TextDecoder().decode(
           await this.readBody(response, this.limits.jsonMaxBytes, 'hub_payload_too_large')
@@ -1000,13 +960,13 @@ export class SkillHubClient {
         try {
           payload = JSON.parse(text);
         } catch (cause) {
-          throw new SkillHubError('hub_protocol_error', 'Hub returned invalid JSON.', { cause });
+          throw new SkillHubError('hub_protocol_error', '技能社区返回了无效的 JSON。', { cause });
         }
         const business = this.readBusinessCode(payload);
         if (business !== null && business !== '0000')
           throw new SkillHubError(
             'hub_business_error',
-            `Hub business code ${business}: ${this.businessMessage(payload)}`,
+            `技能社区业务错误码 ${business}：${this.businessMessage(payload)}`,
             { businessCode: business }
           );
         return this.unwrapBo(payload);
@@ -1070,7 +1030,7 @@ export class SkillHubClient {
       size += value.byteLength;
       if (size > cap) {
         await reader.cancel().catch(() => undefined);
-        throw new SkillHubError(overflowCode, `Hub response exceeded the ${cap}-byte cap.`);
+        throw new SkillHubError(overflowCode, `技能社区响应超过了 ${cap} 字节上限。`);
       }
       chunks.push(value);
     }

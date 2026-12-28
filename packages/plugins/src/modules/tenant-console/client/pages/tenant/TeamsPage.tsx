@@ -2054,7 +2054,9 @@ export function teamErrorMessage(err: unknown, fallback: string): string {
     'update team failed': '团队保存失败，请检查名称是否重复后重试',
     'team tree schema migration required': '团队树数据结构尚未更新，请先执行数据库迁移',
     'team quota schema migration required': '团队额度数据结构尚未更新，请先执行数据库迁移',
-    [unavailableTeamMessage]: '团队或成员已不存在，请刷新后重试。'
+    [unavailableTeamMessage]: '团队或成员已不存在，请刷新后重试。',
+    '团队或成员在当前企业中不存在或不可用。': '团队或成员已不存在，请刷新后重试。',
+    '同一上级团队下已存在同名团队。': '同一上级团队下已存在同名团队'
   };
   return messages[raw] ?? chineseOrFallback(raw, fallback);
 }
@@ -2064,10 +2066,12 @@ export function teamMembersErrorMessage(err: unknown, fallback: string): string 
   const messages: Record<string, string> = {
     'remove team member failed': '移出成员失败，请确认成员仍属于当前团队后重试。',
     'team member not found': '该成员已不在当前团队。',
+    '未找到该团队成员。': '该成员已不在当前团队。',
     'move members failed': '设置主部门失败，请确认目标团队可用后重试。',
     'permission denied': '当前账号没有额度管理权限，请联系租户管理员。',
     'quota policy upsert failed': '成员额度保存失败，请稍后重试。',
-    [unavailableTeamMessage]: '团队或成员已不存在，请刷新后重试。'
+    [unavailableTeamMessage]: '团队或成员已不存在，请刷新后重试。',
+    '团队或成员在当前企业中不存在或不可用。': '团队或成员已不存在，请刷新后重试。'
   };
   return messages[raw] ?? chineseOrFallback(raw, fallback);
 }

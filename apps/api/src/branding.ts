@@ -214,11 +214,7 @@ export function registerBrandingRoutes(app: FastifyInstance, options: BrandingRo
       return problem(
         reply,
         request,
-        new BrandingError(
-          'not_found',
-          'branding_asset_slot_invalid',
-          'Branding asset slot is invalid.'
-        )
+        new BrandingError('not_found', 'branding_asset_slot_invalid', '品牌资源槽位无效。')
       );
     }
     let asset;
@@ -231,7 +227,7 @@ export function registerBrandingRoutes(app: FastifyInstance, options: BrandingRo
       return problem(
         reply,
         request,
-        new BrandingError('not_found', 'branding_asset_not_found', 'Branding asset not found.')
+        new BrandingError('not_found', 'branding_asset_not_found', '未找到该品牌资源。')
       );
     }
     const etag = `"${asset.sha256}"`;
@@ -258,14 +254,10 @@ export function registerBrandingRoutes(app: FastifyInstance, options: BrandingRo
     const slot = typeof query.slot === 'string' && parseAssetSlot(query.slot);
     try {
       if (!slot) {
-        throw new BrandingError(
-          'invalid',
-          'branding_asset_slot_invalid',
-          'Branding asset slot is invalid.'
-        );
+        throw new BrandingError('invalid', 'branding_asset_slot_invalid', '品牌资源槽位无效。');
       }
       if (query.hostId !== undefined && typeof query.hostId !== 'string') {
-        throw new BrandingError('invalid', 'branding_asset_invalid', 'Branding host is invalid.');
+        throw new BrandingError('invalid', 'branding_asset_invalid', '品牌宿主无效。');
       }
       const asset = await service.manageAsset(query.hostId ?? '', actorOf(options, request), slot);
       return sendAsset(reply, asset);
@@ -283,11 +275,7 @@ export function registerBrandingRoutes(app: FastifyInstance, options: BrandingRo
       try {
         const parsed = updateBodySchema.safeParse(request.body);
         if (!parsed.success) {
-          throw new BrandingError(
-            'invalid',
-            'branding_profile_invalid',
-            'Branding profile payload is invalid.'
-          );
+          throw new BrandingError('invalid', 'branding_profile_invalid', '品牌配置内容无效。');
         }
         const profile = await service.updateProfile(
           query['hostId'] ?? '',
@@ -323,11 +311,7 @@ export function registerBrandingRoutes(app: FastifyInstance, options: BrandingRo
           return problem(
             reply,
             request,
-            new BrandingError(
-              'invalid',
-              'branding_asset_slot_invalid',
-              'Branding asset slot is invalid.'
-            )
+            new BrandingError('invalid', 'branding_asset_slot_invalid', '品牌资源槽位无效。')
           );
         }
         const content = request.body as Buffer;
@@ -338,7 +322,7 @@ export function registerBrandingRoutes(app: FastifyInstance, options: BrandingRo
             new BrandingError(
               'payload_too_large',
               'branding_asset_too_large',
-              'Branding asset exceeds the slot byte limit.'
+              '品牌资源超过该槽位的大小上限。'
             )
           );
         }
@@ -350,7 +334,7 @@ export function registerBrandingRoutes(app: FastifyInstance, options: BrandingRo
             new BrandingError(
               'rate_limited',
               'branding_upload_rate_limited',
-              'Branding asset upload rate limit exceeded.'
+              '品牌资源上传过于频繁，请稍后重试。'
             )
           );
         }
@@ -376,11 +360,7 @@ export function registerBrandingRoutes(app: FastifyInstance, options: BrandingRo
       return problem(
         reply,
         request,
-        new BrandingError(
-          'invalid',
-          'branding_asset_slot_invalid',
-          'Branding asset slot is invalid.'
-        )
+        new BrandingError('invalid', 'branding_asset_slot_invalid', '品牌资源槽位无效。')
       );
     }
     try {

@@ -37,19 +37,18 @@ export class WorkflowDebugService {
     workflowId: string;
     actor: string;
   }): Promise<{ snapshot: WorkflowAuthoringSnapshotRecord; created: boolean }> {
-    if (input.actor.trim() === '')
-      throw new AgentPlatformError('agent_invalid', 'actor is required');
+    if (input.actor.trim() === '') throw new AgentPlatformError('agent_invalid', '缺少操作者。');
     const workflow = await this.store.getWorkflow(input.tenantId, input.workflowId);
-    if (!workflow) throw new AgentPlatformError('workflow_not_found', 'workflow not found');
+    if (!workflow) throw new AgentPlatformError('workflow_not_found', '未找到此工作流。');
     const draft = await this.store.getWorkflowDraft(input.tenantId, input.workflowId);
-    if (!draft) throw new AgentPlatformError('workflow_draft_not_found', 'draft not found');
+    if (!draft) throw new AgentPlatformError('workflow_draft_not_found', '未找到草稿。');
     let canonical;
     try {
       canonical = canonicalizeWorkflowSpec(draft.spec);
     } catch {
       throw new AgentPlatformError(
         'agent_spec_not_valid',
-        'draft spec has validation errors; resolve them before snapshotting'
+        '草稿配置存在校验错误，请先修复后再生成快照。'
       );
     }
     const editor = await this.store.getWorkflowEditorDocument(input.tenantId, input.workflowId);
@@ -90,17 +89,16 @@ export class WorkflowDebugService {
     candidateId?: string;
     actor: string;
   }): Promise<{ revision: WorkflowDebugRuntimeRevisionRecord; created: boolean }> {
-    if (input.actor.trim() === '')
-      throw new AgentPlatformError('agent_invalid', 'actor is required');
+    if (input.actor.trim() === '') throw new AgentPlatformError('agent_invalid', '缺少操作者。');
     const workflow = await this.store.getWorkflow(input.tenantId, input.workflowId);
-    if (!workflow) throw new AgentPlatformError('workflow_not_found', 'workflow not found');
+    if (!workflow) throw new AgentPlatformError('workflow_not_found', '未找到此工作流。');
     const snapshot = await this.store.getWorkflowSnapshot(input.tenantId, input.snapshotId);
     if (!snapshot || snapshot.workflowId !== input.workflowId)
-      throw new AgentPlatformError('workflow_snapshot_not_found', 'snapshot not found');
+      throw new AgentPlatformError('workflow_snapshot_not_found', '未找到快照。');
     if (snapshot.canonicalSpec === undefined || snapshot.canonicalSpec === null)
       throw new AgentPlatformError(
         'agent_version_conflict',
-        'snapshot predates spec pinning; create a fresh snapshot before compiling'
+        '快照早于配置固定，请重新创建快照后再编译。'
       );
     const spec = snapshot.canonicalSpec as WorkflowSpec;
     const candidateId = input.candidateId?.trim() || undefined;
@@ -118,7 +116,7 @@ export class WorkflowDebugService {
       )
         throw new AgentPlatformError(
           'agent_version_conflict',
-          'Debug plugins require a candidate matching the pinned snapshot.'
+          '调试插件需要与固定快照匹配的候选版本。'
         );
       const closure = await workflowPluginClosure(this.store, candidate);
       if (closure.reasonCode)
@@ -170,7 +168,7 @@ export class WorkflowDebugService {
     if (!revision)
       throw new AgentPlatformError(
         'workflow_runtime_revision_not_found',
-        'debug runtime revision not found'
+        '未找到调试运行修订版本。'
       );
     return revision;
   }

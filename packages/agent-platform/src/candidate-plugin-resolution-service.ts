@@ -145,14 +145,11 @@ export class CandidatePluginResolutionService {
       const packageSelected = raw.package != null;
       const registeredSelected = providerRevisionId !== '';
       if (bindingId === '' || packageSelected === registeredSelected)
-        throw new AgentPlatformError(
-          'plugin_provider_selection_invalid',
-          'Plugin provider selection is invalid.'
-        );
+        throw new AgentPlatformError('plugin_provider_selection_invalid', '插件提供方选择无效。');
       if (normalized.has(bindingId))
         throw new AgentPlatformError(
           'plugin_provider_selection_duplicate',
-          'Plugin binding has more than one provider selection.'
+          '插件绑定包含多个提供方选择。'
         );
       if (raw.package != null) {
         const pack: PackageProviderSelection = {
@@ -169,7 +166,7 @@ export class CandidatePluginResolutionService {
         )
           throw new AgentPlatformError(
             'plugin_provider_selection_invalid',
-            'Plugin package provider selection is invalid.'
+            '插件包提供方选择无效。'
           );
         normalized.set(bindingId, { bindingId, package: pack });
         continue;
@@ -193,10 +190,7 @@ export class CandidatePluginResolutionService {
       now: this.now()
     });
     if (requestedDefinition.revisionDigest !== source.definitionRevisionDigest)
-      throw new AgentPlatformError(
-        'plugin_definition_mismatch',
-        'Plugin definition does not match its exact source.'
-      );
+      throw new AgentPlatformError('plugin_definition_mismatch', '插件定义与其确切来源不匹配。');
     const { definition } = await this.store.createOrGetPluginDefinition(requestedDefinition);
     if (
       definition.revisionDigest !== source.definitionRevisionDigest ||
@@ -205,7 +199,7 @@ export class CandidatePluginResolutionService {
     )
       throw new AgentPlatformError(
         'plugin_definition_conflict',
-        'Plugin definition conflicts with immutable stored content.'
+        '插件定义与已存储的不可变内容冲突。'
       );
     const provider = newPluginProviderRevision({
       tenantId: actor.tenantId,
@@ -234,7 +228,7 @@ export class CandidatePluginResolutionService {
     )
       throw new AgentPlatformError(
         'plugin_provider_conflict',
-        'Plugin provider conflicts with immutable stored content.'
+        '插件提供方与已存储的不可变内容冲突。'
       );
     return { definition, provider: stored };
   }
@@ -249,11 +243,11 @@ export class CandidatePluginResolutionService {
     if (agentId === '' || candidateId === '')
       throw new AgentPlatformError(
         'plugin_resolution_candidate_required',
-        'Plugin resolution requires an exact candidate.'
+        '插件解析需要精确的候选版本。'
       );
     const candidate = await this.store.getCandidate(actor.tenantId, candidateId);
     if (!candidate || candidate.agentId !== agentId || candidate.tenantId !== actor.tenantId)
-      throw new AgentPlatformError('agent_candidate_not_found', 'candidate not found');
+      throw new AgentPlatformError('agent_candidate_not_found', '未找到候选版本。');
     return this.resolveBindings(
       actor,
       candidate.canonicalSpec,
@@ -282,11 +276,11 @@ export class CandidatePluginResolutionService {
     if (workflowId === '' || candidateId === '')
       throw new AgentPlatformError(
         'plugin_resolution_candidate_required',
-        'Plugin resolution requires an exact candidate.'
+        '插件解析需要精确的候选版本。'
       );
     const candidate = await this.store.getWorkflowCandidate(actor.tenantId, candidateId);
     if (!candidate || candidate.workflowId !== workflowId || candidate.tenantId !== actor.tenantId)
-      throw new AgentPlatformError('workflow_candidate_not_found', 'candidate not found');
+      throw new AgentPlatformError('workflow_candidate_not_found', '未找到候选版本。');
     return this.resolveBindings(
       actor,
       parseWorkflowSpec(candidate.canonicalSpec),
@@ -358,7 +352,7 @@ export class CandidatePluginResolutionService {
       if (this.packageSources === null || this.binder === null)
         throw new AgentPlatformError(
           'plugin_materialization_unavailable',
-          'Plugin materialization is unavailable.'
+          '插件实例化服务暂不可用。'
         );
       pluginSources.set(
         bindingId,
@@ -372,7 +366,7 @@ export class CandidatePluginResolutionService {
     if (selections.size !== spec.pluginBindings.length)
       throw new AgentPlatformError(
         'plugin_provider_selection_incomplete',
-        'Every plugin binding requires exactly one provider revision.'
+        '每个插件绑定必须且只能指定一个提供方修订版本。'
       );
     const dependencies = new Map(
       spec.dependencyRequirements.map((dependency) => [dependency.id, dependency] as const)
@@ -383,31 +377,24 @@ export class CandidatePluginResolutionService {
       if (!selection)
         throw new AgentPlatformError(
           'plugin_provider_selection_incomplete',
-          'Every plugin binding requires exactly one provider revision.'
+          '每个插件绑定必须且只能指定一个提供方修订版本。'
         );
       const dependency = dependencies.get(binding.pluginDependencyId);
       if (!dependency || dependency.kind !== 'plugin')
         throw new AgentPlatformError(
           'plugin_dependency_unresolved',
-          'Plugin binding does not reference a closed plugin definition.'
+          '插件绑定未引用已关闭的插件定义。'
         );
       let definition: PluginDefinitionRecord;
       let provider: PluginProviderRevisionRecord;
       const source = pluginSources.get(binding.id);
       if (source) {
         if (source.definitionRevisionDigest !== dependency.revisionDigest)
-          throw new AgentPlatformError(
-            'plugin_definition_mismatch',
-            'Plugin does not match the candidate dependency.'
-          );
+          throw new AgentPlatformError('plugin_definition_mismatch', '插件与候选版本依赖不匹配。');
         ({ definition, provider } = await this.materializePlugin(actor, source));
       } else {
         const found = await this.store.getPluginDefinitionByDigest(dependency.revisionDigest);
-        if (!found)
-          throw new AgentPlatformError(
-            'plugin_definition_not_found',
-            'Plugin definition was not found.'
-          );
+        if (!found) throw new AgentPlatformError('plugin_definition_not_found', '未找到插件定义。');
         definition = found;
         const foundProvider = await this.store.getPluginProviderRevision(
           actor.tenantId,
@@ -416,7 +403,7 @@ export class CandidatePluginResolutionService {
         if (!foundProvider)
           throw new AgentPlatformError(
             'plugin_provider_revision_not_found',
-            'Plugin provider revision was not found.'
+            '未找到插件提供方修订版本。'
           );
         provider = foundProvider;
       }

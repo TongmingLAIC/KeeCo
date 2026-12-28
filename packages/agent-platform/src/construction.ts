@@ -105,7 +105,7 @@ function validatePersistedText(
     containsSensitiveMaterial(trimmed) ||
     (stable && !STABLE_CODE_PATTERN.test(trimmed))
   ) {
-    invalid('unsafe persisted construction text');
+    invalid('持久化的构建文本不安全。');
   }
 }
 
@@ -150,7 +150,7 @@ export function artifactBuildPlanDigest(plan: ArtifactBuildPlan): string {
     descriptorPath.length > MAX_RESOLUTION_PATH_BYTES ||
     containsSensitiveMaterial(descriptorPath)
   ) {
-    invalid('unsafe artifact build plan');
+    invalid('产物构建计划不安全。');
   }
   return sha256(
     `${ARTIFACT_BUILD_PLAN_SCHEMA_V1}\n${stableStringify({
@@ -206,7 +206,7 @@ function validateConstructionSpec(spec: AgentSpec): void {
 function assertUncheckedSpec(spec: AgentSpec): void {
   const body = stableStringify(normalizeAgentSpec(spec));
   if (body.length > MAX_CONSTRUCTION_INPUT_BYTES || containsSensitiveMaterial(body)) {
-    invalid('unsafe construction AgentSpec');
+    invalid('构建 AgentSpec 不安全。');
   }
 }
 
@@ -215,26 +215,26 @@ function validateGitSource(source: Extract<ConstructionSource, { kind: 'git' }>[
     source.repositoryUrl.length > 2048 ||
     source.subdirectory.length > MAX_RESOLUTION_PATH_BYTES
   ) {
-    invalid('git source string boundary');
+    invalid('Git 来源字符串超出边界。');
   }
   let url: URL;
   try {
     url = new URL(source.repositoryUrl.trim());
   } catch {
-    return invalid('git repository URL');
+    return invalid('Git 仓库 URL 无效。');
   }
-  if (url.username !== '' || url.password !== '') invalid('git repository URL credentials');
-  if (url.protocol !== 'https:') invalid('git repository URL scheme');
-  if (url.search !== '' || url.hash !== '') invalid('git repository URL');
+  if (url.username !== '' || url.password !== '') invalid('Git 仓库 URL 不能包含凭据。');
+  if (url.protocol !== 'https:') invalid('Git 仓库 URL 必须使用 https。');
+  if (url.search !== '' || url.hash !== '') invalid('Git 仓库 URL 无效。');
   if (
     !GIT_COMMIT_PATTERN.test(source.commitSha) ||
     source.commitSha.length > 256 ||
     hasControl(source.commitSha) ||
     containsSensitiveMaterial(source.commitSha)
   ) {
-    invalid('unsafe git commit identity');
+    invalid('Git 提交标识不安全。');
   }
-  if (!safeRelativePath(source.subdirectory, true)) invalid('git source path');
+  if (!safeRelativePath(source.subdirectory, true)) invalid('Git 来源路径无效。');
   if (source.buildPlan !== undefined) artifactBuildPlanDigest(source.buildPlan);
   if (source.manifest !== undefined) assertUncheckedSpec(source.manifest);
 }
@@ -256,14 +256,14 @@ function validateOciSource(source: Extract<ConstructionSource, { kind: 'oci' }>[
     reference.includes('://') ||
     atCount !== 1
   ) {
-    invalid('unsafe OCI reference');
+    invalid('OCI 引用不安全。');
   }
   const at = reference.indexOf('@');
   const name = reference.slice(0, at);
   const suffix = reference.slice(at + 1);
   const nameTail = name.slice(name.lastIndexOf('/') + 1);
   if (nameTail.includes(':') || !isValidDigest(suffix)) {
-    invalid('unsafe OCI reference identity');
+    invalid('OCI 引用标识不安全。');
   }
   const inputReference = source.inputReference.trim();
   if (inputReference !== '') {
@@ -279,26 +279,26 @@ function validateOciSource(source: Extract<ConstructionSource, { kind: 'oci' }>[
   switch (normalizedAcquisition(source.acquisition)) {
     case 'registry':
       if (!registryQualifiedOciName(name)) {
-        invalid('registry OCI source requires a qualified repository');
+        invalid('仓库 OCI 来源需要限定仓库名。');
       }
       if (
         inputReference !== '' &&
         (!SAFE_OCI_REFERENCE_PATTERN.test(inputReference) || inputReference.includes('://'))
       ) {
-        invalid('unsafe registry input reference');
+        invalid('仓库输入引用不安全。');
       }
       break;
     case 'local-daemon':
     case 'docker-archive':
       if (source.registryAuthenticationRequired) {
-        invalid('local OCI source cannot require registry authentication');
+        invalid('本地 OCI 来源不能要求仓库认证。');
       }
       if (
         inputReference !== '' &&
         source.acquisition === 'local-daemon' &&
         (!SAFE_OCI_REFERENCE_PATTERN.test(inputReference) || inputReference.includes('://'))
       ) {
-        invalid('unsafe local image input reference');
+        invalid('本地镜像输入引用不安全。');
       }
       if (
         inputReference !== '' &&
@@ -308,20 +308,20 @@ function validateOciSource(source: Extract<ConstructionSource, { kind: 'oci' }>[
           inputReference === '.' ||
           inputReference === '..')
       ) {
-        invalid('unsafe archive input reference');
+        invalid('归档输入引用不安全。');
       }
       break;
     default:
-      invalid('OCI acquisition identity');
+      invalid('OCI 获取标识无效。');
   }
   const draftDigest = source.manifestDraftDigest.trim();
-  if (draftDigest !== '' && !isValidDigest(draftDigest)) invalid('unsafe manifest draft digest');
+  if (draftDigest !== '' && !isValidDigest(draftDigest)) invalid('清单草稿摘要不安全。');
   if (source.manifest !== undefined) assertUncheckedSpec(source.manifest);
 }
 
 export function validateConstructionSource(source: ConstructionSource): void {
   const expected = sourceVersionForKind(source.kind);
-  if (expected === null || source.version !== expected) invalid('construction source version');
+  if (expected === null || source.version !== expected) invalid('构建来源版本无效。');
   switch (source.kind) {
     case 'native':
       validateConstructionSpec(source.native.spec);
@@ -334,7 +334,7 @@ export function validateConstructionSource(source: ConstructionSource): void {
       return;
     case 'template':
       if (!isValidDigest(source.template.revisionDigest)) {
-        invalid('template revision digest');
+        invalid('模板修订版本摘要无效。');
       }
       validateConstructionSpec(source.template.spec);
       return;
@@ -381,15 +381,15 @@ const encodeSpecWire = (canonicalJson: string): { canonical: string } => ({
 });
 
 function decodeSpecWire(wire: { canonical: string }): string {
-  if (wire.canonical === '') invalid('construction AgentSpec');
+  if (wire.canonical === '') invalid('构建 AgentSpec 无效。');
   // Go rejects malformed base64; Node's Buffer.from tolerates it, so gate
   // the alphabet explicitly to keep the round-trip strict.
   if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(wire.canonical)) {
-    invalid('construction AgentSpec encoding');
+    invalid('构建 AgentSpec 编码无效。');
   }
   const body = Buffer.from(wire.canonical, 'base64').toString('utf8');
   if (body.length === 0 || body.length > MAX_CONSTRUCTION_INPUT_BYTES) {
-    invalid('construction AgentSpec size');
+    invalid('构建 AgentSpec 大小超出限制。');
   }
   return body;
 }
@@ -400,7 +400,7 @@ const strictSpecFromWire = (wire: { canonical: string }): AgentSpec => {
   try {
     parsed = JSON.parse(body);
   } catch {
-    invalid('decode construction AgentSpec');
+    invalid('无法解码构建 AgentSpec。');
   }
   const spec = agentSpecSchema.parse(parsed);
   validateConstructionSpec(spec);
@@ -409,12 +409,12 @@ const strictSpecFromWire = (wire: { canonical: string }): AgentSpec => {
 
 const uncheckedSpecFromWire = (wire: { canonical: string }): AgentSpec => {
   const body = decodeSpecWire(wire);
-  if (containsSensitiveMaterial(body)) invalid('unsafe construction AgentSpec');
+  if (containsSensitiveMaterial(body)) invalid('构建 AgentSpec 不安全。');
   let parsed: unknown;
   try {
     parsed = JSON.parse(body);
   } catch {
-    invalid('decode construction AgentSpec');
+    invalid('无法解码构建 AgentSpec。');
   }
   const spec = agentSpecSchema.parse(parsed);
   assertUncheckedSpec(spec);
@@ -426,7 +426,7 @@ function sourceToWire(source: ConstructionSource): Record<string, unknown> {
   switch (source.kind) {
     case 'native': {
       const canonical = canonicalizeSpec(source.native.spec);
-      if (containsSensitiveMaterial(canonical.json)) invalid('unsafe construction AgentSpec');
+      if (containsSensitiveMaterial(canonical.json)) invalid('构建 AgentSpec 不安全。');
       wire['native'] = { spec: encodeSpecWire(canonical.json) };
       break;
     }
@@ -468,7 +468,7 @@ function sourceToWire(source: ConstructionSource): Record<string, unknown> {
     }
     case 'template': {
       const canonical = canonicalizeSpec(source.template.spec);
-      if (containsSensitiveMaterial(canonical.json)) invalid('unsafe construction AgentSpec');
+      if (containsSensitiveMaterial(canonical.json)) invalid('构建 AgentSpec 不安全。');
       wire['template'] = {
         revisionDigest: source.template.revisionDigest,
         spec: encodeSpecWire(canonical.json)
@@ -492,7 +492,7 @@ export function marshalConstructionSource(source: ConstructionSource): string {
 /** Legacy UnmarshalConstructionSource: strict keys, validate, size gate. */
 export function unmarshalConstructionSource(body: string): ConstructionSource {
   if (body.length === 0 || body.length > MAX_CONSTRUCTION_INPUT_BYTES) {
-    invalid('construction source size');
+    invalid('构建来源大小无效。');
   }
   let parsed: unknown;
   try {
@@ -504,7 +504,7 @@ export function unmarshalConstructionSource(body: string): ConstructionSource {
   const payloads = [wire.native, wire.git, wire.oci, wire.template].filter(
     (payload) => payload !== undefined
   ).length;
-  if (payloads !== 1) invalid('construction source requires exactly one payload');
+  if (payloads !== 1) invalid('构建来源必须且只能包含一个载荷。');
 
   const source: ConstructionSource = ((): ConstructionSource => {
     if (wire.native !== undefined) {
@@ -566,7 +566,7 @@ export function unmarshalConstructionSource(body: string): ConstructionSource {
         }
       };
     }
-    return invalid('construction source requires exactly one payload');
+    return invalid('构建来源必须且只能包含一个载荷。');
   })();
   validateConstructionSource(source);
   return source;
@@ -655,7 +655,7 @@ export function newConstructionRun(
   now: Date
 ): ConstructionRun {
   if ([id, tenantId, agentId, actor].some((value) => value.trim() === '')) {
-    invalid('construction run identity fields are required');
+    invalid('缺少构建任务标识字段。');
   }
   return {
     id: id.trim(),
@@ -703,9 +703,9 @@ export function newConstructionInput(
   now: Date
 ): ConstructionInput {
   if ([id, run.tenantId, run.id, run.agentId, actor].some((value) => value.trim() === '')) {
-    invalid('construction input identity fields are required');
+    invalid('缺少构建输入标识字段。');
   }
-  if (baseDraftVersion <= 0) invalid('base draft version');
+  if (baseDraftVersion <= 0) invalid('基础草稿版本无效。');
   const body = marshalConstructionSource(source);
   const immutableSource = unmarshalConstructionSource(body);
   return {
@@ -779,7 +779,7 @@ export function newResolutionItem(
   if (
     [id, tenantId, runId, code, path, sourceElementId, message].some((value) => value.trim() === '')
   ) {
-    invalid('resolution item identity fields are required');
+    invalid('缺少解析项标识字段。');
   }
   if (
     code.length > MAX_RESOLUTION_CODE_BYTES ||
@@ -794,7 +794,7 @@ export function newResolutionItem(
     containsSensitiveMaterial(sourceElementId) ||
     containsSensitiveMaterial(message)
   ) {
-    invalid('unsafe resolution item');
+    invalid('解析项不安全。');
   }
   return {
     id: id.trim(),
@@ -839,7 +839,7 @@ export interface ConstructionStepEvidence {
 }
 
 export function validateConstructionReasonCodes(codes: readonly string[]): void {
-  if (codes.length > 256) invalid('too many construction reason codes');
+  if (codes.length > 256) invalid('构建原因码过多。');
   for (const code of codes) {
     validatePersistedText(code, MAX_RESOLUTION_CODE_BYTES, true, true);
   }
@@ -848,17 +848,17 @@ export function validateConstructionReasonCodes(codes: readonly string[]): void 
 /** Legacy ValidateConstructionStepEvidence. */
 export function validateConstructionStepEvidence(step: ConstructionStepEvidence): void {
   if ([step.tenantId, step.id, step.runId].some((value) => value.trim() === '')) {
-    invalid('construction step identity fields are required');
+    invalid('缺少构建步骤标识字段。');
   }
-  if (!CONSTRUCTION_STATUSES.includes(step.stage)) invalid('construction step stage');
-  if (!CONSTRUCTION_STEP_OUTCOMES.includes(step.outcome)) invalid('construction step outcome');
+  if (!CONSTRUCTION_STATUSES.includes(step.stage)) invalid('构建步骤阶段无效。');
+  if (!CONSTRUCTION_STEP_OUTCOMES.includes(step.outcome)) invalid('构建步骤结果无效。');
   if (
     step.attempt <= 0 ||
     step.fenceToken <= 0 ||
     !isValidDigest(step.inputDigest) ||
     !isValidDigest(step.outputDigest)
   ) {
-    invalid('construction step evidence');
+    invalid('构建步骤证据无效。');
   }
   validateConstructionReasonCodes(step.reasonCodes);
 }
@@ -872,7 +872,7 @@ function validateConversionReportItem(item: ConversionDiagnostic): void {
 
 /** Legacy ValidateConversionReport. */
 export function validateConversionReport(report: ConversionReport): void {
-  if (!SOURCE_KINDS.includes(report.adapterKind)) invalid('conversion report adapter kind');
+  if (!SOURCE_KINDS.includes(report.adapterKind)) invalid('转换报告适配器类型无效。');
   validatePersistedText(report.adapterVersion, 128, true, false);
   for (const diagnostic of report.diagnostics) validateConversionReportItem(diagnostic);
   for (const transformation of report.transformations) validateConversionReportItem(transformation);
@@ -929,11 +929,11 @@ export function newSourceSnapshot(
   now: Date
 ): SourceSnapshot {
   if ([id, tenantId, agentId, actor].some((value) => value.trim() === '')) {
-    invalid('source snapshot identity fields are required');
+    invalid('缺少来源快照标识字段。');
   }
-  if (sourceVersionForKind(sourceKind) !== sourceVersion) invalid('source snapshot version');
+  if (sourceVersionForKind(sourceKind) !== sourceVersion) invalid('来源快照版本无效。');
   if (!isValidDigest(provenanceDigest) || !isValidDigest(contentDigest)) {
-    invalid('source snapshot digest');
+    invalid('来源快照摘要无效。');
   }
   validateConstructionReasonCodes(diagnosticCodes);
   return {
@@ -1072,23 +1072,23 @@ export function validateArtifactRevision(revision: ArtifactRevision): void {
       (value) => value.trim() === ''
     )
   ) {
-    invalid('artifact revision identity fields are required');
+    invalid('缺少产物修订版本标识字段。');
   }
   if (
     revision.sourceKind !== 'native' &&
     revision.sourceKind !== 'git' &&
     revision.sourceKind !== 'oci'
   ) {
-    invalid('artifact source kind');
+    invalid('产物来源类型无效。');
   }
   if (revision.sourceKind === 'git' && !GIT_COMMIT_PATTERN.test(revision.sourceRevision)) {
-    invalid('artifact git source revision');
+    invalid('产物 Git 来源修订版本无效。');
   }
   if (
     (revision.sourceKind === 'oci' || revision.sourceKind === 'native') &&
     !isValidDigest(revision.sourceRevision)
   ) {
-    invalid('artifact OCI source revision');
+    invalid('产物 OCI 来源修订版本无效。');
   }
   if (revision.sourceKind === 'native') {
     if (
@@ -1097,9 +1097,8 @@ export function validateArtifactRevision(revision: ArtifactRevision): void {
         nativeArtifactByteLimit(revision.builderIdentity) ||
       sha256(revision.nativeBundle) !== revision.artifactDigest
     )
-      invalid('native artifact bytes');
-  } else if (revision.nativeBundle !== undefined)
-    invalid('external artifact contains native bytes');
+      invalid('原生产物字节无效。');
+  } else if (revision.nativeBundle !== undefined) invalid('外部产物包含原生字节。');
   if (
     !isValidDigest(revision.sourceDigest) ||
     !isValidDigest(revision.buildRequestDigest) ||
@@ -1110,14 +1109,14 @@ export function validateArtifactRevision(revision: ArtifactRevision): void {
     !isValidDigest(revision.revisionDigest) ||
     !evidenceValid(revision.evidence)
   ) {
-    invalid('artifact revision digest');
+    invalid('产物修订版本摘要无效。');
   }
   if (
     !OCI_DIGEST_PATTERN.test(revision.artifactReference) ||
     revision.artifactReference.slice(revision.artifactReference.indexOf('@') + 1) !==
       revision.artifactDigest
   ) {
-    invalid('artifact reference identity');
+    invalid('产物引用标识无效。');
   }
   if (
     revision.runtimeManifest.length === 0 ||
@@ -1125,7 +1124,7 @@ export function validateArtifactRevision(revision: ArtifactRevision): void {
     containsSensitiveMaterial(revision.runtimeManifest) ||
     sha256(revision.runtimeManifest) !== revision.manifestDigest
   ) {
-    invalid('artifact runtime manifest');
+    invalid('产物运行时清单无效。');
   }
   if (
     revision.policyRevision.trim().length === 0 ||
@@ -1133,7 +1132,7 @@ export function validateArtifactRevision(revision: ArtifactRevision): void {
     revision.builderIdentity.trim().length === 0 ||
     revision.builderIdentity.length > 256
   ) {
-    invalid('artifact revision policy identity');
+    invalid('产物修订版本策略标识无效。');
   }
 }
 
@@ -1172,18 +1171,18 @@ export function pinArtifactRevision(
   revision: ArtifactRevision
 ): SourceConversion {
   if (!artifactSupplyChainPending(conversion) || !isValidDigest(revision.revisionDigest)) {
-    invalid('artifact supply chain is not pending');
+    invalid('产物供应链状态不是待定。');
   }
   const spec = normalizeAgentSpec(structuredClone(conversion.spec));
   let artifactIndex = -1;
   let artifactId = '';
   spec.dependencyRequirements.forEach((dependency, index) => {
     if (dependency.kind !== 'artifact') return;
-    if (artifactIndex !== -1) invalid('multiple artifact dependencies');
+    if (artifactIndex !== -1) invalid('存在多个产物依赖。');
     artifactIndex = index;
     artifactId = dependency.id;
   });
-  if (artifactIndex === -1 || artifactId.trim() === '') invalid('artifact dependency missing');
+  if (artifactIndex === -1 || artifactId.trim() === '') invalid('缺少产物依赖。');
   const pinned = spec.dependencyRequirements.map((dependency, index) =>
     index === artifactIndex
       ? { ...dependency, revisionDigest: revision.revisionDigest }
@@ -1200,7 +1199,7 @@ export function pinArtifactRevision(
         code: 'artifact_revision_pinned',
         path: `/dependencyRequirements/${artifactId}/revisionDigest`,
         sourceElementId: 'artifact',
-        message: 'Executable artifact is pinned to an immutable ArtifactRevision.'
+        message: '可执行产物已固定到不可变的产物修订版本。'
       }
     ],
     diagnostics: conversion.report.diagnostics
@@ -1266,7 +1265,7 @@ export function newCandidateArtifactBinding(
     binding.agentId !== revision.agentId ||
     !isValidDigest(binding.artifactRevisionDigest)
   ) {
-    invalid('candidate artifact binding');
+    invalid('候选版本产物绑定无效。');
   }
   return binding;
 }

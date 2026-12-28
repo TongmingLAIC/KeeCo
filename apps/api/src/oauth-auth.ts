@@ -37,7 +37,7 @@ export function registerOAuthAuthRoutes(
     return reply.code(503).send({
       error: {
         code: 'email_otp_unavailable',
-        message: 'Email OTP requires the SMTP adapter; none is composed on this deployment.',
+        message: '邮箱验证码登录需要 SMTP 适配器，当前部署未组合该适配器。',
         requestId: _request.id
       }
     });
@@ -47,7 +47,7 @@ export function registerOAuthAuthRoutes(
     return reply.code(503).send({
       error: {
         code: 'email_otp_unavailable',
-        message: 'Email OTP requires the SMTP adapter; none is composed on this deployment.',
+        message: '邮箱验证码登录需要 SMTP 适配器，当前部署未组合该适配器。',
         requestId: _request.id
       }
     });
@@ -58,7 +58,7 @@ export function registerOAuthAuthRoutes(
     return reply.code(503).send({
       error: {
         code: 'password_reset_unavailable',
-        message: 'Password reset requires the SMTP adapter; none is composed on this deployment.',
+        message: '密码重置需要 SMTP 适配器，当前部署未组合该适配器。',
         requestId: _request.id
       }
     });

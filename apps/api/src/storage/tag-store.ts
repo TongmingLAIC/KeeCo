@@ -83,7 +83,7 @@ const SEARCHED = [
   'CAST(i18n AS TEXT)'
 ];
 
-const notFound = () => new TagsError('not_found', 'tag_not_found', 'Tag does not exist.');
+const notFound = () => new TagsError('not_found', 'tag_not_found', '标签不存在。');
 
 const toTag = (row: Record<string, EngineValue>): Tag => ({
   id: String(row['id']),

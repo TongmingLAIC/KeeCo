@@ -39,7 +39,7 @@ export class HeldBrowserDrag {
   }
 
   private check() {
-    if (this.cleanup || !this.current()) throw new Error('target_changed: drag interrupted');
+    if (this.cleanup || !this.current()) throw new Error('target_changed: 拖拽被中断');
   }
 
   async press() {

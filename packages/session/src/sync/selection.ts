@@ -57,7 +57,7 @@ const sortedUnique = (values: readonly string[]): readonly string[] => {
   const unique = new Set<string>();
   for (const value of values) {
     if (typeof value !== 'string' || value.length === 0)
-      throw new SyncError('sync_scope_mismatch', 400, 'Selection ids must be non-empty strings');
+      throw new SyncError('sync_scope_mismatch', 400, '选择范围中的标识必须是非空字符串。');
     unique.add(value);
   }
   return Object.freeze([...unique].sort());
@@ -75,17 +75,9 @@ export function normalizeSyncSelection(
   if (selection === undefined) return NONE;
 
   if (selection.resourceIds !== undefined && !supported.resourceId)
-    throw new SyncError(
-      'sync_scope_mismatch',
-      400,
-      'This resource kind does not support an id allow-list'
-    );
+    throw new SyncError('sync_scope_mismatch', 400, '此资源类型不支持标识白名单。');
   if (selection.workspaceIds !== undefined && !supported.workspace)
-    throw new SyncError(
-      'sync_scope_mismatch',
-      400,
-      'This resource kind does not support a workspace/project allow-list'
-    );
+    throw new SyncError('sync_scope_mismatch', 400, '此资源类型不支持工作区或项目白名单。');
 
   const resourceIds =
     selection.resourceIds === undefined ? null : sortedUnique(selection.resourceIds);
@@ -96,11 +88,7 @@ export function normalizeSyncSelection(
   if (selection.since !== undefined) {
     const parsed = Date.parse(selection.since);
     if (!Number.isFinite(parsed))
-      throw new SyncError(
-        'sync_scope_mismatch',
-        400,
-        'Selection since must be an ISO-8601 instant'
-      );
+      throw new SyncError('sync_scope_mismatch', 400, '选择的 since 必须是 ISO-8601 时间点。');
     sinceMs = parsed;
   }
 
@@ -159,11 +147,7 @@ export function appendSelection(
   if (selection.resourceIds !== null) allowList(columns.id, selection.resourceIds);
   if (selection.workspaceIds !== null) {
     if (columns.workspace === undefined)
-      throw new SyncError(
-        'sync_scope_mismatch',
-        400,
-        'This resource kind does not support a workspace/project allow-list'
-      );
+      throw new SyncError('sync_scope_mismatch', 400, '此资源类型不支持工作区或项目白名单。');
     allowList(columns.workspace, selection.workspaceIds);
   }
   if (selection.sinceMs !== null)

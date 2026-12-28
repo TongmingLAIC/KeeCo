@@ -36,10 +36,9 @@ export function nativeSkillAuthor(principal: Principal, tenantId: string, actor:
     principal.scope.tenantId !== tenantId ||
     principal.scope.userId !== actor
   )
-    throw new SkillError('skill_forbidden', 'Authenticated Skill author scope is required.');
+    throw new SkillError('skill_forbidden', '需要已认证的技能作者身份。');
   const id = principal.kind === 'account' ? principal.accountId : principal.ownerId;
-  if (!isEntityId(id))
-    throw new SkillError('skill_forbidden', 'Authoritative owner identity is required.');
+  if (!isEntityId(id)) throw new SkillError('skill_forbidden', '需要权威的所有者身份。');
   return { kind: principal.kind, id };
 }
 /** Exact supported native authoring contract. Other complete closures remain intact in
@@ -72,10 +71,7 @@ export function validateNativeSkill(manifest: SkillManifest) {
     Array.isArray(manifest) ||
     Object.keys(manifest).some((key) => !knownFields.has(key))
   )
-    throw new SkillError(
-      'invalid_manifest',
-      'Unknown Skill declarations cannot be dropped during native validation.'
-    );
+    throw new SkillError('invalid_manifest', '本机校验时不能丢弃未识别的技能声明。');
   // An inline entry must have no asset entry selector. Even an empty selector
   // changes the historical canonical digest wire, omitting the inline bytes.
   // Reject before compatibility routing; never change persisted legacy digests.
@@ -84,10 +80,7 @@ export function validateNativeSkill(manifest: SkillManifest) {
     manifest.instructionTemplate.trim() !== '' &&
     manifest.entry !== undefined
   )
-    throw new SkillError(
-      'invalid_manifest',
-      'Inline Skill instructions cannot also declare an asset entry.'
-    );
+    throw new SkillError('invalid_manifest', '内联技能指令不能同时声明资产入口。');
   const canonical = canonicalSkillManifest(manifest);
   if (
     ['nameZh', 'nameEn', 'descriptionZh', 'descriptionEn', 'originalText'].some(
@@ -104,7 +97,7 @@ export function validateNativeSkill(manifest: SkillManifest) {
   )
     throw new SkillError(
       'invalid_revision',
-      'This closure requires a complete supported native builder or verified external source.'
+      '此闭包需要完整受支持的本机构建器或已验证的外部来源。'
     );
   const entry = instructionAsset(canonical.manifest)!;
   return { ...canonical, entry };

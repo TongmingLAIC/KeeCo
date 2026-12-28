@@ -23,7 +23,7 @@ async function verifyPlannedSaves(
   runId: string,
   paths: readonly string[]
 ) {
-  if (!files) throw new HarnessError('Cannot confirm planned local saves.', 'DISPATCH_REFUSED');
+  if (!files) throw new HarnessError('无法确认已计划的本地保存。', 'DISPATCH_REFUSED');
   const revision = await files.currentFolderRevision(actor, rootId);
   const { rows } = await db.query(
     `SELECT json_extract(j.file_result,'$.path') AS path, json_extract(j.file_result,'$.digest') AS digest,

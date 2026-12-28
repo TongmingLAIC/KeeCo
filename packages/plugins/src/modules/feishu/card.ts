@@ -13,8 +13,7 @@ export interface FeishuCardV2 {
 }
 
 export function validateFeishuCardV2(value: unknown): FeishuCardV2 {
-  const invalid = () =>
-    new ChannelError('channel_outbound_invalid', 'Invalid Feishu JSON 2.0 card.');
+  const invalid = () => new ChannelError('channel_outbound_invalid', '飞书 JSON 2.0 卡片无效。');
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid();
   const card = value as Record<string, unknown>;
   const body = card['body'] as Record<string, unknown> | undefined;

@@ -303,7 +303,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
       },
       module: async (entry, binding, catalog) => {
         if (isDataSelection(entry.selection)) {
-          if (!d.localData) throw new Error('Data plugin unavailable');
+          if (!d.localData) throw new Error('数据插件暂不可用。');
           // Recheck current admission while loading the sealed release, never the new version.
           await d.localData.validateBinding(entry, binding.principal);
           return d.localData.registration(entry, binding);
@@ -318,7 +318,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
             entry.native.installationId
           );
           if (!owned || owned.generation.id !== entry.native.generationId)
-            throw new Error('Bundle generation unavailable');
+            throw new Error('Bundle 生成暂不可用。');
           return resolveSealedSessionModule(entry, d.runtime.composition, {
             bootstrap: d.runtime.harness
           });
@@ -332,7 +332,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
           (document) => document.sessionModule?.entryId === entry.entry.id
         );
         if (current?.sessionExecution?.version !== entry.version)
-          throw new Error('Sealed Cordis module is unavailable');
+          throw new Error('封存的 Cordis 模块暂不可用。');
         return registration;
       },
       guard: withLocalBindingCommitGuard,
@@ -504,7 +504,7 @@ export async function composeRunRouting(
         instructionsFor: async (binding, context) => {
           await runs.agent();
           if (!d.localBindingAuthority)
-            return { ok: false, reason: 'missing_service', message: 'Skill authority unavailable' };
+            return { ok: false, reason: 'missing_service', message: '技能授权服务暂不可用。' };
           return d.localBindingAuthority.instructionsFor(binding, context);
         }
       },

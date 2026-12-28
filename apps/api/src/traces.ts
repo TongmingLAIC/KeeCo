@@ -38,7 +38,7 @@ export interface TraceRouteOptions {
 
 function unauthenticated(request: FastifyRequest, reply: FastifyReply) {
   return reply.code(401).send({
-    error: { code: 'E100002', message: 'Authentication required', requestId: request.id }
+    error: { code: 'E100002', message: '请先登录。', requestId: request.id }
   });
 }
 
@@ -124,7 +124,7 @@ export function registerTraceRoutes(app: FastifyInstance, options: TraceRouteOpt
         return reply.code(400).send({
           error: {
             code: 'E100400',
-            message: 'requestId is required',
+            message: '缺少请求标识。',
             requestId: request.id
           }
         });
@@ -137,7 +137,7 @@ export function registerTraceRoutes(app: FastifyInstance, options: TraceRouteOpt
       );
       if (!trace) {
         return reply.code(404).send({
-          error: { code: 'E100404', message: 'Request trace not found', requestId: request.id }
+          error: { code: 'E100404', message: '未找到该请求追踪记录。', requestId: request.id }
         });
       }
       return reply.send(trace);
@@ -152,7 +152,7 @@ export function registerTraceRoutes(app: FastifyInstance, options: TraceRouteOpt
     const requestId = query['requestId'];
     if (!requestId) {
       return reply.code(400).send({
-        error: { code: 'E100400', message: 'requestId is required', requestId: request.id }
+        error: { code: 'E100400', message: '缺少请求标识。', requestId: request.id }
       });
     }
     // Only legacy cold-archived traces carry a real capture summary (keeco's
@@ -203,7 +203,7 @@ export function registerTraceRoutes(app: FastifyInstance, options: TraceRouteOpt
       return reply.code(409).send({
         error: {
           code: 'E100409',
-          message: 'Trace archiving is not configured (traces.archive is null)',
+          message: '尚未配置请求追踪归档服务。',
           requestId: request.id
         }
       });

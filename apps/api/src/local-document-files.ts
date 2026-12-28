@@ -514,7 +514,7 @@ export async function mountLocalDocumentFiles(input: {
     const { templates } = mounted;
     const parsed = parseInvocation(operation, JSON.stringify(args));
     if (!['listtemplates', 'listthemes', 'listbrands'].includes(operation))
-      throw new OfficeServiceError('permission_denied', 'Unsupported catalog history read');
+      throw new OfficeServiceError('permission_denied', '不支持读取该目录历史。');
     const validate = async () => {
       requireOffice();
     };

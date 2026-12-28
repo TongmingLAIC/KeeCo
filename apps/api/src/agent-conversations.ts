@@ -41,7 +41,7 @@ export function registerAgentConvRoutes(
     const actor = resolveActor(request);
     if (!actor) {
       reply.code(401).send({
-        error: { code: 'authentication_required', message: 'Authentication is required.' }
+        error: { code: 'authentication_required', message: '请先登录。' }
       });
       return null;
     }
@@ -54,7 +54,7 @@ export function registerAgentConvRoutes(
     return reply.code(410).send({
       error: {
         code: 'legacy_conversation_read_only',
-        message: 'Legacy conversations are read-only. Start new work in a Session.'
+        message: '旧版会话为只读状态，请在会话中开始新的工作。'
       }
     });
   };
@@ -100,9 +100,7 @@ export function registerAgentConvRoutes(
       )
     ).rows[0];
     if (!row)
-      return reply
-        .code(404)
-        .send({ error: { code: 'not_found', message: 'Conversation not found.' } });
+      return reply.code(404).send({ error: { code: 'not_found', message: '未找到该会话。' } });
     const offset = offsetFor(request, reply);
     if (offset === null) return reply;
     const messages = await pool.query<QueryResultRow>(

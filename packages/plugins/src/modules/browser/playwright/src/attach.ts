@@ -67,7 +67,7 @@ export async function attachRegisteredBrowser(input: {
     // Disconnect before refusing — never leave a dangling connection.
     await browser.close().catch(() => undefined);
     throw new Error(
-      `capability_unavailable: attached browser at ${input.endpoint.ref} exposes no default context`
+      `capability_unavailable: 位于 ${input.endpoint.ref} 的已附加浏览器没有默认上下文`
     );
   }
   input.signal?.throwIfAborted();

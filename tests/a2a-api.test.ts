@@ -1732,7 +1732,7 @@ describe('P25b production A2A adapter: approved peers as persistent scope facts'
         origin: 'https://moved.example.com',
         scope
       })
-    ).rejects.toThrow(/pinned to the approved origin/);
+    ).rejects.toThrow(/固定为已批准的来源/);
     // Reference drift: an approval updated to a new credential invalidates
     // the old decryption path.
     await approvals.updatePeer({
@@ -1749,7 +1749,7 @@ describe('P25b production A2A adapter: approved peers as persistent scope facts'
         origin: 'https://approved.example.com',
         scope
       })
-    ).rejects.toThrow(/no longer matches/);
+    ).rejects.toThrow(/不再匹配/);
     // Foreign scope: no approval, no decryption.
     await expect(
       ok.resolveHeaders({
@@ -1758,7 +1758,7 @@ describe('P25b production A2A adapter: approved peers as persistent scope facts'
         origin: 'https://approved.example.com',
         scope: { tenantId: 'other', workspaceId: 'default' }
       })
-    ).rejects.toThrow(/no live approval/);
+    ).rejects.toThrow(/没有有效的审批/);
     // Missing unseal port (P01c pending): fail closed, never empty headers.
     const sealed = scopeAwarePeerCredentials({
       peerApprovals: approvals,
@@ -1771,7 +1771,7 @@ describe('P25b production A2A adapter: approved peers as persistent scope facts'
         origin: 'https://approved.example.com',
         scope
       })
-    ).rejects.toThrow(/fail closed/);
+    ).rejects.toThrow(/拒绝使用/);
     // Revocation kills the path even with a live unseal port.
     await approvals.revokePeer({
       peerId: 'peer-1',
@@ -1786,7 +1786,7 @@ describe('P25b production A2A adapter: approved peers as persistent scope facts'
         origin: 'https://approved.example.com',
         scope
       })
-    ).rejects.toThrow(/no live approval/);
+    ).rejects.toThrow(/没有有效的审批/);
   });
 
   it('the production factory refuses activation without its required dependencies', () => {
@@ -1806,7 +1806,7 @@ describe('P25b production A2A adapter: approved peers as persistent scope facts'
         },
         { baseUrl: 'http://127.0.0.1:1/a2a', cookieName: COOKIE_NAME }
       )
-    ).toThrow(/missing deps: identity, lifecycle, runService/);
+    ).toThrow(/缺少依赖：identity, lifecycle, runService/);
     // All dependencies present but no cookie name: still refuses — the
     // session credential source is not optional production config.
     expect(() =>
@@ -1822,7 +1822,7 @@ describe('P25b production A2A adapter: approved peers as persistent scope facts'
         },
         { baseUrl: 'http://127.0.0.1:1/a2a', cookieName: '' }
       )
-    ).toThrow(/cookieName is required/);
+    ).toThrow(/需要提供 cookieName/);
   });
 });
 
@@ -1884,7 +1884,7 @@ describe('P25b production A2A adapter: encrypted outbound peer credentials (revi
           peerId: 'peer-cred-1',
           headers: { authorization: 'Bearer nope' }
         })
-      ).rejects.toThrow(/refused for this subject/);
+      ).rejects.toThrow(/已被此主体拒绝/);
       // A service subject is refused the same way — honest kinds only.
       await expect(
         h.peerCredentials.configure({
@@ -1892,7 +1892,7 @@ describe('P25b production A2A adapter: encrypted outbound peer credentials (revi
           peerId: 'peer-cred-1',
           headers: { authorization: 'Bearer nope' }
         })
-      ).rejects.toThrow(/refused for this subject/);
+      ).rejects.toThrow(/已被此主体拒绝/);
       // No live approval for the peer: nothing to configure, fail closed.
       await expect(
         h.peerCredentials.configure({
@@ -1900,7 +1900,7 @@ describe('P25b production A2A adapter: encrypted outbound peer credentials (revi
           peerId: 'peer-never-approved',
           headers: { authorization: 'Bearer nope' }
         })
-      ).rejects.toThrow(/no live approval/);
+      ).rejects.toThrow(/没有有效的审批/);
 
       // CONFIGURE v1: the header set is sealed into the vault under the
       // revision-1 AAD binding and the approval is linked to the reference.
@@ -2042,7 +2042,7 @@ describe('P25b production A2A adapter: encrypted outbound peer credentials (revi
           peerId: 'peer-cred-1',
           headers: { authorization: 'Bearer peer-secret-v4' }
         })
-      ).rejects.toThrow(/refused for this subject/);
+      ).rejects.toThrow(/已被此主体拒绝/);
     } finally {
       await h.close();
     }
@@ -2122,7 +2122,7 @@ describe('P25b production A2A adapter: encrypted outbound peer credentials (revi
         authority: undefined as unknown as never,
         scope: SCOPE
       })
-    ).toThrow(/missing deps: vault, box, authority/);
+    ).toThrow(/缺少依赖：vault, box, authority/);
   });
 });
 

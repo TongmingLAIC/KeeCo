@@ -16,7 +16,6 @@ export type SkillImportedSource = z.infer<typeof skillImportedSourceSchema>;
 export function readSkillImportedSource(value: unknown): SkillImportedSource | null {
   if (value === undefined || value === null) return null;
   const parsed = skillImportedSourceSchema.safeParse(value);
-  if (!parsed.success)
-    throw new SkillError('invalid_revision', 'Skill import provenance is invalid');
+  if (!parsed.success) throw new SkillError('invalid_revision', '技能导入来源信息无效。');
   return parsed.data;
 }

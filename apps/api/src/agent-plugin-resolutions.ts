@@ -101,10 +101,7 @@ function toResolutionView(resolution: PluginResolutionRecord) {
 function toSelectionInputs(body: unknown): PluginProviderSelectionInput[] {
   const selections = (body as { selections?: unknown } | null)?.selections;
   if (!Array.isArray(selections))
-    throw new AgentPlatformError(
-      'plugin_provider_selection_invalid',
-      'Plugin provider selection is invalid.'
-    );
+    throw new AgentPlatformError('plugin_provider_selection_invalid', '插件提供方选择无效。');
   return selections.map((entry) => {
     const value = entry as {
       bindingId?: unknown;
@@ -215,7 +212,7 @@ function verifyAgainstLiveCapabilities(
     if (missing.length > 0)
       return {
         code: 'plugin_operation_not_available',
-        message: `plugin ${record.pluginKey} operations ${missing.join('/')} are not exposed by the live capability view; resolution refused`
+        message: `插件 ${record.pluginKey} 的操作 ${missing.join('/')} 未在实时能力视图中暴露，已拒绝解析。`
       };
   }
   return null;

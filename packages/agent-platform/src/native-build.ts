@@ -62,17 +62,14 @@ function compileNativeDeclarationV1(
     draft.agentId !== command.agentId ||
     !command.actor.trim()
   )
-    throw new AgentPlatformError('agent_invalid', 'native build identity mismatch');
+    throw new AgentPlatformError('agent_invalid', '原生构建标识不匹配。');
   if (draft.version !== command.expectedDraftVersion)
-    throw new AgentPlatformError('agent_version_conflict', 'draft changed before build');
+    throw new AgentPlatformError('agent_version_conflict', '构建前草稿已变化。');
   let source;
   try {
     source = canonicalizeSpec(draft.spec);
   } catch {
-    throw new AgentPlatformError(
-      'agent_spec_not_valid',
-      'draft contains structural validation errors'
-    );
+    throw new AgentPlatformError('agent_spec_not_valid', '草稿包含结构校验错误。');
   }
   const spec = parseAgentSpec(JSON.parse(source.json));
   if (
@@ -82,7 +79,7 @@ function compileNativeDeclarationV1(
   )
     throw new AgentPlatformError(
       'native_build_artifact_conflict',
-      'native declarations cannot contain an external artifact or use the reserved native bundle dependency'
+      '原生声明不能包含外部产物或使用保留的原生包依赖。'
     );
   const conformance: string[] = [];
   if (spec.graph.nodes.length > 0) conformance.push('agent_graph_unsupported');
@@ -132,10 +129,7 @@ function compileNativeDeclarationV1(
     reports
   });
   if (Buffer.byteLength(nativeBundle, 'utf8') > NATIVE_BUNDLE_MAX_BYTES)
-    throw new AgentPlatformError(
-      'native_build_too_large',
-      'native declaration bundle exceeds 2 MiB'
-    );
+    throw new AgentPlatformError('native_build_too_large', '原生声明包超过 2 MiB。');
   const artifactDigest = hash(nativeBundle);
   const runtimeManifest = json({
     schema: NATIVE_BUILD_VERSION,
@@ -223,14 +217,12 @@ function compileNativeDeclarationV1(
  * graph artifacts cannot run on the agent loop, and each failed declaration
  * conformance check carries a reason code a publisher can act on. */
 const NATIVE_UNIMPLEMENTED_REASON_TEXT: Record<string, string> = {
-  agent_graph_unsupported: 'spec declares graph nodes outside a versioned graph definition',
-  native_execution_target_unsupported:
-    'spec requests a non-platform deployment target or sandbox provider',
-  native_state_contract_unsupported: 'spec declares state contract slots',
-  native_experience_unsupported: 'spec declares experience surfaces'
+  agent_graph_unsupported: '声明了带版本图定义之外的图节点',
+  native_execution_target_unsupported: '声明了非平台的部署目标或沙箱提供方',
+  native_state_contract_unsupported: '声明了状态契约槽位',
+  native_experience_unsupported: '声明了体验面'
 };
-const NATIVE_UNIMPLEMENTED_MESSAGE_PREFIX =
-  'native declaration requests runtime semantics that are not implemented';
+const NATIVE_UNIMPLEMENTED_MESSAGE_PREFIX = '本机运行时尚不支持当前声明中的这些能力';
 
 function describeUnimplementedNativeSemantics(
   version: unknown,
@@ -238,8 +230,7 @@ function describeUnimplementedNativeSemantics(
   checks: ArtifactRevision['inspectionChecks']
 ): string {
   const parts: string[] = [];
-  if (version === NATIVE_GRAPH_BUILD_VERSION)
-    parts.push('native graph plan artifacts are not executable on this runtime');
+  if (version === NATIVE_GRAPH_BUILD_VERSION) parts.push('原生图执行计划无法在当前运行时执行');
   const codes: string[] = [];
   const declared = reports?.conformance?.details?.reasonCodes;
   if (Array.isArray(declared))
@@ -252,11 +243,9 @@ function describeUnimplementedNativeSemantics(
   }
   for (const code of codes)
     parts.push(
-      `${code} (${NATIVE_UNIMPLEMENTED_REASON_TEXT[code] ?? 'the spec requests runtime semantics this host does not implement'})`
+      `${code} (${NATIVE_UNIMPLEMENTED_REASON_TEXT[code] ?? '当前声明请求了此宿主不支持的运行时语义'})`
     );
-  return parts.length
-    ? parts.join('; ')
-    : 'the spec requests runtime semantics this host does not implement';
+  return parts.length ? parts.join('; ') : '当前声明请求了此宿主不支持的运行时语义';
 }
 
 /** Recompute exact bytes, reports and source binding rather than trusting
@@ -268,17 +257,14 @@ export function verifyNativeCandidate(
 ): void {
   candidateWithValidatedSource(candidate);
   if (candidate.sourceEvidence && candidate.sourceEvidence.draftDigest !== artifact.sourceDigest)
-    throw new AgentPlatformError('native_artifact_invalid', 'native source binding changed');
+    throw new AgentPlatformError('native_artifact_invalid', '原生来源绑定已变化。');
   if (
     artifact.sourceKind !== 'native' ||
     !artifact.nativeBundle ||
     Buffer.byteLength(artifact.nativeBundle, 'utf8') >
       nativeArtifactByteLimit(artifact.builderIdentity)
   )
-    throw new AgentPlatformError(
-      'native_artifact_invalid',
-      'native declaration bytes missing or invalid'
-    );
+    throw new AgentPlatformError('native_artifact_invalid', '原生声明字节缺失或无效。');
   let spec: AgentSpec;
   let version: unknown;
   let bundleReports: { conformance?: { details?: { reasonCodes?: unknown } } } | undefined;
@@ -292,10 +278,10 @@ export function verifyNativeCandidate(
     spec = parseAgentSpec(bundle.spec);
     bundleReports = bundle.reports;
   } catch {
-    throw new AgentPlatformError('native_artifact_invalid', 'native declaration is not decodable');
+    throw new AgentPlatformError('native_artifact_invalid', '无法解码原生声明。');
   }
   if (version !== NATIVE_BUILD_VERSION && version !== NATIVE_GRAPH_BUILD_VERSION)
-    throw new AgentPlatformError('native_artifact_invalid', 'unsupported native artifact version');
+    throw new AgentPlatformError('native_artifact_invalid', '不支持的原生产物版本。');
   let expected: NativeBuildResult;
   try {
     const compile =
@@ -322,7 +308,7 @@ export function verifyNativeCandidate(
       }
     );
   } catch {
-    throw new AgentPlatformError('native_artifact_invalid', 'native declaration source is invalid');
+    throw new AgentPlatformError('native_artifact_invalid', '原生声明来源无效。');
   }
   if (
     artifact.tenantId !== candidate.tenantId ||
@@ -343,10 +329,7 @@ export function verifyNativeCandidate(
     json([...candidate.requiredSuites].sort()) !== json(expected.candidate.requiredSuites) ||
     canonicalizeSpec(candidate.canonicalSpec).digest !== expected.candidate.behaviorDigest
   )
-    throw new AgentPlatformError(
-      'native_artifact_invalid',
-      'native declaration bytes or candidate binding changed'
-    );
+    throw new AgentPlatformError('native_artifact_invalid', '原生声明字节或候选版本绑定已变化。');
   if (
     requireConformance &&
     (version === NATIVE_GRAPH_BUILD_VERSION ||
@@ -370,7 +353,7 @@ export function readNativeGraphPlan(
 ): GraphPlan {
   verifyNativeCandidate(candidate, artifact);
   if (artifact.builderIdentity !== NATIVE_GRAPH_BUILD_VERSION)
-    throw new AgentPlatformError('native_artifact_invalid', 'artifact is not a native graph plan');
+    throw new AgentPlatformError('native_artifact_invalid', '产物不是原生图执行计划。');
   return verifyGraphPlan((JSON.parse(artifact.nativeBundle!) as { plan: GraphPlan }).plan);
 }
 
@@ -403,18 +386,15 @@ export class NativeAgentBuildService {
     input: { agentId: string; idempotencyKey: string }
   ) {
     const agent = await this.store.getAgent(actor.tenantId, input.agentId);
-    if (!agent) throw new AgentPlatformError('agent_not_found', 'agent not found');
+    if (!agent) throw new AgentPlatformError('agent_not_found', '未找到此智能体。');
     if (!(await this.authorize(actor, agent)))
-      throw new AgentPlatformError('native_build_forbidden', 'agent authoring permission required');
+      throw new AgentPlatformError('native_build_forbidden', '需要智能体编写权限。');
     const run = await this.store.findConstructionRunByIdempotencyKey(
       actor.tenantId,
       input.idempotencyKey
     );
     if (run && (run.agentId !== input.agentId || run.createdBy !== actor.userId))
-      throw new AgentPlatformError(
-        'agent_binding_drift',
-        'construction does not belong to this actor and agent'
-      );
+      throw new AgentPlatformError('agent_binding_drift', '构建不属于当前操作者和智能体。');
     return run;
   }
 
@@ -428,10 +408,7 @@ export class NativeAgentBuildService {
       !input.idempotencyKey.trim() ||
       input.idempotencyKey.trim().length > 256
     )
-      throw new AgentPlatformError(
-        'construction_invalid',
-        'idempotency key is required (≤256 chars)'
-      );
+      throw new AgentPlatformError('construction_invalid', '缺少幂等键（不超过 256 个字符）。');
     try {
       return await this.store.commitNativeConstruction({
         ...input,
@@ -452,18 +429,15 @@ export class NativeAgentBuildService {
     input: { agentId: string; expectedDraftVersion: number }
   ): Promise<void> {
     const agent = await this.store.getAgent(actor.tenantId, input.agentId);
-    if (!agent) throw new AgentPlatformError('agent_not_found', 'agent not found');
+    if (!agent) throw new AgentPlatformError('agent_not_found', '未找到此智能体。');
     if (!(await this.authorize(actor, agent)))
-      throw new AgentPlatformError('native_build_forbidden', 'agent authoring permission required');
+      throw new AgentPlatformError('native_build_forbidden', '需要智能体编写权限。');
     if (agent.boundWorkflowId !== null)
       throw new AgentPlatformError(
         'native_execution_unsupported',
-        'native declaration build does not implement the bound workflow yet'
+        '原生声明构建尚未实现绑定工作流。'
       );
     if (!Number.isSafeInteger(input.expectedDraftVersion) || input.expectedDraftVersion < 1)
-      throw new AgentPlatformError(
-        'agent_invalid',
-        'expectedDraftVersion must be a positive integer'
-      );
+      throw new AgentPlatformError('agent_invalid', 'expectedDraftVersion 必须是正整数。');
   }
 }

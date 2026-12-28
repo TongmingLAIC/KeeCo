@@ -35,7 +35,7 @@ export async function authorizeLibraryTools(
 ) {
   const { installation, revision } = await session.service.inspect(actor, id);
   const component = ownedMemoryLibraryComponent(actor, { installation, revision });
-  if (!component) throw new StandardPluginError('not_found', 'Library not found');
+  if (!component) throw new StandardPluginError('not_found', '未找到该记忆库。');
   const principal = { ...actor, workspaceId: session.workspaceId, source };
   if (optional.length) {
     const ready = (await session.owner.availableComponents(principal)).find(
