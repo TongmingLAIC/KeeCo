@@ -258,7 +258,7 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
         idempotencyKey: 'session-disable'
       });
       await expect(resolveSessionPlugins(options, targets, principal, [selection])).rejects.toThrow(
-        'unavailable'
+        '原生插件或所选操作不可用。'
       );
     }
   );
