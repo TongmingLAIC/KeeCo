@@ -3,7 +3,8 @@ import { existsSync } from 'node:fs';
 import { copyFile, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { expect, it } from 'vitest';
+import type { Pool } from 'pg';
+import { expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate, databaseStatus } from '@keeco/storage';
 import {
@@ -11,6 +12,24 @@ import {
   migrateTestSchema,
   testDatabaseConfigPath as filename
 } from './helpers/bounded-test-database.js';
+
+it('sets the migration statement timeout inside the transaction before waiting for the schema lock', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-migration-timeout-'));
+  try {
+    await writeFile(join(directory, '0001_probe.sql'), 'SELECT 1;');
+    const query = vi.fn().mockResolvedValue({ rows: [] });
+    const pool = { connect: async () => ({ query, release() {} }) } as unknown as Pool;
+    await migrate(pool, directory);
+    expect(query.mock.calls.slice(0, 3).map(([sql]) => sql)).toEqual([
+      'BEGIN',
+      "SET LOCAL statement_timeout = '5min'",
+      expect.stringContaining('pg_advisory_xact_lock')
+    ]);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 it.skipIf(!existsSync(filename))(
   'real PostgreSQL: a blocked migration does not block another installation schema',
   async () => {
