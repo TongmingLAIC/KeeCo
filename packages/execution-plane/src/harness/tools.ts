@@ -217,11 +217,9 @@ export function defineOperationTool(
           // The side effect happened but its terminal state is unobservable:
           // settle as an error carrying the unknown reason so retries are
           // refused upstream.
-          throw new HarnessError(
-            `外部副作用状态未知：${result.reason}`,
-            'EXTERNAL_UNKNOWN',
-            { cause: result }
-          );
+          throw new HarnessError(`外部副作用状态未知：${result.reason}`, 'EXTERNAL_UNKNOWN', {
+            cause: result
+          });
         }
         return result;
       } catch (error) {

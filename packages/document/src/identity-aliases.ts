@@ -6,8 +6,7 @@ export function identityAliases(
   primary: DocumentIdentityAlias,
   aliases: readonly DocumentIdentityAlias[]
 ): DocumentIdentityAlias[] {
-  if (aliases.length > 15)
-    throw new DocumentError('document_invalid', 'document：身份别名过多。');
+  if (aliases.length > 15) throw new DocumentError('document_invalid', 'document：身份别名过多。');
   const unique = new Map<string, DocumentIdentityAlias>();
   for (const entry of [primary, ...aliases]) {
     if (!validDocumentDigest(entry.aliasDigest) || !validId(entry.legacyDocumentId))

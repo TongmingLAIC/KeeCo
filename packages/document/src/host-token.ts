@@ -402,8 +402,7 @@ export function invocationScope(request: HostInvocationRequest): InvocationScope
   let sourceAttachmentId = '';
   if (fields['attachmentId'] !== undefined) {
     const raw = fields['attachmentId'];
-    if (typeof raw !== 'string' || !validId(raw))
-      throw invalid('宿主令牌无效或已过期。');
+    if (typeof raw !== 'string' || !validId(raw)) throw invalid('宿主令牌无效或已过期。');
     sourceAttachmentId = raw;
     attachmentIds.push(raw);
   }
@@ -415,8 +414,7 @@ export function invocationScope(request: HostInvocationRequest): InvocationScope
       if (!isPlainObject(command)) throw invalid('宿主令牌无效或已过期。');
       if (!('assetId' in command)) continue;
       const assetId = command['assetId'];
-      if (typeof assetId !== 'string' || !validId(assetId))
-        throw invalid('宿主令牌无效或已过期。');
+      if (typeof assetId !== 'string' || !validId(assetId)) throw invalid('宿主令牌无效或已过期。');
       attachmentIds.push(assetId);
     }
   }
@@ -514,8 +512,7 @@ export class HostTokenSigner {
     let scope = invocationScope(request);
     const digest = invocationArgumentsDigest(request.arguments);
     if (scope.allowDocumentCreation) {
-      if (!this.store)
-        throw invalid('宿主令牌：创建文档需要文档权限。');
+      if (!this.store) throw invalid('宿主令牌：创建文档需要文档权限。');
       const fields = JSON.parse(request.arguments) as { attachmentId?: string };
       let identity =
         request.operation === 'open' ? `attachment:${fields.attachmentId}` : request.idempotencyKey;
@@ -582,8 +579,7 @@ export class HostTokenSigner {
     if (!strictKeys(actorObject, ACTOR_KEYS)) throw invalid('宿主令牌无效或已过期。');
     const tenantId = wireString(actorObject, 'tenantId');
     const actorId = wireString(actorObject, 'actorId');
-    if (tenantId === null || actorId === null)
-      throw invalid('宿主令牌无效或已过期。');
+    if (tenantId === null || actorId === null) throw invalid('宿主令牌无效或已过期。');
     const installationId = wireString(value, 'installationId');
     const turnId = wireString(value, 'turnId');
     const callId = wireString(value, 'callId');

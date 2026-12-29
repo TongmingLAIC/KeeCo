@@ -98,8 +98,7 @@ function assertJsonSerializable(reply: unknown): void {
   } catch {
     throw new DocumentError('document_invalid', 'document：请求无效。');
   }
-  if (serialized === undefined)
-    throw new DocumentError('document_invalid', 'document：请求无效。');
+  if (serialized === undefined) throw new DocumentError('document_invalid', 'document：请求无效。');
 }
 
 /**
@@ -434,9 +433,7 @@ export class DocumentState implements DocumentStore {
     }
     const existing = proposals.get(proposal.id);
     if (!existing || existing.status !== 'pending')
-      return Promise.reject(
-        new DocumentError('document_version_conflict', 'document：版本冲突。')
-      );
+      return Promise.reject(new DocumentError('document_version_conflict', 'document：版本冲突。'));
     existing.status = proposal.status;
     return Promise.resolve();
   }
@@ -650,8 +647,7 @@ export class DocumentState implements DocumentStore {
     documentId: string,
     request: DocumentCommitRequest
   ): Promise<DocumentCommitResult> {
-    if (!validActor(actor))
-      throw new DocumentError('document_invalid', 'document：请求无效。');
+    if (!validActor(actor)) throw new DocumentError('document_invalid', 'document：请求无效。');
     validateCommitRequest(documentId, request);
     return this.locked(scopeKey(actor, documentId), async () => {
       const receipts = this.receipts.get(scopeKey(actor, documentId));

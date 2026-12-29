@@ -158,10 +158,7 @@ export class DocumentAttachmentOwner<
       content.byteLength !== current.sizeBytes ||
       documentDigest(content) !== current.digest.replace(/^sha256:/, '')
     )
-      throw new ArtifactError(
-        'artifact_digest_mismatch',
-        '附件字节与已存储发布不一致。'
-      );
+      throw new ArtifactError('artifact_digest_mismatch', '附件字节与已存储发布不一致。');
     return {
       id,
       ...(record.blobKey?.startsWith('originals/') ? { originalFile: true as const } : {}),

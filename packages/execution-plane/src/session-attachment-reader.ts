@@ -117,9 +117,7 @@ export function createSessionAttachmentReader(
       if (result.contentDigest !== digest) throw new Error('attachment_version_changed');
       if (range) return readTextRange(run, result, range);
       if (utf8ByteLength(JSON.stringify(result)) > ATTACHMENT_WINDOW_BYTES)
-        throw new Error(
-          '附件范围过大。请选择更小的范围，或对文本使用 target.offset。'
-        );
+        throw new Error('附件范围过大。请选择更小的范围，或对文本使用 target.offset。');
       return { ...result };
     }
     if (!office.renderAttachmentPages) throw new Error('attachment_reader_unavailable');

@@ -49,11 +49,7 @@ export class InvocationError extends Error {
     readonly code: string,
     cause?: Error
   ) {
-    super(
-      cause
-        ? `document：调用 ${code} 失败：${cause.message}`
-        : `document：调用 ${code} 失败`
-    );
+    super(cause ? `document：调用 ${code} 失败：${cause.message}` : `document：调用 ${code} 失败`);
     this.name = 'InvocationError';
   }
 }

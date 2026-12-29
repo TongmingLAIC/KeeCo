@@ -697,10 +697,7 @@ export class SqlDocumentStore implements DocumentStore {
   }
 
   private identityConflict() {
-    return new DocumentError(
-      'document_identity_conflict',
-      'document：目标已拥有该身份。'
-    );
+    return new DocumentError('document_identity_conflict', 'document：目标已拥有该身份。');
   }
 
   /**
@@ -1196,8 +1193,7 @@ export class SqlDocumentStore implements DocumentStore {
         [transferId, actor.tenantId, actor.userId, id, digest]
       )
     ).rows[0];
-    if (!row)
-      throw new DocumentError('document_not_found', 'document：交接暂存不可用。');
+    if (!row) throw new DocumentError('document_not_found', 'document：交接暂存不可用。');
     const stored = String(row['snapshot']);
     const parsed = JSON.parse(stored) as { storage?: unknown };
     const history =

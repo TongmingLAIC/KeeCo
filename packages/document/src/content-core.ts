@@ -55,10 +55,7 @@ export class DocumentContentStore {
     assertDocumentResources(ref.bytes, '文档读取', 2);
     const bytes = await this.objects.get(ref.key);
     if (!bytes || bytes.length !== ref.bytes || documentDigest(bytes) !== ref.digest)
-      throw new DocumentError(
-        'document_invalid',
-        'document：文件缺失或完整性校验失败。'
-      );
+      throw new DocumentError('document_invalid', 'document：文件缺失或完整性校验失败。');
     return bytes;
   }
 }
