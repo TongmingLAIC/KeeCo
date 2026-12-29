@@ -24,7 +24,7 @@ export class ModelServiceOwner {
   private readonly held = new Map<string, { tenantId: string; serviceId: string }>();
 
   async acquire(context: ModelServiceComponentContext) {
-    if (context.component.kind !== 'model-service') throw Error('Expected a Model service');
+    if (context.component.kind !== 'model-service') throw Error('需要模型服务组件。');
     const tenantId = context.actor.tenantId;
     const registration = compileModelService(
       context.component.descriptor['declaration'] as ModelServiceResource,
@@ -33,7 +33,7 @@ export class ModelServiceOwner {
     await validateModelServiceAdapters(registration);
     const prior = this.held.get(context.acquisitionKey);
     if (prior && prior.serviceId !== registration.service.id)
-      throw Error('Acquisition already holds another Model service');
+      throw Error('当前获取项已持有另一个模型服务。');
     this.configure(tenantId, registration.service.id, registration);
     this.held.set(context.acquisitionKey, { tenantId, serviceId: registration.service.id });
     return { resourceId: registration.service.id, acquisitionKey: context.acquisitionKey };

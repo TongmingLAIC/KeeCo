@@ -60,7 +60,7 @@ export class ModelPublicationSource {
   private async facts(tenantId: string, descriptorRevisionId: string, owner: AppStoreOwner) {
     this.live();
     if (!(await this.authority.ownerAvailable(owner, tenantId)))
-      denied('Original model resource owner unavailable.');
+      denied('原始模型资源所有者不可用。');
     return this.descriptors.resolve(tenantId, descriptorRevisionId, owner);
   }
   private definition(
@@ -181,7 +181,7 @@ export class ModelPublicationSource {
             await publicationBinding(this.catalog, owner, node.itemId, node.versionId)
           ))
         )
-          denied('Model source is no longer eligible.');
+          denied('模型来源已不再符合条件。');
       } catch (error) {
         if (error instanceof CatalogError)
           throw new AppStoreError('app_store_admission_denied', error.message);
@@ -190,7 +190,7 @@ export class ModelPublicationSource {
     }
   }
   private async receipt(owner: AppStoreOwner, mapped: AppStoreSourceRecord, item: AppStoreItem) {
-    if (!mapped.publicationHead) denied('Publication intent has no head fence.');
+    if (!mapped.publicationHead) denied('发布意图缺少头部栅栏。');
     const revision = mapped.publicationHead.revision + 1;
     const accepted = await this.catalog.getAdmission(owner, item.id, revision);
     if (
@@ -200,7 +200,7 @@ export class ModelPublicationSource {
     )
       return null;
     const version = await this.catalog.getVersion(owner, item.id, mapped.versionId);
-    if (!version) denied('Accepted publication version is missing.');
+    if (!version) denied('缺少已接受的发布版本。');
     return {
       item: { ...item, ...mapped.item, head: { versionId: version.id, revision } },
       version: { ...version, revokedAt: null }

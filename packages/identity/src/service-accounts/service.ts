@@ -79,11 +79,7 @@ export class ServiceAccountService {
 
   private assertOpen(): void {
     if (this.closedFlag)
-      throw new ServiceAccountError(
-        'unavailable',
-        'service_closed',
-        'Service account service is closed'
-      );
+      throw new ServiceAccountError('unavailable', 'service_closed', '服务账号服务已关闭。');
   }
 
   private async track<T>(work: () => Promise<T>): Promise<T> {
@@ -115,11 +111,7 @@ export class ServiceAccountService {
       throw error;
     }
     if (!decision.allowed) {
-      throw new ServiceAccountError(
-        'forbidden',
-        'api_manage_required',
-        'API management permission is required.'
-      );
+      throw new ServiceAccountError('forbidden', 'api_manage_required', '需要 API 管理权限。');
     }
   }
 
@@ -134,15 +126,11 @@ export class ServiceAccountService {
       throw new ServiceAccountError(
         'invalid',
         'invalid_service_account_request',
-        'Service account name and tenant are required.'
+        '服务账号名称和租户为必填项。'
       );
     }
     if (tenantId !== actor.tenantId) {
-      throw new ServiceAccountError(
-        'forbidden',
-        'api_manage_required',
-        'Cross-tenant service account management is forbidden.'
-      );
+      throw new ServiceAccountError('forbidden', 'api_manage_required', '禁止跨租户管理服务账号。');
     }
     return {
       tenantId,
@@ -195,7 +183,7 @@ export class ServiceAccountService {
         throw new ServiceAccountError(
           'invalid',
           'invalid_service_account_request',
-          'Service account id is required.'
+          '服务账号标识为必填项。'
         );
       }
       const canonical = this.canonical(actor, input);

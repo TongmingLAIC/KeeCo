@@ -61,10 +61,7 @@ export function agentStorePublisher(
     );
     await source.authorizeResource(principal, command.tenantId, command.agentId, owner);
     if (command.audience && command.audience !== 'store')
-      throw new AgentPlatformError(
-        'agent_admission_forbidden',
-        'Personal-use releases are not market publications.'
-      );
+      throw new AgentPlatformError('agent_admission_forbidden', '个人使用版本不能发布到应用商店。');
     const existing = (await store.listReleases(command.tenantId, command.agentId)).find(
       (release) =>
         release.revisionId === command.revisionId &&

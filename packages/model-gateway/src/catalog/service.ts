@@ -299,7 +299,7 @@ export class ModelCatalogService {
   ): Promise<boolean> {
     if (!actor.sourceAuthor) return false;
     if (!this.store.commitAuthoredDescriptorChange)
-      throw new CatalogError('modelhub_unavailable', 503, 'Model source authority unavailable');
+      throw new CatalogError('modelhub_unavailable', 503, '模型来源管理暂不可用。');
     await this.store.commitAuthoredDescriptorChange(actor.sourceAuthor, changes);
     return true;
   }
@@ -309,11 +309,7 @@ export class ModelCatalogService {
   private async refuseDisabledModelService(actor: CatalogActor, baseUrl: string) {
     await syncModelServicePolicy(this.store, actor.tenantId);
     if (disabledModelServiceEndpoint(baseUrl, actor.tenantId))
-      throw new CatalogError(
-        'model_not_authorized',
-        403,
-        'Your organization turned off the Model service at this address'
-      );
+      throw new CatalogError('model_not_authorized', 403, '你的组织已停用此地址上的模型服务。');
   }
 
   async createProvider(actor: CatalogActor, input: ProviderInput): Promise<ProviderView> {
@@ -321,7 +317,7 @@ export class ModelCatalogService {
       throw new CatalogError(
         'modelhub_invalid_request',
         400,
-        'A provider key and an HTTP(S) or WSS endpoint without credentials, query or fragment are required'
+        '需要提供供应商标识以及不含凭据、查询参数或片段的 HTTP(S) 或 WSS 端点。'
       );
     await this.refuseDisabledModelService(actor, input.baseUrl);
     const ownerUserId = scopeOwner(actor, requiredScope(actor));
@@ -359,7 +355,7 @@ export class ModelCatalogService {
       throw new CatalogError(
         'modelhub_conflict',
         409,
-        `provider ${input.providerKey} already exists in this scope`
+        `当前作用域已存在供应商 ${input.providerKey}。`
       );
     this.onProvidersChanged?.();
     return this.providerView(created.provider);
@@ -403,9 +399,9 @@ export class ModelCatalogService {
   async getProvider(actor: CatalogActor, id: string): Promise<ProviderView> {
     await syncModelServicePolicy(this.store, actor.tenantId);
     const row = await this.store.getProvider(actor.tenantId, id);
-    if (!row) throw new CatalogError('modelhub_not_found', 404, `provider ${id} not found`);
+    if (!row) throw new CatalogError('modelhub_not_found', 404, `未找到供应商 ${id}。`);
     if (!this.maySee(actor, row.ownerUserId))
-      throw new CatalogError('modelhub_not_found', 404, `provider ${id} not found`);
+      throw new CatalogError('modelhub_not_found', 404, `未找到供应商 ${id}。`);
     return this.providerView(row);
   }
 
@@ -506,7 +502,7 @@ export class ModelCatalogService {
       throw new CatalogError(
         'modelhub_invalid_request',
         400,
-        'Enter an endpoint without embedded credentials, query or fragment'
+        '请输入不含内嵌凭据、查询参数或片段的端点。'
       );
     }
     await this.refuseDisabledModelService(actor, baseUrl);
@@ -517,11 +513,7 @@ export class ModelCatalogService {
         new URL(prior.baseUrl).origin !== new URL(baseUrl).origin) &&
       !input.apiKey?.trim()
     ) {
-      throw new CatalogError(
-        'modelhub_invalid_request',
-        400,
-        'Changing the connection origin requires a new API Key'
-      );
+      throw new CatalogError('modelhub_invalid_request', 400, '更换连接来源需要提供新的 API Key。');
     }
     const alias = input.alias?.trim();
     const patch = {
@@ -566,7 +558,7 @@ export class ModelCatalogService {
             patch,
             scopeOwner(actor, requiredScope(actor))
           );
-    if (!updated) throw new CatalogError('modelhub_not_found', 404, `provider ${id} not found`);
+    if (!updated) throw new CatalogError('modelhub_not_found', 404, `未找到供应商 ${id}。`);
     // An update can rotate the sealed credential or move the base URL; governed
     // routes must be told before the caller sees the new view, otherwise a
     // rotated key keeps authenticating through the stale route snapshot.
@@ -585,7 +577,7 @@ export class ModelCatalogService {
             scopeOwner(actor, requiredScope(actor))
           );
     if (outcome === 'missing')
-      throw new CatalogError('modelhub_not_found', 404, `provider ${id} not found`);
+      throw new CatalogError('modelhub_not_found', 404, `未找到供应商 ${id}。`);
     this.onProvidersChanged?.();
   }
 
@@ -664,7 +656,7 @@ export class ModelCatalogService {
       throw new CatalogError(
         'modelhub_invalid_request',
         400,
-        'modelId and upstreamModelId are required'
+        'modelId 和 upstreamModelId 为必填项。'
       );
     const ownerUserId = scopeOwner(actor, requiredScope(actor));
     const provider = await this.store.getProvider(actor.tenantId, input.providerId);
@@ -672,7 +664,7 @@ export class ModelCatalogService {
       throw new CatalogError(
         'modelhub_not_found',
         404,
-        `provider ${input.providerId} not found in this scope`
+        `当前作用域未找到供应商 ${input.providerId}。`
       );
     requireRegisteredEndpoint(input.protocol ?? 'openai.chat', provider);
     validateModelParameterProfiles(input.protocolCapabilities, input.protocol ?? 'openai.chat');
@@ -724,11 +716,7 @@ export class ModelCatalogService {
       ? { outcome: 'created' as const, model: record }
       : await this.store.createModel(record);
     if (created.outcome === 'conflict')
-      throw new CatalogError(
-        'modelhub_conflict',
-        409,
-        `model ${input.modelId} already exists in this scope`
-      );
+      throw new CatalogError('modelhub_conflict', 409, `当前作用域已存在模型 ${input.modelId}。`);
     if (!authored)
       await this.store.syncDefaultRoute({
         tenantId: actor.tenantId,
@@ -814,7 +802,7 @@ export class ModelCatalogService {
         row
       ))
     ) {
-      throw new CatalogError('modelhub_not_found', 404, `model ${id} not found`);
+      throw new CatalogError('modelhub_not_found', 404, `未找到模型 ${id}。`);
     }
     return this.modelView(row);
   }
@@ -837,7 +825,7 @@ export class ModelCatalogService {
         true
       )
     )[0];
-    if (!record) throw new CatalogError('modelhub_not_found', 404, 'Model not found');
+    if (!record) throw new CatalogError('modelhub_not_found', 404, '未找到模型。');
     await syncModelServicePolicy(this.store, record.tenantId);
     const declared =
       model.protocolCapabilities && typeof model.protocolCapabilities === 'object'
@@ -1132,7 +1120,7 @@ export class ModelCatalogService {
       patch,
       scopeOwner(actor, requiredScope(actor))
     );
-    if (!updated) throw new CatalogError('modelhub_not_found', 404, `model ${id} not found`);
+    if (!updated) throw new CatalogError('modelhub_not_found', 404, `未找到模型 ${id}。`);
     // Provider/upstream/protocol edits flow into the auto-managed
     // catalog_default route; priority/weight/compliance settings survive.
     if (
@@ -1166,7 +1154,7 @@ export class ModelCatalogService {
         ? 'deleted'
         : await this.store.deleteModel(actor.tenantId, id, scopeOwner(actor, requiredScope(actor)));
     if (outcome === 'missing')
-      throw new CatalogError('modelhub_not_found', 404, `model ${id} not found`);
+      throw new CatalogError('modelhub_not_found', 404, `未找到模型 ${id}。`);
   }
 
   // ---- routes ----
@@ -1218,7 +1206,7 @@ export class ModelCatalogService {
       throw new CatalogError(
         'modelhub_not_found',
         404,
-        `model ${input.modelCatalogId} not found in this scope`
+        `当前作用域未找到模型 ${input.modelCatalogId}。`
       );
     return routeView(created.route);
   }
@@ -1227,7 +1215,7 @@ export class ModelCatalogService {
     await this.mustManageRoute(actor, routeId);
     if (patch.providerId !== undefined || patch.protocol !== undefined) {
       const current = await this.store.getRoute(actor.tenantId, routeId);
-      if (!current) throw new CatalogError('modelhub_not_found', 404, `route ${routeId} not found`);
+      if (!current) throw new CatalogError('modelhub_not_found', 404, `未找到路由 ${routeId}。`);
       const provider =
         patch.providerId !== undefined
           ? await this.mustSeeProvider(actor, patch.providerId)
@@ -1240,7 +1228,7 @@ export class ModelCatalogService {
       next && (await this.authored(actor, [{ kind: 'route', before: prior, after: next }]))
         ? next
         : await this.store.updateRoute(actor.tenantId, routeId, patch);
-    if (!updated) throw new CatalogError('modelhub_not_found', 404, `route ${routeId} not found`);
+    if (!updated) throw new CatalogError('modelhub_not_found', 404, `未找到路由 ${routeId}。`);
     return routeView(updated);
   }
 
@@ -1252,7 +1240,7 @@ export class ModelCatalogService {
         ? 'deleted'
         : await this.store.deleteRoute(actor.tenantId, routeId);
     if (outcome === 'missing')
-      throw new CatalogError('modelhub_not_found', 404, `route ${routeId} not found`);
+      throw new CatalogError('modelhub_not_found', 404, `未找到路由 ${routeId}。`);
   }
 
   // ---- grants (tenant admin only) ----
@@ -1263,11 +1251,11 @@ export class ModelCatalogService {
       throw new CatalogError(
         'modelhub_invalid_request',
         400,
-        'Tenant grant subject must match the actor tenant'
+        '租户授权主体必须与操作者所在租户一致。'
       );
     const model = await this.store.getModel(actor.tenantId, input.modelCatalogId);
     if (!model)
-      throw new CatalogError('modelhub_not_found', 404, `model ${input.modelCatalogId} not found`);
+      throw new CatalogError('modelhub_not_found', 404, `未找到模型 ${input.modelCatalogId}。`);
     const created = await this.store.createGrant({
       id: newEntityId(),
       tenantId: actor.tenantId,
@@ -1277,7 +1265,7 @@ export class ModelCatalogService {
       status: 'active'
     });
     if (created.outcome === 'conflict')
-      throw new CatalogError('modelhub_conflict', 409, 'grant already exists');
+      throw new CatalogError('modelhub_conflict', 409, '授权已存在。');
     return grantView(created.grant);
   }
 
@@ -1291,7 +1279,7 @@ export class ModelCatalogService {
     requireAdmin(actor);
     const outcome = await this.store.deleteGrant(actor.tenantId, id);
     if (outcome === 'missing')
-      throw new CatalogError('modelhub_not_found', 404, `grant ${id} not found`);
+      throw new CatalogError('modelhub_not_found', 404, `未找到授权 ${id}。`);
   }
 
   // ---- runtime preferences ----
@@ -1308,7 +1296,7 @@ export class ModelCatalogService {
       throw new CatalogError(
         'modelhub_invalid_request',
         400,
-        'Default must be an enabled shared catalog model'
+        '默认模型必须是已启用的共享目录模型。'
       );
     await resolveAuthorizedModel(
       this.store,
@@ -1478,32 +1466,31 @@ export class ModelCatalogService {
   private async mustSeeProvider(actor: CatalogActor, id: string): Promise<ProviderRecord> {
     const row = await this.store.getProvider(actor.tenantId, id);
     if (!row || !this.maySee(actor, row.ownerUserId))
-      throw new CatalogError('modelhub_not_found', 404, `provider ${id} not found`);
+      throw new CatalogError('modelhub_not_found', 404, `未找到供应商 ${id}。`);
     return row;
   }
 
   private async mustSeeModel(actor: CatalogActor, id: string): Promise<ModelRecord> {
     const row = await this.store.getModel(actor.tenantId, id);
     if (!row || !this.maySee(actor, row.ownerUserId))
-      throw new CatalogError('modelhub_not_found', 404, `model ${id} not found`);
+      throw new CatalogError('modelhub_not_found', 404, `未找到模型 ${id}。`);
     return row;
   }
 
   private async mustManageRoute(actor: CatalogActor, id: string): Promise<void> {
     const route = await this.store.getRoute(actor.tenantId, id);
-    if (!route) throw new CatalogError('modelhub_not_found', 404, `route ${id} not found`);
+    if (!route) throw new CatalogError('modelhub_not_found', 404, `未找到路由 ${id}。`);
     await this.mustSeeModel(actor, route.modelCatalogId);
   }
 }
 
 function requireAdmin(actor: CatalogActor): void {
-  if (!actor.admin)
-    throw new CatalogError('modelhub_unauthorized', 403, 'tenant admin scope required');
+  if (!actor.admin) throw new CatalogError('modelhub_unauthorized', 403, '需要租户管理员权限。');
 }
 
 function requireUserId(actor: CatalogActor): string {
   if (actor.userId === null)
-    throw new CatalogError('modelhub_unauthorized', 401, 'authenticated user required');
+    throw new CatalogError('modelhub_unauthorized', 401, '需要已认证的用户。');
   return actor.userId;
 }
 
@@ -1523,8 +1510,7 @@ function requiredScope(actor: CatalogActor): CatalogScope {
 
 function scopeOwner(actor: CatalogActor, scope: CatalogScope): string | null {
   if (scope === 'platform') {
-    if (!actor.admin)
-      throw new CatalogError('modelhub_unauthorized', 403, 'tenant admin scope required');
+    if (!actor.admin) throw new CatalogError('modelhub_unauthorized', 403, '需要租户管理员权限。');
     return null;
   }
   return requireUserId(actor);

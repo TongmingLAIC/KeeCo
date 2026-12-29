@@ -298,9 +298,7 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
         !invocation.modelSemanticDigest ||
         (!invocation.modelCatalogId && !invocation.modelIdentifier.includes('/')))
     ) {
-      throw new Error(
-        'model_route_drift: dispatched invocation requires sealed model identity and digest; call refused'
-      );
+      throw new Error('model_route_drift: 调度的调用需要已封存的模型身份和摘要，已拒绝调用。');
     }
     const identifier =
       invocation?.modelIdentifier ?? (await deps.resolveDefaultIdentifier(deps.store, principal));
@@ -325,9 +323,7 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
     );
     if (invocation) {
       if (parameterProfileDigest(profile) !== invocation.modelParameterProfileDigest)
-        throw new Error(
-          'model_parameter_profile_drift: catalog profile differs from the sealed binding'
-        );
+        throw new Error('model_parameter_profile_drift: 目录参数档案与已封存绑定不一致。');
       const fresh = modelSemanticDigest({
         ...(invocation.modelRouting ? { routing: invocation.modelRouting } : {}),
         identifier,
@@ -340,7 +336,7 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
       });
       if (fresh !== invocation.modelSemanticDigest)
         throw new Error(
-          `model_route_drift: model ${identifier} resolved to different route/provider semantics than the sealed binding; call refused with zero requests`
+          `model_route_drift: 模型 ${identifier} 解析到的路由/供应方语义与已封存绑定不同，已拒绝调用且未发起任何请求。`
         );
     }
     resolveModelParameters(profile, invocation?.modelParameters);

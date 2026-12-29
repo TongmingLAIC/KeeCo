@@ -115,11 +115,7 @@ function registeredRoute(provider: ProviderRecord, protocol: string) {
     modelServiceBinding(provider)?.state === 'unavailable' ||
     !protocolAllowsProvider(protocol, provider)
   )
-    throw new CatalogError(
-      'model_route_unavailable',
-      503,
-      'The model service or protocol is no longer available'
-    );
+    throw new CatalogError('model_route_unavailable', 503, '模型服务或协议已不可用。');
   return connectionModelServiceRoute(provider, protocol);
 }
 
@@ -142,17 +138,13 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
     if (
       !protocol?.operations.some((item) => item.name === (input.request.operation ?? 'inference'))
     )
-      throw new ProviderHttpError(
-        'provider_unsupported_protocol',
-        400,
-        'Unsupported model operation'
-      );
+      throw new ProviderHttpError('provider_unsupported_protocol', 400, '不支持的模型操作。');
     if (embedding) {
       if (input.request.body instanceof FormData)
         throw new ProviderHttpError(
           'provider_unsupported_protocol',
           400,
-          'Embedding requires JSON input'
+          '嵌入操作需要 JSON 输入。'
         );
       validateEmbeddingInput(input.request.body);
     }
@@ -187,7 +179,7 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
         throw new ProviderHttpError(
           'model_dlp_transport_unsupported',
           403,
-          'Text content policy cannot inspect embedding media'
+          '文本内容策略无法检查嵌入媒体。'
         );
       checkModelContent(policy, input.request.body, 'input');
       const body = await resolveEmbeddingMedia(
@@ -234,7 +226,7 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
       throw new ProviderHttpError(
         'provider_http_error',
         503,
-        'Model routes are cooling down',
+        '模型路由正在冷却中。',
         undefined,
         undefined,
         untilNextRoute()
@@ -245,24 +237,24 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
         throw new ProviderHttpError(
           'provider_unsupported_protocol',
           400,
-          'Model operations require JSON'
+          '模型操作需要 JSON 请求。'
         );
       const binding = candidates[0];
       if (!binding)
-        throw new CatalogError('model_route_unavailable', 503, 'No authorized model operation');
+        throw new CatalogError('model_route_unavailable', 503, '没有已授权的模型操作。');
       await input.request.validateInput?.(input.request.signal);
       const provider = await currentRouteProvider(binding);
       await syncModelServicePolicy(deps.store, provider.tenantId, true);
       const route = registeredRoute(provider, protocol.id);
       if (!route?.adapter)
-        throw new CatalogError('model_route_unavailable', 503, 'Missing model operation adapter');
+        throw new CatalogError('model_route_unavailable', 503, '缺少模型操作适配器。');
       const expected = input.request.expectedModel;
       if (
         expected &&
         (route.modelService.id !== expected.serviceId ||
           route.modelService.endpoint !== expected.endpoint)
       )
-        throw new CatalogError('model_route_unavailable', 503, 'Model service binding changed');
+        throw new CatalogError('model_route_unavailable', 503, '模型服务绑定已变更。');
       if (
         body.describe === true &&
         Object.keys(body).every((k) => k === 'model' || k === 'describe')
@@ -425,7 +417,7 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
         if (!claimRetry()) throw error;
       }
     }
-    throw new CatalogError('model_route_unavailable', 503, 'No route is available');
+    throw new CatalogError('model_route_unavailable', 503, '没有可用路由。');
 
     async function currentRouteProvider(binding: AuthorizedNativeBinding) {
       await validateNativeBinding(
@@ -436,11 +428,7 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
         graph?.routing?.requiredTags
       );
       if (JSON.stringify(await readProtocolRouteGraph(graphs, binding)) !== graphSnapshot)
-        throw new CatalogError(
-          'model_revision_drift',
-          409,
-          'Model routing policy changed before dispatch'
-        );
+        throw new CatalogError('model_revision_drift', 409, '模型路由策略在调度前已变更。');
       return currentProviderOrFail(
         (id) => deps.store.getProvider(binding.provider.tenantId, id),
         binding
@@ -468,7 +456,7 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
           throw new ProviderHttpError(
             'model_dlp_transport_unsupported',
             403,
-            'Model content policy requires inspectable text input and output'
+            '模型内容策略要求输入和输出为可检查的文本。'
           );
         checkModelContent(contentPolicy, input.request.body, 'input');
       };
@@ -481,11 +469,7 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
         (provider.updatedAt.getTime() !== capacityProvider.updatedAt.getTime() ||
           provider.credentialRef !== capacityProvider.credentialRef)
       )
-        throw new CatalogError(
-          'model_revision_drift',
-          409,
-          'Provider changed during capacity lookup'
-        );
+        throw new CatalogError('model_revision_drift', 409, '供应商在容量查询期间已变更。');
       const registered = registeredRoute(provider, binding.route.protocol);
       const adapterRoute = registered?.adapter ? registered : undefined;
       const apiKey = deps.credentials.resolve(provider);
@@ -517,11 +501,7 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
               live?.modelService.id !== adapterRoute.modelService.id ||
               live.modelService.endpoint !== adapterRoute.modelService.endpoint))
         )
-          throw new CatalogError(
-            'model_revision_drift',
-            409,
-            'Model adapter changed before dispatch'
-          );
+          throw new CatalogError('model_revision_drift', 409, '模型适配器在调度前已变更。');
         if (current.credentialRef !== provider.credentialRef)
           throw new Error('provider_credential_changed');
         return current;
@@ -682,7 +662,7 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
                 throw new ProviderHttpError(
                   'model_dlp_transport_unsupported',
                   403,
-                  'Model content policy requires inspectable text input and output'
+                  '模型内容策略要求输入和输出为可检查的文本。'
                 );
               checkModelContent(outputPolicy, decoded, 'output');
               fragments.push(nativeContentText(decoded));
@@ -698,7 +678,7 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
             throw new ProviderHttpError(
               'model_dlp_transport_unsupported',
               403,
-              'Model content policy requires inspectable text input and output'
+              '模型内容策略要求输入和输出为可检查的文本。'
             );
           checkModelContent(outputPolicy, decoded, 'output');
           checkModelContent(outputPolicy, nativeContentText(decoded), 'output');
@@ -730,7 +710,7 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
         throw new ProviderHttpError(
           'provider_invalid_response',
           502,
-          'Invalid model response',
+          '模型响应无效。',
           receipt?.usage
         );
       }

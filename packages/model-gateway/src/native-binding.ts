@@ -149,11 +149,7 @@ export async function validateNativeBinding(
       (subject) => subject.tenantId === current.tenantId && subject.userId === current.ownerUserId
     )
   )
-    throw new CatalogError(
-      'model_not_authorized',
-      403,
-      'Personal provider ownership is no longer available'
-    );
+    throw new CatalogError('model_not_authorized', 403, '个人提供方归属已不可用。');
   // A request admitted under old limits must not transmit after a policy change.
   if (
     ['ownerUserId', 'providerKey', 'rpmLimit', 'tpmLimit', 'spendLimitMicros'].some(
@@ -161,11 +157,7 @@ export async function validateNativeBinding(
         current[key as keyof ProviderRecord] !== binding.provider[key as keyof ProviderRecord]
     )
   )
-    throw new CatalogError(
-      'model_revision_drift',
-      409,
-      'Personal provider changed before dispatch'
-    );
+    throw new CatalogError('model_revision_drift', 409, '个人提供方在调度前已变更。');
 }
 
 /** A known Model service declares its protocol; any other endpoint is read from its address, never a model name. */

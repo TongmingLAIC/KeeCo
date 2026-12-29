@@ -66,7 +66,7 @@ export class ProviderCredentialResolver {
       throw new CatalogError(
         'modelhub_credential_unavailable',
         503,
-        `provider ${provider.id} has no stored credential`
+        `供应商 ${provider.id} 没有已保存的凭据。`
       );
     }
     try {
@@ -81,7 +81,7 @@ export class ProviderCredentialResolver {
         throw new CatalogError(
           'modelhub_credential_unavailable',
           503,
-          `provider ${provider.id} credential could not be opened: ${error.message}`
+          `无法打开供应商 ${provider.id} 的凭据：${error.message}`
         );
       }
       throw error;

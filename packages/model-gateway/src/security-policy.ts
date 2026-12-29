@@ -36,13 +36,13 @@ export const gatewaySecurityPolicySchema = policyFields.superRefine((policy, con
     context.addIssue({
       code: 'custom',
       path: ['dlpRules'],
-      message: 'Enabling DLP requires at least one supported rule'
+      message: '启用 DLP 需要至少一条受支持的规则。'
     });
   if (policy.wafEnabled && !policy.wafRules.length)
     context.addIssue({
       code: 'custom',
       path: ['wafRules'],
-      message: 'Enabling WAF requires at least one supported rule'
+      message: '启用 WAF 需要至少一条受支持的规则。'
     });
 });
 export type GatewaySecurityPolicy = z.infer<typeof gatewaySecurityPolicySchema>;

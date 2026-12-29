@@ -221,7 +221,7 @@ export function graphRuntimeRequirements(
   )
     throw new WorkflowAuthorityError(
       'agent_graph_unsupported',
-      `graph execution requirements pin a placement this runtime does not serve (deploymentTarget ${executionRequirements.deploymentTarget})`
+      `图执行要求固定了当前运行时无法提供的部署位置（deploymentTarget ${executionRequirements.deploymentTarget}）。`
     );
   const lane = sandbox?.() ?? null;
   // A named provider must match the actually composed execution target.
@@ -229,22 +229,22 @@ export function graphRuntimeRequirements(
   if (provider !== undefined && provider !== '' && provider !== lane?.id)
     throw new WorkflowAuthorityError(
       'agent_graph_unsupported',
-      `graph execution requirements pin a sandbox provider this runtime does not serve (${executionRequirements.sandboxProvider})`
+      `图执行要求固定了当前运行时无法提供的沙箱提供方（${executionRequirements.sandboxProvider}）。`
     );
   if (executionRequirements.networkPolicy === 'declared')
     throw new WorkflowAuthorityError(
       'agent_graph_unsupported',
-      'the sandbox lane enforces a denied network policy; declared-egress specs are not servable'
+      '沙箱通道强制执行拒绝网络策略，无法执行声明出网的规格。'
     );
   if (!lane)
     throw new WorkflowAuthorityError(
       'sandbox_unavailable',
-      'the spec requires a sandbox and no sandbox execution lane is composed (fail closed, no host fallback)'
+      '该规格需要沙箱，但未组合沙箱执行通道（fail closed，不回退到宿主）。'
     );
   if (!lane.osIsolation)
     throw new WorkflowAuthorityError(
       'sandbox_unavailable',
-      'the composed sandbox lane has no verified OS isolation and cannot serve sandbox-pinned specs'
+      '已组合的沙箱通道未经验证具备操作系统隔离，无法执行要求沙箱的规格。'
     );
   return {
     networkPolicy: 'denied',
@@ -279,7 +279,7 @@ export function compileSealedPlan(canonicalSpec: unknown): GraphPlan {
   if (!definition)
     throw new WorkflowAuthorityError(
       'agent_graph_unsupported',
-      'sealed canonical spec is not an executable graph definition (legacy specs are not executable)'
+      '已封存的规范定义不是可执行的图定义（旧版规格不可执行）。'
     );
   try {
     return compileGraphPlan(definition);
@@ -347,7 +347,7 @@ async function workflowModelPins(
     if (!semantics || !semantics.modelCatalogId)
       throw new WorkflowAuthorityError(
         'agent_release_revoked',
-        `model dependency ${dep.id} has no enabled route to an active credentialed provider`
+        `模型依赖 ${dep.id} 没有指向已启用且已配置凭据的供应商的可用路由。`
       );
     pins.push({
       dependencyId: dep.id,
@@ -401,7 +401,7 @@ async function workflowPluginPins(
     if (!pin || !expectedDigests.includes(pin.resolutionDigest))
       throw new WorkflowAuthorityError(
         'plugin_operation_revoked',
-        `Binding ${binding.id} lacks a sealed provider resolution`
+        `绑定 ${binding.id} 缺少已封存的提供方解析结果。`
       );
     return {
       bindingId: pin.bindingId,
@@ -453,7 +453,7 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
       if (!this.deps.installedAgents)
         throw new WorkflowAuthorityError(
           'agent_installation_not_found',
-          'Installed Agent authority unavailable'
+          '已安装 Agent 的授权不可用。'
         );
       return this.deps.installedAgents.resolveInstalledRelease(input);
     }
@@ -470,7 +470,7 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
     if (!runtime)
       throw new WorkflowAuthorityError(
         'agent_installation_not_found',
-        'The sealed workflow runtime revision is unavailable'
+        '已封存的工作流运行时修订不可用。'
       );
     return this.productionView(runtime);
   }
@@ -485,7 +485,7 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
     if (!this.deps.installedAgents?.withBindingCommitGuard)
       throw new WorkflowAuthorityError(
         'agent_installation_not_found',
-        'Installed Agent commit guard unavailable'
+        '已安装 Agent 的提交守卫不可用。'
       );
     return this.deps.installedAgents.withBindingCommitGuard(principal, pin, task, options);
   }
@@ -529,10 +529,7 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
         canonicalizeWorkflowSpec(parseExecutableWorkflowSpec(pinned.canonicalSpec)).digest !==
           runtime.behaviorDigest
       )
-        throw new WorkflowAuthorityError(
-          'agent_pin_drift',
-          'Debug plugin candidate differs from the sealed snapshot'
-        );
+        throw new WorkflowAuthorityError('agent_pin_drift', '调试插件候选与已封存快照不一致。');
       candidate = pinned;
     }
     return {
@@ -593,7 +590,7 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
     if (!latest)
       throw new WorkflowAuthorityError(
         'agent_installation_not_found',
-        'no published runtime revision is currently executable for this workflow'
+        '该工作流当前没有可执行的已发布运行时修订。'
       );
     return this.productionView(latest);
   }
@@ -604,14 +601,11 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
     const { store } = this.deps;
     const tenantId = runtime.tenantId;
     if (await store.getWorkflowReleaseRevocationForRelease(tenantId, runtime.releaseId))
-      throw new WorkflowAuthorityError('agent_release_revoked', 'The workflow release was revoked');
+      throw new WorkflowAuthorityError('agent_release_revoked', '工作流版本已撤销。');
     const release = await store.getWorkflowRelease(tenantId, runtime.releaseId);
     const revision = await store.getWorkflowRevision(tenantId, runtime.revisionId);
     if (!release || !revision || !revision.candidateId || !revision.decisionId)
-      throw new WorkflowAuthorityError(
-        'agent_installation_not_found',
-        'Published workflow chain is incomplete'
-      );
+      throw new WorkflowAuthorityError('agent_installation_not_found', '已发布工作流链路不完整。');
     if (
       release.workflowId !== runtime.workflowId ||
       revision.workflowId !== runtime.workflowId ||
@@ -619,16 +613,13 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
       release.revisionDigest !== runtime.revisionDigest ||
       revision.revisionDigest !== runtime.revisionDigest
     )
-      throw new WorkflowAuthorityError(
-        'agent_pin_drift',
-        'Published workflow references differ from the sealed runtime'
-      );
+      throw new WorkflowAuthorityError('agent_pin_drift', '已发布工作流的引用与已封存运行时不符。');
     const candidate = await store.getWorkflowCandidate(tenantId, revision.candidateId);
     const decision = await store.getWorkflowDecision(tenantId, revision.decisionId);
     if (!candidate || !decision)
       throw new WorkflowAuthorityError(
         'agent_installation_not_found',
-        'Published workflow admission chain is incomplete'
+        '已发布工作流的准入链路不完整。'
       );
     if (
       candidate.workflowId !== runtime.workflowId ||
@@ -638,10 +629,7 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
       revision.revisionDigest !== candidate.candidateDigest ||
       revision.behaviorDigest !== candidate.behaviorDigest
     )
-      throw new WorkflowAuthorityError(
-        'agent_pin_drift',
-        'Published workflow admission pins no longer match'
-      );
+      throw new WorkflowAuthorityError('agent_pin_drift', '已发布工作流的准入固定信息已不再匹配。');
     const decisions = await store.listWorkflowDecisionsForCandidate(tenantId, candidate.id);
     if (
       decision.outcome !== 'approved' ||
@@ -649,10 +637,7 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
         (item) => item.outcome === 'revoked' && item.supersedesDecisionId === decision.id
       )
     )
-      throw new WorkflowAuthorityError(
-        'agent_release_revoked',
-        'The workflow approving decision is no longer valid'
-      );
+      throw new WorkflowAuthorityError('agent_release_revoked', '工作流的批准决定已不再有效。');
     const parsed = parseExecutableWorkflowSpec(revision.canonicalSpec);
     if (
       canonicalizeWorkflowSpec(parsed).digest !== revision.behaviorDigest ||
@@ -661,7 +646,7 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
     )
       throw new WorkflowAuthorityError(
         'agent_pin_drift',
-        'Published workflow canonical content differs from its sealed digest'
+        '已发布工作流的规范内容与其封存摘要不一致。'
       );
     return {
       resource: { kind: 'Workflow', id: runtime.workflowId },
@@ -839,10 +824,7 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
 
   private get artifacts(): WorkflowGraphArtifactPort {
     if (!this.options.artifacts)
-      throw new WorkflowAuthorityError(
-        'workflow_storage_unavailable',
-        'Graph artifact storage is unavailable'
-      );
+      throw new WorkflowAuthorityError('workflow_storage_unavailable', '图产物存储不可用。');
     return this.options.artifacts;
   }
 
@@ -937,7 +919,7 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
       if (previous && previous.plugin?.resolutionDigest !== tool.plugin?.resolutionDigest)
         throw new WorkflowAuthorityError(
           'plugin_operation_revoked',
-          'Node tool capability has ambiguous publication pins'
+          '节点工具能力存在多个发布固定信息，无法确定。'
         );
       selected.set(tool.capability, {
         ...tool,
@@ -1232,7 +1214,7 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
     } catch {
       throw new WorkflowAuthorityError(
         'workflow_input_invalid',
-        'sealed trigger payload is not a valid graph input value'
+        '已封存的触发载荷不是有效的图输入值。'
       );
     }
     return { plan, input };
@@ -1264,7 +1246,7 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
     if (!view.graph || view.graph.plan.digest !== run.binding.graph.planDigest)
       throw new WorkflowAuthorityError(
         'agent_release_revoked',
-        'installed graph agent no longer matches the sealed plan digest'
+        '已安装的图 Agent 与已封存计划的摘要不再一致。'
       );
     let input: GraphValue;
     try {
@@ -1352,7 +1334,7 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
     if (!tool)
       throw new WorkflowAuthorityError(
         'plugin_operation_revoked',
-        'Node has no matching sealed tool capability'
+        '节点没有匹配的已封存工具能力。'
       );
 
     return tool;
@@ -1393,7 +1375,7 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
       if (!plugin.pluginBindingId)
         throw new WorkflowAuthorityError(
           'workflow_node_input_invalid',
-          'Enterprise node needs a sealed plugin binding'
+          '企业节点需要已封存的插件绑定。'
         );
       const tool = await this.resolveNodeTool(run, plugin.pluginBindingId, plugin.operation);
       let args = JSON.parse(encodeGraphValue(request.input)) as unknown;
@@ -1410,15 +1392,12 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
         )
           throw new WorkflowAuthorityError(
             'workflow_node_input_invalid',
-            'Extension node needs one object request port'
+            '扩展节点需要一个对象请求端口。'
           );
         args = (args as Record<string, unknown>)[inputName];
       }
       if (args === null || typeof args !== 'object' || Array.isArray(args))
-        throw new WorkflowAuthorityError(
-          'workflow_node_input_invalid',
-          'Tool node input must be an object'
-        );
+        throw new WorkflowAuthorityError('workflow_node_input_invalid', '工具节点输入必须是对象。');
       return {
         kind: 'tool',
         capabilityId: tool.capability,
@@ -1436,7 +1415,7 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
     if (!transcript)
       throw new WorkflowAuthorityError(
         'workflow_node_input_invalid',
-        `model node ${request.node.id} did not receive a valid ModelRequest value`
+        `模型节点 ${request.node.id} 未收到有效的 ModelRequest 值。`
       );
     return {
       kind: 'model',
@@ -1476,7 +1455,7 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
     if (!request.node.outputs.length)
       throw new WorkflowAuthorityError(
         'workflow_node_output_invalid',
-        `model node ${request.node.id} declares no outputs`
+        `模型节点 ${request.node.id} 未声明任何输出。`
       );
     const result = (call.result ?? {}) as Record<string, unknown>;
     let content = typeof result['content'] === 'string' ? result['content'] : null;
@@ -1577,21 +1556,21 @@ export function assertExecutableGraphPlan(plan: GraphPlan): void {
     if (!SERVED_PORT_KINDS.has(kind))
       throw new WorkflowAuthorityError(
         'workflow_node_kind_unsupported',
-        `graph declares port node kind ${kind}, which this runtime does not execute`
+        `图声明了此运行时无法执行的端口节点类型 ${kind}。`
       );
   }
   for (const node of plan.definition.graph.nodes) {
     if (node.kind === 'HumanApproval' && !node.config.humanApproval.approverUserIds?.length)
       throw new WorkflowAuthorityError(
         'workflow_node_input_invalid',
-        `Approval ${node.id} needs explicit approvers`
+        `审批节点 ${node.id} 需要显式指定审批人。`
       );
   }
   for (const dep of plan.definition.dependencyRequirements) {
     if (dep.kind === 'model' && PLACEHOLDER_DIGEST.test(dep.revisionDigest))
       throw new WorkflowAuthorityError(
         'model_dependency_unavailable',
-        `model dependency ${dep.id} carries a placeholder revision digest`
+        `模型依赖 ${dep.id} 携带了占位修订摘要。`
       );
   }
 }
@@ -1827,7 +1806,7 @@ export class WorkflowRuntime {
     if (!row)
       throw new WorkflowAuthorityError(
         'workflow_runtime_revision_not_found',
-        'sealed runtime revision no longer exists'
+        '已封存的运行时修订已不存在。'
       );
     return { ...sealed, workflowId: row.workflowId };
   }
@@ -1856,8 +1835,7 @@ export class WorkflowRuntime {
     runtimeRevisionDigest: string;
     workflowPlanDigest: string;
   } {
-    if (!view.graph)
-      throw new WorkflowAuthorityError('agent_graph_unsupported', 'no graph artifact');
+    if (!view.graph) throw new WorkflowAuthorityError('agent_graph_unsupported', '缺少图产物。');
     this.assertAdmissible(view.graph.plan);
     if (request) this.assertInput(view.graph.plan, request.input);
     return {
@@ -1882,8 +1860,7 @@ export class WorkflowRuntime {
       tenantId,
       agentId: debugRevisionId
     });
-    if (!view.graph)
-      throw new WorkflowAuthorityError('agent_graph_unsupported', 'no graph artifact');
+    if (!view.graph) throw new WorkflowAuthorityError('agent_graph_unsupported', '缺少图产物。');
     this.assertAdmissible(view.graph.plan);
     if (request) this.assertInput(view.graph.plan, request.input);
     return { workflowPlanDigest: view.graph.plan.digest };
@@ -1938,8 +1915,7 @@ export class WorkflowRuntime {
         tenantId: row.tenantId,
         agentId
       });
-      if (!view.graph)
-        throw new WorkflowAuthorityError('agent_graph_unsupported', 'no graph artifact');
+      if (!view.graph) throw new WorkflowAuthorityError('agent_graph_unsupported', '缺少图产物。');
       this.assertAdmissible(view.graph.plan);
       this.assertInput(view.graph.plan, row.input);
     } catch (error) {
@@ -1970,7 +1946,7 @@ export class WorkflowRuntime {
       await this.failClaim(
         row,
         'workflow_idempotency_conflict',
-        'the durable workflow run key resolved to a different submission'
+        '持久化工作流运行键解析到了不同的提交。'
       );
       return;
     }

@@ -44,7 +44,7 @@ const nativeSkillCompositionSchema = z
     if (keys.includes('primary') || new Set(keys).size !== keys.length)
       context.addIssue({
         code: 'custom',
-        message: 'Component keys must be unique and cannot replace primary.'
+        message: '组件键必须唯一，且不能替代 primary。'
       });
   });
 export type NativeSkillComposition = z.infer<typeof nativeSkillCompositionSchema>;
@@ -75,8 +75,7 @@ export class SkillPublicationSource {
   ) {
     this.live();
     const skill = await this.skills.getSkill(tenantId, { id: skillId });
-    if (!skill.creation)
-      denied('Original Skill ownership is unproven; explicit migration is required.');
+    if (!skill.creation) denied('原始技能归属未得到证明，需要显式迁移。');
     if (
       (principal.kind !== 'account' && principal.kind !== 'local-owner') ||
       principal.scope.tenantId !== tenantId ||
@@ -112,14 +111,13 @@ export class SkillPublicationSource {
       creation.scope.userId !== skill.createdBy ||
       skill.status !== 'active'
     )
-      denied('Active Skill and original creation proof are required.');
+      denied('需要有效的技能及原始创建证明。');
     const actual = await this.authority.owner(creation, skill);
-    if (!actual || !sameOwner(actual, owner)) denied('Original source ownership is unavailable.');
+    if (!actual || !sameOwner(actual, owner)) denied('原始来源归属不可用。');
     const ancestors = (await skills.listRevisions(tenantId, skill.id))
       .filter((r) => r.revisionNumber <= revision.revisionNumber)
       .sort((a, b) => a.revisionNumber - b.revisionNumber);
-    if (ancestors.length !== revision.revisionNumber)
-      denied('Skill revision ancestry is incomplete.');
+    if (ancestors.length !== revision.revisionNumber) denied('技能修订谱系不完整。');
     let predecessor: string | null = null;
     for (const [index, row] of ancestors.entries()) {
       const proof = row.nativeBuild;
@@ -137,7 +135,7 @@ export class SkillPublicationSource {
         row.status !== 'ready' ||
         !row.manifest
       )
-        denied('Imported, derived or unverified ancestry requires source verification.');
+        denied('导入、派生或未经验证的谱系需要来源验证。');
       const canonical = validateNativeSkill(
         row.manifest as Parameters<typeof validateNativeSkill>[0]
       );
@@ -149,13 +147,13 @@ export class SkillPublicationSource {
         row.sourceDigest !== canonical.entry.contentDigest ||
         (index === 0 && creation.initialManifestDigest !== canonical.digest)
       )
-        denied('Exact native content/build binding is invalid.');
+        denied('原生内容与构建绑定无效。');
       if (
         proof.author.kind !== creation.creator.kind ||
         !isEntityId(proof.author.id) ||
         (index === 0 && !sameOwner(proof.author, creation.creator))
       )
-        denied('Native author identity is missing.');
+        denied('缺少原生作者身份。');
       predecessor = row.id;
     }
     const canonical = validateNativeSkill(
@@ -169,7 +167,7 @@ export class SkillPublicationSource {
       pin.skillId !== skill.id ||
       pin.sourceDigest !== revision.sourceDigest
     )
-      denied('Skill publication identity differs from its source.');
+      denied('技能发布标识与其来源不一致。');
     if (!installed) this.live();
     // Instruction text stays behind the domain pin. All other declarations and
     // the full verified closure are bound; unsupported closures were refused above.
@@ -266,7 +264,7 @@ export class SkillPublicationSource {
       pin?: { revisionDigest?: string };
       composition?: unknown;
     };
-    if (!intent.pin?.revisionDigest) denied('Skill publication pin is missing.');
+    if (!intent.pin?.revisionDigest) denied('缺少技能发布固定信息。');
     const facts = await this.facts(
       intent.tenantId,
       intent.revisionId,
@@ -289,7 +287,7 @@ export class SkillPublicationSource {
       for (const part of expected.version.manifest.composition.contains) {
         const version = await this.catalog.getVersion(binding.owner, part.itemId, part.versionId);
         if (!version || version.manifest.schemaVersion !== 1)
-          denied('This native producer requires verified single-skill components.');
+          denied('此原生生产者需要经过验证的单一技能组件。');
         await this.resolvePublished(binding.owner, part.itemId, part.versionId, this.skills);
       }
     }
@@ -332,7 +330,7 @@ export class SkillPublicationSource {
             await publicationBinding(this.catalog, owner, node.itemId, node.versionId)
           ))
         )
-          denied('Skill source is no longer eligible.');
+          denied('技能来源已不再符合条件。');
       } catch (error) {
         if (error instanceof SkillError)
           throw new AppStoreError('app_store_admission_denied', error.message);
@@ -372,16 +370,13 @@ export class SkillPublicationSource {
     }
     const version = await this.catalog.getVersion(owner, reference.itemId, reference.versionId);
     if (version?.manifest.schemaVersion !== 1)
-      denied('A single candidate Skill pin requires a verified single Skill publication.');
+      denied('单个候选技能固定信息需要经过验证的单一技能发布。');
     const reading = installed
       ? this.resolveInstalled(owner, reference.itemId, reference.versionId, this.skills)
       : this.resolvePublished(owner, reference.itemId, reference.versionId, this.skills);
     const facts = await reading.catch((error: unknown) => {
       if (error instanceof SkillError)
-        throw new AppStoreError(
-          'app_store_admission_denied',
-          'Required Skill is unavailable or revoked.'
-        );
+        throw new AppStoreError('app_store_admission_denied', '所需的技能不可用或已被撤销。');
       throw error;
     });
     if (
@@ -389,7 +384,7 @@ export class SkillPublicationSource {
       facts.revisionId !== pin.revisionId ||
       facts.publicationDigest !== pin.revisionDigest
     )
-      denied('Store Skill reference differs from the admitted candidate pin.');
+      denied('商店技能引用与已准入的候选固定信息不一致。');
   }
 
   /** Publication eligibility is checked only while preparing a new installation. */
@@ -403,7 +398,7 @@ export class SkillPublicationSource {
     if (!(await this.catalog.isVersionPublished(owner, itemId, versionId)))
       throw new AppStoreError('app_store_unpublished');
     const binding = await publicationBinding(this.catalog, owner, itemId, versionId);
-    if (!(await this.verify(binding))) denied('Native skill publication is not verified.');
+    if (!(await this.verify(binding))) denied('原生技能发布未通过验证。');
     const facts = await this.resolveInstalled(owner, itemId, versionId, service);
     this.live();
     return facts;
@@ -430,7 +425,7 @@ export class SkillPublicationSource {
       !mapped.publicationHead ||
       descriptionDigest(mapped.artifact) !== version.artifactDigest
     )
-      denied('Installed skill source differs from its immutable pin.');
+      denied('已安装技能来源与其不可变固定信息不一致。');
     const intent = JSON.parse(mapped.artifact) as {
       tenantId: string;
       revisionId: string;
@@ -461,13 +456,13 @@ export class SkillPublicationSource {
       version.artifactDigest !== expected.version.artifactDigest ||
       appStoreDigest(version.manifest) !== appStoreDigest(expected.version.manifest)
     )
-      denied('Installed skill declaration differs from its immutable pin.');
+      denied('已安装技能声明与其不可变固定信息不一致。');
     const bytes = await service.readOnly().readInstruction(intent.tenantId, facts.revision.id);
     if (
       bytes.manifestDigest !== facts.pin.manifestDigest ||
       bytes.entry.contentDigest !== facts.pin.entryContentDigest
     )
-      denied('Installed skill bytes differ from their immutable pin.');
+      denied('已安装技能内容与其不可变固定信息不一致。');
     return {
       tenantId: intent.tenantId,
       skillId: facts.skill.id,
@@ -480,7 +475,7 @@ export class SkillPublicationSource {
     };
   }
   private async receipt(owner: AppStoreOwner, mapped: AppStoreSourceRecord, item: AppStoreItem) {
-    if (!mapped.publicationHead) denied('Publication intent has no head fence.');
+    if (!mapped.publicationHead) denied('发布意图缺少头部栅栏。');
     const revision = mapped.publicationHead.revision + 1;
     const accepted = await this.catalog.getAdmission(owner, item.id, revision);
     if (
@@ -490,7 +485,7 @@ export class SkillPublicationSource {
     )
       return null;
     const version = await this.catalog.getVersion(owner, item.id, mapped.versionId);
-    if (!version) denied('Accepted publication version is missing.');
+    if (!version) denied('缺少已接受的发布版本。');
     return {
       item: { ...item, ...mapped.item, head: { versionId: version.id, revision } },
       version: { ...version, revokedAt: null }

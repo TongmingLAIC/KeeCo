@@ -111,7 +111,7 @@ export class GatewayKeyService {
 
   private assertOpen(): void {
     if (this.closedFlag) {
-      throw new GatewayKeyError('gateway_key_unavailable', 'gateway key service is closed');
+      throw new GatewayKeyError('gateway_key_unavailable', '网关密钥服务已关闭。');
     }
   }
 
@@ -174,17 +174,17 @@ export class GatewayKeyService {
   async verify(token: string): Promise<GatewayApiKeyView> {
     return this.track(async () => {
       if (!isPlausibleToken(token)) {
-        throw new GatewayKeyError('gateway_key_invalid', 'malformed gateway API key');
+        throw new GatewayKeyError('gateway_key_invalid', '网关 API 密钥格式无效。');
       }
       const now = this.now();
       const digests = lookupDigests(token, this.legacyPepper);
       const record = await this.store.findByHashes(digests.map((entry) => entry.digest));
-      if (!record) throw new GatewayKeyError('gateway_key_invalid', 'unknown gateway API key');
+      if (!record) throw new GatewayKeyError('gateway_key_invalid', '未知的网关 API 密钥。');
       const scheme = record.hashScheme ?? CURRENT_HASH_SCHEME;
       if (!schemeMatches(token, scheme, record.tokenHash, this.legacyPepper)) {
         // Same-hash collision across schemes is cryptographically impossible;
         // reaching here means a store returned a row the digest did not match.
-        throw new GatewayKeyError('gateway_key_invalid', 'unknown gateway API key');
+        throw new GatewayKeyError('gateway_key_invalid', '未知的网关 API 密钥。');
       }
       this.assertUsable(record, now);
       await this.assertAccountAlive(record);
@@ -224,21 +224,18 @@ export class GatewayKeyService {
    */
   private assertUsable(record: GatewayApiKeyRecord, now: Date): void {
     if (record.status !== 'active') {
-      throw new GatewayKeyError('gateway_key_revoked', 'gateway API key has been revoked');
+      throw new GatewayKeyError('gateway_key_revoked', '网关 API 密钥已撤销。');
     }
     if (record.expiresAt !== null) {
       const expiresAtMs = Date.parse(record.expiresAt);
       if (!Number.isFinite(expiresAtMs) || expiresAtMs <= now.getTime()) {
-        throw new GatewayKeyError('gateway_key_expired', 'gateway API key has expired');
+        throw new GatewayKeyError('gateway_key_expired', '网关 API 密钥已过期。');
       }
     }
     if (record.rotationDueAt !== null && record.rotationDueAt !== undefined) {
       const rotationDueAtMs = Date.parse(record.rotationDueAt);
       if (!Number.isFinite(rotationDueAtMs) || rotationDueAtMs <= now.getTime()) {
-        throw new GatewayKeyError(
-          'gateway_key_rotation_due',
-          'gateway API key rotation overlap window has closed'
-        );
+        throw new GatewayKeyError('gateway_key_rotation_due', '网关 API 密钥轮换重叠窗口已关闭。');
       }
     }
   }
@@ -250,7 +247,7 @@ export class GatewayKeyService {
       this.accounts &&
       !(await this.accounts.isAccountActive(record.tenantId, record.serviceAccountId))
     ) {
-      throw new GatewayKeyError('gateway_key_revoked', 'gateway API key account is disabled');
+      throw new GatewayKeyError('gateway_key_revoked', '网关 API 密钥所属账号已停用。');
     }
   }
 
@@ -263,7 +260,7 @@ export class GatewayKeyService {
   async inspect(tenantId: string, id: string): Promise<GatewayApiKeyView> {
     return this.track(async () => {
       const record = await this.store.findById(tenantId, id);
-      if (!record) throw new GatewayKeyError('gateway_key_not_found', 'gateway API key not found');
+      if (!record) throw new GatewayKeyError('gateway_key_not_found', '未找到网关 API 密钥。');
       this.assertUsable(record, this.now());
       await this.assertAccountAlive(record);
       return toGatewayKeyView(record);
@@ -490,7 +487,7 @@ export class GatewayKeyService {
   private async requirePersonalKey(tenantId: string, id: string): Promise<GatewayApiKeyRecord> {
     const record = await this.store.findById(tenantId, id);
     if (!record || record.serviceAccountId) {
-      throw new GatewayKeyError('gateway_key_not_found', 'gateway API key not found');
+      throw new GatewayKeyError('gateway_key_not_found', '未找到网关 API 密钥。');
     }
     return record;
   }

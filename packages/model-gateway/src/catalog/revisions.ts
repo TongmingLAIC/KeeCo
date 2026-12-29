@@ -66,7 +66,7 @@ function pinOf({ model, route, provider }: AuthorizedModelBinding): ModelPublica
     throw new CatalogError(
       'modelhub_invalid_request',
       400,
-      'Publication requires a valid HTTP(S) provider base URL'
+      '发布需要有效的 HTTP(S) 供应商基础 URL。'
     );
   }
   if (
@@ -79,7 +79,7 @@ function pinOf({ model, route, provider }: AuthorizedModelBinding): ModelPublica
     throw new CatalogError(
       'modelhub_invalid_request',
       400,
-      'Publication requires a provider base URL without userinfo, query or fragment; configure credentials separately'
+      '发布需要不含用户信息、查询参数或片段的供应商基础 URL；凭据请单独配置。'
     );
   }
   const complianceTags = [...new Set(route.complianceTags)].sort();
@@ -233,7 +233,7 @@ export class ModelPublicationRevisionService {
 
   async resolve(actor: ModelPrincipal, revisionDigest: string): Promise<ModelPublicationRevision> {
     const revision = await this.revisions.read(actor.tenantId, revisionDigest);
-    if (!revision) throw new CatalogError('modelhub_not_found', 404, 'Model revision not found');
+    if (!revision) throw new CatalogError('modelhub_not_found', 404, '未找到模型发布修订。');
     // Even an immutable snapshot never substitutes for current permission.
     const live = await resolveAuthorizedModelById(
       this.catalog,
@@ -246,14 +246,14 @@ export class ModelPublicationRevisionService {
     // Published physical facts remain immutable evidence. Both old and new
     // releases authorize the same catalog identity; the gateway owns live routes.
     if (live.model.id !== revision.catalogId)
-      throw new CatalogError('model_revision_drift', 409, 'Model identity changed');
+      throw new CatalogError('model_revision_drift', 409, '模型身份已变更。');
     if (revision.modelService) {
       const current = connectionModelServiceRoute(live.provider, live.route.protocol)?.modelService;
       if (
         current?.id !== revision.modelService.id ||
         current.endpoint !== revision.modelService.endpoint
       )
-        throw new CatalogError('model_revision_drift', 409, 'Model service registration changed');
+        throw new CatalogError('model_revision_drift', 409, '模型服务登记已变更。');
     }
     return revision;
   }

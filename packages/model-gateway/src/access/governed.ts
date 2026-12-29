@@ -198,10 +198,7 @@ function subsetOrInherited(requested: readonly string[], allowed: readonly strin
   const allowedSet = new Set(cleanedAllowed);
   for (const value of cleanedRequested) {
     if (!allowedSet.has(value)) {
-      throw new GatewayKeyError(
-        'gateway_key_forbidden',
-        'requested scope exceeds the service account grant'
-      );
+      throw new GatewayKeyError('gateway_key_forbidden', '请求的作用域超出服务账号授权。');
     }
   }
   return cleanedRequested;
@@ -265,10 +262,7 @@ export class GovernedGatewayKeyService {
 
   private assertOpen(): void {
     if (this.closedFlag) {
-      throw new GatewayKeyError(
-        'gateway_key_unavailable',
-        'governed gateway key service is closed'
-      );
+      throw new GatewayKeyError('gateway_key_unavailable', '受管网关密钥服务已关闭。');
     }
   }
 
@@ -297,7 +291,7 @@ export class GovernedGatewayKeyService {
       permission: 'api.manage'
     });
     if (verdict !== 'allow') {
-      throw new GatewayKeyError('gateway_key_forbidden', 'API management permission is required.');
+      throw new GatewayKeyError('gateway_key_forbidden', '需要 API 管理权限。');
     }
     const grant = await this.accounts.read({
       tenantId: actor.tenantId,

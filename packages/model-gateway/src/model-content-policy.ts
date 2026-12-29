@@ -30,7 +30,7 @@ export async function readModelContentPolicy(
     throw new ProviderHttpError(
       'model_dlp_policy_unavailable',
       503,
-      'Model content policy unavailable',
+      '模型内容策略暂不可用。',
       usage
     );
   }
@@ -62,7 +62,7 @@ export function checkModelContent(
     throw new ProviderHttpError(
       `model_dlp_${direction}_denied`,
       403,
-      `Model content policy denied the ${direction}`,
+      `模型内容策略拒绝了本次${direction === 'input' ? '输入' : '输出'}。`,
       usage
     );
 }
@@ -207,7 +207,7 @@ export async function readPolicyResponse(body: ReadableStream<Uint8Array>, signa
         throw new ProviderHttpError(
           'provider_response_too_large',
           502,
-          'Model response exceeds content policy inspection limit'
+          '模型响应超出内容策略检查上限。'
         );
       chunks.push(part.value);
     }

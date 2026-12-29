@@ -50,7 +50,7 @@ function invalid(): never {
   throw new CatalogError(
     'modelhub_invalid_request',
     409,
-    'Model descriptor has unsupported or incomplete declarations. Existing catalog data was preserved.'
+    '模型描述符包含不支持或不完整的声明，已保留现有目录数据。'
   );
 }
 /** Validate every declaration, not merely the preferred execution route. */
@@ -225,7 +225,7 @@ export class ModelDescriptorRevisionService {
   }
   async read(tenantId: string, id: string) {
     const r = await this.catalog.getDescriptor(tenantId, id);
-    if (!r) throw new CatalogError('modelhub_not_found', 404, 'Model descriptor not found');
+    if (!r) throw new CatalogError('modelhub_not_found', 404, '未找到模型描述符。');
     const { digest, ...body } = r;
     if (modelDescriptorDigest(body) !== digest) sourceDrift();
     return r;

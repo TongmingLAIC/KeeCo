@@ -998,7 +998,7 @@ describe('dispatch model client: sealed semantics verified at the final resoluti
         tools: [],
         invocation: invocation(null)
       })
-    ).rejects.toThrow(/model_route_drift.*sealed model identity and digest/);
+    ).rejects.toThrow(/model_route_drift.*已封存的模型身份和摘要/);
     expect(providerA.requests).toHaveLength(0);
   });
 

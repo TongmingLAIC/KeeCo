@@ -115,7 +115,7 @@ export class InMemoryModelCatalogStore implements ModelCatalogStore {
       (patch.expectedConnection.baseUrl !== record.baseUrl ||
         patch.expectedConnection.credentialRef !== record.credentialRef)
     )
-      throw new CatalogError('modelhub_conflict', 409, 'Connection changed, reload before saving');
+      throw new CatalogError('modelhub_conflict', 409, '连接已变更，请重新加载后再保存。');
     const updated = { ...applyProviderPatch(record, patch), updatedAt: new Date() };
     this.providers.set(id, updated);
     return clone(updated);

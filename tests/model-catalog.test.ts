@@ -702,9 +702,7 @@ function catalogContract(
       expect(missing).toBeInstanceOf(CatalogError);
       expect(missing.code).toBe('modelhub_unavailable');
       expect(String(missing.message)).toContain('endpoint_missing');
-      expect(String(missing.message)).toContain(
-        'Check the base URL does not include extra path segments'
-      );
+      expect(String(missing.message)).toContain('请检查基础 URL 是否包含额外路径');
     });
 
     it('projects only provider-reported capabilities for the configured model and protocol', async () => {
