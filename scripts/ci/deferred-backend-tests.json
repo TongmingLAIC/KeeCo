@@ -1,7 +1,4 @@
 {
-  "tests/agenda-application-declarations.test.ts": [
-    "persists a builtin application declaration only for the original live preparation and actual installed scope"
-  ],
   "tests/agent-plugins-install-api.test.ts": [
     "standard plugin thin API contract (persistence proven separately) requires explicit upgrade target and delegates CAS/revocation with trusted actor"
   ],
@@ -22,9 +19,6 @@
     "checks review-then-diff outcomes without counting fixtures as real models",
     "checks snapshot-git-recovery outcomes without counting fixtures as real models",
     "checks stale-diff outcomes without counting fixtures as real models"
-  ],
-  "tests/coding-skills-harness.test.ts": [
-    "binds coding skills, enforces task modes and offloads recoverable output during a real project run"
   ],
   "tests/interaction/browser-provider.test.ts": [
     "WP05 Playwright provider (real browser) tracks a HiDPI slider in both directions and releases it before handback fences late input"
@@ -50,25 +44,7 @@
   "tests/native-git-workbench.test.ts": [
     "routes native Git tools through session ownership, task modes and revision checks"
   ],
-  "tests/peer-delegation-complete-native.test.ts": [
-    "delegates tools and fixed materials through native plugins with remote approval and resumable event cursors"
-  ],
-  "tests/peer-delegation-native.test.ts": [
-    "delegates through native session tools, independent accounts, pinned TLS and original inbox/outbox/run ledgers"
-  ],
-  "tests/peer-files-native.test.ts": [
-    "discovers, authorizes and consumes peer materials through real native runs; resumes in the original session without a manual transfer route"
-  ],
-  "tests/peer-session-commit-guard.pg.test.ts": [
-    "serializes a remote commit with revocation and rejects the stale grant on the next operation"
-  ],
   "tests/provider-stream-deadlines.test.ts": [
     "ping, comments and malformed frames do not extend the content deadline"
-  ],
-  "tests/task-draft-permission.test.ts": [
-    "global task permission policy applies the same task evidence and decision to connector.draft.update"
-  ],
-  "tests/tool-review-authority.sqlite.test.ts": [
-    "persists a risk review without granting access to the resource"
   ]
 }
