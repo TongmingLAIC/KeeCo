@@ -30,7 +30,7 @@ const provider: KnowledgeProvider<KnowledgeService> = {
       service,
       resolveActor: async (request) => {
         const actor = host.actor(request);
-        if (!actor) throw new Error('Knowledge route reached without a signed-in actor');
+        if (!actor) throw new Error('知识库路由缺少已登录的用户。');
         return {
           ...actor,
           permissions: (await host.permits(actor, KNOWLEDGE_PERM_CONTENT_MANAGE))

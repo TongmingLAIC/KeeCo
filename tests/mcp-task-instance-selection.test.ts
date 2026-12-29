@@ -296,7 +296,7 @@ it('scopes discovery, validation and execution to each task binding; withdrawal 
     const failed = await execute(b.agent, { term: 'invalid' });
     expect(failed).toMatchObject({
       isError: true,
-      error: { message: 'MCP tool reported an error.', info: { code: 'MCP_TOOL_ERROR' } },
+      error: { message: 'MCP 工具报告了错误。', info: { code: 'MCP_TOOL_ERROR' } },
       content: [
         { type: 'text', text: expect.stringContaining('bad field') },
         { type: 'image', attachment: { mimeType: 'image/png', byteSize: 3 } }

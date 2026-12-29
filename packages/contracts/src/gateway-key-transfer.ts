@@ -36,6 +36,6 @@ export function gatewayKeyTransferCode(transfer: GatewayKeyTransfer): string {
 
 export function readGatewayKeyTransferCode(value: string): GatewayKeyTransfer | undefined {
   if (!value.startsWith(prefix)) return;
-  if (value.length > 1600) throw new Error('Invalid gateway key transfer');
+  if (value.length > 1600) throw new Error('网关密钥转移无效。');
   return gatewayKeyTransferSchema.parse(JSON.parse(value.slice(prefix.length)));
 }

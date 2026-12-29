@@ -90,8 +90,8 @@ interface CommitRequestWire {
   receipt: ReceiptWire;
 }
 
-const INVALID = new DocumentError('document_invalid', 'document: invalid request');
-const NOT_FOUND = new DocumentError('document_not_found', 'document: not found');
+const INVALID = new DocumentError('document_invalid', 'document：请求无效。');
+const NOT_FOUND = new DocumentError('document_not_found', 'document：未找到文档。');
 
 function writeHostError(reply: FastifyReply, error: unknown, status = 0): void {
   let code = 'document_unavailable';
@@ -1100,14 +1100,14 @@ export function registerDocumentHostRoutes(
           } catch {
             writeHostError(
               reply,
-              new DocumentError('document_version_conflict', 'document: version conflict')
+              new DocumentError('document_version_conflict', 'document：版本冲突。')
             );
             return;
           }
           if (pinned.version !== version || pinned.digest !== digest) {
             writeHostError(
               reply,
-              new DocumentError('document_version_conflict', 'document: version conflict')
+              new DocumentError('document_version_conflict', 'document：版本冲突。')
             );
             return;
           }

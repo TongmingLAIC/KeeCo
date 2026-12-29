@@ -19,7 +19,7 @@ const suppliedModules = new Set(['@deepseek-ai/dsh-client-ui-conversation']);
 /** DSH's factory envelope is retained; its services are supplied by KeeCo's scoped Client adapter. */
 export function buildPluginTarget(input: HostTargetInput): HostTargetResult {
   const manifestFile = input.files.find((file) => file.path === 'package.json');
-  if (!manifestFile) throw new Error('Missing package.json');
+  if (!manifestFile) throw new Error('缺少 package.json。');
   const manifest = JSON.parse(new TextDecoder().decode(manifestFile.content));
   const metadata = parsePluginPackageMetadata(manifest);
   const client = metadata.runtime?.client;

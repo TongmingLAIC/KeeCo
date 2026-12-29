@@ -118,7 +118,7 @@ export function createSessionAttachmentReader(
       if (range) return readTextRange(run, result, range);
       if (utf8ByteLength(JSON.stringify(result)) > ATTACHMENT_WINDOW_BYTES)
         throw new Error(
-          'Attachment range too large. Select a smaller range or use target.offset for text.'
+          '附件范围过大。请选择更小的范围，或对文本使用 target.offset。'
         );
       return { ...result };
     }

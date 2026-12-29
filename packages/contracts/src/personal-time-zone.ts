@@ -20,7 +20,7 @@ export function personalWallTime(instant: string, timeZone: string): string {
   const date = new Date(instant);
   if (typeof globalThis.Intl?.DateTimeFormat !== 'function') {
     const wall = nativeWallTime()?.(timeZone, date.getTime());
-    if (!wall) throw new RangeError('Invalid date or time zone');
+    if (!wall) throw new RangeError('日期或时区无效。');
     return wall;
   }
   const parts = new Intl.DateTimeFormat('en-CA', {

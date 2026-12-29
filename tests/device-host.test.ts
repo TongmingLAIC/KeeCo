@@ -509,7 +509,7 @@ describe('device event sequencing', () => {
 
   it('validates its own options instead of guessing', () => {
     expect(() => new DeviceEventSequencer({ maxDelayMs: 0, release: () => undefined })).toThrow(
-      /positive/u
+      /正数/
     );
     expect(
       () => new DeviceEventSequencer({ maxDelayMs: 10 } as DeviceEventSequencerOptions)
@@ -705,7 +705,7 @@ describe('device protocol parsing', () => {
         expect((error as DeviceSessionError).code).toBe(code);
       }
     }
-    expect(() => parseDeviceLine('not json')).toThrow(/valid JSON/);
+    expect(() => parseDeviceLine('not json')).toThrow(/有效的 JSON/);
   });
 
   it('returns null instead of parsing an oversized line', () => {
@@ -737,14 +737,14 @@ describe('device protocol parsing', () => {
       maxActionsPerMinute: 30
     });
     expect(() => assertDeviceCapabilities({ ...CAPABILITIES, collect: [] })).toThrow(
-      /at least one sensor/u
+      /至少一个传感器/
     );
     expect(() =>
       assertDeviceCapabilities({
         ...CAPABILITIES,
         limits: { ...CAPABILITIES.limits, maxSamples: 9_999 }
       })
-    ).toThrow(/hard ceiling/u);
+    ).toThrow(/硬上限/);
     expect(() => assertDeviceCapabilities(CAPABILITIES)).not.toThrow();
   });
 });
@@ -890,7 +890,7 @@ describe('device host transport', () => {
         actions: { execute: async () => ({ ok: true }) },
         transport: { host: '0.0.0.0', port: 0 }
       })
-    ).rejects.toThrow(/loopback/u);
+    ).rejects.toThrow(/回环地址/);
   });
 
   it('drops every live connection when sessions are revoked', async () => {

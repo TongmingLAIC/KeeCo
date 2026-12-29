@@ -73,7 +73,7 @@ function xlsxReadTarget(
   const selected = scopes.filter((scope) => scope.format === 'xlsx');
   const sheetIds = new Set(selected.map((scope) => scope.sheetId).filter(Boolean));
   if (selected.length === 0 || sheetIds.size !== 1)
-    throw new OfficeServiceError('review_scope_denied', 'select one worksheet per read');
+    throw new OfficeServiceError('review_scope_denied', '每次读取只能选择一个工作表。');
   const sheetId = [...sheetIds][0]!;
   let top = 1;
   let left = 1;
@@ -95,7 +95,7 @@ function xlsxReadTarget(
   }
   if (requested !== undefined) {
     if (!isRecord(requested) || requested['sheetId'] !== sheetId)
-      throw new OfficeServiceError('review_scope_denied', 'worksheet target is outside selection');
+      throw new OfficeServiceError('review_scope_denied', '工作表目标超出选定范围。');
     if (typeof requested['cell'] === 'string') {
       const cell = xlsxCellPosition(requested['cell']);
       if (
@@ -104,7 +104,7 @@ function xlsxReadTarget(
           xlsxScopeContainsCell(scope, sheetId, requested['cell'] as string)
         )
       )
-        throw new OfficeServiceError('review_scope_denied', 'cell is outside selection');
+        throw new OfficeServiceError('review_scope_denied', '单元格超出选定范围。');
       top = bottom = cell.row;
       left = right = cell.column;
     } else {
@@ -126,7 +126,7 @@ function xlsxReadTarget(
         (rowStart as number) + (rowCount as number) > 1_048_577 ||
         (columnStart as number) + (columnCount as number) > 16_385
       )
-        throw new OfficeServiceError('review_scope_denied', 'worksheet window is invalid');
+        throw new OfficeServiceError('review_scope_denied', '工作表窗口无效。');
       top = rowStart as number;
       left = columnStart as number;
       bottom = top + (rowCount as number) - 1;
@@ -143,7 +143,7 @@ function xlsxReadTarget(
       )
         throw new OfficeServiceError(
           'review_scope_denied',
-          'worksheet window is outside selection'
+          '工作表窗口超出选定范围。'
         );
     }
   }
@@ -161,11 +161,11 @@ function scopedMetadata(
   scopes: readonly ReviewScope[]
 ): Record<string, unknown> {
   if (!isRecord(metadata))
-    throw new OfficeServiceError('review_scope_denied', 'scoped view unavailable');
+    throw new OfficeServiceError('review_scope_denied', '范围内视图不可用。');
   const format = scopes[0]?.format;
   if (format === 'docx') {
     const selected = selectedDocxMetadata(metadata, scopes);
-    if (!selected) throw new OfficeServiceError('review_scope_denied', 'scoped view unavailable');
+    if (!selected) throw new OfficeServiceError('review_scope_denied', '范围内视图不可用。');
     return selected;
   }
   if (format === 'code' || format === 'markdown' || format === 'text') {
@@ -174,7 +174,7 @@ function scopedMetadata(
       typeof metadata['text'] !== 'string' ||
       !Number.isInteger(metadata['startCharacter'])
     )
-      throw new OfficeServiceError('review_scope_denied', 'scoped view unavailable');
+      throw new OfficeServiceError('review_scope_denied', '范围内视图不可用。');
     const scope = scopes[0]!;
     const windowStart = metadata['startCharacter'] as number;
     const start = Math.max(scope.startCharacter ?? 0, windowStart);
@@ -191,18 +191,18 @@ function scopedMetadata(
   }
   if (format === 'pptx') {
     const selected = selectedPptxMetadata(metadata, scopes);
-    if (!selected) throw new OfficeServiceError('review_scope_denied', 'scoped view unavailable');
+    if (!selected) throw new OfficeServiceError('review_scope_denied', '范围内视图不可用。');
     return selected;
   }
   if (format === 'xlsx') {
     if (!Array.isArray(metadata['sheets']))
-      throw new OfficeServiceError('review_scope_denied', 'scoped worksheet view unavailable');
+      throw new OfficeServiceError('review_scope_denied', '范围内的工作表视图不可用。');
     const sheets = metadata['sheets'].flatMap((rawSheet: unknown) => {
       if (!isRecord(rawSheet) || typeof rawSheet['sheetId'] !== 'string') return [];
       const matching = scopes.filter((scope) => scope.sheetId === rawSheet['sheetId']);
       if (!matching.length) return [];
       if (!Array.isArray(rawSheet['cells']))
-        throw new OfficeServiceError('review_scope_denied', 'scoped worksheet cells unavailable');
+        throw new OfficeServiceError('review_scope_denied', '范围内的工作表单元格不可用。');
       return [
         {
           sheetId: rawSheet['sheetId'],
@@ -219,12 +219,12 @@ function scopedMetadata(
       ];
     });
     if (sheets.length === 0)
-      throw new OfficeServiceError('review_scope_denied', 'selected worksheet was not returned');
+      throw new OfficeServiceError('review_scope_denied', '未返回所选工作表。');
     return { kind: 'xlsx', partial: true, sheets };
   }
   if (format === 'pdf') {
     if (!Array.isArray(metadata['pages']))
-      throw new OfficeServiceError('review_scope_denied', 'scoped view unavailable');
+      throw new OfficeServiceError('review_scope_denied', '范围内视图不可用。');
     if (metadata['partial'] !== true) {
       const pages = metadata['pages'].flatMap((page: unknown) => {
         if (!isRecord(page) || typeof page['page'] !== 'number') return [];
@@ -246,7 +246,7 @@ function scopedMetadata(
         ];
       });
       if (!pages.length)
-        throw new OfficeServiceError('review_scope_denied', 'scoped page unavailable');
+        throw new OfficeServiceError('review_scope_denied', '范围内的页面不可用。');
       return {
         kind: 'pdf',
         partial: true,
@@ -267,7 +267,7 @@ function scopedMetadata(
       textExtraction: metadata['textExtraction']
     };
   }
-  throw new OfficeServiceError('review_scope_denied', 'scoped view unavailable');
+  throw new OfficeServiceError('review_scope_denied', '范围内视图不可用。');
 }
 
 function scopedResult(
@@ -417,11 +417,11 @@ function failureMessage(cause: unknown, code: string): string {
     return cause.message;
   if (cause instanceof OfficeServiceError && code === 'review_scope_denied') {
     if (
-      cause.message === 'selected revision is stale' ||
-      cause.message === 'office: selected revision is stale'
+      cause.message === '所选修订已过期。' ||
+      cause.message === 'office：所选修订已过期。'
     )
       return '文档在人工选择后发生了变化。本次运行仅对所选版本授权。请停止重试，让用户在一条新消息中重新选择当前文档。';
-    if (cause.message === 'selected document edits require a human-reviewed proposal')
+    if (cause.message === '选定文档的编辑需要人工审阅的提案。')
       return '选定文档的运行允许 capabilities、inspect 和 propose；当前整份文档引用还允许 export。用户必须在编辑器中接受或拒绝提案。请不要重试此操作。';
     return '此操作超出人工选定的文档范围。不要通过更改文档 ID、版本或拆分编辑来绕过选择后重试。如有需要，请请求用户重新选择。';
   }
@@ -761,7 +761,7 @@ export function createOfficeUseTarget(options: OfficeUseTargetOptions): Executio
         if (reviews.length > 0 && operation !== 'capabilities' && matching.length === 0)
           throw new OfficeServiceError(
             'review_scope_denied',
-            'document is outside the selected scope'
+            '文档超出选定范围。'
           );
         if (
           reviews.length &&
@@ -775,12 +775,12 @@ export function createOfficeUseTarget(options: OfficeUseTargetOptions): Executio
         )
           throw new OfficeServiceError(
             'review_scope_denied',
-            'operation exceeds the human-selected intent'
+            '操作超出人工选定的意图。'
           );
         const selected = matching.length > 0 && matching.every(narrowed);
         const hasScopedRead = selected && operation === 'inspect';
         if (selected && !['capabilities', 'inspect', 'transact', 'propose'].includes(operation))
-          throw new OfficeServiceError('review_scope_denied', 'operation has no scoped view');
+          throw new OfficeServiceError('review_scope_denied', '操作没有范围内视图。');
         if (
           hasScopedRead &&
           !['docx', 'code', 'markdown', 'text', 'pptx', 'xlsx', 'pdf'].includes(
@@ -789,7 +789,7 @@ export function createOfficeUseTarget(options: OfficeUseTargetOptions): Executio
         )
           throw new OfficeServiceError(
             'review_scope_denied',
-            'selected format has no scoped reader'
+            '所选格式没有范围内读取器。'
           );
         if (
           selected &&
@@ -800,7 +800,7 @@ export function createOfficeUseTarget(options: OfficeUseTargetOptions): Executio
             args['sourceSearch'] !== undefined ||
             args['textSearch'] !== undefined)
         )
-          throw new OfficeServiceError('review_scope_denied', 'read is outside the selected scope');
+          throw new OfficeServiceError('review_scope_denied', '读取超出选定范围。');
         const invokeArgs = { ...args };
         // Validate and crop the receipt against the same sheet or text fragment selected for this read.
         let readScopes = matching;
@@ -818,7 +818,7 @@ export function createOfficeUseTarget(options: OfficeUseTargetOptions): Executio
           if (!fragment)
             throw new OfficeServiceError(
               'review_scope_denied',
-              'source offset is outside the selected scope'
+              '源偏移超出选定范围。'
             );
           readScopes = [fragment];
           invokeArgs['sourceOffset'] = offset;
@@ -923,7 +923,7 @@ export function createOfficeUseTarget(options: OfficeUseTargetOptions): Executio
               result['format'] === scope.format
           )
         )
-          throw new OfficeServiceError('review_scope_denied', 'selected revision is stale');
+          throw new OfficeServiceError('review_scope_denied', '所选修订已过期。');
         let output = result;
         if (selected) {
           try {

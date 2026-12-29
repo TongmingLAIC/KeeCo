@@ -177,7 +177,7 @@ describe('document files outside SQLite', () => {
         [version, id]
       );
     const reads = vi.spyOn(objects, 'get');
-    await expect(store.authorityHandoff.snapshot(actor, id)).rejects.toThrow('material limit');
+    await expect(store.authorityHandoff.snapshot(actor, id)).rejects.toThrow('素材上限');
     expect(reads).not.toHaveBeenCalled();
   });
 
@@ -187,11 +187,11 @@ describe('document files outside SQLite', () => {
     const first = await reference(1);
     await objects.put(first.key, Buffer.from('corrupt'));
     expect((await store.readDocument(actor, id, 0)).version).toBe(2);
-    await expect(store.readDocument(actor, id, 1)).rejects.toThrow('integrity');
+    await expect(store.readDocument(actor, id, 1)).rejects.toThrow('完整性');
     await objects.delete(first.key);
-    await expect(store.readDocument(actor, id, 1)).rejects.toThrow('integrity');
+    await expect(store.readDocument(actor, id, 1)).rejects.toThrow('完整性');
     await expect(
       new DocumentContentStore(objects).get({ ...actor, userId: newEntityId() }, id, first)
-    ).rejects.toThrow('reference');
+    ).rejects.toThrow('引用');
   });
 });

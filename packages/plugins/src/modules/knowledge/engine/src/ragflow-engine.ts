@@ -54,7 +54,7 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
     const parsed = parseBaseUrl(config.baseUrl);
     const maxResponseBytes = config.maxResponseBytes ?? DEFAULT_RAGFLOW_MAX_RESPONSE_BYTES;
     if (!Number.isSafeInteger(maxResponseBytes) || maxResponseBytes <= 0) {
-      throw new RangeError('ragflow: maxResponseBytes must be a positive safe integer');
+      throw new RangeError('ragflow：maxResponseBytes 必须是正的安全整数。');
     }
     this.baseUrl = parsed;
     this.apiKey = config.apiKey;
@@ -249,7 +249,7 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
     }
     const id = response.data?.chunk?.id ?? '';
     if (id === '') {
-      throw new Error('ragflow: chunk add returned no chunk identity');
+      throw new Error('ragflow：添加分块未返回分块标识。');
     }
     return { id, content: response.data?.chunk?.content ?? '' };
   }

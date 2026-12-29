@@ -2,7 +2,10 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { generateKeyPairSync } from 'node:crypto';
 import { IdentityAuthorizationService, ServiceAccountService } from '@keeco/identity';
 import { openIdentityDirectory } from './helpers/identity-directory.js';
 import { NATIVE_SKILL_PRODUCER } from '@keeco/skills';
@@ -142,15 +145,77 @@ import {
   stripCodeArchivePackage
 } from '@keeco/plugin-platform/composition';
 import { DeviceTrustError, directoryStorage } from '@keeco/identity';
-import { parsePluginPackageMetadata, sessionConnectorSelectionSchema } from '@keeco/contracts';
-import { InMemoryCredentialStore } from '@keeco/credentials';
+import {
+  assetLocalization,
+  createCapabilityIndex,
+  createSessionCatalogRanker,
+  parsePluginPackageMetadata,
+  profileBundleManifestPath,
+  profileBundlePackageName,
+  readGatewayKeyTransferCode,
+  sessionConnectorSelectionSchema
+} from '@keeco/contracts';
+import {
+  DocumentContentStore,
+  HostTokenSigner,
+  InMemoryDocumentStore,
+  InvocationError,
+  documentDigest,
+  documentHandoffState,
+  zeroInvocationScope
+} from '@keeco/document';
+import { identityAliases } from '../packages/document/src/identity-aliases.js';
+import { legacyDocumentHistory } from '../packages/document/src/legacy-index.js';
+import { OfficeServiceError, reviewScope } from '@keeco/office';
+import { assertModelOperationSchema } from '../packages/contracts/src/model-operation-schema.js';
+import { createUtf8StreamDecoder } from '../packages/contracts/src/utf8.js';
+import { sha256BytesHex } from '@keeco/contracts/sha256';
+import {
+  ModelServiceCatalog,
+  modelServiceDirectory
+} from '../packages/contracts/src/omniroute/model-service-setup.js';
+import {
+  DeviceEventSequencer,
+  DeviceHostServer,
+  DeviceSession,
+  assertDeviceCapabilities,
+  attachGatewayLink,
+  parseDeviceLine,
+  type DeviceCapabilities
+} from '../apps/device-host/src/index.js';
+import {
+  InMemorySyncOutboxStore,
+  SyncOutbox,
+  SyncReplica
+} from '../packages/plugins/src/edge/index.js';
+import { validateSessionTool } from '../packages/plugins/src/composition/session-policy.js';
+import { resolvePluginStdioContributions } from '../packages/plugins/src/composition/stdio-contributions.js';
+import { HostBundleOwner } from '../packages/plugins/src/composition/host-bundle-owner.js';
+import { optionalProvider } from '../packages/plugins/src/libraries/provider.js';
+import { linkFactory } from '../packages/plugins/src/modules/starmap/host.js';
+import { capabilityDiscoveryTool } from '../packages/plugins/src/modules/sessions/capability-discovery.js';
+import { interactionNativeTools } from '../packages/plugins/src/modules/interactions/tools.js';
+import { createDesktopTencentMeetingPlugin } from '../packages/plugins/src/modules/tencent-meeting/host/device.js';
+import { createMemoryServerHost } from '../packages/plugins/src/modules/memory/host/server.js';
+import { RepositoryPushStore } from '../packages/plugins/src/libraries/repository/repository-push-store.js';
+import { buildPluginTarget } from '../packages/plugins/src/compatibility/dsh/client-target.js';
+import { identityProof } from '../packages/plugins/src/libraries/community/identity.js';
+import {
+  PortableDocumentHostAttachments,
+  createSessionAttachmentReader
+} from '../packages/execution-plane/src/portable.js';
+import { rethrowNativeToolError } from '../packages/execution-plane/src/harness/tools.js';
+import { InMemoryCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
 import {
   ConnectionsService,
   SqlConnectionCoreStore,
   TEST_CONNECTOR_ID,
+  createConnectionsPlugin,
+  createHostFactsPlugin,
   createHttpRequestConnector,
   createInMemoryTestConnector,
   parseLegacyConnectionRecord,
+  personalHostFacts,
   resolvePublicAddress
 } from '@keeco/connections';
 import { composeToolCatalog } from '../packages/plugins/src/modules/catalog.js';
@@ -226,6 +291,7 @@ import {
   ConnectorToolTarget,
   HarnessBootstrap,
   WorkflowTaskTarget,
+  agentPinAuthorityOf,
   assembleExecutionTargets,
   decideRunApprovalRoute,
   getRunApprovalModeRoute,
@@ -236,6 +302,7 @@ import {
   runApprovalRoutes,
   setRunApprovalModeRoute,
   skillPublicationResolver,
+  toolResultToReceiptFacts,
   type RunApprovalRouteContext
 } from '@keeco/execution-plane';
 import { AgentPlatformError, releaseDigest } from '@keeco/agent-platform';
@@ -11724,6 +11791,1051 @@ describe('localized model gateway publication, identity and runtime messages', (
     ).rejects.toMatchObject({
       code: 'modelhub_unauthorized',
       message: '需要当前有效的模型管理权限。'
+    });
+  });
+});
+
+describe('localized device host messages', () => {
+  const capabilities: DeviceCapabilities = {
+    collect: ['heart_rate'],
+    actions: ['buzzer'],
+    streams: ['heart_rate'],
+    limits: {
+      maxCollectWindowMs: 10_000,
+      maxSamples: 32,
+      maxBufferedEvents: 4,
+      maxBufferTtlMs: 60_000,
+      maxActionsPerMinute: 1
+    }
+  };
+  const request = (op: string, fields: Record<string, unknown> = {}) => ({
+    v: 1,
+    id: `req-${op.replace('.', '-')}`,
+    op,
+    ...fields
+  });
+  const hello = () =>
+    request('hello', {
+      deviceId: 'band-001',
+      token: 'pairing-token-0123456789',
+      device: { model: 'Band', firmware: '1.0.0' }
+    });
+  const session = (overrides: Partial<DeviceCapabilities> = {}) =>
+    new DeviceSession({
+      capabilities: { ...capabilities, ...overrides },
+      pairing: { verify: (id, token) => id === 'band-001' && token === 'pairing-token-0123456789' },
+      sensors: { read: async () => [] },
+      actions: { execute: async () => ({ ok: true }) },
+      now: () => 1_000_000
+    });
+  const ready = async (s: DeviceSession) => {
+    await s.handle(hello() as never);
+    await s.handle(request('negotiate') as never);
+  };
+  const message = async (promise: Promise<unknown>) => {
+    try {
+      await promise;
+    } catch (error) {
+      return (error as Error).message;
+    }
+    throw new Error('expected rejection');
+  };
+
+  it('localizes protocol line parsing and request shape failures', () => {
+    const cases: Array<[string, RegExp]> = [
+      ['not json', /有效的 JSON/],
+      ['[]', /必须是 JSON 对象/],
+      ['{"v":2}', /协议版本必须为 1/],
+      ['{"v":1,"op":"nope","id":"req-1"}', /不允许该操作/],
+      ['{"v":1,"op":"hello"}', /请求 id 缺失或格式无效/],
+      ['{"v":1,"op":"hello","id":"req-1"}', /字段 "deviceId" 必须是非空字符串/],
+      [
+        '{"v":1,"op":"hello","id":"req-1","deviceId":"band-001","token":"pairing-token-0123456789","device":"x"}',
+        /字段 "device" 必须是对象/
+      ],
+      [
+        '{"v":1,"op":"hello","id":"req-1","deviceId":"BAD ID","token":"pairing-token-0123456789","device":{}}',
+        /设备身份格式无效/
+      ],
+      ['{"v":1,"op":"negotiate","id":"req-1","limits":[]}', /字段 "limits" 必须是对象/],
+      ['{"v":1,"op":"collect","id":"req-1","sensor":"heart_rate"}', /字段 "windowMs" 必须是有限数/],
+      ['{"v":1,"op":"buffer.flush","id":"req-1","max":"x"}', /字段 "max" 必须是有限数/]
+    ];
+    for (const [line, pattern] of cases) {
+      expect(() => parseDeviceLine(line)).toThrow(pattern);
+      expect(() => parseDeviceLine(line)).toThrow(CHINESE);
+    }
+    expect(parseDeviceLine('x'.repeat(64), 16)).toBeNull();
+  });
+
+  it('localizes session handshake, capability and parameter failures', async () => {
+    const revoked = session();
+    revoked.revoke();
+    expect(await message(revoked.handle(hello() as never))).toBe('设备会话已关闭。');
+
+    const unknown = session();
+    expect(await message(unknown.handle(request('nope') as never))).toBe('此通道不允许该操作。');
+    expect(await message(unknown.handle(request('negotiate') as never))).toBe(
+      '必须先完成 hello 握手。'
+    );
+    expect(
+      await message(
+        unknown.handle(
+          request('hello', {
+            deviceId: 'band-001',
+            token: 'short',
+            device: { model: 'Band' }
+          }) as never
+        )
+      )
+    ).toBe('设备身份或凭据格式无效。');
+    expect(
+      await message(
+        unknown.handle(
+          request('hello', {
+            deviceId: 'band-001',
+            token: 'pairing-token-0123456789',
+            device: null
+          }) as never
+        )
+      )
+    ).toBe('缺少设备信息。');
+
+    const rejected = session();
+    expect(
+      await message(
+        rejected.handle(
+          request('hello', {
+            deviceId: 'band-001',
+            token: 'wrong-token-00000000',
+            device: { model: 'Band' }
+          }) as never
+        )
+      )
+    ).toBe('配对凭据被拒绝。');
+
+    const s = session();
+    await s.handle(hello() as never);
+    expect(await message(s.handle(hello() as never))).toBe('hello 握手已完成。');
+    expect(
+      await message(s.handle(request('collect', { sensor: 'heart_rate', windowMs: 1000 }) as never))
+    ).toBe('请先协商能力再使用设备。');
+    await s.handle(request('negotiate') as never);
+    expect(await message(s.handle(request('negotiate') as never))).toBe('能力已完成协商。');
+    expect(
+      await message(s.handle(request('collect', { sensor: 'camera', windowMs: 1000 }) as never))
+    ).toBe('此设备未声明所请求的传感器。');
+    expect(
+      await message(s.handle(request('collect', { sensor: 'heart_rate', windowMs: 0 }) as never))
+    ).toBe('windowMs 必须是正数。');
+    expect(
+      await message(
+        s.handle(
+          request('collect', { sensor: 'heart_rate', windowMs: 1000, maxSamples: 0 }) as never
+        )
+      )
+    ).toBe('maxSamples 必须是正整数。');
+    expect(
+      await message(s.handle(request('action', { action: 'laser', params: {} }) as never))
+    ).toBe('此设备未声明所请求的操作。');
+    expect(
+      await s.handle(request('action', { action: 'buzzer', params: {} }) as never)
+    ).toMatchObject({ accepted: true });
+    expect(
+      await message(s.handle(request('action', { action: 'buzzer', params: {} }) as never))
+    ).toBe('此设备的操作频率已达上限。');
+
+    const p = session();
+    await ready(p);
+    const tooMany = Object.fromEntries(Array.from({ length: 17 }, (_, index) => [`k${index}`, 1]));
+    expect(
+      await message(p.handle(request('action', { action: 'buzzer', params: tooMany }) as never))
+    ).toBe('操作参数过多。');
+    expect(
+      await message(
+        p.handle(request('action', { action: 'buzzer', params: { 'bad-key': 1 } }) as never)
+      )
+    ).toBe('操作参数名必须是简单标识符。');
+    expect(
+      await message(
+        p.handle(
+          request('action', { action: 'buzzer', params: { level: { nested: true } } }) as never
+        )
+      )
+    ).toBe('操作参数值必须是字符串、数字或布尔值。');
+    expect(
+      await message(
+        p.handle(
+          request('action', { action: 'buzzer', params: { level: 'x'.repeat(513) } }) as never
+        )
+      )
+    ).toBe('操作参数过长。');
+    expect(
+      await message(
+        p.handle(request('action', { action: 'buzzer', params: { level: Number.NaN } }) as never)
+      )
+    ).toBe('操作参数数值必须是有限数。');
+    expect(await message(p.handle(request('buffer.flush', { max: 0 }) as never))).toBe(
+      'max 必须是正整数。'
+    );
+  });
+
+  it('localizes reply framing and host capability declarations', async () => {
+    const s = session();
+    const oversized = await s.receive('x'.repeat(32 * 1024 + 1));
+    expect(oversized.reply).toMatchObject({
+      ok: false,
+      error: { code: 'device_line_too_large', message: '请求行超出通道上限。' }
+    });
+    const malformed = await s.receive('not json');
+    expect(malformed.reply).toMatchObject({
+      ok: false,
+      error: { code: 'device_json_invalid', message: '请求不是有效的 JSON。' }
+    });
+    expect(malformed.close).toBe(true);
+
+    expect(() => assertDeviceCapabilities({ ...capabilities, collect: [] })).toThrow(
+      '设备宿主必须声明至少一个传感器。'
+    );
+    expect(() =>
+      assertDeviceCapabilities({
+        ...capabilities,
+        limits: { ...capabilities.limits, maxSamples: 10_000 }
+      })
+    ).toThrow('设备上限 maxSamples 必须为正数且不超过硬上限。');
+  });
+
+  it('localizes gateway link bounds and event sequencer guards', () => {
+    const linkSession = session();
+    expect(() => attachGatewayLink(linkSession, { send: () => {}, maxFrameBytes: 0 })).toThrow(
+      'maxFrameBytes 必须是正的安全整数。'
+    );
+    expect(() => attachGatewayLink(linkSession, { send: () => {}, maxPendingFrames: 0 })).toThrow(
+      'maxPendingFrames 必须是正的安全整数。'
+    );
+    const replies: string[] = [];
+    const bounded = attachGatewayLink(linkSession, {
+      send: (frame) => {
+        replies.push(frame);
+      },
+      maxPendingFrames: 1
+    });
+    bounded.receiveFrame(
+      `${JSON.stringify(request('buffer.status'))}\n${JSON.stringify(request('buffer.status'))}\n`
+    );
+    const limit = JSON.parse(replies[0]!) as { error: { code: string; message: string } };
+    expect(limit.error).toEqual({
+      code: 'device_limit_exceeded',
+      message: '待处理请求队列超出上限。'
+    });
+    expect(bounded.closed).toBe(true);
+
+    const lineReplies: string[] = [];
+    const large = attachGatewayLink(session(), {
+      send: (frame) => {
+        lineReplies.push(frame);
+      },
+      maxFrameBytes: 8
+    });
+    large.receiveFrame('{"v":1,"op":"buffer.status"}\n');
+    expect(JSON.parse(lineReplies[0]!)).toMatchObject({
+      error: { code: 'device_line_too_large', message: '请求行超出通道上限。' }
+    });
+
+    expect(() => new DeviceEventSequencer({} as never)).toThrow(
+      'DeviceEventSequencer 需要一个 release() 接收器。'
+    );
+    expect(() => new DeviceEventSequencer({ release: () => {}, maxDelayMs: 0 })).toThrow(
+      'maxDelayMs 必须是正数。'
+    );
+  });
+
+  it('localizes host server options and loopback restriction', async () => {
+    const options = {
+      capabilities,
+      pairing: { verify: () => false },
+      sensors: { read: async () => [] },
+      actions: { execute: async () => ({ ok: true }) },
+      transport: { port: 0 }
+    };
+    await expect(DeviceHostServer.start({ ...options, maxLineBytes: 0 })).rejects.toThrow(
+      'maxLineBytes 必须是正的安全整数。'
+    );
+    await expect(DeviceHostServer.start({ ...options, maxPendingRequests: 0 })).rejects.toThrow(
+      'maxPendingRequests 必须是正的安全整数。'
+    );
+    await expect(
+      DeviceHostServer.start({ ...options, transport: { host: '0.0.0.0', port: 0 } })
+    ).rejects.toThrow('设备宿主只监听回环地址。');
+  });
+});
+
+describe('localized edge sync messages', () => {
+  const scope = {
+    tenantId: 't-1',
+    principal: { type: 'user' as const, id: 'u-1' },
+    resourceKind: 'session' as const,
+    resourceId: ''
+  };
+  const highWater = { value: 'w-1', committedAt: '2026-10-17T00:00:00.000Z' };
+  const entry = {
+    requestKey: 'k-1',
+    resourceId: 'res-1',
+    operation: 'upsert' as const,
+    payload: {},
+    createdAt: '2026-10-17T00:00:00.000Z'
+  };
+  const outbox = (response: unknown) => {
+    const store = new InMemorySyncOutboxStore();
+    return new SyncOutbox({
+      transport: { post: async () => response },
+      scope,
+      store
+    });
+  };
+  const replica = (responses: unknown[], maxPages?: number) => {
+    let next = 0;
+    return new SyncReplica({
+      transport: {
+        post: async () => {
+          const value = responses[next];
+          next += 1;
+          return value;
+        }
+      },
+      scope,
+      checkpointId: 'ckpt-1',
+      apply: async () => {},
+      ...(maxPages === undefined ? {} : { maxPages })
+    });
+  };
+  const status = (hasCursor: boolean, cursor: string | null) => ({
+    scope,
+    checkpointId: 'ckpt-1',
+    hasCursor,
+    cursor,
+    authorizationGeneration: '1',
+    pendingIntents: 0,
+    tombstones: 0
+  });
+  const snapshotPage = (complete: boolean, nextCursor: string | null) => ({
+    snapshotId: 's-1',
+    items: [],
+    position: 'p-1',
+    highWater,
+    nextCursor,
+    complete
+  });
+
+  it('localizes outbox entry and response validation', async () => {
+    const box = outbox({});
+    await expect(box.append({ ...entry, requestKey: '' })).rejects.toMatchObject({
+      code: 'invalid_entry',
+      message: 'requestKey 不能为空。'
+    });
+    await box.append(entry);
+    await expect(box.flush()).rejects.toMatchObject({
+      code: 'invalid_response',
+      message: '意图入队未通过校验。'
+    });
+    await expect(box.recover('k-1')).rejects.toMatchObject({
+      code: 'invalid_response',
+      message: '重连未通过校验。'
+    });
+  });
+
+  it('localizes replica status, baseline, incremental and transport failures', async () => {
+    await expect(replica([{}]).status()).rejects.toThrow('状态响应未通过校验。');
+    await expect(replica([status(true, null)]).pull()).rejects.toThrow(
+      'hasCursor 已置位但没有已存储的游标。'
+    );
+    await expect(replica([status(false, null), {}]).pull()).rejects.toThrow('快照分页未通过校验。');
+    await expect(replica([status(false, null), snapshotPage(true, null)]).pull()).rejects.toThrow(
+      '快照结束页缺少基线游标。'
+    );
+    await expect(replica([status(false, null), snapshotPage(false, null)]).pull()).rejects.toThrow(
+      '快照分页缺少后续游标。'
+    );
+    await expect(
+      replica(
+        [status(false, null), snapshotPage(false, 'c-1'), snapshotPage(false, 'c-2')],
+        2
+      ).pull()
+    ).rejects.toThrow('快照超出分页预算。');
+    await expect(
+      replica([status(false, null), snapshotPage(true, 'base'), { result: 'stale' }]).pull()
+    ).rejects.toThrow('检查点基线已被并发提交。');
+    await expect(
+      replica([status(false, null), snapshotPage(true, 'base'), {}]).pull()
+    ).rejects.toThrow('基线提交确认未通过校验。');
+    await expect(
+      replica([
+        status(true, 'c-1'),
+        {
+          fromCursor: 'c-1',
+          changes: [{ kind: 'upsert', resourceId: 'r-1', version: '1', digest: null, item: {} }],
+          nextCursor: null,
+          hasMore: false,
+          highWater
+        }
+      ]).pull()
+    ).rejects.toThrow('增量变更缺少推进游标。');
+    await expect(replica([{ error: { code: 'sync_gap' } }]).status()).rejects.toMatchObject({
+      code: 'server_refused',
+      serverCode: 'sync_gap',
+      message: '服务器拒绝了同步请求。'
+    });
+    const failing = new SyncReplica({
+      transport: {
+        post: async () => {
+          throw 'offline';
+        }
+      },
+      scope,
+      checkpointId: 'ckpt-1',
+      apply: async () => {}
+    });
+    await expect(failing.status()).rejects.toMatchObject({
+      code: 'transport_failed',
+      message: '同步传输失败。'
+    });
+  });
+});
+
+describe('localized document messages', () => {
+  const actor = { tenantId: 't-1', userId: 'u-1' };
+  const digest = 'a'.repeat(64);
+  const revision = (version: number, content = Buffer.from(`v${version}`)) => ({
+    id: 'doc-1',
+    version,
+    content,
+    digest: documentDigest(content),
+    format: 'text' as const,
+    sourceName: 'doc.txt'
+  });
+
+  it('localizes store validation, missing documents and idempotency conflicts', async () => {
+    const store = new InMemoryDocumentStore();
+    await expect(store.readDocument(actor, 'doc-1', 0)).rejects.toMatchObject({
+      code: 'document_not_found',
+      message: 'document：未找到文档。'
+    });
+    await expect(
+      store.readDocument({ tenantId: '', userId: 'u-1' }, 'doc-1', 0)
+    ).rejects.toMatchObject({
+      code: 'document_invalid',
+      message: 'document：请求无效。'
+    });
+    await expect(store.resolveIdentity(actor, 'not-a-digest', 'doc-1')).rejects.toMatchObject({
+      code: 'document_invalid',
+      message: 'document：身份绑定无效。'
+    });
+    await store.commitBatch(actor, 'doc-1', {
+      expectedVersion: 0,
+      revision: revision(1),
+      proposals: [],
+      receipt: { key: 'k-1', digest, response: { ok: true } }
+    });
+    await expect(
+      store.commitBatch(actor, 'doc-1', {
+        expectedVersion: 1,
+        revision: revision(2),
+        proposals: [],
+        receipt: { key: 'k-1', digest: 'b'.repeat(64), response: { ok: true } }
+      })
+    ).rejects.toMatchObject({
+      code: 'document_idempotency_conflict',
+      message: 'document：幂等键被用于不同输入。'
+    });
+    await expect(
+      store.commitBatch(actor, 'doc-1', {
+        expectedVersion: 5,
+        revision: null,
+        proposals: [],
+        receipt: { key: 'k-2', digest, response: { ok: true } }
+      })
+    ).rejects.toMatchObject({
+      code: 'document_version_conflict',
+      message: 'document：版本冲突。'
+    });
+    await expect(store.readRevisionMetadata(actor, 'doc-1', 0)).rejects.toMatchObject({
+      code: 'document_invalid',
+      message: 'document：请求无效。'
+    });
+    await expect(store.readReceipt(actor, 'doc-1', 'missing')).rejects.toMatchObject({
+      code: 'document_not_found',
+      message: 'document：未找到文档。'
+    });
+  });
+
+  it('localizes host token construction, scope and permission failures', async () => {
+    expect(() => new HostTokenSigner('short', 1000)).toThrow(CHINESE);
+    const signer = new HostTokenSigner('k'.repeat(16), 60_000);
+    expect(() => signer.resolveHostToken('bad')).toThrow('宿主令牌无效或已过期。');
+    expect(() => signer.resolveHostToken('a.b')).toThrow('宿主令牌无效或已过期。');
+    const base = {
+      actor,
+      installationId: 'i-1',
+      turnId: 'turn-1',
+      callId: 'call-1',
+      operation: 'create',
+      effect: 'write',
+      idempotencyKey: 'idem-1',
+      arguments: '{}',
+      grants: []
+    };
+    await expect(signer.issueInvocation(base)).rejects.toMatchObject({
+      code: 'document_invalid',
+      message: '宿主令牌：创建文档需要文档权限。'
+    });
+    const withStore = new HostTokenSigner('k'.repeat(16), 60_000, {
+      store: new InMemoryDocumentStore()
+    });
+    await expect(
+      withStore.issueInvocation({
+        ...base,
+        operation: 'open',
+        arguments: JSON.stringify({ attachmentId: 'a-1' })
+      })
+    ).rejects.toMatchObject({
+      code: 'document_invalid',
+      message: '宿主令牌：导入需要附件权限。'
+    });
+    await expect(withStore.issueInvocation({ ...base, arguments: '[]' })).rejects.toMatchObject({
+      code: 'document_invalid',
+      message: '宿主令牌无效或已过期。'
+    });
+  });
+
+  it('localizes handoff snapshots, content references, aliases and legacy history', async () => {
+    expect(() => documentHandoffState(actor, 'doc-1', 'not json')).toThrow(
+      'document：交接快照无效。'
+    );
+    expect(() => documentHandoffState(actor, 'doc-1', '{}')).toThrow('document：交接快照无效。');
+    const content = new DocumentContentStore({
+      get: async () => null,
+      put: async () => undefined
+    });
+    await expect(
+      content.get(actor, 'doc-1', {
+        storage: 'document-object-v1',
+        key: 'wrong',
+        digest,
+        bytes: 1
+      })
+    ).rejects.toMatchObject({ code: 'document_invalid', message: 'document：内容引用无效。' });
+    await expect(
+      content.get(actor, 'doc-1', {
+        storage: 'document-object-v1',
+        key: `documents/v1/${documentDigest(new TextEncoder().encode(JSON.stringify([actor.tenantId, actor.userId, 'doc-1'])))}/${digest}`,
+        digest,
+        bytes: 1
+      })
+    ).rejects.toMatchObject({
+      code: 'document_invalid',
+      message: 'document：文件缺失或完整性校验失败。'
+    });
+    expect(() =>
+      identityAliases(
+        { aliasDigest: digest, legacyDocumentId: 'doc-1' },
+        Array.from({ length: 16 }, () => ({ aliasDigest: digest, legacyDocumentId: 'doc-1' }))
+      )
+    ).toThrow('document：身份别名过多。');
+    expect(() => identityAliases({ aliasDigest: 'bad', legacyDocumentId: 'doc-1' }, [])).toThrow(
+      'document：身份绑定无效。'
+    );
+    expect(() =>
+      identityAliases({ aliasDigest: digest, legacyDocumentId: 'doc-1' }, [
+        { aliasDigest: digest, legacyDocumentId: 'doc-2' }
+      ])
+    ).toThrow('document：身份别名不一致。');
+    expect(() =>
+      legacyDocumentHistory(
+        JSON.stringify({ revisions: [], revisionTimes: [], proposals: [], receipts: null }),
+        actor,
+        'doc-1'
+      )
+    ).toThrow('document：已存储的回执索引无效。');
+    expect(new InvocationError('save', new Error('boom')).message).toBe(
+      'document：调用 save 失败：boom'
+    );
+    expect(new InvocationError('save').message).toBe('document：调用 save 失败');
+    expect(documentDigest(Buffer.from('x'))).toMatch(/^[0-9a-f]{64}$/);
+    expect(zeroInvocationScope().operation).toBe('');
+  });
+});
+
+describe('localized contract and office messages', () => {
+  it('localizes capability index, catalog ranking, localization and utf8 validation', () => {
+    expect(() => createCapabilityIndex([{ name: ' ', owner: 'o', description: '' }])).toThrow(
+      '缺少能力名称或所有者。'
+    );
+    expect(() =>
+      createCapabilityIndex([
+        { name: 'a', owner: 'o', description: '' },
+        { name: 'a', owner: 'o', description: '' }
+      ])
+    ).toThrow('能力名称重复。');
+    const index = createCapabilityIndex([{ name: 'a', owner: 'o', description: 'd' }]);
+    expect(() =>
+      index.route('q', {
+        minScore: -1,
+        minOwnerShare: 0,
+        topK: 1,
+        maxTools: 1,
+        maxBytes: 1
+      })
+    ).toThrow('能力路由配置无效。');
+    expect(() => createSessionCatalogRanker({ maxBytes: -1 })).toThrow('目录索引预算无效。');
+    expect(() => assetLocalization(123)).toThrow('资源元数据必须是对象。');
+    expect(() => readGatewayKeyTransferCode(`keeco-api-key:${'x'.repeat(1600)}`)).toThrow(
+      '网关密钥转移无效。'
+    );
+    const decoder = createUtf8StreamDecoder({ fatal: true });
+    expect(() => decoder.push(new Uint8Array([0xff]))).toThrow('编码数据不是有效的 UTF-8。');
+  });
+
+  it('localizes model schema, profile bundle and model service registration failures', () => {
+    expect(() => assertModelOperationSchema({ type: 'string' })).toThrow('需要对象类型的 schema。');
+    expect(() => assertModelOperationSchema({ type: 'object', required: ['missing'] })).toThrow(
+      '未知的必需字段。'
+    );
+    expect(() =>
+      assertModelOperationSchema({
+        type: 'object',
+        properties: { a: { type: 'string', minLength: 5, maxLength: 1 } }
+      })
+    ).toThrow('schema 边界无效。');
+    expect(() =>
+      assertModelOperationSchema({
+        type: 'object',
+        properties: { a: { type: 'string', enum: [1] } }
+      })
+    ).toThrow('枚举成员无效。');
+    expect(() => profileBundlePackageName('not a selection')).toThrow('Profile Bundle 选择无效。');
+    const manifest = {
+      name: '@scope/pkg',
+      version: '1.0.0',
+      exports: { './sub/package.json': './sub/package.json' }
+    };
+    expect(() => profileBundleManifestPath('@other/pkg', manifest)).toThrow(
+      'Profile 选择不属于固定的包。'
+    );
+    expect(() =>
+      profileBundleManifestPath('@scope/pkg/sub', {
+        name: '@scope/pkg',
+        version: '1.0.0',
+        exports: { './sub/package.json': './sub/other.txt' }
+      })
+    ).toThrow('需要导出的 Bundle 清单。');
+    expect(() => parsePluginPackageMetadata([])).toThrow('package.json 必须是对象。');
+    expect(() =>
+      parsePluginPackageMetadata(Object.assign(Object.create({ inherited: true }), { name: 'pkg' }))
+    ).toThrow('package.json 必须是普通对象。');
+    const registration = (id: string) => ({
+      service: {
+        id,
+        name: id,
+        title: id,
+        version: '1.0.0',
+        digest: 'sha256:' + 'a'.repeat(64),
+        source: 'installed' as const,
+        endpoints: [],
+        modelQueries: [],
+        usageQueries: []
+      },
+      routes: []
+    });
+    expect(() => new ModelServiceCatalog([registration('dup'), registration('dup')])).toThrow(
+      '模型服务重复注册。'
+    );
+    expect(() =>
+      modelServiceDirectory.configure('tenant-x', {
+        builtin: modelServiceDirectory.builtin()
+      })
+    ).toThrow('服务器范围使用了宿主内置的服务。');
+  });
+
+  it('localizes office review scope messages', () => {
+    const error = reviewScope();
+    expect(error).toBeInstanceOf(OfficeServiceError);
+    expect(error.code).toBe('review_scope_denied');
+    expect(error.message).toBe('office：操作超出人工审阅范围。');
+    expect(reviewScope('自定义范围。').message).toBe('自定义范围。');
+  });
+});
+
+describe('localized plugin composition messages', () => {
+  it('localizes session validation, provider and stdio collisions', () => {
+    expect(() => validateSessionTool('office.use', {})).toThrow('office：必须提供 operation。');
+    expect(() => optionalProvider([1, 2], 'cap')).toThrow('重复的提供者：cap');
+    expect(optionalProvider([1], 'cap')).toBe(1);
+    const provider = { authorization: () => ({}) };
+    expect(() => linkFactory('authorization', [provider, provider])).toThrow(
+      '重复的连接链接提供者：authorization'
+    );
+    expect(() =>
+      resolvePluginStdioContributions(
+        [{ executables: { node: { entry: '/node' } }, sessionPackages: [] }],
+        []
+      )
+    ).toThrow('plugin_stdio_executable_duplicate：重复的可执行文件 node');
+  });
+
+  it('localizes host bundle ownership and discovery bounds', async () => {
+    const owner = new HostBundleOwner({
+      bundles: [],
+      composition: { snapshot: () => [] } as never,
+      platform: 'linux',
+      service: () => ({ admitBundle: async () => ({}) }) as never
+    });
+    await expect(
+      owner.acquire({
+        component: { kind: 'client-module', id: 'c', name: 'c', assetPaths: [], descriptor: {} },
+        acquisitionKey: 'k',
+        installationId: 'i',
+        actor: { tenantId: 't', subjectId: 'u', subjectKind: 'user' }
+      } as never)
+    ).rejects.toMatchObject({
+      code: 'invalid_package',
+      message: '需要宿主 Bundle 组件。'
+    });
+    expect(() => capabilityDiscoveryTool({ maxSearchTools: 0 } as never)).toThrow(
+      '无效的发现搜索上限。'
+    );
+    const tools = interactionNativeTools(
+      () =>
+        ({
+          genui: { interactions: { ask: async () => ({ question: {} }) } }
+        }) as never
+    );
+    const run = {
+      id: 'run-1',
+      workspaceId: 'ws-1',
+      input: {
+        principal: { subject: { kind: 'user', id: 'u-1' }, tenantId: 't-1' },
+        sessionContext: { sessionId: 's-1', parentRunId: 'p-1', sourceInputSeq: 0 }
+      }
+    };
+    await expect(
+      tools[0]!.run({ question: 'Continue?' }, run as never, undefined, { callId: 'call-1' })
+    ).rejects.toThrow('child_question_requires_parent：请将问题交回父任务。');
+  });
+
+  it('localizes memory server host ownership checks', async () => {
+    const anonymous = createMemoryServerHost({
+      currentOwner: async () => null,
+      target: { serverControl: { read: async () => undefined } }
+    } as never);
+    await expect(
+      anonymous.status({ tenantId: 't-1', subjectId: 'u-1', subjectKind: 'user' })
+    ).rejects.toMatchObject({ code: 'unauthorized', message: '需要宿主所有者身份。' });
+
+    let owner = { ownerId: 'o-1', tenantId: 't-1', userId: 'u-1' };
+    const host = createMemoryServerHost({
+      currentOwner: async () => owner,
+      coordinate: async (_key: string, fn: () => Promise<unknown>) => fn(),
+      target: {
+        serverControl: {
+          read: async () => undefined,
+          set: async () => {},
+          initialize: async () => {}
+        },
+        select: async () => undefined
+      },
+      available: () => true,
+      listener: {
+        status: () => ({ listening: true }),
+        start: async () => {},
+        releaseMemoryListener: async () => {},
+        restoreMemoryGrants: async () => {}
+      },
+      hosted: {
+        origin: () => 'http://127.0.0.1:1',
+        start: async () => {
+          owner = { ...owner, ownerId: 'o-2' };
+        },
+        status: async () => undefined,
+        stop: async () => {}
+      },
+      scan: async () => ({ listeners: [], scanFailed: false }),
+      existingClient: async () => 'client',
+      connect: async () => {},
+      restoreFailed: () => {}
+    } as never);
+    await expect(
+      host.start(
+        { tenantId: 't-1', subjectId: 'u-1', subjectKind: 'user' },
+        'inst-1',
+        undefined,
+        'server'
+      )
+    ).rejects.toMatchObject({ code: 'unauthorized', message: '宿主所有者已变更。' });
+  });
+
+  it('localizes repository push owner, plugin target and identity key errors', async () => {
+    const store = new RepositoryPushStore({ query: async () => ({ rows: [] }) } as never, 'sqlite');
+    await expect(
+      store.list(
+        {
+          ownerId: '',
+          accountId: '',
+          connectionId: 'c-1',
+          tenantId: 't-1',
+          userId: 'u-1',
+          validate: async () => {}
+        } as never,
+        'github',
+        { projectId: 'p-1', owner: 'o', repo: 'r' } as never
+      )
+    ).rejects.toMatchObject({ code: 'project_denied', message: '仓库所有者与此宿主不匹配。' });
+
+    expect(() =>
+      buildPluginTarget({
+        files: [],
+        target: 'keeco',
+        name: '@scope/pkg',
+        version: '1.0.0'
+      })
+    ).toThrow('缺少 package.json。');
+
+    const root = await mkdtemp(join(tmpdir(), 'keeco-identity-'));
+    closers.push(() => rm(root, { recursive: true, force: true }));
+    const keyFile = join(root, 'identity.pem');
+    await writeFile(
+      keyFile,
+      generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({
+        type: 'pkcs8',
+        format: 'pem'
+      })
+    );
+    await expect(
+      identityProof(keyFile, '', 'https://example.com', {
+        grantType: 'authorization_code',
+        token: 'token',
+        nonce: 'nonce',
+        keecoUserId: 'u-1'
+      })
+    ).rejects.toThrow('需要 Ed25519 身份密钥。');
+  });
+
+  it('localizes desktop-only plugin and knowledge engine messages', async () => {
+    const ctx = new Context();
+    closers.push(() => ctx.fiber.dispose());
+    await ctx.plugin(createCredentialsPlugin(new InMemoryCredentialStore()));
+    await ctx.plugin(createConnectionsPlugin({}));
+    await ctx.plugin(createHostFactsPlugin(personalHostFacts('mobile')));
+    await expect(
+      ctx.plugin(
+        createDesktopTencentMeetingPlugin({ root: '/unused', actor: async () => null as never })
+      )
+    ).rejects.toThrow('需要桌面宿主。');
+
+    expect(
+      () =>
+        new RagflowKnowledgeEngine({
+          baseUrl: 'http://rag.local',
+          apiKey: 'k',
+          timeoutMs: 1000,
+          maxResponseBytes: 0
+        })
+    ).toThrow('ragflow：maxResponseBytes 必须是正的安全整数。');
+    vi.stubGlobal('fetch', async () => Response.json({ code: 0, data: { chunk: {} } }));
+    try {
+      const engine = new RagflowKnowledgeEngine({
+        baseUrl: 'http://rag.local',
+        apiKey: 'k',
+        timeoutMs: 1000
+      });
+      await expect(
+        engine.addChunk({ id: 'ds' }, { id: 'doc' }, { content: 'hello' })
+      ).rejects.toThrow('ragflow：添加分块未返回分块标识。');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('localized attachment and execution-plane messages', () => {
+  it('localizes document attachment owner read, publish and digest checks', async () => {
+    const meta = new InMemoryArtifactMetaStore();
+    const blobs = new InMemoryBlobStore();
+    const service = new ArtifactService(meta, blobs);
+    const attachments = new PortableDocumentHostAttachments(service, meta);
+    const actor = { tenantId: newEntityId(), userId: newEntityId() };
+    const id = newEntityId();
+    const content = new Uint8Array([1, 2, 3, 4]);
+    const published = await attachments.publish(actor, {
+      id,
+      name: 'report.txt',
+      mediaType: 'text/plain',
+      content
+    });
+    await expect(
+      attachments.read({ ...actor, userId: '' }, published.artifactId!)
+    ).rejects.toMatchObject({ code: 'document_invalid', message: 'document：请求无效。' });
+    await expect(
+      attachments.read({ ...actor, userId: newEntityId() }, published.artifactId!)
+    ).rejects.toMatchObject({ code: 'document_not_found', message: 'document：未找到文档。' });
+    await expect(attachments.assertReadable(actor, '')).rejects.toMatchObject({
+      code: 'document_invalid',
+      message: '附件无效。'
+    });
+    await expect(attachments.assertReadable(actor, newEntityId())).rejects.toMatchObject({
+      code: 'document_not_found',
+      message: '未找到附件。'
+    });
+    await expect(
+      attachments.publish(actor, {
+        id: newEntityId(),
+        name: '',
+        mediaType: 'text/plain',
+        content
+      })
+    ).rejects.toMatchObject({ code: 'document_invalid', message: 'document：请求无效。' });
+    await expect(
+      attachments.publish(actor, {
+        id,
+        name: 'report.txt',
+        mediaType: 'text/plain',
+        content: new Uint8Array([9])
+      })
+    ).rejects.toMatchObject({
+      code: 'document_idempotency_conflict',
+      message: '附件身份已关联不同的内容或元数据。'
+    });
+    const record = await meta.get(actor.tenantId, published.artifactId!);
+    const key = record!.blobKey!;
+    blobs.blobs.set(key, new Uint8Array([9, 9, 9, 9]));
+    await expect(attachments.read(actor, published.artifactId!)).rejects.toMatchObject({
+      code: 'artifact_digest_mismatch',
+      message: '附件字节与已存储发布不一致。'
+    });
+  });
+
+  it('localizes oversized session attachment ranges', async () => {
+    const content = Buffer.from('pdf bytes');
+    const digest = `sha256:${sha256BytesHex(content)}`;
+    const reader = createSessionAttachmentReader(
+      {
+        read: async () => ({
+          id: 'att-1',
+          name: 'scan.pdf',
+          mediaType: 'application/pdf',
+          content
+        })
+      },
+      {
+        understandAttachment: async () => ({
+          attachmentId: 'att-1',
+          contentDigest: digest,
+          format: 'pdf',
+          text: 'x'.repeat(30 * 1024)
+        })
+      }
+    );
+    const run = {
+      input: { principal: { tenantId: 't-1', subject: { kind: 'user', id: 'u-1' } } }
+    } as never;
+    await expect(
+      reader(run, {
+        attachmentId: 'att-1',
+        digest,
+        mode: 'structure',
+        target: { pages: [1] }
+      })
+    ).rejects.toThrow('附件范围过大。请选择更小的范围，或对文本使用 target.offset。');
+  });
+
+  it('localizes native tool error rethrow and receipt facts', () => {
+    const uncertain = Object.assign(new Error('side effect'), { code: 'EXTERNAL_UNKNOWN' });
+    expect(() => rethrowNativeToolError(uncertain)).toThrow('外部副作用状态未知。');
+    expect(() => rethrowNativeToolError(uncertain)).toThrow(
+      expect.objectContaining({ code: 'EXTERNAL_UNKNOWN' })
+    );
+    const unknown = toolResultToReceiptFacts({ callId: 'call-1' }, {
+      isError: true,
+      error: {
+        message: '外部副作用状态未知。',
+        info: { name: 'Error', code: 'EXTERNAL_UNKNOWN' }
+      },
+      content: []
+    } as never);
+    expect(unknown).toMatchObject({ outcome: 'unknown', externalUnknown: true });
+    const plain = toolResultToReceiptFacts({ callId: 'call-2' }, {
+      isError: true,
+      error: { message: '普通错误' },
+      content: []
+    } as never);
+    expect(plain).toMatchObject({ outcome: 'business-failure', externalUnknown: false });
+  });
+
+  it('localizes agent pin authority refusals', async () => {
+    const lifecycle = {
+      resolveInstalledConfig: async () => ({
+        installation: {
+          id: 'inst-1',
+          agentId: 'agent-1',
+          installedBy: 'u-1',
+          status: 'installed'
+        },
+        release: { audience: 'personal' },
+        revision: { candidateId: null },
+        candidate: {},
+        decision: {},
+        canonicalSpec: { graph: { nodes: [] } }
+      })
+    };
+    await expect(
+      agentPinAuthorityOf(lifecycle as never, null).resolveInstalledRelease({
+        tenantId: 't-1',
+        agentId: 'agent-1',
+        pinned: {
+          storeInstallation: {
+            installationRevisionId: 'r-1',
+            itemId: 'i-1',
+            versionId: 'v-1',
+            artifactDigest: 'sha256:' + 'a'.repeat(64)
+          }
+        } as never
+      })
+    ).rejects.toMatchObject({
+      code: 'agent_binding_drift',
+      message: '已安装的 Agent 运行时不可用。'
+    });
+    await expect(
+      agentPinAuthorityOf(lifecycle as never, null).resolveInstalledRelease({
+        tenantId: 't-1',
+        agentId: 'agent-1',
+        installationId: 'other-installation'
+      })
+    ).rejects.toMatchObject({
+      code: 'agent_binding_drift',
+      message: '所选安装不匹配。'
+    });
+    const legacyLifecycle = {
+      resolveInstalledConfig: async () => ({
+        installation: {
+          id: 'inst-1',
+          agentId: 'agent-1',
+          installedBy: 'u-1',
+          status: 'installed'
+        },
+        release: { audience: 'personal' },
+        revision: { candidateId: null },
+        candidate: {},
+        decision: {},
+        canonicalSpec: { graph: { nodes: [{ id: 'n-1' }] } }
+      })
+    };
+    await expect(
+      agentPinAuthorityOf(legacyLifecycle as never, null).resolveInstalledRelease({
+        tenantId: 't-1',
+        agentId: 'agent-1'
+      })
+    ).rejects.toMatchObject({
+      code: 'agent_graph_unsupported',
+      message: '旧版图定义不可执行。'
     });
   });
 });

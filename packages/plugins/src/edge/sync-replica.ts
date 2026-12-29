@@ -122,7 +122,7 @@ export class SyncReplica {
     });
     const parsed = syncCheckpointStatusResponseSchema.safeParse(body);
     if (!parsed.success)
-      throw new SyncReplicaError('invalid_response', 'Status response failed validation');
+      throw new SyncReplicaError('invalid_response', '状态响应未通过校验。');
     return parsed.data;
   }
 
@@ -135,7 +135,7 @@ export class SyncReplica {
     const status = await this.status();
     if (!status.hasCursor) return this.pullBaseline();
     if (status.cursor === null)
-      throw new SyncReplicaError('invalid_response', 'hasCursor set without a stored cursor');
+      throw new SyncReplicaError('invalid_response', 'hasCursor 已置位但没有已存储的游标。');
     return this.pullIncremental(status.cursor);
   }
 
@@ -148,14 +148,14 @@ export class SyncReplica {
     let highWater: SyncWatermarkDto;
     for (;;) {
       if (pages >= this.maxPages)
-        throw new SyncReplicaError('page_budget', 'Snapshot exceeded the page budget');
+        throw new SyncReplicaError('page_budget', '快照超出分页预算。');
       const body = await this.post('/api/v1/sync/snapshot/page', {
         scope: this.options.scope,
         cursor
       });
       const parsed = syncSnapshotPageResponseSchema.safeParse(body);
       if (!parsed.success)
-        throw new SyncReplicaError('invalid_response', 'Snapshot page failed validation');
+        throw new SyncReplicaError('invalid_response', '快照分页未通过校验。');
       const page = parsed.data;
       // Apply before any commit: the baseline lands only when the replica
       // actually holds every page's items.
@@ -173,7 +173,7 @@ export class SyncReplica {
         if (page.nextCursor === null)
           throw new SyncReplicaError(
             'missing_advance',
-            'Complete snapshot page without a baseline cursor'
+            '快照结束页缺少基线游标。'
           );
         const ack = await this.post('/api/v1/sync/snapshot/commit-baseline', {
           scope: this.options.scope,
@@ -184,7 +184,7 @@ export class SyncReplica {
           (ack as { result?: unknown } | null)?.result
         );
         if (!parsedAck.success)
-          throw new SyncReplicaError('invalid_response', 'Baseline commit ack failed validation');
+          throw new SyncReplicaError('invalid_response', '基线提交确认未通过校验。');
         if (parsedAck.data === 'stale') {
           // A concurrent committer won this checkpoint's baseline CAS. The
           // walk applied a legal full snapshot; the winner's cursor stands.
@@ -192,7 +192,7 @@ export class SyncReplica {
           // next cycle runs incremental from it.
           throw new SyncReplicaError(
             'baseline_overtaken',
-            'Checkpoint baseline committed concurrently'
+            '检查点基线已被并发提交。'
           );
         }
         return {
@@ -208,7 +208,7 @@ export class SyncReplica {
       if (page.nextCursor === null)
         throw new SyncReplicaError(
           'missing_advance',
-          'Incomplete snapshot page without a chaining cursor'
+          '快照分页缺少后续游标。'
         );
       cursor = page.nextCursor;
     }
@@ -246,7 +246,7 @@ export class SyncReplica {
       }
       const parsed = syncIncrementalPageResponseSchema.safeParse(body);
       if (!parsed.success)
-        throw new SyncReplicaError('invalid_response', 'Incremental page failed validation');
+        throw new SyncReplicaError('invalid_response', '增量分页未通过校验。');
       const page = parsed.data;
       highWater = page.highWater;
       hasMore = page.hasMore;
@@ -258,7 +258,7 @@ export class SyncReplica {
       if (page.nextCursor === null)
         throw new SyncReplicaError(
           'missing_advance',
-          'Delivered changes without an advance cursor'
+          '增量变更缺少推进游标。'
         );
       // Duplicate delivery is legal (lost ack re-serves the page): the apply
       // callback deduplicates by event correlation, this loop never assumes
@@ -279,7 +279,7 @@ export class SyncReplica {
         (ack as { result?: unknown } | null)?.result
       );
       if (!parsedAck.success)
-        throw new SyncReplicaError('invalid_response', 'Commit ack failed validation');
+        throw new SyncReplicaError('invalid_response', '提交确认未通过校验。');
       if (parsedAck.data === 'stale') {
         // A concurrent advance won the CAS race: re-read from the stored
         // cursor (this iteration applied a legal duplicate).
@@ -314,7 +314,7 @@ export class SyncReplica {
     } catch (error) {
       throw new SyncReplicaError(
         'transport_failed',
-        error instanceof Error ? error.message : 'transport failed'
+        error instanceof Error ? error.message : '同步传输失败。'
       );
     }
     const envelope = response as ErrorEnvelope | null;
@@ -328,7 +328,7 @@ export class SyncReplica {
       const code = envelope.error.code;
       throw new SyncReplicaError(
         'server_refused',
-        'Server refused the sync request',
+        '服务器拒绝了同步请求。',
         typeof code === 'string' ? code : undefined
       );
     }

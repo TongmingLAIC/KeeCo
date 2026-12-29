@@ -145,9 +145,9 @@ const HEAD = `r.version=(SELECT MAX(m.version) FROM document_revisions m
 const documentLock = (actor: DocumentActor, id: string) =>
   `document/${actor.tenantId} ${actor.userId} ${id}`;
 
-const conflict = () => new DocumentError('document_version_conflict', 'document: version conflict');
-const invalidRequest = () => new DocumentError('document_invalid', 'document: invalid request');
-const notFound = () => new DocumentError('document_not_found', 'document: not found');
+const conflict = () => new DocumentError('document_version_conflict', 'document：版本冲突。');
+const invalidRequest = () => new DocumentError('document_invalid', 'document：请求无效。');
+const notFound = () => new DocumentError('document_not_found', 'document：未找到文档。');
 
 const reference = (value: EngineValue | undefined): DocumentContentReference | null =>
   value === null || value === undefined
@@ -440,7 +440,7 @@ export class SqlDocumentStore implements DocumentStore {
     aliases: readonly DocumentIdentityAlias[] = []
   ): Promise<string> {
     if (!validActor(actor) || !validDocumentDigest(aliasDigest) || !validId(legacyDocumentId))
-      throw new DocumentError('document_invalid', 'document: invalid identity binding');
+      throw new DocumentError('document_invalid', 'document：身份绑定无效。');
     actor = { ...actor };
     const entries = identityAliases({ aliasDigest, legacyDocumentId }, aliases);
     const marks = (count: number) => Array.from({ length: count }, () => '?').join(',');
@@ -499,7 +499,7 @@ export class SqlDocumentStore implements DocumentStore {
         if (prior.digest !== digest)
           throw new DocumentError(
             'document_idempotency_conflict',
-            'document: idempotency key reused with different input'
+            'document：幂等键被用于不同输入。'
           );
         return prior.response;
       }
@@ -692,14 +692,14 @@ export class SqlDocumentStore implements DocumentStore {
 
   private content(): DocumentContentStore {
     if (!this.contentStore)
-      throw new DocumentError('document_invalid', 'document: file storage is not configured');
+      throw new DocumentError('document_invalid', 'document：未配置文件存储。');
     return this.contentStore;
   }
 
   private identityConflict() {
     return new DocumentError(
       'document_identity_conflict',
-      'document: target already owns this identity'
+      'document：目标已拥有该身份。'
     );
   }
 
@@ -765,7 +765,7 @@ export class SqlDocumentStore implements DocumentStore {
       if (prior.digest !== request.receipt.digest)
         throw new DocumentError(
           'document_idempotency_conflict',
-          'document: idempotency key reused with different input'
+          'document：幂等键被用于不同输入。'
         );
       return { receipt: prior, replayed: true };
     }
@@ -1111,7 +1111,7 @@ export class SqlDocumentStore implements DocumentStore {
   private async snapshot(actor: DocumentActor, id: string): Promise<string> {
     const scope = [actor.tenantId, actor.userId, id];
     const tooLarge = () =>
-      new DocumentError('document_invalid', 'document: handoff snapshot exceeds material limit');
+      new DocumentError('document_invalid', 'document：交接快照超出素材上限。');
     // Text length bounds the stored JSON from below; the exact size is checked once the rows are read.
     const sized = async (table: string, bytes: string, limit: number) => {
       const row = (
@@ -1121,7 +1121,7 @@ export class SqlDocumentStore implements DocumentStore {
         )
       ).rows[0]!;
       if (Number(row['n']) > limit)
-        throw new DocumentError('document_invalid', 'document: invalid handoff snapshot');
+        throw new DocumentError('document_invalid', 'document：交接快照无效。');
       return Number(row['bytes'] ?? 0);
     };
     const content = '4*((COALESCE(content_bytes,length(content))+2)/3)+512';
@@ -1197,7 +1197,7 @@ export class SqlDocumentStore implements DocumentStore {
       )
     ).rows[0];
     if (!row)
-      throw new DocumentError('document_not_found', 'document: handoff staging unavailable');
+      throw new DocumentError('document_not_found', 'document：交接暂存不可用。');
     const stored = String(row['snapshot']);
     const parsed = JSON.parse(stored) as { storage?: unknown };
     const history =

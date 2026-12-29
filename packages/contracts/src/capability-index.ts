@@ -81,7 +81,7 @@ function validateConfig(config: CapabilityRouteConfig) {
     topK < 1 ||
     ![maxTools, maxBytes, maxRouteBytes].every((n) => Number.isSafeInteger(n) && n >= 0)
   )
-    throw new RangeError('Invalid capability route configuration');
+    throw new RangeError('能力路由配置无效。');
 }
 
 function parameterFields(schema: unknown) {
@@ -166,7 +166,7 @@ function evidence(document: CapabilityDocument, fields: string[]) {
 
 function indexDocument(document: CapabilityDocument) {
   const { name, owner, description, title, parameters = {}, groups = [] } = document;
-  if (!name.trim() || !owner.trim()) throw new Error('Missing capability name or owner');
+  if (!name.trim() || !owner.trim()) throw new Error('缺少能力名称或所有者。');
   const operation = document.kind === undefined || document.kind === 'operation';
   const bytes = operation ? utf8ByteLength(JSON.stringify({ name, description, parameters })) : 0;
   const { fields, required } = parameterFields(operation ? parameters : undefined);
@@ -207,7 +207,7 @@ export function createCapabilityIndex(documents: readonly CapabilityDocument[]):
     })
     .sort((a, b) => compareName(a.name, b.name));
   const byName = new Map(entries.map((entry) => [entry.name, entry]));
-  if (entries.length !== byName.size) throw new Error('Duplicate capability name');
+  if (entries.length !== byName.size) throw new Error('能力名称重复。');
   const modules = new Map<string, { owner: string; title: string; count: number }>();
   const cards: CapabilityIndex['cards'][number][] = [];
   for (const { name, owner, operation, title, bytes, required, groups } of entries) {

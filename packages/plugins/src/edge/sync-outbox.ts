@@ -89,7 +89,7 @@ export class SyncOutbox {
   /** Queues one write; idempotent by requestKey, order preserved by the store. */
   async append(entry: SyncOutboxEntry): Promise<void> {
     if (entry.requestKey.length === 0)
-      throw new SyncOutboxError('invalid_entry', 'requestKey must not be empty');
+      throw new SyncOutboxError('invalid_entry', 'requestKey 不能为空。');
     await this.options.store.add(entry);
   }
 
@@ -147,7 +147,7 @@ export class SyncOutbox {
       }
       const parsed = syncEnqueueIntentResponseSchema.safeParse(response);
       if (!parsed.success)
-        throw new SyncOutboxError('invalid_response', 'Intent enqueue failed validation');
+        throw new SyncOutboxError('invalid_response', '意图入队未通过校验。');
       if (parsed.data.outcome === 'conflict') {
         conflicts.push({ requestKey: entry.requestKey, resourceId: entry.resourceId });
         await this.options.store.markDelivered(entry.requestKey, 'conflict');
@@ -179,7 +179,7 @@ export class SyncOutbox {
     });
     const parsed = syncReconnectResponseSchema.safeParse(response);
     if (!parsed.success)
-      throw new SyncOutboxError('invalid_response', 'Reconnect failed validation');
+      throw new SyncOutboxError('invalid_response', '重连未通过校验。');
     if (parsed.data.decision === 'settled')
       await this.options.store.markDelivered(requestKey, 'replayed');
     return { decision: parsed.data.decision, intent: parsed.data.intent };
@@ -193,7 +193,7 @@ export class InMemorySyncOutboxStore implements SyncOutboxStore {
 
   async add(entry: SyncOutboxEntry): Promise<void> {
     if (entry.requestKey.length === 0)
-      throw new SyncOutboxError('invalid_entry', 'requestKey must not be empty');
+      throw new SyncOutboxError('invalid_entry', 'requestKey 不能为空。');
     if (this.entries.has(entry.requestKey)) return; // idempotent
     this.entries.set(entry.requestKey, entry);
     this.order.push(entry.requestKey);

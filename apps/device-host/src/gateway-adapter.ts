@@ -53,11 +53,11 @@ export function attachGatewayLink(
 ): GatewayLink {
   const maxBytes = options.maxFrameBytes ?? DEVICE_MAX_LINE_BYTES;
   if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
-    throw new RangeError('maxFrameBytes must be a positive safe integer.');
+    throw new RangeError('maxFrameBytes 必须是正的安全整数。');
   }
   const maxPending = options.maxPendingFrames ?? DEFAULT_MAX_PENDING_FRAMES;
   if (!Number.isSafeInteger(maxPending) || maxPending <= 0) {
-    throw new RangeError('maxPendingFrames must be a positive safe integer.');
+    throw new RangeError('maxPendingFrames 必须是正的安全整数。');
   }
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
@@ -125,7 +125,7 @@ export function attachGatewayLink(
           ok: false,
           error: {
             code: 'device_line_too_large',
-            message: 'Request line exceeds the channel limit.'
+            message: '请求行超出通道上限。'
           }
         });
         closeLink('device_line_too_large');
@@ -139,7 +139,7 @@ export function attachGatewayLink(
           ok: false,
           error: {
             code: 'device_limit_exceeded',
-            message: 'Pending request queue limit exceeded.'
+            message: '待处理请求队列超出上限。'
           }
         });
         closeLink('device_limit_exceeded');
@@ -155,7 +155,7 @@ export function attachGatewayLink(
         v: 1,
         id: null,
         ok: false,
-        error: { code: 'device_line_too_large', message: 'Request line exceeds the channel limit.' }
+        error: { code: 'device_line_too_large', message: '请求行超出通道上限。' }
       });
       closeLink('device_line_too_large');
     }

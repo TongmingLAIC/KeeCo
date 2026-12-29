@@ -44,7 +44,7 @@ for (const profile of profiles) {
     if (contentOrder !== undefined) content.push({ name: entry.name, order: contentOrder });
     for (const slot of slots) {
       const group = stages.get(slot) ?? new Map<string, CompositionEntry>();
-      if (group.has(entry.id)) throw new Error('Duplicate profile entry: ' + entry.id);
+      if (group.has(entry.id)) throw new Error('重复的 profile 条目：' + entry.id);
       group.set(entry.id, entry);
       stages.set(slot, group);
     }

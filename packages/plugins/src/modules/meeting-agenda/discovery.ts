@@ -66,13 +66,13 @@ export async function discoverCalendars(options: {
             (connection) => connection.status === 'active'
           );
           if (!connections.length) state = status.configured === false ? 'configure' : 'authorize';
-          if (connections.length > 16) throw new Error('Discovery connection limit');
+          if (connections.length > 16) throw new Error('发现连接数超出上限。');
           for (const connection of connections) {
             await options.validate();
             try {
               const result = await remote.calendars(options.accountId, connection.id);
               if (calendars.length + result.calendars.length > 1000)
-                throw new Error('Discovery calendar limit');
+                throw new Error('发现日历数超出上限。');
               for (const calendar of result.calendars)
                 add(
                   { provider, connectionId: connection.id, calendarId: calendar.id },

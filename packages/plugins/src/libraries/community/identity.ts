@@ -15,7 +15,7 @@ async function signingIdentity(identityKeyFile: string | undefined, vaultSeed: s
           createHmac('sha256', vaultSeed).update('keeco.local-identity.v1').digest()
         ])
       });
-  if (privateKey.asymmetricKeyType !== 'ed25519') throw new Error('Ed25519 identity key required');
+  if (privateKey.asymmetricKeyType !== 'ed25519') throw new Error('需要 Ed25519 身份密钥。');
   const identityKey = createPublicKey(privateKey).export({ format: 'jwk' }).x!;
   return { privateKey, identityKey };
 }

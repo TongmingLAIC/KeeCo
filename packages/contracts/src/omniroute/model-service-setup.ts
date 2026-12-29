@@ -201,7 +201,7 @@ export class ModelServiceCatalog {
       }
     }
     if (new Set(registrations.map(({ service }) => service.id)).size !== registrations.length)
-      throw new ModelServiceConflictError('A Model service is registered twice');
+      throw new ModelServiceConflictError('模型服务重复注册。');
     this.services = registrations.map(({ service }) => service);
     this.routes = registrations.flatMap(({ routes }) => routes);
     const presentation = new Map(registrations.map(({ service }) => [service.id, service]));
@@ -383,7 +383,7 @@ export const modelServiceDirectory = {
     }
   ) {
     if (scope !== undefined && input.builtin)
-      throw new ModelServiceConflictError('A server scope uses the services this host ships');
+      throw new ModelServiceConflictError('服务器范围使用了宿主内置的服务。');
     const current = scope === undefined ? local : scopes.get(scope);
     const next = scopeState(
       input.builtin ?? current?.builtin ?? builtinModelServiceRegistrations,

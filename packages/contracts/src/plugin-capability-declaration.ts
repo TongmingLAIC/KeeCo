@@ -390,7 +390,7 @@ export const pluginDeclarationSchema = z
         if ((p.identities || p.scopeAlternatives || p.request) && !conn)
           issue('Permission requires a connection: ' + cap.id);
         if (p.identities?.some((i) => i !== 'user' && i !== 'app'))
-          issue('Unknown credential identity: ' + cap.id);
+          issue('未知的凭据身份：' + cap.id);
         if (
           conn &&
           'scopes' in conn &&
@@ -505,10 +505,10 @@ export function accountOperationManifests(
     if (account?.provider !== provider || account.connectorId !== group) continue;
     const { capability, permission, operationId, dataClasses } = account;
     if (!dataClasses || !capability.input || !capability.effect)
-      throw Error('Incomplete account operation: ' + capability.id);
+      throw Error('账号操作不完整：' + capability.id);
     const identities = permission.identities?.map((identity) => {
       if (identity !== 'app' && identity !== 'user')
-        throw Error('Unknown credential identity: ' + capability.id);
+        throw Error('未知的凭据身份：' + capability.id);
       return identity;
     });
     const scopes = permission.scopeAlternatives;
@@ -529,7 +529,7 @@ export function accountOperationManifests(
       timeoutMs
     });
   }
-  if (!operations.length) throw Error('Undeclared account operations: ' + group);
+  if (!operations.length) throw Error('未声明账号操作：' + group);
   return operations;
 }
 

@@ -329,7 +329,7 @@ async function runMcpOperation(
   } catch (error) {
     const code = boundaryCode(error);
     if (code === 'operation_unconfirmed')
-      return externalEffectUnknown('MCP write requires reconciliation.');
+      return externalEffectUnknown('MCP 写入需要核对。');
     if (operation && !operation.check) context.notDispatched?.();
     if (code) refuse(`mcp_${code}`);
     const platformCode = (error as { code?: unknown } | null)?.code;
@@ -339,7 +339,7 @@ async function runMcpOperation(
   }
   if (outcome.record.state === 'refused') context.notDispatched?.();
   if (outcome.record.state === 'tool-error' && operation && !operation.check)
-    return externalEffectUnknown('MCP write requires reconciliation.', {
+    return externalEffectUnknown('MCP 写入需要核对。', {
       intentId: outcome.record.id,
       result: outcome.record.result
     });

@@ -79,7 +79,7 @@ export const idempotencyConflict = (): OfficeServiceError =>
     'office: idempotency key reused with different input'
   );
 export const reviewScope = (
-  message = 'office: operation is outside the human review scope'
+  message = 'office：操作超出人工审阅范围。'
 ): OfficeServiceError => new OfficeServiceError('review_scope_denied', message);
 export const operationUnsupported = (operation: string, format: string): OfficeServiceError =>
   new OfficeServiceError(

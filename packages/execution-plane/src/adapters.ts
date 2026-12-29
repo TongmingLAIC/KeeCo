@@ -188,7 +188,7 @@ export function agentPinAuthorityOf(
       const { tenantId, agentId, workflowPins } = input;
       const runtime = installed ? await installed.resolve(input) : null;
       if (input.pinned?.storeInstallation && !runtime)
-        throw new AgentPlatformError('agent_binding_drift', 'Installed Agent runtime unavailable');
+        throw new AgentPlatformError('agent_binding_drift', '已安装的 Agent 运行时不可用。');
       let resolved: Awaited<ReturnType<AgentLifecycleService['resolveReleaseConfig']>> & {
         installation: InstalledReleaseView['installation'];
         configurationActor: string;
@@ -212,7 +212,7 @@ export function agentPinAuthorityOf(
       if (input.installationId && resolved.installation.id !== input.installationId)
         throw new AgentPlatformError(
           'agent_binding_drift',
-          'The selected installation does not match'
+          '所选安装不匹配。'
         );
       // Graph facts are explicit in the binding. AgentRunService refuses
       // submission without its graph port, so the normal loop cannot silently
@@ -221,7 +221,7 @@ export function agentPinAuthorityOf(
       if (!graphSpec && resolved.canonicalSpec.graph.nodes.length)
         throw new AgentPlatformError(
           'agent_graph_unsupported',
-          'Legacy graph definition is not executable'
+          '旧版图定义不可执行。'
         );
       const plan = graphSpec ? compileSealedPlan(graphSpec) : null;
       if (plan) assertExecutableGraphPlan(plan);

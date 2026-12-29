@@ -258,14 +258,14 @@ function definitionFor(
               'code' in error &&
               error.code === 'operation_unconfirmed'
             )
-              throw new HarnessError('MCP write requires reconciliation.', 'EXTERNAL_UNKNOWN');
-            throw new HarnessError('MCP call refused before dispatch.', 'MCP_REFUSED');
+              throw new HarnessError('MCP 写入需要核对。', 'EXTERNAL_UNKNOWN');
+            throw new HarnessError('MCP 调用在派发前被拒绝。', 'MCP_REFUSED');
           }
           throw error;
         });
       const { state, result, failure, failureDetail } = outcome.record;
       if (state === 'refused')
-        throw new ToolExecutionError('MCP call refused before dispatch.', 'MCP_REFUSED', [
+        throw new ToolExecutionError('MCP 调用在派发前被拒绝。', 'MCP_REFUSED', [
           {
             type: 'text',
             text: `mcp_refused:${failure ?? 'refused'}${failureDetail ? `: ${failureDetail}` : ''}`
@@ -273,7 +273,7 @@ function definitionFor(
         ]);
       if (state === 'tool-error') {
         if (tool.businessOperation && !tool.businessOperation.check)
-          throw new HarnessError('MCP write requires reconciliation.', 'EXTERNAL_UNKNOWN');
+          throw new HarnessError('MCP 写入需要核对。', 'EXTERNAL_UNKNOWN');
         // The owner retains the complete intent. Only the peer's diagnostic and
         // normalized media may enter the model-facing failure receipt.
         const report =
@@ -281,13 +281,13 @@ function definitionFor(
             ? { content: result['content'] ?? [], structuredContent: result['structuredContent'] }
             : { content: [] };
         const view = await modelMcpResult({ result: report }, run, options.writeMedia, exec.signal);
-        throw new ToolExecutionError('MCP tool reported an error.', 'MCP_TOOL_ERROR', [
+        throw new ToolExecutionError('MCP 工具报告了错误。', 'MCP_TOOL_ERROR', [
           { type: 'text', text: safeText({ state, isError: true, result: view['result'] }) },
           ...ownedToolMediaBlocks(view)
         ]);
       }
       if (state !== 'succeeded')
-        throw new HarnessError('MCP tool outcome requires reconciliation.', 'EXTERNAL_UNKNOWN');
+        throw new HarnessError('MCP 工具结果需要核对。', 'EXTERNAL_UNKNOWN');
       const mapped = await modelMcpResult(
         { ...mapMcpOutcome(outcome) },
         run,
@@ -295,7 +295,7 @@ function definitionFor(
         exec.signal
       ).catch((error: unknown) => {
         if (tool.businessOperation && !tool.businessOperation.check)
-          throw new HarnessError('MCP write received an unreadable result.', 'EXTERNAL_UNKNOWN');
+          throw new HarnessError('MCP 写入收到了无法读取的结果。', 'EXTERNAL_UNKNOWN');
         throw error;
       });
       if (tool.businessOperation?.check && exec.businessOperation) {

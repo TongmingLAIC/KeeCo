@@ -44,7 +44,7 @@ const policy: SessionPolicy = {
   validate(id, args) {
     if (!id.startsWith('office.')) return;
     const operation = officeToolOperation(id, args);
-    if (typeof operation !== 'string') throw new Error('office: operation is required');
+    if (typeof operation !== 'string') throw new Error('office：必须提供 operation。');
     parseInvocation(operation, JSON.stringify(args.arguments));
   },
   classify(id, args) {

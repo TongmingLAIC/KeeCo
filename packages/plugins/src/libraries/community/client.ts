@@ -236,7 +236,7 @@ export class LinkeeCommunity {
       url.protocol !== 'https:' &&
       !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
     )
-      throw new Error('Community publishing requires HTTPS or loopback');
+      throw new Error('社区发布需要 HTTPS 或回环地址。');
     this.transport = new SafeWebTransport({
       exceptions: { allow: async ({ origin }) => this.sites.some((site) => origin === site.origin) }
     });

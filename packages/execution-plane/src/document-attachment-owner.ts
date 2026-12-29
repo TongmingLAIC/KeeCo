@@ -48,7 +48,7 @@ export class DocumentAttachmentOwner<
 
   private async readable(actor: DocumentActor, id: string) {
     if (!validActor(actor) || !validId(id))
-      throw new DocumentError('document_invalid', 'Invalid attachment');
+      throw new DocumentError('document_invalid', '附件无效。');
     const record = await this.ownedRecord(actor, id);
     if (
       !record ||
@@ -56,7 +56,7 @@ export class DocumentAttachmentOwner<
       record.status !== 'available' ||
       !record.digest
     ) {
-      throw new DocumentError('document_not_found', 'Attachment not found');
+      throw new DocumentError('document_not_found', '未找到附件。');
     }
     return record;
   }
@@ -70,7 +70,7 @@ export class DocumentAttachmentOwner<
     id: string,
     record: import('@keeco/artifacts/portable').ArtifactRecord
   ) {
-    if (!record.digest) throw new DocumentError('document_not_found', 'Attachment not found');
+    if (!record.digest) throw new DocumentError('document_not_found', '未找到附件。');
     return {
       id,
       ...(record.blobKey?.startsWith('originals/') ? { originalFile: true as const } : {}),
@@ -110,7 +110,7 @@ export class DocumentAttachmentOwner<
    * the caller's retained read guard. A present record uses the original reader. */
   async find(actor: DocumentActor, id: string): Promise<DocumentAttachmentBytes<TBytes> | null> {
     if (!validActor(actor) || !validId(id))
-      throw new DocumentError('document_invalid', 'document: invalid request');
+      throw new DocumentError('document_invalid', 'document：请求无效。');
     const record = await this.ownedRecord(actor, id);
     if (!record || record.status === 'deleted') return null;
     return this.read(actor, id);
@@ -118,11 +118,11 @@ export class DocumentAttachmentOwner<
 
   async read(actor: DocumentActor, id: string): Promise<DocumentAttachmentBytes<TBytes>> {
     if (!validActor(actor) || !validId(id)) {
-      throw new DocumentError('document_invalid', 'document: invalid request');
+      throw new DocumentError('document_invalid', 'document：请求无效。');
     }
     const record = await this.ownedRecord(actor, id);
     if (record === null || record.createdBy !== actor.userId || record.status === 'deleted') {
-      throw new DocumentError('document_not_found', 'document: not found');
+      throw new DocumentError('document_not_found', 'document：未找到文档。');
     }
     let content: TBytes;
     let current = record;
@@ -146,10 +146,10 @@ export class DocumentAttachmentOwner<
     } catch (error) {
       if (error instanceof DocumentError) throw error;
       if (error instanceof ArtifactError && error.code === 'artifact_not_found') {
-        throw new DocumentError('document_not_found', 'document: not found');
+        throw new DocumentError('document_not_found', 'document：未找到文档。');
       }
       if (error instanceof ArtifactError && error.code === 'artifact_gone') {
-        throw new DocumentError('document_not_found', 'document: not found');
+        throw new DocumentError('document_not_found', 'document：未找到文档。');
       }
       throw error;
     }
@@ -160,7 +160,7 @@ export class DocumentAttachmentOwner<
     )
       throw new ArtifactError(
         'artifact_digest_mismatch',
-        'Attachment bytes differ from the stored publication'
+        '附件字节与已存储发布不一致。'
       );
     return {
       id,
@@ -184,7 +184,7 @@ export class DocumentAttachmentOwner<
       attachment.mediaType === '' ||
       attachment.content.length === 0
     ) {
-      throw new DocumentError('document_invalid', 'document: invalid request');
+      throw new DocumentError('document_invalid', 'document：请求无效。');
     }
     this.checkResources(attachment.content.length);
     actor = { ...actor };
@@ -216,7 +216,7 @@ export class DocumentAttachmentOwner<
       )
         throw new DocumentError(
           'document_idempotency_conflict',
-          'Attachment identity already has different content or metadata'
+          '附件身份已关联不同的内容或元数据。'
         );
       return {
         id: attachment.id,
@@ -227,7 +227,7 @@ export class DocumentAttachmentOwner<
       };
     } catch (error) {
       if (error instanceof ArtifactError && error.code === 'artifact_invalid') {
-        throw new DocumentError('document_invalid', 'document: invalid request');
+        throw new DocumentError('document_invalid', 'document：请求无效。');
       }
       throw error;
     }

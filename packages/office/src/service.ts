@@ -1968,7 +1968,7 @@ export class OfficeService {
               (scope) => scope.format === current.format && scopeMatchesRevision(scope, current)
             )
         )
-          throw reviewScope('office: selected revision is stale');
+          throw reviewScope('office：所选修订已过期。');
       };
       await validateExportReview();
       // Review a saved snapshot without holding the document's write lock while
@@ -2500,7 +2500,7 @@ export class OfficeService {
       const primary = reviews.find((scope) => scope.documentId === documentId);
       if (!primary || primary.format !== format) throw reviewScope();
       if (!scopeMatchesRevision(primary, document))
-        throw reviewScope('office: selected revision is stale');
+        throw reviewScope('office：所选修订已过期。');
     }
     // Explicit source baselines and required native Office baselines are checked
     // inside the store transaction, including patches whose text still matches.
@@ -2582,7 +2582,7 @@ export class OfficeService {
             (scope) => scope.documentId === documentId && !scopeMatchesRevision(scope, document)
           )
         )
-          throw reviewScope('office: selected revision is stale');
+          throw reviewScope('office：所选修订已过期。');
       }
       throw conflict(`base version/digest does not match document version ${document.version}`);
     }
@@ -3538,7 +3538,7 @@ export class OfficeService {
       for (const scope of covered) {
         if (scope.format !== format) throw reviewScope();
         if (!scopeMatchesRevision(scope, document))
-          throw reviewScope('office: selected revision is stale');
+          throw reviewScope('office：所选修订已过期。');
         if (scope.blockId && !ids.has(scope.blockId)) throw reviewScope();
         if (hasDocxTextRange(scope)) {
           const block = blocks.find(

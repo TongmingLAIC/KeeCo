@@ -24,7 +24,7 @@ export interface DocumentHandoffSnapshot {
 }
 export const MAX_DOCUMENT_HANDOFF_BYTES = 32 * 1024 * 1024;
 const invalid = (): never => {
-  throw new DocumentError('document_invalid', 'document: invalid handoff snapshot');
+  throw new DocumentError('document_invalid', 'document：交接快照无效。');
 };
 const object = (value: unknown, keys: readonly string[]): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return invalid();

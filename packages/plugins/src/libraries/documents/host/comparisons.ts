@@ -96,7 +96,7 @@ export class OfficeComparisonWatches {
           head.actor.userId !== actor.userId ||
           !head.format
         )
-          throw new DocumentError('document_not_found', 'document: not found');
+          throw new DocumentError('document_not_found', 'document：未找到文档。');
         const { version, digest, format } = head;
         return { documentId, version, digest, format };
       });

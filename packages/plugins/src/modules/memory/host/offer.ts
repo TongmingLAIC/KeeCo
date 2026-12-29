@@ -30,7 +30,7 @@ function readPlugin(files: { path: string; content: Uint8Array }[]) {
     !parsed.pkg.skills.some((skill) => skill.name === 'linkeemem') ||
     !parsed.pkg.servers.some((server) => server.name === 'linkeemem')
   )
-    throw new StandardPluginError('invalid_package', 'Invalid LinkeeMem plugin or endpoint');
+    throw new StandardPluginError('invalid_package', '无效的 LinkeeMem 插件或端点。');
   return toStandardPackageSupply(parsed.pkg);
 }
 

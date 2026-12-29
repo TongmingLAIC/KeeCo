@@ -14,9 +14,9 @@ const tool = {
 afterEach(() => vi.useRealTimers());
 
 it.each([
-  ['none', 'TOOL_TIMEOUT', 'Narrow the request'],
-  ['idempotent', 'EXTERNAL_UNKNOWN', 'effect is unconfirmed'],
-  ['external-unknown', 'EXTERNAL_UNKNOWN', 'effect is unconfirmed']
+  ['none', 'TOOL_TIMEOUT', '缩小请求范围'],
+  ['idempotent', 'EXTERNAL_UNKNOWN', '效果尚未确认'],
+  ['external-unknown', 'EXTERNAL_UNKNOWN', '效果尚未确认']
 ] as const)('drains a timed-out %s operation without retry', async (sideEffect, code, cue) => {
   vi.useFakeTimers();
   const stopped = vi.fn();
@@ -27,7 +27,7 @@ it.each([
   const pending = callBuiltinMcp({ ...tool, sideEffect }, {}, dispatch).finally(stopped);
   const assertion = expect(pending).rejects.toMatchObject({
     code,
-    message: expect.stringContaining('timed out after 250 ms.')
+    message: expect.stringContaining('工具在 250 ms 后超时。')
   });
   await vi.advanceTimersByTimeAsync(251);
   expect(stopped).not.toHaveBeenCalled();

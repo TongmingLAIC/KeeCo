@@ -120,10 +120,10 @@ export class DeviceEventSequencer {
 
   constructor(options: DeviceEventSequencerOptions) {
     if (options === null || typeof options !== 'object' || typeof options.release !== 'function') {
-      throw new TypeError('DeviceEventSequencer requires a release() sink');
+      throw new TypeError('DeviceEventSequencer 需要一个 release() 接收器。');
     }
     if (!Number.isFinite(options.maxDelayMs) || Math.floor(options.maxDelayMs) <= 0) {
-      throw new TypeError('maxDelayMs must be a positive number');
+      throw new TypeError('maxDelayMs 必须是正数。');
     }
     this.options = options;
     this.now = options.now ?? Date.now;

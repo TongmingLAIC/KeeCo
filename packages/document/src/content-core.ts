@@ -50,14 +50,14 @@ export class DocumentContentStore {
       ref.bytes < 0 ||
       ref.key !== this.key(actor, id, ref.digest)
     ) {
-      throw new DocumentError('document_invalid', 'document: invalid content reference');
+      throw new DocumentError('document_invalid', 'document：内容引用无效。');
     }
     assertDocumentResources(ref.bytes, '文档读取', 2);
     const bytes = await this.objects.get(ref.key);
     if (!bytes || bytes.length !== ref.bytes || documentDigest(bytes) !== ref.digest)
       throw new DocumentError(
         'document_invalid',
-        'document: file missing or integrity check failed'
+        'document：文件缺失或完整性校验失败。'
       );
     return bytes;
   }
