@@ -2,7 +2,35 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
+import { AppStoreError } from '@keeco/plugin-platform/resources';
+import {
+  IdentityAuthorizationService,
+  ServiceAccountError,
+  ServiceAccountService
+} from '@keeco/identity';
+import { openIdentityDirectory } from './helpers/identity-directory.js';
+import { NATIVE_SKILL_PRODUCER, SkillPublicationService } from '@keeco/skills';
+import { SkillPublicationSource } from '../packages/plugins/src/modules/skills/publication.js';
+import { ModelPublicationSource } from '../packages/plugins/src/modules/model-routing/publication.js';
+import { checkModelContent } from '../packages/model-gateway/src/model-content-policy.js';
+import {
+  currentProviderOrFail,
+  validateLogicalModelBinding
+} from '../packages/model-gateway/src/resolver.js';
+import { ProviderHttpError } from '@keeco/model-adapters';
+import { QuotaGuard, createInMemoryRateWindows } from '@keeco/quota';
+import {
+  assertExecutableGraphPlan,
+  compileSealedPlan,
+  WorkflowAgentPinAuthority,
+  WorkflowRuntime
+} from '@keeco/execution-plane';
+import { agentStorePublisher } from '../apps/api/src/agent-store-publication.js';
+import { localModelStoreAuthority } from '../apps/api/src/model-store-authority.js';
+import { SqliteDatabase } from '@keeco/storage';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { Context } from '@keeco/cordis';
 import { MonitorService } from '@keeco/monitor';
 import { ChannelError, ChannelRateLimitError, ChannelRegistry } from '@keeco/channels';
@@ -174,7 +202,7 @@ import {
 import { FAKE_AUTHORITY_ACCOUNT, FakeAuthoritySource } from './interaction/helpers/browser-site.js';
 import { activateAction, makeSpec, testScope } from './interaction/helpers/fixtures.js';
 import { newEntityId } from '@keeco/ids';
-import { SecretsBox, generateMasterKey } from '@keeco/secrets';
+import { SecretsBox, SecretsError, generateMasterKey } from '@keeco/secrets';
 import {
   ExecutionPublicationService,
   LiveExecutorRegistry,
@@ -222,26 +250,50 @@ import {
 import { AgentPlatformError, releaseDigest } from '@keeco/agent-platform';
 import {
   CatalogError,
+  GatewayAccess,
+  GatewayAuthError,
   GatewayKeyError,
+  GatewayKeyService,
   GovernedGatewayKeyService,
   InMemoryGatewayApiKeyStore,
   InMemoryGatewayKeyAuditLog,
   InMemoryGatewayKeyTransactor,
   InMemoryGovernedKeyStore,
   InMemoryModelCatalogStore,
+  MODEL_DESCRIPTOR_PRODUCER,
   ModelCatalogService,
+  ModelDescriptorRevisionService,
+  ModelPublicationRevisionService,
+  ModelServiceOwner,
+  NativeRouteScheduler,
   ProviderCredentialResolver,
   ProviderProbe,
   TenantScopeModelAccessPolicy,
   VideoJobError,
+  createMeteredModelClient,
+  createModelProviderFetch,
+  createNativeModelCall,
   createOwnProviderRoute,
+  createTracedModelClient,
   gatewaySecurityPolicySchema,
   invalidModelCatalogRequest,
   listOwnProvidersRoute,
   modelCheckRoute,
+  nativeRouteCandidates,
+  openSqliteModelCatalogStore,
+  readProtocolRouteGraph,
+  readProviderMedia,
+  readModelContentPolicy,
+  readPublicProviderOutput,
+  resolveAuthorizedModel,
+  resolveAuthorizedModelById,
+  resolveModelRoute,
   resolveNativeBinding,
   updateOwnModelRoute,
   updateOwnProviderRoute,
+  validateAuthorizedModelBinding,
+  validateDescriptorCapabilities,
+  validateNativeBinding,
   type GatewayActor,
   type GatewayServiceAccountGrant,
   type ModelCatalogRouteContext,
@@ -10503,5 +10555,1187 @@ describe('localized remaining module messages', () => {
       expect(zh.errors[code], code).toMatch(CHINESE);
       expect(en.errors[code], code).toBeTruthy();
     }
+  });
+});
+
+describe('localized model gateway publication, identity and runtime messages', () => {
+  const TENANT = 't1';
+  const PRINCIPAL = { tenantId: TENANT, userId: 'user-1' };
+
+  function gatewayStack(options: { scopes?: Record<string, unknown> } = {}) {
+    const keys = new GatewayKeyService(new InMemoryGatewayApiKeyStore(), {
+      now: () => new Date('2026-09-19T00:00:00.000Z')
+    });
+    const access = new GatewayAccess(
+      keys,
+      new QuotaGuard(
+        createInMemoryRateWindows(() => Date.parse('2026-09-19T00:00:00.000Z')),
+        () => Date.parse('2026-09-19T00:00:00.000Z')
+      )
+    );
+    return { keys, access };
+  }
+
+  it('localizes gateway access authentication, scope and quota refusals', async () => {
+    const { keys, access } = gatewayStack();
+    await expect(access.authenticate(undefined)).rejects.toMatchObject({
+      code: 'gateway_auth_missing',
+      message: '需要提供 Bearer 网关 API 密钥。'
+    });
+    await expect(access.authenticate('Bearer wrong-token')).rejects.toMatchObject({
+      code: 'gateway_auth_invalid',
+      message: '网关 API 密钥被拒绝。'
+    });
+    const { token } = await keys.create({
+      tenantId: TENANT,
+      name: 'machine',
+      scopes: { endpoints: ['chat'] }
+    });
+    const principal = await access.authenticate(`Bearer ${token}`);
+    expect(() => access.assertScope(principal, { endpoint: 'embeddings' })).toThrow(
+      GatewayAuthError
+    );
+    expect(() => access.assertScope(principal, { endpoint: 'embeddings' })).toThrow(
+      /网关 API 密钥未获授权访问 endpoint/
+    );
+    await expect(access.consumeQuota(principal, 'rpm', 1, 60_000)).resolves.toBeUndefined();
+    await expect(access.consumeQuota(principal, 'rpm', 1, 60_000)).rejects.toMatchObject({
+      code: 'gateway_quota_exceeded',
+      message: expect.stringMatching(/超出配额，请在 \d+ms 后重试。/)
+    });
+  });
+
+  it('localizes gateway key service verify, inspect and lifecycle refusals', async () => {
+    const { keys } = gatewayStack();
+    await expect(keys.verify('not-plausible')).rejects.toMatchObject({
+      code: 'gateway_key_invalid',
+      message: '网关 API 密钥格式无效。'
+    });
+    await expect(keys.verify('keeco-sk-' + '0'.repeat(48))).rejects.toMatchObject({
+      code: 'gateway_key_invalid',
+      message: '未知的网关 API 密钥。'
+    });
+    const created = await keys.create({ tenantId: TENANT, name: 'key' });
+    await expect(keys.inspect(TENANT, 'missing')).rejects.toMatchObject({
+      code: 'gateway_key_not_found',
+      message: '未找到网关 API 密钥。'
+    });
+    const store = new InMemoryGatewayApiKeyStore();
+    const service = new GatewayKeyService(store, {
+      now: () => new Date('2026-09-19T00:00:00.000Z')
+    });
+    const timed = await service.create({
+      tenantId: TENANT,
+      name: 'timed',
+      expiresAt: '2020-01-01T00:00:00.000Z'
+    });
+    await expect(service.verify(timed.token)).rejects.toMatchObject({
+      code: 'gateway_key_expired',
+      message: '网关 API 密钥已过期。'
+    });
+  });
+
+  it('localizes governed gateway key service refusals', async () => {
+    const acct = 'svc-account-1';
+    const grants = new Map([
+      [
+        `${TENANT}/${acct}`,
+        {
+          ownerUserId: 'owner-1',
+          scopes: ['models.read'],
+          endpointScope: ['chat'],
+          modelScope: ['gpt-x'],
+          workspaceScope: [],
+          ipAllowlist: []
+        }
+      ]
+    ]);
+    const keysStore = new InMemoryGatewayApiKeyStore();
+    const audit = new InMemoryGatewayKeyAuditLog();
+    const service = new GovernedGatewayKeyService({
+      store: new InMemoryGovernedKeyStore(keysStore),
+      accounts: {
+        read: async ({ tenantId, subjectId }) => grants.get(`${tenantId}/${subjectId}`) ?? null
+      },
+      permissions: { authorize: async () => 'allow' },
+      transactor: new InMemoryGatewayKeyTransactor(keysStore, audit),
+      audit,
+      now: () => new Date('2026-09-19T00:00:00.000Z')
+    });
+    const actor = { tenantId: TENANT, userId: 'admin-1' };
+    await expect(
+      service.create(actor, { serviceAccountId: acct, name: 'key', scopes: ['models.write'] })
+    ).rejects.toMatchObject({
+      code: 'gateway_key_forbidden',
+      message: '请求的作用域超出服务账号授权。'
+    });
+    const denyService = new GovernedGatewayKeyService({
+      store: new InMemoryGovernedKeyStore(keysStore),
+      accounts: {
+        read: async ({ tenantId, subjectId }) => grants.get(`${tenantId}/${subjectId}`) ?? null
+      },
+      permissions: { authorize: async () => 'deny' },
+      transactor: new InMemoryGatewayKeyTransactor(keysStore, audit),
+      audit,
+      now: () => new Date('2026-09-19T00:00:00.000Z')
+    });
+    await expect(
+      denyService.create(actor, { serviceAccountId: acct, name: 'key' })
+    ).rejects.toMatchObject({
+      code: 'gateway_key_forbidden',
+      message: '需要 API 管理权限。'
+    });
+    service.close();
+    await expect(
+      service.create(actor, { serviceAccountId: acct, name: 'key' })
+    ).rejects.toMatchObject({
+      code: 'gateway_key_unavailable',
+      message: '受管网关密钥服务已关闭。'
+    });
+  });
+
+  it('localizes provider credential resolution failures', () => {
+    const missing = new ProviderCredentialResolver({
+      encrypt: () => 'x',
+      decrypt: () => 'x'
+    });
+    expect(() =>
+      missing.resolve({
+        id: 'p1',
+        tenantId: TENANT,
+        baseUrl: 'https://x.invalid/v1',
+        credentialRef: ''
+      })
+    ).toThrow('供应商 p1 没有已保存的凭据。');
+    const broken = new ProviderCredentialResolver({
+      encrypt: () => 'x',
+      decrypt: () => {
+        throw new SecretsError('secret_decrypt_failed', 'bad');
+      }
+    });
+    expect(() =>
+      broken.resolve({
+        id: 'p1',
+        tenantId: TENANT,
+        baseUrl: 'https://x.invalid/v1',
+        credentialRef: 'sealed-value'
+      })
+    ).toThrow('无法打开供应商 p1 的凭据：bad');
+  });
+
+  it('localizes descriptor and publication revision validation', async () => {
+    expect(() => validateDescriptorCapabilities('bad', [])).toThrow(
+      '模型描述符包含不支持或不完整的声明，已保留现有目录数据。'
+    );
+    const descriptors = new ModelDescriptorRevisionService({
+      getDescriptor: async () => null
+    } as never);
+    await expect(descriptors.read(TENANT, 'descriptor-1')).rejects.toMatchObject({
+      code: 'modelhub_not_found',
+      message: '未找到模型描述符。'
+    });
+    const revisions = new ModelPublicationRevisionService(
+      new InMemoryModelCatalogStore(),
+      { canUse: async () => true },
+      { save: async () => {}, read: async () => null }
+    );
+    await expect(revisions.resolve(PRINCIPAL, DIGEST)).rejects.toMatchObject({
+      code: 'modelhub_not_found',
+      message: '未找到模型发布修订。'
+    });
+  });
+
+  it('localizes model catalog provider, model, route and grant refusals', async () => {
+    const store = new InMemoryModelCatalogStore();
+    const credentials = new ProviderCredentialResolver(
+      new SecretsBox({ masterKey: generateMasterKey() })
+    );
+    const service = new ModelCatalogService(
+      store,
+      credentials,
+      new ProviderProbe({ store, credentials }),
+      new TenantScopeModelAccessPolicy(store)
+    );
+    const actor = { tenantId: TENANT, userId: 'user-1', admin: true };
+    const baseProvider = {
+      providerKey: 'zai',
+      name: 'Z.ai',
+      baseUrl: 'https://provider.invalid/v1',
+      apiKey: 'synthetic-secret'
+    };
+    await expect(
+      service.createProvider(actor, { ...baseProvider, baseUrl: 'ftp://bad/v1' })
+    ).rejects.toMatchObject({
+      code: 'modelhub_invalid_request',
+      message: '需要提供供应商标识以及不含凭据、查询参数或片段的 HTTP(S) 或 WSS 端点。'
+    });
+    const provider = await service.createProvider(actor, baseProvider);
+    await expect(service.createProvider(actor, baseProvider)).rejects.toMatchObject({
+      code: 'modelhub_conflict',
+      message: '当前作用域已存在供应商 zai。'
+    });
+    await expect(service.getProvider(actor, 'missing')).rejects.toMatchObject({
+      code: 'modelhub_not_found',
+      message: '未找到供应商 missing。'
+    });
+    await expect(
+      service.updateProvider(actor, provider.id, { baseUrl: 'https://bad credential/v1' })
+    ).rejects.toMatchObject({
+      code: 'modelhub_invalid_request',
+      message: '请输入不含内嵌凭据、查询参数或片段的端点。'
+    });
+    await expect(
+      service.updateProvider(actor, provider.id, { baseUrl: 'https://other-provider.invalid/v1' })
+    ).rejects.toMatchObject({
+      code: 'modelhub_invalid_request',
+      message: '更换连接来源需要提供新的 API Key。'
+    });
+    await expect(
+      service.createModel(actor, {
+        providerId: provider.id,
+        modelId: '',
+        upstreamModelId: ''
+      })
+    ).rejects.toMatchObject({
+      code: 'modelhub_invalid_request',
+      message: 'modelId 和 upstreamModelId 为必填项。'
+    });
+    await expect(
+      service.createModel(actor, {
+        providerId: 'missing-provider',
+        modelId: 'm1',
+        upstreamModelId: 'up'
+      })
+    ).rejects.toMatchObject({
+      code: 'modelhub_not_found',
+      message: '当前作用域未找到供应商 missing-provider。'
+    });
+    const model = await service.createModel(actor, {
+      providerId: provider.id,
+      modelId: 'm1',
+      upstreamModelId: 'up'
+    });
+    await expect(
+      service.createModel(actor, {
+        providerId: provider.id,
+        modelId: 'm1',
+        upstreamModelId: 'up'
+      })
+    ).rejects.toMatchObject({
+      code: 'modelhub_conflict',
+      message: '当前作用域已存在模型 m1。'
+    });
+    await expect(service.getModel(actor, 'missing-model')).rejects.toMatchObject({
+      code: 'modelhub_not_found',
+      message: '未找到模型 missing-model。'
+    });
+    await expect(
+      service.updateRoute(actor, 'missing-route', { priority: 1 })
+    ).rejects.toMatchObject({
+      code: 'modelhub_not_found',
+      message: '未找到路由 missing-route。'
+    });
+    await expect(service.deleteRoute(actor, 'missing-route')).rejects.toMatchObject({
+      code: 'modelhub_not_found',
+      message: '未找到路由 missing-route。'
+    });
+    await expect(
+      service.createGrant(actor, {
+        scope: 'tenant',
+        subjectId: 'other-tenant',
+        modelCatalogId: model.id
+      })
+    ).rejects.toMatchObject({
+      code: 'modelhub_invalid_request',
+      message: '租户授权主体必须与操作者所在租户一致。'
+    });
+    await expect(
+      service.createGrant(actor, { scope: 'tenant', subjectId: TENANT, modelCatalogId: 'missing' })
+    ).rejects.toMatchObject({
+      code: 'modelhub_not_found',
+      message: '未找到模型 missing。'
+    });
+    const grant = await service.createGrant(actor, {
+      scope: 'tenant',
+      subjectId: TENANT,
+      modelCatalogId: model.id
+    });
+    await expect(
+      service.createGrant(actor, { scope: 'tenant', subjectId: TENANT, modelCatalogId: model.id })
+    ).rejects.toMatchObject({
+      code: 'modelhub_conflict',
+      message: '授权已存在。'
+    });
+    await expect(service.deleteGrant(actor, 'missing-grant')).rejects.toMatchObject({
+      code: 'modelhub_not_found',
+      message: '未找到授权 missing-grant。'
+    });
+    expect(grant).toBeTruthy();
+    await expect(service.setCatalogDefault(actor, 'missing')).rejects.toMatchObject({
+      code: 'modelhub_invalid_request',
+      message: '默认模型必须是已启用的共享目录模型。'
+    });
+    const noUser = { tenantId: TENANT, userId: null, admin: true };
+    await expect(service.getPreference(noUser, 'personal')).rejects.toMatchObject({
+      code: 'modelhub_unauthorized',
+      message: '需要已认证的用户。'
+    });
+    const plain = { tenantId: TENANT, userId: 'user-1', admin: false };
+    await expect(
+      service.createGrant(plain, { scope: 'tenant', subjectId: TENANT, modelCatalogId: model.id })
+    ).rejects.toMatchObject({
+      code: 'modelhub_unauthorized',
+      message: '需要租户管理员权限。'
+    });
+  });
+
+  it('localizes model source management and disabled model service refusals', async () => {
+    const store = new InMemoryModelCatalogStore();
+    const credentials = new ProviderCredentialResolver(
+      new SecretsBox({ masterKey: generateMasterKey() })
+    );
+    const service = new ModelCatalogService(
+      store,
+      credentials,
+      new ProviderProbe({ store, credentials }),
+      new TenantScopeModelAccessPolicy(store)
+    );
+    const author = {
+      tenantId: TENANT,
+      userId: 'user-1',
+      admin: true,
+      sourceAuthor: {
+        owner: { kind: 'account' as const, id: 'acct-1' },
+        author: { kind: 'account' as const, id: 'acct-1' },
+        scope: { tenantId: TENANT, userId: 'user-1' }
+      }
+    };
+    await expect(
+      service.createProvider(author, {
+        providerKey: 'sourced',
+        name: 'Sourced',
+        baseUrl: 'https://sourced.invalid/v1',
+        apiKey: null
+      })
+    ).rejects.toMatchObject({
+      code: 'modelhub_unavailable',
+      message: '模型来源管理暂不可用。'
+    });
+    const scopedStore = new InMemoryModelCatalogStore();
+    const scoped = new ModelCatalogService(
+      scopedStore,
+      credentials,
+      new ProviderProbe({ store: scopedStore, credentials }),
+      new TenantScopeModelAccessPolicy(scopedStore)
+    );
+    const disabledStore = new (class extends InMemoryModelCatalogStore {
+      override async getSecurityPolicy() {
+        return gatewaySecurityPolicySchema.parse({
+          disabledModelServices: ['Model/keeco/deepseek']
+        });
+      }
+    })();
+    const disabled = new ModelCatalogService(
+      disabledStore,
+      credentials,
+      new ProviderProbe({ store: disabledStore, credentials }),
+      new TenantScopeModelAccessPolicy(disabledStore)
+    );
+    const actor = { tenantId: 'disabled-tenant', userId: 'user-1', admin: true };
+    await expect(
+      disabled.createProvider(actor, {
+        providerKey: 'deepseek',
+        name: 'DeepSeek',
+        baseUrl: 'https://api.deepseek.com/v1',
+        apiKey: 'synthetic-secret'
+      })
+    ).rejects.toMatchObject({
+      code: 'model_not_authorized',
+      message: '你的组织已停用此地址上的模型服务。'
+    });
+    expect(scoped).toBeTruthy();
+  });
+
+  it('localizes provider probe discovery failures', async () => {
+    const store = new InMemoryModelCatalogStore();
+    const credentials = new ProviderCredentialResolver(
+      new SecretsBox({ masterKey: generateMasterKey() })
+    );
+    const service = new ModelCatalogService(
+      store,
+      credentials,
+      new ProviderProbe({
+        store,
+        credentials,
+        fetchImpl: async () => {
+          throw new Error('offline');
+        }
+      }),
+      new TenantScopeModelAccessPolicy(store)
+    );
+    const actor = { tenantId: TENANT, userId: 'user-1', admin: true };
+    const provider = await service.createProvider(actor, {
+      providerKey: 'unreachable',
+      name: 'Unreachable',
+      baseUrl: 'https://provider.example.com/v1',
+      apiKey: 'synthetic-secret'
+    });
+    await expect(service.discoverModels(actor, provider.id)).rejects.toMatchObject({
+      code: 'modelhub_unavailable',
+      message: '供应商端点不可达：provider.example.com'
+    });
+    const missingService = new ModelCatalogService(
+      store,
+      credentials,
+      new ProviderProbe({
+        store,
+        credentials,
+        fetchImpl: async () => new Response('', { status: 404 })
+      }),
+      new TenantScopeModelAccessPolicy(store)
+    );
+    await expect(missingService.discoverModels(actor, provider.id)).rejects.toMatchObject({
+      code: 'modelhub_unavailable',
+      message:
+        '供应商查询失败：endpoint_missing (404)。 请检查基础 URL 是否包含额外路径（例如 /chat/completions）。'
+    });
+    await expect(
+      service.checkProtocol(actor, provider.id, 'openai.embeddings')
+    ).rejects.toMatchObject({
+      code: 'modelhub_protocol_unsupported',
+      message: '协议 openai.embeddings 没有探测端点。'
+    });
+  });
+
+  it('localizes model resolver, native binding and binding validation refusals', async () => {
+    const store = new InMemoryModelCatalogStore();
+    const credentials = new ProviderCredentialResolver(
+      new SecretsBox({ masterKey: generateMasterKey() })
+    );
+    const service = new ModelCatalogService(
+      store,
+      credentials,
+      new ProviderProbe({ store, credentials }),
+      new TenantScopeModelAccessPolicy(store)
+    );
+    const actor = { tenantId: TENANT, userId: PRINCIPAL.userId, admin: false };
+    const policy = new TenantScopeModelAccessPolicy(store);
+    const provider = await service.createProvider(actor, {
+      providerKey: 'zai',
+      name: 'Z.ai',
+      baseUrl: 'https://provider.invalid/v1',
+      apiKey: 'synthetic-secret'
+    });
+    const model = await service.createModel(actor, {
+      providerId: provider.id,
+      modelId: 'm1',
+      upstreamModelId: 'up',
+      name: 'M1'
+    });
+    await expect(resolveAuthorizedModel(store, policy, PRINCIPAL, 'missing')).rejects.toMatchObject(
+      {
+        code: 'modelhub_not_found',
+        message: '未找到模型 missing。'
+      }
+    );
+    await expect(
+      resolveAuthorizedModel(store, policy, { tenantId: TENANT, userId: 'other' }, model.id)
+    ).rejects.toMatchObject({
+      code: 'model_not_authorized',
+      message: expect.stringMatching(/模型 .* 存在，但当前用户不可用。/)
+    });
+    await expect(
+      resolveAuthorizedModelById(store, policy, PRINCIPAL, 'missing')
+    ).rejects.toMatchObject({
+      code: 'modelhub_not_found',
+      message: '未找到模型。'
+    });
+    const binding = await resolveAuthorizedModel(store, policy, PRINCIPAL, model.id);
+    await expect(
+      validateAuthorizedModelBinding(store, policy, PRINCIPAL, binding, ['required-tag'])
+    ).rejects.toMatchObject({
+      code: 'model_revision_drift',
+      message: '所选路由缺少必需的合规标签。'
+    });
+    await expect(
+      validateAuthorizedModelBinding(store, policy, PRINCIPAL, binding)
+    ).resolves.toBeUndefined();
+    const nativeBinding = await resolveNativeBinding(
+      store,
+      policy,
+      PRINCIPAL,
+      `personal/${provider.id}/vendor/model`
+    );
+    const ownerlessPolicy = {
+      subjects: async () => [{ tenantId: TENANT, userId: 'other-user' }],
+      canUse: async () => true
+    };
+    await expect(
+      validateNativeBinding(store, ownerlessPolicy, PRINCIPAL, nativeBinding)
+    ).rejects.toMatchObject({
+      code: 'model_not_authorized',
+      message: '个人提供方归属已不可用。'
+    });
+    await expect(
+      currentProviderOrFail(async () => ({ ...provider, rpmLimit: 7 }) as never, {
+        provider
+      } as never)
+    ).rejects.toMatchObject({
+      code: 'model_route_unavailable',
+      message: `供应商 ${provider.id} 偏离已授权绑定（rpmLimit），模型调用已拒绝（fail closed）。`
+    });
+    await expect(
+      currentProviderOrFail(async () => null, { provider } as never)
+    ).rejects.toMatchObject({
+      code: 'model_route_unavailable',
+      message: `供应商 ${provider.id} 已不存在，模型调用已拒绝（fail closed）。`
+    });
+    await expect(
+      currentProviderOrFail(async () => ({ ...provider, status: 'disabled' }) as never, {
+        provider
+      } as never)
+    ).rejects.toMatchObject({
+      code: 'model_route_unavailable',
+      message: `供应商 ${provider.id} 未启用，模型调用已拒绝（fail closed）。`
+    });
+    const logicalBinding = {
+      model: { ...model, protocolCapabilities: model.protocolCapabilities ?? null }
+    };
+    await expect(
+      validateLogicalModelBinding(store, policy, PRINCIPAL, logicalBinding as never)
+    ).resolves.toBeUndefined();
+    await store.updateModel(TENANT, model.id, { maxOutputTokens: 4096 }, PRINCIPAL.userId);
+    await expect(
+      validateLogicalModelBinding(store, policy, PRINCIPAL, logicalBinding as never)
+    ).rejects.toMatchObject({
+      code: 'model_revision_drift',
+      message: '模型能力在调度前已变更。'
+    });
+  });
+
+  it('localizes provider model media and protocol route refusals', async () => {
+    await expect(
+      readProviderMedia(async () => new Response('x', { status: 500 }), 'https://x.invalid/y', 10)
+    ).rejects.toMatchObject({
+      code: 'provider_invalid_response',
+      message: '无法在限制范围内读取供应商媒体。'
+    });
+    expect(() => readPublicProviderOutput('http://x.invalid/y', 10)).toThrow(
+      '供应商输出 URL 无效。'
+    );
+    await expect(
+      createModelProviderFetch({ allowPrivate: false })('http://127.0.0.1/x')
+    ).rejects.toMatchObject({
+      code: 'provider_permission_denied',
+      message: '不允许访问该模型供应商网络地址。'
+    });
+    await expect(
+      createModelProviderFetch({
+        allowPrivate: false,
+        resolve: async () => {
+          throw new Error('dns');
+        }
+      })('https://no.example.test/x')
+    ).rejects.toMatchObject({
+      code: 'provider_unreachable',
+      message: '模型供应商请求失败。'
+    });
+    const binding = {
+      model: { id: 'model-1', tenantId: TENANT },
+      route: { id: 'route-1' }
+    } as never;
+    await expect(
+      readProtocolRouteGraph({ get: async () => ({ graph: { routing: {}, bad: true } }) }, binding)
+    ).rejects.toMatchObject({
+      code: 'model_route_unavailable',
+      message: '模型路由策略无效。'
+    });
+    const store = new InMemoryModelCatalogStore();
+    const policy = new TenantScopeModelAccessPolicy(store);
+    const credentials = new ProviderCredentialResolver(
+      new SecretsBox({ masterKey: generateMasterKey() })
+    );
+    const service = new ModelCatalogService(
+      store,
+      credentials,
+      new ProviderProbe({ store, credentials }),
+      policy
+    );
+    const actor = { tenantId: TENANT, userId: PRINCIPAL.userId, admin: false };
+    const provider = await service.createProvider(actor, {
+      providerKey: 'route-provider',
+      name: 'Route provider',
+      baseUrl: 'https://route.invalid/v1',
+      apiKey: 'synthetic-secret'
+    });
+    const model = await service.createModel(actor, {
+      providerId: provider.id,
+      modelId: 'route-model',
+      upstreamModelId: 'up',
+      name: 'Route model'
+    });
+    const catalogBinding = await resolveAuthorizedModel(store, policy, PRINCIPAL, model.id);
+    await store.updateRoute(TENANT, catalogBinding.route.id, { status: 'disabled' });
+    await expect(
+      nativeRouteCandidates(
+        store,
+        catalogBinding,
+        { protocol: 'openai.chat', body: {} } as never,
+        null
+      )
+    ).rejects.toMatchObject({
+      code: 'model_protocol_mismatch',
+      message: '没有原生路由支持所请求的协议。'
+    });
+    const graph = {
+      modelId: model.id,
+      protocols: ['openai.chat'],
+      edges: [
+        { ingressProtocol: 'openai.chat', upstreamProtocol: 'openai.chat', strategy: 'native' }
+      ],
+      routing: {
+        version: 1 as const,
+        strategy: 'priority' as const,
+        maxAttempts: 1,
+        retryStatuses: [429, 503] as const,
+        requiredTags: ['missing-tag'],
+        cooldownMs: 0
+      }
+    };
+    await expect(
+      nativeRouteCandidates(
+        store,
+        catalogBinding,
+        { protocol: 'openai.chat', body: {} } as never,
+        graph as never
+      )
+    ).rejects.toMatchObject({
+      code: 'model_route_unavailable',
+      message: '没有已授权的路由支持此请求。'
+    });
+    expect(() => new NativeRouteScheduler().order([], null)).toThrow('没有就绪的可用模型路由。');
+  });
+
+  it('localizes native model call, metering, tracing and content policy refusals', async () => {
+    const store = new InMemoryModelCatalogStore();
+    const policy = new TenantScopeModelAccessPolicy(store);
+    const credentials = new ProviderCredentialResolver(
+      new SecretsBox({ masterKey: generateMasterKey() })
+    );
+    const call = createNativeModelCall({ store, policy, credentials });
+    await expect(
+      call({
+        tenantId: TENANT,
+        userId: PRINCIPAL.userId,
+        modelIdentifier: 'missing',
+        request: { protocol: 'unknown.protocol', body: {} }
+      } as never)
+    ).rejects.toMatchObject({
+      code: 'provider_unsupported_protocol',
+      message: '不支持的模型操作。'
+    });
+    await expect(
+      call({
+        tenantId: TENANT,
+        userId: PRINCIPAL.userId,
+        modelIdentifier: 'missing',
+        request: { protocol: 'openai.embeddings', body: new FormData() }
+      } as never)
+    ).rejects.toMatchObject({
+      code: 'provider_unsupported_protocol',
+      message: '嵌入操作需要 JSON 输入。'
+    });
+    const contentPolicy = gatewaySecurityPolicySchema.parse({
+      dlpEnabled: true,
+      dlpRules: [{ name: 'r', kind: 'contains', pattern: 'SECRET' }]
+    });
+    expect(() => checkModelContent(contentPolicy, 'SECRET', 'input')).toThrow(
+      '模型内容策略拒绝了本次输入。'
+    );
+    expect(() => checkModelContent(contentPolicy, 'SECRET', 'output')).toThrow(
+      '模型内容策略拒绝了本次输出。'
+    );
+    await expect(
+      readModelContentPolicy(
+        {
+          getSecurityPolicy: async () => {
+            throw new Error('down');
+          }
+        },
+        TENANT
+      )
+    ).rejects.toMatchObject({
+      code: 'model_dlp_policy_unavailable',
+      message: '模型内容策略暂不可用。'
+    });
+    expect(() => gatewaySecurityPolicySchema.parse({ dlpEnabled: true })).toThrow(
+      '启用 DLP 需要至少一条受支持的规则。'
+    );
+    expect(() => gatewaySecurityPolicySchema.parse({ wafEnabled: true })).toThrow(
+      '启用 WAF 需要至少一条受支持的规则。'
+    );
+    const meteredErrors: string[] = [];
+    const metered = createMeteredModelClient(
+      { id: 'inner', generate: async () => ({ content: '', toolCalls: [] }) },
+      {
+        record: async () => {
+          throw new Error('write failed');
+        }
+      },
+      {
+        tenantId: TENANT,
+        requestId: 'run:call',
+        modelId: 'm1',
+        protocol: 'openai.chat'
+      },
+      { onError: (message) => meteredErrors.push(message) }
+    );
+    await metered.generate({ transcript: [], tools: [] } as never);
+    expect(meteredErrors).toContain('用量计量写入失败，该事件未被记录。');
+    const traceErrors: string[] = [];
+    const traced = createTracedModelClient(
+      { id: 'inner', generate: async () => ({ content: '', toolCalls: [] }) },
+      {
+        tenantId: TENANT,
+        userId: PRINCIPAL.userId,
+        requestId: 'run:call',
+        modelCatalogId: null,
+        modelId: 'm1',
+        upstreamModel: null,
+        providerId: null,
+        providerName: null,
+        protocol: 'openai.chat'
+      },
+      {
+        sink: {
+          write: async () => {
+            throw new Error('write failed');
+          }
+        },
+        onError: (message) => traceErrors.push(message)
+      }
+    );
+    await traced.generate({ transcript: [], tools: [] } as never);
+    expect(traceErrors).toContain('请求追踪写入失败，该追踪未被记录。');
+  });
+
+  it('localizes identity service account governance refusals', async () => {
+    const h = await openIdentityDirectory({ now: () => new Date('2026-09-19T00:00:00.000Z') });
+    closers.push(() => h.close());
+    const authorization = new IdentityAuthorizationService({
+      users: h.users,
+      directory: h.directory,
+      transactor: h.transactor,
+      audit: h.audit,
+      now: () => new Date('2026-09-19T00:00:00.000Z')
+    });
+    const service = new ServiceAccountService({
+      store: h.serviceAccounts,
+      authorization,
+      transactor: h.transactor,
+      audit: h.audit,
+      now: () => new Date('2026-09-19T00:00:00.000Z')
+    });
+    await h.seedUser({ id: 'manager', tenantId: TENANT, roles: ['api_admin'] });
+    await h.seedUser({ id: 'plain', tenantId: TENANT, roles: ['member'] });
+    await expect(
+      service.create({ userId: 'plain', tenantId: TENANT }, { tenantId: TENANT, name: 'Bot' })
+    ).rejects.toMatchObject({
+      kind: 'forbidden',
+      code: 'api_manage_required',
+      message: '需要 API 管理权限。'
+    });
+    await expect(
+      service.create({ userId: 'manager', tenantId: TENANT }, { tenantId: TENANT, name: '  ' })
+    ).rejects.toMatchObject({
+      kind: 'invalid',
+      code: 'invalid_service_account_request',
+      message: '服务账号名称和租户为必填项。'
+    });
+    await expect(
+      service.create(
+        { userId: 'manager', tenantId: TENANT },
+        { tenantId: 'other-tenant', name: 'Bot' }
+      )
+    ).rejects.toMatchObject({
+      kind: 'forbidden',
+      code: 'api_manage_required',
+      message: '禁止跨租户管理服务账号。'
+    });
+    await expect(
+      service.update({ userId: 'manager', tenantId: TENANT }, '  ', {
+        tenantId: TENANT,
+        name: 'Bot'
+      })
+    ).rejects.toMatchObject({
+      kind: 'invalid',
+      code: 'invalid_service_account_request',
+      message: '服务账号标识为必填项。'
+    });
+    service.close();
+    await expect(
+      service.create({ userId: 'manager', tenantId: TENANT }, { tenantId: TENANT, name: 'Bot' })
+    ).rejects.toMatchObject({
+      kind: 'unavailable',
+      code: 'service_closed',
+      message: '服务账号服务已关闭。'
+    });
+  });
+
+  it('localizes skill publication source refusals', async () => {
+    const catalog = {
+      getSource: async () => ({
+        sourceClass: 'developer-tool',
+        sourceIdentity: NATIVE_SKILL_PRODUCER,
+        publicationHead: { versionId: 'v1', revision: 1 },
+        artifact: JSON.stringify({ tenantId: TENANT, revisionId: 'rev-1', pin: {} })
+      }),
+      getSourceOwner: async () => ({ kind: 'account' as const, id: 'owner-1' }),
+      getItem: async () => ({ id: 'item-1', visibility: 'owner' }),
+      getVersion: async (_owner: unknown, _item: unknown, versionId: string) => ({
+        id: versionId,
+        manifest: { schemaVersion: 1 },
+        artifactDigest: DIGEST
+      })
+    };
+    const skills = {
+      getSkill: async () => ({ id: 's', tenantId: TENANT, creation: undefined }),
+      getRevision: async () => ({ skillId: 's', id: 'rev-1' }),
+      listRevisions: async () => [],
+      readOnly: () => ({})
+    };
+    const authorit = {
+      authorize: async () => true,
+      owner: async () => ({ kind: 'account' as const, id: 'owner-1' })
+    };
+    const source = new SkillPublicationSource(
+      catalog as never,
+      skills as never,
+      {
+        capture: async () => ({
+          revisionId: 'rev-1',
+          skillId: 's',
+          sourceDigest: DIGEST,
+          revisionDigest: DIGEST,
+          manifestDigest: DIGEST,
+          entryContentDigest: DIGEST
+        }),
+        resolveReadOnly: async () => ({
+          revisionId: 'rev-1',
+          skillId: 's',
+          sourceDigest: DIGEST,
+          revisionDigest: DIGEST,
+          manifestDigest: DIGEST,
+          entryContentDigest: DIGEST
+        })
+      } as never,
+      authorit as never
+    );
+    const owner = { kind: 'local-owner' as const, id: 'owner-1' };
+    const principal = {
+      kind: 'local-owner' as const,
+      ownerId: owner.id,
+      deviceId: 'device-1',
+      scope: { tenantId: TENANT, userId: 'user-1' },
+      proof: {
+        kind: 'loopback' as const,
+        channel: 'trusted-host' as const,
+        verifiedAt: '2026-01-01T00:00:00Z'
+      }
+    };
+    await expect(
+      source.authorizeResource(principal as never, TENANT, 's', owner)
+    ).rejects.toMatchObject({
+      code: 'app_store_admission_denied',
+      message: '原始技能归属未得到证明，需要显式迁移。'
+    });
+    await expect(source.verify({ owner } as never)).rejects.toMatchObject({
+      code: 'app_store_admission_denied',
+      message: '缺少技能发布固定信息。'
+    });
+    const catalogExternal = {
+      ...catalog,
+      getSource: async () => ({
+        sourceClass: 'external',
+        sourceIdentity: NATIVE_SKILL_PRODUCER,
+        publicationHead: { versionId: 'v1', revision: 1 },
+        artifact: JSON.stringify({
+          tenantId: TENANT,
+          revisionId: 'rev-1',
+          pin: { revisionDigest: DIGEST }
+        })
+      })
+    };
+    const external = new SkillPublicationSource(
+      catalogExternal as never,
+      skills as never,
+      {
+        capture: async () => ({
+          revisionId: 'rev-1',
+          skillId: 's',
+          sourceDigest: DIGEST,
+          revisionDigest: DIGEST,
+          manifestDigest: DIGEST,
+          entryContentDigest: DIGEST
+        }),
+        resolveReadOnly: async () => ({
+          revisionId: 'rev-1',
+          skillId: 's',
+          sourceDigest: DIGEST,
+          revisionDigest: DIGEST,
+          manifestDigest: DIGEST,
+          entryContentDigest: DIGEST
+        })
+      } as never,
+      authorit as never
+    );
+    await expect(
+      external.revalidate(owner as never, [{ itemId: 'item-1', versionId: 'v1' }])
+    ).rejects.toMatchObject({
+      code: 'app_store_admission_denied',
+      message: '技能来源已不再符合条件。'
+    });
+    await expect(
+      external.publish({
+        principal: principal as never,
+        owner: owner as never,
+        tenantId: TENANT,
+        revisionId: 'rev-1',
+        idempotencyKey: 'key',
+        visibility: 'owner'
+      })
+    ).rejects.toMatchObject({
+      code: 'app_store_admission_denied'
+    });
+  });
+
+  it('localizes model publication source refusals', async () => {
+    const catalog = {
+      findSource: async () => null,
+      getSource: async () => null,
+      getSourceOwner: async () => ({ kind: 'account' as const, id: 'owner-1' }),
+      getItem: async () => ({ id: 'item-1', visibility: 'owner' }),
+      getVersion: async (_owner: unknown, _item: unknown, versionId: string) => ({
+        id: versionId,
+        manifest: { schemaVersion: 1 },
+        artifactDigest: DIGEST
+      })
+    };
+    const descriptors = {
+      read: async () => ({
+        id: 'rev-1',
+        tenantId: TENANT,
+        modelId: 'model-1',
+        digest: DIGEST,
+        owner: { kind: 'local-owner', id: 'owner-1' },
+        publicDescriptor: { name: 'N', description: '', protocols: [] }
+      }),
+      resolve: async () => ({
+        id: 'rev-1',
+        tenantId: TENANT,
+        modelId: 'model-1',
+        digest: DIGEST,
+        owner: { kind: 'local-owner', id: 'owner-1' },
+        publicDescriptor: { name: 'N', description: '', protocols: [] }
+      }),
+      originalOwner: async () => ({ kind: 'local-owner', id: 'owner-1' })
+    };
+    const source = new ModelPublicationSource(catalog as never, descriptors as never, {
+      authorize: async () => true,
+      ownerAvailable: async () => false
+    });
+    const owner = { kind: 'local-owner' as const, id: 'owner-1' };
+    const principal = {
+      kind: 'local-owner' as const,
+      ownerId: owner.id,
+      deviceId: 'device-1',
+      scope: { tenantId: TENANT, userId: 'user-1' },
+      proof: {
+        kind: 'loopback' as const,
+        channel: 'trusted-host' as const,
+        verifiedAt: '2026-01-01T00:00:00Z'
+      }
+    };
+    await expect(
+      source.publish({
+        principal: principal as never,
+        owner: owner as never,
+        tenantId: TENANT,
+        modelId: 'model-1',
+        descriptorRevisionId: 'rev-1',
+        idempotencyKey: 'key',
+        visibility: 'owner'
+      })
+    ).rejects.toMatchObject({
+      code: 'app_store_admission_denied',
+      message: '原始模型资源所有者不可用。'
+    });
+    const external = new ModelPublicationSource(
+      {
+        ...catalog,
+        getSource: async () => ({
+          sourceClass: 'external',
+          sourceIdentity: MODEL_DESCRIPTOR_PRODUCER,
+          publicationHead: { versionId: 'v1', revision: 1 },
+          artifact: JSON.stringify({
+            tenantId: TENANT,
+            descriptorRevisionId: 'rev-1',
+            pin: { revisionDigest: DIGEST }
+          })
+        })
+      } as never,
+      descriptors as never,
+      { authorize: async () => true, ownerAvailable: async () => true }
+    );
+    await expect(
+      external.revalidate(owner as never, [{ itemId: 'item-1', versionId: 'v1' }])
+    ).rejects.toMatchObject({
+      code: 'app_store_admission_denied',
+      message: '模型来源已不再符合条件。'
+    });
+  });
+
+  it('localizes workflow plan guards, pin authority and store authority refusals', async () => {
+    expect(() => compileSealedPlan({ legacy: 'x' })).toThrow(
+      '已封存的规范定义不是可执行的图定义（旧版规格不可执行）。'
+    );
+    expect(() =>
+      assertExecutableGraphPlan({
+        definition: {
+          graph: { nodes: [] },
+          dependencyRequirements: []
+        },
+        requiredNodeKinds: ['SubWorkflow']
+      } as never)
+    ).toThrow('图声明了此运行时无法执行的端口节点类型 SubWorkflow。');
+    expect(() =>
+      assertExecutableGraphPlan({
+        definition: {
+          graph: {
+            nodes: [
+              {
+                id: 'n1',
+                kind: 'HumanApproval',
+                config: { humanApproval: { approverUserIds: [] } }
+              }
+            ]
+          },
+          dependencyRequirements: []
+        },
+        requiredNodeKinds: []
+      } as never)
+    ).toThrow('审批节点 n1 需要显式指定审批人。');
+    expect(() =>
+      assertExecutableGraphPlan({
+        definition: {
+          graph: { nodes: [] },
+          dependencyRequirements: [
+            { id: 'dep', kind: 'model', revisionDigest: `sha256:${'0'.repeat(64)}` }
+          ]
+        },
+        requiredNodeKinds: []
+      } as never)
+    ).toThrow('模型依赖 dep 携带了占位修订摘要。');
+    const authority = new WorkflowAgentPinAuthority({
+      store: {
+        getInstallation: async () => null,
+        getWorkflowDebugRevision: async () => null,
+        getWorkflowRuntimeRevision: async () => null,
+        listWorkflowReleases: async () => []
+      } as never,
+      models: new InMemoryModelCatalogStore()
+    });
+    await expect(
+      authority.resolveInstalledRelease({
+        tenantId: TENANT,
+        agentId: 'missing',
+        pinned: { storeInstallation: true }
+      } as never)
+    ).rejects.toMatchObject({
+      code: 'agent_installation_not_found',
+      message: '已安装 Agent 的授权不可用。'
+    });
+    await expect(
+      authority.resolveInstalledRelease({ tenantId: TENANT, agentId: 'missing' })
+    ).rejects.toMatchObject({
+      code: 'agent_installation_not_found',
+      message: '已封存的工作流运行时修订不可用。'
+    });
+    await expect(
+      authority.admitLatestProduction({ tenantId: TENANT, workflowId: 'wf-1' })
+    ).rejects.toMatchObject({
+      code: 'agent_installation_not_found',
+      message: '该工作流当前没有可执行的已发布运行时修订。'
+    });
+    const runtime = new WorkflowRuntime({
+      platform: { getWorkflowRuntimeRevision: async () => null } as never,
+      executions: {} as never,
+      graph: {} as never,
+      models: {} as never,
+      runs: {} as never,
+      workspaceId: 'ws-1',
+      workerId: 'worker-1'
+    });
+    expect(runtime).toBeTruthy();
+  });
+
+  it('localizes store publication and local model authority refusals', async () => {
+    const ownerId = newEntityId();
+    const tenantId = newEntityId();
+    const userId = newEntityId();
+    const principal = {
+      kind: 'local-owner' as const,
+      ownerId,
+      deviceId: newEntityId(),
+      scope: { tenantId, userId },
+      proof: {
+        kind: 'loopback' as const,
+        channel: 'trusted-host' as const,
+        verifiedAt: new Date().toISOString()
+      }
+    };
+    const services = {
+      management: { resolveOwner: async () => ({ kind: 'local-owner' as const, id: ownerId }) }
+    };
+    const source = { authorizeResource: async () => {}, publish: async () => ({}) };
+    const store = { listReleases: async () => [] };
+    const publisher = agentStorePublisher(
+      source as never,
+      store as never,
+      {} as never,
+      services as never,
+      () => services as never
+    );
+    const request = {
+      localActor: { tenantId, userId, ownerId },
+      keecoPrincipal: principal,
+      body: {},
+      query: {}
+    } as never;
+    await expect(
+      publisher(request, {
+        tenantId,
+        agentId: newEntityId(),
+        revisionId: newEntityId(),
+        channel: 'stable',
+        audience: 'private',
+        actor: userId
+      } as never)
+    ).rejects.toMatchObject({
+      code: 'agent_admission_forbidden',
+      message: '个人使用版本不能发布到应用商店。'
+    });
+    const authority = localModelStoreAuthority(async () => null);
+    await expect(
+      authority.author(request, {
+        tenantId,
+        userId,
+        admin: false,
+        managementScope: 'own'
+      } as never)
+    ).rejects.toMatchObject({
+      code: 'modelhub_unauthorized',
+      message: '需要当前有效的模型管理权限。'
+    });
   });
 });

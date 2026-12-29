@@ -11,14 +11,16 @@ const PROVIDER_FAILURES: readonly {
 }[] = [
   {
     code: 'model_dlp_input_denied',
-    message: /^(?:model_dlp_input_denied|Model content policy denied the input)$/,
+    message:
+      /^(?:model_dlp_input_denied|Model content policy denied the input|模型内容策略拒绝了本次输入。)$/,
     get text() {
       return interfaceCopy('本次输入未通过所用模型资源的内容检查，尚未发送给模型。');
     }
   },
   {
     code: 'model_dlp_output_denied',
-    message: /^(?:model_dlp_output_denied|Model content policy denied the output)$/,
+    message:
+      /^(?:model_dlp_output_denied|Model content policy denied the output|模型内容策略拒绝了本次输出。)$/,
     get text() {
       return interfaceCopy('模型响应未通过内容检查，未展示或作为后续工具输入。');
     }
@@ -26,7 +28,7 @@ const PROVIDER_FAILURES: readonly {
   {
     code: 'model_dlp_transport_unsupported',
     message:
-      /^(?:model_dlp_transport_unsupported|Model content policy requires inspectable text input and output)$/,
+      /^(?:model_dlp_transport_unsupported|Model content policy requires inspectable text input and output|模型内容策略要求输入和输出为可检查的文本。)$/,
     get text() {
       return interfaceCopy(
         '所用模型资源启用了内容检查，当前音频或媒体通道尚不能完成该检查，已拒绝本次调用。'
@@ -35,7 +37,8 @@ const PROVIDER_FAILURES: readonly {
   },
   {
     code: 'model_dlp_policy_unavailable',
-    message: /^(?:model_dlp_policy_unavailable|Model content policy unavailable)$/,
+    message:
+      /^(?:model_dlp_policy_unavailable|Model content policy unavailable|模型内容策略暂不可用。)$/,
     get text() {
       return interfaceCopy('无法读取所用模型资源的内容规则，已暂停本次调用。请稍后重试。');
     }
@@ -118,7 +121,7 @@ const PROVIDER_FAILURES: readonly {
   {
     code: 'provider_unreachable',
     label: '无法连接模型服务',
-    message: /^(?:provider_unreachable|Model provider request failed)$/i,
+    message: /^(?:provider_unreachable|Model provider request failed|模型供应商请求失败。)$/i,
     get text() {
       return interfaceCopy(
         '无法连接模型服务。请检查网络与服务地址后重新发送，或选择其他可用模型。'

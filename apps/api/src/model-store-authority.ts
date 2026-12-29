@@ -12,11 +12,7 @@ export interface ModelRootSourceAuthority extends ModelPublicationAuthority {
   author(request: FastifyRequest, actor: CatalogActor): Promise<ModelSourceAuthor | undefined>;
 }
 function forbidden(): never {
-  throw new CatalogError(
-    'modelhub_unauthorized',
-    403,
-    'Current model authoring authority is required.'
-  );
+  throw new CatalogError('modelhub_unauthorized', 403, '需要当前有效的模型管理权限。');
 }
 export function pgModelStoreAuthority(
   pool: Pool,

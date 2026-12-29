@@ -30,7 +30,7 @@ export function sourceDrift(): never {
   throw new CatalogError(
     'model_revision_drift',
     409,
-    'Model source evidence is unavailable or changed; explicit source migration is required.'
+    '模型来源凭证不可用或已变更，需要显式迁移来源。'
   );
 }
 /** Private domain metadata; never copy provider address or credential material. */

@@ -717,11 +717,7 @@ export class SqlModelCatalogStore implements ModelCatalogStore, ModelCatalogSour
         }
       ]);
       if (!available)
-        throw new CatalogError(
-          'modelhub_invalid_request',
-          409,
-          'Catalog model is no longer available'
-        );
+        throw new CatalogError('modelhub_invalid_request', 409, '目录模型已不再可用。');
       await tx.query(
         `INSERT INTO model_catalog_defaults (tenant_id, model_catalog_id, updated_by, updated_at)
          VALUES (?,?,?,?)
@@ -898,7 +894,7 @@ export class SqlModelCatalogStore implements ModelCatalogStore, ModelCatalogSour
       )
     ).rows[0];
     if (!row && patch.expectedConnection)
-      throw new CatalogError('modelhub_conflict', 409, 'Connection changed, reload before saving');
+      throw new CatalogError('modelhub_conflict', 409, '连接已变更，请重新加载后再保存。');
     return row ? providerRow(row) : null;
   }
 
@@ -1430,8 +1426,7 @@ export class SqlModelCatalogStore implements ModelCatalogStore, ModelCatalogSour
     input: Omit<ModelPreferenceRecord, 'updatedAt'>
   ): Promise<ModelPreferenceRecord> {
     const owner = await this.preferenceOwner(input.tenantId, input.userId);
-    if (!owner)
-      throw new CatalogError('modelhub_unauthorized', 403, 'Account identity is unavailable');
+    if (!owner) throw new CatalogError('modelhub_unauthorized', 403, '账号身份不可用。');
     const now = await this.engine.now();
     await this.engine.query(
       `INSERT INTO ${owner.table} (${owner.key}, default_model_id, default_model_name, updated_at)

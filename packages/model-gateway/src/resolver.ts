@@ -119,17 +119,9 @@ export async function validateAuthorizedModelBinding(
     store.getRoute(binding.model.tenantId, binding.route.id)
   ]);
   if (!model || model.status !== 'enabled' || !(await policy.canUse(principal, model)))
-    throw new CatalogError(
-      'model_not_authorized',
-      403,
-      'Selected model authorization is no longer available'
-    );
+    throw new CatalogError('model_not_authorized', 403, '所选模型的授权已不可用。');
   if (!route || route.status !== 'enabled')
-    throw new CatalogError(
-      'model_route_unavailable',
-      503,
-      'Selected model route is no longer available'
-    );
+    throw new CatalogError('model_route_unavailable', 503, '所选模型路由已不可用。');
   for (const key of [
     'providerId',
     'ownerUserId',
@@ -138,17 +130,9 @@ export async function validateAuthorizedModelBinding(
     'protocolCapabilities'
   ] as const)
     if (!requireDefaultAgentProtocolDeepEqual().deepStrictEqual(model[key], binding.model[key]))
-      throw new CatalogError(
-        'model_revision_drift',
-        409,
-        'Selected model changed during input counting'
-      );
+      throw new CatalogError('model_revision_drift', 409, '所选模型在输入计数期间已变更。');
   if (requiredTags.some((tag) => !route.complianceTags.includes(tag)))
-    throw new CatalogError(
-      'model_revision_drift',
-      409,
-      'Selected route lost a required compliance tag'
-    );
+    throw new CatalogError('model_revision_drift', 409, '所选路由缺少必需的合规标签。');
   for (const key of [
     'modelCatalogId',
     'providerId',
@@ -157,11 +141,7 @@ export async function validateAuthorizedModelBinding(
     'protocolCapabilities'
   ] as const)
     if (!requireDefaultAgentProtocolDeepEqual().deepStrictEqual(route[key], binding.route[key]))
-      throw new CatalogError(
-        'model_revision_drift',
-        409,
-        'Selected model route changed during input counting'
-      );
+      throw new CatalogError('model_revision_drift', 409, '所选模型路由在输入计数期间已变更。');
 }
 
 /** Logical calls pin catalog capabilities while the gateway chooses each physical attempt. */
@@ -174,11 +154,7 @@ export async function validateLogicalModelBinding(
   if (!binding.model.id) return;
   const current = await store.getModel(binding.model.tenantId, binding.model.id);
   if (!current || current.status !== 'enabled' || !(await policy.canUse(principal, current)))
-    throw new CatalogError(
-      'model_not_authorized',
-      403,
-      'Model authorization is no longer available'
-    );
+    throw new CatalogError('model_not_authorized', 403, '模型授权已不可用。');
   for (const key of [
     'ownerUserId',
     'contextLength',
@@ -191,11 +167,7 @@ export async function validateLogicalModelBinding(
         binding.model[key as keyof typeof binding.model]
       )
     )
-      throw new CatalogError(
-        'model_revision_drift',
-        409,
-        'Model capabilities changed before dispatch'
-      );
+      throw new CatalogError('model_revision_drift', 409, '模型能力在调度前已变更。');
 }
 
 /**
@@ -214,21 +186,21 @@ export async function currentProviderOrFail(
     throw new CatalogError(
       'modelhub_unavailable',
       503,
-      'current provider lookup failed; model call refused (fail closed)'
+      '当前供应商查询失败，模型调用已拒绝（fail closed）。'
     );
   }
   if (!current) {
     throw new CatalogError(
       'model_route_unavailable',
       503,
-      `provider ${binding.provider.id} no longer exists; model call refused (fail closed)`
+      `供应商 ${binding.provider.id} 已不存在，模型调用已拒绝（fail closed）。`
     );
   }
   if (current.status !== 'active') {
     throw new CatalogError(
       'model_route_unavailable',
       503,
-      `provider ${binding.provider.id} is not active; model call refused (fail closed)`
+      `供应商 ${binding.provider.id} 未启用，模型调用已拒绝（fail closed）。`
     );
   }
   const drift: string[] = [];
@@ -247,7 +219,7 @@ export async function currentProviderOrFail(
     throw new CatalogError(
       'model_route_unavailable',
       503,
-      `provider ${binding.provider.id} drifted from the authorized binding (${drift.join('/')}); model call refused (fail closed)`
+      `供应商 ${binding.provider.id} 偏离已授权绑定（${drift.join('/')}），模型调用已拒绝（fail closed）。`
     );
   }
   return current;
@@ -316,11 +288,7 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
           !protocolAllowsProvider(binding.route.protocol, provider) ||
           connectionModelServiceRoute(provider, binding.route.protocol)?.adapter
         )
-          throw new CatalogError(
-            'model_route_unavailable',
-            503,
-            'Model adapters require gateway dispatch'
-          );
+          throw new CatalogError('model_route_unavailable', 503, '模型适配器需要通过网关调度。');
         const apiKey = deps.credentials.resolve(provider);
         return {
           ...output,
@@ -388,7 +356,7 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
               throw new ProviderHttpError(
                 'model_dlp_transport_unsupported',
                 403,
-                'Model content policy requires inspectable text input and output'
+                '模型内容策略要求输入和输出为可检查的文本。'
               );
             if (contentPolicy)
               checkModelContent(
@@ -452,7 +420,7 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
                 throw new ProviderHttpError(
                   'provider_response_too_large',
                   502,
-                  'Model response exceeds content policy inspection limit'
+                  '模型响应超出内容策略检查上限。'
                 );
               deltas.push(structuredClone(delta));
             }
@@ -472,7 +440,7 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
           throw new ProviderHttpError(
             'model_dlp_transport_unsupported',
             403,
-            'Model content policy requires inspectable text input and output',
+            '模型内容策略要求输入和输出为可检查的文本。',
             response.usage
           );
         checkModelContent(outputPolicy, response, 'output', response.usage);
@@ -511,9 +479,7 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
           throw new ProviderHttpError(
             'provider_invalid_response',
             502,
-            valid
-              ? 'Bounded model call exceeded reserved usage'
-              : 'Bounded model call has no valid usage receipt',
+            valid ? '有界模型调用超出预留用量。' : '有界模型调用缺少有效用量回执。',
             valid ? usage : undefined
           );
       }
@@ -524,7 +490,7 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
         throw new ProviderHttpError(
           'provider_invalid_response',
           502,
-          'Model media output could not be persisted',
+          '模型媒体输出无法持久化。',
           response.usage
         );
       }

@@ -88,7 +88,7 @@ export function createMeteredModelClient(
         usage !== undefined
       );
     } catch {
-      options.onError?.('usage metering write failed; the event was not recorded');
+      options.onError?.('用量计量写入失败，该事件未被记录。');
     }
   };
   return {

@@ -532,7 +532,7 @@ describe('bound client fails closed when the credential authority degrades (E01 
     const { bound, provider } = await boundFixture({}, async () => null);
     const failure = await failureOf(bound);
     expect(failure.code).toBe('model_route_unavailable');
-    expect(failure.message).toContain('no longer exists');
+    expect(failure.message).toContain('已不存在');
     expect(provider.requests).toHaveLength(0);
   });
 
@@ -540,7 +540,7 @@ describe('bound client fails closed when the credential authority degrades (E01 
     const { bound, provider } = await boundFixture({ status: 'disabled' });
     const failure = await failureOf(bound);
     expect(failure.code).toBe('model_route_unavailable');
-    expect(failure.message).toContain('not active');
+    expect(failure.message).toContain('未启用');
     expect(provider.requests).toHaveLength(0);
   });
 

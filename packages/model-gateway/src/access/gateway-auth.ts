@@ -86,14 +86,14 @@ export class GatewayAccess {
       ? authorization.slice('Bearer '.length).trim()
       : undefined;
     if (!token) {
-      throw new GatewayAuthError('gateway_auth_missing', 401, 'Bearer gateway API key required');
+      throw new GatewayAuthError('gateway_auth_missing', 401, '需要提供 Bearer 网关 API 密钥。');
     }
     let view: GatewayApiKeyView;
     try {
       view = await this.keys.verify(token);
     } catch (error) {
       if (error instanceof GatewayKeyError) {
-        throw new GatewayAuthError('gateway_auth_invalid', 401, 'gateway API key rejected');
+        throw new GatewayAuthError('gateway_auth_invalid', 401, '网关 API 密钥被拒绝。');
       }
       throw error;
     }
@@ -116,7 +116,7 @@ export class GatewayAccess {
         throw new GatewayAuthError(
           'gateway_scope_denied',
           403,
-          `gateway API key is not scoped for ${dimension.slice(0, -1)} '${value}'`
+          `网关 API 密钥未获授权访问 ${dimension.slice(0, -1)} '${value}'。`
         );
       }
     }
@@ -148,7 +148,7 @@ export class GatewayAccess {
         throw new GatewayAuthError(
           'gateway_quota_exceeded',
           429,
-          `quota exceeded; retry in ${error.retryAfterMs}ms`,
+          `超出配额，请在 ${error.retryAfterMs}ms 后重试。`,
           error.retryAfterMs
         );
       }

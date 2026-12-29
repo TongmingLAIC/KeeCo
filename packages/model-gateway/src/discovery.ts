@@ -86,11 +86,7 @@ const PROBES: Readonly<Record<string, ProbeSpec>> = {
 function probeFor(protocol: string, baseUrl: string): { spec: ProbeSpec; url: string } {
   const spec = PROBES[protocol.trim().toLowerCase()];
   if (!spec)
-    throw new CatalogError(
-      'modelhub_protocol_unsupported',
-      400,
-      `protocol ${protocol} has no probe endpoint`
-    );
+    throw new CatalogError('modelhub_protocol_unsupported', 400, `协议 ${protocol} 没有探测端点。`);
   return { spec, url: `${runtimeProviderBase(protocol, baseUrl)}${spec.path}` };
 }
 
@@ -737,9 +733,7 @@ export class ProviderProbe implements ProviderProbePort {
       throw new CatalogError(
         'modelhub_unavailable',
         502,
-        denied
-          ? '此供应商地址未获当前部署的出站授权。'
-          : `provider endpoint unreachable: ${new URL(url).host}`
+        denied ? '此供应商地址未获当前部署的出站授权。' : `供应商端点不可达：${new URL(url).host}`
       );
     }
     let json: unknown = null;
@@ -754,12 +748,12 @@ export class ProviderProbe implements ProviderProbePort {
       const classified = classify(response.status);
       const hint =
         classified.failureKind === 'endpoint_missing'
-          ? ' Check the base URL does not include extra path segments such as /chat/completions.'
+          ? ' 请检查基础 URL 是否包含额外路径（例如 /chat/completions）。'
           : '';
       throw new CatalogError(
         'modelhub_unavailable',
         502,
-        `provider query failed: ${classified.failureKind ?? 'http_error'} (${response.status}).${hint}`
+        `供应商查询失败：${classified.failureKind ?? 'http_error'} (${response.status})。${hint}`
       );
     }
     return { json, status: response.status };

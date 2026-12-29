@@ -123,7 +123,7 @@ export async function modelCandidates(
   for (const model of matches)
     if (model.status === 'enabled' && (await policy.canUse(principal, model))) allowed.push(model);
   if (allowed.length > 1)
-    throw new CatalogError('modelhub_invalid_request', 400, 'Select an exact model catalog ID');
+    throw new CatalogError('modelhub_invalid_request', 400, '请选择精确的模型目录 ID。');
   return allowed.length ? allowed : matches;
 }
 
@@ -156,13 +156,13 @@ export async function resolveAuthorizedModel(
   const matches = await modelCandidates(store, policy, principal, identifier);
   const enabled = matches.filter((model) => model.status === 'enabled');
   if (enabled.length === 0)
-    throw new CatalogError('modelhub_not_found', 404, `model ${identifier} not found`);
+    throw new CatalogError('modelhub_not_found', 404, `未找到模型 ${identifier}。`);
   const model = await firstAuthorized(enabled, policy, principal);
   if (!model)
     throw new CatalogError(
       'model_not_authorized',
       403,
-      `model ${identifier} exists but is not available to this user`
+      `模型 ${identifier} 存在，但当前用户不可用。`
     );
   return resolveModelRoute(
     store,
@@ -184,7 +184,7 @@ export async function resolveAuthorizedModelById(
 ): Promise<AuthorizedModelBinding> {
   const model = (await modelCandidates(store, policy, principal, catalogId, true))[0];
   if (!model || model.status !== 'enabled' || !(await policy.canUse(principal, model))) {
-    throw new CatalogError('modelhub_not_found', 404, 'Model not found');
+    throw new CatalogError('modelhub_not_found', 404, '未找到模型。');
   }
   return resolveModelRoute(
     store,
@@ -202,12 +202,7 @@ async function resourcePrincipalOf(
 ): Promise<ModelPrincipal | undefined> {
   const subjects = (await policy.subjects?.(principal)) ?? [principal];
   const subject = subjects.find((member) => member.tenantId === model.tenantId);
-  if (!subject)
-    throw new CatalogError(
-      'model_not_authorized',
-      403,
-      'Resource membership is no longer available'
-    );
+  if (!subject) throw new CatalogError('model_not_authorized', 403, '资源成员关系已不可用。');
   return subject.tenantId === principal.tenantId && subject.userId === principal.userId
     ? undefined
     : { tenantId: subject.tenantId, userId: subject.userId };
@@ -273,7 +268,7 @@ export async function resolveModelRoute(
   throw new CatalogError(
     protocolMismatch ? 'model_protocol_mismatch' : 'model_route_unavailable',
     protocolMismatch ? 400 : 503,
-    `model ${model.modelId} has no enabled route to an active credentialed provider`,
+    `模型 ${model.modelId} 没有指向已启用且已配置凭据的供应商的可用路由。`,
     publicDetails
   );
 }

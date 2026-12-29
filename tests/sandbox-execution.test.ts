@@ -94,11 +94,9 @@ describe('graphRuntimeRequirements sandbox mapping (T5)', () => {
   });
 
   it('refuses a pinned spec with no lane composed (fail closed, no host fallback)', () => {
-    expect(() => graphRuntimeRequirements({ sandbox: true })).toThrowError(
-      /no sandbox execution lane is composed/
-    );
+    expect(() => graphRuntimeRequirements({ sandbox: true })).toThrowError(/未组合沙箱执行通道/);
     expect(() => graphRuntimeRequirements({ sandbox: true }, () => null)).toThrowError(
-      /no sandbox execution lane is composed/
+      /未组合沙箱执行通道/
     );
   });
 
@@ -108,7 +106,7 @@ describe('graphRuntimeRequirements sandbox mapping (T5)', () => {
         id: 'isolated-sandbox',
         osIsolation: false
       }))
-    ).toThrowError(/no verified OS isolation/);
+    ).toThrowError(/未经验证具备操作系统隔离/);
   });
 
   it('refuses container targets, named providers and declared egress', () => {
@@ -117,10 +115,10 @@ describe('graphRuntimeRequirements sandbox mapping (T5)', () => {
     );
     expect(() =>
       graphRuntimeRequirements({ sandboxProvider: 'opensandbox' }, () => LANE)
-    ).toThrowError(/sandbox provider/);
+    ).toThrowError(/沙箱提供方/);
     expect(() =>
       graphRuntimeRequirements({ sandbox: true, networkPolicy: 'declared' }, () => LANE)
-    ).toThrowError(/denied network policy/);
+    ).toThrowError(/拒绝网络策略/);
   });
 });
 

@@ -187,7 +187,7 @@ export function createTracedModelClient(
     try {
       await options.sink.write(record);
     } catch {
-      options.onError?.('request trace write failed; the trace was not recorded');
+      options.onError?.('请求追踪写入失败，该追踪未被记录。');
     }
   };
   return {

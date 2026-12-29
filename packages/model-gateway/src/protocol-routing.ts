@@ -96,7 +96,7 @@ export async function readProtocolRouteGraph(
     return null;
   const parsed = protocolRouteGraphSchema.safeParse(row.graph);
   if (!parsed.success || parsed.data.modelId !== binding.model.id)
-    throw new CatalogError('model_route_unavailable', 503, 'Model routing policy is invalid');
+    throw new CatalogError('model_route_unavailable', 503, '模型路由策略无效。');
   // Previously the graph was display-only. Saving a version 1 policy activates routing.
   if (!parsed.data.routing) return null;
   return parsed.data;
@@ -169,16 +169,8 @@ export async function nativeRouteCandidates(
   if (!candidates.length) {
     if (unsupported) throw unsupported;
     if (!graph)
-      throw new CatalogError(
-        'model_protocol_mismatch',
-        400,
-        'No native route supports the requested protocol'
-      );
-    throw new CatalogError(
-      'model_route_unavailable',
-      503,
-      'No authorized route supports this request'
-    );
+      throw new CatalogError('model_protocol_mismatch', 400, '没有原生路由支持所请求的协议。');
+    throw new CatalogError('model_route_unavailable', 503, '没有已授权的路由支持此请求。');
   }
   return candidates;
 }
@@ -205,7 +197,7 @@ export class NativeRouteScheduler {
         (graph?.routing?.strategy !== 'weighted' || 'kind' in binding || binding.route.weight > 0)
     );
     if (!healthy.length)
-      throw new CatalogError('model_route_unavailable', 503, 'No eligible model route is ready');
+      throw new CatalogError('model_route_unavailable', 503, '没有就绪的可用模型路由。');
     const scored = healthy.map((binding) => ({
       binding,
       score:

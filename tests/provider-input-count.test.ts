@@ -383,7 +383,7 @@ describe('authorized provider input counting', () => {
     );
     f.state.usage = { input_tokens: 80, output_tokens: 25, total_tokens: 105 };
     await expect(f.client().generate({ ...input(), callBudget: budget })).rejects.toThrow(
-      'exceeded reserved usage'
+      '超出预留用量'
     );
   });
 
@@ -406,7 +406,7 @@ describe('authorized provider input counting', () => {
           inputAccounting: 'capacity-reservation'
         }
       })
-    ).rejects.toThrow('Bounded model call');
+    ).rejects.toThrow('有界模型调用');
     expect(f.requests).toHaveLength(1);
   });
 
@@ -464,10 +464,10 @@ describe('authorized provider input counting', () => {
       };
       await expect(f.client(f.enabled).generate(input())).rejects.toThrow(
         mode === 'disabled-model'
-          ? 'authorization is no longer available'
+          ? '授权已不可用'
           : mode === 'disabled-route'
-            ? 'route is no longer available'
-            : 'model changed during input counting'
+            ? '路由已不可用'
+            : '在输入计数期间已变更'
       );
       expect(f.requests).toHaveLength(1);
     }
@@ -493,7 +493,7 @@ describe('authorized provider input counting', () => {
           'Bearer key-after'
         ]);
       } else {
-        await expect(f.client(f.enabled).generate(input())).rejects.toThrow('not active');
+        await expect(f.client(f.enabled).generate(input())).rejects.toThrow('未启用');
         expect(f.requests).toHaveLength(1);
       }
     }

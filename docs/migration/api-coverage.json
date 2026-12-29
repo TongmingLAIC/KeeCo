@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-12-28T12:43:34.899Z",
+  "updatedAt": "2026-12-29T09:44:55.376Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -16285,6 +16285,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/personal-local-outbound-credential-admission.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -16905,6 +16909,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/personal-local-outbound-credential-admission.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/localized-error-messages.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -50153,25 +50161,25 @@
       "method": "POST",
       "path": "/api/v1/delegation-orders/:orderKey/cancel",
       "matchPath": "/api/v1/delegation-orders/{}/cancel",
-      "locator": "apps/api/src/delegation-transport.ts:211"
+      "locator": "apps/api/src/delegation-transport.ts:209"
     },
     {
       "method": "POST",
       "path": "/api/v1/delegation-orders/:orderKey/renew",
       "matchPath": "/api/v1/delegation-orders/{}/renew",
-      "locator": "apps/api/src/delegation-transport.ts:257"
+      "locator": "apps/api/src/delegation-transport.ts:251"
     },
     {
       "method": "GET",
       "path": "/api/v1/delegation-orders/:orderKey/receipt",
       "matchPath": "/api/v1/delegation-orders/{}/receipt",
-      "locator": "apps/api/src/delegation-transport.ts:306"
+      "locator": "apps/api/src/delegation-transport.ts:296"
     },
     {
       "method": "GET",
       "path": "/api/v1/delegation-orders/:orderKey/result",
       "matchPath": "/api/v1/delegation-orders/{}/result",
-      "locator": "apps/api/src/delegation-transport.ts:318"
+      "locator": "apps/api/src/delegation-transport.ts:308"
     },
     {
       "method": "GET",
@@ -50771,13 +50779,13 @@
       "method": "POST",
       "path": "/api/v1/connectors/devices/enrollments/rotate",
       "matchPath": "/api/v1/connectors/devices/enrollments/rotate",
-      "locator": "apps/api/src/outbound-enrollment.ts:386"
+      "locator": "apps/api/src/outbound-enrollment.ts:384"
     },
     {
       "method": "POST",
       "path": "/api/v1/connectors/devices/enrollments/revoke",
       "matchPath": "/api/v1/connectors/devices/enrollments/revoke",
-      "locator": "apps/api/src/outbound-enrollment.ts:469"
+      "locator": "apps/api/src/outbound-enrollment.ts:467"
     },
     {
       "method": "GET",

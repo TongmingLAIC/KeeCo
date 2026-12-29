@@ -14,11 +14,7 @@ export async function readProviderMedia(
   });
   const reader = response.body?.getReader();
   const reject = () =>
-    new ProviderHttpError(
-      'provider_invalid_response',
-      400,
-      'Provider media could not be read within its limits'
-    );
+    new ProviderHttpError('provider_invalid_response', 400, '无法在限制范围内读取供应商媒体。');
   if (!response.ok || !reader) {
     await reader?.cancel();
     throw reject();

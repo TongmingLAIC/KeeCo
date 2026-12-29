@@ -207,3 +207,22 @@ it('distinguishes the recovery actions recorded for an Office export and a stale
     knownFailureText({ failure: { message: 'office_catalog_history_source_changed' } })
   ).toContain('主题或模板');
 });
+
+it.each([
+  [
+    'model_dlp_input_denied',
+    '模型内容策略拒绝了本次输入。',
+    '本次输入未通过所用模型资源的内容检查'
+  ],
+  ['model_dlp_output_denied', '模型内容策略拒绝了本次输出。', '模型响应未通过内容检查'],
+  [
+    'model_dlp_transport_unsupported',
+    '模型内容策略要求输入和输出为可检查的文本。',
+    '当前音频或媒体通道尚不能完成该检查'
+  ],
+  ['model_dlp_policy_unavailable', '模型内容策略暂不可用。', '无法读取所用模型资源的内容规则'],
+  ['provider_unreachable', '模型供应商请求失败。', '无法连接模型服务']
+])('explains localized content-policy failure %s', (code, message, expected) => {
+  expect(modelFailureText({ failure: { code, message } })).toContain(expected);
+  expect(modelFailureText({ failure: { code: message } })).toContain(expected);
+});

@@ -17,7 +17,7 @@ const fetchPublic = createModelProviderFetch({ allowPrivate: false });
 export function readPublicProviderOutput(url: string, limit: number, signal?: AbortSignal) {
   const target = new URL(url);
   if (target.protocol !== 'https:')
-    throw new ProviderHttpError('provider_invalid_response', 502, 'Invalid provider output URL');
+    throw new ProviderHttpError('provider_invalid_response', 502, '供应商输出 URL 无效。');
   return readProviderMedia(fetchPublic, target.href, limit, signal);
 }
 
@@ -72,11 +72,7 @@ const networkErrors: ReadonlySet<string> = new Set([
 ]);
 const fail = (): never => {
   throw Object.assign(
-    new ProviderHttpError(
-      'provider_permission_denied',
-      403,
-      'Model provider network destination is not allowed'
-    ),
+    new ProviderHttpError('provider_permission_denied', 403, '不允许访问该模型供应商网络地址。'),
     { dispatched: false }
   );
 };
@@ -271,7 +267,7 @@ export function createModelProviderFetch(options: {
     const checkActive = () => {
       if (!request.signal.aborted) return;
       if (!scope) request.signal.throwIfAborted();
-      throw Object.assign(new DOMException('Model provider request aborted', 'AbortError'), {
+      throw Object.assign(new DOMException('模型供应商请求已中止。', 'AbortError'), {
         dispatched: false
       });
     };
@@ -281,7 +277,7 @@ export function createModelProviderFetch(options: {
       const failure =
         error instanceof ProviderHttpError
           ? error
-          : new ProviderHttpError('provider_unreachable', 502, 'Model provider request failed');
+          : new ProviderHttpError('provider_unreachable', 502, '模型供应商请求失败。');
       throw Object.assign(failure, { dispatched: false });
     };
     const waitFor = <T>(work: () => Promise<T>) =>
@@ -405,11 +401,7 @@ export function createModelProviderFetch(options: {
             ) {
               response.destroy();
               reject(
-                new ProviderHttpError(
-                  'provider_invalid_response',
-                  502,
-                  'Unsupported model response encoding'
-                )
+                new ProviderHttpError('provider_invalid_response', 502, '不支持的模型响应编码。')
               );
               return;
             }
@@ -452,7 +444,7 @@ export function createModelProviderFetch(options: {
             new ProviderHttpError(
               'provider_unreachable',
               502,
-              'Model provider request failed',
+              '模型供应商请求失败。',
               undefined,
               connected || offline ? undefined : false
             ),
@@ -470,7 +462,7 @@ export function createModelProviderFetch(options: {
           bytes += chunk.length;
           if (bytes > 128 * 1024 * 1024) source.destroy(new Error('body_too_large'));
         });
-        source.on('error', () => client.destroy(new Error('Model request body interrupted')));
+        source.on('error', () => client.destroy(new Error('模型请求体已中断。')));
         client.once('close', () => source.destroy());
         source.pipe(client);
       }
