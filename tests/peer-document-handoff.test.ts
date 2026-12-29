@@ -137,7 +137,9 @@ it('moves full document authority atomically between independent owners and perm
     expect(replay.receipt.response).toEqual({ version: 2 });
     await expect(forbidden()).rejects.toThrow('资源授权已冻结或封存。');
     expect(a.owner.ownerId).not.toBe(b.owner.ownerId);
-    await expect(b.documents.readDocument(a.owner, id, 0)).rejects.toThrow('document：未找到文档。');
+    await expect(b.documents.readDocument(a.owner, id, 0)).rejects.toThrow(
+      'document：未找到文档。'
+    );
     const restoredDocuments = new SqliteDocumentStore(a.db);
     await restoredDocuments.initialize();
     const restoredHandoffs = await openSqliteHandoffStore(a.db);

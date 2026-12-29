@@ -146,8 +146,7 @@ export class SyncOutbox {
         break;
       }
       const parsed = syncEnqueueIntentResponseSchema.safeParse(response);
-      if (!parsed.success)
-        throw new SyncOutboxError('invalid_response', '意图入队未通过校验。');
+      if (!parsed.success) throw new SyncOutboxError('invalid_response', '意图入队未通过校验。');
       if (parsed.data.outcome === 'conflict') {
         conflicts.push({ requestKey: entry.requestKey, resourceId: entry.resourceId });
         await this.options.store.markDelivered(entry.requestKey, 'conflict');
@@ -178,8 +177,7 @@ export class SyncOutbox {
       requestKey
     });
     const parsed = syncReconnectResponseSchema.safeParse(response);
-    if (!parsed.success)
-      throw new SyncOutboxError('invalid_response', '重连未通过校验。');
+    if (!parsed.success) throw new SyncOutboxError('invalid_response', '重连未通过校验。');
     if (parsed.data.decision === 'settled')
       await this.options.store.markDelivered(requestKey, 'replayed');
     return { decision: parsed.data.decision, intent: parsed.data.intent };

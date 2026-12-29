@@ -121,8 +121,7 @@ export class SyncReplica {
       checkpointId: this.options.checkpointId
     });
     const parsed = syncCheckpointStatusResponseSchema.safeParse(body);
-    if (!parsed.success)
-      throw new SyncReplicaError('invalid_response', '状态响应未通过校验。');
+    if (!parsed.success) throw new SyncReplicaError('invalid_response', '状态响应未通过校验。');
     return parsed.data;
   }
 
@@ -147,15 +146,13 @@ export class SyncReplica {
     // dead store (no-useless-assignment) and could mask a reordering bug.
     let highWater: SyncWatermarkDto;
     for (;;) {
-      if (pages >= this.maxPages)
-        throw new SyncReplicaError('page_budget', '快照超出分页预算。');
+      if (pages >= this.maxPages) throw new SyncReplicaError('page_budget', '快照超出分页预算。');
       const body = await this.post('/api/v1/sync/snapshot/page', {
         scope: this.options.scope,
         cursor
       });
       const parsed = syncSnapshotPageResponseSchema.safeParse(body);
-      if (!parsed.success)
-        throw new SyncReplicaError('invalid_response', '快照分页未通过校验。');
+      if (!parsed.success) throw new SyncReplicaError('invalid_response', '快照分页未通过校验。');
       const page = parsed.data;
       // Apply before any commit: the baseline lands only when the replica
       // actually holds every page's items.
@@ -171,10 +168,7 @@ export class SyncReplica {
       if (page.complete) {
         // The final page carries the one well-defined baseline cursor.
         if (page.nextCursor === null)
-          throw new SyncReplicaError(
-            'missing_advance',
-            '快照结束页缺少基线游标。'
-          );
+          throw new SyncReplicaError('missing_advance', '快照结束页缺少基线游标。');
         const ack = await this.post('/api/v1/sync/snapshot/commit-baseline', {
           scope: this.options.scope,
           checkpointId: this.options.checkpointId,
@@ -190,10 +184,7 @@ export class SyncReplica {
           // walk applied a legal full snapshot; the winner's cursor stands.
           // The host re-pulls — `status` now serves the stored cursor and the
           // next cycle runs incremental from it.
-          throw new SyncReplicaError(
-            'baseline_overtaken',
-            '检查点基线已被并发提交。'
-          );
+          throw new SyncReplicaError('baseline_overtaken', '检查点基线已被并发提交。');
         }
         return {
           mode: 'baseline',
@@ -206,10 +197,7 @@ export class SyncReplica {
         };
       }
       if (page.nextCursor === null)
-        throw new SyncReplicaError(
-          'missing_advance',
-          '快照分页缺少后续游标。'
-        );
+        throw new SyncReplicaError('missing_advance', '快照分页缺少后续游标。');
       cursor = page.nextCursor;
     }
   }
@@ -245,8 +233,7 @@ export class SyncReplica {
         throw error;
       }
       const parsed = syncIncrementalPageResponseSchema.safeParse(body);
-      if (!parsed.success)
-        throw new SyncReplicaError('invalid_response', '增量分页未通过校验。');
+      if (!parsed.success) throw new SyncReplicaError('invalid_response', '增量分页未通过校验。');
       const page = parsed.data;
       highWater = page.highWater;
       hasMore = page.hasMore;
@@ -256,10 +243,7 @@ export class SyncReplica {
       committedCursor = page.fromCursor;
       if (page.changes.length === 0) continue; // nothing delivered, nothing to ack
       if (page.nextCursor === null)
-        throw new SyncReplicaError(
-          'missing_advance',
-          '增量变更缺少推进游标。'
-        );
+        throw new SyncReplicaError('missing_advance', '增量变更缺少推进游标。');
       // Duplicate delivery is legal (lost ack re-serves the page): the apply
       // callback deduplicates by event correlation, this loop never assumes
       // first-delivery.

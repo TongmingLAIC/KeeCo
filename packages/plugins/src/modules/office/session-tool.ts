@@ -141,10 +141,7 @@ function xlsxReadTarget(
             right >= bounds.left
         )
       )
-        throw new OfficeServiceError(
-          'review_scope_denied',
-          '工作表窗口超出选定范围。'
-        );
+        throw new OfficeServiceError('review_scope_denied', '工作表窗口超出选定范围。');
     }
   }
   return {
@@ -416,10 +413,7 @@ function failureMessage(cause: unknown, code: string): string {
   )
     return cause.message;
   if (cause instanceof OfficeServiceError && code === 'review_scope_denied') {
-    if (
-      cause.message === '所选修订已过期。' ||
-      cause.message === 'office：所选修订已过期。'
-    )
+    if (cause.message === '所选修订已过期。' || cause.message === 'office：所选修订已过期。')
       return '文档在人工选择后发生了变化。本次运行仅对所选版本授权。请停止重试，让用户在一条新消息中重新选择当前文档。';
     if (cause.message === '选定文档的编辑需要人工审阅的提案。')
       return '选定文档的运行允许 capabilities、inspect 和 propose；当前整份文档引用还允许 export。用户必须在编辑器中接受或拒绝提案。请不要重试此操作。';
@@ -759,10 +753,7 @@ export function createOfficeUseTarget(options: OfficeUseTargetOptions): Executio
         // Missing IDs and oversized batches are argument errors, not denials.
         parseInvocation(operation, JSON.stringify(args));
         if (reviews.length > 0 && operation !== 'capabilities' && matching.length === 0)
-          throw new OfficeServiceError(
-            'review_scope_denied',
-            '文档超出选定范围。'
-          );
+          throw new OfficeServiceError('review_scope_denied', '文档超出选定范围。');
         if (
           reviews.length &&
           ![
@@ -773,10 +764,7 @@ export function createOfficeUseTarget(options: OfficeUseTargetOptions): Executio
             ...(directEdit ? ['transact'] : [])
           ].includes(operation)
         )
-          throw new OfficeServiceError(
-            'review_scope_denied',
-            '操作超出人工选定的意图。'
-          );
+          throw new OfficeServiceError('review_scope_denied', '操作超出人工选定的意图。');
         const selected = matching.length > 0 && matching.every(narrowed);
         const hasScopedRead = selected && operation === 'inspect';
         if (selected && !['capabilities', 'inspect', 'transact', 'propose'].includes(operation))
@@ -787,10 +775,7 @@ export function createOfficeUseTarget(options: OfficeUseTargetOptions): Executio
             matching[0]?.format ?? ''
           )
         )
-          throw new OfficeServiceError(
-            'review_scope_denied',
-            '所选格式没有范围内读取器。'
-          );
+          throw new OfficeServiceError('review_scope_denied', '所选格式没有范围内读取器。');
         if (
           selected &&
           operation === 'inspect' &&
@@ -816,10 +801,7 @@ export function createOfficeUseTarget(options: OfficeUseTargetOptions): Executio
               offset < endCharacter!
           );
           if (!fragment)
-            throw new OfficeServiceError(
-              'review_scope_denied',
-              '源偏移超出选定范围。'
-            );
+            throw new OfficeServiceError('review_scope_denied', '源偏移超出选定范围。');
           readScopes = [fragment];
           invokeArgs['sourceOffset'] = offset;
         }

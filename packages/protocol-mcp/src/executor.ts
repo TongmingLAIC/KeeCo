@@ -328,8 +328,7 @@ async function runMcpOperation(
       : options.owner.call(...callArgs));
   } catch (error) {
     const code = boundaryCode(error);
-    if (code === 'operation_unconfirmed')
-      return externalEffectUnknown('MCP 写入需要核对。');
+    if (code === 'operation_unconfirmed') return externalEffectUnknown('MCP 写入需要核对。');
     if (operation && !operation.check) context.notDispatched?.();
     if (code) refuse(`mcp_${code}`);
     const platformCode = (error as { code?: unknown } | null)?.code;

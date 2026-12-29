@@ -78,9 +78,8 @@ export const idempotencyConflict = (): OfficeServiceError =>
     'idempotency_conflict',
     'office: idempotency key reused with different input'
   );
-export const reviewScope = (
-  message = 'office：操作超出人工审阅范围。'
-): OfficeServiceError => new OfficeServiceError('review_scope_denied', message);
+export const reviewScope = (message = 'office：操作超出人工审阅范围。'): OfficeServiceError =>
+  new OfficeServiceError('review_scope_denied', message);
 export const operationUnsupported = (operation: string, format: string): OfficeServiceError =>
   new OfficeServiceError(
     'unsupported_feature',

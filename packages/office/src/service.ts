@@ -2499,8 +2499,7 @@ export class OfficeService {
       // proposal instead; propose/transact pin their covered scopes below.
       const primary = reviews.find((scope) => scope.documentId === documentId);
       if (!primary || primary.format !== format) throw reviewScope();
-      if (!scopeMatchesRevision(primary, document))
-        throw reviewScope('office：所选修订已过期。');
+      if (!scopeMatchesRevision(primary, document)) throw reviewScope('office：所选修订已过期。');
     }
     // Explicit source baselines and required native Office baselines are checked
     // inside the store transaction, including patches whose text still matches.
@@ -3537,8 +3536,7 @@ export class OfficeService {
       );
       for (const scope of covered) {
         if (scope.format !== format) throw reviewScope();
-        if (!scopeMatchesRevision(scope, document))
-          throw reviewScope('office：所选修订已过期。');
+        if (!scopeMatchesRevision(scope, document)) throw reviewScope('office：所选修订已过期。');
         if (scope.blockId && !ids.has(scope.blockId)) throw reviewScope();
         if (hasDocxTextRange(scope)) {
           const block = blocks.find(
