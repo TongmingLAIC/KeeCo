@@ -114,18 +114,18 @@ function workflowTaskFailure(error: unknown): { code: string; message: string } 
   if (error instanceof z.ZodError) {
     const violations = error.issues.map((issue) => {
       const path =
-        issue.path.length > 0 ? issue.path.map((part) => String(part)).join('.') : 'arguments';
+        issue.path.length > 0 ? issue.path.map((part) => String(part)).join('.') : '参数';
       return `"${path}" ${issue.message}`;
     });
     return {
       code: 'invalid_tool_input',
-      message: `invalid arguments: ${violations.join('; ')}. Supply correct parameters before retrying.`
+      message: `参数无效：${violations.join('；')}。请修正参数后重试。`
     };
   }
   if (error instanceof WorkflowTaskError) return { code: error.code, message: error.message };
   return {
     code: 'workflow_task_failed',
-    message: error instanceof Error ? error.message : 'Workflow sub-task failed'
+    message: error instanceof Error ? error.message : '工作流子任务执行失败。'
   };
 }
 
@@ -214,7 +214,7 @@ export class WorkflowTaskTarget implements ExecutionTarget {
     try {
       runtime?.signal?.throwIfAborted();
       if (command.capabilityId !== WORKFLOW_TASK_CAPABILITY_ID)
-        throw new WorkflowTaskError('workflow_task_unavailable', 'capability is not workflow.task');
+        throw new WorkflowTaskError('workflow_task_unavailable', '该能力不是 workflow.task。');
       const invocation = command.input['invocation'] as InvocationContext | undefined;
       if (
         !invocation ||
@@ -224,13 +224,13 @@ export class WorkflowTaskTarget implements ExecutionTarget {
       )
         throw new WorkflowTaskError(
           'workflow_task_invocation_invalid',
-          'dispatch envelope does not match the claimed call'
+          '派发请求与本次调用不匹配。'
         );
       const subtasks = this.options.subtasks();
       if (!subtasks)
         throw new WorkflowTaskError(
           'workflow_task_unavailable',
-          'workflow execution runtime unavailable; sub-task refused (fail closed)'
+          '工作流执行运行时不可用，子任务已拒绝。'
         );
       const run = await this.options.store.getRun(invocation.runId);
       if (
@@ -250,32 +250,30 @@ export class WorkflowTaskTarget implements ExecutionTarget {
       )
         throw new WorkflowTaskError(
           'workflow_task_binding_invalid',
-          'run no longer matches the sealed binding backing this dispatch'
+          '本次运行与封存绑定不再匹配。'
         );
       if (
         run.input.sessionContext &&
         !(await this.options.store.revalidateSessionRun?.(run.id))?.ok
       )
-        throw new WorkflowTaskError(
-          'session_authorization_revoked',
-          'the session no longer authorizes this run'
-        );
+        throw new WorkflowTaskError('session_authorization_revoked', '会话已不再授权本次运行。');
       const call = (await this.options.store.listCalls(run.id, ['dispatched'])).find(
         (entry) =>
           entry.id === command.callId &&
           entry.capabilityId === command.capabilityId &&
           entry.generation === command.leaseGeneration
       );
-      if (!call)
-        throw new WorkflowTaskError('workflow_task_call_invalid', 'dispatched call not found');
+      if (!call) throw new WorkflowTaskError('workflow_task_call_invalid', '未找到已派发的调用。');
       // Arguments come from the committed call, not a caller-supplied envelope.
-      const input = workflowTaskToolSchema.parse(toolUserArguments(call.input));
+      const input = workflowTaskToolSchema.parse(toolUserArguments(call.input), {
+        error: z.locales.zhCN().localeError
+      });
       // Depth guard: workflow-lane runs ARE sub-tasks; a sub-task spawning
       // another would be cycle-shaped, so it is refused before any row exists.
       if (run.idempotencyKey.startsWith(WORKFLOW_IDEMPOTENCY_PREFIX))
         throw new WorkflowTaskError(
           'workflow_nesting_not_allowed',
-          'workflow sub-tasks cannot be started from inside a workflow execution (max depth 1)'
+          '工作流执行内不能启动子任务（最大深度 1）。'
         );
       const sealed = run.binding.tools.find(
         (entry) => entry.capability === WORKFLOW_TASK_CAPABILITY_ID
@@ -283,14 +281,11 @@ export class WorkflowTaskTarget implements ExecutionTarget {
       if (!sealed?.workflow)
         throw new WorkflowTaskError(
           'workflow_task_unsealed',
-          'the workflow.task capability requires its sealed workflow pin'
+          'workflow.task 能力需要封存的工作流固定信息。'
         );
       const principal = run.input.principal;
       if (!principal || principal.subject.kind !== 'user')
-        throw new WorkflowTaskError(
-          'workflow_task_user_required',
-          'workflow sub-tasks require a user-subject parent run'
-        );
+        throw new WorkflowTaskError('workflow_task_user_required', '子任务需要以用户身份运行。');
       // Replay convergence first, limit second: a retried delivery of an
       // already-created sub-task resumes it even at the limit — the limit
       // bounds NEW fan-out, never re-observation of the same named task.
@@ -300,7 +295,7 @@ export class WorkflowTaskTarget implements ExecutionTarget {
         if ((await subtasks.countSubtasks(run.tenantId, run.id)) >= limit)
           throw new WorkflowTaskError(
             'workflow_task_limit_exceeded',
-            `at most ${limit} workflow sub-tasks per run`
+            `每次运行最多 ${limit} 个工作流子任务。`
           );
         subtask = await subtasks.createSubtask({
           tenantId: run.tenantId,
@@ -364,7 +359,7 @@ export class WorkflowTaskTarget implements ExecutionTarget {
             outcome: 'canceled',
             error: {
               code: 'workflow_task_canceled',
-              message: `workflow sub-task ${last.executionId} was cancelled before completing`
+              message: `工作流子任务 ${last.executionId} 在完成前已取消。`
             },
             effectReport: { sideEffect: 'external-unknown', completed: false }
           };
@@ -373,7 +368,7 @@ export class WorkflowTaskTarget implements ExecutionTarget {
           outcome: 'failed',
           error: {
             code: 'workflow_task_failed',
-            message: `workflow sub-task ${last.executionId} failed: ${last.failureCode || 'unknown failure'}`
+            message: `工作流子任务 ${last.executionId} 执行失败：${last.failureCode || '未知错误'}`
           },
           effectReport: { sideEffect: 'external-unknown', completed: false }
         };
@@ -387,9 +382,9 @@ export class WorkflowTaskTarget implements ExecutionTarget {
         outcome: 'external-unknown',
         error: {
           code: reason === 'aborted' ? 'workflow_task_canceled' : 'workflow_task_timeout',
-          message: `workflow sub-task ${last.executionId} did not settle before the ${
-            reason === 'aborted' ? 'parent cancellation' : 'sub-task deadline'
-          }; its outcome is unknown and it must not be blindly repeated`
+          message: `工作流子任务 ${last.executionId} 未在${
+            reason === 'aborted' ? '父任务取消' : '子任务截止时间'
+          }前完成；结果未知，请勿盲目重试。`
         },
         effectReport: { sideEffect: 'external-unknown', completed: false }
       };

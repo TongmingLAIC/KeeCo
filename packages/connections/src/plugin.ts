@@ -360,8 +360,7 @@ export class ConnectionsHost extends Service {
     const declaration = pluginContractOf(this.ctx.fiber);
     if (declaration?.specVersion === '1.1') {
       const declared = declaration.connections?.find((c) => c.id === def.id);
-      if (!declared || !('endpoints' in declared))
-        throw Error('Undeclared Cordis provider: ' + def.id);
+      if (!declared || !('endpoints' in declared)) throw Error('未声明的 Cordis 提供方：' + def.id);
       const implementation: Pick<
         ProviderDefinition,
         'hooks' | 'productApp' | 'deviceAuthorizationClientAuth' | 'transport' | 'redirectPolicy'
@@ -406,10 +405,10 @@ export class ConnectionsHost extends Service {
         !secretProvider ||
         this.secretProviders.get(secretProvider) !== pluginEntryOf(this.ctx.fiber)
       )
-        throw Error('Connector secret access requires a trusted release declaration');
+        throw Error('连接器密钥访问需要受信任的发布声明。');
     }
     if (def.personalGrant && pluginEntryOf(this.ctx.fiber) && !isReleaseModule(this.ctx.fiber))
-      throw Error('Personal credentials require a trusted module');
+      throw Error('个人凭据需要受信任模块。');
     if (declaration?.specVersion === '1.1') {
       const entry = pluginEntryOf(this.ctx.fiber);
       const declared = declaration.capabilities.flatMap((cap) => {
@@ -424,7 +423,7 @@ export class ConnectionsHost extends Service {
             capability.availability !== 'host' && !def.operations.some((o) => o.id === operationId)
         )
       )
-        throw Error('Connector operation inventory mismatch: ' + def.id);
+        throw Error('连接器操作清单不一致：' + def.id);
       const operations = def.operations.map((operation) => {
         const account = declared.find((c) => c.operationId === operation.id);
         const cap = account?.capability;
@@ -441,7 +440,7 @@ export class ConnectionsHost extends Service {
           canonicalPluginContract(cap.input) !== canonicalPluginContract(operation.inputSchema) ||
           canonicalPluginContract(cap.output) !== canonicalPluginContract(operation.outputSchema)
         )
-          throw Error('Connector operation contract mismatch: ' + def.id + '.' + operation.id);
+          throw Error('连接器操作契约不一致：' + def.id + '.' + operation.id);
         const groups =
           operation.requiredScopeAlternatives?.map((g) => [
             ...new Set([...operation.requiredScopes, ...g])
@@ -454,7 +453,7 @@ export class ConnectionsHost extends Service {
           canonicalPluginContract(operation.credentialIdentities) !==
             canonicalPluginContract(perm.identities)
         )
-          throw Error('Connector operation permissions mismatch: ' + cap.id);
+          throw Error('连接器操作权限不一致：' + cap.id);
         return {
           ...operation,
           title: cap.title,

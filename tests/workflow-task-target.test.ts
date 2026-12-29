@@ -9,7 +9,7 @@ import type { ExecutionCommand } from '@keeco/contracts';
 // (tests/workflow-task-subtasks.pg.test.ts) covers the real
 // workflow_executions sub-task lane end to end.
 import { randomBytes } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { isGraphAgentSpec, parseAgentSpec } from '@keeco/agent-platform';
 import {
@@ -357,6 +357,30 @@ describe('workflow.task target: T4 unit chain', () => {
       // The sealed tool reached the model as a callable named task.
       const tooled = f.modelRequests.find((request) => request.tools.length > 0);
       expect(tooled?.tools[0]?.id).toBe(WORKFLOW_TASK);
+    } finally {
+      await f.service.quiesce();
+      await f.target.close();
+    }
+  });
+
+  it('reports invalid workflow arguments in Chinese with the field and expected value', async () => {
+    const f = unitFixture();
+    try {
+      const submitted = await f.submit(f.key('invalid-arguments'));
+      if (submitted.outcome !== 'created') throw new Error('debug run expected');
+      const dispatching = f.service.dispatchAll();
+      await until(() => f.lane.createdRows.length === 1);
+      const calls = await f.store.listCalls(submitted.run.id, ['dispatched']);
+      vi.spyOn(f.store, 'listCalls').mockResolvedValueOnce(
+        calls.map((call) => ({ ...call, input: { operation: 'invalid' } }))
+      );
+      const receipt = await f.target.execute(f.dispatched[0]!);
+      f.lane.settle(f.lane.createdRows[0]!.executionId, { status: 'succeeded', output: {} });
+      await dispatching;
+      expect(receipt.error).toEqual({
+        code: 'invalid_tool_input',
+        message: '参数无效："operation" 无效输入：期望 "run"。请修正参数后重试。'
+      });
     } finally {
       await f.service.quiesce();
       await f.target.close();

@@ -335,10 +335,7 @@ export function parseLegacyConnectionRecord(payload: unknown, where: string): Co
     Number.isNaN(Date.parse(record.connectedAt)) ||
     (record.expiresAt != null && Number.isNaN(Date.parse(record.expiresAt)))
   )
-    throw new ConnectionError(
-      'connector_invalid_input',
-      `connection record is malformed (${where})`
-    );
+    throw new ConnectionError('connector_invalid_input', `连接记录格式无效（${where}）。`);
   return record;
 }
 
@@ -415,20 +412,13 @@ export class ConnectionsService {
 
   /** Register a provider definition, not an external account. Accounts may share a provider. */
   registerAdapter(adapter: ConnectorProvider): () => void {
-    if (this.closed)
-      throw new ConnectionError('connector_unavailable', 'Connection service is closed');
+    if (this.closed) throw new ConnectionError('connector_unavailable', '连接服务已关闭。');
     if (!IDENTIFIER.test(adapter.id) || this.registrations.has(adapter.id))
-      throw new ConnectionError(
-        'connector_invalid_input',
-        'Connector definition must have a unique identifier'
-      );
+      throw new ConnectionError('connector_invalid_input', '连接器定义必须具有唯一标识符。');
     const seen = new Set<string>();
     for (const operation of 'operations' in adapter ? adapter.operations : []) {
       if (!IDENTIFIER.test(operation.id) || seen.has(operation.id))
-        throw new ConnectionError(
-          'connector_invalid_input',
-          'Connector operations must have unique identifiers'
-        );
+        throw new ConnectionError('connector_invalid_input', '连接器操作必须具有唯一标识符。');
       seen.add(operation.id);
     }
     const registration = { adapter, controller: new AbortController() };
@@ -465,7 +455,7 @@ export class ConnectionsService {
   managementPort<Port extends object>(connectorId: string): Port {
     const registration = this.registrations.get(connectorId);
     if (!registration || !('port' in registration.adapter))
-      throw new ConnectionError('connector_unavailable', 'Connection provider is not available');
+      throw new ConnectionError('connector_unavailable', '连接提供方不可用。');
     const port = registration.adapter.port;
     return new Proxy(port, {
       get: (target, property, receiver) => {
@@ -473,7 +463,7 @@ export class ConnectionsService {
         if (typeof value !== 'function') return value;
         return (...args: unknown[]) => {
           if (this.registrations.get(connectorId) !== registration)
-            throw new ConnectionError('connector_unavailable', 'Connection provider was removed');
+            throw new ConnectionError('connector_unavailable', '连接提供方已被移除。');
           return Reflect.apply(value, target, args);
         };
       }
@@ -482,22 +472,19 @@ export class ConnectionsService {
 
   private get store(): CredentialStore {
     if (!this.options.store)
-      throw new ConnectionError(
-        'connector_unavailable',
-        'Encrypted credential storage is not available'
-      );
+      throw new ConnectionError('connector_unavailable', '加密凭据存储不可用。');
     return this.options.store;
   }
 
   private keyOf(connectionId: string): ReturnType<typeof credentialKey> {
     if (!CONNECTION_ID.test(connectionId))
-      throw new ConnectionError('connector_invalid_input', 'connectionId must be a UUID v7');
+      throw new ConnectionError('connector_invalid_input', 'connectionId 必须是 UUID v7。');
     return credentialKey(CONNECTION_SCOPE, connectionId);
   }
 
   private requirePersonalConnector(connectorId: string): PersonalConnectorDefinition {
     const adapter = this.personalConnectorOf(connectorId);
-    if (!adapter) throw new ConnectionError('connector_unknown', 'This connector is not available');
+    if (!adapter) throw new ConnectionError('connector_unknown', '此连接器不可用。');
     return adapter;
   }
 
@@ -517,7 +504,7 @@ export class ConnectionsService {
       !id ||
       !(this.options.resolveOwnerId ? isEntityId(id) : isAccountReferenceIncludingLegacy(id))
     )
-      throw new ConnectionError('connector_unauthorized', 'Identity is no longer available');
+      throw new ConnectionError('connector_unauthorized', '身份已不可用。');
     return id;
   }
   private ownership(subjectId: string): ConnectionOwnership {
@@ -557,16 +544,13 @@ export class ConnectionsService {
     const record = parseLegacyConnectionRecord(payload, where);
     if (!this.options.resolveOwnerId) {
       if (record.ownerId)
-        throw new ConnectionError('connector_unauthorized', 'Local owner is not a cloud account');
+        throw new ConnectionError('connector_unauthorized', '本地所有者不是云端账号。');
       return record;
     }
     if (record.ownerId) return record;
     const ownerId = await this.options.legacyOwner?.(record.ownerAccountId!, reader);
     if (!ownerId)
-      throw new ConnectionError(
-        'connector_unauthorized',
-        'Legacy connection ownership is unresolved'
-      );
+      throw new ConnectionError('connector_unauthorized', '旧连接的所有者归属尚未解析。');
     const { ownerAccountId: _old, ...rest } = record;
     return { ...rest, ownerId };
   }
@@ -612,8 +596,7 @@ export class ConnectionsService {
     await this.requireLegacyAuthority(tenantId, connectionId, reader?.database);
     const payload = await (reader ?? this.store).readRecord(tenantId, this.keyOf(connectionId));
     await this.requireLegacyAuthority(tenantId, connectionId, reader?.database);
-    if (payload === undefined)
-      throw new ConnectionError('connector_not_found', 'Connection was not found');
+    if (payload === undefined) throw new ConnectionError('connector_not_found', '未找到该连接。');
     return this.parseRecord(payload, connectionId, reader?.database);
   }
 
@@ -658,18 +641,12 @@ export class ConnectionsService {
         (op) => typeof op !== 'string' || !adapter.operations.some((entry) => entry.id === op)
       )
     )
-      throw new ConnectionError(
-        'connector_scope_insufficient',
-        'Select operations supported by this connector'
-      );
+      throw new ConnectionError('connector_scope_insufficient', '请选择此连接器支持的操作。');
     const connectionId = input.reservedConnectionId ?? newEntityId();
     if (!CONNECTION_ID.test(connectionId))
-      throw new ConnectionError('connector_invalid_input', 'Invalid connection reservation');
+      throw new ConnectionError('connector_invalid_input', '连接预留标识无效。');
     if (!(await this.store.describeRecord(input.tenantId, this.keyOf(connectionId))).writable)
-      throw new ConnectionError(
-        'connector_unavailable',
-        'Encrypted credential storage is not available'
-      );
+      throw new ConnectionError('connector_unavailable', '加密凭据存储不可用。');
     const saved = await this.modifyLegacyRecord(
       input.tenantId,
       this.keyOf(connectionId),
@@ -684,30 +661,21 @@ export class ConnectionsService {
             prior.grantedOperations.length !== new Set(granted).size ||
             prior.grantedOperations.some((operation) => !granted.includes(operation))
           )
-            throw new ConnectionError(
-              'connector_invalid_input',
-              'Connection reservation is no longer usable'
-            );
+            throw new ConnectionError('connector_invalid_input', '连接预留已不可用。');
           if (ownerAccountId !== (await this.subjectId(input.tenantId, input.userId)))
-            throw new ConnectionError('connector_unauthorized', 'Account changed while connecting');
+            throw new ConnectionError('connector_unauthorized', '连接期间账号已变更。');
           if (this.registrations.get(adapter.id) !== registration)
-            throw new ConnectionError(
-              'connector_unavailable',
-              'Connector was removed while connecting'
-            );
+            throw new ConnectionError('connector_unavailable', '连接期间连接器已被移除。');
           return undefined;
         }
         const check = await this.options.captureLegacyUse?.(adapter.id, input);
         const credential = await adapter.personalGrant.connect(input.account);
         await check?.();
         if (this.registrations.get(adapter.id) !== registration)
-          throw new ConnectionError(
-            'connector_unavailable',
-            'Connector was removed while connecting'
-          );
+          throw new ConnectionError('connector_unavailable', '连接期间连接器已被移除。');
         // Revalidate identity after the external authentication step, before committing.
         if (ownerAccountId !== (await this.subjectId(input.tenantId, input.userId)))
-          throw new ConnectionError('connector_unauthorized', 'Account changed while connecting');
+          throw new ConnectionError('connector_unauthorized', '连接期间账号已变更。');
         const authorizationMethod =
           input.authorizationMethod ?? adapter.personalGrant.defaultAuthorizationMethod;
         const record: ConnectionRecord = {
@@ -748,7 +716,7 @@ export class ConnectionsService {
       if (!('port' in registration.adapter)) continue;
       const rows = await registration.adapter.list(caller);
       if (this.registrations.get(registration.adapter.id) !== registration)
-        throw new ConnectionError('connector_unavailable', 'Connection provider was removed');
+        throw new ConnectionError('connector_unavailable', '连接提供方已被移除。');
       devices.push(...rows);
     }
     return [...(await this.listAccounts(tenantId, accountId)), ...devices];
@@ -847,15 +815,12 @@ export class ConnectionsService {
       this.keyOf(connectionId),
       async (current) => {
         if (current === undefined)
-          throw new ConnectionError('connector_not_found', 'Connection was not found');
+          throw new ConnectionError('connector_not_found', '未找到该连接。');
         const record = await this.parseRecord(current, connectionId);
         if (record.connectionId !== connectionId)
-          throw new ConnectionError('connector_not_found', 'Connection was not found');
+          throw new ConnectionError('connector_not_found', '未找到该连接。');
         if (!(await this.isOwner(tenantId, userId, record)))
-          throw new ConnectionError(
-            'connector_unauthorized',
-            'Only the owner can disconnect this account'
-          );
+          throw new ConnectionError('connector_unauthorized', '只有所有者可以断开此账号。');
         if (record.status === 'revoked') return undefined;
         return {
           ...record,
@@ -881,13 +846,10 @@ export class ConnectionsService {
       this.keyOf(connectionId),
       async (current) => {
         if (current === undefined)
-          throw new ConnectionError('connector_not_found', 'Connection was not found');
+          throw new ConnectionError('connector_not_found', '未找到该连接。');
         const record = await this.parseRecord(current, connectionId);
         if (!(await this.isOwner(tenantId, userId, record)))
-          throw new ConnectionError(
-            'connector_unauthorized',
-            'Only the owner can refresh this account'
-          );
+          throw new ConnectionError('connector_unauthorized', '只有所有者可以刷新此账号。');
         if (this.statusOf(record) !== 'active') return undefined;
         await this.requireLegacyAuthority(tenantId, connectionId);
         const check = await this.options.captureLegacyUse?.(record.connectorId, {
@@ -915,7 +877,7 @@ export class ConnectionsService {
       this.keyOf(connectionId),
       async (current) => {
         if (current === undefined)
-          throw new ConnectionError('connector_not_found', 'Connection was not found');
+          throw new ConnectionError('connector_not_found', '未找到该连接。');
         const record = await this.parseRecord(current, connectionId);
         if (
           expectedOwner &&
@@ -971,7 +933,7 @@ export class ConnectionsService {
       this.keyOf(connectionId),
       async (current) => {
         if (current === undefined)
-          throw new ConnectionError('connector_not_found', 'Connection was not found');
+          throw new ConnectionError('connector_not_found', '未找到该连接。');
         const record = await this.parseRecord(current, connectionId);
         if (!(await this.isOwner(tenantId, userId, record)))
           throw new ConnectionError('connector_unauthorized', '只有连接所有者可以修改授权。');
@@ -1008,7 +970,7 @@ export class ConnectionsService {
     const registration = this.registrations.get(record.connectorId);
     const result = await adapter.personalGrant.refresh(record.credential);
     if (this.registrations.get(record.connectorId) !== registration)
-      throw new ConnectionError('connector_unavailable', 'Connector was removed while refreshing');
+      throw new ConnectionError('connector_unavailable', '刷新期间连接器已被移除。');
     if (result.kind === 'expired')
       return {
         ...record,
@@ -1051,15 +1013,11 @@ export class ConnectionsService {
         );
     }
     if (record.connectorId !== selection.connectorId)
-      throw new ConnectionError('connector_not_found', 'Connection belongs to a different service');
+      throw new ConnectionError('connector_not_found', '该连接属于其他服务。');
     if (record.visibility === 'personal' && !(await this.isOwner(tenantId, userId, record, reader)))
-      throw new ConnectionError(
-        'connector_unauthorized',
-        'This external account belongs to another user'
-      );
+      throw new ConnectionError('connector_unauthorized', '此外部账号属于其他用户。');
     const status = this.statusOf(record);
-    if (status === 'revoked')
-      throw new ConnectionError('connector_revoked', 'This connection was disconnected');
+    if (status === 'revoked') throw new ConnectionError('connector_revoked', '此连接已断开。');
     if (status === 'expired')
       throw new ConnectionError(
         'connector_expired',
@@ -1081,12 +1039,9 @@ export class ConnectionsService {
       !selection.operations.length ||
       selection.operations.some((op) => !record.grantedOperations.includes(op))
     )
-      throw new ConnectionError(
-        'connector_scope_insufficient',
-        'Connection does not allow the requested operation'
-      );
+      throw new ConnectionError('connector_scope_insufficient', '此连接不允许所请求的操作。');
     if (selection.operations.some((op) => !adapter.operations.some((entry) => entry.id === op)))
-      throw new ConnectionError('connector_unknown', 'Connector no longer provides this operation');
+      throw new ConnectionError('connector_unknown', '连接器不再提供此操作。');
     await this.requireLegacyAuthority(tenantId, selection.connectionId, reader?.database);
     return {
       connectionId: record.connectionId,
@@ -1130,14 +1085,11 @@ export class ConnectionsService {
         operations.every((op) => view.grantedOperations.includes(op))
     );
     if (!candidates.length)
-      throw new ConnectionError(
-        'connector_connection_required',
-        'Connect an account for this service first'
-      );
+      throw new ConnectionError('connector_connection_required', '请先连接此服务的账号。');
     if (candidates.length > 1)
       throw new ConnectionError(
         'connector_account_selection_required',
-        'Choose which connected account to use'
+        '请选择要使用的已连接账号。'
       );
     return this.authorizeUse(tenantId, userId, {
       connectorId,
@@ -1157,19 +1109,15 @@ export class ConnectionsService {
     timeoutMs?: number
   ): Promise<Record<string, unknown>> {
     if (!selection.operations.includes(operationId))
-      throw new ConnectionError(
-        'connector_scope_insufficient',
-        'Task binding does not allow this operation'
-      );
+      throw new ConnectionError('connector_scope_insufficient', '任务绑定不允许此操作。');
     const registration = this.registrations.get(selection.connectorId);
     if (!registration || !('operations' in registration.adapter))
-      throw new ConnectionError('connector_unknown', 'Service connector is unavailable');
+      throw new ConnectionError('connector_unknown', '服务连接器不可用。');
     const adapter = registration.adapter;
     const operation: ConnectorOperation | undefined = adapter.operations.find(
       (entry) => entry.id === operationId
     );
-    if (!operation)
-      throw new ConnectionError('connector_unknown', 'Connector operation is unavailable');
+    if (!operation) throw new ConnectionError('connector_unknown', '连接器操作不可用。');
     if (
       context.operationVersion !== undefined &&
       context.operationVersion !== (operation.version ?? CONNECTOR_OPERATION_DEFAULT_VERSION)
@@ -1200,7 +1148,7 @@ export class ConnectionsService {
       if (signal.aborted)
         throw new ConnectorInvokeError(
           deadline.signal.aborted ? 'connector_timeout' : 'connector_canceled',
-          'Connection operation stopped'
+          '连接操作已停止。'
         );
     };
     const work = async () => {
@@ -1289,7 +1237,7 @@ export class ConnectionsService {
           this.keyOf(selection.connectionId),
           async (current) => {
             if (current === undefined)
-              throw new ConnectionError('connector_not_found', 'Connection was removed');
+              throw new ConnectionError('connector_not_found', '该连接已被移除。');
             const latest = await this.parseRecord(current, selection.connectionId);
             await this.validate(tenantId, userId, selectionForCall, latest);
             ensureLive();
@@ -1330,10 +1278,7 @@ export class ConnectionsService {
       if (effectMayHaveStarted) throw new ConnectorEffectUnknownError();
       if (error instanceof ConnectionError || error instanceof ConnectorInvokeError) throw error;
       // Provider exceptions can contain request headers/tokens. Never surface their message.
-      throw new ConnectorInvokeError(
-        'connector_invocation_failed',
-        'External service request failed'
-      );
+      throw new ConnectorInvokeError('connector_invocation_failed', '外部服务请求失败。');
     } finally {
       clearTimeout(timer);
       if (onAbort) signal.removeEventListener('abort', onAbort);
