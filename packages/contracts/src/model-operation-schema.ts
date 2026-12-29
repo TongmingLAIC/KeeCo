@@ -120,12 +120,12 @@ export type ModelOperationSchema = z.infer<typeof schemaNode>;
 export function assertModelOperationSchema(value: unknown): asserts value is ModelOperationSchema {
   let remaining = 256;
   function check(raw: unknown, depth: number) {
-    if (depth > 12 || --remaining < 0) throw Error('Model operation schema too complex');
+    if (depth > 12 || --remaining < 0) throw Error('模型操作 schema 过于复杂。');
     const node = schemaNode.parse(raw);
-    if (depth === 0 && node.type !== 'object') throw Error('Expected an object schema');
+    if (depth === 0 && node.type !== 'object') throw Error('需要对象类型的 schema。');
     if (node.type === 'object') {
       for (const name of node.required ?? [])
-        if (!Object.hasOwn(node.properties ?? {}, name)) throw Error('Unknown required field');
+        if (!Object.hasOwn(node.properties ?? {}, name)) throw Error('未知的必需字段。');
       for (const child of Object.values(node.properties ?? {})) check(child, depth + 1);
     } else if (node.type === 'array') check(node.items, depth + 1);
     const bounds =
@@ -137,9 +137,9 @@ export function assertModelOperationSchema(value: unknown): asserts value is Mod
             ? [node.minimum, node.maximum]
             : [];
     if (bounds[0] !== undefined && bounds[1] !== undefined && bounds[0] > bounds[1])
-      throw Error('Invalid schema bounds');
+      throw Error('schema 边界无效。');
     if ('enum' in node && node.enum?.some((item) => !matchesModelOperationSchema(node, item)))
-      throw Error('Invalid enum member');
+      throw Error('枚举成员无效。');
   }
   check(value, 0);
 }

@@ -1046,7 +1046,7 @@ it('cancellation during a real tool call preserves its late receipt and never re
       await gate;
       // The cancellation arrives after the external effect, before its
       // confirmation. The tool cannot truthfully assert success or rollback.
-      throw Error('external side effect state unknown');
+      throw Error('外部副作用状态未知。');
     }
   });
   try {

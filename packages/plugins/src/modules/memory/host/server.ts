@@ -104,7 +104,7 @@ export function createMemoryServerHost(options: MemoryServerHost) {
       actor.tenantId !== owner.tenantId ||
       actor.subjectId !== owner.userId
     )
-      throw new StandardPluginError('unauthorized', 'Host owner required');
+      throw new StandardPluginError('unauthorized', '需要宿主所有者身份。');
     return owner;
   }
   const server: {
@@ -203,7 +203,7 @@ export function createMemoryServerHost(options: MemoryServerHost) {
           stage('environment');
           await options.hosted.start(actor, ownerId, stage);
           if ((await requireOwner(actor)).ownerId !== ownerId)
-            throw new StandardPluginError('unauthorized', 'Host owner changed');
+            throw new StandardPluginError('unauthorized', '宿主所有者已变更。');
           await control.set(ownerId, true);
         } catch (error) {
           attempt.failure = startFailure(error, attempt.stage);

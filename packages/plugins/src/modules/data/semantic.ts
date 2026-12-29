@@ -187,7 +187,7 @@ export class DataSemanticIndex {
       ).rows[0]?.bytes ?? 0
     );
     if (indexBytes > 32 * 1024 * 1024)
-      throw new Error('data_semantic_query_byte_budget: select fewer source generations');
+      throw new Error('data_semantic_query_byte_budget：请选择更少的源数据代次。');
     const query = await models.embed(inv, args.query);
     if (!validVector(query)) throw new Error('data_vector_invalid');
     const hits = [],

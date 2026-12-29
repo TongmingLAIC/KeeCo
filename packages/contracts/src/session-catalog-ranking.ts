@@ -389,8 +389,7 @@ export interface SessionCatalogRankingOptions {
 
 export function createSessionCatalogRanker(options: SessionCatalogRankingOptions = {}) {
   const budget = options.maxBytes ?? defaultIndexBytes;
-  if (!Number.isSafeInteger(budget) || budget < 0)
-    throw new RangeError('Invalid catalog index budget');
+  if (!Number.isSafeInteger(budget) || budget < 0) throw new RangeError('目录索引预算无效。');
   const cache = new Map<string, Snapshot>();
   const partial = { empty: 0, compact: 0, supported: 0, recovered: 0, abstained: 0 };
   let bytes = 0,

@@ -315,7 +315,7 @@ function invocationToWire(scope: InvocationScope): Record<string, unknown> {
  * Unknown fields, trailing values, invalid grants and duplicates fail closed.
  */
 export function decodeGrants(values: readonly string[]): DocumentGrant[] {
-  if (values.length > MAX_GRANTS) throw invalid('host token: invalid or expired token');
+  if (values.length > MAX_GRANTS) throw invalid('宿主令牌无效或已过期。');
   const grants: DocumentGrant[] = [];
   const seen = new Set<string>();
   for (const raw of values) {
@@ -323,14 +323,14 @@ export function decodeGrants(values: readonly string[]): DocumentGrant[] {
     try {
       value = JSON.parse(raw);
     } catch {
-      throw invalid('host token: invalid or expired token');
+      throw invalid('宿主令牌无效或已过期。');
     }
     const grant = grantFromWire(value);
     if (grant === null || !validGrant(grant)) {
-      throw invalid('host token: invalid or expired token');
+      throw invalid('宿主令牌无效或已过期。');
     }
     const key = JSON.stringify(grant);
-    if (seen.has(key)) throw invalid('host token: invalid or expired token');
+    if (seen.has(key)) throw invalid('宿主令牌无效或已过期。');
     seen.add(key);
     grants.push(grant);
   }
@@ -366,15 +366,15 @@ export function invocationScope(request: HostInvocationRequest): InvocationScope
     request.arguments.length === 0 ||
     Buffer.byteLength(request.arguments, 'utf8') > MAX_CONTROL_BYTES
   ) {
-    throw invalid('host token: invalid or expired token');
+    throw invalid('宿主令牌无效或已过期。');
   }
   let fields: unknown;
   try {
     fields = JSON.parse(request.arguments);
   } catch {
-    throw invalid('host token: invalid or expired token');
+    throw invalid('宿主令牌无效或已过期。');
   }
-  if (!isPlainObject(fields)) throw invalid('host token: invalid or expired token');
+  if (!isPlainObject(fields)) throw invalid('宿主令牌无效或已过期。');
 
   const scope: MutableScope = {
     ...zeroInvocationScope(),
@@ -384,39 +384,37 @@ export function invocationScope(request: HostInvocationRequest): InvocationScope
   };
   const documentId = fields['documentId'];
   if (documentId !== undefined && documentId !== null) {
-    if (typeof documentId !== 'string') throw invalid('host token: invalid or expired token');
+    if (typeof documentId !== 'string') throw invalid('宿主令牌无效或已过期。');
     scope.documentId = documentId;
   }
   const baseVersion = fields['baseVersion'];
   if (baseVersion !== undefined && baseVersion !== null) {
     if (typeof baseVersion !== 'number' || !Number.isSafeInteger(baseVersion))
-      throw invalid('host token: invalid or expired token');
+      throw invalid('宿主令牌无效或已过期。');
     scope.baseVersion = baseVersion;
   }
   const baseDigest = fields['baseDigest'];
   if (baseDigest !== undefined && baseDigest !== null) {
-    if (typeof baseDigest !== 'string') throw invalid('host token: invalid or expired token');
+    if (typeof baseDigest !== 'string') throw invalid('宿主令牌无效或已过期。');
     scope.baseDigest = baseDigest;
   }
   const attachmentIds: string[] = [];
   let sourceAttachmentId = '';
   if (fields['attachmentId'] !== undefined) {
     const raw = fields['attachmentId'];
-    if (typeof raw !== 'string' || !validId(raw))
-      throw invalid('host token: invalid or expired token');
+    if (typeof raw !== 'string' || !validId(raw)) throw invalid('宿主令牌无效或已过期。');
     sourceAttachmentId = raw;
     attachmentIds.push(raw);
   }
   if (fields['commands'] !== undefined && fields['commands'] !== null) {
     const commands = fields['commands'];
-    if (!Array.isArray(commands)) throw invalid('host token: invalid or expired token');
+    if (!Array.isArray(commands)) throw invalid('宿主令牌无效或已过期。');
     for (const command of commands) {
       if (command === null) continue; // Go: null into map = nil map
-      if (!isPlainObject(command)) throw invalid('host token: invalid or expired token');
+      if (!isPlainObject(command)) throw invalid('宿主令牌无效或已过期。');
       if (!('assetId' in command)) continue;
       const assetId = command['assetId'];
-      if (typeof assetId !== 'string' || !validId(assetId))
-        throw invalid('host token: invalid or expired token');
+      if (typeof assetId !== 'string' || !validId(assetId)) throw invalid('宿主令牌无效或已过期。');
       attachmentIds.push(assetId);
     }
   }
@@ -439,7 +437,7 @@ export function invocationScope(request: HostInvocationRequest): InvocationScope
   ) {
     scope.publishAttachmentId = exportPublicationKey(scope.documentId, scope.baseDigest);
   }
-  if (!validInvocationScope(scope)) throw invalid('host token: invalid or expired token');
+  if (!validInvocationScope(scope)) throw invalid('宿主令牌无效或已过期。');
   return scope;
 }
 
@@ -466,7 +464,7 @@ export class HostTokenSigner {
   ) {
     const keyBytes = typeof key === 'string' ? Buffer.from(key, 'utf8') : key;
     if (keyBytes.length < 16 || ttlMs <= 0 || ttlMs > MAX_HOST_TOKEN_TTL_MS) {
-      throw invalid('host token: key must be ≥16 bytes and 0 < ttl ≤ 120s');
+      throw invalid('宿主令牌密钥必须 ≥16 字节且 0 < ttl ≤ 120s。');
     }
     this.key = keyBytes;
     this.ttlMs = ttlMs;
@@ -482,7 +480,7 @@ export class HostTokenSigner {
   }
 
   issue(claims: HostClaims): string {
-    if (!validHostClaims(claims)) throw invalid('host token: invalid or expired token');
+    if (!validHostClaims(claims)) throw invalid('宿主令牌无效或已过期。');
     const nowMs = this.now();
     const iat = Math.floor(nowMs / 1000);
     const exp = Math.floor((nowMs + this.ttlMs) / 1000);
@@ -514,15 +512,14 @@ export class HostTokenSigner {
     let scope = invocationScope(request);
     const digest = invocationArgumentsDigest(request.arguments);
     if (scope.allowDocumentCreation) {
-      if (!this.store)
-        throw invalid('host token: document creation requires the document authority');
+      if (!this.store) throw invalid('宿主令牌：创建文档需要文档权限。');
       const fields = JSON.parse(request.arguments) as { attachmentId?: string };
       let identity =
         request.operation === 'open' ? `attachment:${fields.attachmentId}` : request.idempotencyKey;
       const aliases: string[] = [];
       if (request.operation === 'open') {
         if (!this.resolveAttachmentIdentity || !fields.attachmentId)
-          throw invalid('host token: imports require the attachment authority');
+          throw invalid('宿主令牌：导入需要附件权限。');
         const resolved = await this.resolveAttachmentIdentity(request.actor, fields.attachmentId);
         aliases.push(identity, `attachment:${resolved.artifactId}`);
         identity = `attachment:${resolved.importKey}`;
@@ -556,34 +553,33 @@ export class HostTokenSigner {
 
   resolveHostToken(token: string): HostClaims {
     const parts = token.split('.');
-    if (parts.length !== 2) throw invalid('host token: invalid or expired token');
+    if (parts.length !== 2) throw invalid('宿主令牌无效或已过期。');
     const supplied = Buffer.from(parts[1]!, 'utf8');
     const expected = Buffer.from(this.signature(parts[0]!), 'utf8');
     if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
-      throw invalid('host token: invalid or expired token');
+      throw invalid('宿主令牌无效或已过期。');
     }
     if (!/^[A-Za-z0-9_-]+$/.test(parts[0]!) || parts[0]!.length % 4 === 1) {
-      throw invalid('host token: invalid or expired token');
+      throw invalid('宿主令牌无效或已过期。');
     }
     let value: unknown;
     try {
       value = JSON.parse(Buffer.from(parts[0]!, 'base64url').toString('utf8'));
     } catch {
-      throw invalid('host token: invalid or expired token');
+      throw invalid('宿主令牌无效或已过期。');
     }
     if (!isPlainObject(value) || !strictKeys(value, PAYLOAD_KEYS)) {
-      throw invalid('host token: invalid or expired token');
+      throw invalid('宿主令牌无效或已过期。');
     }
     const actorValue = value['actor'];
     if (actorValue !== undefined && actorValue !== null && !isPlainObject(actorValue)) {
-      throw invalid('host token: invalid or expired token');
+      throw invalid('宿主令牌无效或已过期。');
     }
     const actorObject = isPlainObject(actorValue) ? actorValue : {};
-    if (!strictKeys(actorObject, ACTOR_KEYS)) throw invalid('host token: invalid or expired token');
+    if (!strictKeys(actorObject, ACTOR_KEYS)) throw invalid('宿主令牌无效或已过期。');
     const tenantId = wireString(actorObject, 'tenantId');
     const actorId = wireString(actorObject, 'actorId');
-    if (tenantId === null || actorId === null)
-      throw invalid('host token: invalid or expired token');
+    if (tenantId === null || actorId === null) throw invalid('宿主令牌无效或已过期。');
     const installationId = wireString(value, 'installationId');
     const turnId = wireString(value, 'turnId');
     const callId = wireString(value, 'callId');
@@ -596,23 +592,23 @@ export class HostTokenSigner {
       idempotencyKey === null ||
       argumentsDigest === null
     ) {
-      throw invalid('host token: invalid or expired token');
+      throw invalid('宿主令牌无效或已过期。');
     }
     const iat = wireInt(value, 'iat');
     const exp = wireInt(value, 'exp');
-    if (iat === null || exp === null) throw invalid('host token: invalid or expired token');
+    if (iat === null || exp === null) throw invalid('宿主令牌无效或已过期。');
     const grantsValue = value['grants'];
     const grants: DocumentGrant[] = [];
     if (grantsValue !== undefined && grantsValue !== null) {
-      if (!Array.isArray(grantsValue)) throw invalid('host token: invalid or expired token');
+      if (!Array.isArray(grantsValue)) throw invalid('宿主令牌无效或已过期。');
       for (const element of grantsValue) {
         const grant = grantFromWire(element);
-        if (grant === null) throw invalid('host token: invalid or expired token');
+        if (grant === null) throw invalid('宿主令牌无效或已过期。');
         grants.push(grant);
       }
     }
     const invocation = invocationFromWire(value['invocation']);
-    if (invocation === null) throw invalid('host token: invalid or expired token');
+    if (invocation === null) throw invalid('宿主令牌无效或已过期。');
     const claims: HostClaims = {
       actor: { tenantId, userId: actorId },
       installationId,
@@ -623,10 +619,10 @@ export class HostTokenSigner {
       idempotencyKey,
       argumentsDigest
     };
-    if (!validHostClaims(claims)) throw invalid('host token: invalid or expired token');
+    if (!validHostClaims(claims)) throw invalid('宿主令牌无效或已过期。');
     const nowSec = Math.floor(this.now() / 1000);
     if (iat > nowSec || exp <= nowSec || exp - iat > MAX_HOST_TOKEN_TTL_MS / 1000) {
-      throw invalid('host token: invalid or expired token');
+      throw invalid('宿主令牌无效或已过期。');
     }
     return claims;
   }
@@ -647,7 +643,7 @@ export class HostTokenSigner {
         baseline.version !== grant.version ||
         baseline.digest !== grant.digest
       ) {
-        throw new DocumentError('document_not_found', 'document: not found');
+        throw new DocumentError('document_not_found', 'document：未找到文档。');
       }
     }
   }
@@ -663,13 +659,13 @@ export class HostTokenSigner {
     const rawTarget = args['targetVersion'];
     if (rawTarget !== undefined && rawTarget !== null) {
       if (typeof rawTarget !== 'number' || !Number.isSafeInteger(rawTarget)) {
-        throw invalid('host token: invalid or expired token');
+        throw invalid('宿主令牌无效或已过期。');
       }
       targetVersion = rawTarget;
     }
     const rawProposal = args['proposalId'];
     if (rawProposal !== undefined && rawProposal !== null && typeof rawProposal !== 'string') {
-      throw invalid('host token: invalid or expired token');
+      throw invalid('宿主令牌无效或已过期。');
     }
     const proposalId = typeof rawProposal === 'string' ? rawProposal : '';
 
@@ -680,7 +676,7 @@ export class HostTokenSigner {
       (request.operation === 'inspect' || request.operation === 'export')
     ) {
       if (targetVersion < 1 || (version > 0 && version !== targetVersion)) {
-        throw invalid('host token: invalid or expired token');
+        throw invalid('宿主令牌无效或已过期。');
       }
       version = targetVersion;
     }
@@ -691,27 +687,27 @@ export class HostTokenSigner {
       !validDocumentDigest(document.digest) ||
       (version > 0 && document.version !== version)
     ) {
-      throw invalid('host token: invalid or expired token');
+      throw invalid('宿主令牌无效或已过期。');
     }
     if (pinned.baseDigest !== '' && pinned.baseDigest !== document.digest) {
-      throw new DocumentError('document_version_conflict', 'document: version conflict');
+      throw new DocumentError('document_version_conflict', 'document：版本冲突。');
     }
     pinned.baseVersion = document.version;
     pinned.baseDigest = document.digest;
     let readVersion = 0;
     if (request.operation === 'undo' || request.operation === 'redo') {
       if (document.version < 2) {
-        throw new DocumentError('document_version_conflict', 'document: version conflict');
+        throw new DocumentError('document_version_conflict', 'document：版本冲突。');
       }
       if (request.operation === 'redo' && targetVersion === null) {
-        throw invalid('host token: invalid or expired token');
+        throw invalid('宿主令牌无效或已过期。');
       }
       readVersion = targetVersion ?? document.version - 1;
       if (readVersion < 1 || readVersion >= document.version) {
-        throw invalid('host token: invalid or expired token');
+        throw invalid('宿主令牌无效或已过期。');
       }
     } else if (request.operation === 'confirm' || request.operation === 'reject') {
-      if (!validId(proposalId)) throw invalid('host token: invalid or expired token');
+      if (!validId(proposalId)) throw invalid('宿主令牌无效或已过期。');
       const proposal = await this.store!.readProposal(request.actor, pinned.documentId, proposalId);
       pinned.proposalId = proposalId;
       if (request.operation === 'confirm') readVersion = proposal.baseVersion;
@@ -723,7 +719,7 @@ export class HostTokenSigner {
         prior.version !== readVersion ||
         !validDocumentDigest(prior.digest)
       ) {
-        throw invalid('host token: invalid or expired token');
+        throw invalid('宿主令牌无效或已过期。');
       }
       pinned.readVersion = prior.version;
       pinned.readDigest = prior.digest;

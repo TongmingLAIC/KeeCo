@@ -3150,7 +3150,7 @@ function attachDurableToolDispatch(
         const unknown =
           result.isError &&
           (code === 'EXTERNAL_UNKNOWN' ||
-            result.error.message.includes('external side effect state unknown') ||
+            result.error.message.includes('外部副作用状态未知') ||
             (!atomicResource &&
               !knownFailure &&
               facts.sideEffect === 'external-unknown' &&

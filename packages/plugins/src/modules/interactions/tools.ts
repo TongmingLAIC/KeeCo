@@ -91,7 +91,7 @@ export function interactionNativeTools(
       async run(input, run, _signal, dispatch) {
         const ctx = context(resolve, run, dispatch);
         if (run.input.sessionContext?.parentRunId)
-          throw new Error('child_question_requires_parent: return the question to the parent task');
+          throw new Error('child_question_requires_parent：请将问题交回父任务。');
         const result = await ctx.owners.genui.interactions.ask(
           ctx.scope,
           ctx.actor,

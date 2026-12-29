@@ -535,7 +535,7 @@ export function capabilityDiscoveryTool(
 ): BuiltinToolContribution {
   const searchCap = authority.maxSearchTools ?? maxLoadLimit;
   if (!Number.isSafeInteger(searchCap) || searchCap < 1)
-    throw new RangeError('Invalid discovery search limit');
+    throw new RangeError('无效的发现搜索上限。');
   return {
     id: 'tools.load',
     sideEffect: 'none',

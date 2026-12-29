@@ -141,7 +141,9 @@ it('commits PostgreSQL original-ID document authority with the original history 
     expect((await b.documents.readDocument(b.owner, id, 0)).version).toBe(2);
     expect((await b.documents.readProposal(b.owner, id, proposalId)).status).toBe('pending');
     expect((await b.documents.readReceipt(b.owner, id, 'edit')).response).toEqual({ version: 2 });
-    await expect(b.documents.readDocument(a.owner, id, 0)).rejects.toThrow('document: not found');
+    await expect(b.documents.readDocument(a.owner, id, 0)).rejects.toThrow(
+      'document：未找到文档。'
+    );
     expect(
       (
         await b.documents.commitBatch(b.owner, id, {

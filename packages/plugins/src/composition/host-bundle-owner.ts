@@ -127,16 +127,16 @@ export class HostBundleOwner implements StandardResourceOwner {
 
   async acquire(context: StandardResourceContext) {
     if (context.component.kind !== 'bundle-host')
-      throw new StandardPluginError('invalid_package', 'Expected a bundle host component');
+      throw new StandardPluginError('invalid_package', '需要宿主 Bundle 组件。');
     const persisted = await this.current(context);
     const bundle = this.binding(persisted.revision);
     if (!bundle) {
       if (!this.options.runtime)
-        throw new StandardPluginError('owner_unavailable', 'No compatible package runtime');
+        throw new StandardPluginError('owner_unavailable', '没有兼容的包运行时。');
       return this.options.runtime.acquire(context);
     }
     if (context.component.id !== 'host' || !this.availableOnHost(bundle))
-      throw new StandardPluginError('owner_unavailable', 'Bundle is unavailable on this host');
+      throw new StandardPluginError('owner_unavailable', '该 Bundle 在此宿主上不可用。');
     const existing = this.resources.get(context.acquisitionKey);
     if (existing) {
       if (!this.ready(context.installationId, existing.id))
@@ -369,7 +369,7 @@ export async function initializeHostBundle(
   ) {
     // A reviewed install must not migrate a different release that appeared during review.
     if (options.reviewBeforeEnable && installed.revision.digest !== bundle.supply.digest)
-      throw new StandardPluginError('conflict', 'Explicit upgrade required');
+      throw new StandardPluginError('conflict', '需要显式升级。');
     const hasManifest = bundle.supply.files.some((file) => file.path === 'keeco.yaml');
     if (
       installed.installation.observedState !== 'tombstoned' &&

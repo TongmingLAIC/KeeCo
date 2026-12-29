@@ -36,7 +36,7 @@ it.each(['projects', 'project-files', 'workspace-files', 'git', 'shell'])(
 
 it('rejects duplicate providers and refuses unverified tool receipts without an analysis provider', async () => {
   expect(resolvePersonalAnalysis([])).toBeUndefined();
-  expect(() => resolvePersonalAnalysis([...analyses, ...analyses])).toThrow('Duplicate provider');
+  expect(() => resolvePersonalAnalysis([...analyses, ...analyses])).toThrow('重复的提供者');
   const validators = unmountedSourceValidators(() => undefined);
   const ref = {
     id: 'run',

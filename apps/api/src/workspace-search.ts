@@ -317,12 +317,12 @@ async function searchFileObjects(
         ).rows[0];
         if (rowFile) {
           if (rowFile.content_ref && !contentStore)
-            throw new DocumentError('document_invalid', 'document: file storage is not configured');
+            throw new DocumentError('document_invalid', 'document：未配置文件存储。');
           const bytes = rowFile.content_ref
             ? await contentStore!.get(actor, row.id, rowFile.content_ref)
             : rowFile.content;
           if (!bytes || documentDigest(bytes) !== rowFile.content_digest)
-            throw new DocumentError('document_invalid', 'document: file integrity check failed');
+            throw new DocumentError('document_invalid', 'document：文件完整性校验失败。');
           text = bytes.toString('utf8');
         }
       }

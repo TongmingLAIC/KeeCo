@@ -18,7 +18,7 @@ export function createDesktopTencentMeetingPlugin(
       let device = driver;
       if (!device) {
         const facts = ctx.hostFacts.facts;
-        if (facts.profile !== 'desktop') throw new Error('Desktop host required');
+        if (facts.profile !== 'desktop') throw new Error('需要桌面宿主。');
         let active = true;
         const processDriver = createTencentCliDriver(root, (fact) => {
           if (!active) return;

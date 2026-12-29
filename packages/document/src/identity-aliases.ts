@@ -6,15 +6,14 @@ export function identityAliases(
   primary: DocumentIdentityAlias,
   aliases: readonly DocumentIdentityAlias[]
 ): DocumentIdentityAlias[] {
-  if (aliases.length > 15)
-    throw new DocumentError('document_invalid', 'document: too many identity aliases');
+  if (aliases.length > 15) throw new DocumentError('document_invalid', 'document：身份别名过多。');
   const unique = new Map<string, DocumentIdentityAlias>();
   for (const entry of [primary, ...aliases]) {
     if (!validDocumentDigest(entry.aliasDigest) || !validId(entry.legacyDocumentId))
-      throw new DocumentError('document_invalid', 'document: invalid identity binding');
+      throw new DocumentError('document_invalid', 'document：身份绑定无效。');
     const existing = unique.get(entry.aliasDigest);
     if (existing && existing.legacyDocumentId !== entry.legacyDocumentId)
-      throw new DocumentError('document_invalid', 'document: inconsistent identity alias');
+      throw new DocumentError('document_invalid', 'document：身份别名不一致。');
     unique.set(entry.aliasDigest, { ...entry });
   }
   return [...unique.values()].sort((left, right) =>

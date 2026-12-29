@@ -96,10 +96,9 @@ function assertJsonSerializable(reply: unknown): void {
   try {
     serialized = JSON.stringify(reply);
   } catch {
-    throw new DocumentError('document_invalid', 'document: invalid request');
+    throw new DocumentError('document_invalid', 'document：请求无效。');
   }
-  if (serialized === undefined)
-    throw new DocumentError('document_invalid', 'document: invalid request');
+  if (serialized === undefined) throw new DocumentError('document_invalid', 'document：请求无效。');
 }
 
 /**
@@ -150,7 +149,7 @@ class MemoryWriteTransaction implements DocumentTransaction {
       (this.currentRevision.sourceName !== '' &&
         next.sourceName !== this.currentRevision.sourceName)
     )
-      throw new DocumentError('document_version_conflict', 'document: version conflict');
+      throw new DocumentError('document_version_conflict', 'document：版本冲突。');
     // Stage a private copy: the caller keeps a mutable reference to the value
     // it passed in, so the staged boundary must snapshot it right now.
     const staged = cloneRevision(next);
@@ -185,9 +184,9 @@ class MemoryWriteTransaction implements DocumentTransaction {
       // Legacy INSERT: a duplicate id inside the transaction or the store is a
       // primary-key conflict, not a silent overwrite.
       if (this.stagedProposals.has(proposal.id))
-        throw new DocumentError('document_version_conflict', 'document: version conflict');
+        throw new DocumentError('document_version_conflict', 'document：版本冲突。');
       if (this.store.hasProposal(this.actor, this.documentId, proposal.id))
-        throw new DocumentError('document_version_conflict', 'document: version conflict');
+        throw new DocumentError('document_version_conflict', 'document：版本冲突。');
       this.stagedProposals.set(proposal.id, cloneProposal(proposal));
       return;
     }
@@ -196,7 +195,7 @@ class MemoryWriteTransaction implements DocumentTransaction {
     const projected = this.stagedProposals.get(proposal.id);
     if (projected) {
       if (projected.status !== 'pending')
-        throw new DocumentError('document_version_conflict', 'document: version conflict');
+        throw new DocumentError('document_version_conflict', 'document：版本冲突。');
       this.stagedProposals.set(proposal.id, {
         ...cloneProposal(projected),
         status: proposal.status
@@ -210,7 +209,7 @@ class MemoryWriteTransaction implements DocumentTransaction {
         throw error;
       });
     if (!existing || existing.status !== 'pending')
-      throw new DocumentError('document_version_conflict', 'document: version conflict');
+      throw new DocumentError('document_version_conflict', 'document：版本冲突。');
     this.stagedProposals.set(proposal.id, { ...cloneProposal(existing), status: proposal.status });
   }
 }
@@ -237,7 +236,7 @@ class MemoryObserveTransaction implements DocumentTransaction {
   }
 
   commit(): Promise<void> {
-    return Promise.reject(new DocumentError('document_invalid', 'document: invalid request'));
+    return Promise.reject(new DocumentError('document_invalid', 'document：请求无效。'));
   }
 
   proposal(id: string): Promise<DocumentProposal> {
@@ -245,7 +244,7 @@ class MemoryObserveTransaction implements DocumentTransaction {
   }
 
   saveProposal(): Promise<void> {
-    return Promise.reject(new DocumentError('document_invalid', 'document: invalid request'));
+    return Promise.reject(new DocumentError('document_invalid', 'document：请求无效。'));
   }
 
   proposals(): Promise<DocumentProposal[]> {
@@ -272,7 +271,7 @@ export class DocumentState implements DocumentStore {
     aliases: readonly DocumentIdentityAlias[] = []
   ): Promise<string> {
     if (!validActor(actor) || !validDocumentDigest(aliasDigest) || !validId(legacyDocumentId))
-      throw new DocumentError('document_invalid', 'document: invalid identity binding');
+      throw new DocumentError('document_invalid', 'document：身份绑定无效。');
     actor = { ...actor };
     const entries = identityAliases({ aliasDigest, legacyDocumentId }, aliases);
     const keys = entries.map((entry) =>
@@ -319,9 +318,9 @@ export class DocumentState implements DocumentStore {
       found = revisions?.get(version);
     }
     if (!found)
-      return Promise.reject(new DocumentError('document_not_found', 'document: not found'));
+      return Promise.reject(new DocumentError('document_not_found', 'document：未找到文档。'));
     if (!validDocumentRevision(found))
-      return Promise.reject(new DocumentError('document_invalid', 'document: invalid request'));
+      return Promise.reject(new DocumentError('document_invalid', 'document：请求无效。'));
     return Promise.resolve(cloneRevision(found));
   }
 
@@ -349,14 +348,14 @@ export class DocumentState implements DocumentStore {
     version: number
   ): Promise<DocumentRevisionMetadata> {
     if (!validActor(actor) || !validId(documentId) || version < 1)
-      return Promise.reject(new DocumentError('document_invalid', 'document: invalid request'));
+      return Promise.reject(new DocumentError('document_invalid', 'document：请求无效。'));
     const scope = scopeKey(actor, documentId);
     const revision = this.revisions.get(scope)?.get(version);
     const recordedAt = this.revisionTimes.get(scope)?.get(version);
     if (!revision || recordedAt === undefined)
-      return Promise.reject(new DocumentError('document_not_found', 'document: not found'));
+      return Promise.reject(new DocumentError('document_not_found', 'document：未找到文档。'));
     if (!validDocumentDigest(revision.digest))
-      return Promise.reject(new DocumentError('document_invalid', 'document: invalid request'));
+      return Promise.reject(new DocumentError('document_invalid', 'document：请求无效。'));
     return Promise.resolve(
       cloneMetadata({
         actor,
@@ -382,7 +381,7 @@ export class DocumentState implements DocumentStore {
           !validId(entry.documentId) || !Number.isSafeInteger(entry.version) || entry.version < 1
       )
     )
-      throw new DocumentError('document_invalid', 'document: invalid request');
+      throw new DocumentError('document_invalid', 'document：请求无效。');
     return Promise.all(
       references.map((entry) => this.readRevisionMetadata(actor, entry.documentId, entry.version))
     );
@@ -393,14 +392,14 @@ export class DocumentState implements DocumentStore {
     documentIds: readonly string[]
   ): Promise<DocumentRevisionMetadata[]> {
     if (!validActor(actor) || documentIds.some((id) => !validId(id)))
-      throw new DocumentError('document_invalid', 'document: invalid request');
+      throw new DocumentError('document_invalid', 'document：请求无效。');
     return Promise.all(
       documentIds.map((documentId) => {
         const revisions = this.revisions.get(scopeKey(actor, documentId));
         let version = 0;
         for (const candidate of revisions?.keys() ?? []) version = Math.max(version, candidate);
         if (!Number.isSafeInteger(version) || version < 1)
-          throw new DocumentError('document_not_found', 'document: not found');
+          throw new DocumentError('document_not_found', 'document：未找到文档。');
         return this.readRevisionMetadata(actor, documentId, version);
       })
     );
@@ -434,9 +433,7 @@ export class DocumentState implements DocumentStore {
     }
     const existing = proposals.get(proposal.id);
     if (!existing || existing.status !== 'pending')
-      return Promise.reject(
-        new DocumentError('document_version_conflict', 'document: version conflict')
-      );
+      return Promise.reject(new DocumentError('document_version_conflict', 'document：版本冲突。'));
     existing.status = proposal.status;
     return Promise.resolve();
   }
@@ -519,7 +516,7 @@ export class DocumentState implements DocumentStore {
     signal?: AbortSignal
   ): Promise<unknown> {
     if (!validActor(actor) || documentId === '')
-      throw new DocumentError('document_invalid', 'document: invalid request');
+      throw new DocumentError('document_invalid', 'document：请求无效。');
     if (key === '') {
       // Legacy observe: read-only, no lock, every mutation forbidden.
       const current = await this.readRevision(actor, documentId, 0).catch((error: unknown) => {
@@ -552,7 +549,7 @@ export class DocumentState implements DocumentStore {
         if (prior.digest !== digest)
           throw new DocumentError(
             'document_idempotency_conflict',
-            'document: idempotency key reused with different input'
+            'document：幂等键被用于不同输入。'
           );
         return cloneReceipt(prior).response;
       }
@@ -599,7 +596,7 @@ export class DocumentState implements DocumentStore {
     version: number
   ): Promise<DocumentRevision> {
     if (!validActor(actor) || !validId(documentId) || version < 0)
-      return Promise.reject(new DocumentError('document_invalid', 'document: invalid request'));
+      return Promise.reject(new DocumentError('document_invalid', 'document：请求无效。'));
     return this.readRevision(actor, documentId, version);
   }
 
@@ -609,16 +606,16 @@ export class DocumentState implements DocumentStore {
     proposalId: string
   ): Promise<DocumentProposal> {
     if (!validActor(actor) || !validId(documentId) || !validId(proposalId))
-      return Promise.reject(new DocumentError('document_invalid', 'document: invalid request'));
+      return Promise.reject(new DocumentError('document_invalid', 'document：请求无效。'));
     const stored = this.proposals.get(scopeKey(actor, documentId))?.get(proposalId);
     if (!stored)
-      return Promise.reject(new DocumentError('document_not_found', 'document: not found'));
+      return Promise.reject(new DocumentError('document_not_found', 'document：未找到文档。'));
     return cloneProposal({ id: proposalId, ...stored });
   }
 
   async listProposals(actor: DocumentActor, documentId: string): Promise<DocumentProposal[]> {
     if (!validActor(actor) || !validId(documentId))
-      return Promise.reject(new DocumentError('document_invalid', 'document: invalid request'));
+      return Promise.reject(new DocumentError('document_invalid', 'document：请求无效。'));
     const stored = this.proposals.get(scopeKey(actor, documentId));
     const listed: DocumentProposal[] = [];
     for (const [id, proposal] of stored ?? []) {
@@ -636,12 +633,12 @@ export class DocumentState implements DocumentStore {
 
   readReceipt(actor: DocumentActor, documentId: string, key: string): Promise<DocumentReceipt> {
     if (!validActor(actor) || !validId(documentId) || !validId(key))
-      return Promise.reject(new DocumentError('document_invalid', 'document: invalid request'));
+      return Promise.reject(new DocumentError('document_invalid', 'document：请求无效。'));
     const receipt = this.receipts.get(scopeKey(actor, documentId))?.get(key);
     if (!receipt)
-      return Promise.reject(new DocumentError('document_not_found', 'document: not found'));
+      return Promise.reject(new DocumentError('document_not_found', 'document：未找到文档。'));
     if (!validReceipt(receipt))
-      return Promise.reject(new DocumentError('document_invalid', 'document: invalid request'));
+      return Promise.reject(new DocumentError('document_invalid', 'document：请求无效。'));
     return Promise.resolve(cloneReceipt(receipt));
   }
 
@@ -650,8 +647,7 @@ export class DocumentState implements DocumentStore {
     documentId: string,
     request: DocumentCommitRequest
   ): Promise<DocumentCommitResult> {
-    if (!validActor(actor))
-      throw new DocumentError('document_invalid', 'document: invalid request');
+    if (!validActor(actor)) throw new DocumentError('document_invalid', 'document：请求无效。');
     validateCommitRequest(documentId, request);
     return this.locked(scopeKey(actor, documentId), async () => {
       const receipts = this.receipts.get(scopeKey(actor, documentId));
@@ -660,7 +656,7 @@ export class DocumentState implements DocumentStore {
         if (prior.digest !== request.receipt.digest)
           throw new DocumentError(
             'document_idempotency_conflict',
-            'document: idempotency key reused with different input'
+            'document：幂等键被用于不同输入。'
           );
         return { receipt: cloneReceipt(prior), replayed: true };
       }
@@ -670,7 +666,7 @@ export class DocumentState implements DocumentStore {
       });
       const currentVersion = current?.version ?? 0;
       if (currentVersion !== request.expectedVersion)
-        throw new DocumentError('document_version_conflict', 'document: version conflict');
+        throw new DocumentError('document_version_conflict', 'document：版本冲突。');
       // Stage everything first; a conflict in any proposal leaves the store
       // completely untouched (atomic batch, matching the SQL transaction).
       // The response is normalized BEFORE any write for the same reason.
@@ -686,10 +682,10 @@ export class DocumentState implements DocumentStore {
             (proposal.baseVersion !== request.expectedVersion &&
               (request.revision === null || proposal.baseVersion !== request.revision.version))
           )
-            throw new DocumentError('document_version_conflict', 'document: version conflict');
+            throw new DocumentError('document_version_conflict', 'document：版本冲突。');
           // Legacy INSERT: PK replay maps to conflict (23505 → ErrConflict).
           if (this.proposals.get(scopeKey(actor, documentId))?.has(proposal.id))
-            throw new DocumentError('document_version_conflict', 'document: version conflict');
+            throw new DocumentError('document_version_conflict', 'document：版本冲突。');
           proposalWrites.push({ proposal: cloneProposal(proposal) });
         } else {
           // Legacy UPDATE … WHERE status='pending' with full row identity match.
@@ -702,7 +698,7 @@ export class DocumentState implements DocumentStore {
             !sameBytes(existing.content, proposal.content) ||
             JSON.stringify(existing.metadata) !== JSON.stringify(proposal.metadata)
           )
-            throw new DocumentError('document_version_conflict', 'document: version conflict');
+            throw new DocumentError('document_version_conflict', 'document：版本冲突。');
           proposalWrites.push({ proposal: cloneProposal(proposal) });
         }
       }

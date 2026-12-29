@@ -33,7 +33,7 @@ export class RepositoryPushStore {
   }
   private subject(access: RepositoryPushAccess): string {
     const id = this.dialect === 'sqlite' ? access.ownerId : access.accountId;
-    if (!id) throw new ProjectError('project_denied', 'Repository owner does not match this host');
+    if (!id) throw new ProjectError('project_denied', '仓库所有者与此宿主不匹配。');
     return id;
   }
   private digest(request: RepositoryPushRequest, identity: string) {

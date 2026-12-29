@@ -49,11 +49,7 @@ export class InvocationError extends Error {
     readonly code: string,
     cause?: Error
   ) {
-    super(
-      cause
-        ? `document: invocation ${code} failed: ${cause.message}`
-        : `document: invocation ${code} failed`
-    );
+    super(cause ? `document：调用 ${code} 失败：${cause.message}` : `document：调用 ${code} 失败`);
     this.name = 'InvocationError';
   }
 }
@@ -236,19 +232,19 @@ export function validateCommitRequest(documentId: string, request: DocumentCommi
     !validReceipt(request.receipt) ||
     request.proposals.length > 100
   )
-    throw new DocumentError('document_invalid', 'document: invalid request');
+    throw new DocumentError('document_invalid', 'document：请求无效。');
   if (request.revision !== null) {
     if (
       !validDocumentRevision(request.revision) ||
       request.revision.id !== documentId ||
       request.revision.version !== request.expectedVersion + 1
     )
-      throw new DocumentError('document_invalid', 'document: invalid request');
+      throw new DocumentError('document_invalid', 'document：请求无效。');
   }
   const seen = new Set<string>();
   for (const proposal of request.proposals) {
     if (!validProposal(proposal) || seen.has(proposal.id))
-      throw new DocumentError('document_invalid', 'document: invalid request');
+      throw new DocumentError('document_invalid', 'document：请求无效。');
     seen.add(proposal.id);
   }
 }
@@ -726,15 +722,15 @@ export function validActor(actor: DocumentActor): boolean {
  */
 export function invocationArgumentsDigest(argumentsBody: string): string {
   if (argumentsBody.length === 0 || utf8ByteLength(argumentsBody) > MAX_CONTROL_BYTES)
-    throw new DocumentError('document_invalid', 'document: invalid request');
+    throw new DocumentError('document_invalid', 'document：请求无效。');
   let value: unknown;
   try {
     value = JSON.parse(argumentsBody);
   } catch {
-    throw new DocumentError('document_invalid', 'document: invalid request');
+    throw new DocumentError('document_invalid', 'document：请求无效。');
   }
   if (value === null || typeof value !== 'object' || Array.isArray(value))
-    throw new DocumentError('document_invalid', 'document: invalid request');
+    throw new DocumentError('document_invalid', 'document：请求无效。');
   return documentDigest(new TextEncoder().encode(stableStringify(value)));
 }
 

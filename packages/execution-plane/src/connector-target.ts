@@ -238,7 +238,7 @@ export class ConnectorToolTarget implements ExecutionTarget {
       throw Object.assign(
         new Error(
           receipt.outcome === 'external-unknown'
-            ? 'external side effect state unknown'
+            ? '外部副作用状态未知。'
             : (receipt.error?.message ?? '连接器调用失败。')
         ),
         {

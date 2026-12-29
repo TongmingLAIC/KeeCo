@@ -117,7 +117,7 @@ export class DeviceSession {
   /** One request → one result (throws DeviceSessionError). */
   async handle(request: DeviceRequest): Promise<unknown> {
     if (this.closed || this.revoked) {
-      throw new DeviceSessionError('device_session_revoked', 'The device session is closed.');
+      throw new DeviceSessionError('device_session_revoked', '设备会话已关闭。');
     }
     switch (request.op) {
       case 'hello':
@@ -135,10 +135,7 @@ export class DeviceSession {
         this.assertNegotiated();
         return this.bufferFlush(request.max);
       default:
-        throw new DeviceSessionError(
-          'device_request_invalid',
-          'Operation is not allowed on this channel.'
-        );
+        throw new DeviceSessionError('device_request_invalid', '此通道不允许该操作。');
     }
   }
 
@@ -189,23 +186,17 @@ export class DeviceSession {
     request: Extract<DeviceRequest, { op: 'hello' }>
   ): Promise<{ protocol: 1 }> {
     if (this.hello !== null) {
-      throw new DeviceSessionError(
-        'device_request_invalid',
-        'The hello handshake already completed.'
-      );
+      throw new DeviceSessionError('device_request_invalid', 'hello 握手已完成。');
     }
     if (
       !DEVICE_ID_PATTERN.test(request.deviceId) ||
       typeof request.token !== 'string' ||
       request.token.length < 16
     ) {
-      throw new DeviceSessionError(
-        'device_request_invalid',
-        'Device identity or credential is malformed.'
-      );
+      throw new DeviceSessionError('device_request_invalid', '设备身份或凭据格式无效。');
     }
     if (request.device === null || typeof request.device !== 'object') {
-      throw new DeviceSessionError('device_request_invalid', 'Device facts are missing.');
+      throw new DeviceSessionError('device_request_invalid', '缺少设备信息。');
     }
     const verified = await this.options.pairing.verify(request.deviceId, request.token);
     if (!verified) {
@@ -214,10 +205,7 @@ export class DeviceSession {
       // drives the state machine without the socket transport.
       this.revoked = true;
       this.closed = true;
-      throw new DeviceSessionError(
-        'device_pairing_rejected',
-        'The pairing credential was rejected.'
-      );
+      throw new DeviceSessionError('device_pairing_rejected', '配对凭据被拒绝。');
     }
     this.hello = {
       deviceId: request.deviceId,
@@ -230,13 +218,10 @@ export class DeviceSession {
 
   private handleNegotiate(requested?: Partial<DeviceLimits>): DeviceNegotiated {
     if (this.hello === null) {
-      throw new DeviceSessionError('device_not_negotiated', 'The hello handshake must come first.');
+      throw new DeviceSessionError('device_not_negotiated', '必须先完成 hello 握手。');
     }
     if (this.negotiated !== null) {
-      throw new DeviceSessionError(
-        'device_request_invalid',
-        'Capabilities were already negotiated.'
-      );
+      throw new DeviceSessionError('device_request_invalid', '能力已完成协商。');
     }
     const limits = narrowLimits(this.capabilities.limits, requested ?? {});
     const capabilities: DeviceCapabilities = { ...this.capabilities, limits };
@@ -258,21 +243,15 @@ export class DeviceSession {
     this.assertNegotiated();
     const limits = this.negotiated!.capabilities.limits;
     if (!this.capabilities.collect.includes(sensor)) {
-      throw new DeviceSessionError(
-        'device_sensor_unknown',
-        'The requested sensor is not declared by this device.'
-      );
+      throw new DeviceSessionError('device_sensor_unknown', '此设备未声明所请求的传感器。');
     }
     if (!Number.isFinite(windowMs) || windowMs <= 0) {
-      throw new DeviceSessionError('device_request_invalid', 'windowMs must be a positive number.');
+      throw new DeviceSessionError('device_request_invalid', 'windowMs 必须是正数。');
     }
     const effectiveWindow = Math.min(windowMs, limits.maxCollectWindowMs);
     const requestedSamples = maxSamples === undefined ? limits.maxSamples : Math.floor(maxSamples);
     if (!Number.isFinite(requestedSamples) || requestedSamples <= 0) {
-      throw new DeviceSessionError(
-        'device_request_invalid',
-        'maxSamples must be a positive integer.'
-      );
+      throw new DeviceSessionError('device_request_invalid', 'maxSamples 必须是正整数。');
     }
     const effectiveSamples = Math.min(requestedSamples, limits.maxSamples);
     const samples = await this.options.sensors.read(sensor, effectiveWindow, effectiveSamples);
@@ -293,20 +272,14 @@ export class DeviceSession {
   ): Promise<DeviceActionReceipt> {
     this.assertNegotiated();
     if (!DEVICE_ACTION_PATTERN.test(action) || !this.capabilities.actions.includes(action)) {
-      throw new DeviceSessionError(
-        'device_action_unknown',
-        'The requested action is not declared by this device.'
-      );
+      throw new DeviceSessionError('device_action_unknown', '此设备未声明所请求的操作。');
     }
     validateParams(params);
     const limits = this.negotiated!.capabilities.limits;
     const now = this.now();
     this.actionTimes = this.actionTimes.filter((at) => now - at < ACTION_WINDOW_MS);
     if (this.actionTimes.length >= limits.maxActionsPerMinute) {
-      throw new DeviceSessionError(
-        'device_action_throttled',
-        'The action rate limit for this device was reached.'
-      );
+      throw new DeviceSessionError('device_action_throttled', '此设备的操作频率已达上限。');
     }
     this.actionTimes.push(now);
     const outcome = await this.options.actions.execute(action, params);
@@ -344,7 +317,7 @@ export class DeviceSession {
           ok: false,
           error: {
             code: 'device_line_too_large',
-            message: 'Request line exceeds the channel limit.'
+            message: '请求行超出通道上限。'
           }
         },
         close: true
@@ -374,7 +347,7 @@ export class DeviceSession {
     this.pruneExpired();
     const requested = max === undefined ? DEVICE_CEILINGS.maxFlushEvents : Math.floor(max);
     if (!Number.isFinite(requested) || requested <= 0) {
-      throw new DeviceSessionError('device_request_invalid', 'max must be a positive integer.');
+      throw new DeviceSessionError('device_request_invalid', 'max 必须是正整数。');
     }
     const count = Math.min(requested, DEVICE_CEILINGS.maxFlushEvents, this.buffer.length);
     const events = this.buffer
@@ -396,10 +369,7 @@ export class DeviceSession {
 
   private assertNegotiated(): void {
     if (this.negotiated === null) {
-      throw new DeviceSessionError(
-        'device_not_negotiated',
-        'Negotiate capabilities before using the device.'
-      );
+      throw new DeviceSessionError('device_not_negotiated', '请先协商能力再使用设备。');
     }
   }
 }
@@ -453,29 +423,23 @@ function clampInt(value: number, min: number, max: number): number {
 function validateParams(params: Record<string, string | number | boolean>): void {
   const entries = Object.entries(params);
   if (entries.length > MAX_PARAM_KEYS) {
-    throw new DeviceSessionError('device_limit_exceeded', 'Too many action parameters.');
+    throw new DeviceSessionError('device_limit_exceeded', '操作参数过多。');
   }
   for (const [key, value] of entries) {
     if (!/^[a-zA-Z][a-zA-Z0-9_]{0,31}$/u.test(key)) {
-      throw new DeviceSessionError(
-        'device_request_invalid',
-        'Action parameter names must be simple identifiers.'
-      );
+      throw new DeviceSessionError('device_request_invalid', '操作参数名必须是简单标识符。');
     }
     if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
       throw new DeviceSessionError(
         'device_request_invalid',
-        'Action parameter values must be strings, numbers or booleans.'
+        '操作参数值必须是字符串、数字或布尔值。'
       );
     }
     if (typeof value === 'string' && Buffer.byteLength(value, 'utf8') > MAX_PARAM_STRING) {
-      throw new DeviceSessionError('device_limit_exceeded', 'Action parameter is too long.');
+      throw new DeviceSessionError('device_limit_exceeded', '操作参数过长。');
     }
     if (typeof value === 'number' && !Number.isFinite(value)) {
-      throw new DeviceSessionError(
-        'device_request_invalid',
-        'Action parameter numbers must be finite.'
-      );
+      throw new DeviceSessionError('device_request_invalid', '操作参数数值必须是有限数。');
     }
   }
 }
@@ -494,24 +458,21 @@ export function parseDeviceLine(
   try {
     parsed = JSON.parse(line);
   } catch {
-    throw new DeviceSessionError('device_json_invalid', 'Request is not valid JSON.');
+    throw new DeviceSessionError('device_json_invalid', '请求不是有效的 JSON。');
   }
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new DeviceSessionError('device_request_invalid', 'Request must be a JSON object.');
+    throw new DeviceSessionError('device_request_invalid', '请求必须是 JSON 对象。');
   }
   const record = parsed as Record<string, unknown>;
   if (record['v'] !== 1) {
-    throw new DeviceSessionError('device_request_invalid', 'Protocol version must be 1.');
+    throw new DeviceSessionError('device_request_invalid', '协议版本必须为 1。');
   }
   const op = record['op'];
   if (typeof op !== 'string' || !(DEVICE_OPS as readonly string[]).includes(op)) {
-    throw new DeviceSessionError(
-      'device_request_invalid',
-      'Operation is not allowed on this channel.'
-    );
+    throw new DeviceSessionError('device_request_invalid', '此通道不允许该操作。');
   }
   if (typeof record['id'] !== 'string' || !DEVICE_ID_PATTERN.test(record['id'])) {
-    throw new DeviceSessionError('device_request_invalid', 'Request id is missing or malformed.');
+    throw new DeviceSessionError('device_request_invalid', '请求 id 缺失或格式无效。');
   }
   requireShape(op, record);
   return parsed as DeviceRequest;
@@ -522,27 +483,21 @@ function requireShape(op: string, record: Record<string, unknown>): void {
   const string = (key: string): void => {
     const value = record[key];
     if (typeof value !== 'string' || value.length === 0) {
-      throw new DeviceSessionError(
-        'device_request_invalid',
-        `Field "${key}" must be a non-empty string.`
-      );
+      throw new DeviceSessionError('device_request_invalid', `字段 "${key}" 必须是非空字符串。`);
     }
   };
   const finite = (key: string, optional = false): void => {
     const value = record[key];
     if (value === undefined && optional) return;
     if (typeof value !== 'number' || !Number.isFinite(value)) {
-      throw new DeviceSessionError(
-        'device_request_invalid',
-        `Field "${key}" must be a finite number.`
-      );
+      throw new DeviceSessionError('device_request_invalid', `字段 "${key}" 必须是有限数。`);
     }
   };
   const object = (key: string, optional = false): void => {
     const value = record[key];
     if (value === undefined && optional) return;
     if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-      throw new DeviceSessionError('device_request_invalid', `Field "${key}" must be an object.`);
+      throw new DeviceSessionError('device_request_invalid', `字段 "${key}" 必须是对象。`);
     }
   };
   switch (op) {
@@ -551,7 +506,7 @@ function requireShape(op: string, record: Record<string, unknown>): void {
       string('token');
       object('device');
       if (!DEVICE_ID_PATTERN.test(record['deviceId'] as string)) {
-        throw new DeviceSessionError('device_request_invalid', 'Device identity is malformed.');
+        throw new DeviceSessionError('device_request_invalid', '设备身份格式无效。');
       }
       return;
     case 'negotiate':
@@ -572,9 +527,6 @@ function requireShape(op: string, record: Record<string, unknown>): void {
     case 'buffer.status':
       return;
     default:
-      throw new DeviceSessionError(
-        'device_request_invalid',
-        'Operation is not allowed on this channel.'
-      );
+      throw new DeviceSessionError('device_request_invalid', '此通道不允许该操作。');
   }
 }

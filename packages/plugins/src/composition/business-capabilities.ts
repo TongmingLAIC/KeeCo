@@ -40,7 +40,7 @@ export async function mountBusinessCapabilities<T extends BusinessOptions>(optio
       if (!resource) continue;
       tools.push(...resource.tools);
       for (const key of Object.keys(resource.services ?? {}))
-        if (key in result) throw new Error('duplicate_business_service: ' + key);
+        if (key in result) throw new Error('duplicate_business_service：重复的业务服务 ' + key);
       Object.assign(result, resource.services);
     }
     return result;

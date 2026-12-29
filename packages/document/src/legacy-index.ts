@@ -39,7 +39,7 @@ export interface LegacyDocumentHistory {
 type Entries<T> = [string, [T, unknown][]][];
 
 const invalid = (): never => {
-  throw new DocumentError('document_invalid', 'document: stored receipt index is invalid');
+  throw new DocumentError('document_invalid', 'document：已存储的回执索引无效。');
 };
 
 function receiptEntries(value: unknown): Entries<string> {

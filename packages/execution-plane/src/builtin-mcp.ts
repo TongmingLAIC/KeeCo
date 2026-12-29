@@ -85,13 +85,13 @@ export async function callBuiltinMcp(
       .callTool({ name: tool.id, arguments: args }, { ...(signal ? { signal } : {}), timeout })
       .catch((cause: unknown) => {
         if (signal?.aborted || !isMcpRequestTimeout(cause, timeout)) throw cause;
-        const message = `Tool timed out after ${timeout} ms.`;
+        const message = `工具在 ${timeout} ms 后超时。`;
         if (active && tool.sideEffect !== 'none')
-          throw new HarnessError(`${message} The effect is unconfirmed.`, 'EXTERNAL_UNKNOWN', {
+          throw new HarnessError(`${message} 效果尚未确认。`, 'EXTERNAL_UNKNOWN', {
             cause
           });
         throw new HarnessError(
-          `${message} No confirmed result. Narrow the request or use another authorized source.`,
+          `${message} 没有已确认的结果。请缩小请求范围或改用其他已授权的来源。`,
           'TOOL_TIMEOUT',
           { cause }
         );

@@ -376,7 +376,7 @@ export function assetLocalization<T>(
   (T extends { label: AssetText } ? { label: string } : unknown);
 export function assetLocalization(value: unknown): AssetLocalization {
   if (value == null) return {};
-  if (!record(value)) throw new TypeError('Asset metadata must be an object');
+  if (!record(value)) throw new TypeError('资源元数据必须是对象。');
   const input = sourceOf(value);
   const original = record(input.originalText) ?? {};
   const result: AssetLocalization = {};
@@ -410,7 +410,7 @@ export function assetLocalization(value: unknown): AssetLocalization {
             (typeof explicit === 'string' ? explicit : undefined) ??
             explicit);
       if (text !== undefined) {
-        if (typeof text !== 'string') throw new TypeError('Invalid localized text');
+        if (typeof text !== 'string') throw new TypeError('本地化文本无效。');
         (legacy.translations[locale] ??= {})[field] = text;
       }
     }

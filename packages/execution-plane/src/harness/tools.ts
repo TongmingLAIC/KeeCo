@@ -105,7 +105,7 @@ export function rethrowNativeToolError(error: unknown, capability?: string): nev
   if (typeof code === 'string' && permitted?.includes(code))
     throw new HarnessError(error.message, code, { cause: error });
   if (code === 'EXTERNAL_UNKNOWN')
-    throw new HarnessError('external side effect state unknown', 'EXTERNAL_UNKNOWN', {
+    throw new HarnessError('外部副作用状态未知。', 'EXTERNAL_UNKNOWN', {
       cause: error
     });
   throw error;
@@ -217,11 +217,9 @@ export function defineOperationTool(
           // The side effect happened but its terminal state is unobservable:
           // settle as an error carrying the unknown reason so retries are
           // refused upstream.
-          throw new HarnessError(
-            `external side effect state unknown: ${result.reason}`,
-            'EXTERNAL_UNKNOWN',
-            { cause: result }
-          );
+          throw new HarnessError(`外部副作用状态未知：${result.reason}`, 'EXTERNAL_UNKNOWN', {
+            cause: result
+          });
         }
         return result;
       } catch (error) {
@@ -319,7 +317,7 @@ export function toolResultToReceiptFacts(
   }
   const externalUnknown =
     result.error.info?.code === 'EXTERNAL_UNKNOWN' ||
-    (result.error.message ?? '').includes('external side effect state unknown');
+    (result.error.message ?? '').includes('外部副作用状态未知');
   const cancelled =
     result.error.info?.code === 'ABORTED' || result.error.info?.code === 'ABORTED_BEFORE_DISPATCH';
   return {

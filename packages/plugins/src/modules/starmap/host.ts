@@ -5,6 +5,6 @@ export function linkFactory<K extends keyof ConnectionLink>(
   providers: readonly ConnectionLink[] = links
 ): ConnectionLink[K] {
   const owners = providers.filter((provider) => provider[key]);
-  if (owners.length > 1) throw new Error('Duplicate connection link provider: ' + key);
+  if (owners.length > 1) throw new Error('重复的连接链接提供者：' + key);
   return owners[0]?.[key];
 }

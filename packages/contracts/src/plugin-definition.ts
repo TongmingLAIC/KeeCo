@@ -160,7 +160,7 @@ export function profileBundleManifestPath(selection: string, manifest: unknown):
   const exports = record(record(manifest, 'package.json').exports, 'package.json.exports');
   const key = '.' + selection.slice(metadata.name.length) + '/package.json';
   const path = pluginPackagePathSchema.parse(exports[key]);
-  if (!path.endsWith('/package.json')) throw new Error('Expected an exported Bundle manifest');
+  if (!path.endsWith('/package.json')) throw new Error('需要导出的 Bundle 清单。');
   return path;
 }
 const bundleSchema = z.strictObject({

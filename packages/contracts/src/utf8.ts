@@ -124,7 +124,7 @@ export function createUtf8StreamDecoder(options?: { fatal?: boolean }): Utf8Stre
       // the already-failed call.
       needed = 0;
       out = '';
-      throw new TypeError('the encoded data is not valid UTF-8');
+      throw new TypeError('编码数据不是有效的 UTF-8。');
     }
     emit(REPLACEMENT);
   };

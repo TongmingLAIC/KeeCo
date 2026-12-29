@@ -338,7 +338,7 @@ export function defineNativeTargetToolDefinitions(input: {
             throw Object.assign(
               new Error(
                 receipt.outcome === 'external-unknown'
-                  ? 'external side effect state unknown'
+                  ? '外部副作用状态未知。'
                   : (receipt.error?.message ?? 'native_target_failed')
               ),
               {

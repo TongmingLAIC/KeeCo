@@ -137,7 +137,9 @@ it('moves full document authority atomically between independent owners and perm
     expect(replay.receipt.response).toEqual({ version: 2 });
     await expect(forbidden()).rejects.toThrow('资源授权已冻结或封存。');
     expect(a.owner.ownerId).not.toBe(b.owner.ownerId);
-    await expect(b.documents.readDocument(a.owner, id, 0)).rejects.toThrow('document: not found');
+    await expect(b.documents.readDocument(a.owner, id, 0)).rejects.toThrow(
+      'document：未找到文档。'
+    );
     const restoredDocuments = new SqliteDocumentStore(a.db);
     await restoredDocuments.initialize();
     const restoredHandoffs = await openSqliteHandoffStore(a.db);
@@ -168,7 +170,7 @@ it('moves full document authority atomically between independent owners and perm
     const invalid = JSON.parse(prepared.snapshot);
     invalid.revisions[0].content = Buffer.from('tampered history').toString('base64');
     expect(() => documentHandoffState(b.owner, id, JSON.stringify(invalid))).toThrow(
-      'invalid handoff'
+      '交接快照无效'
     );
     const collisionId = newEntityId();
     for (const host of [a, b])
@@ -180,7 +182,7 @@ it('moves full document authority atomically between independent owners and perm
       });
     const collision = await a.service.prepare(a.owner, collisionId, b.nodeId);
     await expect(b.service.stage(b.owner, collision.record, collision.snapshot)).rejects.toThrow(
-      'document: target already owns this identity'
+      'document：目标已拥有该身份。'
     );
     expect(Buffer.from((await b.documents.readDocument(b.owner, collisionId, 0)).content)).toEqual(
       content

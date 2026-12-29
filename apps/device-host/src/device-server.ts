@@ -64,11 +64,11 @@ export class DeviceHostServer {
   static async start(options: DeviceHostOptions): Promise<DeviceHostServer> {
     const maxLineBytes = options.maxLineBytes ?? DEVICE_MAX_LINE_BYTES;
     if (!Number.isSafeInteger(maxLineBytes) || maxLineBytes <= 0) {
-      throw new RangeError('maxLineBytes must be a positive safe integer.');
+      throw new RangeError('maxLineBytes 必须是正的安全整数。');
     }
     const maxPendingRequests = options.maxPendingRequests ?? DEFAULT_MAX_PENDING_REQUESTS;
     if (!Number.isSafeInteger(maxPendingRequests) || maxPendingRequests <= 0) {
-      throw new RangeError('maxPendingRequests must be a positive safe integer.');
+      throw new RangeError('maxPendingRequests 必须是正的安全整数。');
     }
     const server = createServer();
     const host = new DeviceHostServer(options, server);
@@ -91,7 +91,7 @@ export class DeviceHostServer {
     } else {
       const hostAddress = transport.host ?? '127.0.0.1';
       if (hostAddress !== '127.0.0.1' && hostAddress !== '::1' && hostAddress !== 'localhost') {
-        throw new Error('The device host only listens on loopback addresses.');
+        throw new Error('设备宿主只监听回环地址。');
       }
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject);
@@ -185,12 +185,12 @@ export class DeviceHostServer {
         pending = pending.slice(newline + 1);
         if (Buffer.byteLength(line, 'utf8') > maxBytes) {
           pending = '';
-          fail('device_line_too_large', 'Request line exceeds the channel limit.');
+          fail('device_line_too_large', '请求行超出通道上限。');
           return;
         }
         if (pendingRequests >= maxPending) {
           pending = '';
-          fail('device_limit_exceeded', 'Pending request queue limit exceeded.');
+          fail('device_limit_exceeded', '待处理请求队列超出上限。');
           return;
         }
         pendingRequests += 1;
@@ -204,7 +204,7 @@ export class DeviceHostServer {
             else socket.write(`${JSON.stringify(reply)}\n`);
           })
           .catch(() => {
-            fail('device_host_failed', 'The device host failed to handle the request.');
+            fail('device_host_failed', '设备宿主处理请求失败。');
           })
           .finally(() => {
             pendingRequests = Math.max(0, pendingRequests - 1);
@@ -217,7 +217,7 @@ export class DeviceHostServer {
       // mistaken for one oversized line.
       if (!stopped && Buffer.byteLength(pending, 'utf8') > maxBytes) {
         pending = '';
-        fail('device_line_too_large', 'Request line exceeds the channel limit.');
+        fail('device_line_too_large', '请求行超出通道上限。');
       }
     });
 
@@ -235,8 +235,7 @@ export class DeviceHostServer {
 
 /** Validates a capabilities declaration against the hard ceilings. */
 export function assertDeviceCapabilities(capabilities: DeviceCapabilities): void {
-  if (capabilities.collect.length === 0)
-    throw new Error('A device host must declare at least one sensor.');
+  if (capabilities.collect.length === 0) throw new Error('设备宿主必须声明至少一个传感器。');
   const limits: Array<[keyof DeviceCapabilities['limits'], number]> = [
     ['maxCollectWindowMs', DEVICE_CEILINGS.maxCollectWindowMs],
     ['maxSamples', DEVICE_CEILINGS.maxSamples],
@@ -247,7 +246,7 @@ export function assertDeviceCapabilities(capabilities: DeviceCapabilities): void
   for (const [key, ceiling] of limits) {
     const value = capabilities.limits[key];
     if (!Number.isFinite(value) || value <= 0 || value > ceiling) {
-      throw new Error(`Device limit ${key} must be positive and within its hard ceiling.`);
+      throw new Error(`设备上限 ${key} 必须为正数且不超过硬上限。`);
     }
   }
 }
