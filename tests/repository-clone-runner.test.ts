@@ -163,7 +163,9 @@ it('rejects redirected repository identities and private DNS addresses before st
     })
   ).rejects.toThrow('不一致');
   state.address = '127.0.0.1';
-  await expect(new NativeRepositoryCloneRunner().run(request)).rejects.toThrow('non-public');
+  await expect(new NativeRepositoryCloneRunner().run(request)).rejects.toThrow(
+    '解析到非公网地址，连接器调用已拒绝。'
+  );
   expect(state.calls).toHaveLength(0);
 });
 it('does not confirm cancellation until the process close event arrives', async () => {

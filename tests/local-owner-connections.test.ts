@@ -134,7 +134,9 @@ it('rekeys encrypted local credentials, preserves provider identity, and refuses
       {}
     )
   ).toEqual({ ownerId: owner.ownerId, accountId: null });
-  await expect(web.listServices(user.tenantId, user.userId)).rejects.toThrow('Local owner');
+  await expect(web.listServices(user.tenantId, user.userId)).rejects.toThrow(
+    '本地所有者不是云端账号。'
+  );
 });
 
 it('rolls back every credential change when any legacy owner is unmapped', async () => {

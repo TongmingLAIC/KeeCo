@@ -240,7 +240,7 @@ it('refuses credentials for mismatched origins and private DNS before launching 
     })
   ).rejects.toThrow(/不一致/);
   dns.address = '127.0.0.1';
-  await expect(f.open()).rejects.toThrow(/non-public/);
+  await expect(f.open()).rejects.toThrow('解析到非公网地址，连接器调用已拒绝。');
   await expect(f.commands()).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
