@@ -58,7 +58,7 @@ function mapEffect(
     finding(
       'unrecognized_effect',
       'warn',
-      `Tool "${toolName}" declares effect "${effect}" outside the known vocabulary; classified external-unknown.`
+      `工具 "${toolName}" 声明的副作用 "${effect}" 不在已知词表中，归类为 external-unknown。`
     )
   );
   return 'external-unknown';
@@ -69,18 +69,16 @@ export function parseMcpServer(bundle: RawEcosystemBundle): EcosystemParseResult
   if (!file) {
     return {
       ok: false,
-      error: 'no server descriptor in bundle',
-      findings: [
-        finding('missing_descriptor', 'block', 'Bundle holds no MCP server descriptor JSON.')
-      ]
+      error: '包内缺少服务描述',
+      findings: [finding('missing_descriptor', 'block', '包内没有 MCP 服务描述 JSON。')]
     };
   }
   const text = decodeUtf8(file.content);
   if (text === null) {
     return {
       ok: false,
-      error: 'descriptor is not valid UTF-8',
-      findings: [finding('invalid_utf8', 'block', 'Descriptor is not valid UTF-8.')]
+      error: '描述不是有效的 UTF-8',
+      findings: [finding('invalid_utf8', 'block', '描述不是有效的 UTF-8。')]
     };
   }
   let raw: unknown;
@@ -89,8 +87,8 @@ export function parseMcpServer(bundle: RawEcosystemBundle): EcosystemParseResult
   } catch {
     return {
       ok: false,
-      error: 'descriptor is not valid JSON',
-      findings: [finding('invalid_json', 'block', 'Descriptor is not valid JSON.')]
+      error: '描述不是有效的 JSON',
+      findings: [finding('invalid_json', 'block', '描述不是有效的 JSON。')]
     };
   }
   const parsed = mcpServerSchema.safeParse(raw);
@@ -100,8 +98,8 @@ export function parseMcpServer(bundle: RawEcosystemBundle): EcosystemParseResult
       .join('; ');
     return {
       ok: false,
-      error: `descriptor rejected: ${issues}`,
-      findings: [finding('schema_violation', 'block', `Descriptor rejected: ${issues}`)]
+      error: `描述被拒绝：${issues}`,
+      findings: [finding('schema_violation', 'block', `描述被拒绝：${issues}`)]
     };
   }
   const server = parsed.data;
@@ -114,19 +112,15 @@ export function parseMcpServer(bundle: RawEcosystemBundle): EcosystemParseResult
       finding(
         'local_process_transport',
         'block',
-        `Descriptor spawns local process "${command}"; the isolated host (P07) owns execution, so this is not auto-allowed.`
+        `描述会启动本地进程 "${command}"；执行由隔离宿主负责，因此不会自动允许。`
       )
     );
   } else if (url === '') {
     findings.push(
-      finding(
-        'missing_transport',
-        'block',
-        'Descriptor declares neither a remote url nor a command.'
-      )
+      finding('missing_transport', 'block', '描述既未声明远程 url，也未声明 command。')
     );
   } else if (!/^https:\/\//.test(url)) {
-    findings.push(finding('insecure_transport', 'block', `Remote endpoint "${url}" is not https.`));
+    findings.push(finding('insecure_transport', 'block', `远程端点 "${url}" 不是 https。`));
   }
 
   const environmentKeys = Object.keys(server.environment ?? {});
@@ -135,7 +129,7 @@ export function parseMcpServer(bundle: RawEcosystemBundle): EcosystemParseResult
       finding(
         'environment_declared',
         'info',
-        `Environment variable name(s) recorded (${environmentKeys.join(', ')}); values are never stored.`
+        `已记录环境变量名（${environmentKeys.join(', ')}），不保存变量值。`
       )
     );
   }
@@ -145,7 +139,7 @@ export function parseMcpServer(bundle: RawEcosystemBundle): EcosystemParseResult
   const seenTools = new Set<string>();
   for (const tool of server.tools ?? []) {
     if (seenTools.has(tool.name)) {
-      findings.push(finding('duplicate_tool', 'block', `Duplicate tool name "${tool.name}".`));
+      findings.push(finding('duplicate_tool', 'block', `工具名称重复："${tool.name}"。`));
       continue;
     }
     seenTools.add(tool.name);
@@ -157,7 +151,7 @@ export function parseMcpServer(bundle: RawEcosystemBundle): EcosystemParseResult
         finding(
           'unmappable_tool',
           'warn',
-          `Tool "${tool.name}" cannot map onto a ledger capability id; dropped from the index.`
+          `工具 "${tool.name}" 无法映射为账本能力 id，已从索引中移除。`
         )
       );
       continue;
@@ -170,18 +164,12 @@ export function parseMcpServer(bundle: RawEcosystemBundle): EcosystemParseResult
     });
   }
   if ((server.tools ?? []).length === 0) {
-    findings.push(finding('no_tools', 'warn', 'Descriptor declares no tools; nothing to index.'));
+    findings.push(finding('no_tools', 'warn', '描述未声明任何工具，无可索引内容。'));
   }
 
   const version = bundle.version ?? '0.0.0';
   if (!bundle.version) {
-    findings.push(
-      finding(
-        'version_unspecified',
-        'info',
-        'No version supplied by the market; recorded as 0.0.0.'
-      )
-    );
+    findings.push(finding('version_unspecified', 'info', '市场未提供版本，记录为 0.0.0。'));
   }
 
   const sourceDigest = sourceFingerprint(['mcp', serverKey, version], bundle.files);

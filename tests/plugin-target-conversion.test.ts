@@ -101,7 +101,7 @@ describe('standalone publication targets', () => {
         original.content
       );
     expect(() => agentPluginToManifest({ market: 'agent-plugins', files })).toThrow(
-      /missing|denied/i
+      /缺失|拒绝|无效/
     );
   });
 

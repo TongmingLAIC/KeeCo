@@ -38,33 +38,27 @@ test('validates the built-in Model services and their local references', () => {
     change(model.spec, model.spec.services.language.routes['glm-cn']);
     assert.throws(() => checkManifest(encode([model])), error);
   }
-  rejects((_, route) => (route.endpoint = 'missing'), /unknown endpoint missing/);
-  rejects((_, route) => (route.discovery.endpoint = 'missing'), /unknown endpoint missing/);
+  rejects((_, route) => (route.endpoint = 'missing'), /未知端点 missing/);
+  rejects((_, route) => (route.discovery.endpoint = 'missing'), /未知端点 missing/);
   rejects((_, route) => (route.adapter = 'missing'), /adapter/);
   rejects((spec) => delete spec.endpoints.standard.baseUrl, /baseUrl/);
-  rejects(
-    (spec) => (spec.endpoints.standard.credentialOptions = ['missing']),
-    /unknown credential missing/
-  );
+  rejects((spec) => (spec.endpoints.standard.credentialOptions = ['missing']), /未知凭据 missing/);
   rejects(
     (spec) => (spec.endpoints.standard.baseUrl = 'https://provider.example/v1?key=secret'),
-    /endpoint URL without credentials, query or fragment/
+    /端点地址不能包含凭据、查询参数或片段/
   );
   rejects(
     (spec) => (spec.endpoints.standard.aliases = ['https://other.example/v1']),
-    /aliases on the declared endpoint origin/
+    /别名必须与声明的端点同源/
   );
   rejects((_, route) => (route.operations['model.language.generate'] = '^1.0.0'), /SemVer/);
 
   const openai = parse(readService('openai'));
   openai.spec.usageQueries['organization-language'].credential = 'api-key';
-  assert.throws(
-    () => checkManifest(encode([openai])),
-    /credential is not declared for the query endpoint/
-  );
+  assert.throws(() => checkManifest(encode([openai])), /查询端点未声明该凭据/);
   const ark = parse(readService('volcengine-ark'));
   ark.spec.modelQueries['base-models'].version = '^1.0.0';
-  assert.throws(() => checkManifest(encode([ark])), /SemVer operation version/);
+  assert.throws(() => checkManifest(encode([ark])), /操作版本必须是 SemVer/);
 });
 
 test('namespaces scope resource identities, ownership and short references', () => {
@@ -83,11 +77,11 @@ test('namespaces scope resource identities, ownership and short references', () 
   assert.equal(key, 'Agent/red/editor');
   assert.equal(owners.get('Skill/blue/brief'), key);
   assert.equal(owners.get('Skill/red/brief'), key);
-  assert.throws(() => parseManifest(encode([root, blue, skill])), /missing Skill\/red\/brief/);
-  assert.throws(() => parseManifest(encode([root, red, red])), /duplicate resource/);
+  assert.throws(() => parseManifest(encode([root, blue, skill])), /缺少 Skill\/red\/brief/);
+  assert.throws(() => parseManifest(encode([root, red, red])), /资源重复/);
   const explicit = { ...skill, metadata: { ...skill.metadata, namespace: 'default' } };
   assert.equal(checkManifest(encode([explicit])).root, 'Skill/brief');
-  assert.throws(() => parseManifest(encode([skill, explicit])), /duplicate resource/);
+  assert.throws(() => parseManifest(encode([skill, explicit])), /资源重复/);
   for (const namespace of ['', '-red', 'red-', 'red.blue', 'Red', 'a'.repeat(64), null])
     assert.throws(
       () => checkManifest(encode([{ ...skill, metadata: { name: 'brief', namespace } }])),
@@ -214,18 +208,20 @@ test('validates connection scopes, authentication methods and endpoint origins i
     spec.operations['feishu-calendar.list-calendars'].permissions['feishu.calendar'];
   rejects((spec) => {
     calendar(spec).connection = 'missing';
-  }, /unknown connection missing/i);
+  }, /未知连接 missing/);
   rejects((spec) => {
     calendar(spec).scopeAlternatives = { read: ['missing'] };
-  }, /unknown scope missing/i);
+  }, /未知权限范围 missing/);
   rejects((spec) => {
-    delete spec.operations['feishu-mcp.task-v2-task-patch'].dataClasses;
-  }, /invalid account operation/i);
+    const operation = spec.operations['feishu-mcp.task-v2-task-patch'];
+    delete operation.dataClasses;
+    operation.job = true;
+  }, /账号操作无效或别名冲突/);
   rejects((spec) => {
     spec.operations['connector.feishu-calendar.list-calendars'] = {
       ...spec.operations['messages.sendFeishuMessage']
     };
-  }, /conflicting alias/i);
+  }, /账号操作无效或别名冲突/);
 });
 
 test('file-only resources reject contains and members is an unknown field', () => {
@@ -296,21 +292,21 @@ for (const [name, change, expected] of [
     (r) => {
       r.spec.uses = { mcps: { brief: { dependency: 'missing' } } };
     },
-    /unknown dependency/
+    /未知依赖/
   ],
   [
     'missing local skill',
     (r) => {
       r.spec.uses = { skills: { absent: {} } };
     },
-    /missing Skill\/absent/
+    /缺少 Skill\/absent/
   ],
   [
     'invalid range',
     (r) => {
       r.spec.dependencies = { memory: { package: 'linkeemem', version: 'banana' } };
     },
-    /SemVer/
+    /版本范围格式无效/
   ]
 ])
   test('rejects ' + name, () => {
@@ -324,7 +320,7 @@ test('rejects duplicate keys and duplicate resource identities', () => {
     () => checkManifest(encode([skill]).replace('name: brief', 'name: brief\n  name: other')),
     /unique/i
   );
-  assert.throws(() => checkManifest(encode([skill, skill])), /duplicate resource/);
+  assert.throws(() => checkManifest(encode([skill, skill])), /资源重复/);
 });
 
 test('rejects ambiguous ownership, cycles and order', () => {
@@ -332,16 +328,16 @@ test('rejects ambiguous ownership, cycles and order', () => {
   const root = resources.find((r) => r.metadata.name === 'feishu');
   const child = resources.find((r) => r.metadata.name === 'meeting-notes');
   child.spec.contains.agents = { 'calendar-assistant': {} };
-  assert.throws(() => checkManifest(encode(resources)), /already owned/);
+  assert.throws(() => checkManifest(encode(resources)), /已被以下资源包含/);
   delete child.spec.contains.agents;
   child.spec.contains.plugins = { 'meeting-notes': {} };
   delete root.spec.contains.plugins;
-  assert.throws(() => checkManifest(encode(resources)), /ownership cycle/);
+  assert.throws(() => checkManifest(encode(resources)), /资源包含关系存在循环/);
   delete child.spec.contains.plugins;
   root.spec.contains.plugins = { 'meeting-notes': {} };
   const actions = Object.values(root.spec.publicActions);
   actions[1].order = actions[0].order;
-  assert.throws(() => checkManifest(encode(resources)), /unique integer order/);
+  assert.throws(() => checkManifest(encode(resources)), /order 必须是唯一整数/);
 });
 
 test('rejects unknown operation and authorization references in the publishing plugin', () => {
@@ -350,11 +346,11 @@ test('rejects unknown operation and authorization references in the publishing p
   const [id, action] = Object.entries(spec.publicActions).find(([, row]) => row.implementations);
   const operation = spec.operations[id];
   action.implementations.absent = { order: 100 };
-  assert.throws(() => checkManifest(encode(resources)), /unknown operation absent/);
+  assert.throws(() => checkManifest(encode(resources)), /未知操作 absent/);
   delete action.implementations.absent;
   const permission = Object.values(operation.permissions).find((p) => p.identity);
   permission.identity = 'absent';
-  assert.throws(() => checkManifest(encode(resources)), /unknown identity absent/);
+  assert.throws(() => checkManifest(encode(resources)), /未知身份 absent/);
 });
 
 test('short uses select the same typed member as an explicit reference and reject collisions', () => {
@@ -371,7 +367,7 @@ test('short uses select the same typed member as an explicit reference and rejec
   assert.throws(() => normalized(manifest), /unique|array|items/i);
   manifest.spec.uses.skills = ['brief'];
   manifest.spec.dependencies.brief = { package: 'other-provider', version: '1.0.0' };
-  assert.throws(() => normalized(manifest), /ambiguous short reference/);
+  assert.throws(() => normalized(manifest), /引用存在歧义/);
   manifest.spec.uses.skills = { brief: {}, shared: { name: 'brief', dependency: 'brief' } };
   assert.deepEqual(normalized(manifest).skills, manifest.spec.uses.skills);
 });
@@ -451,7 +447,7 @@ test('checks whole tag lists per language and keeps named legacy tags readable',
   const lists = { en: ['Preparation'], 'zh-CN': ['会前准备', '简报'], ja: [] };
   assert.deepEqual(read(lists), lists);
   assert.deepEqual(read({ 'zh-cn': ['会前准备'] }), { 'zh-CN': ['会前准备'] });
-  assert.throws(() => read({ en: ['Brief'], EN: ['Other'] }), /duplicate language/);
+  assert.throws(() => read({ en: ['Brief'], EN: ['Other'] }), /语言重复/);
   for (const tags of [
     { en: 'Notes' },
     { en: [123] },
@@ -569,7 +565,7 @@ test('name lists match keyed sets, including nested schemas and ordered operatio
   root.spec.contains.skills = ['brief', 'brief'];
   assert.throws(parseRoot);
   root.spec.contains.skills = ['missing'];
-  assert.throws(parseRoot, /missing Skill/);
+  assert.throws(parseRoot, /缺少 Skill/);
   root.spec.contains.skills = ['brief'];
   root.spec.operations.primary.permissions.read.scopeAlternatives.all = [];
   assert.throws(parseRoot);

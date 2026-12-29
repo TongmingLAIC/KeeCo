@@ -70,12 +70,13 @@ const DIAGNOSTIC_CODE_LABELS: Record<string, string> = {
   invalid_mcp_location: 'mcp.json 位置无效，未读取 MCP 服务'
 };
 const TARGET_WARNING_LABELS: Record<string, string> = {
-  'Runtime requirements need an executable Bundle':
-    '运行时要求需要可执行安装包，当前仅支持静态预览。',
-  'Agent Plugins cannot represent this native Bundle': 'Agent Plugins 格式无法表示此原生安装包。'
+  运行时要求需要可执行安装包: '运行时要求需要可执行安装包，当前仅支持静态预览。',
+  'Agent Plugins 格式无法表示此原生安装包': 'Agent Plugins 格式无法表示此原生安装包。'
 };
 function pluginDiagnosticMessage(code: string, message: string) {
-  const label = DIAGNOSTIC_MESSAGE_LABELS[message.trim()] ?? DIAGNOSTIC_CODE_LABELS[code];
+  const text = message.trim();
+  if (/^\p{Script=Han}/u.test(text)) return copy(text);
+  const label = DIAGNOSTIC_MESSAGE_LABELS[text] ?? DIAGNOSTIC_CODE_LABELS[code];
   return copy(label ?? '插件包存在需要核对的内容。');
 }
 
@@ -245,12 +246,43 @@ const PARSE_MESSAGE_PREFIXES: readonly [string, string][] = [
   ['Invalid skill ', '技能字段无效：{{v0}}'],
   ['Invalid JSON Pointer: ', 'JSON Pointer 无效：{{v0}}'],
   ['Unresolved schema reference: ', '未解析的 schema 引用：{{v0}}'],
-  ['Invalid resource namespace for ', '资源命名空间无效：{{v0}}']
+  ['Invalid resource namespace for ', '资源命名空间无效：{{v0}}'],
+  ['缺少 ', '缺少 {{v0}}'],
+  ['未知依赖 ', '未知依赖 {{v0}}'],
+  ['未知连接 ', '未知连接 {{v0}}'],
+  ['未知凭据 ', '未知凭据 {{v0}}'],
+  ['未知端点 ', '未知端点 {{v0}}'],
+  ['未知操作 ', '未知操作 {{v0}}'],
+  ['未知公开操作 ', '未知公开操作 {{v0}}'],
+  ['未知权限范围 ', '未知权限范围 {{v0}}'],
+  ['未知身份 ', '未知身份 {{v0}}'],
+  ['已被以下资源包含：', '已被以下资源包含：{{v0}}'],
+  ['语言重复：', '语言重复：{{v0}}'],
+  ['必须恰好声明一个根资源，实际找到 ', '必须恰好声明一个根资源，实际找到 {{v0}}'],
+  ['包内路径无效：', '包内路径无效：{{v0}}'],
+  ['包内文件清单无效：', '包内文件清单无效：{{v0}}'],
+  ['文件与目录同名：', '文件与目录同名：{{v0}}'],
+  ['缺少包内文件：', '缺少包内文件：{{v0}}'],
+  ['技能入口必须是 SKILL.md：', '技能入口必须是 SKILL.md：{{v0}}'],
+  ['缺少或无效的 MCP 服务 ', '缺少或无效的 MCP 服务 {{v0}}'],
+  ['缺少 MCP 资源 ', '缺少 MCP 资源 {{v0}}'],
+  ['Cordis 条目 id 缺失或重复：', 'Cordis 条目 id 缺失或重复：{{v0}}'],
+  ['Cordis 条目重复：', 'Cordis 条目重复：{{v0}}'],
+  ['DSH 目标缺少 package.json：', 'DSH 目标缺少 package.json：{{v0}}'],
+  ['metadata.icon 缺少包内文件 ', 'metadata.icon 缺少包内文件 {{v0}}'],
+  ['metadata.documentation 缺少包内文件 ', 'metadata.documentation 缺少包内文件 {{v0}}'],
+  ['未知的 Cordis 条目 ', '未知的 Cordis 条目 {{v0}}'],
+  ['声明的技能缺失或无效：', '声明的技能缺失或无效：{{v0}}'],
+  ['声明的 MCP 服务缺失或无效：', '声明的 MCP 服务缺失或无效：{{v0}}'],
+  ['声明的 MCP 命令或工作目录缺失：', '声明的 MCP 命令或工作目录缺失：{{v0}}'],
+  ['技能字段无效：', '技能字段无效：{{v0}}'],
+  ['JSON Pointer 无效：', 'JSON Pointer 无效：{{v0}}'],
+  ['未解析的 schema 引用：', '未解析的 schema 引用：{{v0}}'],
+  ['资源命名空间无效：', '资源命名空间无效：{{v0}}']
 ];
 const PARSE_ERROR_FALLBACK = '清单内容无效，请检查 keeco.yaml。';
 
 function parseDetailLabel(text: string): string | undefined {
-  if (/^\p{Script=Han}/u.test(text)) return text;
   const direct = PARSE_MESSAGE_LABELS[text];
   if (direct) return copy(direct);
   const required = /^Instance does not have required property "(.+)"\.$/.exec(text);
@@ -260,6 +292,7 @@ function parseDetailLabel(text: string): string | undefined {
   if (fieldType) return copy('清单字段 {{v0}} 类型无效', { v0: fieldType[1] });
   for (const [prefix, label] of PARSE_MESSAGE_PREFIXES)
     if (text.startsWith(prefix)) return copy(label, { v0: text.slice(prefix.length).trim() });
+  if (/^\p{Script=Han}/u.test(text)) return copy(text);
   return undefined;
 }
 
@@ -270,17 +303,18 @@ function parseLocationLabel(location: string) {
 function localizeParseMessage(message: string): string {
   const text = message.trim();
   if (!text) return copy(PARSE_ERROR_FALLBACK);
-  if (/^\p{Script=Han}/u.test(text)) return text;
+  if (/^\p{Script=Han}/u.test(text)) return copy(text);
   const direct = parseDetailLabel(text);
   if (direct !== undefined) return direct;
   const dash = /^([^\n]+?) — ([\s\S]+)$/.exec(text);
   if (dash)
     return `${parseLocationLabel(dash[1]!.trim())} — ${parseDetailLabel(dash[2]!.trim()) ?? copy(PARSE_ERROR_FALLBACK)}`;
-  const colon = /^([^\s:]+): ([\s\S]+)$/.exec(text);
+  const colon = /^([^\s:：]+)[:：] ([\s\S]+)$/.exec(text) ?? /^([^\s:：]+)：([\s\S]+)$/.exec(text);
   if (colon) {
     if (/^[A-Za-z]+Error$/.test(colon[1]!)) return copy('JSON 内容格式无效');
     return `${parseLocationLabel(colon[1]!)} — ${parseDetailLabel(colon[2]!.trim()) ?? copy('文件内容无效')}`;
   }
+  if (/\p{Script=Han}/u.test(text)) return copy(text);
   return copy(PARSE_ERROR_FALLBACK);
 }
 

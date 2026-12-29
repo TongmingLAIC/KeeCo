@@ -62,7 +62,7 @@ describe('static import inspection', () => {
     expect(report.verdict).toBe('importable');
     expect(report.executable).toBe(false);
     expect(report.capabilities[0]).toMatchObject({ accepted: true, sideEffect: 'none' });
-    expect(report.summary).toContain('isolated host');
+    expect(report.summary).toContain('隔离宿主');
   });
 
   it('drops malformed or duplicate capability declarations as partial / rejected', () => {

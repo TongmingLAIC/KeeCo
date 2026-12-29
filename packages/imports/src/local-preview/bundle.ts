@@ -27,16 +27,16 @@ export function bundleStandardMembers(
     const path = `skills/${name}/SKILL.md`;
     const bytes = files.get(path);
     if (!bytes || !STANDARD_SKILL_NAME_PATTERN.test(name))
-      throw new Error('Missing or invalid declared skill: ' + name);
+      throw new Error('声明的技能缺失或无效：' + name);
     return parseAgentSkill(bytes, name, path);
   });
   const config = files.get('mcp.json');
   const parsed = declaration.mcps?.length && config ? parseAgentPluginMcp(config) : undefined;
   const servers = (declaration.mcps ?? []).map((name) => {
     const server = parsed?.servers.find((s) => s.name === name);
-    if (!server) throw new Error('Missing or invalid declared MCP server: ' + name);
+    if (!server) throw new Error('声明的 MCP 服务缺失或无效：' + name);
     if (unavailableMcpPath(server, files, directories))
-      throw new Error('Declared MCP command or working directory is missing: ' + name);
+      throw new Error('声明的 MCP 命令或工作目录缺失：' + name);
     return server;
   });
   return standardMemberComponents(
@@ -63,14 +63,14 @@ export function toBundlePackageSupply(
       paths.has(file.path) ||
       file.path.startsWith('node_modules/')
     )
-      throw new Error('Invalid Bundle file inventory');
+      throw new Error('Bundle 文件清单无效');
     total += file.content.byteLength;
     if (
       file.content.byteLength > 8 * 1024 * 1024 ||
       total > 64 * 1024 * 1024 ||
       files.length > 4096
     )
-      throw new Error('Bundle exceeds acquisition limits');
+      throw new Error('Bundle 超出获取上限');
     paths.add(file.path);
     const segments = file.path.split('/');
     while (segments.length > 1) {
@@ -78,24 +78,22 @@ export function toBundlePackageSupply(
       directories.add(segments.join('/'));
     }
   }
-  if ([...directories].some((path) => paths.has(path))) throw new Error('File is also a directory');
+  if ([...directories].some((path) => paths.has(path))) throw new Error('文件与目录同名');
   const bytes = files.find((file) => file.path === 'package.json')?.content;
-  if (!bytes) throw new Error('Bundle package.json is missing');
+  if (!bytes) throw new Error('Bundle 缺少 package.json');
   const manifest = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   const metadata = parsePluginPackageMetadata(manifest);
   if (!metadata.packageKey || !metadata.version || !metadata.runtime)
-    throw new Error('Named and versioned Bundle/Profile metadata is required');
-  if (metadata.format === 'dsh')
-    throw new Error('Build and review a KeeCo target before installation');
+    throw new Error('Bundle 需要名称与版本元数据');
+  if (metadata.format === 'dsh') throw new Error('请先构建并审阅 KeeCo 宿主目标');
   const declaration = readBundleDeclaration(
     metadata,
     (path) => files.find((file) => file.path === path)?.content
   );
   const bundle = metadata.runtime.bundle;
-  if (bundle?.browserReads && bundle.browserPages) throw Error('Select a single browser contract');
+  if (bundle?.browserReads && bundle.browserPages) throw Error('浏览器契约只能选择一种');
   const browserReads = bundle?.browserReads ?? bundle?.browserPages;
-  if (browserReads && !paths.has(browserReads))
-    throw Error('Bundle browser read catalog is missing');
+  if (browserReads && !paths.has(browserReads)) throw Error('Bundle 缺少浏览器读取目录');
   const components: {
     id: string;
     kind: 'bundle-host' | 'client-module' | 'agent-skill' | 'mcp-server';
@@ -108,12 +106,11 @@ export function toBundlePackageSupply(
   const current = declaration?.specVersion === '1.1' ? declaration : undefined;
   const members = current ? pluginClientMembers(current) : [];
   if (members.length && (!client || manifest.keecoTarget?.clientFormat === 'dsh-client-v1'))
-    throw new Error('Plugin members require a native web client');
+    throw new Error('插件成员需要原生 Web 客户端');
   if (client) {
-    if (client.platform !== 'web') throw new Error('Unsupported Client platform');
+    if (client.platform !== 'web') throw new Error('不支持的客户端平台');
     const entry = pluginPackagePathSchema.parse(manifest.exports?.['./client']);
-    if (!paths.has(entry) || !/\.[cm]?js$/.test(entry))
-      throw new Error('Client export is missing or needs a build');
+    if (!paths.has(entry) || !/\.[cm]?js$/.test(entry)) throw new Error('客户端入口缺失或需要构建');
     const clientPaths = files
       .filter(
         (file) =>

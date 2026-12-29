@@ -87,8 +87,7 @@ export function diagnostic(
 export function packageLimits(input: Partial<PackageLimits> = {}): PackageLimits {
   const result = { ...DEFAULT_PACKAGE_LIMITS, ...input };
   for (const value of Object.values(result)) {
-    if (!Number.isSafeInteger(value) || value < 1)
-      throw new Error('Invalid package resource limit');
+    if (!Number.isSafeInteger(value) || value < 1) throw new Error('包资源上限无效');
   }
   return result;
 }

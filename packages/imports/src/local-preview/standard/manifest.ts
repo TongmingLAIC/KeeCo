@@ -10,32 +10,31 @@ export function parseStandardManifest(bytes: Uint8Array): {
   schemaConformant: boolean | null;
 } {
   const text = decodeUtf8(bytes);
-  if (text === null) throw new Error('plugin.json must be UTF-8 JSON');
+  if (text === null) throw new Error('plugin.json 必须使用 UTF-8 JSON');
   let raw: unknown;
   try {
     raw = JSON.parse(text);
   } catch {
-    throw new Error('plugin.json is not valid JSON');
+    throw new Error('plugin.json 不是有效的 JSON');
   }
-  if (!isObject(raw)) throw new Error('plugin.json must contain an object');
-  if (raw['$schema'] !== PLUGIN_SCHEMA)
-    throw new Error('Unsupported or missing Agent Plugins schema');
+  if (!isObject(raw)) throw new Error('plugin.json 必须是对象');
+  if (raw['$schema'] !== PLUGIN_SCHEMA) throw new Error('缺少或不支持 Agent Plugins schema');
   const name = raw['name'];
   if (
     typeof name !== 'string' ||
     name.length > 64 ||
     !/^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(name)
   ) {
-    throw new Error('Invalid Agent Plugins name');
+    throw new Error('Agent Plugins 名称无效');
   }
   for (const key of ['version', 'description', 'homepage', 'repository', 'license']) {
-    if (key in raw && typeof raw[key] !== 'string') throw new Error(`Invalid manifest ${key} type`);
+    if (key in raw && typeof raw[key] !== 'string') throw new Error(`清单字段 ${key} 类型无效`);
   }
   if (
     'keywords' in raw &&
     (!Array.isArray(raw['keywords']) || !raw['keywords'].every((v) => typeof v === 'string'))
   ) {
-    throw new Error('Invalid manifest keywords');
+    throw new Error('清单 keywords 无效');
   }
   if (
     'author' in raw &&
@@ -44,7 +43,7 @@ export function parseStandardManifest(bytes: Uint8Array): {
         ([k, v]) => !['name', 'email', 'url'].includes(k) || typeof v !== 'string'
       ))
   ) {
-    throw new Error('Invalid manifest author');
+    throw new Error('清单 author 无效');
   }
   const known = new Set([
     '$schema',
@@ -65,12 +64,7 @@ export function parseStandardManifest(bytes: Uint8Array): {
     if (!known.has(key)) {
       schemaConformant = false;
       diagnostics.push(
-        diagnostic(
-          'format',
-          'unknown_manifest_field',
-          `plugin.json/${key}`,
-          'Unknown top-level field ignored'
-        )
+        diagnostic('format', 'unknown_manifest_field', `plugin.json/${key}`, '未知顶层字段，已忽略')
       );
     } else if (key === 'extensions' && !isObject(value)) {
       schemaConformant = false;
@@ -79,7 +73,7 @@ export function parseStandardManifest(bytes: Uint8Array): {
           'format',
           'invalid_extensions',
           'plugin.json/extensions',
-          'Non-object extensions ignored'
+          'extensions 不是对象，已忽略'
         )
       );
     } else {
@@ -103,7 +97,7 @@ export function parseStandardManifest(bytes: Uint8Array): {
               'format',
               'invalid_asset_i18n',
               `plugin.json/extensions/${ASSET_I18N_NAMESPACE}/i18n`,
-              'Invalid display translations; standard fields remain available'
+              '展示翻译无效，仍保留标准字段'
             )
           );
         }
@@ -114,7 +108,7 @@ export function parseStandardManifest(bytes: Uint8Array): {
               'admission',
               'extensions_not_implemented',
               'plugin.json/extensions',
-              'Extension namespaces preserved without execution or authority'
+              '扩展命名空间已保留，但不授予执行权限'
             )
           );
         }

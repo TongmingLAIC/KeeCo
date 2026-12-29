@@ -52,18 +52,18 @@ function inventory(files: readonly ManifestFile[], directories: readonly string[
   const assets = new Map<string, Uint8Array>();
   function canonicalPath(path: string) {
     if (pluginPackagePathSchema.parse(path) !== path || path.split('/').includes('node_modules'))
-      throw Error('Invalid package path: ' + path);
+      throw Error('包内路径无效：' + path);
     return path;
   }
   const dirs = new Set(directories.map(canonicalPath));
   if (files.length > 4096 || dirs.size > 4096 || dirs.size !== directories.length)
-    throw Error('Invalid package inventory');
+    throw Error('包内文件清单无效');
   let total = 0;
   for (const { path, content } of files) {
     canonicalPath(path);
     total += content.byteLength;
     if (assets.has(path) || content.byteLength > 8 * 1024 * 1024 || total > 64 * 1024 * 1024)
-      throw Error('Invalid package inventory: ' + path);
+      throw Error('包内文件清单无效：' + path);
     assets.set(path, content);
     const parts = path.split('/');
     while (parts.length > 1) {
@@ -71,10 +71,10 @@ function inventory(files: readonly ManifestFile[], directories: readonly string[
       dirs.add(parts.join('/'));
     }
   }
-  for (const d of dirs) if (assets.has(d)) throw Error('File is also a directory: ' + d);
+  for (const d of dirs) if (assets.has(d)) throw Error('文件与目录同名：' + d);
   const read = (path: string) => {
     const bytes = assets.get(path);
-    if (!bytes) throw Error('Missing package file: ' + path);
+    if (!bytes) throw Error('缺少包内文件：' + path);
     return bytes;
   };
   const text = (path: string) => new TextDecoder('utf-8', { fatal: true }).decode(read(path));
@@ -126,7 +126,7 @@ function parseAgentDefinition(value: unknown) {
     definition.graph.nodes.length ||
     definition.graph.controlEdges.length
   )
-    throw Error('Invalid conversation Agent definition');
+    throw Error('智能体定义无效');
   return definition;
 }
 
@@ -147,14 +147,14 @@ function resourceAsset(resource: ManifestResource, pkg: ReturnType<typeof invent
     case 'Workflow':
       return { kind: 'Workflow' as const, path, definition: parseWorkflowSpec(pkg.json(path)) };
     case 'Skill':
-      if (path.split('/').at(-1) !== 'SKILL.md') throw Error('Expected a SKILL.md file at ' + path);
+      if (path.split('/').at(-1) !== 'SKILL.md') throw Error('技能入口必须是 SKILL.md：' + path);
       return { kind: 'Skill' as const, path, skill: parseAgentSkill(pkg.read(path), name, path) };
     case 'Mcp': {
       const parsed = parseAgentPluginMcp(pkg.read(path));
       const server = parsed.servers.find((s) => s.name === name);
-      if (!server) throw Error(path + ': missing or invalid MCP service ' + name);
+      if (!server) throw Error(path + '：缺少或无效的 MCP 服务 ' + name);
       const unavailable = unavailableMcpPath(server, pkg.assets, pkg.dirs);
-      if (unavailable) throw Error(path + ': missing MCP asset ' + unavailable.path);
+      if (unavailable) throw Error(path + '：缺少 MCP 资源 ' + unavailable.path);
       return { kind: 'Mcp' as const, path, server };
     }
   }
@@ -175,7 +175,7 @@ export function assembleManifestPackage(
   const manifest = parseManifest(text);
   const root = manifest.resources.get(manifest.root)!;
   if (root.spec.targets?.dsh && !pkg.assets.has(root.spec.targets.dsh.path + '/package.json'))
-    throw Error('DSH target package.json is missing: ' + root.spec.targets.dsh.path);
+    throw Error('DSH 目标缺少 package.json：' + root.spec.targets.dsh.path);
   const patches: PatchOptions[] = [];
   const entriesByOwner = new Map<string, Set<string>>();
   const inserted = new Set<string>();
@@ -194,7 +194,7 @@ export function assembleManifestPackage(
     const collect = (entries: EntryOptions[]) => {
       for (const entry of entries) {
         if (!entry.id || inserted.has(entry.id))
-          throw Error('Missing or duplicate Cordis entry id: ' + entry.id);
+          throw Error('Cordis 条目 id 缺失或重复：' + entry.id);
         ids.add(entry.id);
         inserted.add(entry.id);
         if (entry.group && Array.isArray(entry.config)) collect(entry.config);
@@ -217,7 +217,7 @@ export function assembleManifestPackage(
   );
   const compiledInline = inline && external.length === 1 && external[0] === generatedManifestPatch;
   if (inline && external.length && !compiledInline)
-    throw Error('Choose one Cordis patch source: keeco.yaml or package.json');
+    throw Error('只能在 keeco.yaml 或 package.json 中选择一处 Cordis patch 来源');
   const patchPaths =
     options.generateBundlePatch && compiledInline && !pkg.assets.has(generatedManifestPatch)
       ? []
@@ -226,10 +226,10 @@ export function assembleManifestPackage(
   let compiledRows: PatchOptions[] | undefined;
   for (const path of patchPaths) {
     const { patches: rows, declaration } = parseBundlePatch(pkg.text(path), path, false);
-    if (declaration && externalDeclaration) throw Error('Duplicate external Bundle declaration');
+    if (declaration && externalDeclaration) throw Error('外部 Bundle 声明重复');
     externalDeclaration ??= declaration;
     if (compiledInline) {
-      if (!declaration) throw Error('Missing generated Bundle declaration');
+      if (!declaration) throw Error('缺少生成的 Bundle 声明');
       compiledRows = rows;
     } else append(manifest.root, rows);
   }
@@ -238,10 +238,10 @@ export function assembleManifestPackage(
     try {
       const icon = parseResourceIcon(resource.metadata.icon);
       if (icon && 'path' in icon && !pkg.assets.has(icon.path))
-        throw Error('metadata.icon: missing package file ' + icon.path);
+        throw Error('metadata.icon 缺少包内文件 ' + icon.path);
       for (const document of resource.metadata.documentation ?? [])
         if (!pkg.assets.has(document.path))
-          throw Error('metadata.documentation: missing package file ' + document.path);
+          throw Error('metadata.documentation 缺少包内文件 ' + document.path);
       const asset = resourceAsset(resource, pkg);
       parts.set(key, {
         resource,
@@ -260,7 +260,7 @@ export function assembleManifestPackage(
   }
   // A distributed bundle carries the compiler output alongside its authoring manifest.
   if (compiledRows && canonicalPluginContract(compiledRows) !== canonicalPluginContract(patches))
-    throw Error('Generated Cordis patch differs from keeco.yaml');
+    throw Error('生成的 Cordis patch 与 keeco.yaml 不一致');
   const entries = applyEntryPatches(
     structuredClone([...(options.baseEntries ?? [])]),
     patches,
@@ -272,7 +272,7 @@ export function assembleManifestPackage(
   const effective = new Set<string>();
   const index = (list: EntryOptions[]) => {
     for (const entry of list) {
-      if (effective.has(entry.id)) throw Error('Duplicate effective Cordis entry: ' + entry.id);
+      if (effective.has(entry.id)) throw Error('Cordis 条目重复：' + entry.id);
       effective.add(entry.id);
       if (entry.group && Array.isArray(entry.config)) index(entry.config);
     }
@@ -284,7 +284,7 @@ export function assembleManifestPackage(
       hostEntry &&
       (!owner || !effective.has(hostEntry) || !entriesByOwner.get(owner)?.has(hostEntry))
     )
-      throw Error(key + '.spec.hostEntry: unknown owned Cordis entry ' + hostEntry);
+      throw Error(key + '.spec.hostEntry：未知的 Cordis 条目 ' + hostEntry);
     if ('contract' in asset && asset.contract)
       for (const cap of asset.contract.capabilities) {
         if (
@@ -292,7 +292,7 @@ export function assembleManifestPackage(
           !effective.has(cap.entry) ||
           !entriesByOwner.get(key)?.has(cap.entry)
         )
-          throw Error(key + '.operations.' + cap.id + ': unknown owned Cordis entry ' + cap.entry);
+          throw Error(key + '.operations.' + cap.id + '：未知的 Cordis 条目 ' + cap.entry);
       }
   }
   return {
@@ -319,13 +319,13 @@ export function matchManifestDependency(
 ) {
   const required = manifest.resources.get(manifest.root)!.spec.dependencies?.[alias];
   if (!required || !matchesManifestRelease(required, provider))
-    throw Error(manifest.root + '.spec.dependencies.' + alias + ': no matching release');
+    throw Error(manifest.root + '.spec.dependencies.' + alias + '：没有匹配的发行版本');
   const targets = new Set<string>();
   for (const [key, resource] of manifest.resources) {
     for (const use of manifestUses(resource, () => provider.namespace)) {
       if (use.dependency !== alias) continue;
       if (!provider.members.includes(use.target))
-        throw Error(key + '.spec.uses.' + use.alias + ': missing ' + use.target);
+        throw Error(key + '.spec.uses.' + use.alias + '：缺少 ' + use.target);
       targets.add(use.target);
     }
   }
@@ -362,7 +362,7 @@ export function bindManifestDependencies(
         assembly.root +
           '.spec.dependencies.' +
           alias +
-          ': unresolved ' +
+          '：无法解析 ' +
           (required.manifest ?? required.package) +
           ' ' +
           (required.version ?? '')
@@ -380,13 +380,7 @@ export function bindManifestDependencies(
       const provider = selected.get(use.dependency)!;
       if (!provider.members.includes(use.target))
         throw Error(
-          key +
-            '.spec.uses.' +
-            use.alias +
-            ': ' +
-            provider.packageKey +
-            ' does not export ' +
-            use.target
+          key + '.spec.uses.' + use.alias + '：' + provider.packageKey + ' 未导出 ' + use.target
         );
       const { packageKey, installationId, revisionDigest, version } = provider;
       uses.set(use.alias, {

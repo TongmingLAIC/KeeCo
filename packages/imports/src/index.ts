@@ -25,7 +25,7 @@ const versionPattern = /^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/;
 export const importManifestSchema = z.strictObject({
   source: z.enum(importSources),
   name: z.string().min(1).max(200),
-  version: z.string().regex(versionPattern, 'version must be semver-like'),
+  version: z.string().regex(versionPattern, '版本必须符合 semver 格式'),
   entry: z.string().min(1).max(500).optional(),
   declaresCapabilities: z
     .array(
@@ -100,7 +100,7 @@ export function inspectImport(
   }
   const manifest = parsed.data;
   if (manifest.entry && (manifest.entry.includes('..') || manifest.entry.startsWith('/'))) {
-    return { error: 'entry must be a relative path without parent traversal' };
+    return { error: '入口路径必须是不含上级目录的相对路径' };
   }
   const capabilities: ImportReportCapability[] = [];
   let dropped = 0;
@@ -113,7 +113,7 @@ export function inspectImport(
         version: declared.version,
         sideEffect: null,
         accepted: false,
-        reason: 'capability id must be namespaced (e.g. dsh.memory.search)'
+        reason: '能力 id 必须带命名空间（例如 dsh.memory.search）'
       });
       continue;
     }
@@ -124,7 +124,7 @@ export function inspectImport(
         version: declared.version,
         sideEffect: declared.sideEffect,
         accepted: false,
-        reason: 'duplicate capability id'
+        reason: '能力 id 重复'
       });
       continue;
     }
@@ -142,7 +142,7 @@ export function inspectImport(
       report: {
         verdict: 'importable',
         executable: false,
-        summary: `Manifest recorded; ${capabilities.length} capability declaration(s) indexed. Execution requires the isolated host and is refused in S1.`,
+        summary: `已记录清单；已索引 ${capabilities.length} 条能力声明。执行需要隔离宿主，当前版本拒绝执行。`,
         capabilities
       }
     };
@@ -153,7 +153,7 @@ export function inspectImport(
       report: {
         verdict: 'partial',
         executable: false,
-        summary: `Manifest recorded with ${dropped} capability declaration(s) dropped as incompatible.`,
+        summary: `已记录清单，其中 ${dropped} 条能力声明因不兼容被丢弃。`,
         capabilities
       }
     };
@@ -163,7 +163,7 @@ export function inspectImport(
     report: {
       verdict: 'rejected',
       executable: false,
-      summary: `Every capability declaration was rejected as incompatible; nothing was indexed.`,
+      summary: `所有能力声明均因不兼容被拒绝，未索引任何能力。`,
       capabilities
     }
   };

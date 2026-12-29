@@ -240,10 +240,10 @@ describe('guides a manifest presents by path', () => {
   it('refuses a declared document the package does not ship', async () => {
     const missing = await sources(declared);
     expect(() => importManifestPackage(missing)).toThrow(
-      /metadata\.documentation: missing package file docs\/overview\.md/
+      /metadata\.documentation 缺少包内文件 docs\/overview\.md/
     );
     const otherType = await sources('  documentation:\n    - path: docs/overview.txt');
-    expect(() => importManifestPackage(otherType)).toThrow(/expected a Markdown or JSON document/);
+    expect(() => importManifestPackage(otherType)).toThrow(/需要 Markdown 或 JSON 文档/);
   });
 
   it('reads the declared paths from the sealed files, with the English variant under en/', async () => {

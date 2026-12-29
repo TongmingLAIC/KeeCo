@@ -167,7 +167,7 @@ it('installs five resource kinds as one revision and preserves the old bindings 
           'name: agenda-brief\n  version: 1.2.3\n'
         )
       )
-    ).toThrow('root resource');
+    ).toThrow('根资源');
   } finally {
     await app.close();
     await db.close();

@@ -17214,5 +17214,13 @@
   "需要一个规范化的循环体节点输出引用": "Expected one normalized body node output reference",
   "需要一个规范化的节点输出引用": "Expected one normalized node output reference",
   "默认值只能引用已声明的输出": "Defaults may only reference declared outputs",
-  "默认输出名称不能重复": "Default output names must be unique"
+  "默认输出名称不能重复": "Default output names must be unique",
+  "未知身份 {{v0}}": "Unknown identity {{v0}}",
+  "MCP 服务无效": "Invalid MCP server",
+  "包内路径被拒绝或不可用": "Package path denied or unavailable",
+  "声明的命令或工作目录缺失、被拒绝或类型不符": "Declared command/cwd is missing, denied or has wrong kind",
+  "声明的路径未通过文件系统包含性或类型校验": "Declared path failed actual filesystem containment/kind validation",
+  "技能无效": "Invalid skill",
+  "清单无效": "Invalid manifest",
+  "静态格式导入不授予安装或执行权限": "Static format import does not grant installation or execution"
 }
