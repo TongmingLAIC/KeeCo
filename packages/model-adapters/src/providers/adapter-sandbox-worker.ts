@@ -9,6 +9,7 @@ const wasm = await WebAssembly.compile(
 
 // Capture the codecs before loading guest code. Reject values JSON.stringify would silently change.
 const invoke = `(() => {
+  const maxBytes = ${maxBytes};
   const {parse, stringify} = JSON;
   const {getPrototypeOf, getOwnPropertyDescriptor, hasOwn} = Object;
   const {ownKeys} = Reflect;
@@ -22,9 +23,16 @@ const invoke = `(() => {
   delete Math.random;
   delete globalThis.eval;
   delete globalThis.queueMicrotask;
+  // UTF-16 length is a lower bound on serialized UTF-8 bytes.
+  let remaining;
+  function countString(value) {
+    remaining -= value.length;
+    if (remaining < 0) throw 0;
+  }
   function check(value, depth) {
     if (depth > 64) throw 0;
-    if (value === null || typeof value === 'string' || typeof value === 'boolean' || isFinite(value)) return;
+    if (typeof value === 'string') return countString(value);
+    if (value === null || typeof value === 'boolean' || isFinite(value)) return;
     if (typeof value !== 'object') throw 0;
     const proto = getPrototypeOf(value);
     const list = isArray(value);
@@ -35,6 +43,7 @@ const invoke = `(() => {
       const key = keys[i];
       if (list && key === 'length') continue;
       if (typeof key !== 'string' || (list && key !== '' + i)) throw 0;
+      if (!list) countString(key);
       const entry = getOwnPropertyDescriptor(value, key);
       if (!entry.enumerable || !hasOwn(entry, 'value')) throw 0;
       check(entry.value, depth + 1);
@@ -45,8 +54,11 @@ const invoke = `(() => {
     if (json === undefined) return '{}';
     const value = fn(parse(json));
     if (value === null || typeof value !== 'object' || isArray(value)) throw 0;
+    remaining = maxBytes;
     check(value, 0);
-    return stringify(value);
+    const encoded = stringify(value);
+    if (encoded.length > maxBytes) throw 0;
+    return encoded;
   };
 })()`;
 

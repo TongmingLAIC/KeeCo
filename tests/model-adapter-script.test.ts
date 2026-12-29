@@ -48,7 +48,8 @@ it.each([
   'return { get secret() { return 1 } }',
   'return { toJSON() { return {} } }',
   'return { data: /secret/ }',
-  'return { text: "x".repeat(17 * 1024 * 1024) }'
+  'return { text: "x".repeat(17 * 1024 * 1024) }',
+  'const chunk = "x".repeat(9 * 1024 * 1024); return { parts: [chunk, chunk] }'
 ])('refuses non-JSON or oversized results and redacts guest failures (%s)', async (body) => {
   await expect(
     runModelAdapter(`function response(ctx) { ${body} }`, 'response', { secret: 'sensitive' })

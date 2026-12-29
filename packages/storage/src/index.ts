@@ -433,6 +433,7 @@ export async function migrate(
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    await client.query("SET LOCAL statement_timeout = '5min'");
     // Migration ownership is per schema, like the ledger and managed tables.
     // Independent installations must not exhaust their query deadline waiting
     // for an unrelated schema's migration chain.

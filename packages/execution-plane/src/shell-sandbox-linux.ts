@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { chmod, lstat, mkdir, opendir, realpath, stat, writeFile } from 'node:fs/promises';
 import { createConnection, createServer, type Server } from 'node:net';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import type { ExecutionGrant } from '@keeco/plugins/composition/libraries/workspace/shell';
 
 let usable: boolean | undefined;
@@ -41,30 +41,42 @@ interface MaskedEntry {
   directory: boolean;
 }
 
-/** Resolve the bwrap placeholder type for a protected path. Symlinks are resolved to their
- * target type when that target lies inside a mounted workspace root; dangling or out-of-sandbox
- * links have no mounted destination to bind over and remain unreachable inside bwrap. */
-async function resolveMaskedEntry(
+interface MountedRoot {
+  raw: string;
+  real: string;
+}
+
+/** Bubblewrap refuses symlink destinations. Mask each mounted path for the
+ * canonical target, never a directory containing the link or a workspace mount. */
+async function resolveMaskedEntries(
   path: string,
-  mountedRoots: readonly string[]
-): Promise<MaskedEntry | null> {
+  mountedRoots: readonly MountedRoot[]
+): Promise<MaskedEntry[]> {
   let info;
   try {
     info = await lstat(path);
   } catch {
-    return null;
+    return [];
   }
-  if (!info.isSymbolicLink()) return { path, directory: info.isDirectory() };
+  if (!info.isSymbolicLink()) return [{ path, directory: info.isDirectory() }];
   let target: string;
   let targetInfo;
   try {
     target = await realpath(path);
     targetInfo = await stat(target);
+    if (targetInfo.isDirectory() && withinPath(await realpath(dirname(path)), target)) return [];
   } catch {
-    return null;
+    return [];
   }
-  if (!mountedRoots.some((root) => withinPath(target, root))) return null;
-  return { path, directory: targetInfo.isDirectory() };
+  if (mountedRoots.some(({ real }) => withinPath(real, target))) return [];
+  const entries: MaskedEntry[] = [];
+  for (const { raw, real } of mountedRoots) {
+    if (!withinPath(target, real)) continue;
+    const rel = relative(real, target);
+    if (!rel) continue;
+    entries.push({ path: join(raw, rel), directory: targetInfo.isDirectory() });
+  }
+  return entries;
 }
 
 /** Existing entries below a directory whose name is protected. bwrap has no name rules, so
@@ -74,7 +86,7 @@ async function protectedEntries(
   directory: string,
   pattern: RegExp,
   skip: string,
-  mountedRoots: readonly string[]
+  mountedRoots: readonly MountedRoot[]
 ) {
   const found: MaskedEntry[] = [];
   const walk = async (path: string): Promise<void> => {
@@ -89,8 +101,7 @@ async function protectedEntries(
       if (child === skip) continue;
       if (pattern.test(entry.name)) {
         if (entry.isSymbolicLink()) {
-          const resolved = await resolveMaskedEntry(child, mountedRoots);
-          if (resolved) found.push(resolved);
+          found.push(...(await resolveMaskedEntries(child, mountedRoots)));
         } else {
           found.push({ path: child, directory: entry.isDirectory() });
         }
@@ -152,16 +163,25 @@ export async function bubblewrapArguments(input: {
   const pattern = new RegExp('^(' + grant.protectedNames.join('|') + ')$', 'i');
   const git = join(grant.root, '.git');
   const rawRoots = [grant.root, ...grant.directories.map((d) => d.path)];
-  const mountedRoots = await Promise.all(rawRoots.map((root) => realpath(root).catch(() => root)));
-  const masked = new Set<string>();
-  const mask = (entry: MaskedEntry | null) => {
-    if (!entry || masked.has(entry.path)) return;
-    masked.add(entry.path);
-    args.push('--ro-bind', join(denied, entry.directory ? 'directory' : 'file'), entry.path);
-  };
+  const mountedRoots: MountedRoot[] = await Promise.all(
+    rawRoots.map(async (raw) => ({ raw, real: await realpath(raw).catch(() => raw) }))
+  );
+  const candidates: MaskedEntry[] = [];
   for (const directory of rawRoots)
-    for (const entry of await protectedEntries(directory, pattern, git, mountedRoots)) mask(entry);
-  if (grant.repositoryMetadata === 'protected') mask(await resolveMaskedEntry(git, mountedRoots));
+    candidates.push(...(await protectedEntries(directory, pattern, git, mountedRoots)));
+  if (grant.repositoryMetadata === 'protected')
+    candidates.push(...(await resolveMaskedEntries(git, mountedRoots)));
+  // Emit shortest paths first so directory masks prune all descendant mounts
+  // regardless of filesystem enumeration order.
+  candidates.sort((a, b) => a.path.length - b.path.length || a.path.localeCompare(b.path));
+  const masked = new Set<string>();
+  const maskedDirs: string[] = [];
+  for (const entry of candidates) {
+    if (masked.has(entry.path) || maskedDirs.some((dir) => withinPath(entry.path, dir))) continue;
+    masked.add(entry.path);
+    if (entry.directory) maskedDirs.push(entry.path);
+    args.push('--ro-bind', join(denied, entry.directory ? 'directory' : 'file'), entry.path);
+  }
   const env = { ...input.env };
   let argv = input.argv;
   if (input.proxyPort !== undefined) {
