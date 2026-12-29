@@ -90,7 +90,7 @@ function parse<T>(
 ): T | undefined {
   const parsed = schema.safeParse(body);
   if (!parsed.success || parsed.data === undefined) {
-    reply.code(400).send(invalid(request, 'Request body failed schema validation'));
+    reply.code(400).send(invalid(request, '请求正文未通过结构校验。'));
     return undefined;
   }
   // H09 envelope gate (D batch, §9.3): absent protocolVersion means v1 — the

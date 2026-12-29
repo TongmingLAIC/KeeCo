@@ -168,7 +168,7 @@ export function registerDelegationTransportRoutes(
   app.post('/api/v1/delegation-orders', async (request, reply) => {
     const parsed = delegationReceiveOrderRequestSchema.safeParse(request.body);
     if (!parsed.success) {
-      reply.code(400).send(errorBody('INVALID_REQUEST', 'Invalid delegation order request'));
+      reply.code(400).send(errorBody('INVALID_REQUEST', '委派订单请求无效。'));
       return reply;
     }
     // H09: version check precedes everything — an unlisted version gets the
@@ -188,9 +188,7 @@ export function registerDelegationTransportRoutes(
     const caller = await resolveCaller(request, parsed.data.tenantId);
     if (callerError(reply, caller)) return reply;
     if (parsed.data.tenantId !== caller.tenantId) {
-      reply
-        .code(403)
-        .send(errorBody('delegation_scope_mismatch', 'Delegation tenant is not the caller'));
+      reply.code(403).send(errorBody('delegation_scope_mismatch', '委派租户不属于当前调用方。'));
       return reply;
     }
     const result = await options.service.receiveOrder(
@@ -212,7 +210,7 @@ export function registerDelegationTransportRoutes(
     const orderKey = (request.params as { orderKey: string }).orderKey;
     const parsed = delegationReceiveCancelRequestSchema.safeParse(request.body);
     if (!parsed.success) {
-      reply.code(400).send(errorBody('INVALID_REQUEST', 'Invalid delegation cancel request'));
+      reply.code(400).send(errorBody('INVALID_REQUEST', '委派取消请求无效。'));
       return reply;
     }
     if (
@@ -228,17 +226,13 @@ export function registerDelegationTransportRoutes(
       return reply;
     }
     if (parsed.data.orderKey !== orderKey) {
-      reply
-        .code(400)
-        .send(errorBody('INVALID_REQUEST', 'Cancel body and path name different orders'));
+      reply.code(400).send(errorBody('INVALID_REQUEST', '取消请求的正文与路径指定了不同订单。'));
       return reply;
     }
     const caller = await resolveCaller(request, parsed.data.tenantId);
     if (callerError(reply, caller)) return reply;
     if (parsed.data.tenantId !== caller.tenantId) {
-      reply
-        .code(403)
-        .send(errorBody('delegation_scope_mismatch', 'Delegation tenant is not the caller'));
+      reply.code(403).send(errorBody('delegation_scope_mismatch', '委派租户不属于当前调用方。'));
       return reply;
     }
     // R17/R05: barrier first, facts second — the facade's outcome is the wire
@@ -248,7 +242,7 @@ export function registerDelegationTransportRoutes(
       orderKey
     );
     if (outcome.outcome === 'unknown_order') {
-      reply.code(404).send(errorBody('delegation_order_not_found', 'No such delegation order'));
+      reply.code(404).send(errorBody('delegation_order_not_found', '未找到该委派订单。'));
       return reply;
     }
     return outcome;
@@ -258,7 +252,7 @@ export function registerDelegationTransportRoutes(
     const orderKey = (request.params as { orderKey: string }).orderKey;
     const parsed = delegationRenewRequestSchema.safeParse(request.body);
     if (!parsed.success) {
-      reply.code(400).send(errorBody('INVALID_REQUEST', 'Invalid delegation renewal request'));
+      reply.code(400).send(errorBody('INVALID_REQUEST', '委派续期请求无效。'));
       return reply;
     }
     if (
@@ -274,17 +268,13 @@ export function registerDelegationTransportRoutes(
       return reply;
     }
     if (parsed.data.orderKey !== orderKey) {
-      reply
-        .code(400)
-        .send(errorBody('INVALID_REQUEST', 'Renewal body and path name different orders'));
+      reply.code(400).send(errorBody('INVALID_REQUEST', '续期请求的正文与路径指定了不同订单。'));
       return reply;
     }
     const caller = await resolveCaller(request, parsed.data.tenantId);
     if (callerError(reply, caller)) return reply;
     if (parsed.data.tenantId !== caller.tenantId) {
-      reply
-        .code(403)
-        .send(errorBody('delegation_scope_mismatch', 'Delegation tenant is not the caller'));
+      reply.code(403).send(errorBody('delegation_scope_mismatch', '委派租户不属于当前调用方。'));
       return reply;
     }
     // R15: applied/replay/conflict and the non-existence rejections are all
@@ -297,7 +287,7 @@ export function registerDelegationTransportRoutes(
       requestedAt: parsed.data.requestedAt
     });
     if (outcome.outcome === 'rejected' && outcome.reason === 'unknown_order') {
-      reply.code(404).send(errorBody('delegation_order_not_found', 'No such delegation order'));
+      reply.code(404).send(errorBody('delegation_order_not_found', '未找到该委派订单。'));
       return reply;
     }
     return outcome;
@@ -309,7 +299,7 @@ export function registerDelegationTransportRoutes(
     if (callerError(reply, caller)) return reply;
     const receipt = await options.service.readReceipt(caller.tenantId, orderKey);
     if (!receipt) {
-      reply.code(404).send(errorBody('delegation_order_not_found', 'No such delegation order'));
+      reply.code(404).send(errorBody('delegation_order_not_found', '未找到该委派订单。'));
       return reply;
     }
     return { receipt };
@@ -336,7 +326,7 @@ export function registerDelegationTransportRoutes(
 
 export class DelegationVersionUnsupportedError extends Error {
   constructor(readonly supported: readonly number[]) {
-    super(`Target supports delegation protocol versions: ${supported.join(', ')}`);
+    super(`目标支持的委派协议版本：${supported.join(', ')}`);
     this.name = 'DelegationVersionUnsupportedError';
   }
 }
@@ -408,9 +398,7 @@ export function createHttpDelegationTransport(
         throw new DelegationTransportError(
           0,
           'delegation_credential_unavailable',
-          `Delegation credential lookup failed: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
+          `委派凭据查找失败：${error instanceof Error ? error.message : String(error)}`,
           // The typed source error (A02's DeviceTrustError carries
           // OUTBOUND_SECRETS_UNAVAILABLE / OUTBOUND_CREDENTIAL_UNREADABLE /
           // OUTBOUND_CREDENTIAL_UNSEALED) travels as `cause` so operators and
@@ -423,7 +411,7 @@ export function createHttpDelegationTransport(
         throw new DelegationTransportError(
           0,
           'delegation_credential_unavailable',
-          `No usable delegation credential: ${outcome.reason}`
+          `没有可用的委派凭据：${outcome.reason}`
         );
       }
       headers.set('authorization', `Bearer ${outcome.deviceKey}`);
@@ -443,7 +431,7 @@ export function createHttpDelegationTransport(
 
   const failTyped = async (response: Response): Promise<never> => {
     let code = 'transport_error';
-    let message = `Delegation transport failed with ${response.status}`;
+    let message = `委派传输失败（状态码 ${response.status}）。`;
     let supported: number[] = [];
     try {
       // ONE body read (a Response answers json() once) carrying every field
@@ -485,7 +473,7 @@ export function createHttpDelegationTransport(
         throw new DelegationTransportError(
           0,
           'delegation_scope_mismatch',
-          'Transport is scoped to a different tenant'
+          '传输范围与当前租户不一致。'
         );
       }
       try {
@@ -514,7 +502,7 @@ export function createHttpDelegationTransport(
         throw new DelegationTransportError(
           0,
           'delegation_scope_mismatch',
-          'Transport is scoped to a different tenant'
+          '传输范围与当前租户不一致。'
         );
       }
       try {
@@ -547,7 +535,7 @@ export function createHttpDelegationTransport(
         throw new DelegationTransportError(
           0,
           'delegation_scope_mismatch',
-          'Transport is scoped to a different tenant'
+          '传输范围与当前租户不一致。'
         );
       }
       try {
@@ -579,7 +567,7 @@ export function createHttpDelegationTransport(
         throw new DelegationTransportError(
           0,
           'delegation_scope_mismatch',
-          'Transport is scoped to a different tenant'
+          '传输范围与当前租户不一致。'
         );
       }
       try {
@@ -609,7 +597,7 @@ export function createHttpDelegationTransport(
         throw new DelegationTransportError(
           0,
           'delegation_scope_mismatch',
-          'Transport is scoped to a different tenant'
+          '传输范围与当前租户不一致。'
         );
       }
       try {
@@ -709,7 +697,7 @@ export function createDelegationTargetResolver(
         throw new DelegationTransportError(
           0,
           'delegation_scope_mismatch',
-          'Caller is outside this host account'
+          '调用方不在本主机账号范围内。'
         );
       }
       return endpoint.tenantId;

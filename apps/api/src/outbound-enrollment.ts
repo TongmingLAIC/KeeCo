@@ -126,7 +126,7 @@ function assertCanonicalInstant(
     throw new OutboundEnrollmentError(
       'outbound_pairing_protocol_invalid',
       502,
-      `The target answered a ${field} without an unambiguous instant; refusing before any durable write`,
+      `目标返回的 ${field} 不是明确的时间点；在任何持久化写入前拒绝。`,
       facts
     );
 }
@@ -153,7 +153,7 @@ function scopeTenant(targetScope: string): string {
   throw new OutboundEnrollmentError(
     'outbound_enrollment_scope_unsupported',
     400,
-    'Only cloud:<tenantId> scopes are enrollable through pairing'
+    '只能通过配对注册 cloud:<tenantId> 范围的设备。'
   );
 }
 
@@ -168,23 +168,23 @@ function normalizeTargetBaseUrl(value: string): string {
   try {
     url = new URL(value);
   } catch {
+    throw new OutboundEnrollmentError('ENDPOINT_INVALID', 400, 'targetBaseUrl 必须是绝对地址。');
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:')
     throw new OutboundEnrollmentError(
       'ENDPOINT_INVALID',
       400,
-      'targetBaseUrl must be an absolute URL'
+      'targetBaseUrl 必须是 http(s) 地址。'
     );
-  }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:')
-    throw new OutboundEnrollmentError('ENDPOINT_INVALID', 400, 'targetBaseUrl must be http(s)');
   if (!url.hostname || url.username || url.password || url.search || url.hash)
     throw new OutboundEnrollmentError(
       'ENDPOINT_INVALID',
       400,
-      'targetBaseUrl must carry a host and no credentials or query'
+      'targetBaseUrl 必须包含主机名，且不能带凭据或查询串。'
     );
   const normalized = url.toString();
   if (normalized.length > 2048)
-    throw new OutboundEnrollmentError('ENDPOINT_INVALID', 400, 'targetBaseUrl is too long');
+    throw new OutboundEnrollmentError('ENDPOINT_INVALID', 400, 'targetBaseUrl 过长。');
   return normalized;
 }
 
@@ -253,12 +253,12 @@ export function registerOutboundEnrollmentRoutes(
         throw new OutboundEnrollmentError(
           'outbound_target_timeout',
           504,
-          'The target did not answer within the enrollment timeout'
+          '目标未在注册超时时间内响应。'
         );
       throw new OutboundEnrollmentError(
         'outbound_target_unreachable',
         502,
-        `The target could not be reached: ${error instanceof Error ? error.message : String(error)}`
+        `无法连接目标：${error instanceof Error ? error.message : String(error)}`
       );
     } finally {
       clearTimeout(timer);
@@ -272,7 +272,7 @@ export function registerOutboundEnrollmentRoutes(
    */
   const refuseAnswered = async (response: Response): Promise<never> => {
     let code = 'outbound_target_refused';
-    let message = `The target answered ${response.status}`;
+    let message = `目标返回状态码 ${response.status}。`;
     try {
       const body = (await response.json()) as {
         error?: { code?: unknown; message?: unknown };
@@ -308,9 +308,7 @@ export function registerOutboundEnrollmentRoutes(
     await deps.requireActive?.(request);
     const parsed = enrollRequestSchema.safeParse(request.body);
     if (!parsed.success)
-      return reply
-        .code(400)
-        .send(invalid(request.id, 'INVALID_REQUEST', 'Invalid enrollment body'));
+      return reply.code(400).send(invalid(request.id, 'INVALID_REQUEST', '注册请求正文无效。'));
     const { targetScope, targetBaseUrl, code } = parsed.data;
     try {
       const expectedTenant = scopeTenant(targetScope);
@@ -333,7 +331,7 @@ export function registerOutboundEnrollmentRoutes(
         throw new OutboundEnrollmentError(
           'outbound_pairing_protocol_invalid',
           502,
-          'The target answered a pairing payload this host cannot verify'
+          '目标返回的配对响应无法通过本主机校验。'
         );
       // Tenant binding BEFORE any durable write: a credential learned from a
       // target that is not the scope's tenant is never stored — the sealed
@@ -343,7 +341,7 @@ export function registerOutboundEnrollmentRoutes(
         throw new OutboundEnrollmentError(
           'outbound_enrollment_tenant_mismatch',
           409,
-          'The target paired this device into a different tenant than the enrollment scope names',
+          '目标把本设备配对到了与注册范围不同的租户。',
           { remoteConsumed: true, enrolled: false }
         );
       assertCanonicalInstant(consumed.data.expiresAt, 'credential expiry', {
@@ -373,7 +371,7 @@ export function registerOutboundEnrollmentRoutes(
           throw new OutboundEnrollmentError(
             error.code,
             error.statusCode,
-            `Pairing succeeded at the target but the local enrollment was not saved: ${error.message}`,
+            `目标端配对成功，但本地注册未保存：${error.message}`,
             { remoteConsumed: true, enrolled: false, recovery: 'issue a new pairing invitation' }
           );
         throw error;
@@ -387,7 +385,7 @@ export function registerOutboundEnrollmentRoutes(
     await deps.requireActive?.(request);
     const parsed = rotateRequestSchema.safeParse(request.body);
     if (!parsed.success)
-      return reply.code(400).send(invalid(request.id, 'INVALID_REQUEST', 'Invalid rotation body'));
+      return reply.code(400).send(invalid(request.id, 'INVALID_REQUEST', '轮换请求正文无效。'));
     const { targetScope } = parsed.data;
     try {
       const current = await deps.credentials.outboundCredentialOf(targetScope);
@@ -395,7 +393,7 @@ export function registerOutboundEnrollmentRoutes(
         throw new OutboundEnrollmentError(
           'outbound_enrollment_missing',
           404,
-          'No outbound enrollment exists for this scope'
+          '该范围尚无出站注册记录。'
         );
       if (current.kind !== 'ok')
         throw new OutboundEnrollmentError('outbound_credential_unavailable', 409, current.reason);
@@ -421,7 +419,7 @@ export function registerOutboundEnrollmentRoutes(
         throw new OutboundEnrollmentError(
           'outbound_pairing_protocol_invalid',
           502,
-          'The target answered a rotation payload this host cannot verify'
+          '目标返回的轮换响应无法通过本主机校验。'
         );
       // The target's generation is its own counter: rotation must advance it
       // by exactly one. A regression would let a stale key overwrite a newer
@@ -430,7 +428,7 @@ export function registerOutboundEnrollmentRoutes(
         throw new OutboundEnrollmentError(
           'outbound_rotation_invalid',
           502,
-          'The target answered a generation that does not advance the enrollment',
+          '目标返回的代数未能推进本次注册。',
           { remoteRotated: true, rotationPersisted: false }
         );
       assertCanonicalInstant(rotated.data.expiresAt, 'rotated credential expiry', {
@@ -456,7 +454,7 @@ export function registerOutboundEnrollmentRoutes(
           throw new OutboundEnrollmentError(
             error.code,
             error.statusCode,
-            `The target rotated the credential but the local enrollment was not updated: ${error.message}`,
+            `目标端已轮换凭据，但本地注册未更新：${error.message}`,
             { remoteRotated: true, rotationPersisted: false, recovery: 'revoke and re-enroll' }
           );
         throw error;
@@ -470,9 +468,7 @@ export function registerOutboundEnrollmentRoutes(
     await deps.requireActive?.(request);
     const parsed = rotateRequestSchema.safeParse(request.body);
     if (!parsed.success)
-      return reply
-        .code(400)
-        .send(invalid(request.id, 'INVALID_REQUEST', 'Invalid revocation body'));
+      return reply.code(400).send(invalid(request.id, 'INVALID_REQUEST', '撤销请求正文无效。'));
     try {
       // Operator revocation is local and idempotent by the port's contract:
       // the row and its sealed key are gone, audit rows remain. The target

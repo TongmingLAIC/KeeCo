@@ -122,11 +122,20 @@ import {
   decodeCodeArchive,
   stripCodeArchivePackage
 } from '@keeco/plugin-platform/composition';
-import { directoryStorage } from '@keeco/identity';
+import { DeviceTrustError, directoryStorage } from '@keeco/identity';
 import { parsePluginPackageMetadata } from '@keeco/contracts';
 import { composeToolCatalog } from '../packages/plugins/src/modules/catalog.js';
 import { runOfficeCompute } from '../packages/office/src/compute.js';
 import { customMcpSupply } from '../apps/api/src/custom-mcp-connector.js';
+import { registerArtifactRoutes } from '../apps/api/src/artifacts.js';
+import { registerConnectionTransportRoutes } from '../apps/api/src/connection-transport.js';
+import { registerDelegationViewRoutes } from '../apps/api/src/delegation-view.js';
+import {
+  createDelegationTargetResolver,
+  createHttpDelegationTransport,
+  registerDelegationTransportRoutes
+} from '../apps/api/src/delegation-transport.js';
+import { registerOutboundEnrollmentRoutes } from '../apps/api/src/outbound-enrollment.js';
 import { DesktopAgentRpc } from '../packages/plugins/src/modules/external-agents/desktop-rpc.js';
 import { transactionScope } from '../packages/storage/src/engine.js';
 import { runtimeGraph } from '../packages/plugin-platform/src/runtime-capabilities.js';
@@ -9620,5 +9629,538 @@ describe('localized remaining module messages', () => {
     );
     await expect(leaked.query('SELECT 1')).rejects.toThrow('事务已结束。');
     expect(() => new Context().effect(() => 123 as never)).toThrow('效果无效。');
+  });
+
+  it('localizes delegation transport and read-view route refusals', async () => {
+    const service = {
+      receiveOrder: vi.fn(async () => ({ kind: 'created', receipt: {} })),
+      receiveCancel: vi.fn(async () => ({ outcome: 'unknown_order' })),
+      renew: vi.fn(async () => ({
+        outcome: 'rejected',
+        reason: 'unknown_order',
+        receipt: null
+      })),
+      readReceipt: vi.fn(async () => null),
+      readResult: vi.fn(async () => null)
+    };
+    const app = makeApp();
+    registerDelegationTransportRoutes(app, {
+      service: service as never,
+      resolvePrincipal: () => ({ tenantId: 'tenant-a' })
+    });
+    const identity = {
+      orderKey: 'order-1',
+      initiatorScope: 'cloud:tenant-a',
+      initiatorSeq: 1,
+      orderDigest: 'digest'
+    };
+    const payload = {
+      taskPrompt: 'task',
+      resultSchema: {},
+      context: {},
+      authorityCeiling: null,
+      hardDeadline: 1,
+      budgetReference: null,
+      materials: null,
+      materialsDigest: null,
+      sessionRef: 'session-1',
+      delegationRef: 'delegation-1'
+    };
+    const order = { protocolVersion: 1, tenantId: 'tenant-a', identity, payload };
+
+    const invalidOrder = await app.inject({
+      method: 'POST',
+      url: '/api/v1/delegation-orders',
+      payload: {}
+    });
+    expect(invalidOrder.statusCode).toBe(400);
+    assertChineseError(invalidOrder.json(), 'INVALID_REQUEST');
+    expect(invalidOrder.json().error.message).toBe('委派订单请求无效。');
+
+    const foreignOrder = await app.inject({
+      method: 'POST',
+      url: '/api/v1/delegation-orders',
+      payload: { ...order, tenantId: 'tenant-b' }
+    });
+    expect(foreignOrder.statusCode).toBe(403);
+    assertChineseError(foreignOrder.json(), 'delegation_scope_mismatch');
+    expect(foreignOrder.json().error.message).toBe('委派租户不属于当前调用方。');
+
+    const invalidCancel = await app.inject({
+      method: 'POST',
+      url: '/api/v1/delegation-orders/order-1/cancel',
+      payload: {}
+    });
+    expect(invalidCancel.statusCode).toBe(400);
+    assertChineseError(invalidCancel.json(), 'INVALID_REQUEST');
+    expect(invalidCancel.json().error.message).toBe('委派取消请求无效。');
+
+    const mismatchedCancel = await app.inject({
+      method: 'POST',
+      url: '/api/v1/delegation-orders/order-1/cancel',
+      payload: { protocolVersion: 1, tenantId: 'tenant-a', orderKey: 'order-2' }
+    });
+    expect(mismatchedCancel.statusCode).toBe(400);
+    assertChineseError(mismatchedCancel.json(), 'INVALID_REQUEST');
+    expect(mismatchedCancel.json().error.message).toBe('取消请求的正文与路径指定了不同订单。');
+
+    const foreignCancel = await app.inject({
+      method: 'POST',
+      url: '/api/v1/delegation-orders/order-1/cancel',
+      payload: { protocolVersion: 1, tenantId: 'tenant-b', orderKey: 'order-1' }
+    });
+    expect(foreignCancel.statusCode).toBe(403);
+    assertChineseError(foreignCancel.json(), 'delegation_scope_mismatch');
+
+    const unknownCancel = await app.inject({
+      method: 'POST',
+      url: '/api/v1/delegation-orders/order-1/cancel',
+      payload: { protocolVersion: 1, tenantId: 'tenant-a', orderKey: 'order-1' }
+    });
+    expect(unknownCancel.statusCode).toBe(404);
+    assertChineseError(unknownCancel.json(), 'delegation_order_not_found');
+    expect(unknownCancel.json().error.message).toBe('未找到该委派订单。');
+
+    const invalidRenew = await app.inject({
+      method: 'POST',
+      url: '/api/v1/delegation-orders/order-1/renew',
+      payload: {}
+    });
+    expect(invalidRenew.statusCode).toBe(400);
+    assertChineseError(invalidRenew.json(), 'INVALID_REQUEST');
+    expect(invalidRenew.json().error.message).toBe('委派续期请求无效。');
+
+    const renewBody = {
+      protocolVersion: 1,
+      tenantId: 'tenant-a',
+      orderKey: 'order-1',
+      renewalSeq: 1,
+      extendedDeadline: 2,
+      requestedAt: 3
+    };
+    const mismatchedRenew = await app.inject({
+      method: 'POST',
+      url: '/api/v1/delegation-orders/order-1/renew',
+      payload: { ...renewBody, orderKey: 'order-2' }
+    });
+    expect(mismatchedRenew.statusCode).toBe(400);
+    assertChineseError(mismatchedRenew.json(), 'INVALID_REQUEST');
+    expect(mismatchedRenew.json().error.message).toBe('续期请求的正文与路径指定了不同订单。');
+
+    const foreignRenew = await app.inject({
+      method: 'POST',
+      url: '/api/v1/delegation-orders/order-1/renew',
+      payload: { ...renewBody, tenantId: 'tenant-b' }
+    });
+    expect(foreignRenew.statusCode).toBe(403);
+    assertChineseError(foreignRenew.json(), 'delegation_scope_mismatch');
+
+    const unknownRenew = await app.inject({
+      method: 'POST',
+      url: '/api/v1/delegation-orders/order-1/renew',
+      payload: renewBody
+    });
+    expect(unknownRenew.statusCode).toBe(404);
+    assertChineseError(unknownRenew.json(), 'delegation_order_not_found');
+
+    const missingReceipt = await app.inject({
+      method: 'GET',
+      url: '/api/v1/delegation-orders/order-1/receipt'
+    });
+    expect(missingReceipt.statusCode).toBe(404);
+    assertChineseError(missingReceipt.json(), 'delegation_order_not_found');
+
+    const anonymousApp = makeApp();
+    registerDelegationTransportRoutes(anonymousApp, {
+      service: service as never,
+      resolvePrincipal: () => {
+        throw new Error('no session');
+      }
+    });
+    const anonymous = await anonymousApp.inject({
+      method: 'GET',
+      url: '/api/v1/delegation-orders/order-1/receipt'
+    });
+    expect(anonymous.statusCode).toBe(401);
+    assertChineseError(anonymous.json(), 'delegation_authentication_required');
+    expect(anonymous.json().error.message).toBe('缺少已认证的委派主体。');
+
+    const views = makeApp();
+    registerDelegationViewRoutes(views, {
+      readDeps: {
+        delegations: {
+          listOpenDelegations: async () => [],
+          listRecentDelegations: async () => []
+        },
+        outbox: { getOrderByDelegation: async () => null }
+      } as never,
+      usage: { adjustmentFor: async () => ({}) } as never,
+      resolvePrincipal: () => ({ tenantId: 'tenant-a' })
+    });
+    const badDelegations = await views.inject({
+      method: 'GET',
+      url: '/api/v1/delegations?limit=999'
+    });
+    expect(badDelegations.statusCode).toBe(400);
+    assertChineseError(badDelegations.json(), 'INVALID_REQUEST');
+    expect(badDelegations.json().error.message).toBe('委派视图查询无效。');
+    const badBudget = await views.inject({ method: 'GET', url: '/api/v1/delegation-budget' });
+    expect(badBudget.statusCode).toBe(400);
+    assertChineseError(badBudget.json(), 'INVALID_REQUEST');
+  });
+
+  it('localizes initiator delegation transport and target resolver failures', async () => {
+    const identity = {
+      orderKey: 'order-1',
+      initiatorScope: 'cloud:tenant-a',
+      initiatorSeq: 1,
+      orderDigest: 'digest'
+    };
+    const payload = {
+      taskPrompt: 'task',
+      resultSchema: {},
+      context: {},
+      authorityCeiling: null,
+      hardDeadline: 1,
+      budgetReference: null,
+      materials: null,
+      materialsDigest: null,
+      sessionRef: 'session-1',
+      delegationRef: 'delegation-1'
+    };
+    const okFetch = (async () => new Response('{}', { status: 200 })) as never;
+    const transport = createHttpDelegationTransport({
+      baseUrl: 'https://target.example',
+      tenantId: 'tenant-a',
+      fetchImpl: (async () => new Response('boom', { status: 500 })) as never
+    });
+    await expect(transport.receiveOrder('tenant-b', identity, payload)).rejects.toMatchObject({
+      code: 'delegation_scope_mismatch',
+      message: '传输范围与当前租户不一致。'
+    });
+    await expect(transport.receiveOrder('tenant-a', identity, payload)).rejects.toMatchObject({
+      code: 'transport_error',
+      message: '委派传输失败（状态码 500）。'
+    });
+    const failingCredential = createHttpDelegationTransport({
+      baseUrl: 'https://target.example',
+      tenantId: 'tenant-a',
+      fetchImpl: okFetch,
+      credential: {
+        credential: async () => {
+          throw new Error('vault locked');
+        }
+      }
+    });
+    await expect(
+      failingCredential.receiveOrder('tenant-a', identity, payload)
+    ).rejects.toMatchObject({
+      code: 'delegation_credential_unavailable',
+      message: '委派凭据查找失败：vault locked'
+    });
+    const missingCredential = createHttpDelegationTransport({
+      baseUrl: 'https://target.example',
+      tenantId: 'tenant-a',
+      fetchImpl: okFetch,
+      credential: { credential: async () => ({ kind: 'unavailable', reason: 'no_device_key' }) }
+    });
+    await expect(
+      missingCredential.receiveOrder('tenant-a', identity, payload)
+    ).rejects.toMatchObject({
+      code: 'delegation_credential_unavailable',
+      message: '没有可用的委派凭据：no_device_key'
+    });
+    const unsupported = createHttpDelegationTransport({
+      baseUrl: 'https://target.example',
+      tenantId: 'tenant-a',
+      fetchImpl: (async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: 'delegation_version_unsupported',
+              message: 'x',
+              supportedProtocolVersions: [2, 3]
+            }
+          }),
+          { status: 400, headers: { 'content-type': 'application/json' } }
+        )) as never
+    });
+    await expect(unsupported.receiveOrder('tenant-a', identity, payload)).rejects.toThrow(
+      '目标支持的委派协议版本：2, 3'
+    );
+    const resolver = createDelegationTargetResolver(
+      { resolve: async () => ({ baseUrl: 'https://target.example', tenantId: 'tenant-target' }) },
+      { fetchImpl: okFetch, resolveSourceTenant: async () => 'tenant-home' }
+    );
+    await expect(
+      resolver('cloud:tenant-target').receiveOrder('tenant-foreign', identity, payload)
+    ).rejects.toMatchObject({
+      code: 'delegation_scope_mismatch',
+      message: '调用方不在本主机账号范围内。'
+    });
+  });
+
+  it('localizes connection transport schema refusals', async () => {
+    const app = makeApp();
+    registerConnectionTransportRoutes(app, {
+      connections: { managementPort: () => ({}) } as never,
+      readToken: () => 'session-token'
+    });
+    for (const url of [
+      '/api/v1/connectors/devices/pairing/invitations',
+      '/api/v1/connectors/devices/pairing/consume',
+      '/api/v1/connectors/devices/credentials/status',
+      '/api/v1/connectors/devices/lease'
+    ]) {
+      const response = await app.inject({ method: 'POST', url, payload: {} });
+      expect(response.statusCode).toBe(400);
+      assertChineseError(response.json(), 'INVALID_REQUEST');
+      expect(response.json().error.message).toBe('请求正文未通过结构校验。');
+    }
+  });
+
+  it('localizes artifact upload validation refusals', async () => {
+    const app = makeApp();
+    registerArtifactRoutes(app, {
+      service: { put: vi.fn() } as never,
+      resolveActor: () => ({ tenantId: 'tenant-a', userId: 'user-1' })
+    });
+    const missingName = await app.inject({
+      method: 'POST',
+      url: '/api/v1/artifacts',
+      headers: { 'content-type': 'application/octet-stream' },
+      payload: Buffer.from('bytes')
+    });
+    expect(missingName.statusCode).toBe(400);
+    assertChineseError(missingName.json(), 'artifact_invalid');
+    expect(missingName.json().error.message).toBe('需要提供 x-artifact-name 请求头。');
+
+    const missingBody = await app.inject({
+      method: 'POST',
+      url: '/api/v1/artifacts',
+      headers: { 'x-artifact-name': 'n.bin' }
+    });
+    expect(missingBody.statusCode).toBe(400);
+    assertChineseError(missingBody.json(), 'artifact_invalid');
+    expect(missingBody.json().error.message).toBe('请求正文不能为空。');
+  });
+
+  it('localizes outbound enrollment route failures', async () => {
+    let lookup: unknown = null;
+    let response = (): Response => new Response('{}', { status: 200 });
+    const json = (body: unknown) =>
+      new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      });
+    const fetchImpl = (async () => response()) as never;
+    const credentials = {
+      recordOutboundCredential: vi.fn(async (input: Record<string, unknown>) => ({
+        ...input,
+        expiresAt: null,
+        learnedAt: 1,
+        updatedAt: 1
+      })),
+      rotateOutboundCredential: vi.fn(async (input: Record<string, unknown>) => ({
+        ...input,
+        expiresAt: null,
+        learnedAt: 1,
+        updatedAt: 1
+      })),
+      forgetOutboundCredential: vi.fn(async () => undefined),
+      outboundCredentialOf: vi.fn(async () => lookup)
+    };
+    const app = makeApp();
+    registerOutboundEnrollmentRoutes(app, {
+      credentials: credentials as never,
+      localOrigin: 'http://127.0.0.1:4310',
+      fetchImpl,
+      timeoutMs: 2_000
+    });
+    for (const [url, message] of [
+      ['/api/v1/connectors/devices/enrollments', '注册请求正文无效。'],
+      ['/api/v1/connectors/devices/enrollments/rotate', '轮换请求正文无效。'],
+      ['/api/v1/connectors/devices/enrollments/revoke', '撤销请求正文无效。']
+    ] as const) {
+      const answer = await app.inject({ method: 'POST', url, payload: {} });
+      expect(answer.statusCode).toBe(400);
+      assertChineseError(answer.json(), 'INVALID_REQUEST');
+      expect(answer.json().error.message).toBe(message);
+    }
+    const enroll = (body: Record<string, unknown>) =>
+      app.inject({ method: 'POST', url: '/api/v1/connectors/devices/enrollments', payload: body });
+    for (const [body, status, code, message] of [
+      [
+        { targetScope: 'device:x', targetBaseUrl: 'https://peer.example', code: 'c' },
+        400,
+        'outbound_enrollment_scope_unsupported',
+        '只能通过配对注册 cloud:<tenantId> 范围的设备。'
+      ],
+      [
+        { targetScope: 'cloud:t', targetBaseUrl: 'not-a-url', code: 'c' },
+        400,
+        'ENDPOINT_INVALID',
+        'targetBaseUrl 必须是绝对地址。'
+      ],
+      [
+        { targetScope: 'cloud:t', targetBaseUrl: 'ftp://peer.example', code: 'c' },
+        400,
+        'ENDPOINT_INVALID',
+        'targetBaseUrl 必须是 http(s) 地址。'
+      ],
+      [
+        { targetScope: 'cloud:t', targetBaseUrl: 'https://user:pass@peer.example', code: 'c' },
+        400,
+        'ENDPOINT_INVALID',
+        'targetBaseUrl 必须包含主机名，且不能带凭据或查询串。'
+      ],
+      [
+        { targetScope: 'cloud:t', targetBaseUrl: `https://${'a'.repeat(2040)}`, code: 'c' },
+        400,
+        'ENDPOINT_INVALID',
+        'targetBaseUrl 过长。'
+      ]
+    ] as const) {
+      const answer = await enroll(body);
+      expect(answer.statusCode).toBe(status);
+      assertChineseError(answer.json(), code);
+      expect(answer.json().error.message).toBe(message);
+    }
+    response = () => {
+      throw new Error('connect ECONNREFUSED');
+    };
+    const unreachable = await enroll({
+      targetScope: 'cloud:t',
+      targetBaseUrl: 'https://peer.example',
+      code: 'c'
+    });
+    expect(unreachable.statusCode).toBe(502);
+    assertChineseError(unreachable.json(), 'outbound_target_unreachable');
+    expect(unreachable.json().error.message).toBe('无法连接目标：connect ECONNREFUSED');
+    response = () => {
+      const error = new Error('aborted');
+      error.name = 'AbortError';
+      throw error;
+    };
+    const timedOut = await enroll({
+      targetScope: 'cloud:t',
+      targetBaseUrl: 'https://peer.example',
+      code: 'c'
+    });
+    expect(timedOut.statusCode).toBe(504);
+    assertChineseError(timedOut.json(), 'outbound_target_timeout');
+    expect(timedOut.json().error.message).toBe('目标未在注册超时时间内响应。');
+    response = () => new Response('no', { status: 500 });
+    const refused = await enroll({
+      targetScope: 'cloud:t',
+      targetBaseUrl: 'https://peer.example',
+      code: 'c'
+    });
+    expect(refused.statusCode).toBe(502);
+    assertChineseError(refused.json(), 'outbound_target_refused');
+    expect(refused.json().error.message).toBe('目标返回状态码 500。');
+    response = () => json({ nonsense: true });
+    const drifted = await enroll({
+      targetScope: 'cloud:t',
+      targetBaseUrl: 'https://peer.example',
+      code: 'c'
+    });
+    expect(drifted.statusCode).toBe(502);
+    assertChineseError(drifted.json(), 'outbound_pairing_protocol_invalid');
+    expect(drifted.json().error.message).toBe('目标返回的配对响应无法通过本主机校验。');
+    response = () =>
+      json({
+        accountId: 'account-t',
+        tenantId: 'tenant-b',
+        deviceId: 'device-t',
+        expiresAt: null,
+        generation: 1
+      });
+    const crossTenant = await enroll({
+      targetScope: 'cloud:tenant-a',
+      targetBaseUrl: 'https://peer.example',
+      code: 'c'
+    });
+    expect(crossTenant.statusCode).toBe(409);
+    assertChineseError(crossTenant.json(), 'outbound_enrollment_tenant_mismatch');
+    expect(crossTenant.json().error.message).toBe('目标把本设备配对到了与注册范围不同的租户。');
+    response = () =>
+      json({
+        accountId: 'account-t',
+        tenantId: 'tenant-a',
+        deviceId: 'device-t',
+        expiresAt: '2026-11-01T00:00:00',
+        generation: 1
+      });
+    const ambiguous = await enroll({
+      targetScope: 'cloud:tenant-a',
+      targetBaseUrl: 'https://peer.example',
+      code: 'c'
+    });
+    expect(ambiguous.statusCode).toBe(502);
+    assertChineseError(ambiguous.json(), 'outbound_pairing_protocol_invalid');
+    expect(ambiguous.json().error.message).toBe(
+      '目标返回的 credential expiry 不是明确的时间点；在任何持久化写入前拒绝。'
+    );
+    response = () =>
+      json({
+        accountId: 'account-t',
+        tenantId: 'tenant-a',
+        deviceId: 'device-t',
+        expiresAt: null,
+        generation: 1
+      });
+    credentials.recordOutboundCredential.mockRejectedValueOnce(
+      new DeviceTrustError('OUTBOUND_SECRETS_UNAVAILABLE')
+    );
+    const unsaved = await enroll({
+      targetScope: 'cloud:tenant-a',
+      targetBaseUrl: 'https://peer.example',
+      code: 'c'
+    });
+    expect(unsaved.statusCode).toBe(403);
+    expect(unsaved.json().error.code).toBe('OUTBOUND_SECRETS_UNAVAILABLE');
+    expect(unsaved.json().error.message).toContain('目标端配对成功，但本地注册未保存：');
+    const rotate = (body: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/connectors/devices/enrollments/rotate',
+        payload: body
+      });
+    const missing = await rotate({ targetScope: 'cloud:tenant-a' });
+    expect(missing.statusCode).toBe(404);
+    assertChineseError(missing.json(), 'outbound_enrollment_missing');
+    expect(missing.json().error.message).toBe('该范围尚无出站注册记录。');
+    lookup = {
+      kind: 'ok',
+      targetScope: 'cloud:tenant-a',
+      deviceKey: 'device-key',
+      generation: 1,
+      expiresAt: null,
+      baseUrl: 'https://peer.example/',
+      targetTenantId: 'tenant-a',
+      learnedAt: 1,
+      updatedAt: 1
+    };
+    response = () => json({ nonsense: true });
+    const driftedRotation = await rotate({ targetScope: 'cloud:tenant-a' });
+    expect(driftedRotation.statusCode).toBe(502);
+    assertChineseError(driftedRotation.json(), 'outbound_pairing_protocol_invalid');
+    expect(driftedRotation.json().error.message).toBe('目标返回的轮换响应无法通过本主机校验。');
+    response = () =>
+      json({ deviceId: 'device-t', generation: 3, retiredGeneration: 1, expiresAt: null });
+    const unadvanced = await rotate({ targetScope: 'cloud:tenant-a' });
+    expect(unadvanced.statusCode).toBe(502);
+    assertChineseError(unadvanced.json(), 'outbound_rotation_invalid');
+    expect(unadvanced.json().error.message).toBe('目标返回的代数未能推进本次注册。');
+    response = () =>
+      json({ deviceId: 'device-t', generation: 2, retiredGeneration: 1, expiresAt: null });
+    credentials.rotateOutboundCredential.mockRejectedValueOnce(
+      new DeviceTrustError('OUTBOUND_CREDENTIAL_CHANGED')
+    );
+    const unupdated = await rotate({ targetScope: 'cloud:tenant-a' });
+    expect(unupdated.statusCode).toBe(403);
+    expect(unupdated.json().error.code).toBe('OUTBOUND_CREDENTIAL_CHANGED');
+    expect(unupdated.json().error.message).toContain('目标端已轮换凭据，但本地注册未更新：');
   });
 });
