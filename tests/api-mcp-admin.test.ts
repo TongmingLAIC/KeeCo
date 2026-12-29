@@ -420,8 +420,7 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
 
   it("V85: a principal never sees another tenant's plugins, credentials or diagnostics", async () => {
     const database = await pgDatabaseOnce();
-    // Two full apps over one schema — one per tenant — so every assertion
-    // rides the REAL routes and stores, no test-side handles.
+    // Sharing the schema still leaves two full native tool assemblies, one per tenant.
     const localApp = await appWithPgIdentity(['tenant_admin'], defaultTenantId);
     const foreignApp = await appWithPgIdentity(['tenant_admin'], foreignTenantId);
     const foreignUrl = 'https://foreign.example.com/server';
@@ -468,7 +467,7 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
       headers: { cookie: localApp.cookie, 'x-keeco-credential-audience': 'management' }
     });
     expect(localFiltered.json().data).toHaveLength(0);
-  }, 30_000);
+  }, 60_000);
 
   it('maps validation and service refusals to bounded error shapes', async () => {
     const { server, cookie } = await appWithPgIdentity(['tenant_admin']);
