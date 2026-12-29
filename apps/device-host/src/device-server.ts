@@ -235,8 +235,7 @@ export class DeviceHostServer {
 
 /** Validates a capabilities declaration against the hard ceilings. */
 export function assertDeviceCapabilities(capabilities: DeviceCapabilities): void {
-  if (capabilities.collect.length === 0)
-    throw new Error('设备宿主必须声明至少一个传感器。');
+  if (capabilities.collect.length === 0) throw new Error('设备宿主必须声明至少一个传感器。');
   const limits: Array<[keyof DeviceCapabilities['limits'], number]> = [
     ['maxCollectWindowMs', DEVICE_CEILINGS.maxCollectWindowMs],
     ['maxSamples', DEVICE_CEILINGS.maxSamples],
