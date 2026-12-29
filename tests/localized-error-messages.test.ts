@@ -2,15 +2,10 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { AppStoreError } from '@keeco/plugin-platform/resources';
-import {
-  IdentityAuthorizationService,
-  ServiceAccountError,
-  ServiceAccountService
-} from '@keeco/identity';
+import { resolve } from 'node:path';
+import { IdentityAuthorizationService, ServiceAccountService } from '@keeco/identity';
 import { openIdentityDirectory } from './helpers/identity-directory.js';
-import { NATIVE_SKILL_PRODUCER, SkillPublicationService } from '@keeco/skills';
+import { NATIVE_SKILL_PRODUCER } from '@keeco/skills';
 import { SkillPublicationSource } from '../packages/plugins/src/modules/skills/publication.js';
 import { ModelPublicationSource } from '../packages/plugins/src/modules/model-routing/publication.js';
 import { checkModelContent } from '../packages/model-gateway/src/model-content-policy.js';
@@ -18,7 +13,6 @@ import {
   currentProviderOrFail,
   validateLogicalModelBinding
 } from '../packages/model-gateway/src/resolver.js';
-import { ProviderHttpError } from '@keeco/model-adapters';
 import { QuotaGuard, createInMemoryRateWindows } from '@keeco/quota';
 import {
   assertExecutableGraphPlan,
@@ -28,9 +22,6 @@ import {
 } from '@keeco/execution-plane';
 import { agentStorePublisher } from '../apps/api/src/agent-store-publication.js';
 import { localModelStoreAuthority } from '../apps/api/src/model-store-authority.js';
-import { SqliteDatabase } from '@keeco/storage';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { Context } from '@keeco/cordis';
 import { MonitorService } from '@keeco/monitor';
 import { ChannelError, ChannelRateLimitError, ChannelRegistry } from '@keeco/channels';
@@ -264,7 +255,6 @@ import {
   ModelCatalogService,
   ModelDescriptorRevisionService,
   ModelPublicationRevisionService,
-  ModelServiceOwner,
   NativeRouteScheduler,
   ProviderCredentialResolver,
   ProviderProbe,
@@ -280,14 +270,12 @@ import {
   listOwnProvidersRoute,
   modelCheckRoute,
   nativeRouteCandidates,
-  openSqliteModelCatalogStore,
   readProtocolRouteGraph,
   readProviderMedia,
   readModelContentPolicy,
   readPublicProviderOutput,
   resolveAuthorizedModel,
   resolveAuthorizedModelById,
-  resolveModelRoute,
   resolveNativeBinding,
   updateOwnModelRoute,
   updateOwnProviderRoute,
@@ -10562,7 +10550,7 @@ describe('localized model gateway publication, identity and runtime messages', (
   const TENANT = 't1';
   const PRINCIPAL = { tenantId: TENANT, userId: 'user-1' };
 
-  function gatewayStack(options: { scopes?: Record<string, unknown> } = {}) {
+  function gatewayStack() {
     const keys = new GatewayKeyService(new InMemoryGatewayApiKeyStore(), {
       now: () => new Date('2026-09-19T00:00:00.000Z')
     });
@@ -10615,7 +10603,7 @@ describe('localized model gateway publication, identity and runtime messages', (
       code: 'gateway_key_invalid',
       message: '未知的网关 API 密钥。'
     });
-    const created = await keys.create({ tenantId: TENANT, name: 'key' });
+    await keys.create({ tenantId: TENANT, name: 'key' });
     await expect(keys.inspect(TENANT, 'missing')).rejects.toMatchObject({
       code: 'gateway_key_not_found',
       message: '未找到网关 API 密钥。'
