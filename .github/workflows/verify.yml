@@ -138,7 +138,20 @@ jobs:
       plan-id: ${{ steps.plan-upload.outputs.artifact-id }}
       plan-attempt: ${{ steps.plan-attempt.outputs.number }}
     steps:
-      - uses: actions/checkout@v4
+      - &seeded-checkout
+        id: seeded
+        name: Checkout verified local cache seed
+        if: github.repository == 'TongmingLAIC/KeeCo' && runner.environment == 'self-hosted'
+        run: |
+          if [ -x /usr/local/bin/keeco-job-cache.sh ]; then
+            /usr/local/bin/keeco-job-cache.sh checkout
+          fi
+      - &fallback-checkout
+        uses: actions/checkout@v4
+        if: steps.seeded.outputs.hit != 'true'
+        with:
+          fetch-depth: 1
+          persist-credentials: false
       - id: node
         uses: actions/setup-node@v4
         with:
@@ -235,7 +248,8 @@ jobs:
     runs-on: ${{ needs.scope.outputs.build-runner || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - *seeded-checkout
+      - *fallback-checkout
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ needs.prepare.outputs.node-version }}
@@ -296,7 +310,8 @@ jobs:
       matrix:
         shard: [1/2, 2/2]
     steps:
-      - uses: actions/checkout@v4
+      - *seeded-checkout
+      - *fallback-checkout
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ needs.prepare.outputs.node-version }}
@@ -317,7 +332,8 @@ jobs:
     runs-on: ${{ needs.scope.outputs.build-runner || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - *seeded-checkout
+      - *fallback-checkout
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ needs.prepare.outputs.node-version }}
@@ -355,7 +371,8 @@ jobs:
           --health-cmd "pg_isready -U keeco -d keeco_test"
           --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
-      - uses: actions/checkout@v4
+      - *seeded-checkout
+      - *fallback-checkout
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ needs.prepare.outputs.node-version }}
@@ -384,6 +401,7 @@ jobs:
       # Without the KLEIN_UPSTREAM_TOKEN secret the toolchain step only prints a notice.
       - uses: astral-sh/setup-uv@v5
         with:
+          version: '0.14.0'
           python-version: '3.12'
           enable-cache: false
       - name: Prepare the upstream toolchain pinned by the Klein lock
