@@ -205,6 +205,7 @@ import {
   createSessionAttachmentReader
 } from '../packages/execution-plane/src/portable.js';
 import { rethrowNativeToolError } from '../packages/execution-plane/src/harness/tools.js';
+import { ToolCallId } from '@keeco/harness/runtime/types';
 import { InMemoryCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
 import {
   ConnectionsService,
@@ -12470,7 +12471,7 @@ describe('localized plugin composition messages', () => {
     expect(() => validateSessionTool('office.use', {})).toThrow('office：必须提供 operation。');
     expect(() => optionalProvider([1, 2], 'cap')).toThrow('重复的提供者：cap');
     expect(optionalProvider([1], 'cap')).toBe(1);
-    const provider = { authorization: () => ({}) };
+    const provider = { authorization: () => ({ apply: () => {} }) };
     expect(() => linkFactory('authorization', [provider, provider])).toThrow(
       '重复的连接链接提供者：authorization'
     );
@@ -12728,9 +12729,14 @@ describe('localized attachment and execution-plane messages', () => {
       {
         understandAttachment: async () => ({
           attachmentId: 'att-1',
+          name: 'scan.pdf',
           contentDigest: digest,
           format: 'pdf',
-          text: 'x'.repeat(30 * 1024)
+          parserVersion: 'test-1',
+          text: 'x'.repeat(30 * 1024),
+          structure: {},
+          coverage: 'complete',
+          target: null
         })
       }
     );
@@ -12753,7 +12759,7 @@ describe('localized attachment and execution-plane messages', () => {
     expect(() => rethrowNativeToolError(uncertain)).toThrow(
       expect.objectContaining({ code: 'EXTERNAL_UNKNOWN' })
     );
-    const unknown = toolResultToReceiptFacts({ callId: 'call-1' }, {
+    const unknown = toolResultToReceiptFacts({ callId: ToolCallId('call-1') }, {
       isError: true,
       error: {
         message: '外部副作用状态未知。',
@@ -12762,7 +12768,7 @@ describe('localized attachment and execution-plane messages', () => {
       content: []
     } as never);
     expect(unknown).toMatchObject({ outcome: 'unknown', externalUnknown: true });
-    const plain = toolResultToReceiptFacts({ callId: 'call-2' }, {
+    const plain = toolResultToReceiptFacts({ callId: ToolCallId('call-2') }, {
       isError: true,
       error: { message: '普通错误' },
       content: []
