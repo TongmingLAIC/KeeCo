@@ -114,12 +114,12 @@ function workflowTaskFailure(error: unknown): { code: string; message: string } 
   if (error instanceof z.ZodError) {
     const violations = error.issues.map((issue) => {
       const path =
-        issue.path.length > 0 ? issue.path.map((part) => String(part)).join('.') : 'arguments';
+        issue.path.length > 0 ? issue.path.map((part) => String(part)).join('.') : '参数';
       return `"${path}" ${issue.message}`;
     });
     return {
       code: 'invalid_tool_input',
-      message: `invalid arguments: ${violations.join('; ')}. Supply correct parameters before retrying.`
+      message: `参数无效：${violations.join('；')}。请修正参数后重试。`
     };
   }
   if (error instanceof WorkflowTaskError) return { code: error.code, message: error.message };
@@ -265,7 +265,9 @@ export class WorkflowTaskTarget implements ExecutionTarget {
       );
       if (!call) throw new WorkflowTaskError('workflow_task_call_invalid', '未找到已派发的调用。');
       // Arguments come from the committed call, not a caller-supplied envelope.
-      const input = workflowTaskToolSchema.parse(toolUserArguments(call.input));
+      const input = workflowTaskToolSchema.parse(toolUserArguments(call.input), {
+        error: z.locales.zhCN().localeError
+      });
       // Depth guard: workflow-lane runs ARE sub-tasks; a sub-task spawning
       // another would be cycle-shaped, so it is refused before any row exists.
       if (run.idempotencyKey.startsWith(WORKFLOW_IDEMPOTENCY_PREFIX))
