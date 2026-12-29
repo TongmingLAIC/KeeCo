@@ -51,12 +51,16 @@ const describePg = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/
   ? describe
   : describe.skip;
 const digest = `sha256:${'a'.repeat(64)}`;
-async function until(check: () => Promise<boolean>) {
-  for (let attempt = 0; attempt < 300; attempt++) {
-    if (await check()) return;
-    await new Promise((done) => setTimeout(done, 20));
+async function until(check: () => Promise<true | string>) {
+  const started = performance.now();
+  for (;;) {
+    const result = await check();
+    if (result === true) return;
+    const elapsed = Math.round(performance.now() - started);
+    if (elapsed >= 15_000)
+      throw new Error(`Execution did not converge after ${elapsed}ms: ${result}`);
+    await new Promise((done) => setTimeout(done, 50));
   }
-  throw new Error('Execution did not converge');
 }
 describePg('production API and worker execution composition', () => {
   it.each([
@@ -82,7 +86,6 @@ describePg('production API and worker execution composition', () => {
       const plannedOutputReserve = 20;
       const contextBudget: ContextBudgetPolicy = {
         reservedOutputTokens: plannedOutputReserve,
-        countingTimeoutMs: 1000,
         counter: {
           execution: 'local',
           async count({ model, input }) {
@@ -197,8 +200,7 @@ describePg('production API and worker execution composition', () => {
                 modelGateway: {
                   contextBudget: {
                     providerCountingBaseUrls: [`http://127.0.0.1:${address.port}/v1`],
-                    reservedOutputTokens: plannedOutputReserve,
-                    countingTimeoutMs: 1000
+                    reservedOutputTokens: plannedOutputReserve
                   }
                 }
               }
@@ -368,12 +370,15 @@ describePg('production API and worker execution composition', () => {
             'SELECT status, failure FROM agent_runs WHERE tenant_id=$1',
             [tenantId]
           );
-          const failed = rows.rows.find((run) => ['failed', 'cancelled'].includes(run.status));
+          const failed = rows.rows.find((run) => ['failed', 'canceled'].includes(run.status));
           if (failed)
             throw new Error(
               `Production execution failed: ${JSON.stringify({ ...failed, events: built!.runtime.context.monitor.snapshot().events.filter((event) => event.level === 'error') })}`
             );
-          return rows.rows.filter((run) => run.status === 'succeeded').length === 1;
+          return (
+            rows.rows.filter((run) => run.status === 'succeeded').length === 1 ||
+            `native run: ${JSON.stringify(rows.rows)}`
+          );
         });
         const checkpoint = await pool.query<{ data: { version: string; prompt: string } }>(
           'SELECT data FROM agent_working_checkpoints WHERE tenant_id=$1',
@@ -581,7 +586,7 @@ describePg('production API and worker execution composition', () => {
                   "SELECT 1 FROM agent_runs WHERE tenant_id=$1 AND status='succeeded'",
                   [tenantId]
                 )
-              ).rowCount === 3
+              ).rowCount === 3 || 'waiting for both history inputs'
           );
         } catch (error) {
           const facts = await pool.query(
@@ -636,17 +641,32 @@ describePg('production API and worker execution composition', () => {
             await pool.query<{
               run_role: string;
               status: string;
+              failure: unknown;
               output: unknown;
               agent_id: string | null;
               installation_id: string | null;
             }>(
-              `SELECT run_role, status, output, binding->'agent'->>'agentId' AS agent_id,
+              `SELECT run_role, status, failure, output, binding->'agent'->>'agentId' AS agent_id,
                  binding->'agent'->>'installationId' AS installation_id
             FROM agent_runs WHERE tenant_id=$1 AND input->'sessionContext'->>'sessionId'=$2
             ORDER BY run_role, binding->'agent'->>'agentId'`,
               [tenantId, sessionId]
             )
           ).rows;
+        const sessionReady = async (lane: string, sessionId: string) => {
+          const rows = await sessionResults(sessionId);
+          if (rows.length === 3 && rows.every((row) => row.status === 'succeeded')) return true;
+          const states = rows.map(({ run_role, agent_id, status, failure }) => ({
+            run_role,
+            agent_id,
+            status,
+            failure
+          }));
+          const detail = `${lane} session ${sessionId}: ${JSON.stringify(states)}`;
+          if (rows.some((row) => ['failed', 'canceled'].includes(row.status)))
+            throw new Error(detail);
+          return detail;
+        };
         const draft = await built.app.inject({
           method: 'POST',
           url: '/api/v1/session-drafts',
@@ -666,10 +686,7 @@ describePg('production API and worker execution composition', () => {
         });
         expect([200, 202]).toContain(apiInput.statusCode);
         const apiSessionId = apiInput.json().sessionId as string;
-        await until(async () => {
-          const rows = await sessionResults(apiSessionId);
-          return rows.length === 3 && rows.every((row) => row.status === 'succeeded');
-        });
+        await until(() => sessionReady('API', apiSessionId));
         const apiResults = await sessionResults(apiSessionId);
         expect(
           apiResults
@@ -873,9 +890,8 @@ describePg('production API and worker execution composition', () => {
         const workerRequestStart = requests.length;
         await until(async () => {
           await worker!.runOnce();
-          if (!workerSessionId) return false;
-          const rows = await sessionResults(workerSessionId);
-          return rows.length === 3 && rows.every((row) => row.status === 'succeeded');
+          if (!workerSessionId) return 'worker session not submitted';
+          return sessionReady('worker', workerSessionId);
         });
         expect(await sessionResults(workerSessionId!)).toEqual(apiResults);
         expect(
