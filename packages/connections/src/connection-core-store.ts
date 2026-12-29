@@ -466,16 +466,13 @@ function validatedAppOwner(
     ) {
       throw new ConnectionCoreError(
         'connection_core_invalid',
-        'personal app requires an explicit owner (kind account|local-owner, UUID v7 id)'
+        '个人应用需要显式所有者（kind 为 account 或 local-owner，id 为 UUID v7）。'
       );
     }
     return { kind: owner.kind, id: owner.id };
   }
   if (owner) {
-    throw new ConnectionCoreError(
-      'connection_core_invalid',
-      'owner is only valid for personal apps'
-    );
+    throw new ConnectionCoreError('connection_core_invalid', '所有者仅适用于个人应用。');
   }
   return null;
 }
@@ -494,14 +491,11 @@ function validatedAppWrite(
   if (input.appType === 'product' && input.tenantId !== null) {
     throw new ConnectionCoreError(
       'connection_core_invalid',
-      'product apps are global: tenantId must be null'
+      '产品应用为全局应用：tenantId 必须为 null。'
     );
   }
   if (input.appType === 'enterprise' && !input.tenantId) {
-    throw new ConnectionCoreError(
-      'connection_core_invalid',
-      'enterprise apps require a non-empty tenantId'
-    );
+    throw new ConnectionCoreError('connection_core_invalid', '企业应用需要非空的 tenantId。');
   }
   return owner;
 }
@@ -907,10 +901,7 @@ const ATTEMPT_COLUMNS = `(id, tenant_id, user_id, initiator_kind, provider_id, p
   lease_until, expires_at, created_at, updated_at, connection_snapshot, method_control)`;
 
 const conflict = () =>
-  new ConnectionCoreError(
-    'connection_core_conflict',
-    'Connection state changed before publication.'
-  );
+  new ConnectionCoreError('connection_core_conflict', '发布前连接状态已变化。');
 
 /** The connection core store of every host; the host supplies the engine. */
 export class SqlConnectionCoreStore implements ConnectionCoreStore {
@@ -991,7 +982,7 @@ export class SqlConnectionCoreStore implements ConnectionCoreStore {
         ]
       );
       if (!updated.rows[0])
-        throw new ConnectionCoreError('connection_core_unavailable', 'app row missing after save');
+        throw new ConnectionCoreError('connection_core_unavailable', '保存后缺少应用记录。');
       return appRow(updated.rows[0]);
     }
     const appId = newEntityId();
@@ -1098,7 +1089,7 @@ export class SqlConnectionCoreStore implements ConnectionCoreStore {
     if (!rows[0])
       throw new ConnectionCoreError(
         'connection_core_conflict',
-        'external account provider or tenant binding changed'
+        '外部账号的提供方或租户绑定已变化。'
       );
     return externalAccountRow(rows[0]);
   }
@@ -1153,8 +1144,7 @@ export class SqlConnectionCoreStore implements ConnectionCoreStore {
     set('external_account_id', patch.externalAccountId);
     if (!sets.length) {
       const existing = await this.connectionOf(connectionId);
-      if (!existing)
-        throw new ConnectionCoreError('connection_core_not_found', 'connection not found');
+      if (!existing) throw new ConnectionCoreError('connection_core_not_found', '未找到该连接。');
       return existing;
     }
     set('updated_at', new Date().toISOString());
@@ -1163,10 +1153,7 @@ export class SqlConnectionCoreStore implements ConnectionCoreStore {
       [...params, connectionId]
     );
     if (!rows[0])
-      throw new ConnectionCoreError(
-        'connection_core_not_found',
-        'connection not found after update'
-      );
+      throw new ConnectionCoreError('connection_core_not_found', '更新后未找到该连接。');
     return connectionRow(rows[0]);
   }
 
@@ -1206,7 +1193,7 @@ export class SqlConnectionCoreStore implements ConnectionCoreStore {
       !Number.isSafeInteger(expectedRevision) ||
       expectedRevision < 1
     )
-      throw new ConnectionCoreError('connection_core_invalid', 'invalid refresh lease');
+      throw new ConnectionCoreError('connection_core_invalid', '刷新租约无效。');
     const now = new Date().toISOString();
     if (!(Date.parse(until) > Date.parse(now))) return null;
     const { rows } = await this.engine.query(
@@ -1286,7 +1273,7 @@ export class SqlConnectionCoreStore implements ConnectionCoreStore {
     until: string
   ): Promise<ConnectionRevocationLease | null> {
     if (!owner || !(Date.parse(until) > Date.parse(now)))
-      throw new ConnectionCoreError('connection_core_invalid', 'invalid revocation lease');
+      throw new ConnectionCoreError('connection_core_invalid', '撤销租约无效。');
     const { rows } = await this.engine.query(
       `UPDATE connections SET revoke_lease_owner=?, revoke_lease_until=?, updated_at=?
         WHERE id=? AND status='revoke_pending'
@@ -1374,10 +1361,7 @@ export class SqlConnectionCoreStore implements ConnectionCoreStore {
       );
     } catch (error) {
       if (error instanceof CommitRefused)
-        throw new ConnectionCoreError(
-          'connection_core_conflict',
-          'Authentication method control changed'
-        );
+        throw new ConnectionCoreError('connection_core_conflict', '认证方式控制已变化。');
       throw error;
     }
   }
@@ -1428,7 +1412,7 @@ export class SqlConnectionCoreStore implements ConnectionCoreStore {
       if (rows[0]) return attemptRow(rows[0]);
     }
     const current = await this.attemptOf(attemptId);
-    if (!current) throw new ConnectionCoreError('connection_core_not_found', 'attempt not found');
+    if (!current) throw new ConnectionCoreError('connection_core_not_found', '未找到该授权尝试。');
     return current;
   }
 

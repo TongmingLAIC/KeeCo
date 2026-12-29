@@ -102,7 +102,7 @@ describe('ConnectorRegistry registration semantics (§4.3, §2.3)', () => {
       ConnectorRegistryError
     );
     expect(() => registry.provider(providerOf({ endpoints: { origins: ['not a url'] } }))).toThrow(
-      /non-URL origin/
+      /非 URL 来源/
     );
     expect(() =>
       registry.connector({ id: 'Upper', provider: 'github' } as unknown as ConnectorDefinition)
@@ -136,7 +136,7 @@ describe('ConnectorRegistry registration semantics (§4.3, §2.3)', () => {
           ]
         })
       )
-    ).toThrow(/unique lowercase identifiers/);
+    ).toThrow(/唯一的小写标识符/);
     expect(registry.providersAll()).toEqual([]);
     expect(registry.connectorsAll()).toEqual([]);
   });

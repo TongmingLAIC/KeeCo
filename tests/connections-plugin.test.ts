@@ -118,10 +118,10 @@ describe('unified connections Cordis plugin', () => {
     try {
       await ctx.plugin(createConnectionsPlugin({ store: new InMemoryCredentialStore() }));
       expect(() => ctx.connections.connector({ ...adapter, needsSecret: true })).toThrow(
-        /trusted release/
+        /受信任的发布声明/
       );
       const dispose = ctx.connections.service.registerAdapter(adapter);
-      expect(() => ctx.connections.connector(adapter)).toThrow(/unique/);
+      expect(() => ctx.connections.connector(adapter)).toThrow(/唯一标识符/);
       expect(ctx.connections.registry.connectorOf(adapter.id)).toBeNull();
       expect(ctx.connections.service.personalConnectorOf(adapter.id)).toBe(adapter);
       dispose();
@@ -163,7 +163,7 @@ describe('unified connections Cordis plugin', () => {
       expect(await port.lease()).toBe(true);
       await composition.setEnabled('keeco-starmap', false);
       expect(ctx.connections.catalog()).toEqual([]);
-      expect(() => port.lease()).toThrow(/removed/);
+      expect(() => port.lease()).toThrow(/已被移除/);
       expect(lease).toHaveBeenCalledTimes(1);
     } finally {
       await host.dispose();
@@ -174,7 +174,7 @@ describe('unified connections Cordis plugin', () => {
   it('rejects a duplicate provider definition without replacing the active definition', () => {
     const f = fixture();
     expect(() => f.service.registerAdapter(createInMemoryTestConnector().adapter)).toThrow(
-      /unique/
+      /唯一标识符/
     );
     expect(f.service.personalConnectorOf('test-service')).toBe(f.handle.adapter);
   });
@@ -375,7 +375,7 @@ describe('unified connections Cordis plugin', () => {
     const account = await connect(service);
     await expect(
       service.invoke(tenant, user, selection(account.connectionId), 'echo', {})
-    ).rejects.toThrow('External service request failed');
+    ).rejects.toThrow('外部服务请求失败。');
     const app = Fastify();
     registerConnectorRoutes(app, {
       connections: service,

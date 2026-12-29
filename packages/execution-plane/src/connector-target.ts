@@ -132,7 +132,7 @@ function connectorFailure(error: unknown): { code: string; message: string } {
     return { code: error.code, message: error.message };
   return {
     code: 'connector_invocation_failed',
-    message: 'External service request failed'
+    message: '外部服务请求失败。'
   };
 }
 
@@ -204,10 +204,9 @@ export class ConnectorToolTarget implements ExecutionTarget {
   readonly invokeTool: NativeToolInvoker = async (id, args, run, signal, dispatch) => {
     const native = dispatch?.native;
     if (!native || native.runId !== run.id || native.callId !== `tool:${dispatch.callId}`)
-      throw new ConnectorToolError('connector_call_invalid', 'native dispatch reference required');
+      throw new ConnectorToolError('connector_call_invalid', '缺少原生派发引用。');
     const tool = run.binding?.tools.find((entry) => entry.capability === id);
-    if (!tool)
-      throw new ConnectorToolError('connector_unsealed', 'connector capability is not sealed');
+    if (!tool) throw new ConnectorToolError('connector_unsealed', '连接器能力尚未封存。');
     const invocation = invocationOf(
       { run, call: { id: native.callId }, command: { capabilityId: id } },
       { id: native.attemptId, generation: native.generation }
@@ -240,7 +239,7 @@ export class ConnectorToolTarget implements ExecutionTarget {
         new Error(
           receipt.outcome === 'external-unknown'
             ? 'external side effect state unknown'
-            : (receipt.error?.message ?? 'connector invocation failed')
+            : (receipt.error?.message ?? '连接器调用失败。')
         ),
         {
           code:
@@ -290,20 +289,16 @@ export class ConnectorToolTarget implements ExecutionTarget {
         outcome: 'canceled',
         error: {
           code: 'connector_canceled',
-          message: 'connector call was canceled before dispatch'
+          message: '连接器调用在派发前已取消。'
         },
         effectReport: { sideEffect: 'none', completed: false }
       };
     }
     try {
       if (this.closed)
-        throw new ConnectorToolError('connector_unavailable', 'Connector target is closed');
+        throw new ConnectorToolError('connector_unavailable', '连接器执行目标已关闭。');
       const parsed = parseConnectorCapability(command.capabilityId);
-      if (!parsed)
-        throw new ConnectorToolError(
-          'connector_unavailable',
-          'capability is not a connector operation'
-        );
+      if (!parsed) throw new ConnectorToolError('connector_unavailable', '该能力不是连接器操作。');
       const invocation = command.input['invocation'] as InvocationContext | undefined;
       if (
         !invocation ||
@@ -311,10 +306,7 @@ export class ConnectorToolTarget implements ExecutionTarget {
         invocation.attemptId !== command.attemptId ||
         invocation.generation !== command.leaseGeneration
       )
-        throw new ConnectorToolError(
-          'connector_invocation_invalid',
-          'dispatch envelope does not match the claimed call'
-        );
+        throw new ConnectorToolError('connector_invocation_invalid', '派发请求与本次调用不匹配。');
       const run = await this.options.store.getRun(invocation.runId);
       if (
         !run?.binding ||
@@ -331,18 +323,12 @@ export class ConnectorToolTarget implements ExecutionTarget {
             entry.capabilityVersion === command.capabilityVersion
         )
       )
-        throw new ConnectorToolError(
-          'connector_binding_invalid',
-          'run no longer matches the sealed binding backing this dispatch'
-        );
+        throw new ConnectorToolError('connector_binding_invalid', '本次运行与封存绑定不再匹配。');
       if (
         run.input.sessionContext &&
         !(await this.options.store.revalidateSessionRun?.(run.id))?.ok
       )
-        throw new ConnectorToolError(
-          'session_authorization_revoked',
-          'the session no longer authorizes this run'
-        );
+        throw new ConnectorToolError('session_authorization_revoked', '会话已不再授权本次运行。');
       const nativeDispatch = native
         ? await this.options.store.readNativeToolDispatch(native)
         : null;
@@ -363,28 +349,19 @@ export class ConnectorToolTarget implements ExecutionTarget {
             !isDeepStrictEqual(nativeDispatch.arguments, toolUserArguments(command.input))
           : !call
       )
-        throw new ConnectorToolError(
-          'connector_call_invalid',
-          'dispatched call not found or changed'
-        );
+        throw new ConnectorToolError('connector_call_invalid', '未找到已派发的调用或调用已变化。');
       const arguments_ = nativeDispatch
         ? structuredClone(nativeDispatch.arguments)
         : toolUserArguments(call!.input);
       const sideEffect = nativeDispatch?.sideEffect ?? call!.sideEffect;
       const sealed = run.binding.tools.find((entry) => entry.capability === command.capabilityId);
       if (!sealed?.connector)
-        throw new ConnectorToolError(
-          'connector_unsealed',
-          'the connector capability requires its sealed authorization pin'
-        );
+        throw new ConnectorToolError('connector_unsealed', '连接器能力需要封存的授权固定信息。');
       if (
         sealed.connector.connectorId !== parsed.connectorId ||
         !sealed.connector.grantedOperations.includes(parsed.operationId)
       )
-        throw new ConnectorToolError(
-          'connector_unsealed',
-          'sealed authorization pin does not cover this operation'
-        );
+        throw new ConnectorToolError('connector_unsealed', '封存授权不包含此操作。');
       const current = this.describeCapability(command.capabilityId);
       if (
         !current ||
@@ -399,27 +376,18 @@ export class ConnectorToolTarget implements ExecutionTarget {
         throw new ConnectorToolError('connector_operation_updated', '操作已更新，请重新发起');
       const principal = run.input.principal;
       if (!principal || principal.subject.kind !== 'user')
-        throw new ConnectorToolError(
-          'connector_user_required',
-          'connector calls require a user-subject run (the authorizing account)'
-        );
+        throw new ConnectorToolError('connector_user_required', '连接器调用需要以用户身份运行。');
       // 新模型未绑定引脚（§7.4）：连接在派发时经 resolve 顺序解析；
       // 无连接/需选择/范围不足以 connection_required 落到交互面。
       const installedBinding = sealed.connector.storeBinding;
       const validateInstalledBinding = this.options.validateInstalledBinding;
       if (installedBinding && (!validateInstalledBinding || sealed.connector.connectionId === null))
-        throw new ConnectorToolError(
-          'connector_unavailable',
-          'installed connector authority unavailable'
-        );
+        throw new ConnectorToolError('connector_unavailable', '已安装连接器的授权不可用。');
       if (sealed.connector.connectionId === null || installedBinding) {
         const connectionLane = this.options.connectionInvocation?.() ?? null;
         const principalOf = this.options.connectionPrincipalOf;
         if (!connectionLane || !principalOf)
-          throw new ConnectorToolError(
-            'connector_unavailable',
-            'connection invocation lane unavailable; call refused (fail closed)'
-          );
+          throw new ConnectorToolError('connector_unavailable', '连接调用通道不可用，调用已拒绝。');
         const sessionContext = run.input.sessionContext ?? null;
         const initiator = await principalOf({
           runId: run.id,
@@ -430,7 +398,7 @@ export class ConnectorToolTarget implements ExecutionTarget {
         if (!initiator)
           throw new ConnectorToolError(
             'connector_user_required',
-            'the run principal cannot be restored for connection invocation'
+            '无法恢复本次运行的主体以发起连接调用。'
           );
         const effect =
           connectionLane.operationEffectOf(parsed.connectorId, parsed.operationId) ??
@@ -603,20 +571,14 @@ export class ConnectorToolTarget implements ExecutionTarget {
       if (native)
         throw new ConnectorToolError(
           'connector_unavailable',
-          'Legacy bound connector requires migration to the governed invocation lane'
+          '旧版绑定连接器需要迁移到受治理的调用通道。'
         );
       const connections = this.options.connections();
       if (!connections)
-        throw new ConnectorToolError(
-          'connector_unavailable',
-          'Connector authorization service unavailable'
-        );
+        throw new ConnectorToolError('connector_unavailable', '连接器授权服务不可用。');
       const adapter = connections.personalConnectorOf(parsed.connectorId);
       if (!adapter)
-        throw new ConnectorToolError(
-          'connector_unknown',
-          'Connector is not composed on this runtime'
-        );
+        throw new ConnectorToolError('connector_unknown', '当前运行环境未组合此连接器。');
       // The connections plugin owns final permission validation, credential use and refresh.
       const pin = sealed.connector;
       if (
@@ -626,10 +588,7 @@ export class ConnectorToolTarget implements ExecutionTarget {
           : !pin.ownerAccountId) ||
         pin.accountLabel === null
       )
-        throw new ConnectorToolError(
-          'connector_unsealed',
-          'the connector capability requires a bound connection pin'
-        );
+        throw new ConnectorToolError('connector_unsealed', '连接器能力需要绑定的连接固定信息。');
       const output = await connections.invoke(
         run.tenantId,
         principal.subject.id,
@@ -732,21 +691,11 @@ export async function resolveSessionConnectors(
   selections: readonly SessionConnectorSelection[]
 ): Promise<readonly BoundTool[]> {
   if (principal.subject.kind !== 'user')
-    throw new ConnectionError(
-      'connector_unauthorized',
-      'connector connections are usable only by user principals'
-    );
+    throw new ConnectionError('connector_unauthorized', '连接器连接只能由用户主体使用。');
   if (selections.some((selection) => selection.storeInstallationId !== undefined))
-    throw new ConnectionError(
-      'connector_unauthorized',
-      'store installation selection requires its installed binding resolver'
-    );
+    throw new ConnectionError('connector_unauthorized', '安装选择需要已安装绑定解析器。');
   const service = connections();
-  if (!service)
-    throw new ConnectionError(
-      'connector_unauthorized',
-      'connector authorization service unavailable'
-    );
+  if (!service) throw new ConnectionError('connector_unauthorized', '连接器授权服务不可用。');
   const tools: BoundTool[] = [];
   const selectedAccounts = new Map<string, string>();
   for (const selection of selections) {
@@ -755,7 +704,7 @@ export async function resolveSessionConnectors(
     if (!adapter)
       throw new ConnectionError(
         'connector_unknown',
-        `connector ${facts.connectorId} is not composed on this runtime`
+        `当前运行环境未组合连接器 ${facts.connectorId}。`
       );
     const selected = selectedAccounts.get(adapter.provider);
     if (selected && selected !== facts.connectionId)
@@ -766,7 +715,7 @@ export async function resolveSessionConnectors(
       if (!entry)
         throw new ConnectionError(
           'connector_unknown',
-          `connector ${facts.connectorId} does not expose operation ${operation}`
+          `连接器 ${facts.connectorId} 未提供操作 ${operation}。`
         );
       const pin: BoundConnectorTool = {
         connectorId: facts.connectorId,

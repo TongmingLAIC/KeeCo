@@ -366,37 +366,31 @@ export class ConnectorRegistry {
     if (!IDENTIFIER.test(id))
       throw new ConnectorRegistryError(
         'connector_registry_invalid',
-        `${kind} id must be a lowercase identifier`
+        `${kind} 标识必须是小写标识符。`
       );
     if (map.has(id))
-      throw new ConnectorRegistryError(
-        'connector_registry_conflict',
-        `${kind} "${id}" is already registered`
-      );
+      throw new ConnectorRegistryError('connector_registry_conflict', `${kind} "${id}" 已注册。`);
     const token = {};
     map.set(id, { def, token, lifetime: new AbortController() });
     return () => {
       const current = map.get(id);
       if (current && current.token === token) {
         map.delete(id);
-        current.lifetime.abort(new Error('Connector registration withdrawn'));
+        current.lifetime.abort(new Error('连接器注册已撤回。'));
       }
     };
   }
 
   provider(def: ProviderDefinition): () => void {
     if (!def || typeof def.id !== 'string' || typeof def.title !== 'string')
-      throw new ConnectorRegistryError(
-        'connector_registry_invalid',
-        'provider definition is malformed'
-      );
+      throw new ConnectorRegistryError('connector_registry_invalid', '提供方定义格式无效。');
     if (
       def.applicationRequired === false &&
       (def.authMethods.length !== 1 || def.authMethods[0] !== 'secret-input')
     )
       throw new ConnectorRegistryError(
         'connector_registry_invalid',
-        'Application-free providers must use secret-input'
+        '无需应用的提供方必须使用 secret-input。'
       );
     if (def.secretInput) {
       const fields = def.secretInput.fields;
@@ -418,7 +412,7 @@ export class ConnectorRegistry {
       )
         throw new ConnectorRegistryError(
           'connector_registry_invalid',
-          'Invalid provider secret-input fields'
+          '提供方 secret-input 字段无效。'
         );
     }
     for (const origin of def.endpoints.origins) {
@@ -427,7 +421,7 @@ export class ConnectorRegistry {
       } catch {
         throw new ConnectorRegistryError(
           'connector_registry_invalid',
-          `provider "${def.id}" declares a non-URL origin "${origin}"`
+          `提供方 "${def.id}" 声明了非 URL 来源 "${origin}"。`
         );
       }
     }
@@ -436,16 +430,13 @@ export class ConnectorRegistry {
 
   connector(def: ConnectorDefinition): () => void {
     if (!def || typeof def.id !== 'string' || typeof def.provider !== 'string')
-      throw new ConnectorRegistryError(
-        'connector_registry_invalid',
-        'connector definition is malformed'
-      );
+      throw new ConnectorRegistryError('connector_registry_invalid', '连接器定义格式无效。');
     const seen = new Set<string>();
     for (const operation of def.operations ?? []) {
       if (!IDENTIFIER.test(operation.id) || seen.has(operation.id))
         throw new ConnectorRegistryError(
           'connector_registry_invalid',
-          `connector "${def.id}" operations must have unique lowercase identifiers`
+          `连接器 "${def.id}" 的操作必须具有唯一的小写标识符。`
         );
       seen.add(operation.id);
       if (
@@ -459,30 +450,21 @@ export class ConnectorRegistry {
               group.some((scope) => typeof scope !== 'string' || !scope.trim())
           ))
       )
-        throw new ConnectorRegistryError(
-          'connector_registry_invalid',
-          'invalid scope alternatives'
-        );
+        throw new ConnectorRegistryError('connector_registry_invalid', '范围备选定义无效。');
       if (
         operation.credentialIdentities !== undefined &&
         (!Array.isArray(operation.credentialIdentities) ||
           !operation.credentialIdentities.length ||
           operation.credentialIdentities.some((kind) => kind !== 'user' && kind !== 'app'))
       )
-        throw new ConnectorRegistryError(
-          'connector_registry_invalid',
-          'invalid credential identities'
-        );
+        throw new ConnectorRegistryError('connector_registry_invalid', '凭据身份定义无效。');
     }
     return this.register(this.connectors, 'connector', def.id, def);
   }
 
   authMethod(def: AuthMethodDefinition): () => void {
     if (!def || typeof def.id !== 'string')
-      throw new ConnectorRegistryError(
-        'connector_registry_invalid',
-        'auth method definition is malformed'
-      );
+      throw new ConnectorRegistryError('connector_registry_invalid', '认证方式定义格式无效。');
     return this.register(this.authMethods, 'auth method', def.id, def);
   }
 

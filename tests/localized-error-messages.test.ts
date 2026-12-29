@@ -123,7 +123,17 @@ import {
   stripCodeArchivePackage
 } from '@keeco/plugin-platform/composition';
 import { DeviceTrustError, directoryStorage } from '@keeco/identity';
-import { parsePluginPackageMetadata } from '@keeco/contracts';
+import { parsePluginPackageMetadata, sessionConnectorSelectionSchema } from '@keeco/contracts';
+import { InMemoryCredentialStore } from '@keeco/credentials';
+import {
+  ConnectionsService,
+  SqlConnectionCoreStore,
+  TEST_CONNECTOR_ID,
+  createHttpRequestConnector,
+  createInMemoryTestConnector,
+  parseLegacyConnectionRecord,
+  resolvePublicAddress
+} from '@keeco/connections';
 import { composeToolCatalog } from '../packages/plugins/src/modules/catalog.js';
 import { runOfficeCompute } from '../packages/office/src/compute.js';
 import { customMcpSupply } from '../apps/api/src/custom-mcp-connector.js';
@@ -194,13 +204,16 @@ import {
 } from '@keeco/agent-runtime';
 import { graphNodeRequestKey, graphSequenceCallKey } from '@keeco/agent-runtime/graph';
 import {
+  ConnectorToolTarget,
   HarnessBootstrap,
+  WorkflowTaskTarget,
   assembleExecutionTargets,
   decideRunApprovalRoute,
   getRunApprovalModeRoute,
   listRunApprovalsRoute,
   modelAuthorityOf,
   modelPublicationResolver,
+  resolveSessionConnectors,
   runApprovalRoutes,
   setRunApprovalModeRoute,
   skillPublicationResolver,
@@ -10162,5 +10175,333 @@ describe('localized remaining module messages', () => {
     expect(unupdated.statusCode).toBe(403);
     expect(unupdated.json().error.code).toBe('OUTBOUND_CREDENTIAL_CHANGED');
     expect(unupdated.json().error.message).toContain('目标端已轮换凭据，但本地注册未更新：');
+  });
+
+  it('localizes http-request adapter refusals', async () => {
+    const adapter = createHttpRequestConnector();
+    const credential = {
+      kind: 'bearer' as const,
+      token: 'long-enough-token',
+      audience: 'https://api.example.com'
+    };
+    await expect(adapter.personalGrant.connect({ accessToken: 'short' })).rejects.toThrow(
+      '连接 HTTP 服务账号需要至少 8 个字符的 accessToken。'
+    );
+    await expect(
+      adapter.personalGrant.connect({
+        accessToken: 'long-enough-token',
+        audience: 'http://api.example.com'
+      })
+    ).rejects.toThrow('只能调用 https:// 地址。');
+    await expect(
+      adapter.personalGrant.connect({ accessToken: 'long-enough-token', audience: 'not-a-url' })
+    ).rejects.toThrow('服务地址无效。');
+    await expect(adapter.personalGrant.refresh(null)).rejects.toThrow('凭据不是 HTTP 请求账号。');
+    await expect(
+      adapter.personalGrant.invoke('get', null, { url: 'https://a.example.com' }, {})
+    ).rejects.toThrow('凭据不是 HTTP 请求账号。');
+    await expect(
+      adapter.personalGrant.invoke('delete', credential, { url: 'https://api.example.com/x' }, {})
+    ).rejects.toThrow('未知的 HTTP 请求操作：delete');
+    await expect(adapter.personalGrant.invoke('get', credential, {}, {})).rejects.toThrow(
+      'url 必须是非空字符串。'
+    );
+    await expect(
+      adapter.personalGrant.invoke('get', credential, { url: 'https://127.0.0.1/x' }, {})
+    ).rejects.toThrow('不能直接调用 IP 地址，请使用服务域名。');
+    await expect(
+      adapter.personalGrant.invoke(
+        'get',
+        credential,
+        { url: 'https://user:pass@api.example.com/x' },
+        {}
+      )
+    ).rejects.toThrow('地址中不能包含凭据。');
+    await expect(
+      adapter.personalGrant.invoke(
+        'get',
+        credential,
+        { url: `https://api.example.com/${'a'.repeat(2100)}` },
+        {}
+      )
+    ).rejects.toThrow('地址超过长度上限。');
+    await expect(
+      adapter.personalGrant.invoke('get', credential, { url: 'https://evil.example.com/x' }, {})
+    ).rejects.toThrow(
+      '已连接账号仅授权访问 https://api.example.com，不能访问 https://evil.example.com。'
+    );
+    await expect(
+      resolvePublicAddress('api.example.com', async () => [{ address: '127.0.0.1' }])
+    ).rejects.toThrow('域名 api.example.com 解析到非公网地址，连接器调用已拒绝。');
+    await expect(
+      resolvePublicAddress('api.example.com', async () => {
+        throw new Error('dns');
+      })
+    ).rejects.toThrow('域名 api.example.com 无法解析。');
+  });
+
+  it('localizes connection service and registry refusals', async () => {
+    const tenantId = newEntityId();
+    const userId = newEntityId();
+    const handle = createInMemoryTestConnector();
+    const service = new ConnectionsService({
+      resolveAccountId: async (_tenant, user) => user,
+      store: new InMemoryCredentialStore(),
+      adapters: [handle.adapter]
+    });
+    expect(() => service.registerAdapter(handle.adapter)).toThrow('连接器定义必须具有唯一标识符。');
+    await expect(
+      service.connect({
+        tenantId,
+        userId,
+        connectorId: TEST_CONNECTOR_ID,
+        visibility: 'personal',
+        account: { consentCode: 'pair' },
+        reservedConnectionId: 'not-a-uuid'
+      })
+    ).rejects.toThrow('连接预留标识无效。');
+    await expect(service.disconnect(tenantId, userId, 'not-a-uuid')).rejects.toThrow(
+      'connectionId 必须是 UUID v7。'
+    );
+    await expect(
+      service.authorizeUse(tenantId, userId, {
+        connectorId: TEST_CONNECTOR_ID,
+        connectionId: newEntityId(),
+        operations: ['echo']
+      })
+    ).rejects.toThrow('未找到该连接。');
+    expect(() => parseLegacyConnectionRecord({}, 'legacy')).toThrow('连接记录格式无效（legacy）。');
+    const empty = new ConnectionsService({
+      resolveAccountId: async (_tenant, user) => user,
+      store: new InMemoryCredentialStore()
+    });
+    await expect(empty.select(tenantId, userId, TEST_CONNECTOR_ID, ['echo'])).rejects.toThrow(
+      '请先连接此服务的账号。'
+    );
+    service.close();
+    expect(() => service.registerAdapter(createInMemoryTestConnector().adapter)).toThrow(
+      '连接服务已关闭。'
+    );
+  });
+
+  it('localizes connection core store validation refusals', async () => {
+    const store = new SqlConnectionCoreStore({
+      query: async () => ({ rows: [], changes: 0 })
+    } as never);
+    await expect(
+      store.saveApp({
+        providerId: 'github',
+        appType: 'personal',
+        clientType: 'public',
+        clientId: 'client',
+        tenantId: null,
+        redirectUris: []
+      })
+    ).rejects.toThrow('个人应用需要显式所有者（kind 为 account 或 local-owner，id 为 UUID v7）。');
+    await expect(
+      store.saveApp({
+        providerId: 'github',
+        appType: 'product',
+        clientType: 'public',
+        clientId: 'client',
+        tenantId: 'tenant',
+        redirectUris: []
+      })
+    ).rejects.toThrow('产品应用为全局应用：tenantId 必须为 null。');
+    await expect(
+      store.saveApp({
+        providerId: 'github',
+        appType: 'enterprise',
+        clientType: 'public',
+        clientId: 'client',
+        tenantId: null,
+        redirectUris: []
+      })
+    ).rejects.toThrow('企业应用需要非空的 tenantId。');
+    await expect(
+      store.saveApp({
+        providerId: 'github',
+        appType: 'enterprise',
+        clientType: 'public',
+        clientId: 'client',
+        tenantId: 'tenant',
+        redirectUris: [],
+        owner: { kind: 'account', id: newEntityId() }
+      })
+    ).rejects.toMatchObject({
+      code: 'connection_core_invalid',
+      message: '所有者仅适用于个人应用。'
+    });
+    await expect(store.claimRefresh('id', 'tenant', 0, 'owner', 'until')).rejects.toThrow(
+      '刷新租约无效。'
+    );
+    await expect(store.claimRevocation('id', '', 'now', 'later')).rejects.toThrow('撤销租约无效。');
+  });
+
+  it('localizes session connector selection and resolution refusals', async () => {
+    const parsed = sessionConnectorSelectionSchema.safeParse({
+      connectorId: 'Bad',
+      connectionId: 'not-a-uuid',
+      storeInstallationId: 'also-bad',
+      operations: ['read']
+    });
+    expect(parsed.success).toBe(false);
+    const messages = parsed.success ? [] : parsed.error.issues.map((issue) => issue.message);
+    expect(messages).toContain('connectorId 必须是包含小写字母、数字和连字符的标识符。');
+    expect(messages).toContain('connectionId 必须是 UUID v7。');
+    expect(messages).toContain('storeInstallationId 必须是 UUID v7。');
+    const tenantId = newEntityId();
+    const userId = newEntityId();
+    const principal = {
+      tenantId,
+      workspaceId: 'default',
+      subject: { kind: 'user', id: userId },
+      source: 'http-session',
+      delegatedBy: null
+    };
+    await expect(
+      resolveSessionConnectors(
+        () => null,
+        { ...principal, subject: { kind: 'service', id: 'svc' } } as never,
+        []
+      )
+    ).rejects.toThrow('连接器连接只能由用户主体使用。');
+    await expect(
+      resolveSessionConnectors(() => null, principal as never, [
+        {
+          connectorId: TEST_CONNECTOR_ID,
+          connectionId: newEntityId(),
+          storeInstallationId: newEntityId(),
+          operations: ['echo']
+        }
+      ])
+    ).rejects.toThrow('安装选择需要已安装绑定解析器。');
+    await expect(resolveSessionConnectors(() => null, principal as never, [])).rejects.toThrow(
+      '连接器授权服务不可用。'
+    );
+    const handle = createInMemoryTestConnector();
+    const service = new ConnectionsService({
+      resolveAccountId: async (_tenant, user) => user,
+      store: new InMemoryCredentialStore(),
+      adapters: [handle.adapter]
+    });
+    const facts = await service.connect({
+      tenantId,
+      userId,
+      connectorId: TEST_CONNECTOR_ID,
+      visibility: 'personal',
+      account: {}
+    });
+    await expect(
+      resolveSessionConnectors(
+        () =>
+          ({
+            authorizeUse: async () => ({
+              connectorId: TEST_CONNECTOR_ID,
+              connectionId: facts.connectionId,
+              ownerAccountId: 'user',
+              visibility: 'personal',
+              accountLabel: null,
+              grantedOperations: ['echo']
+            }),
+            personalConnectorOf: () => null
+          }) as never,
+        principal as never,
+        [
+          {
+            connectorId: TEST_CONNECTOR_ID,
+            connectionId: facts.connectionId,
+            operations: ['echo']
+          }
+        ]
+      )
+    ).rejects.toThrow(`当前运行环境未组合连接器 ${TEST_CONNECTOR_ID}。`);
+  });
+
+  it('localizes connector and workflow task target refusals', async () => {
+    const connector = new ConnectorToolTarget({
+      store: {} as never,
+      connections: () => null
+    });
+    await expect(
+      connector.invokeTool(
+        'connector.test-service.echo',
+        {},
+        { id: 'run' } as never,
+        undefined,
+        undefined
+      )
+    ).rejects.toThrow('缺少原生派发引用。');
+    await connector.close();
+    const connectorReceipt = await connector.execute({
+      attemptId: 'attempt',
+      leaseGeneration: 1,
+      capabilityId: 'connector.test-service.echo',
+      input: {}
+    } as never);
+    expect(connectorReceipt.error).toMatchObject({
+      code: 'connector_unavailable',
+      message: '连接器执行目标已关闭。'
+    });
+    const workflow = new WorkflowTaskTarget({
+      store: {} as never,
+      subtasks: () => null,
+      wake: () => {}
+    });
+    const workflowReceipt = await workflow.execute({
+      attemptId: 'attempt',
+      leaseGeneration: 1,
+      capabilityId: 'not-workflow',
+      input: {}
+    } as never);
+    expect(workflowReceipt.error).toMatchObject({
+      code: 'workflow_task_unavailable',
+      message: '该能力不是 workflow.task。'
+    });
+  });
+
+  it('defines connection and workflow error translations in both locales', () => {
+    const zh = JSON.parse(
+      readFileSync(resolve(__dirname, '../src/client/shared/locales/zh-CN.json'), 'utf8')
+    );
+    const en = JSON.parse(
+      readFileSync(resolve(__dirname, '../src/client/shared/locales/en-US.json'), 'utf8')
+    );
+    const codes = [
+      'connector_call_invalid',
+      'connector_unsealed',
+      'connector_invocation_invalid',
+      'connector_binding_invalid',
+      'connector_user_required',
+      'connection_core_invalid',
+      'connection_core_conflict',
+      'connection_core_not_found',
+      'connection_core_unavailable',
+      'http_request_invalid_url',
+      'http_request_https_required',
+      'http_request_dns_failed',
+      'http_request_blocked_host',
+      'http_request_consent_invalid',
+      'http_request_bad_credential',
+      'http_request_unknown_operation',
+      'http_request_audience_mismatch',
+      'http_request_timeout',
+      'http_request_canceled',
+      'http_request_response_too_large',
+      'http_request_failed',
+      'workflow_task_unavailable',
+      'workflow_task_invocation_invalid',
+      'workflow_task_binding_invalid',
+      'workflow_task_call_invalid',
+      'workflow_nesting_not_allowed',
+      'workflow_task_unsealed',
+      'workflow_task_user_required',
+      'workflow_task_limit_exceeded',
+      'workflow_task_timeout'
+    ];
+    for (const code of codes) {
+      expect(zh.errors[code], code).toMatch(CHINESE);
+      expect(en.errors[code], code).toBeTruthy();
+    }
   });
 });

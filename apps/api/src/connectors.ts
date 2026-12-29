@@ -54,7 +54,7 @@ const connectRequestSchema = z.strictObject({
     .string()
     .min(1)
     .max(64)
-    .regex(/^[a-z][a-z0-9-]*$/, 'connectorId must be a lowercase identifier'),
+    .regex(/^[a-z][a-z0-9-]*$/, 'connectorId 必须是包含小写字母、数字和连字符的标识符。'),
   visibility: z.enum(['personal', 'organization']).default('personal'),
   /** Adapter-interpreted consent/account payload (opaque to the route). */
   account: z.record(z.string(), z.unknown())
@@ -67,7 +67,7 @@ const connectionRefSchema = z.strictObject({
     .max(128)
     .regex(
       /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
-      'connectionId must be a UUID v7'
+      'connectionId 必须是 UUID v7。'
     )
 });
 

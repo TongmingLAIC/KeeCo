@@ -109,24 +109,18 @@ function parseTarget(rawUrl: string): ParsedTarget {
   try {
     url = new URL(rawUrl);
   } catch {
-    throw new ConnectorInvokeError('http_request_invalid_url', 'The service URL is invalid');
+    throw new ConnectorInvokeError('http_request_invalid_url', '服务地址无效。');
   }
   if (url.protocol !== 'https:')
-    throw new ConnectorInvokeError(
-      'http_request_https_required',
-      'only https:// endpoints are callable'
-    );
+    throw new ConnectorInvokeError('http_request_https_required', '只能调用 https:// 地址。');
   if (rawUrl.length > MAX_URL_LENGTH)
-    throw new ConnectorInvokeError('http_request_invalid_url', 'URL exceeds the length bound');
+    throw new ConnectorInvokeError('http_request_invalid_url', '地址超过长度上限。');
   if (url.username || url.password)
-    throw new ConnectorInvokeError(
-      'http_request_invalid_url',
-      'credentials do not belong in the URL'
-    );
+    throw new ConnectorInvokeError('http_request_invalid_url', '地址中不能包含凭据。');
   if (isIP(url.hostname.replace(/^\[|\]$/g, '')) !== 0)
     throw new ConnectorInvokeError(
       'http_request_invalid_url',
-      'IP-literal hosts are not callable; use the service hostname'
+      '不能直接调用 IP 地址，请使用服务域名。'
     );
   return {
     origin: url.origin,
@@ -150,23 +144,17 @@ export async function resolvePublicAddress(
   try {
     records = await resolve(hostname);
   } catch {
-    throw new ConnectorInvokeError(
-      'http_request_dns_failed',
-      `hostname ${hostname} did not resolve`
-    );
+    throw new ConnectorInvokeError('http_request_dns_failed', `域名 ${hostname} 无法解析。`);
   }
   const blocked = records.filter((record) => isBlockedAddress(record.address));
   if (blocked.length > 0)
     throw new ConnectorInvokeError(
       'http_request_blocked_host',
-      `hostname ${hostname} resolves to a non-public address; connector calls refuse it`
+      `域名 ${hostname} 解析到非公网地址，连接器调用已拒绝。`
     );
   const first = records[0];
   if (!first)
-    throw new ConnectorInvokeError(
-      'http_request_dns_failed',
-      `hostname ${hostname} did not resolve`
-    );
+    throw new ConnectorInvokeError('http_request_dns_failed', `域名 ${hostname} 无法解析。`);
   return first.address;
 }
 
@@ -235,7 +223,7 @@ export function createHttpRequestConnector(
         if (typeof token !== 'string' || token.length < 8)
           throw new ConnectorInvokeError(
             'http_request_consent_invalid',
-            'an accessToken of at least 8 characters is required to connect an HTTP service account'
+            '连接 HTTP 服务账号需要至少 8 个字符的 accessToken。'
           );
         const audienceRaw = input['audience'];
         if (typeof audienceRaw !== 'string' || !audienceRaw.trim())
@@ -252,10 +240,7 @@ export function createHttpRequestConnector(
         // them is the account owner reconnecting. Report the honest terminal
         // answer so the authorization settles as expired rather than pretending.
         if (!isHttpCredential(credential))
-          throw new ConnectorInvokeError(
-            'http_request_bad_credential',
-            'credential is not an http-request account'
-          );
+          throw new ConnectorInvokeError('http_request_bad_credential', '凭据不是 HTTP 请求账号。');
         return { kind: 'expired' as const };
       },
       async invoke(
@@ -265,26 +250,20 @@ export function createHttpRequestConnector(
         context: ConnectorInvokeContext
       ): Promise<Record<string, unknown>> {
         if (!isHttpCredential(credential))
-          throw new ConnectorInvokeError(
-            'http_request_bad_credential',
-            'credential is not an http-request account'
-          );
+          throw new ConnectorInvokeError('http_request_bad_credential', '凭据不是 HTTP 请求账号。');
         if (operation !== 'get' && operation !== 'post')
           throw new ConnectorInvokeError(
             'http_request_unknown_operation',
-            `unknown http-request operation ${operation}`
+            `未知的 HTTP 请求操作：${operation}`
           );
         const url = input['url'];
         if (typeof url !== 'string' || !url.trim())
-          throw new ConnectorInvokeError(
-            'http_request_invalid_url',
-            'url must be a non-empty string'
-          );
+          throw new ConnectorInvokeError('http_request_invalid_url', 'url 必须是非空字符串。');
         const target = parseTarget(url);
         if (target.origin !== credential.audience)
           throw new ConnectorInvokeError(
             'http_request_audience_mismatch',
-            `the connected account is authorized for ${credential.audience}, not ${target.origin}`
+            `已连接账号仅授权访问 ${credential.audience}，不能访问 ${target.origin}。`
           );
         const signal = AbortSignal.any([
           ...(context.signal ? [context.signal] : []),
@@ -295,7 +274,7 @@ export function createHttpRequestConnector(
             signal.reason?.name === 'TimeoutError'
               ? 'http_request_timeout'
               : 'http_request_canceled',
-            signal.reason?.name === 'TimeoutError' ? 'request timed out' : 'request was canceled'
+            signal.reason?.name === 'TimeoutError' ? '请求超时。' : '请求已取消。'
           );
         const address = await new Promise<string>((resolve, reject) => {
           const onAbort = () => reject(aborted());
@@ -345,7 +324,7 @@ export function createHttpRequestConnector(
                     reject(
                       new ConnectorInvokeError(
                         'http_request_response_too_large',
-                        'response exceeded the size cap'
+                        '响应超过大小上限。'
                       )
                     );
                   }
@@ -400,10 +379,10 @@ export function createHttpRequestConnector(
 function wireFailure(error: Error): ConnectorInvokeError {
   const message = error.message || '';
   if (message.includes('http_request_canceled'))
-    return new ConnectorInvokeError('http_request_canceled', 'request was canceled');
+    return new ConnectorInvokeError('http_request_canceled', '请求已取消。');
   if (message.includes('http_request_timeout') || message.startsWith('timeout'))
-    return new ConnectorInvokeError('http_request_timeout', 'request timed out');
-  return new ConnectorInvokeError('http_request_failed', 'External service request failed');
+    return new ConnectorInvokeError('http_request_timeout', '请求超时。');
+  return new ConnectorInvokeError('http_request_failed', '外部服务请求失败。');
 }
 
 function safeJson(buffer: Buffer): unknown {
