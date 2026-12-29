@@ -186,23 +186,28 @@ suite('project/session management through real permissions and MCP in an isolate
       // later must prevent reuse of that approval.
       const switchProjects = async (action: 'enable' | 'disable') => {
         const headers = { cookie: owner.cookie };
-        const list = await api!.app.inject({
-          url: '/api/v1/standard-plugins/installations',
-          headers
-        });
-        const { installation } = list
-          .json()
-          .find(
-            (row: { revision: { packageKey: string } }) =>
-              row.revision.packageKey === '@keeco/plugins/projects'
-          );
-        const saved = await api!.app.inject({
-          method: 'POST',
-          url: `/api/v1/standard-plugins/installations/${installation.id}/${action}`,
-          headers,
-          payload: { expectedControlVersion: installation.controlVersion }
-        });
-        expect(saved.statusCode, saved.body).toBe(200);
+        let saved: { statusCode: number; body: string } | undefined;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          // A concurrent control transition can invalidate this version before the write.
+          const list = await api!.app.inject({
+            url: '/api/v1/standard-plugins/installations',
+            headers
+          });
+          const { installation } = list
+            .json()
+            .find(
+              (row: { revision: { packageKey: string } }) =>
+                row.revision.packageKey === '@keeco/plugins/projects'
+            );
+          saved = await api!.app.inject({
+            method: 'POST',
+            url: `/api/v1/standard-plugins/installations/${installation.id}/${action}`,
+            headers,
+            payload: { expectedControlVersion: installation.controlVersion }
+          });
+          if (saved.statusCode !== 409) break;
+        }
+        expect(saved?.statusCode, saved?.body).toBe(200);
       };
       const query = { query: 'scope check', offset: 0, limit: 20, lifecycle: 'active' };
       const confirmedCall = newEntityId();

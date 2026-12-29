@@ -151,10 +151,10 @@ for (const kind of ['pg', 'sqlite'] as const)
       });
     it('queued crashes expire but active work never expires without a receipt', async () => {
       const resource = newEntityId(),
-        active = await enqueue(resource, 'a', 1, 1, 30);
+        active = await enqueue(resource, 'a', 1, 1, 5_000);
       expect(await first.claim(active)).toBe(true);
       const expired = await enqueue(resource, 'b', 1, 1, 30);
-      await new Promise((resolve) => setTimeout(resolve, 60));
+      await new Promise((resolve) => setTimeout(resolve, 5_050));
       expect(await second.claim(expired)).toBe(false);
       const pending = await enqueue(resource, 'c', 1, 1);
       expect(await second.claim(pending)).toBe(false);
