@@ -64,7 +64,7 @@ describe('native Bundle loading', () => {
         packages[0]!,
         packages.filter((p) => p.descriptor.name !== 'base')
       )
-    ).rejects.toThrow('fixed package closure');
+    ).rejects.toThrow(/不在固定的包依赖闭包内/);
   });
 
   it('enforces DSH Bundle platform constraints before mounting', async () => {
@@ -76,7 +76,7 @@ describe('native Bundle loading', () => {
         { dsh: { bundle: { patch: 'cordis.patch.yml', platforms: ['win32'] } } },
         { hostPlatform: 'linux' }
       )
-    ).rejects.toThrow('Host platform');
+    ).rejects.toThrow(/不支持当前宿主平台/);
   });
   it.each([true, false])(
     'selects the same business plugin from an aggregate or standalone release (nested=%s)',
@@ -163,7 +163,7 @@ describe('native Bundle loading', () => {
     );
     await expect(
       loadBundleLayer(root, { dsh: { bundle: { patch: 'patch.yml' } } })
-    ).rejects.toThrow('executable config');
+    ).rejects.toThrow(/可执行配置表达式/);
   });
 
   it('refuses a patch symlink outside the sealed package', async () => {
@@ -173,7 +173,7 @@ describe('native Bundle loading', () => {
     await writeFile(join(root, 'outside.yml'), '[]');
     await symlink(join(root, 'outside.yml'), join(pkg, 'patch.yml'));
     await expect(loadBundleLayer(pkg, { dsh: { bundle: { patch: 'patch.yml' } } })).rejects.toThrow(
-      'escapes'
+      /超出包根目录/
     );
   });
 
@@ -214,9 +214,9 @@ it('composes plain host-realm patches while refusing class instances and cycles'
   expect(composeProfileLayers(layers).entries[0]?.config).toEqual({ x: 1 });
   const custom = runInNewContext('new (class Config { x = 1 })()');
   layers[0].patches[0].insert[0].config = custom;
-  expect(() => composeProfileLayers(layers)).toThrow('plain serializable');
+  expect(() => composeProfileLayers(layers)).toThrow('可序列化的普通值');
   const cycle: Record<string, unknown> = {};
   cycle.self = cycle;
   layers[0].patches[0].insert[0].config = cycle;
-  expect(() => composeProfileLayers(layers)).toThrow('cycles');
+  expect(() => composeProfileLayers(layers)).toThrow('循环引用');
 });

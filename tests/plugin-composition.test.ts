@@ -64,7 +64,7 @@ describe('Cordis composition profiles', () => {
     );
     expect(() =>
       composeProfile(officeScopeProfile, [{ id: 'keeco-office', unknown: true } as never])
-    ).toThrow('unsupported field');
+    ).toThrow('不支持字段');
   });
   it('keeps package specifiers unique and ordered', () => {
     const profiles = [platformProfile, apiProfile, workerProfile, officeScopeProfile];

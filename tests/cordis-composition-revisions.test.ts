@@ -82,12 +82,12 @@ it('freezes independent revision data and refuses live resources or cyclic confi
   }).toThrow();
   expect(() =>
     createCompositionRevision('bad', [{ id: 'bad', name: '@example/bad', config: new Map() }])
-  ).toThrow('plain serializable');
+  ).toThrow('可序列化的普通值');
   const cycle: Record<string, unknown> = {};
   cycle['self'] = cycle;
   expect(() =>
     createCompositionRevision('cycle', [{ id: 'bad', name: '@example/bad', config: cycle }])
-  ).toThrow('cycles');
+  ).toThrow('循环引用');
 });
 
 describe('ordinary Cordis presets, capability replacement and rollback', () => {

@@ -50,6 +50,6 @@ export const sessionContentSnapshotSchema = z
       ids.size !== value.contentRefs.length ||
       value.context.some((section) => section.attachmentVersionIds?.some((id) => !ids.has(id)))
     )
-      ctx.addIssue({ code: 'custom', message: 'Incomplete session attachment references' });
+      ctx.addIssue({ code: 'custom', message: '会话附件引用不完整' });
   });
 export type SessionContentReference = z.infer<typeof sessionContentReferenceSchema>;

@@ -12,7 +12,7 @@ export const authoringExecutionSchema = z.strictObject({
     .array(z.string().regex(/^[a-z][a-z0-9_.-]{0,127}$/))
     .min(1)
     .max(64)
-    .refine((tools) => new Set(tools).size === tools.length, 'Duplicate tool'),
+    .refine((tools) => new Set(tools).size === tools.length, '工具重复'),
   maxToolCalls: z.number().int().min(1).max(64).default(24)
 });
 export type AuthoringExecution = z.infer<typeof authoringExecutionSchema>;

@@ -2201,11 +2201,11 @@ export const mobileDevicePayloads = {
     })
     .superRefine((value, ctx) => {
       if (value.importCopy && value.action !== 'file.pick')
-        ctx.addIssue({ code: 'custom', message: 'Invalid file import', path: ['importCopy'] });
+        ctx.addIssue({ code: 'custom', message: '文件导入无效', path: ['importCopy'] });
       if (value.preview && value.action !== 'photo.fetch' && value.action !== 'folder.fetch')
-        ctx.addIssue({ code: 'custom', message: 'Invalid image preview', path: ['preview'] });
+        ctx.addIssue({ code: 'custom', message: '图片预览无效', path: ['preview'] });
       if (value.file && (value.action !== 'folder.fetch' || value.preview))
-        ctx.addIssue({ code: 'custom', message: 'Invalid device file request', path: ['file'] });
+        ctx.addIssue({ code: 'custom', message: '设备文件请求无效', path: ['file'] });
       if (
         (
           [
@@ -2237,7 +2237,7 @@ export const mobileDevicePayloads = {
       )
         ctx.addIssue({ code: 'custom', message: 'device_target_required', path: ['target'] });
       if (!mobileDeviceActions[value.action].safeParse(value.input).success)
-        ctx.addIssue({ code: 'custom', message: 'Invalid device action' });
+        ctx.addIssue({ code: 'custom', message: '设备操作无效' });
     }),
   'device.poll': z.strictObject({ id: z.string().uuid(), offset: previewChunk.offset.optional() }),
   'device.cancel': z.strictObject({ id: z.string().uuid() })

@@ -36,9 +36,7 @@ export async function loadBundleLayer(
     !platforms.includes(policy.hostPlatform ?? process.platform) &&
     !(policy.hostRole && platforms.includes(policy.hostRole))
   )
-    throw new Error(
-      `Bundle ${metadata.packageKey ?? '(unnamed)'} does not support this Host platform`
-    );
+    throw new Error(`Bundle ${metadata.packageKey ?? '(未命名)'} 不支持当前宿主平台`);
   const files = metadata.runtime?.bundle?.patch ?? [];
   const root = await realpath(packageDir);
   const patches: PatchOptions[] = [];
@@ -47,10 +45,10 @@ export async function loadBundleLayer(
   for (const file of files) {
     const absolute = await realpath(resolve(root, file));
     if (!absolute.startsWith(`${root}${sep}`))
-      throw new Error(`Bundle patch ${JSON.stringify(file)} escapes the package root`);
+      throw new Error(`Bundle patch ${JSON.stringify(file)} 超出包根目录`);
     const info = await stat(absolute);
     if (!info.isFile() || info.size > 2 * 1024 * 1024)
-      throw new Error(`Bundle patch ${JSON.stringify(file)} must be a file of at most 2 MiB`);
+      throw new Error(`Bundle patch ${JSON.stringify(file)} 必须是文件且不超过 2 MiB`);
     const raw = await readFile(absolute);
     digests.push(digestAsset(raw));
     const parsed = parseBundlePatch(
@@ -87,20 +85,20 @@ export async function loadPackageProfileLayers(
     const manifest: unknown = JSON.parse(raw);
     const parsed = parsePluginPackageMetadata(manifest);
     if (parsed.name !== pkg.descriptor.name || parsed.version !== pkg.descriptor.version)
-      throw new Error('Sealed package metadata identity mismatch');
+      throw new Error('封装包元数据身份不一致。');
     return { manifest: manifest as BundlePackageManifest, parsed };
   };
   const { manifest, parsed } = await read(root);
-  if (!parsed.runtime) throw new Error('Installation requires Bundle/Profile metadata');
+  if (!parsed.runtime) throw new Error('安装需要 Bundle 或 Profile 元数据。');
   const byName = new Map<string, InstalledContent>();
   for (const pkg of closure) {
-    if (byName.has(pkg.descriptor.name)) throw new Error('Profile closure has duplicate packages');
+    if (byName.has(pkg.descriptor.name)) throw new Error('Profile 依赖闭包中存在重复包。');
     byName.set(pkg.descriptor.name, pkg);
   }
   const layers: ProfileLayer[] = [];
   for (const name of parsed.runtime.profile?.bundles ?? []) {
     const selected = byName.get(profileBundlePackageName(name));
-    if (!selected) throw new Error(`Profile Bundle ${name} is outside the fixed package closure`);
+    if (!selected) throw new Error(`Profile Bundle ${name} 不在固定的包依赖闭包内。`);
     const parent = await read(selected);
     const path = profileBundleManifestPath(name, parent.manifest);
     let directory = selected.directory;
@@ -108,14 +106,13 @@ export async function loadPackageProfileLayers(
     if (path !== 'package.json') {
       const root = await realpath(directory);
       const file = await realpath(resolve(root, path));
-      if (!file.startsWith(root + sep))
-        throw new Error('Bundle manifest escapes the pinned package');
+      if (!file.startsWith(root + sep)) throw new Error('Bundle 清单超出固定的包目录。');
       directory = dirname(file);
       manifest = JSON.parse(await readFile(file, 'utf8')) as BundlePackageManifest;
     }
     const bundle = parsePluginPackageMetadata(manifest);
     if (!bundle.runtime?.bundle || bundle.packageKey !== name)
-      throw new Error(`Profile selection ${name} is not a Bundle`);
+      throw new Error(`Profile 选择 ${name} 不是 Bundle。`);
     layers.push(await loadBundleLayer(directory, manifest, policy));
   }
   if (parsed.runtime.bundle) layers.push(await loadBundleLayer(root.directory, manifest, policy));

@@ -17,10 +17,10 @@ export function parseBundlePatch(text: string, path: string, expressionsAllowed:
   try {
     value = yaml.load(text, { schema: entryListSchema });
   } catch (cause) {
-    throw new Error(`invalid patch document ${path}: ${String(cause)}`, { cause });
+    throw new Error(`无效的 patch 文档 ${path}：${String(cause)}`, { cause });
   }
   if (value == null) value = [];
-  if (!Array.isArray(value)) throw new Error(`patch document ${path} must be a top-level list`);
+  if (!Array.isArray(value)) throw new Error(`patch 文档 ${path} 必须是顶层列表`);
   const patches: PatchOptions[] = [];
   let declaration: PluginDeclaration | undefined;
   let nodes = 0;
@@ -29,7 +29,7 @@ export function parseBundlePatch(text: string, path: string, expressionsAllowed:
     inspect(row, !metadata && expressionsAllowed);
     if (metadata) {
       if (declaration || Object.keys(row).length !== 1)
-        throw Error(`Expected a single standalone keeco declaration in ${path}`);
+        throw Error(`${path} 中只能有一条独立的 keeco 声明`);
       declaration = pluginDeclarationSchema.parse(row.keeco);
     } else {
       patches.push(row);
@@ -40,13 +40,10 @@ export function parseBundlePatch(text: string, path: string, expressionsAllowed:
   // Bound expanded YAML before cloning a shared alias or validating a recursive Schema.
   function inspect(root: unknown, allowExpressions: boolean) {
     const walk = (item: unknown, depth: number) => {
-      if (++nodes > 250_000 || depth > 128)
-        throw Error(`Patch structure exceeds limits in ${path}`);
+      if (++nodes > 250_000 || depth > 128) throw Error(`patch 结构超出 ${path} 的限制`);
       if (!item || typeof item !== 'object') return;
       if (!allowExpressions && Object.hasOwn(item, '__jsExpr'))
-        throw Error(
-          `executable config expression in ${path}: not allowed outside approved deployment config`
-        );
+        throw Error(`${path} 中包含可执行配置表达式：未获批准的部署配置不允许使用`);
       for (const child of Object.values(item)) walk(child, depth + 1);
     };
     walk(root, 0);
@@ -57,8 +54,7 @@ export function mergeBundleDeclaration(
   existing: PluginDeclaration | undefined,
   next: PluginDeclaration | undefined
 ) {
-  if (existing && next)
-    throw Error('A Bundle must have only one plugin declaration across its patch files');
+  if (existing && next) throw Error('一个 Bundle 的 patch 文件中只能包含一个插件声明');
   return next ?? existing;
 }
 
@@ -71,8 +67,8 @@ export function readBundleDeclaration(
   const patches: PatchOptions[] = [];
   for (const path of metadata.runtime?.bundle?.patch ?? []) {
     const content = read(path);
-    if (!content) throw Error(`Bundle patch is missing: ${path}`);
-    if (content.byteLength > 2 * 1024 * 1024) throw Error(`Bundle patch exceeds 2 MiB: ${path}`);
+    if (!content) throw Error(`缺少 Bundle patch：${path}`);
+    if (content.byteLength > 2 * 1024 * 1024) throw Error(`Bundle patch 超过 2 MiB：${path}`);
     const parsed = parseBundlePatch(
       new TextDecoder('utf-8', { fatal: true }).decode(content),
       path,
@@ -87,7 +83,7 @@ export function readBundleDeclaration(
       for (const row of rows) {
         if (row.group && Array.isArray(row.config)) collect(row.config);
         else {
-          if (!row.id || ids.has(row.id)) throw Error('Expected unique explicit Cordis entry ids');
+          if (!row.id || ids.has(row.id)) throw Error('Cordis 条目 id 必须显式且唯一');
           ids.add(row.id);
         }
       }
@@ -97,7 +93,7 @@ export function readBundleDeclaration(
     for (const capability of declaration.capabilities) {
       capability.entry ??= onlyEntry;
       if (!capability.entry || !ids.has(capability.entry))
-        throw Error('Capability must identify its owning Cordis insert: ' + capability.id);
+        throw Error('能力必须指明其所属的 Cordis 插入条目：' + capability.id);
     }
   }
   return declaration;

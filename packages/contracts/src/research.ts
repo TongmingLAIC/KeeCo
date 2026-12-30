@@ -18,7 +18,7 @@ export const researchSourceSchema = z
     )
       ctx.addIssue({
         code: 'custom',
-        message: 'Use an HTTP(S) page or a directory ending in /, without credentials or fragments.'
+        message: '请使用 HTTP(S) 页面或以 / 结尾的目录地址，且不能包含凭据或片段。'
       });
   });
 export const agentResearchSchema = z.strictObject({

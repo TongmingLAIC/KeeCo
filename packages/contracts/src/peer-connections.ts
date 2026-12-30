@@ -43,11 +43,11 @@ export const PeerSessionScopeSchema = z
       .min(1)
       .max(9)
   })
-  .refine((scope) => scope.actions.includes('read'), 'Session access requires read')
+  .refine((scope) => scope.actions.includes('read'), '会话访问需要包含读取权限')
   .refine(
     (scope) =>
       !scope.actions.includes('attachment.submit') || scope.actions.includes('input.submit'),
-    'Sending attachments requires input permission'
+    '发送附件需要输入权限'
   );
 export function readStoredPeerSessionScope(value: unknown) {
   return PeerSessionScopeSchema.parse(omitRetiredKeeGrantFields(value));
