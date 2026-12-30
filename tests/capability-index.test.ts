@@ -257,7 +257,7 @@ it('budgets complete UTF-8 definitions across all sources and separately for new
 
 it('rejects colliding identities and incomplete or invalid route settings', () => {
   expect(() => createCapabilityIndex([report, { ...report, owner: 'other' }])).toThrow(
-    /duplicate/i
+    /能力名称重复/
   );
   const index = createCapabilityIndex([report]);
   for (const invalid of [

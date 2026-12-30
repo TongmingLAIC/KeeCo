@@ -553,7 +553,7 @@ describe('versioned Cordis bundles', () => {
         ],
         cordisHost
       )
-    ).toThrow(/duplicate (?:composition|entry) id/i);
+    ).toThrow(/条目 id 重复/i);
   });
 
   it('uses a canonical digest for equivalent configuration objects', () => {

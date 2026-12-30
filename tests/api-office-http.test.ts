@@ -631,7 +631,7 @@ describe('agent attachment text window (G5 pinned reads)', () => {
     // to verify the HTTP pin still refuses unexpected storage changes.
     await expect(
       seed(files, 'atch-window-2', 'text/plain', Buffer.from('replaced body', 'utf8'))
-    ).rejects.toThrow(/different content/);
+    ).rejects.toThrow(/不同的内容或元数据/);
     const read = files.read.bind(files);
     vi.spyOn(files, 'read').mockImplementation(async (actor, id) => ({
       ...(await read(actor, id)),
