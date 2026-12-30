@@ -103,7 +103,7 @@ function encodeName(name: string): string {
     throw new HarnessOperationError({
       code: HarnessErrorCode.packageDigestMismatch,
       phase: 'validate',
-      reason: `invalid package store segment: ${name}`,
+      reason: `插件包存储段无效：${name}。`,
       retryable: false
     });
   }
@@ -123,7 +123,7 @@ function validatePathSegment(value: string, label: string): string {
     throw new HarnessOperationError({
       code: HarnessErrorCode.packageDigestMismatch,
       phase: 'validate',
-      reason: `invalid package store ${label}: ${value}`,
+      reason: `插件包存储 ${label} 无效：${value}。`,
       retryable: false
     });
   }
@@ -141,7 +141,7 @@ function validateArchiveEntryPath(rawPath: string): string {
     throw new HarnessOperationError({
       code: HarnessErrorCode.packageDigestMismatch,
       phase: 'acquire',
-      reason: `archive path escapes its root: ${rawPath}`,
+      reason: `归档路径超出其根目录：${rawPath}。`,
       retryable: false
     });
   }
@@ -150,7 +150,7 @@ function validateArchiveEntryPath(rawPath: string): string {
     throw new HarnessOperationError({
       code: HarnessErrorCode.packageDigestMismatch,
       phase: 'acquire',
-      reason: `archive path must be normalized and relative: ${rawPath}`,
+      reason: `归档路径必须是规范化相对路径：${rawPath}。`,
       retryable: false
     });
   }
@@ -290,7 +290,7 @@ export class PackageStore {
       throw new HarnessOperationError({
         code: HarnessErrorCode.packageDigestMismatch,
         phase: 'validate',
-        reason: `package ${name}@${version} has multiple content digests (${digests.join(', ')}); the store is inconsistent`,
+        reason: `插件包 ${name}@${version} 存在多个内容摘要（${digests.join(', ')}）；存储状态不一致。`,
         retryable: false
       });
     return join(versionDir, digests[0]!);
@@ -337,14 +337,14 @@ export class PackageStore {
           prior.contentDigest !== contentDigest ||
           (await digestTree(priorDirectory)) !== contentDigest
         )
-          throw new Error('Package version already has different content; publish a new version');
+          throw new Error('该插件包版本已存在不同内容；请发布新版本。');
       }
       try {
         await writeFile(identityFile, contentDigest, { flag: 'wx' });
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
         if ((await readFile(identityFile, 'utf8')) !== contentDigest)
-          throw new Error('Package version already has different content', { cause: error });
+          throw new Error('该插件包版本已存在不同内容。', { cause: error });
       }
       const target = this.contentDir(full);
       await mkdir(dirname(target), { recursive: true });
@@ -377,18 +377,17 @@ export class PackageStore {
         throw new HarnessOperationError({
           code: HarnessErrorCode.packageDigestMismatch,
           phase: 'acquire',
-          reason: `archive exceeds ${this.limits.maxEntries} entries`,
+          reason: `归档条目数超出 ${this.limits.maxEntries} 条。`,
           retryable: false
         });
       const entryPath = validateArchiveEntryPath(entry.path);
       const entryKey = entryPath.toLowerCase();
-      if (entryKey === MANIFEST_NAME)
-        throw new Error('Archive cannot replace the content manifest');
+      if (entryKey === MANIFEST_NAME) throw new Error('归档不能替换内容清单。');
       if (seen.has(entryKey))
         throw new HarnessOperationError({
           code: HarnessErrorCode.packageDigestMismatch,
           phase: 'acquire',
-          reason: `duplicate archive path ${entry.path}`,
+          reason: `归档路径重复：${entry.path}。`,
           retryable: false
         });
       seen.add(entryKey);
@@ -398,14 +397,14 @@ export class PackageStore {
         throw new HarnessOperationError({
           code: HarnessErrorCode.packageDigestMismatch,
           phase: 'acquire',
-          reason: `archive path resolves outside the install directory: ${entry.path}`,
+          reason: `归档路径解析到安装目录之外：${entry.path}。`,
           retryable: false
         });
       if (entry.kind === 'symlink' && !this.limits.allowSymlinks)
         throw new HarnessOperationError({
           code: HarnessErrorCode.packageDigestMismatch,
           phase: 'acquire',
-          reason: `archive contains a symlink, refused by policy: ${entry.path}`,
+          reason: `归档包含符号链接，按策略拒绝：${entry.path}。`,
           retryable: false
         });
       if (entry.kind === 'directory') {
@@ -417,7 +416,7 @@ export class PackageStore {
         throw new HarnessOperationError({
           code: HarnessErrorCode.packageDigestMismatch,
           phase: 'acquire',
-          reason: `archive exceeds ${this.limits.maxTotalBytes} bytes`,
+          reason: `归档超出 ${this.limits.maxTotalBytes} 字节上限。`,
           retryable: false
         });
       await mkdir(dirname(destination), { recursive: true });
@@ -468,7 +467,7 @@ export class PackageStore {
         throw new HarnessOperationError({
           code: HarnessErrorCode.packageDigestMismatch,
           phase: 'validate',
-          reason: `content digest mismatch for ${record.name}@${record.version}`,
+          reason: `内容摘要不匹配：${record.name}@${record.version}。`,
           publicationId,
           retryable: false
         });
@@ -665,7 +664,7 @@ export async function digestTree(root: string): Promise<string> {
       const full = join(dir, entry.name);
       if (entry.isDirectory()) out.push(...(await walk(full)));
       else if (entry.isFile()) out.push(relative(root, full));
-      else throw new Error('Package content contains an unsupported filesystem entry');
+      else throw new Error('插件包内容包含不支持的文件系统条目。');
     }
     return out;
   };
@@ -763,7 +762,7 @@ export class ModuleResolver {
         throw new HarnessOperationError({
           code: HarnessErrorCode.hostIncompatible,
           phase: 'validate',
-          reason: `host peer ${descriptor.name}@${descriptor.version} does not match required ${peer.exactVersion}`,
+          reason: `宿主对等依赖 ${descriptor.name}@${descriptor.version} 与要求的 ${peer.exactVersion} 不一致。`,
           retryable: false
         });
     }
@@ -773,7 +772,7 @@ export class ModuleResolver {
         throw new HarnessOperationError({
           code: HarnessErrorCode.hostIncompatible,
           phase: 'validate',
-          reason: `native addon ${descriptor.name} built for ${platform}, running on ${this.expectedPlatform}`,
+          reason: `原生插件 ${descriptor.name} 为 ${platform} 构建，当前运行于 ${this.expectedPlatform}。`,
           retryable: false
         });
       // R07.5: OS/arch match is not enough — a Node ABI break is a binary
@@ -782,7 +781,7 @@ export class ModuleResolver {
         throw new HarnessOperationError({
           code: HarnessErrorCode.hostIncompatible,
           phase: 'validate',
-          reason: `native addon ${descriptor.name} was built for Node ABI ${descriptor.nativeAddon.abi}, running on ABI ${this.expectedAbi}`,
+          reason: `原生插件 ${descriptor.name} 为 Node ABI ${descriptor.nativeAddon.abi} 构建，当前运行于 ABI ${this.expectedAbi}。`,
           retryable: false
         });
     }
@@ -798,7 +797,7 @@ export class ModuleResolver {
       throw new HarnessOperationError({
         code: HarnessErrorCode.policyRejected,
         phase: 'validate',
-        reason: `development-sourced package ${descriptor.name} cannot load in release mode`,
+        reason: `开发来源插件包 ${descriptor.name} 不能在发布模式下加载。`,
         retryable: false
       });
     const entryUrl = await resolvePackageEntry(directory, subpath);
@@ -848,7 +847,7 @@ export class ModuleResolver {
     const parts = name.split('/');
     const packageName = name.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]!;
     const pkg = this.packageDirectories.get(packageName);
-    if (!pkg) throw new Error(`Package ${packageName} is outside the fixed module closure`);
+    if (!pkg) throw new Error(`插件包 ${packageName} 不在固定模块闭包内。`);
     const subpath = name === packageName ? '.' : `.${name.slice(packageName.length)}`;
     return this.add(pkg.descriptor, pkg.directory, subpath);
   }
@@ -900,7 +899,7 @@ export class ModuleResolver {
         new HarnessOperationError({
           code: HarnessErrorCode.entryUnresolvable,
           phase: 'resolve',
-          reason: `package ${name} is not part of this generation's closure`,
+          reason: `插件包 ${name} 不属于当前代的闭包。`,
           retryable: false
         })
       );
@@ -910,7 +909,7 @@ export class ModuleResolver {
         {
           code: HarnessErrorCode.entryUnresolvable,
           phase: 'resolve',
-          reason: `failed to import ${name} from ${resolved.entryUrl}: ${sanitizeReason(error)}`,
+          reason: `从 ${resolved.entryUrl} 导入 ${name} 失败：${sanitizeReason(error)}`,
           retryable: true
         },
         error
@@ -937,14 +936,14 @@ export async function resolvePackageEntry(directory: string, subpath = '.'): Pro
     });
   };
   if (subpath !== '.' && !/^\.\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+$/.test(subpath))
-    fail(`invalid package subpath ${subpath}`);
+    fail(`插件包子路径无效：${subpath}。`);
   if (
     subpath
       .split('/')
       .slice(1)
       .some((part) => part === '.' || part === '..' || part === 'node_modules')
   )
-    fail(`invalid package subpath ${subpath}`);
+    fail(`插件包子路径无效：${subpath}。`);
   const condition = (value: unknown): string | undefined => {
     if (typeof value === 'string') return value;
     if (value && typeof value === 'object' && !Array.isArray(value)) {
@@ -993,9 +992,9 @@ export async function resolvePackageEntry(directory: string, subpath = '.'): Pro
     candidate = candidate.replaceAll('*', replacement);
   if (candidate === undefined) {
     if (subpath !== '.' || exports !== undefined)
-      fail(`package ${basename(directory)} does not export ${subpath}`);
+      fail(`插件包 ${basename(directory)} 未导出 ${subpath}。`);
     candidate = manifest.module ?? manifest.main ?? 'index.js';
-  } else if (!candidate.startsWith('./')) fail(`invalid package export target ${candidate}`);
+  } else if (!candidate.startsWith('./')) fail(`插件包导出目标无效：${candidate}。`);
   const file = resolve(directory, candidate);
   const inside = relative(resolve(directory), file);
   if (
@@ -1004,9 +1003,9 @@ export async function resolvePackageEntry(directory: string, subpath = '.'): Pro
     inside.startsWith(`..${sep}`) ||
     inside.split(sep).includes('node_modules')
   )
-    fail(`package entry escapes its package: ${candidate}`);
+    fail(`插件包入口超出其包目录：${candidate}。`);
   const info = await stat(file).catch(() => undefined);
-  if (!info?.isFile()) fail(`package entry ${basename(directory)}/${candidate} does not exist`);
+  if (!info?.isFile()) fail(`插件包入口 ${basename(directory)}/${candidate} 不存在。`);
   return pathToFileURL(file).href;
 }
 
@@ -1034,7 +1033,7 @@ export async function buildClosure(
       throw new HarnessOperationError({
         code: HarnessErrorCode.dependencyMissing,
         phase: 'validate',
-        reason: `package ${descriptor.name}@${descriptor.version} content is not installed`,
+        reason: `插件包 ${descriptor.name}@${descriptor.version} 内容尚未安装。`,
         retryable: false
       });
     const existing = seen.get(descriptor.name);
@@ -1046,7 +1045,7 @@ export async function buildClosure(
         throw new HarnessOperationError({
           code: HarnessErrorCode.dependencyConflict,
           phase: 'validate',
-          reason: `package ${descriptor.name} is required at two identities in one closure: ${existing.version}(${existing.contentDigest.slice(0, 12)}) and ${descriptor.version}(${descriptor.contentDigest.slice(0, 12)})`,
+          reason: `同一闭包中插件包 ${descriptor.name} 被要求为两个身份：${existing.version}(${existing.contentDigest.slice(0, 12)}) 与 ${descriptor.version}(${descriptor.contentDigest.slice(0, 12)})。`,
           retryable: false
         });
       continue;
@@ -1068,7 +1067,7 @@ export async function buildClosure(
                 () => false
               )
             )
-              throw new Error(`package ${descriptor.name} bundles host peer ${peer.name}`);
+              throw new Error(`插件包 ${descriptor.name} 内嵌了宿主对等依赖 ${peer.name}。`);
         await inspect(child);
       }
     };
@@ -1079,7 +1078,7 @@ export async function buildClosure(
           throw new HarnessOperationError({
             code: HarnessErrorCode.dependencyConflict,
             phase: 'validate',
-            reason: `package ${descriptor.name} bundles host peer ${name}`,
+            reason: `插件包 ${descriptor.name} 内嵌了宿主对等依赖 ${name}。`,
             retryable: false
           });
         continue;
@@ -1088,7 +1087,7 @@ export async function buildClosure(
         throw new HarnessOperationError({
           code: HarnessErrorCode.dependencyMissing,
           phase: 'validate',
-          reason: `dependency ${name}@${version} of ${descriptor.name} carries a version range; the platform dependency lock must pre-resolve it to an exact installed version`,
+          reason: `${descriptor.name} 的依赖 ${name}@${version} 是版本范围；平台依赖锁定必须预先解析为精确的已安装版本。`,
           retryable: false
         });
       const resolved = await store.findDependencyContent(name, version);
@@ -1096,7 +1095,7 @@ export async function buildClosure(
         throw new HarnessOperationError({
           code: HarnessErrorCode.dependencyMissing,
           phase: 'validate',
-          reason: `transitive dependency ${name}@${version} of ${descriptor.name} is neither bundled in its tree nor installed in the package store`,
+          reason: `${descriptor.name} 的传递依赖 ${name}@${version} 既未内嵌在其目录树中，也未安装在插件包存储中。`,
           retryable: false
         });
       queue.push(resolved);
@@ -1115,7 +1114,7 @@ export async function buildClosure(
       throw new HarnessOperationError({
         code: HarnessErrorCode.dependencyConflict,
         phase: 'validate',
-        reason: `host peer ${name} appears at multiple versions in one closure: ${[...set].join(', ')}`,
+        reason: `宿主对等依赖 ${name} 在同一闭包中出现多个版本：${[...set].join(', ')}。`,
         retryable: false
       });
   }

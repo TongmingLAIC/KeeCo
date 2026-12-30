@@ -48,7 +48,7 @@ const privateModelProvider = z
       const hostname = URL.parse(value.baseUrl)?.hostname.replace(/^\[|\]$/g, '');
       return value.addresses !== undefined || (hostname !== undefined && isIP(hostname) !== 0);
     },
-    { path: ['addresses'], message: 'List the private IP addresses allowed for this hostname' }
+    { path: ['addresses'], message: '列出允许访问该主机名的私有 IP 地址' }
   );
 
 // Trusted desktop launch metadata only. Native runtimes retain credential/model ownership.
@@ -1156,7 +1156,7 @@ export const configSchema = z.strictObject({
       legacyKeyPepper: z
         .string()
         .refine((value) => Buffer.byteLength(value, 'utf8') >= 32, {
-          message: 'Legacy gateway key pepper must contain at least 32 bytes'
+          message: '旧版网关密钥 pepper 至少需要 32 字节。'
         })
         .optional()
     })

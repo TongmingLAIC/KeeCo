@@ -73,7 +73,7 @@ export class GraphWaitInteractions {
           outputs: new Map(request.outputs.map((item) => [item.name, item.value])),
           locals: new Map(request.locals.map((item) => [item.name, item.value]))
         });
-        if (question.kind !== 'string') throw new Error('Question must evaluate to text');
+        if (question.kind !== 'string') throw new Error('Question 必须求值为文本。');
         persistedConfig = { ...persistedConfig, prompt: question.value };
       } catch (error) {
         return {

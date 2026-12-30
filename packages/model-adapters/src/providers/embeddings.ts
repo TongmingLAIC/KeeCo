@@ -52,11 +52,7 @@ export function validateEmbeddingResponse(
     body['data'].length !== count ||
     typeof body['model'] !== 'string'
   )
-    throw new ProviderHttpError(
-      'provider_invalid_response',
-      502,
-      'Embedding response has an invalid shape'
-    );
+    throw new ProviderHttpError('provider_invalid_response', 502, '嵌入响应结构无效。');
   const indexes = new Set<number>();
   let dimension = typeof request['dimensions'] === 'number' ? request['dimensions'] : undefined;
   const data = body['data']
@@ -71,11 +67,7 @@ export function validateEmbeddingResponse(
         index >= count ||
         indexes.has(index)
       )
-        throw new ProviderHttpError(
-          'provider_invalid_response',
-          502,
-          'Embedding response indexes do not match the input'
-        );
+        throw new ProviderHttpError('provider_invalid_response', 502, '嵌入响应索引与输入不匹配。');
       indexes.add(index);
       let vector: number[];
       if (request['encoding_format'] === 'base64') {
@@ -83,30 +75,21 @@ export function validateEmbeddingResponse(
           typeof embedding !== 'string' ||
           !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(embedding)
         )
-          throw new ProviderHttpError('provider_invalid_response', 502, 'Invalid base64 embedding');
+          throw new ProviderHttpError('provider_invalid_response', 502, '嵌入向量 base64 无效。');
         const bytes = decodeBase64Text(embedding);
         if (bytes.length % 4 !== 0)
-          throw new ProviderHttpError(
-            'provider_invalid_response',
-            502,
-            'Invalid embedding byte length'
-          );
+          throw new ProviderHttpError('provider_invalid_response', 502, '嵌入向量字节长度无效。');
         const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
         vector = Array.from({ length: bytes.length / 4 }, (_, i) => view.getFloat32(i * 4, true));
       } else if (Array.isArray(embedding)) vector = embedding as number[];
-      else
-        throw new ProviderHttpError('provider_invalid_response', 502, 'Invalid embedding encoding');
+      else throw new ProviderHttpError('provider_invalid_response', 502, '嵌入向量编码无效。');
       dimension ??= vector.length;
       if (
         !dimension ||
         vector.length !== dimension ||
         vector.some((n) => typeof n !== 'number' || !Number.isFinite(n))
       )
-        throw new ProviderHttpError(
-          'provider_invalid_response',
-          502,
-          'Embedding vector dimension or values are invalid'
-        );
+        throw new ProviderHttpError('provider_invalid_response', 502, '嵌入向量维度或数值无效。');
       return { index, embedding: embedding as number[] | string };
     })
     .sort((left, right) => left.index - right.index);
@@ -120,7 +103,7 @@ export function validateEmbeddingResponse(
       !Number.isSafeInteger(totalTokens) ||
       Number(totalTokens) < Number(inputTokens))
   )
-    throw new ProviderHttpError('provider_invalid_response', 502, 'Embedding usage is invalid');
+    throw new ProviderHttpError('provider_invalid_response', 502, '嵌入用量无效。');
   return {
     model: body['model'],
     data,
@@ -173,11 +156,7 @@ export function createEmbeddingClient(
       try {
         parsed = await httpResponse.json();
       } catch {
-        throw new ProviderHttpError(
-          'provider_invalid_response',
-          502,
-          'Embedding response is not valid JSON'
-        );
+        throw new ProviderHttpError('provider_invalid_response', 502, '嵌入响应不是有效的 JSON。');
       }
       return validateEmbeddingResponse(parsed, body);
     }

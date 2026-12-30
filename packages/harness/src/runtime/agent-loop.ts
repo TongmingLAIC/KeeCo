@@ -193,7 +193,7 @@ function deferred<T>(): Deferred<T> {
  */
 function detachedJson<T>(value: T, what: string): T {
   const snapshot = snapshotJsonValue(value);
-  if (snapshot === undefined) throw new Error(`${what} is not losslessly JSON-serializable`);
+  if (snapshot === undefined) throw new Error(`${what} 无法无损 JSON 序列化。`);
   return snapshot as unknown as T;
 }
 
@@ -204,14 +204,14 @@ function detachedJson<T>(value: T, what: string): T {
 /** Validate persisted turn-boundary state before it seeds a fold. */
 function turnBoundaryProjectionSchema(value: unknown): TurnBoundaryProjection {
   if (value === null || typeof value !== 'object')
-    throw new Error('turnBoundary state must be an object');
+    throw new Error('turnBoundary state 必须是对象。');
   const state = value as TurnBoundaryProjection;
   const seq = (label: string, candidate: unknown): void => {
     if (
       candidate !== null &&
       (typeof candidate !== 'number' || !Number.isSafeInteger(candidate) || candidate < 0)
     ) {
-      throw new Error(`turnBoundary ${label} must be a nonnegative safe integer or null`);
+      throw new Error(`turnBoundary ${label} 必须是非负安全整数或 null。`);
     }
   };
   seq('openTurnStartSeq', state.openTurnStartSeq);
@@ -221,14 +221,14 @@ function turnBoundaryProjectionSchema(value: unknown): TurnBoundaryProjection {
     !Number.isSafeInteger(state.lastTurn) ||
     state.lastTurn < 0
   ) {
-    throw new Error('turnBoundary lastTurn must be a nonnegative safe integer');
+    throw new Error('turnBoundary lastTurn 必须是非负安全整数。');
   }
   if (state.lastStepBoundary !== null) {
     if (state.lastStepBoundary === undefined || typeof state.lastStepBoundary !== 'object') {
-      throw new Error('turnBoundary lastStepBoundary must be an object or null');
+      throw new Error('turnBoundary lastStepBoundary 必须是对象或 null。');
     }
     if (state.lastStepBoundary.kind !== 'start' && state.lastStepBoundary.kind !== 'end') {
-      throw new Error('turnBoundary lastStepBoundary.kind must be "start" or "end"');
+      throw new Error('turnBoundary lastStepBoundary.kind 必须是 "start" 或 "end"。');
     }
     seq('lastStepBoundary.seq', state.lastStepBoundary.seq);
   }
@@ -278,10 +278,10 @@ export const turnBoundaryProjectionDefinition = {
 
 /** Validate persisted inbox state before it seeds a fold (per-message shape is the fold's own guarantee). */
 function inboxProjectionSchema(value: unknown): InboxState {
-  if (value === null || typeof value !== 'object') throw new Error('inbox state must be an object');
+  if (value === null || typeof value !== 'object') throw new Error('inbox state 必须是对象。');
   const state = value as Record<string, unknown>;
   for (const target of ['next-turn', 'next-step'] as const) {
-    if (!Array.isArray(state[target])) throw new Error(`inbox "${target}" must be an array`);
+    if (!Array.isArray(state[target])) throw new Error(`inbox "${target}" 必须是数组。`);
   }
   return value as InboxState;
 }
@@ -305,21 +305,21 @@ export const inboxProjectionDefinition = {
         removedCount < 0 ||
         splice.start + removedCount > inbox.length
       ) {
-        throw new Error('invalid inbox splice');
+        throw new Error('inbox splice 无效。');
       }
       const next = inbox.toSpliced(splice.start, removedCount, ...splice.inserted);
       const ids = new Set<string>();
       for (const message of splice.target === 'next-turn'
         ? [...next, ...state['next-step']]
         : [...state['next-turn'], ...next]) {
-        if (ids.has(message.id)) throw new Error(`message "${message.id}" is already pending`);
+        if (ids.has(message.id)) throw new Error(`消息 "${message.id}" 已处于待处理状态。`);
         ids.add(message.id);
       }
       return splice.target === 'next-turn'
         ? { 'next-turn': next, 'next-step': state['next-step'] }
         : { 'next-turn': state['next-turn'], 'next-step': next };
     } catch (error: unknown) {
-      throw new Error(`invalid persisted inbox splice at session seq ${String(event.seq)}`, {
+      throw new Error(`会话序号 ${String(event.seq)} 的持久化 inbox splice 无效。`, {
         cause: error
       });
     }
@@ -718,7 +718,7 @@ class StreamedToolReads {
     }
     this.nextTool = undefined;
     if (this.declarations.some((prior) => prior.id === block.id))
-      throw new Error('Model repeated a streamed tool call ID');
+      throw new Error('模型重复了流式工具调用 ID。');
     const args = parseArguments(block.arguments);
     if (
       !block.arguments.trim() ||
@@ -768,7 +768,7 @@ class StreamedToolReads {
   async settle(calls: readonly ToolCallBlock[]): Promise<readonly Slot[]> {
     this.open = false;
     if (new Set(calls.map((block) => block.id)).size !== calls.length)
-      throw new Error('Model repeated a tool call ID');
+      throw new Error('模型重复了工具调用 ID。');
     if (
       this.declarations.length &&
       (!this.sawFinish ||
@@ -781,7 +781,7 @@ class StreamedToolReads {
           );
         }))
     )
-      throw new Error('Final model response changed a streamed tool declaration');
+      throw new Error('模型最终响应更改了流式工具声明。');
     // Opening a later admission waits only for the earlier authorization gate,
     // never for its body. Record starts in declaration order before releasing
     // receipts; completion order may differ.
@@ -1078,7 +1078,7 @@ async function runGroup(
     return { consumed: group.length, aborted: true, concluded };
   }
   /* v8 ignore next -- unreachable: a non-aborted group commits every started call */
-  if (committed !== started) throw new Error('tool-call scheduler: uncommitted settled calls');
+  if (committed !== started) throw new Error('工具调用调度器：已结算调用未提交。');
   return { consumed: started, aborted: false, concluded };
 }
 
@@ -1295,9 +1295,7 @@ export class ReactLoopInbox implements InboxContract {
   private current(): InboxState {
     const state = this.projections.stateOf(this.session, 'inbox');
     if (state === undefined) {
-      throw new Error(
-        `agent "${this.session.id}" cannot read inbox state: its projection registration is not active`
-      );
+      throw new Error(`智能体 "${this.session.id}" 无法读取 inbox 状态：其投影注册未激活。`);
     }
     return state;
   }
@@ -1327,7 +1325,7 @@ export class ReactLoopInbox implements InboxContract {
     for (const message of target === 'next-turn'
       ? [...candidate, ...state['next-step']]
       : [...state['next-turn'], ...candidate]) {
-      if (ids.has(message.id)) throw new Error(`message "${message.id}" is already pending`);
+      if (ids.has(message.id)) throw new Error(`消息 "${message.id}" 已处于待处理状态。`);
       ids.add(message.id);
     }
     const outcome = discardRemoved && actualDeleteCount > 0 ? ('canceled' as const) : undefined;
@@ -1591,7 +1589,7 @@ export class ReactLoopAgent implements Agent {
     job: (signal: AbortSignal) => Promise<T>,
     options?: { readonly deferWake?: boolean }
   ): Promise<T> {
-    if (this.phase.kind !== 'idle') throw new Error(`agent "${this.id}" already has active work`);
+    if (this.phase.kind !== 'idle') throw new Error(`智能体 "${this.id}" 已有进行中的工作。`);
     const done = deferred<void>();
     const maintenance: Phase = {
       kind: 'maintenance',
@@ -1702,7 +1700,7 @@ export class ReactLoopAgent implements Agent {
   ): Promise<PreparedStep> {
     /* v8 ignore next -- private callers establish the running phase before proposing a step */
     if (this.phase.kind !== 'running')
-      throw new Error(`agent "${this.id}": pre-step outside running phase`);
+      throw new Error(`智能体 "${this.id}"：pre-step 不在运行阶段。`);
     const signal = this.phase.abort.signal;
     const claimed = this.inbox.claim(target, position.turn);
     const end = startHarnessTiming('agent.preStep');
@@ -1761,7 +1759,7 @@ export class ReactLoopAgent implements Agent {
   private async turn(): Promise<boolean> {
     await this.closeHandoffWindow();
     if (this.phase.kind !== 'running') {
-      this.throwError(new Error(`agent "${this.id}": turn without driver reservation`));
+      this.throwError(new Error(`智能体 "${this.id}"：turn 缺少驱动预留。`));
     }
     const phase = this.phase;
     const { signal } = phase.abort;
@@ -1851,8 +1849,7 @@ export class ReactLoopAgent implements Agent {
     decision: Extract<PreparedStep, { kind: 'enter' }>
   ): Promise<StepEndReason | null> {
     /* v8 ignore next -- private callers establish the running phase before executing a step */
-    if (this.phase.kind !== 'running')
-      throw new Error(`agent "${this.id}": step outside running phase`);
+    if (this.phase.kind !== 'running') throw new Error(`智能体 "${this.id}"：step 不在运行阶段。`);
     const {
       turn,
       step,
@@ -2233,7 +2230,7 @@ export class ReactLoopAgent implements Agent {
     signal.throwIfAborted();
     if (!proposedConfig.provider || !proposedConfig.model) {
       throw new Error(
-        `agent "${this.id}" has no provider/model: set AgentOptions.provider and AgentOptions.model or supply both via the agent/request waterfall`
+        `智能体 "${this.id}" 缺少 provider/model：请设置 AgentOptions.provider 和 AgentOptions.model，或通过 agent/request waterfall 提供两者。`
       );
     }
     let config: LlmCallConfig;
@@ -2449,7 +2446,7 @@ class FactoryOwnership {
 
   async dispose(): Promise<void> {
     this.accepting = false;
-    this.teardown.abort(new Error('agent loop is not active'));
+    this.teardown.abort(new Error('智能体循环未激活。'));
     this.inactive.resolve();
     await Promise.all([...[...this.liveAgents].map((dispose) => dispose()), ...this.startupTasks]);
   }
@@ -2464,7 +2461,7 @@ async function raceAbort<T>(
   const toAbortError = (): Error =>
     signal.reason instanceof Error
       ? signal.reason
-      : new Error(`agent "${id}" creation aborted`, { cause: signal.reason });
+      : new Error(`智能体 "${id}" 创建中止。`, { cause: signal.reason });
   if (signal.aborted) throw toAbortError();
   const aborted = deferred<never>();
   const listener = (): void => {
@@ -2488,7 +2485,7 @@ async function raceAbortCall<T>(
   if (signal.aborted) {
     throw signal.reason instanceof Error
       ? signal.reason
-      : new Error(`agent "${id}" creation aborted`, { cause: signal.reason });
+      : new Error(`智能体 "${id}" 创建中止。`, { cause: signal.reason });
   }
   const pending = Promise.resolve().then(operation);
   try {
@@ -2507,7 +2504,7 @@ function assertAgentOptions(options: AgentOptions): void {
     options.maxTokens !== undefined &&
     (!Number.isSafeInteger(options.maxTokens) || options.maxTokens <= 0)
   ) {
-    throw new TypeError('agent maxTokens must be a positive safe integer');
+    throw new TypeError('agent maxTokens 必须是正安全整数。');
   }
 }
 
@@ -2628,14 +2625,14 @@ function validateConfiguredAgents(agents: Config['agents']): void {
   for (const { id, sessionId, resumeSessionId } of agents) {
     const hasResumeId = resumeSessionId !== undefined && resumeSessionId !== '';
     if (sessionId !== undefined && hasResumeId) {
-      throw new Error(`agent "${id}": sessionId and resumeSessionId are mutually exclusive`);
+      throw new Error(`智能体 "${id}"：sessionId 与 resumeSessionId 不能同时设置。`);
     }
     const exactIdentity = hasResumeId ? resumeSessionId : sessionId;
     if (exactIdentity === undefined) continue;
     const firstId = exactIdentities.get(exactIdentity);
     if (firstId !== undefined) {
       throw new Error(
-        `agents "${firstId}" and "${id}" use duplicate exact session identity "${exactIdentity}"`
+        `智能体 "${firstId}" 与 "${id}" 使用了重复的精确会话身份 "${exactIdentity}"。`
       );
     }
     exactIdentities.set(exactIdentity, id);
@@ -2846,11 +2843,11 @@ export class AgentLoop extends Service implements AgentFactory {
     // whose Cordis dispatch already requires the live factory fiber, or
     // re-checks ownership itself after its awaits (resume's load barrier).
     /* v8 ignore next -- unreachable backstop, see above */
-    if (!this.ownership.isActive()) throw new Error('agent loop is not active');
+    if (!this.ownership.isActive()) throw new Error('智能体循环未激活。');
     if (callerSignal?.aborted) {
       throw callerSignal.reason instanceof Error
         ? callerSignal.reason
-        : new Error(`agent "${id}" creation aborted`, { cause: callerSignal.reason });
+        : new Error(`智能体 "${id}" 创建中止。`, { cause: callerSignal.reason });
     }
     const loopCtx = this.runtime.ctx;
 
@@ -2864,7 +2861,7 @@ export class AgentLoop extends Service implements AgentFactory {
       abort.abort(
         callerSignal?.reason instanceof Error
           ? callerSignal.reason
-          : new Error(`agent "${id}" creation aborted`, { cause: callerSignal?.reason })
+          : new Error(`智能体 "${id}" 创建中止。`, { cause: callerSignal?.reason })
       );
     };
     const onFactoryTeardown = (): void => {
@@ -2888,7 +2885,7 @@ export class AgentLoop extends Service implements AgentFactory {
     // next call repeats only the steps that did not finish.
     const dispose = (ownerTriggered = false): Promise<void> =>
       (disposing ??= (async () => {
-        abort.abort(new Error(`agent "${id}" lifecycle disposed`));
+        abort.abort(new Error(`智能体 "${id}" 生命周期已释放。`));
         callerSignal?.removeEventListener('abort', onCallerAbort);
         this.ownership.signal.removeEventListener('abort', onFactoryTeardown);
         // Teardown failures are collected, never swallowed: registry, scope,
@@ -2952,7 +2949,7 @@ export class AgentLoop extends Service implements AgentFactory {
           // Owner disposal owns the same quiescence boundary. Its teardown skips
           // unregistering this already-running owner effect from inside itself.
           if (disposing !== undefined) return;
-          abort.abort(new Error(`agent "${id}" setup aborted: owner disposed during setup`));
+          abort.abort(new Error(`智能体 "${id}" 初始化中止：所有者初始化期间被释放。`));
           return dispose(true);
         };
       }, `agentLoop.lifecycle(${id})`);
@@ -2978,8 +2975,7 @@ export class AgentLoop extends Service implements AgentFactory {
     };
     try {
       /* v8 ignore next -- a synchronous effect exhausts the generator before returning */
-      if (machine === undefined)
-        throw new Error(`agent "${id}" lifecycle did not construct its driver`);
+      if (machine === undefined) throw new Error(`智能体 "${id}" 的生命周期未构建其驱动。`);
       const agent = machine;
       assertLive();
 
@@ -3270,9 +3266,7 @@ export class AgentLoop extends Service implements AgentFactory {
   async resume(ownerCtx: Context, options: ResumeAgentOptions): Promise<AgentHandle> {
     const persistence = this.runtime.ctx.get('sessionPersistence');
     if (persistence === undefined) {
-      throw new Error(
-        'cannot resume: session persistence is not configured (load a session persistence backend)'
-      );
+      throw new Error('无法恢复：未配置会话持久化（请加载会话持久化后端）。');
     }
     return this.resumeWith(ownerCtx, persistence, options);
   }
@@ -3294,7 +3288,7 @@ export class AgentLoop extends Service implements AgentFactory {
       const ownerAbort = new AbortController();
       const unfollowOwner = ownerCtx.effect(
         () => () => {
-          ownerAbort.abort(new Error(`agent "${id}" setup aborted: owner disposed during setup`));
+          ownerAbort.abort(new Error(`智能体 "${id}" 初始化中止：所有者初始化期间被释放。`));
         },
         `agentLoop.resume-load(${id})`
       );
@@ -3432,7 +3426,7 @@ export class AgentLoop extends Service implements AgentFactory {
           await unfollowOwner();
         }
         ownerCtx.fiber.assertActive();
-        if (!this.ownership.isActive()) throw new Error('agent loop is not active');
+        if (!this.ownership.isActive()) throw new Error('智能体循环未激活。');
         const owned = stored;
         handle = undefined; // ownership passes to setupAndPublish/prepare
         return await this.setupAndPublish(

@@ -136,7 +136,7 @@ describe('generation runtime admission', () => {
       await owned!.restart();
       // release() explicitly closed admission above; health recovery cannot reopen it.
       expect(generation.healthIssues()).toEqual([]);
-      await expect(host.acquire(request)).rejects.toThrow('closed to new calls');
+      await expect(host.acquire(request)).rejects.toThrow('已关闭新调用');
     } finally {
       failure = false;
       await host.close();
@@ -221,7 +221,7 @@ it('waits for the pending package acquisition before confirming host shutdown', 
   await entered.promise;
   const closing = host.close();
   try {
-    await expect(host.prepare(source)).rejects.toThrow('host is closed');
+    await expect(host.prepare(source)).rejects.toThrow('宿主已关闭。');
   } finally {
     resume.resolve();
   }

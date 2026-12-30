@@ -332,7 +332,7 @@ export class GraphSessionCompositions implements GraphSessionCompositionPort {
       try {
         await this.releaseScope(key, state);
       } catch (cleanup) {
-        throw new AggregateError([cause, cleanup], 'Graph node setup and cleanup failed', {
+        throw new AggregateError([cause, cleanup], '图节点初始化与清理失败。', {
           cause: cleanup
         });
       }

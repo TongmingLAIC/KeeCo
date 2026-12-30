@@ -52,10 +52,9 @@ export function runPackageProcess(
       killing = setTimeout(() => kill(true), 500);
       killing.unref();
     };
-    const canceled = () =>
-      stop(new Error('Package acquisition canceled', { cause: options.signal?.reason }));
+    const canceled = () => stop(new Error('插件包获取已取消。', { cause: options.signal?.reason }));
     const timeout = setTimeout(
-      () => stop(new Error('Package acquisition timed out')),
+      () => stop(new Error('插件包获取超时。')),
       options.timeoutMs ?? 60_000
     );
     timeout.unref();
@@ -65,7 +64,7 @@ export function runPackageProcess(
     const consume = (bytes: Buffer, capture: boolean) => {
       size += bytes.length;
       if (size > (options.maxBytes ?? 64 * 1024 * 1024))
-        stop(new Error('Package subprocess output limit exceeded'));
+        stop(new Error('插件包子进程输出超出上限。'));
       else if (!failure) {
         if (capture) output.push(bytes);
         else options.onDiagnostic?.(bytes);
@@ -84,7 +83,7 @@ export function runPackageProcess(
       }
       options.signal?.removeEventListener('abort', canceled);
       if (failure) reject(failure);
-      else if (code !== 0) reject(new Error(`Package subprocess exited with code ${code}`));
+      else if (code !== 0) reject(new Error(`插件包子进程退出，退出码 ${code}。`));
       else resolve(Buffer.concat(output));
     });
   });

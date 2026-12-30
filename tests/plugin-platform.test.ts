@@ -827,7 +827,7 @@ describe('activation assembly discipline', () => {
     await service.enable('t1', baseInstall.installation.id, 1);
     await service.enable('t1', dependentInstall.installation.id, 1);
 
-    await expect(service.close()).rejects.toThrow('Plugin scopes were not fully released');
+    await expect(service.close()).rejects.toThrow('插件作用域未能完全释放。');
     expect(released).toEqual([]);
     expect(service.isOwnedActive(baseInstall.installation.id)).toBe(true);
     expect(service.isOwnedActive(dependentInstall.installation.id)).toBe(true);

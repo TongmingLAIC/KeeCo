@@ -51,7 +51,7 @@ describe('V02 — 缺少必需宿主 peer 时装载前拒绝', () => {
       dependencies: {}
     };
     await expect(resolver.add(wrongPeer, '/tmp/irrelevant')).rejects.toThrow(
-      /host peer .* does not match required 0\.1\.0/
+      /宿主对等依赖 .* 与要求的 0\.1\.0 不一致/
     );
   });
 });
@@ -198,19 +198,19 @@ describe('V13 — 归档路径穿越/链接逃逸拒绝', () => {
       );
     await expect(
       bad([{ path: '../escape', kind: 'file', size: 1, bytes: new Uint8Array(1) }])
-    ).rejects.toThrow(/normalized and relative/);
+    ).rejects.toThrow(/规范化相对路径/);
     await expect(
       bad([{ path: '/abs', kind: 'file', size: 1, bytes: new Uint8Array(1) }])
-    ).rejects.toThrow(/escapes/i);
+    ).rejects.toThrow(/超出其根目录/);
     await expect(
       bad([
         { path: 'a', kind: 'file', size: 1, bytes: new Uint8Array(1) },
         { path: 'a', kind: 'file', size: 1, bytes: new Uint8Array(1) }
       ])
-    ).rejects.toThrow(/duplicate/i);
+    ).rejects.toThrow(/重复/);
     await expect(
       bad([{ path: 'link', kind: 'symlink', size: 0, linkTarget: '../x' }])
-    ).rejects.toThrow(/symlink/i);
+    ).rejects.toThrow(/符号链接/);
   });
 });
 
@@ -276,7 +276,7 @@ describe('V15 — 缺 native addon/架构不符时明确平台不兼容', () => 
       nativeAddon: { os: 'linux', arch: 'x64', abi: '127' }
     };
     await expect(resolver.add(addon, '/tmp/keeco-v15-')).rejects.toThrow(
-      /native addon .* built for linux-x64/
+      /原生插件 .* 为 linux-x64 构建/
     );
   });
 });

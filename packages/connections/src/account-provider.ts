@@ -14,8 +14,7 @@ export function mountAccountProvider(
   };
   try {
     for (const adapter of adapters) {
-      if (adapter.provider !== id)
-        throw new Error('Account operation belongs to another provider: ' + adapter.id);
+      if (adapter.provider !== id) throw new Error('账号操作属于其他提供方：' + adapter.id);
       disposers.push(ctx.connections.connector(adapter));
     }
     return close;

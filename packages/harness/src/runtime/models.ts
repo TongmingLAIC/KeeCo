@@ -207,7 +207,7 @@ const BACKOFF_KEYS = new Set(['initialDelayMs', 'maxDelayMs', 'jitterRatio']);
 
 function validateKeys(value: object, allowed: Set<string>, path: string): void {
   for (const key of Object.keys(value))
-    if (!allowed.has(key)) throw new Error(`${path}: unknown key "${key}"`);
+    if (!allowed.has(key)) throw new Error(`${path}：未知键 "${key}"`);
 }
 
 function resolveBackoff(config: BackoffConfig | undefined, path: string): ResolvedRetryBackoff {
@@ -221,16 +221,13 @@ function resolveBackoff(config: BackoffConfig | undefined, path: string): Resolv
     initialDelayMs > MAX_TIMER_DELAY_MS
   )
     throw new Error(
-      `${path}.initialDelayMs must be a positive finite number no greater than ${MAX_TIMER_DELAY_MS}`
+      `${path}.initialDelayMs 必须是大于 0 且不超过 ${MAX_TIMER_DELAY_MS} 的有限数值。`
     );
   if (!Number.isFinite(maxDelayMs) || maxDelayMs <= 0 || maxDelayMs > MAX_TIMER_DELAY_MS)
-    throw new Error(
-      `${path}.maxDelayMs must be a positive finite number no greater than ${MAX_TIMER_DELAY_MS}`
-    );
-  if (initialDelayMs > maxDelayMs)
-    throw new Error(`${path}.initialDelayMs must be less than or equal to maxDelayMs`);
+    throw new Error(`${path}.maxDelayMs 必须是大于 0 且不超过 ${MAX_TIMER_DELAY_MS} 的有限数值。`);
+  if (initialDelayMs > maxDelayMs) throw new Error(`${path}.initialDelayMs 不能大于 maxDelayMs。`);
   if (!Number.isFinite(jitterRatio) || jitterRatio < 0 || jitterRatio > 1)
-    throw new Error(`${path}.jitterRatio must be between 0 and 1`);
+    throw new Error(`${path}.jitterRatio 必须在 0 到 1 之间。`);
   return Object.freeze({
     initialDelayMs,
     maxDelayMs,
@@ -261,12 +258,12 @@ export function resolveRetryPolicy(
       const maxRetries = config.maxRetries ?? DEFAULT_MAX_RETRIES;
       const retryableCodes = config.retryableCodes ?? [...DEFAULT_RETRYABLE_CODES];
       if (!Number.isSafeInteger(maxRetries) || maxRetries < 0)
-        throw new Error(`${path}.maxRetries must be a non-negative safe integer`);
-      if (retryableCodes.length === 0) throw new Error(`${path}.retryableCodes must not be empty`);
+        throw new Error(`${path}.maxRetries 必须是非负安全整数。`);
+      if (retryableCodes.length === 0) throw new Error(`${path}.retryableCodes 不能为空。`);
       if (retryableCodes.some((code) => typeof code !== 'string' || code.length === 0))
-        throw new Error(`${path}.retryableCodes must contain only non-empty strings`);
+        throw new Error(`${path}.retryableCodes 只能包含非空字符串。`);
       if (new Set(retryableCodes).size !== retryableCodes.length)
-        throw new Error(`${path}.retryableCodes must not contain duplicates`);
+        throw new Error(`${path}.retryableCodes 不能包含重复项。`);
       return Object.freeze({
         mode: 'normal',
         maxRetries,
@@ -281,7 +278,7 @@ export function resolveRetryPolicy(
         ...resolveBackoff(config.backoff, `${path}.backoff`)
       });
     default:
-      throw new Error(`${path}.mode must be "normal" or "always"`);
+      throw new Error(`${path}.mode 必须是 "normal" 或 "always"。`);
   }
 }
 
@@ -1174,7 +1171,7 @@ export class BlockAssembler {
           arguments: partial.toolCallArguments
         };
       default:
-        throw new Error(`cannot assemble incomplete block of type "${partial.blockType}"`);
+        throw new Error(`无法组装不完整的块类型 "${partial.blockType}"。`);
     }
   }
 
@@ -1183,7 +1180,7 @@ export class BlockAssembler {
     const partial = this.partials.get(index);
     /* v8 ignore next -- order only contains indexes that created a partial */
     if (partial === undefined)
-      throw new Error(`BlockAssembler invariant violated: no partial for index ${index}`);
+      throw new Error(`BlockAssembler 不变量被破坏：索引 ${index} 缺少 partial。`);
     return partial;
   }
 
@@ -1334,20 +1331,19 @@ export type RawStreamChunkType = Exclude<
 
 function safeTime(value: number): number {
   if (!Number.isSafeInteger(value))
-    throw new TypeError(`Assistant stream time must be a safe integer, got ${String(value)}`);
+    throw new TypeError(`Assistant stream 时间必须是安全整数，实际为 ${String(value)}。`);
   return value;
 }
 
 function safeIndex(value: number, label: string): number {
   if (!Number.isSafeInteger(value) || value < 0 || Object.is(value, -0))
-    throw new TypeError(`${label} index must be a non-negative safe integer`);
+    throw new TypeError(`${label} 索引必须是非负安全整数。`);
   return value;
 }
 
 function snapshotChunk(chunk: StreamChunk): StreamChunk {
   const snapshot = snapshotJsonValue(chunk);
-  if (snapshot === undefined)
-    throw new TypeError('Assistant stream chunk must be losslessly JSON-serializable');
+  if (snapshot === undefined) throw new TypeError('Assistant stream 分块必须可无损 JSON 序列化。');
   return snapshot as StreamChunk;
 }
 
@@ -1405,8 +1401,7 @@ export class AssistantStreamAccumulator {
       case 'text-delta':
       case 'reasoning-delta': {
         safeIndex(chunk.index, chunk.type);
-        if (typeof chunk.text !== 'string')
-          throw new TypeError(`${chunk.type} text must be a string`);
+        if (typeof chunk.text !== 'string') throw new TypeError(`${chunk.type} 文本必须是字符串。`);
         const type = chunk.type === 'text-delta' ? 'text-chunks' : 'reasoning-chunks';
         const publicSummary = chunk.type === 'reasoning-delta' && chunk.publicSummary === true;
         const gap =
@@ -1438,12 +1433,11 @@ export class AssistantStreamAccumulator {
       }
       case 'tool-call-delta': {
         safeIndex(chunk.index, chunk.type);
-        if (typeof chunk.id !== 'string')
-          throw new TypeError('tool-call-delta id must be a string');
+        if (typeof chunk.id !== 'string') throw new TypeError('tool-call-delta id 必须是字符串。');
         if (Object.hasOwn(chunk, 'name') && typeof chunk.name !== 'string')
-          throw new TypeError('tool-call-delta name must be a string');
+          throw new TypeError('tool-call-delta name 必须是字符串。');
         if (typeof chunk.argumentsDelta !== 'string')
-          throw new TypeError('tool-call-delta argumentsDelta must be a string');
+          throw new TypeError('tool-call-delta argumentsDelta 必须是字符串。');
         if (chunk.id.length === 0 || chunk.name === '') {
           this.records.push({ type: 'chunk', time, chunk });
           return timed;
@@ -1533,7 +1527,7 @@ export function expandAssistantStream(
       if (index > 0) {
         const gap = record.dt[index - 1];
         /* v8 ignore next -- validateRun already proved dt has members.length - 1 entries. */
-        if (gap === undefined) throw new TypeError(`${record.type} dt must contain safe integers`);
+        if (gap === undefined) throw new TypeError(`${record.type} dt 必须包含安全整数。`);
         time += gap;
       }
       let chunk: StreamChunk;
@@ -1637,7 +1631,7 @@ function firstRunMemberTime(
     if (index > 0) {
       const gap = run.dt[index - 1];
       /* v8 ignore next -- validated runs carry exactly members.length - 1 gaps. */
-      if (gap === undefined) throw new TypeError(`${run.type} dt must contain safe integers`);
+      if (gap === undefined) throw new TypeError(`${run.type} dt 必须包含安全整数。`);
       time += gap;
     }
     if (predicate(fragments[index]!)) return time;
@@ -1815,7 +1809,7 @@ export function assembleAssistantStream(
 
 function validateRecord(value: AssistantStreamRecord): AssistantStreamRecord {
   if (typeof value !== 'object' || value === null || Array.isArray(value))
-    throw new TypeError('Assistant stream record must be an object');
+    throw new TypeError('Assistant stream 记录必须是对象。');
   const record = value;
   switch (record.type) {
     case 'text-chunks':
@@ -1825,7 +1819,7 @@ function validateRecord(value: AssistantStreamRecord): AssistantStreamRecord {
         keys.push('publicSummary');
       exactKeys(record, keys, record.type);
       const texts = stringArray(record.texts, `${record.type} texts`);
-      if (texts.length === 0) throw new TypeError(`${record.type} texts must be non-empty`);
+      if (texts.length === 0) throw new TypeError(`${record.type} texts 不能为空。`);
       validateRun(record, texts.length, record.type);
       return record;
     }
@@ -1838,14 +1832,14 @@ function validateRecord(value: AssistantStreamRecord): AssistantStreamRecord {
         record.type
       );
       const args = stringArray(record.args, 'tool-call-chunks args');
-      if (args.length === 0) throw new TypeError('tool-call-chunks args must be non-empty');
+      if (args.length === 0) throw new TypeError('tool-call-chunks args 不能为空。');
       if (typeof record.id !== 'string' || record.id.length === 0)
-        throw new TypeError('tool-call-chunks id must be a non-empty string');
+        throw new TypeError('tool-call-chunks id 必须是非空字符串。');
       if (
         record.name !== undefined &&
         (typeof record.name !== 'string' || record.name.length === 0)
       )
-        throw new TypeError('tool-call-chunks name must be a non-empty string');
+        throw new TypeError('tool-call-chunks name 必须是非空字符串。');
       validateRun(record, args.length, record.type);
       return record;
     }
@@ -1853,12 +1847,12 @@ function validateRecord(value: AssistantStreamRecord): AssistantStreamRecord {
       exactKeys(record, ['type', 'time', 'chunk'], 'chunk');
       const time = safeTime(record.time);
       if (typeof record.chunk !== 'object' || record.chunk === null || Array.isArray(record.chunk))
-        throw new TypeError('Assistant stream raw chunk must be a lossless JSON object');
+        throw new TypeError('Assistant stream 原始分块必须是可无损序列化的 JSON 对象。');
       let chunk: StreamChunk;
       try {
         chunk = snapshotChunk(record.chunk);
       } catch (error) {
-        throw new TypeError('Assistant stream raw chunk must be a lossless JSON object', {
+        throw new TypeError('Assistant stream 原始分块必须是可无损序列化的 JSON 对象。', {
           cause: error
         });
       }
@@ -1866,7 +1860,7 @@ function validateRecord(value: AssistantStreamRecord): AssistantStreamRecord {
     }
     default:
       throw new TypeError(
-        `Unsupported Assistant stream record ${JSON.stringify((record as { type?: unknown }).type)}`
+        `不支持的 Assistant stream 记录 ${JSON.stringify((record as { type?: unknown }).type)}。`
       );
   }
 }
@@ -1876,19 +1870,17 @@ function validateRun(record: AssistantStreamRun, members: number, label: string)
   safeIndex(record.index, label);
   if (!Array.isArray(record.dt) || record.dt.some((value) => !Number.isSafeInteger(value)))
     throw new TypeError(`${label} dt must contain safe integers`);
-  if (record.dt.length !== members - 1)
-    throw new TypeError(`${label} dt length must be one less than its members`);
+  if (record.dt.length !== members - 1) throw new TypeError(`${label} dt 长度必须比成员数少 1。`);
   let time = record.time0;
   for (const gap of record.dt) {
     time += gap;
-    if (!Number.isSafeInteger(time))
-      throw new TypeError(`${label} member times must stay safe integers`);
+    if (!Number.isSafeInteger(time)) throw new TypeError(`${label} 成员时间必须保持为安全整数。`);
   }
 }
 
 function stringArray(value: unknown, label: string): string[] {
   if (!Array.isArray(value) || value.some((member) => typeof member !== 'string'))
-    throw new TypeError(`${label} must be a string array`);
+    throw new TypeError(`${label} 必须是字符串数组。`);
   return value;
 }
 
@@ -1897,7 +1889,7 @@ function exactKeys(record: object, keys: string[], label: string): void {
     Object.keys(record).length !== keys.length ||
     !keys.every((key) => Object.hasOwn(record, key))
   )
-    throw new TypeError(`${label} Assistant stream record must contain exactly ${keys.join(', ')}`);
+    throw new TypeError(`${label} Assistant stream 记录必须恰好包含 ${keys.join(', ')}。`);
 }
 
 // ---------------------------------------------------------------------------
@@ -1960,34 +1952,34 @@ export class LlmError extends HarnessError {
    */
   constructor(message: string, code: string, options?: LlmErrorOptions) {
     if (typeof message !== 'string' || message.length === 0)
-      throw new Error('LlmError message must be a non-empty string');
+      throw new Error('LlmError message 必须是非空字符串。');
     if (typeof code !== 'string' || code.length === 0)
-      throw new Error('LlmError code must be a non-empty string');
+      throw new Error('LlmError code 必须是非空字符串。');
     if (
       options?.status !== undefined &&
       (!Number.isInteger(options.status) || options.status < 100 || options.status > 599)
     )
-      throw new Error('LlmError status must be an integer from 100 through 599');
+      throw new Error('LlmError status 必须是 100 到 599 之间的整数。');
     if (
       options?.retryCount !== undefined &&
       (!Number.isSafeInteger(options.retryCount) || options.retryCount <= 0)
     )
-      throw new Error('LlmError retryCount must be a positive safe integer');
+      throw new Error('LlmError retryCount 必须是正安全整数。');
     if (
       options?.providerRetryAfterMs !== undefined &&
       (!Number.isFinite(options.providerRetryAfterMs) || options.providerRetryAfterMs <= 0)
     )
-      throw new Error('LlmError providerRetryAfterMs must be a positive finite number');
+      throw new Error('LlmError providerRetryAfterMs 必须是正有限数值。');
     if (
       options?.requestId !== undefined &&
       (typeof options.requestId !== 'string' || options.requestId.length === 0)
     )
-      throw new Error('LlmError requestId must be a non-empty string');
+      throw new Error('LlmError requestId 必须是非空字符串。');
     if (
       options?.offloadImages !== undefined &&
       (!Number.isSafeInteger(options.offloadImages) || options.offloadImages <= 0)
     )
-      throw new Error('LlmError offloadImages must be a positive safe integer');
+      throw new Error('LlmError offloadImages 必须是正安全整数。');
     super(message, code, options);
     this.name = 'LlmError';
     this.failure = Object.freeze({
@@ -2360,7 +2352,7 @@ function freezeCallConfig(config: LlmCallConfig): LlmCallConfig {
   const detached = snapshotJsonValue(config);
   if (detached === undefined || typeof detached !== 'object' || Array.isArray(detached))
     throw new LlmError(
-      'prepared LLM call config must be a lossless JSON object',
+      '准备好的 LLM 调用配置必须是可无损序列化的 JSON 对象。',
       'INVALID_PREPARED_CALL'
     );
   return deepFreeze(detached) as unknown as LlmCallConfig;
@@ -2561,18 +2553,15 @@ export class LlmRuntime extends Service {
     let released = false;
     const replace = (next: string[], replacement = adapter, nextNamespace = namespace) => {
       if (released)
-        throw new LlmError(
-          'a disposed adapter registration cannot replace its routes',
-          'REGISTRATION_DISPOSED'
-        );
+        throw new LlmError('已释放的适配器注册不能替换其路由。', 'REGISTRATION_DISPOSED');
       if (nextNamespace !== null && nextNamespace !== namespace) {
         if (!/^[a-z][a-z0-9-]*:$/.test(nextNamespace))
-          throw new LlmError('invalid bound adapter namespace', 'INVALID_ADAPTER');
+          throw new LlmError('绑定的适配器命名空间无效。', 'INVALID_ADAPTER');
         if (
           this.boundAdapters.has(nextNamespace) ||
           [...this.adapters.keys()].some((id) => id.startsWith(nextNamespace) && !owned.has(id))
         )
-          throw new LlmError('unavailable bound adapter namespace', 'DUPLICATE_ADAPTER');
+          throw new LlmError('绑定的适配器命名空间不可用。', 'DUPLICATE_ADAPTER');
       }
       const candidate = this.prepareRoutes(next, replacement, owned, current);
       const previousAdapter = adapter;
@@ -2594,7 +2583,7 @@ export class LlmRuntime extends Service {
     const dispose = this.ctx.effect(
       function* (this: LlmRuntime) {
         if (providers.length === 0 && !boundNamespace)
-          throw new LlmError('an adapter must register at least one provider', 'INVALID_ADAPTER');
+          throw new LlmError('适配器必须至少注册一个 provider。', 'INVALID_ADAPTER');
         replace(providers, adapter, boundNamespace ?? null);
         yield () => {
           released = true;
@@ -2626,17 +2615,14 @@ export class LlmRuntime extends Service {
     const registrations: AdapterRegistration[] = [];
     for (const provider of providers) {
       if (provider.length === 0)
-        throw new LlmError('adapter provider names must be non-empty', 'INVALID_ADAPTER');
+        throw new LlmError('适配器 provider 名称不能为空。', 'INVALID_ADAPTER');
       const namespaceOwner = this.boundAdapters.get(provider.slice(0, provider.indexOf(':') + 1));
       if (
         unique.has(provider) ||
         (this.adapters.has(provider) && !owned.has(provider)) ||
         (namespaceOwner && namespaceOwner !== owner)
       )
-        throw new LlmError(
-          `an adapter for provider "${provider}" is already registered`,
-          'DUPLICATE_ADAPTER'
-        );
+        throw new LlmError(`provider "${provider}" 的适配器已注册。`, 'DUPLICATE_ADAPTER');
       unique.add(provider);
       registrations.push(this.adapterRegistration(provider, adapter));
     }
@@ -2652,7 +2638,7 @@ export class LlmRuntime extends Service {
       info.name.length === 0
     )
       throw new LlmError(
-        `adapter metadata for provider "${provider}" must preserve its id and have a non-empty name`,
+        `provider "${provider}" 的适配器元数据必须保留其 id 且 name 非空。`,
         'INVALID_ADAPTER'
       );
     const retryPolicy =
@@ -2733,22 +2719,19 @@ export class LlmRuntime extends Service {
           entry.settingsNs.length === 0
         )
           throw new LlmError(
-            'configurable providers need a non-empty provider, displayName, and settingsNs',
+            '可配置 provider 需要非空的 provider、displayName 和 settingsNs。',
             'INVALID_DIRECTORY'
           );
         if (entry.settingsPath.some((segment) => segment.length === 0))
           throw new LlmError(
-            `configurable provider "${entry.provider}" has an empty settingsPath segment`,
+            `可配置 provider "${entry.provider}" 的 settingsPath 存在空段。`,
             'INVALID_DIRECTORY'
           );
         if (
           (this.directory.has(entry.provider) && !own.has(entry.provider)) ||
           detached.some((seen) => seen.provider === entry.provider)
         )
-          throw new LlmError(
-            `configurable provider "${entry.provider}" is already declared`,
-            'DUPLICATE_DIRECTORY'
-          );
+          throw new LlmError(`可配置 provider "${entry.provider}" 已声明。`, 'DUPLICATE_DIRECTORY');
         detached.push({
           ...entry,
           settingsPath: [...entry.settingsPath]
@@ -2763,7 +2746,7 @@ export class LlmRuntime extends Service {
       function* (this: LlmRuntime) {
         if (entries.length === 0)
           throw new LlmError(
-            'a configurable-provider registration must declare at least one provider',
+            '可配置 provider 注册必须至少声明一个 provider。',
             'INVALID_DIRECTORY'
           );
         commit(entries);
@@ -2778,11 +2761,7 @@ export class LlmRuntime extends Service {
     );
     const handle = (() => void dispose()) as DirectoryRegistrationHandle;
     handle.replace = (next: readonly LlmConfigurableProvider[]) => {
-      if (disposed)
-        throw new LlmError(
-          'this configurable-provider registration was disposed',
-          'REGISTRATION_DISPOSED'
-        );
+      if (disposed) throw new LlmError('该可配置 provider 注册已释放。', 'REGISTRATION_DISPOSED');
       commit(next);
     };
     return handle;
@@ -2813,13 +2792,10 @@ export class LlmRuntime extends Service {
     const dispose = this.ctx.effect(
       function* (this: LlmRuntime) {
         if (settingsNs.length === 0)
-          throw new LlmError(
-            'model discovery needs a non-empty settings namespace',
-            'INVALID_DISCOVERY'
-          );
+          throw new LlmError('模型发现需要非空的设置命名空间。', 'INVALID_DISCOVERY');
         if (this.discoveries.has(settingsNs))
           throw new LlmError(
-            `model discovery for "${settingsNs}" is already registered`,
+            `设置命名空间 "${settingsNs}" 的模型发现已注册。`,
             'DUPLICATE_DISCOVERY'
           );
         this.discoveries.set(settingsNs, discover);
@@ -2849,12 +2825,9 @@ export class LlmRuntime extends Service {
   ): Promise<readonly LlmDiscoveredModel[]> {
     const discover = this.discoveries.get(settingsNs);
     if (discover === undefined)
-      throw new LlmError(`no model discovery is registered for "${settingsNs}"`, 'NO_DISCOVERY');
+      throw new LlmError(`设置命名空间 "${settingsNs}" 未注册模型发现。`, 'NO_DISCOVERY');
     if ((request.provider ?? '').length === 0 && (request.baseURL ?? '').length === 0)
-      throw new LlmError(
-        'model discovery needs a provider route or a baseURL',
-        'INVALID_DISCOVERY'
-      );
+      throw new LlmError('模型发现需要 provider 路由或 baseURL。', 'INVALID_DISCOVERY');
     const discovered =
       signal === undefined ? await discover(request) : await discover(request, signal);
     const seen = new Set<string>();
@@ -2936,7 +2909,7 @@ export class LlmRuntime extends Service {
         seen.has(model.id)
       )
         throw new LlmError(
-          `adapter returned invalid or duplicate model metadata for provider "${provider}"`,
+          `适配器为 provider "${provider}" 返回了无效或重复的模型元数据。`,
           'INVALID_CATALOG'
         );
       seen.add(model.id);
@@ -2998,7 +2971,7 @@ export class LlmRuntime extends Service {
       (resolved.description !== undefined && typeof resolved.description !== 'string')
     )
       throw new LlmError(
-        `adapter returned invalid exact model metadata for provider "${provider}" model "${model}"`,
+        `适配器为 provider "${provider}" 模型 "${model}" 返回了无效的精确模型元数据。`,
         'INVALID_MODEL_INFO'
       );
     const context = resolved.context;
@@ -3007,20 +2980,20 @@ export class LlmRuntime extends Service {
       (!Number.isInteger(context.contextWindow) || context.contextWindow <= 0)
     )
       throw new LlmError(
-        `adapter returned invalid context metadata for provider "${provider}" model "${model}"`,
+        `适配器为 provider "${provider}" 模型 "${model}" 返回了无效的上下文元数据。`,
         'INVALID_MODEL_CONTEXT'
       );
     const inputModalities = this.detachedModalities(resolved.inputModalities);
     const systemPromptUpdate = resolved.systemPromptUpdate;
     if (systemPromptUpdate !== undefined && systemPromptUpdate !== 'in-history')
       throw new LlmError(
-        `adapter returned invalid system prompt update mode for provider "${provider}" model "${model}"`,
+        `适配器为 provider "${provider}" 模型 "${model}" 返回了无效的系统提示更新模式。`,
         'INVALID_MODEL_INFO'
       );
     const toolUpdate = resolved.toolUpdate;
     if (toolUpdate !== undefined && toolUpdate !== 'in-history' && toolUpdate !== 'addition-only')
       throw new LlmError(
-        `adapter returned invalid tool update mode for provider "${provider}" model "${model}"`,
+        `适配器为 provider "${provider}" 模型 "${model}" 返回了无效的工具更新模式。`,
         'INVALID_MODEL_INFO'
       );
     const defaultMaxTokens = resolved.defaultMaxTokens;
@@ -3029,7 +3002,7 @@ export class LlmRuntime extends Service {
       (!Number.isSafeInteger(defaultMaxTokens) || defaultMaxTokens <= 0)
     )
       throw new LlmError(
-        `adapter returned invalid default maxTokens for provider "${provider}" model "${model}"`,
+        `适配器为 provider "${provider}" 模型 "${model}" 返回了无效的默认 maxTokens。`,
         'INVALID_MODEL_MAX_TOKENS'
       );
     const info = {
@@ -3047,7 +3020,7 @@ export class LlmRuntime extends Service {
     if (reasoning === undefined) return info;
     if (reasoning.efforts.length === 0)
       throw new LlmError(
-        `adapter returned invalid reasoning metadata for provider "${provider}" model "${model}"`,
+        `适配器为 provider "${provider}" 模型 "${model}" 返回了无效的推理元数据。`,
         'INVALID_MODEL_REASONING'
       );
     const seen = new Set<string>();
@@ -3061,7 +3034,7 @@ export class LlmRuntime extends Service {
         seen.has(effort.id)
       )
         throw new LlmError(
-          `adapter returned invalid or duplicate reasoning effort metadata for provider "${provider}" model "${model}"`,
+          `适配器为 provider "${provider}" 模型 "${model}" 返回了无效或重复的推理强度元数据。`,
           'INVALID_MODEL_REASONING'
         );
       seen.add(effort.id);
@@ -3073,7 +3046,7 @@ export class LlmRuntime extends Service {
     });
     if (reasoning.defaultEffort !== undefined && !seen.has(reasoning.defaultEffort))
       throw new LlmError(
-        `adapter returned an unknown default reasoning effort for provider "${provider}" model "${model}"`,
+        `适配器为 provider "${provider}" 模型 "${model}" 返回了未知的默认推理强度。`,
         'INVALID_MODEL_REASONING'
       );
     return {
@@ -3123,7 +3096,7 @@ export class LlmRuntime extends Service {
     if (reasoning === undefined) {
       if (requested !== undefined)
         throw new LlmError(
-          `provider "${config.provider}" model "${config.model}" does not support reasoning effort "${requested}"`,
+          `provider "${config.provider}" 模型 "${config.model}" 不支持推理强度 "${requested}"。`,
           'UNSUPPORTED_REASONING_EFFORT'
         );
     } else {
@@ -3131,7 +3104,7 @@ export class LlmRuntime extends Service {
       if (effective !== undefined) {
         if (!reasoning.efforts.some((effort) => effort.id === effective))
           throw new LlmError(
-            `provider "${config.provider}" model "${config.model}" does not support reasoning effort "${effective}"`,
+            `provider "${config.provider}" 模型 "${config.model}" 不支持推理强度 "${effective}"。`,
             'UNSUPPORTED_REASONING_EFFORT'
           );
         if (requested !== effective) resolvedConfig = { ...defaulted, reasoningEffort: effective };
@@ -3198,13 +3171,10 @@ export class LlmRuntime extends Service {
       ...(modelInfo.toolUpdate === undefined ? {} : { toolUpdate: modelInfo.toolUpdate }),
       stream: (options: GenerateOptions): AsyncIterable<StreamChunk> => {
         if (dispatched)
-          throw new LlmError(
-            'a prepared LLM call can only be dispatched once',
-            'INVALID_PREPARED_CALL'
-          );
+          throw new LlmError('准备好的 LLM 调用只能派发一次。', 'INVALID_PREPARED_CALL');
         if (!callConfigEquals(options, resolvedConfig))
           throw new LlmError(
-            'prepared LLM call config changed before adapter dispatch',
+            '准备好的 LLM 调用配置在适配器派发前发生了变化。',
             'INVALID_PREPARED_CALL'
           );
         dispatched = true;
@@ -3233,7 +3203,7 @@ export class LlmRuntime extends Service {
   registration(provider: string): AdapterRegistration {
     const registration = this.findRegistration(provider);
     if (registration === undefined)
-      throw new LlmError(`no adapter registered for provider "${provider}"`, 'NO_ADAPTER');
+      throw new LlmError(`provider "${provider}" 未注册适配器。`, 'NO_ADAPTER');
     return registration;
   }
 
@@ -3315,7 +3285,7 @@ export class LlmRuntime extends Service {
       }
       if (prepared !== undefined && !callConfigEquals(options, resolvedConfig))
         throw new LlmError(
-          'prepared LLM call config changed before adapter dispatch',
+          '准备好的 LLM 调用配置在适配器派发前发生了变化。',
           'INVALID_PREPARED_CALL'
         );
       const resolvedOptions = callConfigEquals(options, resolvedConfig)

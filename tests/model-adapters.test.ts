@@ -478,7 +478,7 @@ it('does not invent output capacity for invalid catalog metadata', async () => {
   });
   await expect(
     adapter.generate({ transcript: [{ role: 'user', content: 'hello' }], tools: [] })
-  ).rejects.toThrow(/invalid model output capacity/i);
+  ).rejects.toThrow('模型输出容量无效。');
   expect(mock.requests).toHaveLength(0);
   expect(mock.modelRequests).toHaveLength(0);
 });

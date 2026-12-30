@@ -169,7 +169,7 @@ describe('Cordis session composition (no tool projection)', () => {
     });
     try {
       await expect(scopes.project('run', 'node', binding)).rejects.toThrow(
-        'Graph node setup and cleanup failed'
+        '图节点初始化与清理失败。'
       );
       await expect(
         scopes.project('run', 'node', { ...binding, bindingId: 'replacement' })
@@ -391,10 +391,12 @@ describe('Cordis session composition (no tool projection)', () => {
       await active.validate?.();
       expect(checks).toBe(1);
       const duplicate = root.systemPrompt.context({ name: 'protected', order: 1, text: 'host' });
-      await expect(root.systemPrompt.assemble()).rejects.toThrow('already registered');
+      await expect(root.systemPrompt.assemble()).rejects.toThrow(
+        '提示context "protected" 已在此作用域注册。'
+      );
       await duplicate();
       await tools.dispose();
-      await expect(active.validate!()).rejects.toThrow('withdrawn');
+      await expect(active.validate!()).rejects.toThrow('会话提示贡献已撤回。');
       expect((await root.systemPrompt.assemble()).contexts).toEqual([]);
       await root.plugin(ToolRuntime);
       await expect

@@ -625,7 +625,7 @@ export class HostControlSession {
 }
 
 const VAULT_MESSAGES: Readonly<Record<string, string>> = {
-  host_key_not_found: 'No key is stored under that key id.',
+  host_key_not_found: '该密钥 ID 下没有存储密钥。',
   host_key_unavailable: 'The OS keychain is not available on this host.',
   host_key_decrypt_failed: 'The stored key could not be decrypted by the OS keychain.',
   host_key_invalid_material: 'Key material is invalid.',

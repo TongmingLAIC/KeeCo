@@ -79,7 +79,7 @@ async function authorized(url: URL, options: PackageAcquisitionOptions): Promise
     url.password ||
     !(await options.authorizeUrl(url))
   )
-    throw new Error('Package source is not authorized');
+    throw new Error('插件包来源未获授权。');
 }
 
 export async function fetchPackageBytes(
@@ -97,42 +97,41 @@ export async function fetchPackageBytes(
     if (options.request) {
       const response = await options.request({ url: target, maxBytes, signal });
       if ([301, 302, 303, 307, 308].includes(response.status)) {
-        if (!response.location) throw new Error('Package source redirect is missing its location');
+        if (!response.location) throw new Error('插件包来源重定向缺少目标地址。');
         target = new URL(response.location, target);
         continue;
       }
       if (response.status < 200 || response.status >= 300)
-        throw new Error(`Package source returned HTTP ${response.status}`);
-      if (response.bytes.byteLength > maxBytes)
-        throw new Error('Package download exceeds its byte limit');
+        throw new Error(`插件包来源返回 HTTP ${response.status}。`);
+      if (response.bytes.byteLength > maxBytes) throw new Error('插件包下载超出字节上限。');
       return Buffer.from(response.bytes);
     }
     const response = await fetch(target, { redirect: 'manual', signal });
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       await response.body?.cancel();
       const location = response.headers.get('location');
-      if (!location) throw new Error('Package source redirect is missing its location');
+      if (!location) throw new Error('插件包来源重定向缺少目标地址。');
       target = new URL(location, target);
       continue;
     }
     if (!response.ok || !response.body) {
       await response.body?.cancel();
-      throw new Error(`Package source returned HTTP ${response.status}`);
+      throw new Error(`插件包来源返回 HTTP ${response.status}。`);
     }
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const chunk of response.body) {
       size += chunk.byteLength;
-      if (size > maxBytes) throw new Error('Package download exceeds its byte limit');
+      if (size > maxBytes) throw new Error('插件包下载超出字节上限。');
       chunks.push(Buffer.from(chunk));
     }
     return Buffer.concat(chunks);
   }
-  throw new Error('Package source exceeded its redirect limit');
+  throw new Error('插件包来源重定向次数超出上限。');
 }
 
 function verifyIntegrity(bytes: Buffer, value: unknown): void {
-  if (typeof value !== 'string') throw new Error('Registry package is missing integrity');
+  if (typeof value !== 'string') throw new Error('注册表插件包缺少完整性校验值。');
   const candidates = value
     .split(/\s+/)
     .map((token) => /^(sha512|sha384|sha256)-([A-Za-z0-9+/]+=*)$/.exec(token))
@@ -141,7 +140,7 @@ function verifyIntegrity(bytes: Buffer, value: unknown): void {
     !candidates.length ||
     !candidates.some((match) => createHash(match[1]!).update(bytes).digest('base64') === match[2])
   )
-    throw new Error('Registry package integrity mismatch');
+    throw new Error('注册表插件包完整性校验不匹配。');
 }
 
 /** Parse without extracting: PackageStore remains the only filesystem materializer. */
@@ -169,38 +168,37 @@ export async function readPackageTar(
             entry.resume();
             return;
           }
-          if (!path.startsWith('package/'))
-            throw new Error('npm archive entry is outside package/');
+          if (!path.startsWith('package/')) throw new Error('npm 归档条目不在 package/ 目录内。');
           path = path.slice('package/'.length);
         }
         const normalized = pluginPackagePathSchema.parse(path);
-        if (normalized !== path) throw new Error('Archive path must be normalized');
-        if (seen.has(path.toLowerCase())) throw new Error('Duplicate archive path');
+        if (normalized !== path) throw new Error('归档路径必须是规范化路径。');
+        if (seen.has(path.toLowerCase())) throw new Error('归档路径重复。');
         seen.add(path.toLowerCase());
-        if (seen.size > 50_000) throw new Error('Package archive entry limit exceeded');
+        if (seen.size > 50_000) throw new Error('插件包归档条目数超出上限。');
         if (entry.type === 'Directory') {
           entries.push({ path, kind: 'directory', size: 0 });
           entry.resume();
           return;
         }
         if (entry.type !== 'File' && entry.type !== 'OldFile')
-          throw new Error('Package archive links and special files are not supported');
+          throw new Error('不支持插件包归档中的链接或特殊文件。');
         total += entry.size;
         if (!Number.isSafeInteger(entry.size) || entry.size < 0 || total > maxTotalBytes)
-          throw new Error('Package archive exceeds its expanded byte limit');
+          throw new Error('插件包归档解压后超出字节上限。');
         const chunks: Buffer[] = [];
         entry.on('data', (chunk: Buffer) => chunks.push(chunk));
         entry.on('end', () => {
           const content = Buffer.concat(chunks);
           if (content.length !== entry.size) {
-            parser.abort(new Error('Truncated package archive'));
+            parser.abort(new Error('插件包归档被截断。'));
             return;
           }
           entries.push({ path, kind: 'file', size: entry.size, bytes: content });
         });
         entry.resume();
       } catch (error) {
-        parser.abort(error instanceof Error ? error : new Error('Invalid package archive'));
+        parser.abort(error instanceof Error ? error : new Error('插件包归档无效。'));
       }
     });
     parser.end(bytes);
@@ -211,15 +209,15 @@ async function gitArchive(
   request: PluginPackageRequest,
   options: PackageAcquisitionOptions
 ): Promise<Buffer> {
-  if (request.source.type !== 'git') throw new Error('Expected a Git source');
+  if (request.source.type !== 'git') throw new Error('需要 Git 来源。');
   const source = request.source;
   const url = new URL(source.url);
   await authorized(url, options);
   if (url.protocol !== 'https:' || url.search || url.hash || !/^[0-9a-f]{40}$/.test(source.commit))
-    throw new Error('Git package source requires HTTPS and an exact commit');
+    throw new Error('Git 插件包来源必须使用 HTTPS 并指定精确提交。');
   if (source.path !== undefined) {
     if (pluginPackagePathSchema.parse(source.path) !== source.path)
-      throw new Error('Git package path must be normalized');
+      throw new Error('Git 插件包路径必须是规范化路径。');
   }
   await mkdir(options.temporaryRoot, { recursive: true });
   const directory = await mkdtemp(join(options.temporaryRoot, 'git-source-'));
@@ -251,7 +249,7 @@ async function gitArchive(
     await command(['init', '--bare', '.']);
     await command(['fetch', '--depth=1', '--no-tags', source.url, source.commit]);
     const commit = (await command(['rev-parse', 'FETCH_HEAD'])).toString().trim();
-    if (commit !== source.commit) throw new Error('Fetched Git commit differs from source pin');
+    if (commit !== source.commit) throw new Error('拉取的 Git 提交与来源锁定不一致。');
     return await command(
       ['archive', '--format=tar', `${commit}${source.path ? `:${source.path}` : ''}`],
       true
@@ -268,7 +266,7 @@ export async function acquirePluginPackage(
 ): Promise<AcquiredPluginPackage> {
   pluginPackageNameSchema.parse(request.name);
   if (!/^\d/.test(request.version) || valid(request.version) === null)
-    throw new Error('Package acquisition requires an exact version');
+    throw new Error('插件包获取需要精确版本。');
   options.signal?.throwIfAborted();
   const registry =
     request.source.type === 'npm'
@@ -311,18 +309,15 @@ export async function acquirePluginPackage(
   const visit = async (name: string, version: string, root = false): Promise<InstalledContent> => {
     options.signal?.throwIfAborted();
     if (name === '@deepseek-ai/cordis')
-      throw new Error(
-        'DSH kernel cannot enter the KeeCo package closure; build a KeeCo target first'
-      );
-    if (visiting.has(name)) throw new Error(`Package dependency cycle at ${name}`);
+      throw new Error('DSH 内核不能进入 KeeCo 包依赖闭包；请先构建 KeeCo 目标。');
+    if (visiting.has(name)) throw new Error(`插件包依赖存在循环：${name}。`);
     if (selected.has(name) && selected.get(name) !== version)
-      throw new Error(`Package dependency version conflict at ${name}`);
+      throw new Error(`插件包依赖版本冲突：${name}。`);
     const found = loaded.get(name);
     if (found) return found;
     selected.set(name, version);
     visiting.add(name);
-    if (selected.size > (options.maxPackages ?? 128))
-      throw new Error('Package dependency count limit exceeded');
+    if (selected.size > (options.maxPackages ?? 128)) throw new Error('插件包依赖数量超出上限。');
     const isGit = root && request.source.type === 'git';
     let entries: readonly ArchiveEntry[];
     let registryManifest: PackageManifest | undefined;
@@ -351,11 +346,11 @@ export async function acquirePluginPackage(
       entries = await readPackageTar(archive, true, maximum - bytesRead);
     }
     bytesRead += entries.reduce((sum, entry) => sum + entry.size, 0);
-    if (bytesRead > maximum) throw new Error('Package closure exceeds its expanded byte limit');
+    if (bytesRead > maximum) throw new Error('插件包闭包解压后超出字节上限。');
     const manifestEntry = entries.find(
       (entry) => entry.path === 'package.json' && entry.kind === 'file'
     );
-    if (!manifestEntry?.bytes) throw new Error('Package archive is missing package.json');
+    if (!manifestEntry?.bytes) throw new Error('插件包归档缺少 package.json。');
     const manifest = manifestSchema.parse(
       JSON.parse(Buffer.from(manifestEntry.bytes).toString('utf8'))
     );
@@ -364,28 +359,25 @@ export async function acquirePluginPackage(
       manifest.version !== version ||
       (registryManifest && (registryManifest.name !== name || registryManifest.version !== version))
     )
-      throw new Error('Package identity differs from its selected version');
-    if (!platformSupported(manifest))
-      throw new Error(`Package ${name} does not support this platform`);
+      throw new Error('插件包身份与所选版本不一致。');
+    if (!platformSupported(manifest)) throw new Error(`插件包 ${name} 不支持当前平台。`);
     if (
       manifest.engines?.node &&
       (!validRange(manifest.engines.node) || !satisfies(process.version, manifest.engines.node))
     )
-      throw new Error(`Package ${name} does not support this Node.js version`);
+      throw new Error(`插件包 ${name} 不支持当前 Node.js 版本。`);
     const dependencies: Record<string, string> = {};
     for (const [dependency, range] of Object.entries({
       ...(options.sourceOnly ? {} : manifest.dependencies),
       ...(options.sourceOnly ? {} : manifest.optionalDependencies)
     }).sort(([a], [b]) => a.localeCompare(b))) {
       pluginPackageNameSchema.parse(dependency);
-      if (dependency === '@deepseek-ai/cordis')
-        throw new Error('Upstream kernel must be adapted before acquisition');
-      if (!validRange(range))
-        throw new Error(`Dependency ${dependency} requires a registry version range`);
+      if (dependency === '@deepseek-ai/cordis') throw new Error('上游内核必须先适配才能获取。');
+      if (!validRange(range)) throw new Error(`依赖 ${dependency} 需要注册表版本范围。`);
       const hostVersion = options.hostPeers?.[dependency];
       if (hostVersion !== undefined) {
         if (!satisfies(hostVersion, range))
-          throw new Error(`Host peer version conflict at ${dependency}`);
+          throw new Error(`宿主对等依赖版本冲突：${dependency}。`);
         continue;
       }
       const versions = await packument(dependency);
@@ -393,7 +385,7 @@ export async function acquirePluginPackage(
         Object.keys(versions).filter((value) => valid(value) !== null),
         range
       );
-      if (!chosen) throw new Error(`No dependency version satisfies ${dependency}@${range}`);
+      if (!chosen) throw new Error(`没有依赖版本满足 ${dependency}@${range}。`);
       if (
         Object.hasOwn(manifest.optionalDependencies ?? {}, dependency) &&
         !platformSupported(manifestSchema.parse(versions[chosen]))
@@ -407,9 +399,9 @@ export async function acquirePluginPackage(
     for (const [peer, range] of Object.entries(manifest.peerDependencies ?? {})) {
       const hostVersion = options.hostPeers?.[peer];
       if (peer === '@deepseek-ai/cordis' && hostVersion !== undefined)
-        throw new Error('Upstream kernel cannot be a KeeCo host peer');
+        throw new Error('上游内核不能作为 KeeCo 宿主对等依赖。');
       if (hostVersion !== undefined && !satisfies(hostVersion, range))
-        throw new Error(`Host peer version conflict at ${peer}`);
+        throw new Error(`宿主对等依赖版本冲突：${peer}。`);
     }
     const scripts = Object.keys(manifest.scripts ?? {}).filter((key) =>
       ['preinstall', 'install', 'postinstall', 'prepare', 'prepack'].includes(key)

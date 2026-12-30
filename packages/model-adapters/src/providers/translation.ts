@@ -50,18 +50,10 @@ const callIdMinter = (upstream: string) => {
   return () => `${prefix}${newEntityId()}`;
 };
 function requireNative(): never {
-  throw new ProviderHttpError(
-    'provider_native_required',
-    400,
-    'This request needs a native protocol route'
-  );
+  throw new ProviderHttpError('provider_native_required', 400, '此请求需要原生协议路由。');
 }
 function invalid(): never {
-  throw new ProviderHttpError(
-    'provider_invalid_response',
-    502,
-    'Invalid translated model response'
-  );
+  throw new ProviderHttpError('provider_invalid_response', 502, '转换后的模型响应无效。');
 }
 
 /** A capability claim, not permission to send. The gateway owns route authorization. */
@@ -557,10 +549,10 @@ function canonicalResponse(protocol: string, body: Json): Completion {
     const choice = record(list(body['choices'])[0]),
       message = record(choice['message']);
     if (message['refusal'])
-      throw new ProviderHttpError('provider_refused', 502, 'Model provider refused the request');
+      throw new ProviderHttpError('provider_refused', 502, '模型提供方拒绝了该请求。');
     if (!choice['finish_reason']) invalid();
     if (!['stop', 'length', 'tool_calls'].includes(String(choice['finish_reason'])))
-      throw new ProviderHttpError('provider_refused', 502, 'Model provider refused the request');
+      throw new ProviderHttpError('provider_refused', 502, '模型提供方拒绝了该请求。');
     if (
       message['audio'] ||
       message['reasoning_content'] ||
@@ -586,7 +578,7 @@ function canonicalResponse(protocol: string, body: Json): Completion {
   if (protocol === 'anthropic.messages') {
     if (!body['stop_reason']) invalid();
     if (body['stop_reason'] === 'refusal')
-      throw new ProviderHttpError('provider_refused', 502, 'Model provider refused the request');
+      throw new ProviderHttpError('provider_refused', 502, '模型提供方拒绝了该请求。');
     if (
       list(body['content']).some(
         (part) => !['text', 'tool_use'].includes(String(record(part)['type']))
@@ -632,7 +624,7 @@ function canonicalResponse(protocol: string, body: Json): Completion {
     )
       invalid();
     if (!['STOP', 'MAX_TOKENS'].includes(String(candidate['finishReason'])))
-      throw new ProviderHttpError('provider_refused', 502, 'Model provider refused the request');
+      throw new ProviderHttpError('provider_refused', 502, '模型提供方拒绝了该请求。');
     return {
       text: textParts(parts.filter((p) => !record(p)['thought'])),
       tools: parts
@@ -657,11 +649,7 @@ function canonicalResponse(protocol: string, body: Json): Completion {
     };
   }
   if (body['status'] !== 'completed')
-    throw new ProviderHttpError(
-      'provider_truncated',
-      502,
-      'Model provider response did not complete'
-    );
+    throw new ProviderHttpError('provider_truncated', 502, '模型提供方响应未完成。');
   const output = list(body['output']),
     usage = record(body['usage']);
   if (output.some((part) => !['message', 'function_call'].includes(String(record(part)['type']))))
@@ -832,11 +820,7 @@ export async function translateProtocolResult(
       if (next.done) break;
       total += next.value.length;
       if (total > MAX_BYTES)
-        throw new ProviderHttpError(
-          'provider_response_too_large',
-          502,
-          'Model response exceeded size limit'
-        );
+        throw new ProviderHttpError('provider_response_too_large', 502, '模型响应超出大小上限。');
       chunks.push(next.value);
     }
     const bytes = new Uint8Array(total);
@@ -961,7 +945,7 @@ async function* translatedFrames(
         });
     }
     if (delta['refusal'])
-      throw new ProviderHttpError('provider_refused', 502, 'Model provider refused the request');
+      throw new ProviderHttpError('provider_refused', 502, '模型提供方拒绝了该请求。');
     if (delta['reasoning_content'] || delta['audio']) requireNative();
     if (typeof delta['content'] === 'string' && delta['content']) {
       const fragment = delta['content'];
@@ -1056,11 +1040,7 @@ async function* translatedFrames(
     if (choice['finish_reason']) finish = String(choice['finish_reason']);
   }
   if (!finish)
-    throw new ProviderHttpError(
-      'provider_stream_interrupted',
-      502,
-      'Model stream ended before completion'
-    );
+    throw new ProviderHttpError('provider_stream_interrupted', 502, '模型流在完成前中断。');
   const completed: Completion = {
     text,
     tools: [...tools.values()],
@@ -1245,11 +1225,7 @@ async function* canonicalFrames(
         anthropicUsage = mergeAnthropicUsage(anthropicUsage, record(event['usage']));
         const reason = delta['stop_reason'];
         if (reason === 'refusal')
-          throw new ProviderHttpError(
-            'provider_refused',
-            502,
-            'Model provider refused the request'
-          );
+          throw new ProviderHttpError('provider_refused', 502, '模型提供方拒绝了该请求。');
         if (reason)
           yield chunk(
             {},
@@ -1279,7 +1255,7 @@ async function* canonicalFrames(
       }
       const finish = candidate['finishReason'];
       if (finish && !['STOP', 'MAX_TOKENS'].includes(String(finish)))
-        throw new ProviderHttpError('provider_refused', 502, 'Model provider refused the request');
+        throw new ProviderHttpError('provider_refused', 502, '模型提供方拒绝了该请求。');
       if (finish || event['usageMetadata'])
         yield chunk(
           {},
@@ -1313,11 +1289,7 @@ async function* canonicalFrames(
           });
           break;
         case 'response.refusal.delta':
-          throw new ProviderHttpError(
-            'provider_refused',
-            502,
-            'Model provider refused the request'
-          );
+          throw new ProviderHttpError('provider_refused', 502, '模型提供方拒绝了该请求。');
         case 'response.failed':
           invalid();
           break;

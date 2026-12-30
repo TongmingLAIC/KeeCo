@@ -25,7 +25,7 @@ const invalid = (): never => {
   throw new ProviderHttpError(
     'provider_unsupported_protocol',
     400,
-    'Invalid video input or unsupported provider parameters'
+    '视频输入无效或提供方参数不受支持。'
   );
 };
 export function validateVideoInput(raw: Record<string, unknown>): VideoInput {
@@ -158,7 +158,7 @@ export function prepareVideoSubmit(
 }
 export function videoTaskPath(protocol: string, taskId: string, prefix?: string): string {
   if (!/^[A-Za-z0-9_-]{1,256}$/.test(taskId))
-    throw new ProviderHttpError('provider_invalid_response', 502, 'Invalid video task identity');
+    throw new ProviderHttpError('provider_invalid_response', 502, '视频任务身份无效。');
   const base = prefix ?? videoTaskProtocol(protocol)?.status ?? '/videos';
   return `${base}/${taskId}`;
 }
@@ -188,10 +188,10 @@ function publicResultUrl(url: string): string {
   try {
     parsed = new URL(url);
   } catch {
-    throw new ProviderHttpError('provider_invalid_response', 502, 'Invalid video result');
+    throw new ProviderHttpError('provider_invalid_response', 502, '视频结果无效。');
   }
   if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.hash)
-    throw new ProviderHttpError('provider_invalid_response', 502, 'Unsafe video result URL');
+    throw new ProviderHttpError('provider_invalid_response', 502, '视频结果 URL 不安全。');
   return url;
 }
 
@@ -203,7 +203,7 @@ export function parseVideoObservation(
 ): VideoObservation {
   const id = readStringPath(raw, 'id');
   if (!id || (expectedId && expectedId !== id))
-    throw new ProviderHttpError('provider_invalid_response', 502, 'Video task identity mismatch');
+    throw new ProviderHttpError('provider_invalid_response', 502, '视频任务身份不匹配。');
   videoTaskPath(protocol, id);
   const status = readStringPath(raw, 'status');
   if (
@@ -211,7 +211,7 @@ export function parseVideoObservation(
     (adapter &&
       !['queued', 'running', 'succeeded', 'completed', 'failed', 'cancelled'].includes(status))
   )
-    throw new ProviderHttpError('provider_invalid_response', 502, 'Missing video task status');
+    throw new ProviderHttpError('provider_invalid_response', 502, '缺少视频任务状态。');
   const normalized = status.toLowerCase();
   const done = isDoneStatus(status, ['completed', 'succeeded'], ['failed', 'expired']);
   const state = ['canceled', 'cancelled'].includes(normalized)
@@ -255,7 +255,7 @@ export function parseVideoObservation(
     const url = readStringPath(raw, task?.resultUrl ?? 'url');
     if (url) result = { kind: 'public-url', url: publicResultUrl(url) };
     else if (task && 'content' in task) result = { kind: 'provider-content' };
-    else throw new ProviderHttpError('provider_invalid_response', 502, 'Missing video result');
+    else throw new ProviderHttpError('provider_invalid_response', 502, '缺少视频结果。');
     const frame =
       task && 'lastFrameUrl' in task ? readStringPath(raw, task.lastFrameUrl) : undefined;
     if (frame) lastFrameUrl = publicResultUrl(frame);

@@ -118,7 +118,7 @@ it('refuses missing peers instead of finding them in the operator environment', 
       runtimeRoot: join(f.directory, 'runtime'),
       hostPeers: []
     })
-  ).rejects.toThrow('Runtime peer react');
+  ).rejects.toThrow('运行时对等依赖 react');
 });
 
 it('accepts configuration-only Bundles without fabricating a module entry', async () => {
@@ -149,12 +149,12 @@ it('bounds subprocess output and waits for cancellation cleanup', async () => {
       ['-e', "process.stdout.write('x'.repeat(10000)); setInterval(()=>{}, 1000)"],
       { cwd: f.directory, maxBytes: 100 }
     )
-  ).rejects.toThrow('output limit');
+  ).rejects.toThrow('输出超出上限');
   const controller = new AbortController();
   const pending = runPackageProcess(process.execPath, ['-e', 'setInterval(()=>{},1000)'], {
     cwd: f.directory,
     signal: controller.signal
   });
   controller.abort();
-  await expect(pending).rejects.toThrow('canceled');
+  await expect(pending).rejects.toThrow('已取消');
 });

@@ -11,9 +11,7 @@ export function selectApplicationStorage(
   const database = config.database;
   const dataRoot = config.personal?.dataRoot;
   if (database && dataRoot)
-    throw new Error(
-      'Configure exactly one application database; SQLite and PostgreSQL cannot both own this instance.'
-    );
+    throw new Error('必须且只能配置一个应用数据库；SQLite 与 PostgreSQL 不能同时拥有此实例。');
   const selected: ApplicationStorageConfiguration | null = database
     ? { engine: 'postgresql', database }
     : dataRoot
@@ -21,6 +19,6 @@ export function selectApplicationStorage(
       : null;
   const engine = config.storage?.engine;
   if (!selected || (engine !== undefined && engine !== selected.engine))
-    throw new Error('Application storage engine must match its configured database location.');
+    throw new Error('应用存储引擎必须与已配置的数据库位置一致。');
   return selected;
 }

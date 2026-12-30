@@ -298,7 +298,7 @@ describe('V17 — 真实本地运行时插件（PackageStore → Resolver → Lo
           },
           makeArchive('exports.default = { name: "imposter", apply() {} };')
         )
-      ).rejects.toThrow(/different content/);
+      ).rejects.toThrow(/不同内容/);
       expect(await store.hasContent(original.descriptor)).toBe(true);
       // Corruption in the retained tree is detected too, before resolution.
       await writeFile(join(original.directory, 'index.js'), 'tampered after install');
@@ -493,9 +493,7 @@ describe('V22 — 两个候选并发升级', () => {
     // activating a second candidate is allowed (new head), but a stale
     // publication expectation is refused:
     const c = await mk('pub-v22-c');
-    await expect(host.activate(c, { publicationId: 'pub-v22-b' })).rejects.toThrow(
-      /does not match expected head/
-    );
+    await expect(host.activate(c, { publicationId: 'pub-v22-b' })).rejects.toThrow(/与期望的头部/);
     await host.close();
   });
 });
@@ -886,7 +884,7 @@ describe('V32 — 不支持热替换的包升级（restart-required，旧版本�
         })
       ).toEqual({
         kind: 'restart-required',
-        reason: 'closure contains native addons that cannot hot-swap'
+        reason: '闭包包含无法热替换的原生插件。'
       });
       // The identical config diff WITHOUT native facts classifies as volatile
       // — a config change alone can never demand a restart.
@@ -917,7 +915,7 @@ describe('V32 — 不支持热替换的包升级（restart-required，旧版本�
           },
           packageRoot
         )
-      ).rejects.toThrow(/was built for Node ABI/);
+      ).rejects.toThrow(/为 Node ABI/);
       // 旧版本继续明确可用: the restart-required classification touches
       // nothing — the already-mounted entry stays active and keeps serving.
       expect(fixture.fiber?.state).toBe(FIBER_ACTIVE);
@@ -1013,9 +1011,7 @@ describe('P07a — 宿主原位配置更新（真实受控 Loader 通道 + mount
       // The mount-time spec is NOT rewritten (mount-time history preserved).
       expect(generation.spec.entries[0]!.config).toEqual({ greeting: 'hello', label: 'a' });
       // A foreign entry id refuses loudly — never a silent no-op.
-      await expect(generation.updateEntryConfig('nope', {})).rejects.toThrow(
-        /not part of this generation/
-      );
+      await expect(generation.updateEntryConfig('nope', {})).rejects.toThrow(/不属于当前代/);
     } finally {
       await host.close();
     }

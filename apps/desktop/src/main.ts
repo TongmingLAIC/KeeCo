@@ -202,13 +202,12 @@ function windowIconPath(): string | undefined {
 }
 
 const launchArgs = parseDesktopArgs(process.argv.slice(1));
-if (launchArgs.devBrowser && app.isPackaged)
-  throw new Error('Browser development requires a workspace host.');
+if (launchArgs.devBrowser && app.isPackaged) throw new Error('浏览器开发模式需要工作区宿主。');
 if (
   launchArgs.acceptance &&
   (!launchArgs.dataRoot || !app.commandLine.hasSwitch('user-data-dir'))
 ) {
-  throw new Error('Desktop acceptance requires explicit --data-root and --user-data-dir');
+  throw new Error('桌面端验收需要显式指定 --data-root 和 --user-data-dir。');
 }
 // An isolated data directory alone does not isolate Chromium's macOS keychain
 // service. Give acceptance runs their own service before app readiness; never
@@ -934,7 +933,7 @@ class DesktopHost {
     const config = this.requireConfig();
     const control = this.control;
     if (control === null)
-      throw new DesktopBootstrapError('desktop_start_failed', 'Host control is not running.');
+      throw new DesktopBootstrapError('desktop_start_failed', '宿主控制未运行。');
 
     const platform = process.platform;
     const { runtimeRoot, bundledEntry, browserProbe } = launch;
@@ -1475,7 +1474,7 @@ class DesktopHost {
     const window = this.window;
     const origin = this.origin;
     if (window === null || origin === null)
-      throw new DesktopBootstrapError('desktop_start_failed', 'No window.');
+      throw new DesktopBootstrapError('desktop_start_failed', '没有可用窗口。');
     // A ready backend is not the same as a renderable one: the personal-local
     // entry answers a JSON 404 on `/` until it serves the built client. Loading
     // that into the window looks like a crash, so the host reports the real
@@ -1494,7 +1493,7 @@ class DesktopHost {
       );
     }
     await window.loadURL(`${origin}/`).catch(() => {
-      throw new DesktopBootstrapError('renderer_load_failed', 'The workspace could not load.');
+      throw new DesktopBootstrapError('renderer_load_failed', '无法加载工作区。');
     });
     if (!reveal || this.quitting || window.isDestroyed()) return;
     window.show();

@@ -120,7 +120,7 @@ describe('external plugin acquisition', () => {
         { name: 'example-root', version: '1.0.0', source: { type: 'npm', registry } },
         options
       )
-    ).rejects.toThrow('integrity');
+    ).rejects.toThrow('完整性');
     expect(await options.store.findDependencyContent('example-root', '1.0.0')).toBeUndefined();
   });
 
@@ -133,7 +133,7 @@ describe('external plugin acquisition', () => {
     };
     await expect(
       acquirePluginPackage(input, { ...options, authorizeUrl: () => false })
-    ).rejects.toThrow('Package source is not authorized');
+    ).rejects.toThrow('插件包来源未获授权。');
     const controller = new AbortController();
     controller.abort();
     await expect(

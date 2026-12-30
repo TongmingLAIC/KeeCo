@@ -94,8 +94,7 @@ function makeControlledLoader(
     }
     override import(name: string): Plugin {
       const plugin = modules.get(name);
-      if (!plugin)
-        throw new Error(`module ${name} is not part of this generation's package closure`);
+      if (!plugin) throw new Error(`模块 ${name} 不属于当前代的插件包闭包。`);
       return installedPlugin(plugin, ports, name);
     }
   };
@@ -316,7 +315,7 @@ export class HarnessGeneration {
         phase: 'prepare',
         generationId: this.id,
         publicationId: this.publicationId,
-        reason: `generation is ${this.state}; in-place config updates require a ready or active generation`,
+        reason: `当前代状态为 ${this.state}；原地配置更新需要处于 ready 或 active 的代。`,
         retryable: false
       });
     if (!this.spec.entries.some((entry) => entry.id === entryId))
@@ -325,12 +324,11 @@ export class HarnessGeneration {
         phase: 'prepare',
         generationId: this.id,
         publicationId: this.publicationId,
-        reason: `entry ${entryId} is not part of this generation`,
+        reason: `条目 ${entryId} 不属于当前代。`,
         retryable: false
       });
     const loader = this.loaderFiber?.ctx.loader as Loader | undefined;
-    if (!loader)
-      throw new Error(`generation ${this.id} has no live loader for in-place config updates`);
+    if (!loader) throw new Error(`代 ${this.id} 没有可用的加载器进行原地配置更新。`);
     await loader.update(entryId, { config });
     this.entryConfigUpdates.set(entryId, config);
   }
@@ -407,7 +405,7 @@ export class HarnessGeneration {
         this.serviceFibers.push({ name, fiber });
         await fiber;
         if (fiber.state !== FIBER_ACTIVE)
-          throw new Error(`core service ${name} did not become active (state ${fiber.state})`);
+          throw new Error(`核心服务 ${name} 未进入活动状态（状态 ${fiber.state}）。`);
       }
       // Recovery must see outstanding receipts even when no provider is installed.
       this.rootCtx.sessionProjections.register(decisionProjectionDefinition);
@@ -421,18 +419,16 @@ export class HarnessGeneration {
         this.serviceFibers.push({ name: 'sessionPersistence', fiber });
         await fiber;
         if (fiber.state !== FIBER_ACTIVE)
-          throw new Error(
-            `session persistence service did not become active (state ${fiber.state})`
-          );
+          throw new Error(`会话持久化服务未进入活动状态（状态 ${fiber.state}）。`);
         if (this.rootCtx.get('sessionPersistence') === undefined)
-          throw new Error('session persistence plugin did not register ctx.sessionPersistence');
+          throw new Error('会话持久化插件未注册 ctx.sessionPersistence。');
       }
       if (this.spec.decision !== false) await this.setSystemOneEnabled(true);
       for (const [index, plugin] of (this.spec.hostServices ?? []).entries()) {
         const fiber = this.rootCtx.plugin(plugin);
         this.serviceFibers.push({ name: `host-adapter:${index}`, fiber });
         await fiber;
-        if (fiber.state !== FIBER_ACTIVE) throw new Error('host adapter did not become active');
+        if (fiber.state !== FIBER_ACTIVE) throw new Error('宿主适配器未进入活动状态。');
       }
       // 2. Preload the module table from the locked closure. Entry names that
       //    are not in the closure fail HERE, before anything mounts.
@@ -459,7 +455,7 @@ export class HarnessGeneration {
       const contracts = new Map<string, PluginDeclaration>();
       for (const bundle of bundles)
         for (const id of bundle.entryIds) {
-          if (contracts.has(id)) throw Error(`Ambiguous Bundle ownership of entry ${id}`);
+          if (contracts.has(id)) throw Error(`条目 ${id} 的 Bundle 归属存在歧义。`);
           contracts.set(id, bundle.declaration);
         }
       const ControlledLoader = makeControlledLoader(modules, contracts, ports);
@@ -479,11 +475,11 @@ export class HarnessGeneration {
         if (entry.disabled) continue;
         const resolved = loader.resolve(entry.id);
         const fiber = resolved?.fiber;
-        if (!fiber) throw new Error(`entry ${entry.name} (${entry.id}) did not activate`);
+        if (!fiber) throw new Error(`条目 ${entry.name}（${entry.id}）未激活。`);
         await fiber;
         if (fiber.state !== FIBER_ACTIVE)
           throw new Error(
-            `entry ${entry.name} (${entry.id}) is not active (state ${fiber.state}; check required services)`
+            `条目 ${entry.name}（${entry.id}）未处于活动状态（状态 ${fiber.state}；请检查必需服务）。`
           );
         this.entryFibers.set(entry.id, fiber);
       }
@@ -491,10 +487,10 @@ export class HarnessGeneration {
       //    constructible — not merely settled promises.
       for (const name of this.spec.requiredServices ?? defaultRequiredServices) {
         if (this.rootCtx.get(name) === undefined)
-          throw new Error(`required service ${name} is not resolvable after mount`);
+          throw new Error(`必需服务 ${name} 在挂载后无法解析。`);
       }
       const tools = this.rootCtx.get('tools') as ToolRuntime | undefined;
-      if (!tools) throw new Error('tool runtime is not resolvable after mount');
+      if (!tools) throw new Error('工具运行时在挂载后无法解析。');
       void tools.schemas();
       for (const bundle of bundles) {
         const roots = bundle.entryIds.flatMap((id) => {
@@ -523,7 +519,7 @@ export class HarnessGeneration {
           phase: 'prepare',
           generationId: this.id,
           publicationId: this.publicationId,
-          reason: `generation preparation failed: ${this.preparationError}`,
+          reason: `代准备失败：${this.preparationError}`,
           retryable: false,
           cleanupConfirmed: cleanup.errors.length === 0,
           cleanupErrors: cleanup.errors
@@ -545,7 +541,7 @@ export class HarnessGeneration {
       return {
         generationId: this.id,
         released: false,
-        errors: ['external-unknown: accepted execution leases remain; release deferred']
+        errors: ['external-unknown：仍有已接受的执行租约；释放已延后。']
       };
     if (this.state !== 'release-failed') this.state = 'releasing';
     this.releasePromise = this.releaseOwned()
@@ -694,7 +690,7 @@ function fiberStateName(state: number): string {
 
 function unwrapPlugin(loaded: unknown): Plugin {
   if (loaded === null || (typeof loaded !== 'object' && typeof loaded !== 'function'))
-    throw new Error('preloaded module is not a plugin');
+    throw new Error('预加载模块不是插件。');
   const module = loaded as { default?: unknown };
   if ('default' in module) {
     const def = module.default;
@@ -763,7 +759,7 @@ export class HarnessHost {
         phase: 'commit',
         generationId: candidate.id,
         publicationId: candidate.publicationId,
-        reason: `candidate is ${candidate.state}${healthIssues.length ? `: ${healthIssues.join('; ')}` : ', not ready'}`,
+        reason: `候选代状态为 ${candidate.state}${healthIssues.length ? `：${healthIssues.join('; ')}` : '，尚未就绪'}`,
         retryable: false
       });
     if (candidate.publicationId !== expect.publicationId)
@@ -772,7 +768,7 @@ export class HarnessHost {
         phase: 'commit',
         generationId: candidate.id,
         publicationId: candidate.publicationId,
-        reason: `candidate publication ${candidate.publicationId} does not match expected head ${expect.publicationId}`,
+        reason: `候选发布 ${candidate.publicationId} 与期望的头部 ${expect.publicationId} 不一致。`,
         retryable: false
       });
     const previousId = this.activeId;
@@ -800,7 +796,7 @@ export class HarnessHost {
         phase: 'dispatch',
         ...(request.generationId !== undefined ? { generationId: request.generationId } : {}),
         publicationId: request.publicationId,
-        reason: 'no generation is available for this call',
+        reason: '当前调用没有可用的代。',
         retryable: false
       });
     const healthIssues = generation.healthIssues();
@@ -810,7 +806,7 @@ export class HarnessHost {
         phase: 'dispatch',
         generationId: generation.id,
         publicationId: request.publicationId,
-        reason: `generation ${generation.id} is ${generation.state} and closed to new calls${
+        reason: `代 ${generation.id} 状态为 ${generation.state}，已关闭新调用${
           healthIssues.length ? `: ${healthIssues.join('; ')}` : ''
         }`,
         retryable: false
@@ -821,7 +817,7 @@ export class HarnessHost {
         phase: 'dispatch',
         generationId: generation.id,
         publicationId: request.publicationId,
-        reason: `binding pins publication ${request.publicationId} but generation ${generation.id} runs ${generation.publicationId}`,
+        reason: `绑定锁定发布 ${request.publicationId}，但代 ${generation.id} 运行的是 ${generation.publicationId}。`,
         retryable: false
       });
     // Synchronous admission enter — no await between check and increment.
@@ -830,7 +826,7 @@ export class HarnessHost {
         code: HarnessErrorCode.instanceDraining,
         phase: 'dispatch',
         generationId: generation.id,
-        reason: 'admission closed during acquire',
+        reason: '获取许可期间准入已关闭。',
         retryable: true
       });
     const lease = new ExecutionLease(
@@ -909,7 +905,7 @@ export class HarnessHost {
       throw new HarnessOperationError({
         code: HarnessErrorCode.instanceDraining,
         phase: 'dispatch',
-        reason: 'host is closed',
+        reason: '宿主已关闭。',
         retryable: false
       });
   }

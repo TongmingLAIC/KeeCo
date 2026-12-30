@@ -36,11 +36,11 @@ export async function preparePackageRuntime(options: {
   for (const peer of options.hostPeers) {
     pluginPackageNameSchema.parse(peer.name);
     if (peers.has(peer.name) || peer.name.startsWith('@deepseek-ai/'))
-      throw new Error('Runtime host peer is duplicate or belongs to the upstream kernel');
+      throw new Error('运行时宿主对等依赖重复或属于上游内核。');
     const directory = await realpath(peer.directory);
     const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
     if (manifest.name !== peer.name || manifest.version !== peer.version)
-      throw new Error('Runtime host peer identity mismatch');
+      throw new Error('运行时宿主对等依赖身份不一致。');
     peers.set(peer.name, { ...peer, directory });
   }
   const versions = new Map([
@@ -49,9 +49,7 @@ export async function preparePackageRuntime(options: {
   ]);
   for (const pkg of graph) {
     if (pkg.name.startsWith('@deepseek-ai/') || peers.has(pkg.name))
-      throw new Error(
-        'Runtime package embeds a host service; use an adapted target with host peers'
-      );
+      throw new Error('运行时插件包内嵌了宿主服务；请使用声明宿主对等依赖的适配目标。');
     const manifest = JSON.parse(
       await readFile(join(options.store.contentDir(pkg), 'package.json'), 'utf8')
     ) as {
@@ -62,7 +60,7 @@ export async function preparePackageRuntime(options: {
       const version = versions.get(name);
       if (!version && manifest.peerDependenciesMeta?.[name]?.optional) continue;
       if (!version || !validRange(range) || !satisfies(version, range, { includePrerelease: true }))
-        throw new Error(`Runtime peer ${name}@${range} is not supplied by the fixed graph`);
+        throw new Error(`运行时对等依赖 ${name}@${range} 未由固定依赖图提供。`);
     }
   }
   const release = await options.store.retain(graph);
@@ -89,7 +87,7 @@ export async function preparePackageRuntime(options: {
         force: false
       });
       if ((await digestTree(path)) !== pkg.contentDigest)
-        throw new Error('Runtime package copy differs from its fixed digest');
+        throw new Error('运行时插件包副本与固定摘要不一致。');
       await resolver.addPackage(pkg, path);
     }
     for (const peer of peers.values()) {

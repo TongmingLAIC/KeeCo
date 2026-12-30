@@ -9,14 +9,10 @@ export function resolveOutputAllowance(
   ...budgets: (number | undefined)[]
 ): number | undefined {
   if (capacity != null && (!Number.isSafeInteger(capacity) || capacity < 1))
-    throw new ProviderHttpError('provider_invalid_response', 0, 'Invalid model output capacity.');
+    throw new ProviderHttpError('provider_invalid_response', 0, '模型输出容量无效。');
   const requested = budgets.filter((value): value is number => value !== undefined);
   if (requested.some((value) => !Number.isSafeInteger(value) || value < 1))
-    throw new ProviderHttpError(
-      'provider_invalid_response',
-      0,
-      'Invalid request output allowance.'
-    );
+    throw new ProviderHttpError('provider_invalid_response', 0, '请求输出额度无效。');
   return requested.length ? Math.min(capacity ?? Infinity, ...requested) : undefined;
 }
 
