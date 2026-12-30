@@ -209,7 +209,7 @@ export const projectFilePathSchema = z
   );
 export const projectFileGlobSchema = z.strictObject({
   pattern: projectFilePathSchema.refine((pattern) => !/^[A-Za-z]:/u.test(pattern), {
-    message: 'Use a project-relative glob pattern.'
+    message: '请使用项目内相对路径的 glob 模式。'
   }),
   limit: z.number().int().min(1).max(100).optional()
 });

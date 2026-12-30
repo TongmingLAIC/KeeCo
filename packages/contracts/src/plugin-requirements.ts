@@ -18,7 +18,7 @@ export const pluginCapabilityRequirementsSchema = z
   .max(256)
   .refine(
     (rows) => new Set(rows.map(({ kind, id }) => kind + ':' + id)).size === rows.length,
-    'Duplicate capability requirement'
+    '能力要求重复'
   );
 
 const client = z.strictObject({ id: packageKey, version: range, optional: z.boolean().optional() });
@@ -26,7 +26,4 @@ export type PluginClientRequirement = z.infer<typeof client>;
 export const pluginClientRequirementsSchema = z
   .array(client)
   .max(128)
-  .refine(
-    (rows) => new Set(rows.map(({ id }) => id)).size === rows.length,
-    'Duplicate client module requirement'
-  );
+  .refine((rows) => new Set(rows.map(({ id }) => id)).size === rows.length, '客户端模块要求重复');

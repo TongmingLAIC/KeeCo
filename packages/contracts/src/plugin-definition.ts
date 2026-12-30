@@ -141,7 +141,7 @@ export const pluginPackagePathSchema = z
         (character) => character.charCodeAt(0) >= 32 && character.charCodeAt(0) !== 127
       ) &&
       path.split('/').every((part) => part !== '' && part !== '.' && part !== '..'),
-    'Expected a contained package-relative path'
+    '需要包内相对路径'
   );
 
 const pluginExportSchema = z.string().regex(/^\.\/[a-z0-9][a-z0-9-]*$/);
@@ -179,7 +179,7 @@ const profileSchema = z.strictObject({
   bundles: z
     .array(z.string().min(1).max(214).regex(pluginPackageSelection))
     .max(1024)
-    .refine((names) => new Set(names).size === names.length, 'Duplicate Bundle selection')
+    .refine((names) => new Set(names).size === names.length, 'Bundle 选择重复')
     .default([])
 });
 const clientSchema = z.strictObject({
@@ -198,7 +198,7 @@ export const pluginRuntimeMetadataSchema = z
     client: clientSchema.optional()
   })
   .refine((value) => value.bundle !== undefined || value.profile !== undefined, {
-    message: 'Runtime metadata requires a Bundle or Profile'
+    message: '运行时元数据需要 Bundle 或 Profile'
   });
 export type PluginRuntimeMetadata = z.infer<typeof pluginRuntimeMetadataSchema>;
 
@@ -213,7 +213,7 @@ function hasManifestPluginDeclaration(manifest: Record<string, unknown>): boolea
 export class UnsupportedManifestPluginDeclaration extends PluginCapabilityMismatch {
   readonly reason = 'manifest_plugin_declaration_unsupported' as const;
   constructor() {
-    super('Move package.json keeco.plugin to the keeco row in the Bundle Cordis patch');
+    super('请将 package.json 中的 keeco.plugin 移到 Bundle Cordis patch 的 keeco 行');
   }
 }
 

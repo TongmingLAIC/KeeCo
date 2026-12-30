@@ -4,11 +4,11 @@ const reserved = (name: string) => !Object.hasOwn(Object.prototype, name);
 const symbol = z
   .string()
   .regex(/^[A-Za-z][A-Za-z0-9_]{0,31}$/)
-  .refine(reserved, 'Reserved plan name');
+  .refine(reserved, '方案名称使用了保留字');
 const parameter = z
   .string()
   .regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/)
-  .refine(reserved, 'Reserved plan name');
+  .refine(reserved, '方案名称使用了保留字');
 const field = z
   .string()
   .max(140)
@@ -37,7 +37,7 @@ const where = z.record(
         exists: z.boolean()
       })
       .partial()
-      .refine((tests) => Object.keys(tests).length > 0, 'Name at least one comparison')
+      .refine((tests) => Object.keys(tests).length > 0, '至少需要声明一个比较条件')
   ])
 );
 

@@ -528,7 +528,7 @@ describePg('R06.4 — user-submitted assets are refused when unsafe', () => {
         2,
         ['-', '  id: widget', '  config:', '    greeting: !!js " \'hi\' "'].join('\n')
       )
-    ).rejects.toThrow(/executable config expression/);
+    ).rejects.toThrow(/可执行配置表达式/);
   });
 
   it('rejects an entry whose module is outside the installed closure', async () => {

@@ -148,7 +148,7 @@ export const managedConnectionSchema = z
     })
   ])
   .refine((value) => Boolean(value.ownerId) !== Boolean(value.ownerAccountId), {
-    message: 'Exactly one connection owner is required'
+    message: '连接必须且只能指定一个所有者'
   });
 export const connectionsListSchema = z.strictObject({
   connections: z.array(managedConnectionSchema)

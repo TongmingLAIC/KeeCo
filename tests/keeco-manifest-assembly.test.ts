@@ -124,13 +124,13 @@ describe('versioned resource package assembly', () => {
         ...declaration,
         capabilities: [...declaration.capabilities, old]
       })
-    ).toThrow(/Duplicate account operation alias/);
+    ).toThrow(/账号操作别名重复/);
     expect(() =>
       pluginDeclarationSchema.parse({
         ...declaration,
         capabilities: [...declaration.capabilities, { ...operation, id: 'extra', job: true }]
       })
-    ).toThrow(/Invalid account operation/);
+    ).toThrow(/账号操作无效/);
   });
 
   it('seals operation and client requirements into executable releases and verifies them on reimport', () => {
@@ -181,10 +181,10 @@ describe('versioned resource package assembly', () => {
       /client\.requires 与 keeco\.yaml 冲突/
     );
     manifest.spec.requires.push({ ...operation, optional: true });
-    expect(build).toThrow(/Duplicate capability requirement/);
+    expect(build).toThrow(/能力要求重复/);
     manifest.spec.requires.pop();
     manifest.spec.client.requires.push(client);
-    expect(build).toThrow(/Duplicate client module requirement/);
+    expect(build).toThrow(/客户端模块要求重复/);
     manifest.spec.client.requires.pop();
     operation.version = 'latest';
     expect(build).toThrow(/版本范围格式无效/);

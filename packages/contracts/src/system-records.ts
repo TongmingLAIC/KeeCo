@@ -33,7 +33,7 @@ const repeat = z
     until: z.iso.date().optional()
   })
   .refine((value) => value.count === undefined || value.until === undefined, {
-    message: 'Give count or until, not both.'
+    message: 'count 和 until 不能同时填写。'
   });
 const priority = z.enum(['none', 'low', 'medium', 'high']);
 
@@ -65,15 +65,14 @@ const validPeriod = (value: { startAt: string; endAt: string; allDay?: boolean |
       midnight.test(value.endAt) &&
       value.endAt.slice(0, 10) > value.startAt.slice(0, 10)));
 const periodMessage = {
-  message:
-    'endAt must follow startAt within 31 days. An all-day event starts and ends at 00:00 and excludes its last date.'
+  message: 'endAt 必须在 startAt 之后且不超过 31 天。全天日程的起止时间为 00:00，且不包含结束日期。'
 };
 const oneDue = (value: { dueAt?: unknown; dueOn?: unknown }) =>
   value.dueAt === undefined || value.dueOn === undefined;
-const oneDueMessage = { message: 'Give dueAt for a time or dueOn for a whole day, not both.' };
+const oneDueMessage = { message: 'dueAt（具体时间）与 dueOn（全天日期）只能填写一个。' };
 const changes = (identity: string) => (value: Record<string, unknown>) =>
   Object.keys(value).some((key) => key !== identity && value[key] !== undefined);
-const changesMessage = { message: 'Name at least one field to change.' };
+const changesMessage = { message: '至少需要指定一个要修改的字段。' };
 
 export const systemRecordActions = {
   'calendars.list': z.strictObject(page),
@@ -98,7 +97,7 @@ export const systemRecordActions = {
         startAt === undefined && endAt === undefined
           ? true
           : !!startAt && !!endAt && spans({ startAt, endAt }),
-      { message: 'Give startAt and endAt together, within 31 days.' }
+      { message: 'startAt 与 endAt 需要同时填写，且间隔不超过 31 天。' }
     ),
   'events.delete': z.strictObject({ event: named }),
   /** Hands a filled-in event to the default calendar application, where the person saves it. */
@@ -121,7 +120,7 @@ export const systemRecordActions = {
     })
     .refine(oneDue, oneDueMessage)
     .refine((value) => !value.repeat || !!(value.dueAt ?? value.dueOn), {
-      message: 'A repeating reminder needs a due date.'
+      message: '重复提醒需要设置到期时间或日期。'
     }),
   'reminders.update': z
     .strictObject({

@@ -197,13 +197,13 @@ test('validates connection scopes, authentication methods and endpoint origins i
   }
   rejects((_, c) => {
     c.endpoints.token = 'https://example.invalid/token';
-  }, /authentication origin/i);
+  }, /未声明的认证来源/);
   rejects((_, c) => {
     c.authorizationScopesByMethod.cli = ['offline_access'];
-  }, /authentication method/i);
+  }, /未知认证方式/);
   rejects((_, c) => {
     c.authorizationScopes = ['missing'];
-  }, /authorization scope/i);
+  }, /未知授权范围/);
   const calendar = (spec) =>
     spec.operations['feishu-calendar.list-calendars'].permissions['feishu.calendar'];
   rejects((spec) => {

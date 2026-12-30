@@ -144,7 +144,7 @@ describe('V10 — 普通导入含可执行表达式时拒绝', () => {
           patches: [{ id: 'a', config: { v: { __jsExpr: 'process.exit(1)' } } }]
         }
       ])
-    ).rejects.toThrow(/expression/i);
+    ).rejects.toThrow(/可执行配置表达式/);
   });
 });
 
