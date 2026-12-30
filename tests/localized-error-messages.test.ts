@@ -6,6 +6,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { generateKeyPairSync } from 'node:crypto';
+import { stringify } from 'yaml';
 import { IdentityAuthorizationService, ServiceAccountService } from '@keeco/identity';
 import { openIdentityDirectory } from './helpers/identity-directory.js';
 import { NATIVE_SKILL_PRODUCER } from '@keeco/skills';
@@ -131,9 +132,29 @@ import {
   MCP_SCHEMA,
   PLUGIN_SCHEMA,
   InMemoryImportStore,
+  agentPluginToManifest,
+  assembleManifestPackage,
+  exportAgentPluginPackage,
+  importManifestPackage,
+  inspectEcosystemBundle,
+  inspectImport,
+  bindManifestDependencies,
+  manifestToAgentPlugin,
+  matchManifestDependency,
+  parseAgentPluginMcp,
   parseAgentPluginPackage,
+  parseDshMarketIndex,
+  parseDshRelease,
+  dshInstallSource,
+  parseMcpServer,
+  parseSkillBundle,
+  readAgentPluginDirectory,
+  toBundlePackageSupply,
   toStandardPackageSupply
 } from '@keeco/imports';
+import { manifestPackageSupply } from '@keeco/imports/local-preview';
+import { parseManifest } from '@keeco/imports/manifest';
+import { ExternalContentScanner } from '@keeco/plugin-platform/resources';
 import { StorageEngineError } from '@keeco/storage';
 import { parseAgentSkill, parseStandaloneSkillPackage } from '@keeco/imports';
 import { SyncWatermarkWindow, decodeCursor, normalizeSyncSelection } from '@keeco/session';
@@ -11796,6 +11817,7 @@ describe('localized model gateway publication, identity and runtime messages', (
   });
 });
 
+
 describe('localized device host messages', () => {
   const capabilities: DeviceCapabilities = {
     collect: ['heart_rate'],
@@ -12843,5 +12865,547 @@ describe('localized attachment and execution-plane messages', () => {
       code: 'agent_graph_unsupported',
       message: '旧版图定义不可执行。'
     });
+  });
+});
+
+
+
+describe('localized imports package messages', () => {
+  const importBytes = (value: unknown) =>
+    new TextEncoder().encode(typeof value === 'string' ? value : JSON.stringify(value));
+
+  it('localizes static import inspection messages', () => {
+    expect(inspectImport({ source: 'dsh', name: 'x', version: 'not-semver' })).toMatchObject({
+      error: expect.stringContaining('版本必须符合 semver 格式')
+    });
+    expect(
+      inspectImport({ source: 'dsh', name: 'x', version: '1.0.0', entry: '../escape.js' })
+    ).toMatchObject({ error: '入口路径必须是不含上级目录的相对路径' });
+    const partial = inspectImport({
+      source: 'skill',
+      name: 'mixed',
+      version: '0.1.0',
+      declaresCapabilities: [
+        { id: 'skill.ok.fetch', version: '1.0.0', sideEffect: 'idempotent' },
+        { id: 'BadId', version: '1.0.0', sideEffect: 'none' }
+      ]
+    });
+    expect(partial).toMatchObject({
+      report: { verdict: 'partial', summary: expect.stringContaining('因不兼容被丢弃') }
+    });
+    const rejected = inspectImport({
+      source: 'mcp',
+      name: 'broken',
+      version: '2.0.0',
+      declaresCapabilities: [{ id: 'nope', version: '1', sideEffect: 'none' }]
+    });
+    expect(rejected).toMatchObject({
+      report: { verdict: 'rejected', summary: '所有能力声明均因不兼容被拒绝，未索引任何能力。' }
+    });
+    expect(
+      inspectImport({
+        source: 'dsh',
+        name: 'dup',
+        version: '1.0.0',
+        declaresCapabilities: [
+          { id: 'dsh.dup.a', version: '1.0.0', sideEffect: 'none' },
+          { id: 'dsh.dup.a', version: '1.0.0', sideEffect: 'none' }
+        ]
+      })
+    ).toMatchObject({
+      report: {
+        verdict: 'partial',
+        summary: expect.stringContaining('已记录清单，其中 1 条能力声明因不兼容被丢弃。')
+      }
+    });
+  });
+
+  it('localizes ecosystem format parsing findings', () => {
+    const dshMissing = parseDshRelease({ market: 'dsh', files: [] });
+    expect(dshMissing).toMatchObject({ ok: false, error: '包内缺少发布文档' });
+    const dshInvalid = parseDshRelease({
+      market: 'dsh',
+      files: [{ path: 'release.json', content: importBytes('{') }]
+    });
+    expect(dshInvalid).toMatchObject({ ok: false, error: '发布文档不是有效的 JSON' });
+    const dshUnknown = parseDshRelease({
+      market: 'dsh',
+      files: [
+        {
+          path: 'release.json',
+          content: importBytes({
+            schemaVersion: 'tlaic.plugin.release/v1',
+            packageRef: { sourceNamespace: 'community', publisher: 'p', packageKey: 'pkg' },
+            version: '1.0.0',
+            manifestDigest: `sha256:${'a'.repeat(64)}`,
+            descriptorClosureDigest: `sha256:${'b'.repeat(64)}`,
+            artifacts: [
+              {
+                purpose: 'package',
+                mediaType: 'application/zip',
+                bytes: 1,
+                digest: `sha256:${'c'.repeat(64)}`
+              }
+            ],
+            contracts: ['harness.memory.v1', 'bad-contract'],
+            compatibility: { hostMin: '99.0.0' },
+            configurationSchemaRef: null,
+            dependencies: [],
+            license: { spdx: 'MIT' },
+            publishedAt: '2026-01-01T00:00:00Z',
+            permissionSummary: ['kernel_bypass']
+          })
+        }
+      ]
+    });
+    expect(dshUnknown).toMatchObject({ ok: true });
+    if (!dshUnknown.ok) throw new Error('expected dsh release');
+    const messages = dshUnknown.pkg.findings.map((finding) => finding.message).join('\n');
+    expect(messages).toContain('契约 "bad-contract"');
+    expect(messages).toContain('当前版本支持到');
+    expect(messages).toContain('不在已知权限注册表中');
+
+    const mcpMissing = parseMcpServer({ market: 'mcp', files: [] });
+    expect(mcpMissing).toMatchObject({ ok: false, error: '包内缺少服务描述' });
+    const mcpLocal = parseMcpServer({
+      market: 'mcp',
+      files: [
+        {
+          path: 'server.json',
+          content: importBytes({ protocol: 'mcp', command: 'npx' })
+        }
+      ]
+    });
+    expect(mcpLocal).toMatchObject({ ok: true });
+    if (!mcpLocal.ok) throw new Error('expected mcp descriptor');
+    expect(mcpLocal.pkg.findings.map((finding) => finding.message).join('\n')).toContain(
+      '描述会启动本地进程 "npx"'
+    );
+
+    const skillMissing = parseSkillBundle({ market: 'clawhub', files: [] });
+    expect(skillMissing).toMatchObject({ ok: false, error: '缺少 SKILL.md' });
+    const skillOpen = parseSkillBundle({
+      market: 'clawhub',
+      files: [
+        {
+          path: 'SKILL.md',
+          content: importBytes('---\nname: open\ndescription: d\n')
+        }
+      ]
+    });
+    expect(skillOpen).toMatchObject({ ok: false, error: 'YAML frontmatter 未闭合' });
+    const skillSecret = parseSkillBundle({
+      market: 'clawhub',
+      files: [
+        {
+          path: 'SKILL.md',
+          content: importBytes('---\nname: leak\ndescription: d\n---\n\nSet api_key=secret here.\n')
+        }
+      ]
+    });
+    expect(skillSecret).toMatchObject({ ok: true });
+    if (!skillSecret.ok) throw new Error('expected skill bundle');
+    expect(skillSecret.pkg.findings.map((finding) => finding.message).join('\n')).toContain(
+      'SKILL.md 疑似包含凭据或密钥。'
+    );
+    const adapted = inspectEcosystemBundle({
+      market: 'dsh',
+      files: [{ path: 'release.json', content: importBytes('{') }]
+    });
+    expect(adapted).toMatchObject({ error: '发布文档不是有效的 JSON' });
+  });
+
+  it('localizes DSH market index decoding and acquisition failures', () => {
+    const indexUrl = 'https://market.example/catalog/index.json';
+    const catalog = (source: unknown) => ({
+      format: 1,
+      title: { en: 'Tools' },
+      plugins: [
+        {
+          name: '@example/search',
+          versions: [{ version: '1.0.0', publishTimestamp: 1, source }]
+        }
+      ]
+    });
+    expect(() =>
+      parseDshMarketIndex(
+        catalog({ type: 'git', url: 'https://github.com/e/p.git', commit: 'a'.repeat(40) }),
+        indexUrl
+      )
+    ).not.toThrow();
+    expect(() =>
+      parseDshMarketIndex(
+        catalog({ type: 'git', url: 'https://u:p@github.com/e/p.git', commit: 'a'.repeat(40) }),
+        indexUrl
+      )
+    ).toThrow('来源 URL 需要 HTTP(S)，且不能包含凭据、查询参数或片段');
+    expect(() =>
+      parseDshMarketIndex(
+        catalog({ type: 'git', url: 'https://github.com/e/p.git', commit: 'main' }),
+        indexUrl
+      )
+    ).toThrow();
+    expect(() =>
+      parseDshMarketIndex(
+        {
+          ...catalog({ type: 'npm' }),
+          plugins: [
+            {
+              name: '@example/search',
+              icon: 'http://insecure.example/icon.png',
+              versions: [{ version: '1.0.0', publishTimestamp: 1, source: { type: 'npm' } }]
+            }
+          ]
+        },
+        indexUrl
+      )
+    ).toThrow('图标必须使用 HTTPS 或索引来源地址');
+    expect(() =>
+      parseDshMarketIndex(
+        {
+          ...catalog({ type: 'npm' }),
+          plugins: [
+            {
+              name: '@example/search',
+              versions: [{ version: '1.0.0', publishTimestamp: 1, source: { type: 'npm' } }]
+            },
+            {
+              name: '@example/search',
+              versions: [{ version: '2.0.0', publishTimestamp: 1, source: { type: 'npm' } }]
+            }
+          ]
+        },
+        indexUrl
+      )
+    ).toThrow('plugins：身份重复');
+    expect(() =>
+      parseDshMarketIndex(
+        {
+          ...catalog({ type: 'npm' }),
+          plugins: [
+            {
+              name: '@example/search',
+              metadata: { category: 'absent' },
+              versions: [{ version: '1.0.0', publishTimestamp: 1, source: { type: 'npm' } }]
+            }
+          ]
+        },
+        indexUrl
+      )
+    ).toThrow('@example/search.metadata.categories：未声明的 id "absent"');
+    const parsed = parseDshMarketIndex(
+      {
+        ...catalog({ type: 'npm' }),
+        plugins: [
+          {
+            name: '@example/search',
+            versions: [{ version: '1.0.0', publishTimestamp: 1, source: { type: 'npm' } }]
+          }
+        ]
+      },
+      indexUrl
+    );
+    expect(parsed.plugins[0]).toBeDefined();
+    expect(() => dshInstallSource(parsed.plugins[0]!, '9.9.9')).toThrow(
+      '未找到市场版本 @example/search@9.9.9'
+    );
+  });
+
+  it('localizes agent plugins manifest, package, export and reader diagnostics', () => {
+    const manifest = (overrides: Record<string, unknown> = {}) => ({
+      $schema: PLUGIN_SCHEMA,
+      name: 'fixture',
+      ...overrides
+    });
+    const parse = (pluginJson: unknown, extra: { path: string; content: Uint8Array }[] = []) =>
+      parseAgentPluginPackage({
+        market: 'agent-plugins',
+        files: [{ path: 'plugin.json', content: importBytes(pluginJson) }, ...extra]
+      });
+    expect(parse('{')).toMatchObject({ ok: false, error: 'plugin.json 不是有效的 JSON' });
+    expect(parse(manifest({ name: 'Bad Name' }))).toMatchObject({
+      ok: false,
+      error: 'Agent Plugins 名称无效'
+    });
+    expect(parse(manifest({ keywords: 'x' }))).toMatchObject({
+      ok: false,
+      error: '清单 keywords 无效'
+    });
+    expect(parse(manifest({ unknown: true }))).toMatchObject({
+      ok: true,
+      pkg: {
+        diagnostics: expect.arrayContaining([
+          expect.objectContaining({ message: '未知顶层字段，已忽略' })
+        ])
+      }
+    });
+    expect(parse(manifest(), [{ path: '../escape', content: importBytes('x') }])).toMatchObject({
+      ok: false,
+      error: '包内路径无效'
+    });
+    expect(
+      parse(manifest(), [{ path: 'plugin.json', content: importBytes(manifest()) }])
+    ).toMatchObject({ ok: false, error: '包内路径重复' });
+    expect(parse(manifest({ $schema: 'other' }))).toMatchObject({
+      ok: false,
+      error: '缺少或不支持 Agent Plugins schema'
+    });
+    const mcpBad = parseAgentPluginMcp(
+      importBytes({ $schema: MCP_SCHEMA, mcpServers: { bad: { type: 'stdio', command: 'a b' } } })
+    );
+    expect(mcpBad.diagnostics.map((d) => d.message).join('\n')).toContain(
+      'command 必须是单个可执行名称'
+    );
+    const mcpRoot = parseAgentPluginMcp(importBytes({ $schema: MCP_SCHEMA }));
+    expect(mcpRoot.diagnostics[0]?.message).toBe('MCP 根配置无效，已停用 MCP');
+    expect(() =>
+      parseAgentPluginPackage({ market: 'agent-plugins', files: [] }, { maxFiles: 0 })
+    ).toThrow('包资源上限无效');
+    const good = parse(manifest(), [
+      {
+        path: 'skills/hello/SKILL.md',
+        content: importBytes('---\nname: hello\ndescription: Hi\n---\nBody\n')
+      }
+    ]);
+    expect(good).toMatchObject({ ok: true });
+    if (!good.ok) throw new Error('expected parsed package');
+    const exported = exportAgentPluginPackage(good.pkg);
+    expect(exported.files.length).toBeGreaterThan(0);
+    expect(
+      parse(manifest(), [{ path: 'skills/hello/SKILL.md', content: importBytes('no frontmatter') }])
+    ).toMatchObject({
+      ok: true,
+      pkg: {
+        diagnostics: expect.arrayContaining([
+          expect.objectContaining({ message: 'SKILL.md 需要 YAML frontmatter。' })
+        ])
+      }
+    });
+    expect(() => toBundlePackageSupply([])).toThrow('Bundle 缺少 package.json');
+    expect(() =>
+      toBundlePackageSupply([
+        { path: 'package.json', content: importBytes({ name: 'fixture', version: '1.0.0' }) }
+      ])
+    ).toThrow('Bundle 需要名称与版本元数据');
+    expect(() =>
+      toBundlePackageSupply([
+        { path: 'package.json', content: importBytes({ name: 'fixture', version: '1.0.0' }) },
+        { path: 'package.json', content: importBytes({ name: 'fixture', version: '1.0.0' }) }
+      ])
+    ).toThrow('Bundle 文件清单无效');
+    expect(() =>
+      toBundlePackageSupply([
+        { path: 'package.json', content: importBytes({ name: 'fixture', version: '1.0.0' }) },
+        { path: 'dir', content: importBytes('x') },
+        { path: 'dir/file.txt', content: importBytes('y') }
+      ])
+    ).toThrow('文件与目录同名');
+  });
+
+  it('localizes manifest parsing, assembly, binding and target conversion failures', () => {
+    const pluginDoc = (
+      spec: Record<string, unknown> = {},
+      metadata: Record<string, unknown> = {}
+    ) =>
+      stringify({
+        apiVersion: 'keeco.dev/v1alpha1',
+        kind: 'Plugin',
+        metadata: { name: 'fixture', ...metadata },
+        spec
+      });
+    const skillDoc = stringify({
+      apiVersion: 'keeco.dev/v1alpha1',
+      kind: 'Skill',
+      metadata: { name: 'a' },
+      spec: { path: 'SKILL.md' }
+    });
+    expect(() => parseManifest(skillDoc + '---\n' + skillDoc)).toThrow('资源重复');
+    expect(() =>
+      parseManifest(
+        stringify({
+          apiVersion: 'keeco.dev/v1alpha1',
+          kind: 'Plugin',
+          metadata: { name: 'root' },
+          spec: { contains: { skills: ['missing'] } }
+        })
+      )
+    ).toThrow('缺少 Skill/missing');
+    expect(() =>
+      parseManifest(
+        pluginDoc({ dependencies: { dep: { package: 'dep', version: 'not a range' } } })
+      )
+    ).toThrow('版本范围格式无效');
+    expect(() =>
+      parseManifest(
+        stringify({
+          apiVersion: 'keeco.dev/v1alpha1',
+          kind: 'Plugin',
+          metadata: { name: 'root' },
+          spec: { patches: { insert: [{ id: 'x', name: 'x' }] }, requires: [] }
+        })
+      )
+    ).not.toThrow();
+    expect(() =>
+      parseManifest(
+        stringify({
+          apiVersion: 'keeco.dev/v1alpha1',
+          kind: 'Plugin',
+          metadata: { name: 'root' },
+          spec: {
+            operations: {
+              op: { kind: 'tool', entry: 'x', version: 'bad', title: 'T', description: 'D' }
+            }
+          }
+        })
+      )
+    ).toThrow('操作版本格式无效');
+    expect(() =>
+      parseManifest(
+        stringify({
+          apiVersion: 'keeco.dev/v1alpha1',
+          kind: 'Model',
+          metadata: { name: 'model', version: '1.0.0' },
+          spec: {
+            credentials: { key: { label: 'Key', secret: true } },
+            endpoints: {
+              main: { baseUrl: 'https://api.example.com/v1', credentialOptions: ['missing'] }
+            },
+            services: {
+              language: {
+                routes: {
+                  chat: {
+                    endpoint: 'main',
+                    protocol: 'openai.chat',
+                    operations: { 'model.language.generate': '1.0.0' },
+                    discovery: { mode: 'manual' }
+                  }
+                }
+              }
+            }
+          }
+        })
+      )
+    ).toThrow('未知凭据 missing');
+    const modelDoc = stringify({
+      apiVersion: 'keeco.dev/v1alpha1',
+      kind: 'Model',
+      metadata: { name: 'model', version: '1.0.0' },
+      spec: {
+        credentials: { key: { label: 'Key', secret: true } },
+        endpoints: { main: { baseUrl: 'https://api.example.com/v1', credentialOptions: ['key'] } },
+        services: {
+          language: {
+            routes: {
+              chat: {
+                endpoint: 'missing',
+                protocol: 'openai.chat',
+                operations: { 'model.language.generate': '1.0.0' },
+                discovery: { mode: 'list', protocol: 'openai.models' }
+              }
+            }
+          }
+        }
+      }
+    });
+    expect(() => parseManifest(modelDoc)).toThrow('未知端点 missing');
+
+    const files = [
+      { path: 'keeco.yaml', content: importBytes(pluginDoc({}, { version: '1.0.0' })) }
+    ];
+    const assembly = assembleManifestPackage(files);
+    expect(assembly.resource.kind).toBe('Plugin');
+    expect(() =>
+      assembleManifestPackage([
+        { path: 'keeco.yaml', content: importBytes(pluginDoc({}, { version: '1.0.0' })) },
+        { path: './keeco.yaml', content: importBytes('') }
+      ])
+    ).toThrow('包内路径无效');
+    expect(() =>
+      assembleManifestPackage([
+        { path: 'keeco.yaml', content: importBytes(pluginDoc({}, { version: '1.0.0' })) },
+        { path: 'package.json', content: importBytes({ name: 'fixture', version: '1.0.0' }) }
+      ])
+    ).not.toThrow();
+    expect(() =>
+      assembleManifestPackage([{ path: 'keeco.yaml', content: importBytes('') }])
+    ).toThrow();
+    expect(() =>
+      importManifestPackage([
+        { path: 'keeco.yaml', content: importBytes(pluginDoc({}, { version: '1.0.0' })) }
+      ])
+    ).not.toThrow();
+    expect(() =>
+      matchManifestDependency(parseManifest(pluginDoc({}, { version: '1.0.0' })), 'absent', {
+        packageKey: 'fixture',
+        version: '1.0.0',
+        revisionDigest: `sha256:${'a'.repeat(64)}`,
+        members: []
+      })
+    ).toThrow('没有匹配的发行版本');
+    expect(() => bindManifestDependencies(assembly, new Map())).not.toThrow();
+    expect(() =>
+      manifestToAgentPlugin([
+        { path: 'keeco.yaml', content: importBytes(pluginDoc({}, { version: '1.0.0' })) }
+      ])
+    ).not.toThrow();
+    expect(() =>
+      agentPluginToManifest({
+        market: 'agent-plugins',
+        files: [
+          { path: 'keeco.yaml', content: importBytes('x') },
+          { path: 'plugin.json', content: importBytes({ $schema: PLUGIN_SCHEMA, name: 'fixture' }) }
+        ]
+      })
+    ).toThrow('源包中已存在 keeco.yaml');
+    expect(() =>
+      manifestPackageSupply([
+        { path: 'keeco.yaml', content: importBytes(pluginDoc({}, { version: '1.0.0' })) }
+      ])
+    ).not.toThrow();
+    expect(() =>
+      manifestPackageSupply([
+        {
+          path: 'keeco.yaml',
+          content: importBytes(
+            pluginDoc(
+              {
+                dependencies: { dep: { package: 'dep', version: '^1.0.0' } },
+                requires: [{ kind: 'service', id: 'dep', version: '^1.0.0' }]
+              },
+              { version: '1.0.0' }
+            )
+          )
+        }
+      ])
+    ).toThrow('运行时要求需要可执行安装包');
+  });
+
+  it('localizes scanner host settings and agent plugin directory reads', async () => {
+    expect(() => new ExternalContentScanner({ toolDirectory: 'relative/path' })).toThrow(
+      '扫描器宿主路径必须是绝对路径。'
+    );
+    expect(
+      () =>
+        new ExternalContentScanner({
+          toolDirectory: '/tmp/tools',
+          invocationMs: 0
+        })
+    ).toThrow('扫描器宿主限制无效。');
+    const directory = await mkdtemp(join(tmpdir(), 'keeco-imports-local-'));
+    try {
+      await writeFile(
+        join(directory, 'plugin.json'),
+        JSON.stringify({ $schema: PLUGIN_SCHEMA, name: 'fixture' })
+      );
+      const read = await readAgentPluginDirectory(directory);
+      expect(read).toMatchObject({ ok: true });
+      const missing = await readAgentPluginDirectory(join(directory, 'absent'));
+      expect(missing).toMatchObject({
+        ok: false,
+        error: '无法在配置边界内读取包目录。'
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });

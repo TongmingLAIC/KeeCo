@@ -157,7 +157,7 @@ export function manifestPackageSupply(
   const members = [...assembly.parts.values()];
   const composed = () => {
     if (root.spec.requires || root.spec.client)
-      throw new UnsupportedManifestTarget('Runtime requirements need an executable Bundle');
+      throw new UnsupportedManifestTarget('运行时要求需要可执行安装包');
     return composedManifestSupply(
       files,
       assembly,
@@ -225,9 +225,9 @@ export function manifestPackageSupply(
     members.some(({ resource }) => resource.spec.hostEntry) &&
     (!metadata?.name || (!metadata.runtime?.bundle && !root.spec.patches) || root.spec.agentPlugins)
   )
-    throw Error('A host-provided Skill requires a native Bundle');
+    throw Error('宿主提供的技能需要原生 Bundle');
   if (root.spec.targets?.dsh && (!metadata?.name || !metadata.version || root.spec.agentPlugins))
-    throw Error('A DSH target belongs to a named and versioned native Bundle');
+    throw Error('DSH 目标需要带名称与版本的原生 Bundle');
   // An Agent Plugins distribution may also ship ordinary npm metadata for its host-owned code.
   const publication = root.spec.agentPlugins;
   if (
@@ -295,7 +295,7 @@ export function manifestPackageSupply(
             description: root.metadata.description ?? root.metadata.name,
             ...(metadata?.version ? { version: metadata.version } : {})
           };
-    if (!isObject(manifest)) throw Error('Invalid plugin.json');
+    if (!isObject(manifest)) throw Error('plugin.json 无效');
     if (root.metadata.version) manifest.version = root.metadata.version;
     let localized = manifest;
     if (publication) {
@@ -310,7 +310,7 @@ export function manifestPackageSupply(
       if (!baseline.ok) throw Error(baseline.error);
       const docs = agentPluginResourceDocuments(baseline.pkg);
       if (docs[0]?.metadata.name !== root.metadata.name)
-        throw Error('Agent Plugins publication name differs from the root resource');
+        throw Error('Agent Plugins 发布名称与根资源不一致');
       if (
         docs.some(
           (doc) =>
@@ -338,7 +338,7 @@ export function manifestPackageSupply(
           localized
         )
       )
-        throw Error('plugin.json conflicts with the Agent Plugins publication');
+        throw Error('plugin.json 与 Agent Plugins 发布冲突');
     } else localized = catalogManifest(manifest, assembly);
     if (!pluginFile || localized !== manifest || root.metadata.version)
       target.set('plugin.json', jsonFile('plugin.json', localized));
@@ -384,7 +384,7 @@ export function manifestPackageSupply(
       throw Error('目标包包含 keeco.yaml 未声明的组件。');
     return supply;
   }
-  if (publication) throw Error('Agent Plugins publication requires a content target');
+  if (publication) throw Error('Agent Plugins 发布需要内容目标');
   if (metadata.format === 'dsh')
     throw new UnsupportedManifestTarget('请先构建并审阅 KeeCo 宿主目标。');
   if (!metadata.name || !metadata.version) throw Error('package.json 缺少发行名称或版本。');
@@ -444,7 +444,7 @@ export function manifestPackageSupply(
   const runtime = metadata.runtime;
   const requires = root.spec.client?.requires;
   if (requires && runtime?.client?.requires && !sameValue(requires, runtime.client.requires))
-    throw Error('keeco.runtime.client.requires conflicts with keeco.yaml');
+    throw Error('keeco.runtime.client.requires 与 keeco.yaml 冲突');
   const client =
     requires && !runtime?.client?.requires
       ? { platform: 'web', ...runtime?.client, requires }
@@ -507,7 +507,7 @@ export function importManifestPackage(
 export function manifestToAgentPlugin(files: ManifestFile[], directories: string[] = []) {
   const { supply } = importManifestPackage(files, directories);
   if (supply.format !== 'agent-plugins')
-    throw new UnsupportedManifestTarget('Agent Plugins cannot represent this native Bundle');
+    throw new UnsupportedManifestTarget('Agent Plugins 格式无法表示此原生安装包');
   return {
     files: supply.files.filter((file) => file.path !== 'keeco.yaml'),
     directories: supply.directories
@@ -520,7 +520,7 @@ export function agentPluginToManifest(bundle: AgentPluginBundle) {
     bundle.files.some((f) => f.path === 'keeco.yaml') ||
     bundle.directories?.includes('keeco.yaml')
   )
-    throw Error('keeco.yaml already exists in the source package');
+    throw Error('源包中已存在 keeco.yaml');
   const parsed = parseAgentPluginPackage(bundle);
   if (!parsed.ok) throw Error(parsed.error);
   const issue = parsed.pkg.diagnostics.find(

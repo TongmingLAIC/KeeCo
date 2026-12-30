@@ -115,9 +115,7 @@ function supply(
 
 it('requires an approved client format for declared member views and rejects ambiguous member ids', () => {
   const agent = { id: 'review', kind: 'agent', title: 'Review', description: 'Review records' };
-  expect(() => supply({ ...declaration, clientMembers: [agent] })).toThrow(
-    'require a native web client'
-  );
+  expect(() => supply({ ...declaration, clientMembers: [agent] })).toThrow('原生 Web 客户端');
   expect(() =>
     supply({ ...declaration, clientMembers: [agent, { ...agent, kind: 'workflow' }] })
   ).toThrow('Duplicate client member id');
@@ -141,7 +139,7 @@ it('reads legacy and grouped client declarations through the same catalog projec
   expect(() =>
     supply({ ...declaration, agents: [agent], clientMembers: [{ ...agent, kind: 'agent' }] })
   ).toThrow('either grouped');
-  expect(() => supply({ ...declaration, agents: [agent] })).toThrow('native web client');
+  expect(() => supply({ ...declaration, agents: [agent] })).toThrow('原生 Web 客户端');
   expect(() =>
     supply({ ...declaration, agents: null, workflows: null, skills: null, mcps: null })
   ).not.toThrow();
@@ -293,9 +291,7 @@ it('resolves LinkeeMem skill and MCP names from sealed files and admits only sel
   const revision = await service.importPackage(scope, pack, 'good');
   expect(releasePluginDeclaration(revision)).toMatchObject({ skills: [name], mcps: [name] });
   for (const field of ['skills', 'mcps']) {
-    expect(() => supply({ ...declaration, [field]: [name] })).toThrow(
-      /declared skill|declared MCP/
-    );
+    expect(() => supply({ ...declaration, [field]: [name] })).toThrow(/声明的技能|声明的 MCP/);
     expect(() => supply({ ...declaration, [field]: [name, name] })).toThrow(
       'Duplicate member name'
     );

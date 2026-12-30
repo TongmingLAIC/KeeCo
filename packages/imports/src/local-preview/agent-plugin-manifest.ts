@@ -66,7 +66,7 @@ export function agentPluginResourceDocuments(pkg: StandardPluginPackage) {
   function namespaceFor(component: string): { namespace?: string } {
     const value = namespaces[component];
     if (value === undefined) return {};
-    if (typeof value !== 'string') throw Error('Invalid resource namespace for ' + component);
+    if (typeof value !== 'string') throw Error('资源命名空间无效：' + component);
     return { namespace: value };
   }
   const rootNamespace = namespaceFor('root');

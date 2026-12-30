@@ -178,7 +178,7 @@ describe('versioned resource package assembly', () => {
       mixed.supply.components.find((c) => c.kind === 'client-module')?.descriptor
     ).toMatchObject({ dependencies: ['legacy'], requires: [client], immediately: false });
     expect(() => importManifestPackage(packageClient({ requires: [] }))).toThrow(
-      /client.requires conflicts/
+      /client\.requires 与 keeco\.yaml 冲突/
     );
     manifest.spec.requires.push({ ...operation, optional: true });
     expect(build).toThrow(/Duplicate capability requirement/);
@@ -187,7 +187,7 @@ describe('versioned resource package assembly', () => {
     expect(build).toThrow(/Duplicate client module requirement/);
     manifest.spec.client.requires.pop();
     operation.version = 'latest';
-    expect(build).toThrow(/invalid SemVer range/);
+    expect(build).toThrow(/版本范围格式无效/);
   });
   it('carries an operation activity from the authored manifest to the release contract', () => {
     const source = readFileSync(join(dataDir, 'keeco.yaml'), 'utf8');
@@ -528,7 +528,7 @@ describe('versioned resource package assembly', () => {
       rows[1].insert[0].name = 'unexpected-module';
       return file(patch, rows);
     });
-    expect(() => importManifestPackage(files)).toThrow('Generated Cordis patch differs');
+    expect(() => importManifestPackage(files)).toThrow('生成的 Cordis patch 与 keeco.yaml 不一致');
   });
 
   it('generates the declared Bundle patch from source and requires it when importing a release', () => {
@@ -541,9 +541,7 @@ describe('versioned resource package assembly', () => {
           })
         : entry
     );
-    expect(() => importManifestPackage(files)).toThrow(
-      'Missing package file: ' + generatedManifestPatch
-    );
+    expect(() => importManifestPackage(files)).toThrow('缺少包内文件：' + generatedManifestPatch);
     const { supply } = importManifestPackage(files, [], { generateBundlePatch: true });
     expect(parsePluginPackageMetadata(supply.originalManifest).runtime?.bundle?.patch).toEqual([
       generatedManifestPatch
@@ -665,7 +663,7 @@ describe('versioned resource package assembly', () => {
             )
           : f
       );
-      expect(() => assembleManifestPackage(invalid)).toThrow('unknown owned Cordis entry');
+      expect(() => assembleManifestPackage(invalid)).toThrow('未知的 Cordis 条目');
     }
   });
 
@@ -1038,7 +1036,7 @@ describe('versioned resource package assembly', () => {
       }
     ]);
     expect(() => assemble([override, insert])).toThrow('child');
-    expect(() => assemble({ insert: [entries[0], entries[0]] })).toThrow('duplicate');
+    expect(() => assemble({ insert: [entries[0], entries[0]] })).toThrow('重复');
     const keyed = {
       load: { insert: { z: { order: 10, name: 'notes' }, a: { order: 20, name: 'calendar' } } }
     };
@@ -1105,7 +1103,7 @@ describe('versioned resource package assembly', () => {
     ).toThrow('Agent/calendar-assistant');
     const native = nativeFiles();
     expect(() => assembleManifestPackage([...native, file('./keeco.yaml', '')])).toThrow(
-      'Invalid package path'
+      '包内路径无效'
     );
     const npm = JSON.parse(native[1]!.content.toString());
     expect(() =>
@@ -1113,7 +1111,7 @@ describe('versioned resource package assembly', () => {
         native[0]!,
         file('package.json', { ...npm, dsh: { bundle: { patch: 'cordis.patch.yaml' } } })
       ])
-    ).toThrow('one Cordis patch source');
+    ).toThrow('一处 Cordis patch 来源');
   });
 
   it('resolves a package-local Schema pointer and reports references lost by extracting a fragment', () => {
@@ -1129,7 +1127,7 @@ describe('versioned resource package assembly', () => {
     const { supply } = importManifestPackage(pack({ type: 'string' }));
     expect(releasePluginDeclaration(supply)?.capabilities[0]?.input).toEqual({ type: 'string' });
     expect(() => assembleManifestPackage(pack({ $ref: '#/$defs/other' }))).toThrow(
-      'cannot be resolved'
+      '无法解析 schema 引用'
     );
   });
 

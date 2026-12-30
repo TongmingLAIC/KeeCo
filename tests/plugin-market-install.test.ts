@@ -376,7 +376,7 @@ it('matches and installs the immutable release behind an HTTPS manifest referenc
   });
   await expect(
     market.installManifestDependency(actor, input('sha256:' + '0'.repeat(64)))
-  ).rejects.toThrow('matching release');
+  ).rejects.toThrow('匹配的发行版本');
   await expect(
     market.installManifestDependency(actor, input(supply.digest, 'missing'))
   ).rejects.toThrow('Agent/keeco/missing');

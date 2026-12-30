@@ -64,7 +64,7 @@ function inspectLegacyEcosystemBundle(
     }))
   });
   if ('error' in base) {
-    return { error: `adapted manifest rejected: ${base.error}`, findings: [] };
+    return { error: `适配后的清单被拒绝：${base.error}`, findings: [] };
   }
 
   const findings: ImportFinding[] = [...pkg.findings];
@@ -91,8 +91,8 @@ function inspectLegacyEcosystemBundle(
     .map((item) => item.code)
     .join(', ');
   const summary = blocked
-    ? `${pkg.market} package recorded as rejected: ${blockSummary}. Nothing was imported; the raw bytes never executed.`
-    : `${pkg.market} package inspected statically: ${pkg.capabilities.length} capability declaration(s) mapped, ${findings.length} finding(s). Execution requires the isolated host and is refused.`;
+    ? `${pkg.market} 包记录为已拒绝：${blockSummary}。未导入任何内容；原始字节从未执行。`
+    : `${pkg.market} 包已静态检查：映射了 ${pkg.capabilities.length} 条能力声明，${findings.length} 条发现。执行需要隔离宿主，当前拒绝执行。`;
 
   return {
     manifest: base.manifest,
