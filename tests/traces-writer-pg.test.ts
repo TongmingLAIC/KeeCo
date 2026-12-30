@@ -291,7 +291,7 @@ describePg('gateway trace writer (PostgreSQL)', () => {
     const response = await client.generate(REQUEST);
     expect(response.content).toBe('done');
     expect(errors).toHaveLength(2);
-    expect(errors.every((message) => message.includes('trace write failed'))).toBe(true);
+    expect(errors.every((message) => message.includes('请求追踪写入失败'))).toBe(true);
     const row = await pool.query(
       `SELECT count(*)::int AS count FROM request_traces WHERE request_id = $1`,
       ['api:req-writer-6']

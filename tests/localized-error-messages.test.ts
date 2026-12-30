@@ -11848,7 +11848,6 @@ describe('localized model gateway publication, identity and runtime messages', (
   });
 });
 
-
 describe('localized device host messages', () => {
   const capabilities: DeviceCapabilities = {
     collect: ['heart_rate'],
@@ -12898,9 +12897,6 @@ describe('localized attachment and execution-plane messages', () => {
     });
   });
 });
-
-
-
 
 describe('localized imports package messages', () => {
   const importBytes = (value: unknown) =>
