@@ -159,13 +159,18 @@ it('refuses work while the database cannot be reopened, then resumes without a r
   const db = await SqliteDatabase.open(filename);
   const blocker = new DatabaseSync(`${filename}.owner`);
   const terminate = Worker.prototype.terminate;
-  const stops = vi.spyOn(Worker.prototype, 'terminate').mockImplementationOnce(async function (
-    this: Worker
-  ) {
-    const code = await terminate.call(this);
-    blocker.exec('PRAGMA busy_timeout=0; BEGIN EXCLUSIVE');
-    return code;
-  });
+  const failedOpen = Promise.withResolvers<number>();
+  vi.spyOn(Worker.prototype, 'terminate')
+    .mockImplementationOnce(async function (this: Worker) {
+      const code = await terminate.call(this);
+      if (blocker.isOpen) blocker.exec('PRAGMA busy_timeout=0; BEGIN EXCLUSIVE');
+      return code;
+    })
+    .mockImplementationOnce(function (this: Worker) {
+      const stopped = terminate.call(this);
+      failedOpen.resolve(stopped);
+      return stopped;
+    });
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   onTestFinished(() => {
     vi.useRealTimers();
@@ -173,16 +178,16 @@ it('refuses work while the database cannot be reopened, then resumes without a r
   });
   try {
     await db.query('CREATE TABLE facts (value TEXT PRIMARY KEY)');
-    const slow = db.query(count(3_000_000));
-    slow.catch(() => undefined);
-    await vi.advanceTimersByTimeAsync(15_000);
-    await expect(slow).rejects.toMatchObject({ code: 'sqlite_request_deadline' });
+    // Expire the request before the event loop can deliver the worker's reply.
+    const pending = db.query('SELECT 1');
+    vi.advanceTimersByTime(15_000);
+    await expect(pending).rejects.toMatchObject({ code: 'sqlite_request_deadline' });
     const waiting = db.query('SELECT 1');
     waiting.catch(() => undefined);
     const write = db.transact((tx) => tx.run([{ sql: 'SELECT 1', params: [] }]));
     write.catch(() => undefined);
     // The second stop is the worker that could not take the owner lock.
-    await vi.waitUntil(() => stops.mock.calls.length === 2);
+    await failedOpen.promise;
     await vi.advanceTimersByTimeAsync(15_000);
     await expect(waiting).rejects.toMatchObject({ code: 'sqlite_owner_locked' });
     await expect(write).rejects.toMatchObject({ code: 'sqlite_owner_locked' });
@@ -192,6 +197,12 @@ it('refuses work while the database cannot be reopened, then resumes without a r
     await vi.waitFor(() => db.query("INSERT INTO facts VALUES ('later')"), { timeout: 10_000 });
     expect((await db.query('SELECT value FROM facts')).rows).toEqual([{ value: 'later' }]);
   } finally {
+    if (blocker.isOpen) {
+      blocker.close();
+      // Release the recovery gate before restoring real timers on assertion failure.
+      await vi.advanceTimersByTimeAsync(15_000);
+    }
+    vi.restoreAllMocks();
     vi.useRealTimers();
     await db.close();
     await rm(directory, { recursive: true, force: true });
