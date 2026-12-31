@@ -24,12 +24,12 @@ afterEach(async () => {
   for (const db of databases.splice(0)) await db.close();
   for (const root of dirs.splice(0)) await rm(root, { recursive: true, force: true });
 });
-function port(sink?: (entry: AuthorizationAuditEntry) => Promise<void>) {
+function port(sink?: (entry: AuthorizationAuditEntry) => Promise<void>, auditTimeoutMs = 10) {
   const ctx = new Context();
   contexts.push(ctx);
   return new AuthorizationPortService(ctx, {
     hostAuthority: 'account',
-    auditTimeoutMs: 10,
+    auditTimeoutMs,
     ...(sink ? { auditSink: sink } : {})
   });
 }
@@ -222,7 +222,8 @@ it('retains both delegation and resource evidence, bound to the fixed run initia
 it('reopens allowed and refused evidence, isolates both owner keys, and preserves legacy incompleteness', async () => {
   const f = evidenceFixture();
   const { path, db, store } = await storage();
-  const service = port((entry) => store.append(entry));
+  // Durable rows are the subject here; a loaded runner's SQLite write must not read as an audit outage.
+  const service = port((entry) => store.append(entry), 5_000);
   let refused = false;
   service.evaluator(f.request.resource.type, {
     authority: 'account',

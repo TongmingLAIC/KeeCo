@@ -29,7 +29,11 @@ import type { PersonalProducerOptions } from '@keeco/plugins/composition/binding
 import { MaterialTransfer } from '@keeco/artifacts';
 import { configPath, loadConfig, type AppConfig } from '@keeco/config';
 import type { LocalRuntimeCapability } from '@keeco/contracts';
-import { AgentRunOrchestrator, type BridgedRunRouter } from '@keeco/execution-plane';
+import {
+  AgentRunOrchestrator,
+  type BridgedRunRouter,
+  type PersonalLocalExecutionPump
+} from '@keeco/execution-plane';
 import { LocalOwnerStore } from '@keeco/identity';
 import {
   type SqlCompositionPublicationStore,
@@ -129,6 +133,11 @@ export interface PersonalLocalRuntime {
    * driver this slice.
    */
   readonly runs?: PersonalLocalRunLedgerServices;
+  /**
+   * The owner's session scheduling loop. Isolated acceptance pauses it to read
+   * a ledger fixture before the loop's reconciliation moves it.
+   */
+  readonly sessionLoop?: Pick<PersonalLocalExecutionPump, 'pause' | 'resume' | 'start'>;
   /**
    * EC-05a single-material transfer (§9.1): ArtifactService as the byte sink
    * (idempotency + digest contract), the reference index as retention, and
@@ -665,6 +674,7 @@ export async function startPersonalLocal(
       ...(d.runtime.context.personalLocalRuns === undefined
         ? {}
         : { runs: d.runtime.context.personalLocalRuns }),
+      ...(d.sessionLoop === undefined ? {} : { sessionLoop: d.sessionLoop }),
       ...(d.bridge === undefined ? {} : { bridge: d.bridge }),
       materials: d.materials,
       maintenance: d.maintenance,
