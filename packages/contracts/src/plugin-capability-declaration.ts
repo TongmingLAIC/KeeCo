@@ -88,16 +88,13 @@ export const declaredProviderSchema = z
   })
   .superRefine((c, ctx) => {
     const issue = (message: string) => ctx.addIssue({ code: 'custom', message });
-    if (new Set(c.authMethods).size !== c.authMethods.length)
-      issue('Duplicate authentication method: ' + c.id);
+    if (new Set(c.authMethods).size !== c.authMethods.length) issue('认证方式重复：' + c.id);
     for (const [method, scopes] of Object.entries(c.authorizationScopesByMethod ?? {})) {
-      if (!c.authMethods.some((id) => id === method))
-        issue('Unknown authentication method: ' + method);
-      if (scopes.some((s) => !Object.hasOwn(c.scopes, s)))
-        issue('Unknown authorization scope: ' + c.id);
+      if (!c.authMethods.some((id) => id === method)) issue('未知认证方式：' + method);
+      if (scopes.some((s) => !Object.hasOwn(c.scopes, s))) issue('未知授权范围：' + c.id);
     }
     if (c.authorizationScopes?.some((s) => !Object.hasOwn(c.scopes, s)))
-      issue('Unknown authorization scope: ' + c.id);
+      issue('未知授权范围：' + c.id);
     for (const url of [
       c.endpoints.authorize,
       c.endpoints.deviceCode,
@@ -106,7 +103,7 @@ export const declaredProviderSchema = z
       c.accountInfo?.url
     ])
       if (url && !c.endpoints.origins.includes(new URL(url).origin))
-        issue('Undeclared authentication origin: ' + c.id);
+        issue('未声明的认证来源：' + c.id);
   });
 export type DeclaredProvider = z.infer<typeof declaredProviderSchema>;
 const connection = z.union([
@@ -172,7 +169,7 @@ const clientMemberGroup = z
 const memberNames = z
   .array(z.string().min(1).max(256))
   .max(256)
-  .refine((names) => new Set(names).size === names.length, 'Duplicate member name in group')
+  .refine((names) => new Set(names).size === names.length, '成员名称重复')
   .nullable()
   .transform((names) => names ?? []);
 const current = z.strictObject({
@@ -182,7 +179,7 @@ const current = z.strictObject({
   platforms: z
     .array(z.enum(['ios', 'android', 'windows', 'macos', 'linux', 'web']))
     .min(1)
-    .refine((values) => new Set(values).size === values.length, 'Duplicate platform')
+    .refine((values) => new Set(values).size === values.length, '平台重复')
     .optional(),
   section: catalogSection.optional(),
   tags: pluginCatalogTagPairs.optional(),
@@ -289,14 +286,14 @@ export const pluginDeclarationSchema = z
   .superRefine((decl, ctx) => {
     const issue = (message: string) => ctx.addIssue({ code: 'custom', message });
     if (new Set(decl.capabilities.map((c) => c.id)).size !== decl.capabilities.length)
-      issue('Duplicate capability id');
+      issue('能力 id 重复');
     if (decl.specVersion !== '1.1') return;
     if (decl.clientMembers && (decl.agents || decl.workflows))
-      issue('Use either grouped agents/workflows or legacy clientMembers');
+      issue('智能体/工作流分组与旧版 clientMembers 只能选择一种');
     const members = pluginClientMembers(decl);
-    if (members.length > 256) issue('At most 256 client members are supported');
+    if (members.length > 256) issue('最多支持 256 个客户端成员');
     if (new Set(members.map((member) => member.id)).size !== members.length)
-      issue('Duplicate client member id');
+      issue('客户端成员 id 重复');
     const groupIds = new Set<string>();
     const operationIds = new Set(decl.capabilities.map((c) => c.id));
     const grouped = new Set<string>();
@@ -307,31 +304,31 @@ export const pluginDeclarationSchema = z
       const primary = contracts.get(action.id);
       for (const binding of [action.id, ...(action.implementations ?? [])]) {
         const implementation = contracts.get(binding);
-        if (!implementation) issue('Unknown public action binding: ' + binding);
-        if (bindings.has(binding)) issue('Repeated public action binding: ' + binding);
+        if (!implementation) issue('未知公开操作绑定：' + binding);
+        if (bindings.has(binding)) issue('公开操作绑定重复：' + binding);
         bindings.add(binding);
         if (
           binding !== action.id &&
           (!primary?.effect || primary.effect !== implementation?.effect)
         )
-          issue('Public action implementations need the same declared effect: ' + binding);
+          issue('公开操作实现需要声明相同的 effect：' + binding);
       }
     }
     for (const group of decl.capabilityGroups ?? []) {
-      if (groupIds.has(group.id)) issue('Duplicate capability group: ' + group.id);
+      if (groupIds.has(group.id)) issue('能力分组重复：' + group.id);
       groupIds.add(group.id);
       for (const operation of group.capabilities) {
-        if (!operationIds.has(operation)) issue('Unknown grouped capability: ' + operation);
+        if (!operationIds.has(operation)) issue('未知分组能力：' + operation);
         if (decl.publicActions && !publicIds.has(operation))
-          issue('Capability group must reference a public action: ' + operation);
-        if (grouped.has(operation)) issue('Repeated grouped capability: ' + operation);
+          issue('能力分组必须引用公开操作：' + operation);
+        if (grouped.has(operation)) issue('分组能力重复：' + operation);
         grouped.add(operation);
       }
     }
     if (new Set(decl.permissions?.map((p) => p.id)).size !== (decl.permissions?.length ?? 0))
-      issue('Duplicate public permission id');
+      issue('公开权限 id 重复');
     const connections = new Map(decl.connections?.map((c) => [c.id, c]));
-    if (connections.size !== (decl.connections?.length ?? 0)) issue('Duplicate connection id');
+    if (connections.size !== (decl.connections?.length ?? 0)) issue('连接 id 重复');
     const legacyAliases = new Set(
       decl.capabilities.flatMap((cap) => {
         const legacy = cap.kind === 'connector' && pluginAccountOperation(cap);
@@ -344,7 +341,7 @@ export const pluginDeclarationSchema = z
         cap.availability !== 'host' &&
         (!cap.service || !cap.operation)
       )
-        issue('Required service operation needs a Cordis service and method: ' + cap.id);
+        issue('服务操作需要声明 Cordis 服务与方法：' + cap.id);
       if (
         cap.kind === 'connector' &&
         (!cap.connector ||
@@ -354,7 +351,7 @@ export const pluginDeclarationSchema = z
           cap.permissions.length !== 1 ||
           !cap.permissions[0]?.connection)
       )
-        issue('Incomplete connector contract: ' + cap.id);
+        issue('连接器契约不完整：' + cap.id);
       if (cap.kind !== 'tool' && (cap.dataClasses || cap.job)) {
         const account = pluginAccountOperation(cap);
         if (
@@ -362,13 +359,13 @@ export const pluginDeclarationSchema = z
           !account ||
           new Set(cap.dataClasses).size !== cap.dataClasses?.length
         )
-          issue('Invalid account operation: ' + cap.id);
+          issue('账号操作无效：' + cap.id);
         else if (operationIds.has(account.alias) || legacyAliases.has(account.alias))
-          issue('Duplicate account operation alias: ' + account.alias);
+          issue('账号操作别名重复：' + account.alias);
       }
       for (const p of cap.permissions) {
         if (p.request?.body && (p.request.method === 'GET' || p.request.method === 'DELETE'))
-          issue('Request method cannot carry a declared body: ' + cap.id);
+          issue('请求方法不能携带声明的请求体：' + cap.id);
         if (p.request?.body) {
           let bodySchema = cap.input;
           for (const part of pluginInputPath(p.request.body.input)) {
@@ -381,14 +378,14 @@ export const pluginDeclarationSchema = z
                 ? (props[part] as typeof bodySchema)
                 : undefined;
           }
-          if (!bodySchema) issue('Request body requires a declared input: ' + cap.id);
+          if (!bodySchema) issue('请求体需要声明输入结构：' + cap.id);
         }
         if (p.request && cap.effect === 'none' && p.request.method !== 'GET')
-          issue('A read-only operation cannot issue a write request: ' + cap.id);
+          issue('只读操作不能发起写请求：' + cap.id);
         const conn = p.connection ? connections.get(p.connection) : undefined;
-        if (p.connection && !conn) issue('Unknown connection: ' + p.connection);
+        if (p.connection && !conn) issue('未知连接：' + p.connection);
         if ((p.identities || p.scopeAlternatives || p.request) && !conn)
-          issue('Permission requires a connection: ' + cap.id);
+          issue('权限需要声明连接：' + cap.id);
         if (p.identities?.some((i) => i !== 'user' && i !== 'app'))
           issue('未知的凭据身份：' + cap.id);
         if (
@@ -396,13 +393,13 @@ export const pluginDeclarationSchema = z
           'scopes' in conn &&
           p.scopeAlternatives?.flat().some((scope) => !Object.hasOwn(conn.scopes, scope))
         )
-          issue('Unknown scope: ' + cap.id);
+          issue('未知权限范围：' + cap.id);
         if (
           p.request &&
           (!p.target ||
             (conn && 'endpoints' in conn && !conn.endpoints.origins.includes(p.request.origin)))
         )
-          issue('Invalid permission request target: ' + cap.id);
+          issue('权限请求目标无效：' + cap.id);
         if (p.target) {
           let schema = cap.input;
           for (const part of pluginInputPath(p.target.input)) {
@@ -415,8 +412,7 @@ export const pluginDeclarationSchema = z
                 ? (props[part] as typeof schema)
                 : undefined;
           }
-          if (schema?.type !== 'string')
-            issue('Permission target requires a declared string input: ' + cap.id);
+          if (schema?.type !== 'string') issue('权限目标需要声明字符串输入：' + cap.id);
         }
       }
     }

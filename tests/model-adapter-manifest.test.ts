@@ -209,7 +209,7 @@ it('keeps extension operations versioned and distinct from native contracts', ()
   const route = doc.spec.services.extension.routes['atlas-topic'];
   route.adapter.poll = { path: '/status', intervalMs: 500, maxAttempts: 60 };
   route.operations['model.label'] = '2.1.0';
-  expect(() => load(doc)).toThrow(/schema/);
+  expect(() => load(doc)).toThrow(/每个模型操作都需要声明结构/);
   route.operationSchemas['model.label'] = {
     ...route.operationSchemas['model.topic'],
     path: '/label'

@@ -5,7 +5,7 @@ import { assetLocale, normalizeAssetI18n, pluginPackagePathSchema } from '@keeco
 
 function fields(value: Json | undefined, location: string): Fields {
   if (!value || typeof value !== 'object' || Array.isArray(value))
-    throw Error(location + ': expected a mapping');
+    throw Error(location + ': 应为映射结构。');
   return value;
 }
 
@@ -86,11 +86,11 @@ function translatedInput(value: Json, readJson: (path: string) => unknown, neste
     const [file, fragment] = schema.$ref.split('#');
     let part = readJson(pluginPackagePathSchema.parse(file)) as Json;
     const pointer = decodeURIComponent(fragment ?? '');
-    if (/~(?:[^01]|$)/.test(pointer)) throw Error('Invalid JSON Pointer: ' + schema.$ref);
+    if (/~(?:[^01]|$)/.test(pointer)) throw Error('JSON Pointer 无效：' + schema.$ref);
     for (const key of pointer.split('/').slice(1)) {
       const segment = key.replace(/~1/g, '/').replace(/~0/g, '~');
       if (!part || typeof part !== 'object' || !Object.hasOwn(part, segment))
-        throw Error('Unresolved schema reference: ' + schema.$ref);
+        throw Error('未解析的 schema 引用：' + schema.$ref);
       part = (part as Fields)[segment]!;
     }
     if (typeof part !== 'boolean') {
@@ -106,12 +106,7 @@ function translatedInput(value: Json, readJson: (path: string) => unknown, neste
             !Object.hasOwn(lookup, url.href.replace(/#$/, '')) ||
             (nested && !URL.canParse(String(selected.$id ?? '')))
           )
-            throw Error(
-              'Schema reference cannot be resolved in the emitted contract: ' +
-                schema.$ref +
-                ' → ' +
-                ref
-            );
+            throw Error('导出的契约中无法解析 schema 引用：' + schema.$ref + ' → ' + ref);
         }
       }
     }

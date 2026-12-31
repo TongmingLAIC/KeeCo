@@ -38,7 +38,7 @@ export function exportAgentPluginPackage(pkg: StandardPluginPackage): {
           'component',
           'export_omitted_invalid_location',
           file.path,
-          'Invalid fixed component location omitted'
+          '已省略无效的固定组件位置。'
         )
       );
       continue;
@@ -50,7 +50,7 @@ export function exportAgentPluginPackage(pkg: StandardPluginPackage): {
           'component',
           'export_omitted_invalid_skill',
           file.path,
-          'File belongs to an unavailable or undiscovered skill'
+          '文件属于不可用或未发现的技能。'
         )
       );
       continue;
@@ -76,7 +76,7 @@ export function exportAgentPluginPackage(pkg: StandardPluginPackage): {
                       'format',
                       'export_resolved_symlink_path',
                       'mcp.json/' + server.name,
-                      'Resolved package path replaces symlink-dependent spelling for a portable copy'
+                      '可移植副本使用解析后的包内路径替代依赖符号链接的写法。'
                     )
                   );
                 }
@@ -95,7 +95,7 @@ export function exportAgentPluginPackage(pkg: StandardPluginPackage): {
           'format',
           'export_canonicalized',
           file.path,
-          'Portable configuration canonicalized; original raw digest remains on the import record'
+          '可移植配置已规范化；导入记录保留原始摘要。'
         )
       );
   }
@@ -115,6 +115,6 @@ export function exportAgentPluginPackage(pkg: StandardPluginPackage): {
     check.pkg.skills.length !== pkg.skills.length ||
     check.pkg.servers.length !== pkg.servers.length
   )
-    throw new Error('Portable export failed reparse validation');
+    throw new Error('导出内容未通过重新解析校验。');
   return { files, directories, differences };
 }

@@ -109,9 +109,7 @@ export function parsePatchDocument(
 /** Recursively refuse `!!js` expression nodes outside approved layers. */
 function rejectExpressions(value: unknown, sourceLabel: string): void {
   if (value !== null && typeof value === 'object' && Object.hasOwn(value, '__jsExpr'))
-    throw new Error(
-      `executable config expression in ${sourceLabel}: not allowed outside approved deployment config`
-    );
+    throw new Error(`${sourceLabel} 中包含可执行配置表达式：未获批准的部署配置不允许使用`);
   if (Array.isArray(value)) {
     for (const item of value) rejectExpressions(item, sourceLabel);
     return;
@@ -129,12 +127,11 @@ export function validateLayerPatches(
   const forbidden = new Set(policy.forbiddenPatchFields ?? []);
   for (const patch of patches) {
     if (!patch || typeof patch !== 'object' || Array.isArray(patch))
-      throw new Error('Each profile patch must be an object');
+      throw new Error('Profile 的每个补丁必须是对象。');
     for (const key of Object.keys(patch)) {
       if (!nativePatchFields.has(key))
-        throw new Error(`unsupported field ${JSON.stringify(key)} in native Include patch`);
-      if (forbidden.has(key))
-        throw new Error(`patch field ${JSON.stringify(key)} is refused by deployment policy`);
+        throw new Error(`原生 Include 补丁不支持字段 ${JSON.stringify(key)}`);
+      if (forbidden.has(key)) throw new Error(`部署策略拒绝补丁字段 ${JSON.stringify(key)}`);
     }
   }
 }
@@ -154,8 +151,8 @@ function assertSerializable(value: unknown, ancestors = new Set<object>()): void
       Object.getPrototypeOf(value) !== null &&
       Object.getPrototypeOf(Object.getPrototypeOf(value)) !== null)
   )
-    throw new Error('Profile configuration must contain plain serializable values');
-  if (ancestors.has(value)) throw new Error('Profile configuration cannot contain cycles');
+    throw new Error('Profile 配置必须只包含可序列化的普通值。');
+  if (ancestors.has(value)) throw new Error('Profile 配置不能包含循环引用。');
   ancestors.add(value);
   for (const child of Object.values(value)) assertSerializable(child, ancestors);
   ancestors.delete(value);
@@ -282,7 +279,7 @@ export function composeProfileLayers(
       diagnostics.push({
         severity: 'error',
         code: 'duplicate-id',
-        message: `duplicate entry id ${entry.id}`,
+        message: `条目 id 重复：${entry.id}`,
         entryId: entry.id
       });
       continue;
@@ -332,7 +329,7 @@ export async function compileNativeProfile(
         diagnostics.push({
           severity: 'error',
           code: 'module-unresolvable',
-          message: `entry ${entry.id} module ${entry.name} is not resolvable in the package closure`,
+          message: `条目 ${entry.id} 的模块 ${entry.name} 无法在包闭包中解析`,
           entryId: entry.id
         });
     }
@@ -346,7 +343,7 @@ export async function compileNativeProfile(
         diagnostics.push({
           severity: 'error',
           code: 'role-unassigned',
-          message: `entry ${entry.id} (${entry.name}) is not assigned to any runtime role`,
+          message: `条目 ${entry.id}（${entry.name}）未分配任何运行时角色`,
           entryId: entry.id
         });
       } else {
@@ -358,7 +355,7 @@ export async function compileNativeProfile(
         diagnostics.push({
           severity: 'error',
           code: 'required-service-missing',
-          message: `required role ${role} has no entries after composition`
+          message: `必需角色 ${role} 在组合后没有任何条目`
         });
       }
     }

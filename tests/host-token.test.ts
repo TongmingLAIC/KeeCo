@@ -300,7 +300,7 @@ describe('issueInvocation with a document store', () => {
       remounted.resolveHostToken(await remounted.issueInvocation(request)).invocation.documentId
     ).toBe(first.invocation.documentId);
     await expect(new HostTokenSigner(KEY, 60_000).issueInvocation(request)).rejects.toThrow(
-      /requires the document authority/
+      /创建文档需要文档权限/
     );
   });
   it('uses the trusted attachment mapping for canonical and historical import entries', async () => {

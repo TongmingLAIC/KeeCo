@@ -31,28 +31,25 @@ export function parseAgentPluginInventory(
     error: message,
     diagnostics: [...diagnostics, diagnostic('resource', code, '', message)]
   });
-  if (bundle.files.length > limits.maxFiles)
-    return fail('file_count_limit', 'Package file count exceeded');
+  if (bundle.files.length > limits.maxFiles) return fail('file_count_limit', '文件数量超出上限');
   const files = new Map<string, Uint8Array>();
   let total = 0;
   for (const file of bundle.files) {
     if (typeof file.path !== 'string' || !(file.content instanceof Uint8Array))
-      return fail('invalid_file', 'Package files require named Uint8Array bytes');
+      return fail('invalid_file', '包文件内容无效');
     if (!validPackagePath(file.path) || file.path.split('/').length > limits.maxDepth)
-      return fail('invalid_path', 'Invalid package path');
-    if (files.has(file.path)) return fail('duplicate_path', 'Duplicate package path');
+      return fail('invalid_path', '包内路径无效');
+    if (files.has(file.path)) return fail('duplicate_path', '包内路径重复');
     if (file.content.byteLength > limits.maxFileBytes)
-      return fail('file_size_limit', 'Package file size exceeded');
+      return fail('file_size_limit', '单个文件大小超出上限');
     total += file.content.byteLength;
-    if (total > limits.maxTotalBytes)
-      return fail('total_size_limit', 'Package total size exceeded');
+    if (total > limits.maxTotalBytes) return fail('total_size_limit', '包总大小超出上限');
     files.set(file.path, Uint8Array.from(file.content));
   }
   const directories = new Set<string>(bundle.directories ?? []);
   if (directories.size !== (bundle.directories ?? []).length)
-    return fail('duplicate_path', 'Duplicate package directory');
-  if (directories.size > limits.maxFiles)
-    return fail('file_count_limit', 'Directory count exceeded');
+    return fail('duplicate_path', '包内目录重复');
+  if (directories.size > limits.maxFiles) return fail('file_count_limit', '目录数量超出上限');
   for (const path of directories)
     if (
       typeof path !== 'string' ||
@@ -60,48 +57,36 @@ export function parseAgentPluginInventory(
       path.split('/').length > limits.maxDepth ||
       files.has(path)
     )
-      return fail('invalid_path', 'Invalid directory inventory');
+      return fail('invalid_path', '目录清单无效');
   for (const path of files.keys()) {
     const segments = path.split('/');
     while (segments.length > 1) {
       segments.pop();
       const parent = segments.join('/');
-      if (files.has(parent)) return fail('invalid_path', 'File cannot also be a directory');
+      if (files.has(parent)) return fail('invalid_path', '文件不能同时是目录');
       directories.add(parent);
     }
   }
   const denied = new Map((bundle.pathErrors ?? []).map((item) => [item.path, item.code]));
   if (denied.has('plugin.json') || !files.has('plugin.json'))
-    return fail('missing_manifest', 'Root plugin.json is missing or unreadable');
+    return fail('missing_manifest', '根目录缺少可读取的 plugin.json');
   let parsed: ReturnType<typeof parseStandardManifest>;
   try {
     parsed = parseStandardManifest(files.get('plugin.json')!);
   } catch (error) {
     return {
       ok: false,
-      error: error instanceof Error ? error.message : 'Invalid manifest',
-      diagnostics: [
-        diagnostic(
-          'format',
-          'invalid_manifest',
-          'plugin.json',
-          'Manifest rejected before component discovery'
-        )
-      ]
+      error: error instanceof Error ? error.message : '清单无效',
+      diagnostics: [diagnostic('format', 'invalid_manifest', 'plugin.json', '清单未通过校验')]
     };
   }
   diagnostics.push(...parsed.diagnostics);
   for (const [path, code] of denied)
-    diagnostics.push(diagnostic('component', code, path, 'Package path denied or unavailable'));
+    diagnostics.push(diagnostic('component', code, path, '包内路径被拒绝或不可用'));
   const skills: StandardSkill[] = [];
   if (files.has('skills') || denied.has('skills'))
     diagnostics.push(
-      diagnostic(
-        'component',
-        'invalid_skills_location',
-        'skills',
-        'Skills disabled: expected contained directory'
-      )
+      diagnostic('component', 'invalid_skills_location', 'skills', '技能目录位置无效，未读取技能')
     );
   else {
     for (const path of [...files.keys()].sort()) {
@@ -115,7 +100,7 @@ export function parseAgentPluginInventory(
             'component',
             'invalid_skill',
             path,
-            error instanceof Error ? error.message : 'Invalid skill'
+            error instanceof Error ? error.message : '技能无效'
           )
         );
       }
@@ -133,7 +118,7 @@ export function parseAgentPluginInventory(
         'component',
         'invalid_mcp_location',
         'mcp.json',
-        'MCP disabled: expected contained regular file'
+        'mcp.json 位置无效，未读取 MCP 服务'
       )
     );
   const servers = result.servers.filter((server) => {
@@ -148,7 +133,7 @@ export function parseAgentPluginInventory(
               'component',
               'mcp_path_denied',
               'mcp.json/' + server.name,
-              'Declared path failed actual filesystem containment/kind validation'
+              '声明的路径未通过文件系统包含性或类型校验'
             )
           );
           return false;
@@ -163,7 +148,7 @@ export function parseAgentPluginInventory(
           'component',
           'unavailable_mcp_path',
           `mcp.json/${server.name}`,
-          'Declared command/cwd is missing, denied or has wrong kind'
+          '声明的命令或工作目录缺失、被拒绝或类型不符'
         )
       );
       return false;
@@ -187,14 +172,7 @@ export function parseAgentPluginInventory(
     'filesystem_containment_unverified'
   ];
   diagnostics.push(
-    ...reasons.map((code) =>
-      diagnostic(
-        'admission',
-        code,
-        '',
-        'Static format import does not grant installation or execution'
-      )
-    )
+    ...reasons.map((code) => diagnostic('admission', code, '', '静态格式导入不授予安装或执行权限'))
   );
   return {
     ok: true,

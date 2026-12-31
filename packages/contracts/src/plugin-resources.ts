@@ -148,7 +148,7 @@ export const appStoreManifestV1Schema = z
             configureAt: z.enum(['installation', 'usage']).optional()
           })
           .refine((field) => field.configureAt !== 'usage' || !field.required, {
-            message: 'Deferred resource configuration cannot be required for installation'
+            message: '延后配置的资源项不能设为安装时必填'
           })
       )
       .max(100)
@@ -165,7 +165,7 @@ export const appStoreManifestV1Schema = z
         context.addIssue({
           code: 'custom',
           path: ['presentation', 'capabilityNotes', index],
-          message: 'Expected one note per declared capability'
+          message: '每个已声明能力只能有一条说明'
         });
       noted.add(note.capabilityKey);
     }
@@ -174,7 +174,7 @@ export const appStoreManifestV1Schema = z
         context.addIssue({
           code: 'custom',
           path: ['presentation', 'media', index, 'host'],
-          message: 'Preview host must be declared'
+          message: '预览宿主必须已声明'
         });
     }
   });
@@ -253,18 +253,18 @@ export const appStoreCompositionSchema = z
     const components = [...composition.provides, ...composition.contains];
     const keys = new Set(components.map((component) => component.key));
     if (!components.length || keys.size !== components.length)
-      context.addIssue({ code: 'custom', message: 'Expected distinct delivered components' });
+      context.addIssue({ code: 'custom', message: '交付组件不能重复' });
     if (composition.contains.length + composition.requires.length > 64)
-      context.addIssue({ code: 'custom', message: 'Too many direct version relationships' });
+      context.addIssue({ code: 'custom', message: '直接版本关系数量超出上限' });
     for (const rows of [composition.uses, composition.entrypoints])
       if (new Set(rows.map((row) => row.key)).size !== rows.length)
-        context.addIssue({ code: 'custom', message: 'Expected distinct declaration keys' });
+        context.addIssue({ code: 'custom', message: '声明键不能重复' });
     for (const [index, entry] of composition.entrypoints.entries())
       if (!keys.has(entry.componentKey))
         context.addIssue({
           code: 'custom',
           path: ['entrypoints', index, 'componentKey'],
-          message: 'Entry must refer to a delivered component'
+          message: '入口必须引用已交付的组件'
         });
   });
 export const appStoreManifestV2Schema = z
@@ -329,7 +329,7 @@ export type AppStoreVersion = z.infer<typeof appStoreVersionSchema>;
 export const appStoreStringListSchema = z
   .array(z.string().min(1).max(2048))
   .max(256)
-  .refine((values) => new Set(values).size === values.length, 'Expected distinct values');
+  .refine((values) => new Set(values).size === values.length, '列表值不能重复');
 
 export const appStoreSettingsSchema = z.record(
   z.string().min(1).max(120),
@@ -655,10 +655,7 @@ export const appStoreUsageInvestigationSchema = z.strictObject({
   destination: z.string().min(1).max(500).nullable(),
   navigation: z
     .strictObject({ sessionId: entityId, path: z.string().regex(/^\/session\/[0-9a-f-]+$/) })
-    .refine(
-      (value) => value.path === `/session/${value.sessionId}`,
-      'Session navigation must match its authoritative ID'
-    )
+    .refine((value) => value.path === `/session/${value.sessionId}`, '会话导航必须与权威 ID 一致')
     .nullable()
 });
 export type AppStoreUsageInvestigation = z.infer<typeof appStoreUsageInvestigationSchema>;

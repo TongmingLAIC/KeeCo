@@ -184,19 +184,19 @@ export class ModelServiceCatalog {
           const prior = this.endpointsByAddress.get(address);
           if (prior && (prior.service.id !== service.id || prior.endpoint.id !== endpoint.id))
             throw new ModelServiceConflictError(
-              `${service.id} claims an endpoint address of ${prior.service.id}`
+              `${service.id} 与 ${prior.service.id} 的端点地址冲突`
             );
           this.endpointsByAddress.set(address, { service, endpoint });
         }
       for (const route of routes) {
         if (route.setup) {
           if (setupIds.has(route.id))
-            throw new ModelServiceConflictError(`${service.id} repeats setup ${route.id}`);
+            throw new ModelServiceConflictError(`${service.id} 重复声明了 setup ${route.id}`);
           setupIds.add(route.id);
         }
         const target = `${route.baseUrl}\n${route.protocol}`;
         if (targets.has(target))
-          throw new ModelServiceConflictError(`${service.id} repeats ${route.protocol}`);
+          throw new ModelServiceConflictError(`${service.id} 重复声明了 ${route.protocol}`);
         targets.add(target);
       }
     }
@@ -338,7 +338,7 @@ function scopeState(
   const shippedIds = new Set(shipped.map(({ service }) => service.id));
   for (const { service } of installed)
     if (service.source !== 'installed' || shippedIds.has(service.id))
-      throw new ModelServiceConflictError(`${service.id} is not an installable registration`);
+      throw new ModelServiceConflictError(`${service.id} 不是可安装的注册项`);
   const all = [...shipped, ...installed];
   return {
     builtin: shipped,

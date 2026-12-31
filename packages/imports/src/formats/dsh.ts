@@ -93,7 +93,7 @@ function parseContract(contract: string): ParsedCapability | ImportFinding {
     return finding(
       'unknown_contract',
       'block',
-      `Contract "${contract}" does not match the harness.<name>.v<n> shape this build can map.`
+      `契约 "${contract}" 不符合当前版本可映射的 harness.<name>.v<n> 格式。`
     );
   }
   return {
@@ -110,18 +110,16 @@ export function parseDshRelease(bundle: RawEcosystemBundle): EcosystemParseResul
   if (!file) {
     return {
       ok: false,
-      error: 'no release document in bundle',
-      findings: [
-        finding('missing_release_document', 'block', 'Bundle holds no JSON release document.')
-      ]
+      error: '包内缺少发布文档',
+      findings: [finding('missing_release_document', 'block', '包内没有 JSON 发布文档。')]
     };
   }
   const text = decodeUtf8(file.content);
   if (text === null) {
     return {
       ok: false,
-      error: 'release document is not valid UTF-8',
-      findings: [finding('invalid_utf8', 'block', 'Release document is not valid UTF-8.')]
+      error: '发布文档不是有效的 UTF-8',
+      findings: [finding('invalid_utf8', 'block', '发布文档不是有效的 UTF-8。')]
     };
   }
   let raw: unknown;
@@ -130,8 +128,8 @@ export function parseDshRelease(bundle: RawEcosystemBundle): EcosystemParseResul
   } catch {
     return {
       ok: false,
-      error: 'release document is not valid JSON',
-      findings: [finding('invalid_json', 'block', 'Release document is not valid JSON.')]
+      error: '发布文档不是有效的 JSON',
+      findings: [finding('invalid_json', 'block', '发布文档不是有效的 JSON。')]
     };
   }
   const parsed = releaseSchema.safeParse(raw);
@@ -141,8 +139,8 @@ export function parseDshRelease(bundle: RawEcosystemBundle): EcosystemParseResul
       .join('; ');
     return {
       ok: false,
-      error: `release document rejected: ${issues}`,
-      findings: [finding('schema_violation', 'block', `Release document rejected: ${issues}`)]
+      error: `发布文档被拒绝：${issues}`,
+      findings: [finding('schema_violation', 'block', `发布文档被拒绝：${issues}`)]
     };
   }
   const release = parsed.data;
@@ -160,9 +158,7 @@ export function parseDshRelease(bundle: RawEcosystemBundle): EcosystemParseResul
   for (const artifact of release.artifacts) {
     const dedupeKey = `${artifact.purpose}\0${artifact.digest}`;
     if (seenArtifacts.has(dedupeKey)) {
-      findings.push(
-        finding('duplicate_artifact', 'block', `Duplicate artifact ${artifact.purpose}.`)
-      );
+      findings.push(finding('duplicate_artifact', 'block', `产物重复：${artifact.purpose}。`));
       continue;
     }
     seenArtifacts.add(dedupeKey);
@@ -170,11 +166,7 @@ export function parseDshRelease(bundle: RawEcosystemBundle): EcosystemParseResul
       const platform = `${artifact.os ?? 'any'}/${artifact.arch ?? 'any'}`;
       if (!(SUPPORTED_PLATFORMS as readonly string[]).includes(platform)) {
         findings.push(
-          finding(
-            'unsupported_platform',
-            'block',
-            `Artifact targets unsupported platform ${platform}.`
-          )
+          finding('unsupported_platform', 'block', `产物目标平台不受支持：${platform}。`)
         );
       }
     }
@@ -190,13 +182,7 @@ export function parseDshRelease(bundle: RawEcosystemBundle): EcosystemParseResul
 
   for (const platform of release.compatibility.platforms ?? []) {
     if (!(SUPPORTED_PLATFORMS as readonly string[]).includes(platform)) {
-      findings.push(
-        finding(
-          'unsupported_platform',
-          'block',
-          `Compatibility platform ${platform} is unsupported.`
-        )
-      );
+      findings.push(finding('unsupported_platform', 'block', `兼容平台不受支持：${platform}。`));
     }
   }
   if (
@@ -207,7 +193,7 @@ export function parseDshRelease(bundle: RawEcosystemBundle): EcosystemParseResul
       finding(
         'unsupported_host',
         'block',
-        `Requires host >= ${release.compatibility.hostMin}; this build vouches for ${DSH_HOST_BASELINE}.`
+        `需要宿主 >= ${release.compatibility.hostMin}，当前版本支持到 ${DSH_HOST_BASELINE}。`
       )
     );
   }
@@ -219,7 +205,7 @@ export function parseDshRelease(bundle: RawEcosystemBundle): EcosystemParseResul
         finding(
           'unknown_permission',
           'block',
-          `Permission "${permission}" is not in the known-permission registry; not auto-allowed.`
+          `权限 "${permission}" 不在已知权限注册表中，不会自动允许。`
         )
       );
     }
@@ -230,7 +216,7 @@ export function parseDshRelease(bundle: RawEcosystemBundle): EcosystemParseResul
       finding(
         'dependencies_declared',
         'info',
-        `${release.dependencies.length} dependency declaration(s) recorded; resolution happens at P10 install admission.`
+        `已记录 ${release.dependencies.length} 条依赖声明，将在安装准入阶段解析。`
       )
     );
   }

@@ -476,7 +476,7 @@ export const outerRunSubmitSchema = z.strictObject({
     .min(1)
     .max(8)
     .refine((agents) => new Set(agents).size === agents.length, {
-      message: 'agent ids must be unique'
+      message: '智能体 id 不能重复'
     })
     .optional()
 });

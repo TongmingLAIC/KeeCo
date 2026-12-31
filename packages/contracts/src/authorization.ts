@@ -142,7 +142,7 @@ export const authorizationEvidenceSchema = z
         ctx.addIssue({
           code: 'custom',
           path: ['basis', index, 'contentDigest'],
-          message: 'Conflicting immutable revision digest'
+          message: '不可变修订摘要冲突'
         });
       revisions.set(key, ref.contentDigest);
     });

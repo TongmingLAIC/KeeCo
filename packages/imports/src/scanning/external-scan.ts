@@ -49,13 +49,13 @@ export class ExternalContentScanner {
       !isAbsolute(settings.toolDirectory) ||
       (settings.tempDirectory !== undefined && !isAbsolute(settings.tempDirectory))
     )
-      throw new Error('Scanner host paths must be absolute');
+      throw new Error('扫描器宿主路径必须是绝对路径。');
     for (const [value, ceiling] of [
       [settings.invocationMs, SCAN_LIMITS.invocationMs],
       [settings.scanMs, SCAN_LIMITS.scanMs]
     ]) {
       if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0 || value > ceiling!))
-        throw new Error('Invalid scanner host limit');
+        throw new Error('扫描器宿主限制无效。');
     }
     this.settings = Object.freeze({ ...settings });
   }

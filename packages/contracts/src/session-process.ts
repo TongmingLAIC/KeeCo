@@ -56,7 +56,7 @@ export const sessionProcessEventPayloadSchema = z
       value.runId === value.process.runId &&
       value.answeringInputSeq === value.process.inputSeq &&
       value.parentItemId === value.process.parentItemId,
-    { message: 'Process causal references must match the complete checkpoint' }
+    { message: '流程因果引用必须与完整检查点一致' }
   );
 export type SessionProcessEventPayload = z.infer<typeof sessionProcessEventPayloadSchema>;
 

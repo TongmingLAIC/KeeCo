@@ -168,15 +168,8 @@ export async function readAgentPluginDirectory(
     const code = error instanceof ReadFailure ? error.code : 'package_read_failed';
     return {
       ok: false,
-      error: 'Package directory could not be read within the configured boundary',
-      diagnostics: [
-        diagnostic(
-          'resource',
-          code,
-          '',
-          'Directory read failed; no installation or execution permitted'
-        )
-      ]
+      error: '无法在配置边界内读取包目录。',
+      diagnostics: [diagnostic('resource', code, '', '目录读取失败，不允许安装或执行。')]
     };
   }
 }

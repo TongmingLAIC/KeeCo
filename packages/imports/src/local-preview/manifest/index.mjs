@@ -56,7 +56,7 @@ function checkOrder(map, location) {
   const used = new Set();
   for (const [name, entry] of entries) {
     if (!Number.isSafeInteger(entry.order) || used.has(entry.order))
-      fail(location + '.' + name, 'expected a unique integer order');
+      fail(location + '.' + name, 'order 必须是唯一整数');
     used.add(entry.order);
   }
 }
@@ -89,7 +89,7 @@ export function assertPluginRequirementRanges(declaration, client, location = 'B
   ]) {
     for (const [index, row] of (requirements ?? []).entries()) {
       if (!semver.validRange(row.version))
-        fail(location + '.' + name + '[' + index + '].version', 'invalid SemVer range');
+        fail(location + '.' + name + '[' + index + '].version', '版本范围格式无效');
     }
   }
 }
@@ -115,7 +115,7 @@ function checkOperations(spec, location) {
   }
   for (const [id, operation] of Object.entries(operations)) {
     if (!semver.valid(operation.version))
-      fail(location + '.operations.' + id + '.version', 'invalid operation version');
+      fail(location + '.operations.' + id + '.version', '操作版本格式无效');
     if (operation.job || operation.dataClasses) {
       const account = pluginAccountOperation({
         id,
@@ -123,36 +123,36 @@ function checkOperations(spec, location) {
         permissions: Object.values(operation.permissions)
       });
       if (operation.kind !== 'session' || !account || Object.hasOwn(operations, account.alias))
-        fail(location + '.operations.' + id, 'invalid account operation or conflicting alias');
+        fail(location + '.operations.' + id, '账号操作无效或别名冲突');
     }
     for (const [key, permission] of Object.entries(operation.permissions)) {
       if (permission.connection !== undefined) {
         const connection = spec.connections?.[permission.connection];
         const locationKey = location + '.operations.' + id + '.permissions.' + key;
         if (!Object.hasOwn(spec.connections ?? {}, permission.connection))
-          fail(locationKey + '.connection', 'unknown connection ' + permission.connection);
+          fail(locationKey + '.connection', '未知连接 ' + permission.connection);
         for (const [alternative, scopes] of Object.entries(permission.scopeAlternatives ?? {})) {
           for (const scope of Object.keys(scopes))
             if (!Object.hasOwn(connection.scopes, scope))
-              fail(locationKey + '.scopeAlternatives.' + alternative, 'unknown scope ' + scope);
+              fail(locationKey + '.scopeAlternatives.' + alternative, '未知权限范围 ' + scope);
         }
       }
       if (permission.identity !== undefined && !Object.hasOwn(identities, permission.identity))
         fail(
           location + '.operations.' + id + '.permissions.' + key,
-          'unknown identity ' + permission.identity
+          '未知身份 ' + permission.identity
         );
     }
   }
   for (const [id, action] of Object.entries(actions)) {
     for (const implementation of [id, ...Object.keys(action.implementations ?? {})])
       if (!Object.hasOwn(operations, implementation))
-        fail(location + '.publicActions.' + id, 'unknown operation ' + implementation);
+        fail(location + '.publicActions.' + id, '未知操作 ' + implementation);
   }
   for (const [group, definition] of Object.entries(spec.operationGroups ?? {})) {
     for (const id of Object.keys(definition.operations))
       if (!Object.hasOwn(actions, id))
-        fail(location + '.operationGroups.' + group + '.operations', 'unknown public action ' + id);
+        fail(location + '.operationGroups.' + group + '.operations', '未知公开操作 ' + id);
   }
 }
 
@@ -162,13 +162,13 @@ function checkModelService(spec, location) {
   for (const [name, endpoint] of Object.entries(spec.endpoints)) {
     const field = location + '.endpoints.' + name;
     if (!isProviderEndpoint(endpoint.baseUrl))
-      fail(field + '.baseUrl', 'expected an endpoint URL without credentials, query or fragment');
+      fail(field + '.baseUrl', '端点地址不能包含凭据、查询参数或片段');
     for (const alias of endpoint.aliases ?? [])
       if (!isProviderEndpoint(alias) || new URL(alias).origin !== new URL(endpoint.baseUrl).origin)
-        fail(field + '.aliases', 'expected aliases on the declared endpoint origin');
+        fail(field + '.aliases', '别名必须与声明的端点同源');
     for (const credential of endpoint.credentialOptions)
       if (!Object.hasOwn(spec.credentials, credential))
-        fail(field + '.credentialOptions', 'unknown credential ' + credential);
+        fail(field + '.credentialOptions', '未知凭据 ' + credential);
   }
   const groups = {
     modelQueries: spec.modelQueries ?? {},
@@ -179,24 +179,23 @@ function checkModelService(spec, location) {
     for (const [name, query] of Object.entries(queries)) {
       const field = location + '.' + group + '.' + name;
       if (!Object.hasOwn(spec.endpoints, query.endpoint))
-        fail(field + '.endpoint', 'unknown endpoint ' + query.endpoint);
+        fail(field + '.endpoint', '未知端点 ' + query.endpoint);
       if (!spec.endpoints[query.endpoint].credentialOptions.includes(query.credential))
-        fail(field + '.credential', 'credential is not declared for the query endpoint');
-      if (!validVersion(query.version))
-        fail(field + '.version', 'expected a SemVer operation version');
+        fail(field + '.credential', '查询端点未声明该凭据');
+      if (!validVersion(query.version)) fail(field + '.version', '操作版本必须是 SemVer');
     }
   }
   for (const [role, service] of Object.entries(spec.services))
     for (const [name, route] of Object.entries(service.routes)) {
       const field = location + '.services.' + role + '.routes.' + name;
       if (!Object.hasOwn(spec.endpoints, route.endpoint))
-        fail(field + '.endpoint', 'unknown endpoint ' + route.endpoint);
+        fail(field + '.endpoint', '未知端点 ' + route.endpoint);
       if (route.discovery.endpoint && !Object.hasOwn(spec.endpoints, route.discovery.endpoint))
-        fail(field + '.discovery.endpoint', 'unknown endpoint ' + route.discovery.endpoint);
+        fail(field + '.discovery.endpoint', '未知端点 ' + route.discovery.endpoint);
       const extension = role === 'extension';
       if (extension !== (route.protocol === 'model.extension'))
-        fail(field + '.protocol', 'model.extension belongs to services.extension');
-      if (extension && !route.adapter) fail(field + '.adapter', 'expected an extension adapter');
+        fail(field + '.protocol', '模型扩展应声明在 services.extension 下');
+      if (extension && !route.adapter) fail(field + '.adapter', '扩展路由需要声明适配器');
       const video = route.protocol === 'video.generations';
       const realtime = route.protocol === 'model.realtime';
       const speech = route.protocol === 'dashscope.asr.realtime';
@@ -205,32 +204,32 @@ function checkModelService(spec, location) {
         (speech && role !== 'audio') ||
         (video && role !== 'video')
       )
-        fail(field + '.protocol', 'unexpected transport for this service');
+        fail(field + '.protocol', '服务传输类型不受支持');
       if ((realtime || speech || video) && (!route.adapter || route.discovery.mode !== 'manual'))
-        fail(field + '.adapter', 'expected a transport adapter and manual discovery');
+        fail(field + '.adapter', '服务需要传输适配器与手动发现');
       if (video !== Boolean(route.adapter?.video) || (role === 'video' && route.adapter && !video))
-        fail(field + '.adapter.video', 'expected video paths only for video.generations');
+        fail(field + '.adapter.video', '视频路径只能用于 video.generations');
       for (const [key, path] of Object.entries(route.adapter?.video ?? {}))
         if (key.endsWith('Path') && !isModelAdapterPath(path))
-          fail(field + '.adapter.video.' + key, 'expected a fixed endpoint path');
+          fail(field + '.adapter.video.' + key, '端点路径必须是固定路径');
       if (!extension && route.operationSchemas)
-        fail(field + '.operationSchemas', 'only extension routes declare operation schemas');
+        fail(field + '.operationSchemas', '只有扩展路由可以声明操作结构');
       if (!validEffortDiscovery(role, route))
-        fail(field + '.discoverEffort', 'expected openai.models on the openai.chat endpoint');
+        fail(field + '.discoverEffort', 'openai.chat 端点需要声明 openai.models');
       if (route.parameterProfiles !== undefined) {
         const key = field + '.parameterProfiles';
-        if (role !== 'language') fail(key, 'only language routes declare parameter profiles');
+        if (role !== 'language') fail(key, '只有语言路由可以声明参数配置');
         const profiles = modelRouteParameterProfilesSchema.safeParse(route.parameterProfiles);
         if (!profiles.success) fail(key, profiles.error.issues[0].message);
       }
       if (route.adapter && !isModelAdapterModule(route.adapter.module))
-        fail(field + '.adapter.module', 'expected a package-relative JavaScript file');
+        fail(field + '.adapter.module', '适配器模块必须是包内 JavaScript 文件');
       if (
         route.adapter &&
         (!isModelAdapterRequestPath(route.adapter.path) ||
           !validAdapterOptions(route.adapter, route.protocol))
       )
-        fail(field + '.adapter.path', 'expected a fixed endpoint path');
+        fail(field + '.adapter.path', '端点路径必须是固定路径');
       if (
         route.adapter?.directoryPath !== undefined &&
         (!isModelAdapterPath(route.adapter.directoryPath) ||
@@ -239,33 +238,30 @@ function checkModelService(spec, location) {
           route.discovery.protocol !== 'openai.models' ||
           (route.discovery.endpoint ?? route.endpoint) !== route.endpoint)
       )
-        fail(
-          field + '.adapter.directoryPath',
-          'expected a fixed openai.models directory on the language endpoint'
-        );
+        fail(field + '.adapter.directoryPath', '语言路由端点需要固定的 openai.models 目录');
       if (route.adapter?.poll?.filePath && !isModelAdapterPath(route.adapter.poll.filePath))
-        fail(field + '.adapter.poll.filePath', 'expected a fixed endpoint path');
+        fail(field + '.adapter.poll.filePath', '端点路径必须是固定路径');
       if (route.adapter?.poll && !isModelAdapterPath(route.adapter.poll.path))
-        fail(field + '.adapter.poll.path', 'expected a fixed endpoint path');
+        fail(field + '.adapter.poll.path', '端点路径必须是固定路径');
       if (route.adapter?.stream && role !== 'language')
-        fail(field + '.adapter.stream', 'only language routes support streaming');
+        fail(field + '.adapter.stream', '只有语言路由支持流式响应');
       if (route.adapter?.poll && !['image', 'extension', 'audio'].includes(role))
-        fail(field + '.adapter.poll', 'expected a polling-capable route');
+        fail(field + '.adapter.poll', '轮询路由不支持该配置');
       for (const [operation, version] of Object.entries(route.operations)) {
         if (!validVersion(version))
-          fail(field + '.operations.' + operation, 'expected a SemVer operation version');
+          fail(field + '.operations.' + operation, '操作版本必须是 SemVer');
         if (
           extension &&
           (!operation.startsWith('model.') ||
             !Object.hasOwn(route.operationSchemas ?? {}, operation))
         )
-          fail(field + '.operationSchemas', 'expected a schema for each model.* operation');
+          fail(field + '.operationSchemas', '每个模型操作都需要声明结构');
       }
       for (const [operation, description] of Object.entries(route.operationSchemas ?? {})) {
         const key = field + '.operationSchemas.' + operation;
-        if (!Object.hasOwn(route.operations, operation)) fail(key, 'unknown operation');
+        if (!Object.hasOwn(route.operations, operation)) fail(key, '未知操作 ' + operation);
         if (description.path !== undefined && !isModelAdapterRequestPath(description.path))
-          fail(key + '.path', 'expected a fixed endpoint path');
+          fail(key + '.path', '端点路径必须是固定路径');
         for (const side of ['input', 'output']) {
           try {
             assertModelOperationSchema(description[side]);
@@ -283,12 +279,12 @@ export function readModelAdapterModules(resource, read) {
     for (const { adapter } of Object.values(service.routes)) {
       if (!adapter || Object.hasOwn(modules, adapter.module)) continue;
       const bytes = read(adapter.module);
-      if (bytes.byteLength > 64 * 1024) fail(adapter.module, 'adapter exceeds the 64 KiB limit');
+      if (bytes.byteLength > 64 * 1024) fail(adapter.module, '适配器超过 64 KiB 上限');
       const source = new globalThis.TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
         bytes
       );
       if (!source.trim() || source.includes('\0'))
-        fail(adapter.module, 'expected JavaScript source');
+        fail(adapter.module, '模块必须是 JavaScript 源码');
       modules[adapter.module] = source;
     }
   return modules;
@@ -345,14 +341,14 @@ function readResource(doc, i) {
   visit(doc, {
     Pair(_, pair) {
       if (!isScalar(pair.key) || typeof pair.key.value !== 'string')
-        fail(location, 'expected a string key');
+        fail(location, '键必须是字符串');
     }
   });
   // Bound expansion and detach aliases before normalizing fields according to their position.
   let nodes = 0;
   function snapshot(value, depth) {
     if (++nodes > 250_000 || depth > 128 || (typeof value === 'number' && !Number.isFinite(value)))
-      fail(location, 'resource must be a finite document within the nesting and size limits');
+      fail(location, '清单超出嵌套或大小限制');
     if (Array.isArray(value)) return value.map((item) => snapshot(item, depth + 1));
     if (value && typeof value === 'object')
       return Object.fromEntries(
@@ -371,25 +367,19 @@ function readResource(doc, i) {
     metadata.references = metadata.references.map((entry, index) => {
       const link = typeof entry === 'string' ? { url: entry } : entry;
       if (!isPluginReferenceUrl(link.url))
-        fail(
-          location + '.metadata.references[' + index + ']',
-          'expected an absolute HTTP(S) URL without credentials'
-        );
+        fail(location + '.metadata.references[' + index + ']', '需要不带凭据的绝对 HTTP(S) URL');
       return link;
     });
   if (resource.spec?.sourceName !== undefined && !['Skill', 'Mcp'].includes(resource.kind))
-    fail(location + '.spec.sourceName', 'only Skill and Mcp have external component names');
+    fail(location + '.spec.sourceName', '只有 Skill 和 Mcp 支持外部组件名');
   if (metadata.icon !== undefined && !parseResourceIcon(metadata.icon))
     fail(
       location + '.metadata.icon',
-      'expected a package image path, HTTP(S) image URL, inline SVG or base64 image data URL'
+      '需要包内图片路径、HTTP(S) 图片 URL、内联 SVG 或 base64 图片 data URL'
     );
   for (const [index, document] of (metadata.documentation ?? []).entries())
     if (!/\.(?:md|json)$/i.test(document.path))
-      fail(
-        location + '.metadata.documentation[' + index + '].path',
-        'expected a Markdown or JSON document'
-      );
+      fail(location + '.metadata.documentation[' + index + '].path', '需要 Markdown 或 JSON 文档');
   if (metadata.tags && isLocaleTagLists(metadata.tags)) {
     const lists = new Map();
     for (const [key, labels] of Object.entries(metadata.tags)) {
@@ -397,10 +387,9 @@ function readResource(doc, i) {
       try {
         [locale] = Intl.getCanonicalLocales(key);
       } catch {
-        fail(location + '.metadata.tags.' + key, 'invalid language tag');
+        fail(location + '.metadata.tags.' + key, '语言标签无效');
       }
-      if (lists.has(locale))
-        fail(location + '.metadata.tags.' + key, 'duplicate language ' + locale);
+      if (lists.has(locale)) fail(location + '.metadata.tags.' + key, '语言重复：' + locale);
       lists.set(locale, labels);
     }
     metadata.tags = Object.fromEntries(lists);
@@ -422,9 +411,9 @@ export function parseManifest(source) {
     source.length > 2 * 1024 * 1024 ||
     new globalThis.TextEncoder().encode(source).length > 2 * 1024 * 1024
   )
-    fail('keeco.yaml', 'manifest exceeds the 2 MiB limit');
+    fail('keeco.yaml', '清单超过 2 MiB 上限');
   const documents = parseAllDocuments(source, { schema: 'core', uniqueKeys: true });
-  if (documents.length > 4096) fail('keeco.yaml', 'too many resource documents');
+  if (documents.length > 4096) fail('keeco.yaml', '资源文档数量超出上限');
   const resources = new Map();
   for (const [i, doc] of documents.entries()) {
     const resource = readResource(doc, i);
@@ -433,7 +422,7 @@ export function parseManifest(source) {
       resource.metadata.name,
       resource.metadata.namespace
     );
-    if (resources.has(key)) fail(key, 'duplicate resource');
+    if (resources.has(key)) fail(key, '资源重复');
     resources.set(key, resource);
   }
   const owners = new Map();
@@ -442,25 +431,24 @@ export function parseManifest(source) {
       for (const [name, ref] of Object.entries(refs)) {
         const member = manifestMemberKey(group, name, ref, metadata.namespace);
         const location = key + '.spec.contains.' + group + '.' + name;
-        if (!resources.has(member)) fail(location, 'missing ' + member);
-        if (owners.has(member)) fail(location, 'already owned by ' + owners.get(member));
+        if (!resources.has(member)) fail(location, '缺少 ' + member);
+        if (owners.has(member)) fail(location, '已被以下资源包含：' + owners.get(member));
         owners.set(member, key);
       }
     }
   }
   const roots = [...resources.keys()].filter((key) => !owners.has(key));
-  if (roots.length !== 1)
-    fail('spec.contains', 'expected one root resource, found ' + roots.length);
+  if (roots.length !== 1) fail('spec.contains', '必须恰好声明一个根资源，实际找到 ' + roots.length);
   const root = roots[0];
   for (const [key, { spec }] of resources)
     if (key !== root && (spec.targets || spec.agentPlugins))
-      fail(key + '.spec', 'publication settings belong to the root');
+      fail(key + '.spec', '发布设置只能声明在根资源上');
   for (const [key, resource] of resources) {
     if (resource.spec.hostEntry && (resource.kind !== 'Skill' || !owners.has(key)))
-      fail(key + '.spec.hostEntry', 'only a contained Skill can use a native host entry');
+      fail(key + '.spec.hostEntry', '只有被包含的技能可以使用原生宿主入口');
     const version = resource.metadata.version;
     if (resource.kind === 'Model' && version === undefined)
-      fail(key + '.metadata.version', 'a model service requires a release version');
+      fail(key + '.metadata.version', '模型服务必须声明发行版本');
     if (
       version !== undefined &&
       (key !== root ||
@@ -468,7 +456,7 @@ export function parseManifest(source) {
         !/^[0-9]/.test(version) ||
         version.trim() !== version)
     )
-      fail(key + '.metadata.version', 'declare one SemVer release version on the root resource');
+      fail(key + '.metadata.version', '根资源必须声明一个 SemVer 发行版本');
   }
   const dependencies = resources.get(root).spec.dependencies ?? {};
   for (const [name, dep] of Object.entries(dependencies)) {
@@ -477,13 +465,13 @@ export function parseManifest(source) {
       dep.version !== undefined &&
       (!dep.version.trim() || semver.validRange(dep.version) === null)
     )
-      fail(field + '.version', 'invalid SemVer range');
+      fail(field + '.version', '版本范围格式无效');
     if (dep.manifest) {
       let url;
       try {
         url = new URL(dep.manifest);
       } catch {
-        fail(field + '.manifest', 'invalid manifest URL');
+        fail(field + '.manifest', '清单地址无效');
       }
       if (
         url.href !== dep.manifest ||
@@ -491,7 +479,7 @@ export function parseManifest(source) {
         url.password ||
         (url.protocol === 'keeco:' && !isManifestResourceName(url.pathname.split('/')[1]))
       )
-        fail(field + '.manifest', 'expected a canonical plugin manifest URL');
+        fail(field + '.manifest', '清单地址必须是规范的插件清单地址');
     }
   }
 
@@ -514,7 +502,7 @@ export function parseManifest(source) {
               if (local && external)
                 fail(
                   key + '.spec.uses.' + group + '.' + name,
-                  'ambiguous short reference; select a local or external member explicitly'
+                  '引用存在歧义，请显式指定本地或外部成员'
                 );
               return [name, external ? { dependency: name } : {}];
             })
@@ -528,24 +516,24 @@ export function parseManifest(source) {
     const path = new Set();
     let current = key;
     while (!connected.has(current)) {
-      if (path.has(current)) fail(current + '.spec.contains', 'ownership cycle');
+      if (path.has(current)) fail(current + '.spec.contains', '资源包含关系存在循环');
       path.add(current);
       current = owners.get(current);
     }
     for (const item of path) connected.add(item);
     if (key !== root && spec.dependencies !== undefined)
-      fail(key + '.spec.dependencies', 'declare dependencies on the root resource');
+      fail(key + '.spec.dependencies', '依赖只能声明在根资源上');
     if (key !== root && (spec.requires || spec.client))
-      fail(key + '.spec', 'declare runtime requirements on the root resource');
+      fail(key + '.spec', '运行时要求只能声明在根资源上');
     for (const [group, refs] of Object.entries(spec.uses ?? {})) {
       for (const [alias, ref] of Object.entries(refs)) {
         const location = key + '.spec.uses.' + group + '.' + alias;
         if (ref.dependency !== undefined) {
           if (!Object.hasOwn(dependencies, ref.dependency))
-            fail(location, 'unknown dependency ' + ref.dependency);
+            fail(location, '未知依赖 ' + ref.dependency);
         } else {
           const target = manifestMemberKey(group, alias, ref, metadata.namespace);
-          if (!resources.has(target)) fail(location, 'missing ' + target);
+          if (!resources.has(target)) fail(location, '缺少 ' + target);
         }
       }
     }

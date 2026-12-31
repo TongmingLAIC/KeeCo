@@ -39,8 +39,7 @@ export function inspectParsedAgentPlugin(parsed: StandardPluginResult): Standard
     report: {
       verdict: 'partial',
       executable: false,
-      summary:
-        'Agent Plugins package inspected statically; persistence requires the standard install service; execution requires authorized external owners.',
+      summary: 'Agent Plugins 包已静态检查；持久化需要标准安装服务；执行需要经授权的外部所有者。',
       capabilities: [],
       findings: pkg.diagnostics.map((item) => ({
         code: item.code,

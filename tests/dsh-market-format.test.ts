@@ -121,7 +121,7 @@ describe('DSH format-1 marketplace', () => {
         version: '2.0.0',
         dsh: { bundle: { patch: 'cordis.patch.yml' } }
       })
-    ).toThrow('identity');
+    ).toThrow('身份');
     expect(() =>
       verifyDshBundleSource(target, { name: target.name, version: target.version })
     ).toThrow('Bundle');

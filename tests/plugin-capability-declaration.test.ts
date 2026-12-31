@@ -115,12 +115,10 @@ function supply(
 
 it('requires an approved client format for declared member views and rejects ambiguous member ids', () => {
   const agent = { id: 'review', kind: 'agent', title: 'Review', description: 'Review records' };
-  expect(() => supply({ ...declaration, clientMembers: [agent] })).toThrow(
-    'require a native web client'
-  );
+  expect(() => supply({ ...declaration, clientMembers: [agent] })).toThrow('原生 Web 客户端');
   expect(() =>
     supply({ ...declaration, clientMembers: [agent, { ...agent, kind: 'workflow' }] })
-  ).toThrow('Duplicate client member id');
+  ).toThrow('客户端成员 id 重复');
 });
 
 it('reads legacy and grouped client declarations through the same catalog projection', () => {
@@ -136,12 +134,12 @@ it('reads legacy and grouped client declarations through the same catalog projec
     project({ clientMembers: [{ ...agent, kind: 'agent' }] })?.clientMembers
   );
   expect(() => supply({ ...declaration, agents: [agent], workflows: [agent] })).toThrow(
-    'Duplicate client member id'
+    '客户端成员 id 重复'
   );
   expect(() =>
     supply({ ...declaration, agents: [agent], clientMembers: [{ ...agent, kind: 'agent' }] })
-  ).toThrow('either grouped');
-  expect(() => supply({ ...declaration, agents: [agent] })).toThrow('native web client');
+  ).toThrow('只能选择一种');
+  expect(() => supply({ ...declaration, agents: [agent] })).toThrow('原生 Web 客户端');
   expect(() =>
     supply({ ...declaration, agents: null, workflows: null, skills: null, mcps: null })
   ).not.toThrow();
@@ -293,18 +291,14 @@ it('resolves LinkeeMem skill and MCP names from sealed files and admits only sel
   const revision = await service.importPackage(scope, pack, 'good');
   expect(releasePluginDeclaration(revision)).toMatchObject({ skills: [name], mcps: [name] });
   for (const field of ['skills', 'mcps']) {
-    expect(() => supply({ ...declaration, [field]: [name] })).toThrow(
-      /declared skill|declared MCP/
-    );
-    expect(() => supply({ ...declaration, [field]: [name, name] })).toThrow(
-      'Duplicate member name'
-    );
+    expect(() => supply({ ...declaration, [field]: [name] })).toThrow(/声明的技能|声明的 MCP/);
+    expect(() => supply({ ...declaration, [field]: [name, name] })).toThrow('成员名称重复');
   }
 });
 
 it('projects the patch declaration before either host runs the module', () => {
   expect(() => supply({ ...declaration, capabilities: [operation, operation] })).toThrow(
-    /Duplicate/
+    /能力 id 重复/
   );
   expect(() => supply({ ...declaration, specVersion: '2.0' })).toThrow();
   const pack = supply(declaration);
@@ -504,12 +498,12 @@ it('reads one static declaration across ordered patches and rejects conflicting 
   const read = (path: string) => files.get(path);
   expect(readBundleDeclaration(metadata, read)).toEqual(declaration);
   files.set('base.yml', files.get('tools.yml')!);
-  expect(() => readBundleDeclaration(metadata, read)).toThrow(/only one/);
+  expect(() => readBundleDeclaration(metadata, read)).toThrow(/只能包含一个插件声明/);
   expect(() => parseBundlePatch('- keeco: {summary: !!js "1"}', 'tools.yml', true)).toThrow(
-    /expression/
+    /可执行配置表达式/
   );
   expect(() => parseBundlePatch('- keeco: {}\n  insert: []', 'tools.yml', false)).toThrow(
-    /standalone/
+    /独立的 keeco 声明/
   );
 });
 
@@ -900,7 +894,7 @@ it('reads permission targets and owning inserts from the same release before loa
   });
   expect(() =>
     supply({ ...resourceDeclaration, capabilities: [{ ...resourceCapability, entry: 'neighbor' }] })
-  ).toThrow(/owning Cordis insert/);
+  ).toThrow(/所属的 Cordis 插入条目/);
   expect(() =>
     supply({
       ...resourceDeclaration,
@@ -911,7 +905,7 @@ it('reads permission targets and owning inserts from the same release before loa
         }
       ]
     })
-  ).toThrow(/string input/);
+  ).toThrow(/声明字符串输入/);
   expect(() =>
     supply({
       ...resourceDeclaration,
@@ -922,7 +916,7 @@ it('reads permission targets and owning inserts from the same release before loa
         }
       ]
     })
-  ).toThrow(/Unknown connection/);
+  ).toThrow(/未知连接/);
 });
 
 it('enforces subject, resource and revocation on the registered handler for the exact installation', async () => {
@@ -1266,10 +1260,10 @@ it('validates capability group references while allowing partial and absent pres
   expect(() => supply({ ...declaration, capabilityGroups: [group] })).not.toThrow();
   expect(() =>
     supply({ ...declaration, capabilityGroups: [{ ...group, capabilities: ['missing'] }] })
-  ).toThrow(/Unknown grouped capability/);
+  ).toThrow(/未知分组能力/);
   expect(() =>
     supply({ ...declaration, capabilityGroups: [group, { ...group, id: 'other' }] })
-  ).toThrow(/Repeated grouped capability/);
+  ).toThrow(/分组能力重复/);
 });
 
 it('only publishes declared business actions and rejects ambiguous or mismatched bindings', () => {
@@ -1303,14 +1297,14 @@ it('only publishes declared business actions and rejects ambiguous or mismatched
     ).publicActions?.map((a) => a.id)
   ).toEqual([operation.id, alternate.id]);
   expect(() => supply({ ...release, publicActions: [{ id: 'missing' }] })).toThrow(
-    /Unknown public action/
+    /未知公开操作绑定/
   );
   expect(() => supply({ ...release, publicActions: [action, { id: alternate.id }] })).toThrow(
-    /Repeated public action/
+    /公开操作绑定重复/
   );
   expect(() =>
     supply({ ...release, capabilities: [operation, { ...alternate, effect: 'external-unknown' }] })
-  ).toThrow(/same declared effect/);
+  ).toThrow(/声明相同的 effect/);
   expect(() =>
     supply({
       ...release,
@@ -1318,7 +1312,7 @@ it('only publishes declared business actions and rejects ambiguous or mismatched
         { id: 'docs', title: 'Docs', summary: 'Documents', capabilities: [internal.id] }
       ]
     })
-  ).toThrow(/must reference a public action/);
+  ).toThrow(/必须引用公开操作/);
 });
 
 it('retains an unchanged grant on upgrade and requires consent for new or widened operations', async () => {
