@@ -101,7 +101,7 @@ export class OsKeyVault {
     const entries = await readdir(this.directory, { withFileTypes: true }).catch(
       (error: NodeJS.ErrnoException) => {
         if (error.code === 'ENOENT') return [];
-        throw new VaultError('host_key_storage_failed', 'Vault directory could not be read.');
+        throw new VaultError('host_key_storage_failed', '无法读取密钥库目录。');
       }
     );
     return entries
@@ -124,9 +124,9 @@ export class OsKeyVault {
           await this.writeAtomically(keyId, this.encryptEnvelope(keyId, key), true);
           return this.get(keyId);
         }
-        throw new VaultError('host_key_not_found', 'No key is stored under that key id.');
+        throw new VaultError('host_key_not_found', '该密钥 ID 下没有存储密钥。');
       }
-      throw new VaultError('host_key_storage_failed', 'Vault entry could not be read.');
+      throw new VaultError('host_key_storage_failed', '无法读取密钥库条目。');
     }
     const envelope = parseEnvelope(raw, keyId);
     let plaintext: string;
@@ -243,7 +243,7 @@ export class OsKeyVault {
         await rename(temporary, target);
       }
     } catch {
-      throw new VaultError('host_key_storage_failed', 'The vault entry could not be written.');
+      throw new VaultError('host_key_storage_failed', '无法写入密钥库条目。');
     } finally {
       await rm(temporary, { force: true }).catch(() => undefined);
     }
@@ -263,10 +263,10 @@ function parseEnvelope(raw: string, keyId: string): VaultEnvelope {
   try {
     parsed = JSON.parse(raw);
   } catch {
-    throw new VaultError('host_key_storage_failed', 'Vault entry is not valid JSON.');
+    throw new VaultError('host_key_storage_failed', '密钥库条目不是有效的 JSON。');
   }
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new VaultError('host_key_storage_failed', 'Vault entry has an unexpected shape.');
+    throw new VaultError('host_key_storage_failed', '密钥库条目结构不符合预期。');
   }
   const record = parsed as Record<string, unknown>;
   if (
@@ -275,7 +275,7 @@ function parseEnvelope(raw: string, keyId: string): VaultEnvelope {
     record['cipher'] !== 'safeStorage' ||
     typeof record['data'] !== 'string'
   ) {
-    throw new VaultError('host_key_storage_failed', 'Vault entry has an unexpected shape.');
+    throw new VaultError('host_key_storage_failed', '密钥库条目结构不符合预期。');
   }
   return { v: 1, keyId, cipher: 'safeStorage', data: record['data'] };
 }

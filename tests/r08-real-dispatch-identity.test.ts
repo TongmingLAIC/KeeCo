@@ -140,7 +140,7 @@ describe('R08 — Office trusted invocation over a REAL harness lease', () => {
         bindingId: 'office:run-office-1',
         kind: 'tool'
       })
-    ).rejects.toThrow(/binding pins publication ledger-loop but generation/);
+    ).rejects.toThrow(/绑定锁定发布 ledger-loop，但代/);
     // No generation at all (the null-as-never case) is likewise a refusal.
     const dormant = new HarnessHost();
     await dormant.prepare({

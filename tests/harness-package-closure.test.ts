@@ -97,7 +97,7 @@ describe('buildClosure (full dependency graph)', () => {
       '@keeco/absent': '1.0.0'
     });
     await expect(buildClosure(store, [alpha.descriptor])).rejects.toThrow(
-      /@keeco\/absent@1\.0\.0 of @keeco\/alpha is neither bundled in its tree nor installed/
+      /@keeco\/alpha 的传递依赖 @keeco\/absent@1\.0\.0 既未内嵌在其目录树中，也未安装在插件包存储中/
     );
   });
 
@@ -106,7 +106,7 @@ describe('buildClosure (full dependency graph)', () => {
     const store = new PackageStore(join(root, 'store'));
     const alpha = await installPackage(store, '@keeco/alpha', '1.0.0', { tiny: '^1.0.0' });
     await expect(buildClosure(store, [alpha.descriptor])).rejects.toThrow(
-      /tiny@\^1\.0\.0 .* pre-resolve/
+      /@keeco\/alpha 的依赖 tiny@\^1\.0\.0 是版本范围；平台依赖锁定必须预先解析为精确的已安装版本/
     );
   });
 
@@ -118,7 +118,7 @@ describe('buildClosure (full dependency graph)', () => {
     await installPackage(store, '@keeco/beta', '1.0.0', {});
     await installPackage(store, '@keeco/beta', '2.0.0', {});
     await expect(buildClosure(store, [alpha.descriptor, gamma.descriptor])).rejects.toThrow(
-      /@keeco\/beta is required at two identities/
+      /同一闭包中插件包 @keeco\/beta 被要求为两个身份/
     );
   });
 
@@ -147,7 +147,7 @@ describe('buildClosure (full dependency graph)', () => {
     // becomes visible in any candidate closure (the host-peer invariant the
     // single-kernel-instance contract requires).
     await expect(buildClosure(store, [a.descriptor, b.descriptor])).rejects.toThrow(
-      /@keeco\/cordis is required at two identities/
+      /同一闭包中插件包 @keeco\/cordis 被要求为两个身份/
     );
   });
 });
@@ -179,7 +179,7 @@ describe('PackageStore content identity', () => {
     manifest.contentDigest = '0'.repeat(64);
     await writeFile(manifestPath, JSON.stringify(manifest, undefined, 2));
     await expect(store.readClosure('pub-1')).rejects.toThrow(
-      /content digest mismatch for @keeco\/alpha/
+      /内容摘要不匹配：@keeco\/alpha@1\.0\.0/
     );
 
     // Releasing the publication makes its content sweepable in turn.
@@ -202,9 +202,7 @@ describe('PackageStore content identity', () => {
       store.contentDir({ name: '@keeco/alpha', version: '1.0.0', contentDigest: 'b'.repeat(64) }),
       { recursive: true }
     );
-    await expect(store.findContentDir('@keeco/alpha', '1.0.0')).rejects.toThrow(
-      /multiple content digests/
-    );
+    await expect(store.findContentDir('@keeco/alpha', '1.0.0')).rejects.toThrow(/多个内容摘要/);
   });
 });
 
@@ -243,7 +241,7 @@ describe('ModuleResolver native addon classification (R07.5)', () => {
         },
         dir
       )
-    ).rejects.toThrow(/native addon @keeco\/native built for darwin-arm64, running on linux-x64/);
+    ).rejects.toThrow(/原生插件 @keeco\/native 为 darwin-arm64 构建，当前运行于 linux-x64/);
   });
 
   it('refuses a native addon built for another Node ABI even on the right platform', async () => {
@@ -264,7 +262,7 @@ describe('ModuleResolver native addon classification (R07.5)', () => {
         },
         dir
       )
-    ).rejects.toThrow(/built for Node ABI 115, running on ABI 137/);
+    ).rejects.toThrow(/为 Node ABI 115 构建，当前运行于 ABI 137/);
   });
 
   it('classifies restart requirements only from real native addon facts', async () => {
@@ -302,7 +300,7 @@ describe('ModuleResolver native addon classification (R07.5)', () => {
         { ...base, name: '@keeco/cordis', version: '0.0.9', contentDigest: 'c'.repeat(64) },
         dir
       )
-    ).rejects.toThrow(/host peer @keeco\/cordis@0\.0\.9 does not match required/);
+    ).rejects.toThrow(/宿主对等依赖 @keeco\/cordis@0\.0\.9 与要求的/);
   });
 
   it('refuses a dev-sourced package in release mode and allows it in development', async () => {
@@ -315,7 +313,7 @@ describe('ModuleResolver native addon classification (R07.5)', () => {
       contentDigest: 'd'.repeat(64)
     };
     await expect(new ModuleResolver({ mode: 'release' }).add(descriptor, dir)).rejects.toThrow(
-      /cannot load in release mode/
+      /不能在发布模式下加载/
     );
     const dev = new ModuleResolver({ mode: 'development' });
     const resolved = await dev.add(descriptor, dir);
@@ -393,7 +391,7 @@ describe('PackageStore.extract path validation', () => {
           { path: './index.js', bytes: 'export const pwned = true;\n' }
         ])
       )
-    ).rejects.toThrow(/archive path/i);
+    ).rejects.toThrow(/归档路径/);
     await expect(
       store.install(
         baseDescriptor('@keeco/dup-slash'),
@@ -402,7 +400,7 @@ describe('PackageStore.extract path validation', () => {
           { path: 'lib//a.js', bytes: 'export const a = 2;\n' }
         ])
       )
-    ).rejects.toThrow(/archive path/i);
+    ).rejects.toThrow(/归档路径/);
     await expect(
       store.install(
         baseDescriptor('@keeco/dup-inner-dot'),
@@ -411,7 +409,7 @@ describe('PackageStore.extract path validation', () => {
           { path: 'lib/./a.js', bytes: 'export const a = 2;\n' }
         ])
       )
-    ).rejects.toThrow(/archive path/i);
+    ).rejects.toThrow(/归档路径/);
   });
 
   it('rejects content-manifest replacement via unnormalized or case-variant paths', async () => {
@@ -425,7 +423,7 @@ describe('PackageStore.extract path validation', () => {
           { path: './keeco-package.json', bytes: '{"spoofed":true}\n' }
         ])
       )
-    ).rejects.toThrow(/archive path|content manifest/i);
+    ).rejects.toThrow(/归档路径|归档不能替换内容清单/);
     await expect(
       store.install(
         baseDescriptor('@keeco/manifest-case'),
@@ -434,7 +432,7 @@ describe('PackageStore.extract path validation', () => {
           { path: 'KEECO-PACKAGE.JSON', bytes: '{"spoofed":true}\n' }
         ])
       )
-    ).rejects.toThrow(/content manifest/i);
+    ).rejects.toThrow(/归档不能替换内容清单/);
   });
 
   it('rejects case-insensitive duplicate paths, backslashes, drive prefixes, NUL bytes, and root-dot', async () => {
@@ -448,7 +446,7 @@ describe('PackageStore.extract path validation', () => {
           { path: 'Index.js', bytes: 'export const b = 2;\n' }
         ])
       )
-    ).rejects.toThrow(/duplicate archive path/i);
+    ).rejects.toThrow(/归档路径重复/);
 
     for (const badPath of ['a\\..\\outside.js', 'C:evil.js', 'bad\0.js', '.', 'lib/']) {
       await expect(
@@ -456,7 +454,7 @@ describe('PackageStore.extract path validation', () => {
           baseDescriptor('@keeco/bad-path'),
           reader([{ path: badPath, bytes: 'export {};\n' }])
         )
-      ).rejects.toThrow(/archive path/i);
+      ).rejects.toThrow(/归档路径/);
     }
   });
 
@@ -483,12 +481,10 @@ describe('PackageStore path boundary validation', () => {
     await store.pinClosure('pub-valid', [alpha.descriptor]);
 
     for (const badId of ['', '.', '..', 'pub\0evil']) {
-      expect(() => store.publicationDir(badId)).toThrow(/invalid package store/i);
-      await expect(store.releasePublication(badId)).rejects.toThrow(/invalid package store/i);
-      await expect(store.pinClosure(badId, [alpha.descriptor])).rejects.toThrow(
-        /invalid package store/i
-      );
-      await expect(store.readClosure(badId)).rejects.toThrow(/invalid package store/i);
+      expect(() => store.publicationDir(badId)).toThrow(/插件包存储/);
+      await expect(store.releasePublication(badId)).rejects.toThrow(/插件包存储/);
+      await expect(store.pinClosure(badId, [alpha.descriptor])).rejects.toThrow(/插件包存储/);
+      await expect(store.readClosure(badId)).rejects.toThrow(/插件包存储/);
     }
 
     expect(await store.hasContent(alpha.descriptor)).toBe(true);
@@ -515,10 +511,8 @@ describe('PackageStore path boundary validation', () => {
           version: badVersion,
           contentDigest: 'a'.repeat(64)
         })
-      ).toThrow(/invalid package store/i);
-      await expect(store.findContentDir('@keeco/alpha', badVersion)).rejects.toThrow(
-        /invalid package store/i
-      );
+      ).toThrow(/插件包存储/);
+      await expect(store.findContentDir('@keeco/alpha', badVersion)).rejects.toThrow(/插件包存储/);
     }
 
     for (const badDigest of [
@@ -537,7 +531,7 @@ describe('PackageStore path boundary validation', () => {
           version: '1.0.0',
           contentDigest: badDigest
         })
-      ).toThrow(/invalid package store/i);
+      ).toThrow(/插件包存储/);
     }
 
     for (const badName of ['', '.', '..', 'pkg\0bad']) {
@@ -547,11 +541,11 @@ describe('PackageStore path boundary validation', () => {
           version: '1.0.0',
           contentDigest: 'a'.repeat(64)
         })
-      ).toThrow(/invalid package store/i);
+      ).toThrow(/插件包存储/);
     }
 
     await expect(installPackage(store, '@keeco/evil', '../../../escaped', {})).rejects.toThrow(
-      /invalid package store/i
+      /插件包存储/
     );
     await expect(readFile(join(root, 'escaped', 'index.js'), 'utf8')).rejects.toThrow();
   });

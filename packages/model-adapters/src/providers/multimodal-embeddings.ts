@@ -176,13 +176,9 @@ export function prepareMultimodalEmbeddingRequest(
   model: string
 ): NativeModelRequest {
   if (request.body instanceof FormData || !supportsEmbeddingTranslation(request.protocol, upstream))
-    throw new ProviderHttpError('provider_native_required', 400, 'Unsupported embedding protocol');
+    throw new ProviderHttpError('provider_native_required', 400, '不支持的嵌入协议。');
   if (upstream === 'llamacpp.embeddings' && request.body['task'] !== undefined)
-    throw new ProviderHttpError(
-      'provider_native_required',
-      400,
-      'Embedding task selection is not supported by this provider'
-    );
+    throw new ProviderHttpError('provider_native_required', 400, '该提供方不支持嵌入任务选择。');
   const items = multimodalEmbeddingItems(request.body);
   if (upstream === 'ark.multimodal.embeddings') {
     if (items.length !== 1)

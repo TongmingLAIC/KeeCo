@@ -195,7 +195,7 @@ export function assertRuntimeTransition(
     throw new HarnessOperationError({
       code: HarnessErrorCode.controlVersionConflict,
       phase: 'commit',
-      reason: `illegal instance state transition ${from} → ${to}`,
+      reason: `实例状态转换非法：${from} → ${to}。`,
       retryable: false
     });
 }
@@ -354,12 +354,12 @@ export class LifecycleCoordinator {
             phase,
             operationId,
             installationId: request.installationId,
-            reason: `control version moved from ${expected} to ${controlVersion}; refusing to commit a stale operation`,
+            reason: `控制版本已从 ${expected} 变更为 ${controlVersion}；拒绝提交过期操作。`,
             retryable: false
           });
       },
       commit: async (outcome, activation) => {
-        if (committed) throw new Error('operation admission already committed');
+        if (committed) throw new Error('操作准入已提交。');
         await this.gate.commit(operationId, outcome, activation);
         committed = outcome;
       },
@@ -530,14 +530,14 @@ export function classifyConfigChange(input: {
     return {
       kind: 'restart-required',
       reason: input.modulesRequireRestart
-        ? 'closure contains native addons that cannot hot-swap'
-        : 'code replacement requires a process restart for this package'
+        ? '闭包包含无法热替换的原生插件。'
+        : '该插件包的代码替换需要重启进程。'
     };
   if (input.affectsCapabilityContract)
     return {
       kind: 'candidate-generation',
-      reason: 'capability contract change requires a new bindable version'
+      reason: '能力契约变更需要新的可绑定版本。'
     };
   if (input.volatileOnly) return { kind: 'volatile' };
-  return { kind: 'reload', reason: 'ordinary configuration change' };
+  return { kind: 'reload', reason: '普通配置变更。' };
 }

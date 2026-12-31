@@ -10,9 +10,9 @@ function modulePolicy(record: unknown): { disabledModules: string[]; enabledModu
     !('disabledModules' in record) ||
     !list(record.disabledModules)
   )
-    throw new Error('Invalid connection module policy');
+    throw new Error('连接模块策略无效。');
   const enabledModules = 'enabledModules' in record ? record.enabledModules : [];
-  if (!list(enabledModules)) throw new Error('Invalid connection module policy');
+  if (!list(enabledModules)) throw new Error('连接模块策略无效。');
   return { disabledModules: record.disabledModules, enabledModules };
 }
 

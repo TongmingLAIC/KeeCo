@@ -97,11 +97,9 @@ it('frames tree paths and bytes so concatenation collisions cannot share a diges
 it('enforces actual archive bytes, immutable version coordinates and rechecks cached bytes', async () => {
   const dir = await directory();
   const store = new PackageStore(dir, { maxEntries: 10, maxTotalBytes: 16, allowSymlinks: false });
-  await expect(store.install(descriptor, archive('x'.repeat(17), 0))).rejects.toThrow(/bytes/);
+  await expect(store.install(descriptor, archive('x'.repeat(17), 0))).rejects.toThrow(/字节/);
   const installed = await store.install(descriptor, archive('export {}'));
-  await expect(store.install(descriptor, archive('export default 1'))).rejects.toThrow(
-    /different content/
-  );
+  await expect(store.install(descriptor, archive('export default 1'))).rejects.toThrow(/不同内容/);
   expect(await store.hasContent(installed.descriptor)).toBe(true);
   await writeFile(join(installed.directory, 'index.js'), 'tampered');
   expect(await store.hasContent(installed.descriptor)).toBe(false);

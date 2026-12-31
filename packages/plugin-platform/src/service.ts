@@ -330,7 +330,7 @@ export class PluginPlatformService {
           failed.push(error);
         }
       }
-      if (failed.length) throw new AggregateError(failed, 'Plugin scopes were not fully released');
+      if (failed.length) throw new AggregateError(failed, '插件作用域未能完全释放。');
     })();
     this.closing = closing;
     void closing.catch(() => {

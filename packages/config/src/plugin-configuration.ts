@@ -179,7 +179,7 @@ function schema(key: PlatformPluginSettingsKey) {
 function apply(base: AppConfig, state: State): AppConfig {
   const result = structuredClone(base);
   for (const [key, fields] of Object.entries(state.groups)) {
-    if (!isPlatformPluginSettingsKey(key)) throw new Error('Unknown plugin configuration');
+    if (!isPlatformPluginSettingsKey(key)) throw new Error('未知的插件配置。');
     const parsed = schema(key).safeParse(fields);
     if (!parsed.success) throw new Error('配置字段或字段之间的约束不正确。');
     const entryId =
@@ -244,7 +244,7 @@ export class PlatformPluginConfiguration {
       throw error;
     }
     if (!this.box) throw new Error('读取在线插件配置需要受控主密钥。');
-    if (data.length > 1000000) throw new Error('Plugin configuration exceeds limit');
+    if (data.length > 1000000) throw new Error('插件配置超出上限。');
     return stateSchema.parse(JSON.parse(this.box.decrypt(data, aad)));
   }
   async load() {

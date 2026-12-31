@@ -257,7 +257,14 @@ import {
   createSessionAttachmentReader
 } from '../packages/execution-plane/src/portable.js';
 import { rethrowNativeToolError } from '../packages/execution-plane/src/harness/tools.js';
-import { ToolCallId } from '@keeco/harness/runtime/types';
+import { ToolCallId, createUserMessage } from '@keeco/harness/runtime/types';
+import type {
+  StreamChunk,
+  GenerateOptions,
+  LlmResolvedModelInfo,
+  LlmModelInfo
+} from '@keeco/harness/runtime/types';
+import type { AgentRegistry } from '@keeco/harness/runtime/agent';
 import { InMemoryCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
 import {
   ConnectionsService,
@@ -429,6 +436,77 @@ import {
   wireProbeCommand,
   SKILL_IDS
 } from './execution-binding/fixtures.js';
+import {
+  LifecycleCoordinator,
+  assertRuntimeTransition,
+  classifyConfigChange,
+  PackageStore,
+  ModuleResolver,
+  buildClosure,
+  digestTree,
+  resolvePackageEntry,
+  acquirePluginPackage,
+  readPackageTar,
+  fetchPackageBytes,
+  readInstalledPackage,
+  sealPortablePackage,
+  portablePackageFiles,
+  preparePackageRuntime,
+  type ControlGate,
+  type ManagementRequest,
+  type ManagementOutcome,
+  type PackageApproval
+} from '@keeco/harness';
+import {
+  resolveRetryPolicy,
+  BlockAssembler,
+  AssistantStreamAccumulator,
+  expandAssistantStream,
+  LlmError,
+  LlmRuntime,
+  LlmAdapter
+} from '@keeco/harness/runtime/models';
+import {
+  SystemPrompt,
+  renderPrompt,
+  renderContextSections,
+  TOOL_ORDER_REST,
+  type PromptAssembly
+} from '@keeco/harness/runtime/context';
+import {
+  ToolRuntime,
+  ToolExecutionError,
+  defineTool,
+  type ToolDefinition
+} from '@keeco/harness/runtime/tools';
+import { createScope } from '@keeco/harness/runtime/scope';
+import {
+  turnBoundaryProjectionDefinition,
+  inboxProjectionDefinition,
+  AgentLoop
+} from '@keeco/harness/runtime/agent-loop';
+import { SessionId } from '@keeco/harness/runtime/session';
+import { configSchema, selectApplicationStorage, PlatformPluginConfiguration } from '@keeco/config';
+import {
+  resolveOutputAllowance,
+  validateEmbeddingResponse,
+  createEmbeddingClient,
+  translateProtocolRequest,
+  translateProtocolResult,
+  validateVideoInput,
+  videoTaskPath,
+  parseVideoObservation
+} from '@keeco/model-adapters';
+import { prepareMultimodalEmbeddingRequest } from '../packages/model-adapters/src/providers/multimodal-embeddings.js';
+import { parseDesktopArgs, DesktopBootstrapError } from '../apps/desktop/src/config-bootstrap.js';
+import { OsKeyVault, type SafeStorageLike } from '../apps/desktop/src/vault.js';
+import { runPackageProcess } from '../packages/harness/src/package-process.js';
+import { mountAccountProvider, readDisabledConnectionModules } from '@keeco/connections';
+import { GraphWaitInteractions } from '@keeco/execution-plane';
+import { create as createTar } from 'tar';
+import { mkdir, symlink } from 'node:fs/promises';
+import { preparedGeneration, stubResolver } from './fixtures/dsh-run-path/helpers.js';
+import { baseNode } from './helpers/graph-driver-fixtures.js';
 
 const apps: FastifyInstance[] = [];
 const closers: Array<() => Promise<unknown>> = [];
@@ -12895,6 +12973,1992 @@ describe('localized attachment and execution-plane messages', () => {
       code: 'agent_graph_unsupported',
       message: '旧版图定义不可执行。'
     });
+  });
+});
+
+describe('localized desktop, config, connections and graph wait messages', () => {
+  const fakeSafeStorage: SafeStorageLike = {
+    isEncryptionAvailable: () => true,
+    encryptString: (value) => Buffer.from(`cipher:${value}`, 'utf8'),
+    decryptString: (value) => value.toString('utf8').replace(/^cipher:/, '')
+  };
+
+  it('localizes desktop bootstrap argument failures', () => {
+    expect(() => parseDesktopArgs(['--dev-browser=unexpected'])).toThrow(DesktopBootstrapError);
+    expect(() => parseDesktopArgs(['--dev-browser=unexpected'])).toThrow('浏览器启动选项无效。');
+  });
+
+  it('localizes desktop vault failures', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-localized-vault-'));
+    closers.push(() => rm(root, { recursive: true, force: true }));
+    const vault = new OsKeyVault({
+      directory: root,
+      safeStorage: fakeSafeStorage,
+      platform: 'darwin'
+    });
+    await expect(vault.get('missing')).rejects.toMatchObject({
+      code: 'host_key_not_found',
+      message: '该密钥 ID 下没有存储密钥。'
+    });
+    await writeFile(join(root, 'broken.key'), 'not json', 'utf8');
+    await expect(vault.get('broken')).rejects.toMatchObject({
+      code: 'host_key_storage_failed',
+      message: '密钥库条目不是有效的 JSON。'
+    });
+    await writeFile(
+      join(root, 'foreign.key'),
+      JSON.stringify({ v: 1, keyId: 'someone-else', cipher: 'safeStorage', data: 'AA==' }),
+      'utf8'
+    );
+    await expect(vault.get('foreign')).rejects.toMatchObject({
+      code: 'host_key_storage_failed',
+      message: '密钥库条目结构不符合预期。'
+    });
+    const file = join(root, 'not-a-directory');
+    await writeFile(file, 'x', 'utf8');
+    const brokenDirectory = new OsKeyVault({
+      directory: file,
+      safeStorage: fakeSafeStorage,
+      platform: 'darwin'
+    });
+    await expect(brokenDirectory.list()).rejects.toMatchObject({
+      code: 'host_key_storage_failed',
+      message: '无法读取密钥库目录。'
+    });
+  });
+
+  it('localizes application storage selection and config schema messages', () => {
+    expect(() =>
+      selectApplicationStorage(
+        configSchema.parse({
+          personal: { dataRoot: '/x' },
+          database: { connectionString: 'postgresql://u@localhost/d' }
+        })
+      )
+    ).toThrow('必须且只能配置一个应用数据库；SQLite 与 PostgreSQL 不能同时拥有此实例。');
+    expect(() =>
+      selectApplicationStorage(configSchema.parse({ storage: { engine: 'sqlite' } }))
+    ).toThrow('应用存储引擎必须与已配置的数据库位置一致。');
+    expect(() => configSchema.parse({ gateway: { legacyKeyPepper: 'short' } })).toThrow(
+      '旧版网关密钥 pepper 至少需要 32 字节。'
+    );
+  });
+
+  it('localizes online plugin configuration failures', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-localized-plugin-config-'));
+    closers.push(() => rm(root, { recursive: true, force: true }));
+    const file = join(root, 'plugins.enc');
+    const config = configSchema.parse({ secrets: { masterKey: generateMasterKey() } });
+    const store = new PlatformPluginConfiguration(file, config);
+    await writeFile(
+      file,
+      store.box!.encrypt(
+        JSON.stringify({ version: 1, groups: { unknown: {} } }),
+        Buffer.from('keeco:cordis-platform-configuration:v1')
+      )
+    );
+    await expect(store.load()).rejects.toThrow('未知的插件配置。');
+    await writeFile(file, 'x'.repeat(1_000_001), 'utf8');
+    await expect(store.read()).rejects.toThrow('插件配置超出上限。');
+  });
+
+  it('localizes connection account provider and module policy failures', async () => {
+    expect(() =>
+      mountAccountProvider({} as never, 'p', [{ id: 'a', provider: 'other' } as never])
+    ).toThrow('账号操作属于其他提供方：a');
+    await expect(
+      readDisabledConnectionModules(
+        { readRecord: async () => ({ disabledModules: 'x' }) } as never,
+        't',
+        'c'
+      )
+    ).rejects.toThrow('连接模块策略无效。');
+    await expect(
+      readDisabledConnectionModules(
+        { readRecord: async () => ({ disabledModules: [], enabledModules: 'bad' }) } as never,
+        't',
+        'c'
+      )
+    ).rejects.toThrow('连接模块策略无效。');
+  });
+
+  it('localizes graph wait question evaluation failures', async () => {
+    const interactions = new GraphWaitInteractions(
+      {
+        ensureAndPoll: async () => {
+          throw new Error('store should not be called');
+        }
+      },
+      () => new Date()
+    );
+    const result = await interactions.poll(
+      {
+        key: 'k',
+        attempt: 1,
+        runId: 'run-1',
+        generation: 0,
+        planDigest: DIGEST,
+        node: {
+          ...baseNode('q'),
+          kind: 'Question',
+          config: {
+            question: {
+              question: {
+                kind: 'literal',
+                literal: { value: { kind: 'boolean', boolean: true } }
+              },
+              options: ['a'],
+              timeoutSeconds: 60
+            }
+          }
+        },
+        path: [],
+        input: { kind: 'string', value: 'x' },
+        outputs: [],
+        locals: []
+      } as never,
+      { leaseGeneration: 1 } as never
+    );
+    expect(result).toMatchObject({
+      kind: 'ready',
+      outcome: 'failed',
+      code: 'workflow_node_input_invalid',
+      message: 'Question 必须求值为文本。'
+    });
+  });
+});
+
+describe('localized harness host, lifecycle and package messages', () => {
+  it('localizes harness host admission, activation and config update failures', async () => {
+    const { host, generation } = await preparedGeneration('pub-localized-1');
+    closers.push(() => host.close());
+    await expect(
+      host.acquire({ publicationId: 'pub-localized-1', bindingId: 'b', kind: 'tool' })
+    ).rejects.toMatchObject({ fact: { reason: '当前调用没有可用的代。' } });
+    await expect(
+      host.activate(generation, { publicationId: 'other-publication' })
+    ).rejects.toMatchObject({
+      fact: { reason: '候选发布 pub-localized-1 与期望的头部 other-publication 不一致。' }
+    });
+    await host.activate(generation, { publicationId: 'pub-localized-1' });
+    await expect(
+      host.activate(generation, { publicationId: 'pub-localized-1' })
+    ).rejects.toMatchObject({
+      fact: { reason: expect.stringContaining('候选代状态为 active') }
+    });
+    await expect(
+      host.acquire({ publicationId: 'other-publication', bindingId: 'b', kind: 'tool' })
+    ).rejects.toMatchObject({
+      fact: {
+        reason: expect.stringContaining('绑定锁定发布 other-publication，但代 ')
+      }
+    });
+    await expect(generation.updateEntryConfig('missing', {})).rejects.toMatchObject({
+      fact: { reason: '条目 missing 不属于当前代。' }
+    });
+    const released = await host.prepare({
+      publicationId: 'pub-localized-2',
+      entries: [],
+      moduleResolver: stubResolver
+    });
+    await host.release(released);
+    await expect(released.updateEntryConfig('missing', {})).rejects.toMatchObject({
+      fact: {
+        reason: '当前代状态为 released；原地配置更新需要处于 ready 或 active 的代。'
+      }
+    });
+  });
+
+  it('localizes lifecycle transitions, config classification and coordinator refusals', async () => {
+    expect(() => assertRuntimeTransition('released', 'active')).toThrow(
+      '实例状态转换非法：released → active。'
+    );
+    expect(
+      classifyConfigChange({
+        affectsCapabilityContract: false,
+        replacesCode: true,
+        modulesRequireRestart: false,
+        volatileOnly: false
+      })
+    ).toEqual({ kind: 'restart-required', reason: '该插件包的代码替换需要重启进程。' });
+    expect(
+      classifyConfigChange({
+        affectsCapabilityContract: true,
+        replacesCode: false,
+        modulesRequireRestart: false,
+        volatileOnly: false
+      })
+    ).toEqual({ kind: 'candidate-generation', reason: '能力契约变更需要新的可绑定版本。' });
+    expect(
+      classifyConfigChange({
+        affectsCapabilityContract: false,
+        replacesCode: false,
+        modulesRequireRestart: false,
+        volatileOnly: false
+      })
+    ).toEqual({ kind: 'reload', reason: '普通配置变更。' });
+    const gate: ControlGate = {
+      begin: async () => ({ controlVersion: 1 }),
+      progress: async () => {},
+      commit: async () => {},
+      listUnsettled: async () => [],
+      adoptStale: async () => false,
+      assertCurrent: async () => {}
+    };
+    const coordinator = new LifecycleCoordinator(gate);
+    const request: ManagementRequest = {
+      installationId: 'inst-1',
+      kind: 'configure',
+      expectedControlVersion: 1,
+      idempotencyKey: 'key-1'
+    };
+    await expect(
+      coordinator.run(request, async (ctx) => {
+        ctx.assertCurrent(999);
+        return {
+          kind: 'applied',
+          operationId: ctx.operationId,
+          effectiveVersion: '1',
+          effectivePublicationId: 'pub-1'
+        };
+      })
+    ).rejects.toMatchObject({
+      fact: { reason: '控制版本已从 999 变更为 1；拒绝提交过期操作。' }
+    });
+    await expect(
+      coordinator.run(request, async (ctx) => {
+        const outcome: ManagementOutcome = {
+          kind: 'applied',
+          operationId: ctx.operationId,
+          effectiveVersion: '1',
+          effectivePublicationId: 'pub-1'
+        };
+        await ctx.commit(outcome, {});
+        await ctx.commit(outcome, {});
+        return outcome;
+      })
+    ).rejects.toThrow('操作准入已提交。');
+  });
+
+  it('localizes package store and closure failures', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-localized-packages-'));
+    closers.push(() => rm(root, { recursive: true, force: true }));
+    const store = new PackageStore(join(root, 'store'));
+    const approval: PackageApproval = {
+      kind: 'builtin',
+      approvedBy: 'localized-test',
+      approvedAt: new Date().toISOString()
+    };
+    const install = (
+      name: string,
+      version: string,
+      dependencies: Record<string, string> = {},
+      extra: Record<string, string> = {}
+    ) =>
+      store.install(
+        { name, version, source: 'builtin', approval, dependencies },
+        {
+          entries: (async function* () {
+            yield {
+              path: 'package.json',
+              kind: 'file' as const,
+              size: Buffer.byteLength(JSON.stringify({ name, version, dependencies })),
+              bytes: Buffer.from(JSON.stringify({ name, version, dependencies }))
+            };
+            yield {
+              path: 'index.js',
+              kind: 'file' as const,
+              size: 17,
+              bytes: Buffer.from('export const x = 1;\n')
+            };
+            for (const [path, content] of Object.entries(extra))
+              yield {
+                path,
+                kind: 'file' as const,
+                size: content.length,
+                bytes: Buffer.from(content)
+              };
+          })()
+        }
+      );
+    const alpha = await install('@keeco/alpha', '1.0.0');
+    await expect(
+      store.install(
+        { name: '@keeco/alpha', version: '1.0.0', source: 'builtin', approval, dependencies: {} },
+        {
+          entries: (async function* () {
+            yield { path: 'index.js', kind: 'file' as const, size: 4, bytes: Buffer.from('diff') };
+          })()
+        }
+      )
+    ).rejects.toThrow('该插件包版本已存在不同内容；请发布新版本。');
+    const linkTree = join(root, 'link-tree');
+    await mkdir(linkTree);
+    await symlink('package.json', join(linkTree, 'package.json'));
+    await expect(digestTree(linkTree)).rejects.toThrow('插件包内容包含不支持的文件系统条目。');
+    await expect(
+      buildClosure(store, [
+        { ...alpha.descriptor, name: '@keeco/alpha', version: '2.0.0', contentDigest: DIGEST }
+      ])
+    ).rejects.toMatchObject({
+      fact: { reason: '插件包 @keeco/alpha@2.0.0 内容尚未安装。' }
+    });
+    const packageDir = join(root, 'pkg');
+    await mkdir(packageDir);
+    await writeFile(
+      join(packageDir, 'package.json'),
+      JSON.stringify({ name: 'pkg', version: '1.0.0', exports: { './ok': './ok.js' } })
+    );
+    await writeFile(join(packageDir, 'ok.js'), 'export {};\n');
+    await expect(resolvePackageEntry(packageDir, './bad/../x')).rejects.toMatchObject({
+      fact: { reason: '插件包子路径无效：./bad/../x。' }
+    });
+    await expect(resolvePackageEntry(packageDir, './missing')).rejects.toMatchObject({
+      fact: { reason: '插件包 pkg 未导出 ./missing。' }
+    });
+    const resolver = new ModuleResolver({ mode: 'release' });
+    await expect(resolver.resolve('unknown-package')).rejects.toThrow(
+      '插件包 unknown-package 不在固定模块闭包内。'
+    );
+    const devResolver = new ModuleResolver({ mode: 'release' });
+    const devDir = join(root, 'dev');
+    await mkdir(devDir);
+    await writeFile(
+      join(devDir, 'package.json'),
+      JSON.stringify({ name: 'dev-pkg', version: '1.0.0', main: 'index.js' })
+    );
+    await writeFile(join(devDir, 'index.js'), 'export {};\n');
+    await expect(
+      devResolver.add(
+        {
+          name: 'dev-pkg',
+          version: '1.0.0',
+          source: 'local-dev',
+          contentDigest: DIGEST,
+          dependencies: {}
+        },
+        devDir
+      )
+    ).rejects.toMatchObject({ fact: { reason: '开发来源插件包 dev-pkg 不能在发布模式下加载。' } });
+  });
+
+  it('localizes package archive, fetch, acquisition and runtime failures', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-localized-fetch-'));
+    closers.push(() => rm(root, { recursive: true, force: true }));
+    const archiveRoot = join(root, 'archive');
+    await mkdir(join(archiveRoot, 'package'), { recursive: true });
+    await writeFile(
+      join(archiveRoot, 'package/package.json'),
+      JSON.stringify({ name: 'a', version: '1.0.0' })
+    );
+    await writeFile(join(archiveRoot, 'package/index.js'), 'export {};\n');
+    const tarBytes = async (cwd: string, entries: string[]): Promise<Buffer> => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of createTar({ cwd }, entries)) chunks.push(Buffer.from(chunk));
+      return Buffer.concat(chunks);
+    };
+    const valid = await tarBytes(archiveRoot, ['package']);
+    expect((await readPackageTar(valid, true)).map((entry) => entry.path).sort()).toEqual([
+      'index.js',
+      'package.json'
+    ]);
+    const outsideRoot = join(root, 'outside');
+    await mkdir(outsideRoot);
+    await writeFile(join(outsideRoot, 'a.js'), 'export {};\n');
+    await expect(readPackageTar(await tarBytes(root, ['outside']), true)).rejects.toThrow(
+      'npm 归档条目不在 package/ 目录内。'
+    );
+    const dotRoot = join(root, 'dot');
+    await mkdir(dotRoot);
+    await writeFile(join(dotRoot, 'a.js'), 'export {};\n');
+    const dotArchive = await tarBytes(root, ['./dot/a.js']);
+    await expect(readPackageTar(dotArchive, false)).rejects.toThrow('归档路径必须是规范化路径。');
+    const dupRoot = join(root, 'dup');
+    await mkdir(dupRoot);
+    await writeFile(join(dupRoot, 'a.js'), 'export {};\n');
+    await writeFile(join(dupRoot, 'A.js'), 'export {};\n');
+    await expect(readPackageTar(await tarBytes(dupRoot, ['a.js', 'A.js']), false)).rejects.toThrow(
+      '归档路径重复。'
+    );
+    const linkRoot = join(root, 'link');
+    await mkdir(linkRoot);
+    await writeFile(join(linkRoot, 'a.js'), 'export {};\n');
+    await symlink('a.js', join(linkRoot, 'l.js'));
+    await expect(readPackageTar(await tarBytes(linkRoot, ['a.js', 'l.js']), false)).rejects.toThrow(
+      '不支持插件包归档中的链接或特殊文件。'
+    );
+    await expect(readPackageTar(valid, true, 10)).rejects.toThrow('插件包归档解压后超出字节上限。');
+    const options = {
+      store: new PackageStore(join(root, 'store')),
+      temporaryRoot: join(root, 'tmp'),
+      approval: {
+        kind: 'approved-archive' as const,
+        approvedBy: 't',
+        approvedAt: new Date().toISOString()
+      },
+      authorizeUrl: () => true
+    };
+    const url = new URL('https://registry.example/a.tgz');
+    await expect(
+      fetchPackageBytes(url, { ...options, authorizeUrl: () => false }, 10)
+    ).rejects.toThrow('插件包来源未获授权。');
+    await expect(
+      fetchPackageBytes(
+        url,
+        { ...options, request: async () => ({ status: 302, bytes: new Uint8Array() }) },
+        10
+      )
+    ).rejects.toThrow('插件包来源重定向缺少目标地址。');
+    await expect(
+      fetchPackageBytes(
+        url,
+        { ...options, request: async () => ({ status: 404, bytes: new Uint8Array() }) },
+        10
+      )
+    ).rejects.toThrow('插件包来源返回 HTTP 404。');
+    await expect(
+      fetchPackageBytes(
+        url,
+        { ...options, request: async () => ({ status: 200, bytes: new Uint8Array(11) }) },
+        10
+      )
+    ).rejects.toThrow('插件包下载超出字节上限。');
+    let redirects = 0;
+    await expect(
+      fetchPackageBytes(
+        url,
+        {
+          ...options,
+          request: async () => {
+            redirects++;
+            return {
+              status: 302,
+              location: 'https://registry.example/b.tgz',
+              bytes: new Uint8Array()
+            };
+          }
+        },
+        10
+      )
+    ).rejects.toThrow('插件包来源重定向次数超出上限。');
+    expect(redirects).toBe(6);
+    await expect(
+      acquirePluginPackage({ name: 'a', version: '^1.0.0', source: { type: 'npm' } }, options)
+    ).rejects.toThrow('插件包获取需要精确版本。');
+    await expect(
+      acquirePluginPackage(
+        { name: 'a', version: '1.0.0', source: { type: 'npm' } },
+        {
+          ...options,
+          rootEntries: [{ path: 'index.js', kind: 'file', size: 3, bytes: Buffer.from('x') }]
+        }
+      )
+    ).rejects.toThrow('插件包归档缺少 package.json。');
+    await expect(
+      acquirePluginPackage(
+        { name: 'a', version: '1.0.0', source: { type: 'npm' } },
+        {
+          ...options,
+          rootEntries: [
+            {
+              path: 'package.json',
+              kind: 'file',
+              size: 40,
+              bytes: Buffer.from(JSON.stringify({ name: 'other', version: '1.0.0' }))
+            }
+          ]
+        }
+      )
+    ).rejects.toThrow('插件包身份与所选版本不一致。');
+    await expect(
+      acquirePluginPackage(
+        { name: 'a', version: '1.0.0', source: { type: 'npm' } },
+        {
+          ...options,
+          rootEntries: [
+            {
+              path: 'package.json',
+              kind: 'file',
+              size: 60,
+              bytes: Buffer.from(
+                JSON.stringify({ name: 'a', version: '1.0.0', os: ['nonexistent-os'] })
+              )
+            }
+          ]
+        }
+      )
+    ).rejects.toThrow('插件包 a 不支持当前平台。');
+    await expect(
+      acquirePluginPackage(
+        { name: 'a', version: '1.0.0', source: { type: 'npm' } },
+        {
+          ...options,
+          rootEntries: [
+            {
+              path: 'package.json',
+              kind: 'file',
+              size: 70,
+              bytes: Buffer.from(
+                JSON.stringify({ name: 'a', version: '1.0.0', engines: { node: '>=99' } })
+              )
+            }
+          ]
+        }
+      )
+    ).rejects.toThrow('插件包 a 不支持当前 Node.js 版本。');
+    await expect(
+      acquirePluginPackage(
+        { name: 'a', version: '1.0.0', source: { type: 'npm' } },
+        {
+          ...options,
+          rootEntries: [
+            {
+              path: 'package.json',
+              kind: 'file',
+              size: 80,
+              bytes: Buffer.from(
+                JSON.stringify({
+                  name: 'a',
+                  version: '1.0.0',
+                  dependencies: { '@deepseek-ai/cordis': '1.0.0' }
+                })
+              )
+            }
+          ]
+        }
+      )
+    ).rejects.toThrow('上游内核必须先适配才能获取。');
+    await expect(
+      acquirePluginPackage(
+        { name: 'a', version: '1.0.0', source: { type: 'npm' } },
+        {
+          ...options,
+          rootEntries: [
+            {
+              path: 'package.json',
+              kind: 'file',
+              size: 80,
+              bytes: Buffer.from(
+                JSON.stringify({
+                  name: 'a',
+                  version: '1.0.0',
+                  dependencies: { dep: 'not-a-range' }
+                })
+              )
+            }
+          ]
+        }
+      )
+    ).rejects.toThrow('依赖 dep 需要注册表版本范围。');
+    await expect(
+      acquirePluginPackage(
+        { name: 'a', version: '1.0.0', source: { type: 'npm' } },
+        {
+          ...options,
+          hostPeers: { dep: '2.0.0' },
+          rootEntries: [
+            {
+              path: 'package.json',
+              kind: 'file',
+              size: 80,
+              bytes: Buffer.from(
+                JSON.stringify({ name: 'a', version: '1.0.0', dependencies: { dep: '^1.0.0' } })
+              )
+            }
+          ]
+        }
+      )
+    ).rejects.toThrow('宿主对等依赖版本冲突：dep。');
+    await expect(
+      acquirePluginPackage(
+        { name: 'a', version: '1.0.0', source: { type: 'npm' } },
+        {
+          ...options,
+          hostPeers: { '@deepseek-ai/cordis': '1.0.0' },
+          rootEntries: [
+            {
+              path: 'package.json',
+              kind: 'file',
+              size: 80,
+              bytes: Buffer.from(
+                JSON.stringify({
+                  name: 'a',
+                  version: '1.0.0',
+                  peerDependencies: { '@deepseek-ai/cordis': '^1.0.0' }
+                })
+              )
+            }
+          ]
+        }
+      )
+    ).rejects.toThrow('上游内核不能作为 KeeCo 宿主对等依赖。');
+  });
+
+  it('localizes package supply, runtime and subprocess failures', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-localized-supply-'));
+    closers.push(() => rm(root, { recursive: true, force: true }));
+    const store = new PackageStore(join(root, 'store'));
+    const approval: PackageApproval = {
+      kind: 'approved-archive',
+      approvedBy: 't',
+      approvedAt: new Date().toISOString()
+    };
+    const installed = await store.install(
+      {
+        name: 'pkg',
+        version: '1.0.0',
+        source: 'approved-archive',
+        approval,
+        dependencies: {}
+      },
+      {
+        entries: (async function* () {
+          yield {
+            path: 'package.json',
+            kind: 'file' as const,
+            size: 42,
+            bytes: Buffer.from('{"name":"pkg","version":"1.0.0"}')
+          };
+        })()
+      }
+    );
+    await writeFile(join(installed.directory, 'tampered.js'), 'export {};\n');
+    await expect(readInstalledPackage(installed)).rejects.toThrow('插件包内容已变化。');
+    const clean = await store.install(
+      { name: 'clean', version: '1.0.0', source: 'approved-archive', approval, dependencies: {} },
+      {
+        entries: (async function* () {
+          yield {
+            path: 'package.json',
+            kind: 'file' as const,
+            size: 42,
+            bytes: Buffer.from('{"name":"clean","version":"1.0.0"}')
+          };
+        })()
+      }
+    );
+    const HEX64 = 'a'.repeat(64);
+    const lockOf = (overrides: Record<string, unknown> = {}) => ({
+      path: 'keeco.lock.json',
+      content: Buffer.from(
+        JSON.stringify({
+          version: 1,
+          root: {
+            name: 'clean',
+            version: '1.0.0',
+            contentDigest: clean.descriptor.contentDigest,
+            dependencies: {}
+          },
+          packages: [],
+          ...overrides
+        })
+      )
+    });
+    const manifestFile = (manifest: Record<string, unknown>) => ({
+      path: 'package.json',
+      content: Buffer.from(JSON.stringify(manifest))
+    });
+    await expect(
+      sealPortablePackage({
+        store,
+        files: [
+          manifestFile({ name: 'clean', version: '1.0.0' }),
+          lockOf({
+            packages: [
+              {
+                name: 'dep',
+                version: '1.0.0',
+                contentDigest: HEX64,
+                dependencies: {},
+                prefix: '.keeco-packages/p0/'
+              },
+              {
+                name: 'dep',
+                version: '1.0.0',
+                contentDigest: HEX64,
+                dependencies: {},
+                prefix: '.keeco-packages/p1/'
+              }
+            ]
+          })
+        ],
+        approval,
+        hostPeers: []
+      })
+    ).rejects.toThrow('插件包闭包身份重复。');
+    await expect(
+      sealPortablePackage({ store, files: [lockOf()], approval, hostPeers: [] })
+    ).rejects.toThrow('闭包中缺少插件包清单。');
+    await expect(
+      sealPortablePackage({
+        store,
+        files: [manifestFile({ name: '@deepseek-ai/x', version: '1.0.0' })],
+        approval,
+        hostPeers: []
+      })
+    ).rejects.toThrow('闭包中的插件包身份不受支持。');
+    await expect(
+      sealPortablePackage({
+        store,
+        files: [
+          manifestFile({ name: 'clean', version: '1.0.0' }),
+          lockOf({
+            root: {
+              name: 'other',
+              version: '1.0.0',
+              contentDigest: clean.descriptor.contentDigest,
+              dependencies: {}
+            }
+          })
+        ],
+        approval,
+        hostPeers: []
+      })
+    ).rejects.toThrow('闭包身份不一致。');
+    await expect(
+      sealPortablePackage({
+        store,
+        files: [manifestFile({ name: 'clean', version: '1.0.0', dependencies: { dep: '^1.0.0' } })],
+        approval,
+        hostPeers: []
+      })
+    ).rejects.toThrow('依赖 dep 未锁定且未由宿主提供。');
+    await expect(
+      sealPortablePackage({
+        store,
+        files: [
+          manifestFile({ name: 'clean', version: '1.0.0' }),
+          lockOf({
+            root: {
+              name: 'clean',
+              version: '1.0.0',
+              contentDigest: clean.descriptor.contentDigest,
+              dependencies: { dep: '1.0.0' }
+            }
+          })
+        ],
+        approval,
+        hostPeers: []
+      })
+    ).rejects.toThrow('闭包依赖不一致。');
+    await expect(
+      sealPortablePackage({
+        store,
+        files: [
+          manifestFile({ name: 'clean', version: '1.0.0' }),
+          lockOf({
+            root: { name: 'clean', version: '1.0.0', contentDigest: HEX64, dependencies: {} }
+          })
+        ],
+        approval,
+        hostPeers: []
+      })
+    ).rejects.toThrow('闭包内容摘要不一致。');
+    await expect(
+      sealPortablePackage({
+        store,
+        files: [
+          manifestFile({ name: 'clean', version: '1.0.0' }),
+          lockOf({
+            packages: [
+              {
+                name: '@keeco/cordis',
+                version: '0.1.0',
+                contentDigest: HEX64,
+                dependencies: {},
+                prefix: '.keeco-packages/p0/'
+              }
+            ]
+          })
+        ],
+        approval,
+        hostPeers: [{ name: '@keeco/cordis', version: '0.1.0' }]
+      })
+    ).rejects.toThrow('闭包不能内嵌宿主对等依赖。');
+    await expect(
+      sealPortablePackage({
+        store,
+        files: [
+          manifestFile({ name: 'clean', version: '1.0.0' }),
+          lockOf(),
+          { path: '.keeco-packages/p9/a.js', content: Buffer.from('x') }
+        ],
+        approval,
+        hostPeers: []
+      })
+    ).rejects.toThrow('闭包中存在未列出的插件包。');
+    await expect(
+      sealPortablePackage({
+        store,
+        files: [manifestFile({ name: 'clean', version: '1.0.0' })],
+        approval,
+        hostPeers: []
+      })
+    ).rejects.toThrow('需要适配后的 KeeCo 根插件包。');
+    const locked = await store.install(
+      { name: 'locked', version: '1.0.0', source: 'approved-archive', approval, dependencies: {} },
+      {
+        entries: (async function* () {
+          yield {
+            path: 'package.json',
+            kind: 'file' as const,
+            size: 42,
+            bytes: Buffer.from('{"name":"locked","version":"1.0.0"}')
+          };
+          yield {
+            path: 'keeco.lock.json',
+            kind: 'file' as const,
+            size: 2,
+            bytes: Buffer.from('{}')
+          };
+        })()
+      }
+    );
+    await expect(
+      portablePackageFiles({
+        root: { descriptor: locked.descriptor, directory: locked.directory },
+        packages: [],
+        buildScripts: [],
+        skippedOptional: []
+      })
+    ).rejects.toThrow('源插件包使用了保留的闭包路径。');
+    const runtimeStore = new PackageStore(join(root, 'runtime-store'));
+    const runtimePkg = await runtimeStore.install(
+      { name: 'rt', version: '1.0.0', source: 'approved-archive', approval, dependencies: {} },
+      {
+        entries: (async function* () {
+          yield {
+            path: 'package.json',
+            kind: 'file' as const,
+            size: 42,
+            bytes: Buffer.from('{"name":"rt","version":"1.0.0"}')
+          };
+        })()
+      }
+    );
+    const peerDir = join(root, 'peer');
+    await mkdir(peerDir);
+    await writeFile(
+      join(peerDir, 'package.json'),
+      JSON.stringify({ name: 'peer', version: '1.0.0' })
+    );
+    await expect(
+      preparePackageRuntime({
+        store: runtimeStore,
+        roots: [runtimePkg.descriptor],
+        runtimeRoot: join(root, 'runtime'),
+        hostPeers: [
+          { name: 'peer', version: '1.0.0', directory: peerDir },
+          { name: 'peer', version: '1.0.0', directory: peerDir }
+        ]
+      })
+    ).rejects.toThrow('运行时宿主对等依赖重复或属于上游内核。');
+    await expect(
+      preparePackageRuntime({
+        store: runtimeStore,
+        roots: [runtimePkg.descriptor],
+        runtimeRoot: join(root, 'runtime'),
+        hostPeers: [{ name: 'peer', version: '2.0.0', directory: peerDir }]
+      })
+    ).rejects.toThrow('运行时宿主对等依赖身份不一致。');
+    await expect(
+      preparePackageRuntime({
+        store: runtimeStore,
+        roots: [runtimePkg.descriptor],
+        runtimeRoot: join(root, 'runtime'),
+        hostPeers: [{ name: '@deepseek-ai/cordis', version: '1.0.0', directory: peerDir }]
+      })
+    ).rejects.toThrow('运行时宿主对等依赖重复或属于上游内核。');
+    const embedded = await runtimeStore.install(
+      {
+        name: '@deepseek-ai/embedded',
+        version: '1.0.0',
+        source: 'approved-archive',
+        approval,
+        dependencies: {}
+      },
+      {
+        entries: (async function* () {
+          yield {
+            path: 'package.json',
+            kind: 'file' as const,
+            size: 45,
+            bytes: Buffer.from('{"name":"@deepseek-ai/embedded","version":"1.0.0"}')
+          };
+        })()
+      }
+    );
+    await expect(
+      preparePackageRuntime({
+        store: runtimeStore,
+        roots: [embedded.descriptor],
+        runtimeRoot: join(root, 'runtime'),
+        hostPeers: []
+      })
+    ).rejects.toThrow('运行时插件包内嵌了宿主服务；请使用声明宿主对等依赖的适配目标。');
+    const badPeer = await runtimeStore.install(
+      {
+        name: 'bad-peer',
+        version: '1.0.0',
+        source: 'approved-archive',
+        approval,
+        dependencies: {}
+      },
+      {
+        entries: (async function* () {
+          yield {
+            path: 'package.json',
+            kind: 'file' as const,
+            size: 90,
+            bytes: Buffer.from(
+              '{"name":"bad-peer","version":"1.0.0","peerDependencies":{"missing-peer":"*"}}'
+            )
+          };
+        })()
+      }
+    );
+    await expect(
+      preparePackageRuntime({
+        store: runtimeStore,
+        roots: [badPeer.descriptor],
+        runtimeRoot: join(root, 'runtime'),
+        hostPeers: []
+      })
+    ).rejects.toThrow('运行时对等依赖 missing-peer@* 未由固定依赖图提供。');
+    const processRoot = join(root, 'proc');
+    await mkdir(processRoot);
+    await expect(
+      runPackageProcess(process.execPath, ['-e', 'process.exit(3)'], { cwd: processRoot })
+    ).rejects.toThrow('插件包子进程退出，退出码 3。');
+    await expect(
+      runPackageProcess(process.execPath, ['-e', 'setInterval(()=>{},1000)'], {
+        cwd: processRoot,
+        timeoutMs: 50
+      })
+    ).rejects.toThrow('插件包获取超时。');
+  });
+});
+
+describe('localized harness runtime prompt and model messages', () => {
+  it('localizes prompt registry validation, interpolation and contribution diagnostics', async () => {
+    const root = new Context();
+    try {
+      await expect(
+        root.plugin(SystemPrompt, { toolOrder: ['a', 'a', TOOL_ORDER_REST] })
+      ).rejects.toThrow('toolOrder 多次列出 "a"。');
+      await expect(root.plugin(SystemPrompt, { toolOrder: ['a'] })).rejects.toThrow(
+        'toolOrder 必须包含 "<unlisted-tools>" 兜底项（未列出的工具插入于此）。'
+      );
+      await root.plugin(SystemPrompt, { includeHarnessIdentity: false });
+      const prompt = root.systemPrompt;
+      expect(() => prompt.section({ name: 's', order: Number.NaN, text: '' })).toThrow(TypeError);
+      expect(() => prompt.section({ name: 's', order: Number.NaN, text: '' })).toThrow(
+        '提示分段 "s" 的 order 必须是有限数值。'
+      );
+      expect(() => prompt.context({ name: 'c', order: Infinity, text: '' })).toThrow(
+        '提示上下文 "c" 的 order 必须是有限数值。'
+      );
+      expect(() => prompt.variable('Bad', () => '')).toThrow(
+        '提示变量名 "Bad" 无效（必须匹配 /^[a-z][a-z0-9_]*$/）。'
+      );
+      expect(() => prompt.includeContributions(prompt)).toThrow(
+        '提示贡献需要私有贡献命名空间和宿主。'
+      );
+      const removeSection = prompt.section({ name: 'dup', order: 1, text: 'x' });
+      expect(() => prompt.section({ name: 'dup', order: 1, text: 'y' })).toThrow(
+        '提示分段 "dup" 已注册（如需按智能体覆盖，请通过该智能体的 `agent.ctx` 注册）。'
+      );
+      removeSection();
+      const removeContext = prompt.context({ name: 'dup', order: 1, text: 'x' });
+      expect(() => prompt.context({ name: 'dup', order: 1, text: 'y' })).toThrow(
+        '提示上下文 "dup" 已注册（如需按智能体覆盖，请通过该智能体的 `agent.ctx` 注册）。'
+      );
+      removeContext();
+      const assembly = (overrides: Partial<PromptAssembly>): PromptAssembly => ({
+        sections: [],
+        contexts: [],
+        tools: [],
+        variables: {},
+        ...overrides
+      });
+      expect(() =>
+        renderPrompt(
+          assembly({
+            sections: [{ name: 's', text: '{{x}}' }]
+          })
+        )
+      ).toThrow('section "s" 中的提示变量未知："{{x}}"；已注册变量：（无）');
+      expect(() =>
+        renderPrompt(
+          assembly({
+            sections: [{ name: 's', text: '{{x}}' }],
+            variables: { y: '1' }
+          })
+        )
+      ).toThrow('section "s" 中的提示变量未知："{{x}}"；已注册变量：y');
+      expect(() =>
+        renderPrompt(
+          assembly({
+            sections: [{ name: 's', text: '{{x}}' }],
+            variables: { x: undefined }
+          })
+        )
+      ).toThrow('提示变量 "{{x}}" 在本次组装中没有值（section "s"）。');
+      expect(() =>
+        renderPrompt(
+          assembly({
+            sections: [{ name: 's', text: '{{a{{b}}' }]
+          })
+        )
+      ).toThrow(
+        'section "s" 中的提示变量引用格式错误："{{a{{b}}…"（引用必须是完整的简单 {{name}} 组）。'
+      );
+      expect(() =>
+        renderPrompt(
+          assembly({
+            sections: [{ name: 's', text: '{{Bad}}' }]
+          })
+        )
+      ).toThrow(
+        'section "s" 中的提示变量引用格式错误："{{Bad}}"（变量名需匹配 /^[a-z][a-z0-9_]*$/）。'
+      );
+      expect(() =>
+        renderContextSections(
+          assembly({
+            contexts: [{ name: 'c', text: '{{x}}' }]
+          })
+        )
+      ).toThrow('context "c" 中的提示变量未知："{{x}}"；已注册变量：（无）');
+    } finally {
+      await root.fiber.dispose();
+    }
+  });
+
+  it('localizes retry policy, stream assembly, assistant stream and LlmError validation', () => {
+    expect(() => resolveRetryPolicy({ mode: 'normal', maxRetries: -1 }, 'p')).toThrow(
+      'p.maxRetries 必须是非负安全整数。'
+    );
+    expect(() => resolveRetryPolicy({ mode: 'normal', retryableCodes: [] }, 'p')).toThrow(
+      'p.retryableCodes 不能为空。'
+    );
+    expect(() => resolveRetryPolicy({ mode: 'normal', retryableCodes: [''] }, 'p')).toThrow(
+      'p.retryableCodes 只能包含非空字符串。'
+    );
+    expect(() => resolveRetryPolicy({ mode: 'normal', retryableCodes: ['A', 'A'] }, 'p')).toThrow(
+      'p.retryableCodes 不能包含重复项。'
+    );
+    expect(() => resolveRetryPolicy({ mode: 'x' } as never, 'p')).toThrow(
+      'p.mode 必须是 "normal" 或 "always"。'
+    );
+    expect(() => resolveRetryPolicy({ mode: 'normal', extra: 1 } as never, 'p')).toThrow(
+      'p：未知键 "extra"'
+    );
+    expect(() =>
+      resolveRetryPolicy({ mode: 'normal', backoff: { initialDelayMs: 0 } }, 'p')
+    ).toThrow('p.backoff.initialDelayMs 必须是大于 0 且不超过 2147483647 的有限数值。');
+    expect(() => resolveRetryPolicy({ mode: 'normal', backoff: { maxDelayMs: 0 } }, 'p')).toThrow(
+      'p.backoff.maxDelayMs 必须是大于 0 且不超过 2147483647 的有限数值。'
+    );
+    expect(() =>
+      resolveRetryPolicy(
+        { mode: 'normal', backoff: { initialDelayMs: 1000, maxDelayMs: 500 } },
+        'p'
+      )
+    ).toThrow('p.backoff.initialDelayMs 不能大于 maxDelayMs。');
+    expect(() => resolveRetryPolicy({ mode: 'normal', backoff: { jitterRatio: 2 } }, 'p')).toThrow(
+      'p.backoff.jitterRatio 必须在 0 到 1 之间。'
+    );
+
+    const assembler = new BlockAssembler();
+    assembler.push({ type: 'block-start', index: 0, blockType: 'image' });
+    expect(() => assembler.blocks()).toThrow('无法组装不完整的块类型 "image"。');
+
+    const accumulator = new AssistantStreamAccumulator();
+    expect(() =>
+      accumulator.push({
+        time: 1.5,
+        chunk: { type: 'finish', reason: { kind: 'stop' } }
+      } as never)
+    ).toThrow('Assistant stream 时间必须是安全整数，实际为 1.5。');
+    expect(() =>
+      accumulator.push({
+        time: 0,
+        chunk: { type: 'text-delta', index: -1, text: 'a' }
+      })
+    ).toThrow('text-delta 索引必须是非负安全整数。');
+    expect(() =>
+      accumulator.push({
+        time: 0,
+        chunk: { type: 'text-delta', index: 0, text: 1 }
+      } as never)
+    ).toThrow('text-delta 文本必须是字符串。');
+    expect(() =>
+      accumulator.push({
+        time: 0,
+        chunk: { type: 'text-delta', index: 0, text: () => '' }
+      } as never)
+    ).toThrow('Assistant stream 分块必须可无损 JSON 序列化。');
+    expect(() =>
+      accumulator.push({
+        time: 0,
+        chunk: { type: 'tool-call-delta', index: 0, id: 1, argumentsDelta: '' }
+      } as never)
+    ).toThrow('tool-call-delta id 必须是字符串。');
+    expect(() =>
+      accumulator.push({
+        time: 0,
+        chunk: { type: 'tool-call-delta', index: 0, id: 'a', name: 1, argumentsDelta: '' }
+      } as never)
+    ).toThrow('tool-call-delta name 必须是字符串。');
+    expect(() =>
+      accumulator.push({
+        time: 0,
+        chunk: { type: 'tool-call-delta', index: 0, id: 'a', argumentsDelta: 1 }
+      } as never)
+    ).toThrow('tool-call-delta argumentsDelta 必须是字符串。');
+
+    expect(() => expandAssistantStream([null as never])).toThrow(
+      'Assistant stream 记录必须是对象。'
+    );
+    expect(() =>
+      expandAssistantStream([
+        { type: 'text-chunks', time0: 0, index: 0, dt: [], texts: [] } as never
+      ])
+    ).toThrow('text-chunks texts 不能为空。');
+    expect(() =>
+      expandAssistantStream([
+        { type: 'text-chunks', time0: 0, index: 0, dt: [], texts: 'a' } as never
+      ])
+    ).toThrow('text-chunks texts 必须是字符串数组。');
+    expect(() =>
+      expandAssistantStream([
+        { type: 'tool-call-chunks', time0: 0, index: 0, dt: [], id: 'a', args: [] } as never
+      ])
+    ).toThrow('tool-call-chunks args 不能为空。');
+    expect(() =>
+      expandAssistantStream([
+        { type: 'tool-call-chunks', time0: 0, index: 0, dt: [], id: '', args: [''] } as never
+      ])
+    ).toThrow('tool-call-chunks id 必须是非空字符串。');
+    expect(() =>
+      expandAssistantStream([
+        {
+          type: 'tool-call-chunks',
+          time0: 0,
+          index: 0,
+          dt: [],
+          id: 'a',
+          name: '',
+          args: ['']
+        } as never
+      ])
+    ).toThrow('tool-call-chunks name 必须是非空字符串。');
+    expect(() => expandAssistantStream([{ type: 'chunk', time: 0, chunk: [] } as never])).toThrow(
+      'Assistant stream 原始分块必须是可无损序列化的 JSON 对象。'
+    );
+    expect(() => expandAssistantStream([{ type: 'x' } as never])).toThrow(
+      '不支持的 Assistant stream 记录 "x"。'
+    );
+    expect(() =>
+      expandAssistantStream([
+        { type: 'text-chunks', time0: 0, index: 0, dt: [], texts: ['a', 'b'] } as never
+      ])
+    ).toThrow('text-chunks dt 长度必须比成员数少 1。');
+    expect(() =>
+      expandAssistantStream([
+        {
+          type: 'text-chunks',
+          time0: Number.MAX_SAFE_INTEGER,
+          index: 0,
+          dt: [1],
+          texts: ['a', 'b']
+        } as never
+      ])
+    ).toThrow('text-chunks 成员时间必须保持为安全整数。');
+    expect(() =>
+      expandAssistantStream([
+        { type: 'text-chunks', time0: 0, index: 0, dt: [], texts: ['a'], extra: 1 } as never
+      ])
+    ).toThrow('text-chunks Assistant stream 记录必须恰好包含 type, time0, index, dt, texts。');
+
+    expect(() => new LlmError('', 'X')).toThrow('LlmError message 必须是非空字符串。');
+    expect(() => new LlmError('m', '')).toThrow('LlmError code 必须是非空字符串。');
+    expect(() => new LlmError('m', 'X', { status: 99 })).toThrow(
+      'LlmError status 必须是 100 到 599 之间的整数。'
+    );
+    expect(() => new LlmError('m', 'X', { retryCount: 0 })).toThrow(
+      'LlmError retryCount 必须是正安全整数。'
+    );
+    expect(() => new LlmError('m', 'X', { providerRetryAfterMs: 0 })).toThrow(
+      'LlmError providerRetryAfterMs 必须是正有限数值。'
+    );
+    expect(() => new LlmError('m', 'X', { requestId: '' as never })).toThrow(
+      'LlmError requestId 必须是非空字符串。'
+    );
+    expect(() => new LlmError('m', 'X', { offloadImages: 0 })).toThrow(
+      'LlmError offloadImages 必须是正安全整数。'
+    );
+  });
+});
+
+describe('localized harness runtime LlmRuntime messages', () => {
+  class LocalizedAdapter extends LlmAdapter {
+    info?: (provider: string) => { id: string; name: string };
+    models?: (provider: string) => Promise<readonly LlmModelInfo[]>;
+    resolved?: (provider: string, model: string) => Promise<LlmResolvedModelInfo>;
+    override providerInfo(provider: string) {
+      return this.info ? this.info(provider) : super.providerInfo(provider);
+    }
+    override listModels(provider: string) {
+      return this.models ? this.models(provider) : super.listModels(provider);
+    }
+    override resolveModel(provider: string, model: string) {
+      return this.resolved ? this.resolved(provider, model) : super.resolveModel(provider, model);
+    }
+    async *stream(_options: GenerateOptions): AsyncIterable<StreamChunk> {
+      yield { type: 'finish', reason: { kind: 'stop' } };
+    }
+  }
+
+  it('localizes adapter registration, configurable providers and model discovery guards', async () => {
+    const root = new Context();
+    try {
+      await root.plugin(LlmRuntime);
+      const llm = root.get('llm') as LlmRuntime;
+      const adapter = new LocalizedAdapter();
+      expect(() => llm.registerAdapter([], adapter)).toThrow('适配器必须至少注册一个 provider。');
+      expect(() => llm.registerAdapter([''], adapter)).toThrow('适配器 provider 名称不能为空。');
+      const badInfo = new LocalizedAdapter();
+      badInfo.info = () => ({ id: 'other', name: 'x' });
+      expect(() => llm.registerAdapter(['p'], badInfo)).toThrow(
+        'provider "p" 的适配器元数据必须保留其 id 且 name 非空。'
+      );
+      expect(() => llm.registerAdapter(['p'], adapter, 'Bad:')).toThrow(
+        '绑定的适配器命名空间无效。'
+      );
+      const handle = llm.registerAdapter(['p'], adapter);
+      expect(() => llm.registerAdapter(['p'], new LocalizedAdapter())).toThrow(
+        'provider "p" 的适配器已注册。'
+      );
+      expect(() => handle.replace(['q'])).not.toThrow();
+      handle();
+      expect(() => handle.replace(['q'])).toThrow('已释放的适配器注册不能替换其路由。');
+
+      expect(() => llm.registerConfigurableProviders([])).toThrow(
+        '可配置 provider 注册必须至少声明一个 provider。'
+      );
+      expect(() =>
+        llm.registerConfigurableProviders([
+          { provider: '', displayName: '', settingsNs: '', settingsPath: [] }
+        ])
+      ).toThrow('可配置 provider 需要非空的 provider、displayName 和 settingsNs。');
+      expect(() =>
+        llm.registerConfigurableProviders([
+          { provider: 'cp', displayName: 'CP', settingsNs: 'ns', settingsPath: ['a', ''] }
+        ])
+      ).toThrow('可配置 provider "cp" 的 settingsPath 存在空段。');
+      const directory = llm.registerConfigurableProviders([
+        { provider: 'cp', displayName: 'CP', settingsNs: 'ns', settingsPath: [] }
+      ]);
+      expect(() =>
+        llm.registerConfigurableProviders([
+          { provider: 'cp', displayName: 'CP', settingsNs: 'ns', settingsPath: [] }
+        ])
+      ).toThrow('可配置 provider "cp" 已声明。');
+      directory();
+      expect(() =>
+        directory.replace([
+          { provider: 'cp', displayName: 'CP', settingsNs: 'ns', settingsPath: [] }
+        ])
+      ).toThrow('该可配置 provider 注册已释放。');
+
+      expect(() => llm.registerModelDiscovery('', async () => [])).toThrow(
+        '模型发现需要非空的设置命名空间。'
+      );
+      llm.registerModelDiscovery('n', async () => []);
+      expect(() => llm.registerModelDiscovery('n', async () => [])).toThrow(
+        '设置命名空间 "n" 的模型发现已注册。'
+      );
+      await expect(llm.discoverModels('missing', { provider: 'p' })).rejects.toThrow(
+        '设置命名空间 "missing" 未注册模型发现。'
+      );
+      await expect(llm.discoverModels('n', {})).rejects.toThrow(
+        '模型发现需要 provider 路由或 baseURL。'
+      );
+    } finally {
+      await root.fiber.dispose();
+    }
+  });
+
+  it('localizes adapter metadata validation, reasoning checks and prepared call guards', async () => {
+    const root = new Context();
+    try {
+      await root.plugin(LlmRuntime);
+      const llm = root.get('llm') as LlmRuntime;
+      const make = (setup: (adapter: LocalizedAdapter) => void) => {
+        const adapter = new LocalizedAdapter();
+        setup(adapter);
+        llm.registerAdapter(['p'], adapter);
+      };
+      make((adapter) => {
+        adapter.models = async () => [{ provider: 'p', id: '', name: 'x' }];
+      });
+      await expect(llm.listModels('p')).rejects.toThrow(
+        '适配器为 provider "p" 返回了无效或重复的模型元数据。'
+      );
+      const calls: Array<{ dispose: () => void }> = [];
+      const withRoute = (setup: (adapter: LocalizedAdapter) => void) => {
+        const adapter = new LocalizedAdapter();
+        setup(adapter);
+        const handle = llm.registerAdapter(['m'], adapter);
+        calls.push({ dispose: handle });
+        return handle;
+      };
+      const h1 = withRoute((adapter) => {
+        adapter.resolved = async (provider, model) => ({ provider, id: model, name: '' });
+      });
+      await expect(llm.resolveModelInfo('m', 'model')).rejects.toThrow(
+        '适配器为 provider "m" 模型 "model" 返回了无效的精确模型元数据。'
+      );
+      h1.replace([]);
+      const h2 = withRoute((adapter) => {
+        adapter.resolved = async (provider, model) => ({
+          provider,
+          id: model,
+          name: model,
+          context: { contextWindow: 0 }
+        });
+      });
+      await expect(llm.resolveModelInfo('m', 'model')).rejects.toThrow(
+        '适配器为 provider "m" 模型 "model" 返回了无效的上下文元数据。'
+      );
+      h2.replace([]);
+      const h3 = withRoute((adapter) => {
+        adapter.resolved = async (provider, model) => ({
+          provider,
+          id: model,
+          name: model,
+          systemPromptUpdate: 'x' as never
+        });
+      });
+      await expect(llm.resolveModelInfo('m', 'model')).rejects.toThrow(
+        '适配器为 provider "m" 模型 "model" 返回了无效的系统提示更新模式。'
+      );
+      h3.replace([]);
+      const h4 = withRoute((adapter) => {
+        adapter.resolved = async (provider, model) => ({
+          provider,
+          id: model,
+          name: model,
+          toolUpdate: 'x' as never
+        });
+      });
+      await expect(llm.resolveModelInfo('m', 'model')).rejects.toThrow(
+        '适配器为 provider "m" 模型 "model" 返回了无效的工具更新模式。'
+      );
+      h4.replace([]);
+      const h5 = withRoute((adapter) => {
+        adapter.resolved = async (provider, model) => ({
+          provider,
+          id: model,
+          name: model,
+          defaultMaxTokens: 0
+        });
+      });
+      await expect(llm.resolveModelInfo('m', 'model')).rejects.toThrow(
+        '适配器为 provider "m" 模型 "model" 返回了无效的默认 maxTokens。'
+      );
+      h5.replace([]);
+      const h6 = withRoute((adapter) => {
+        adapter.resolved = async (provider, model) => ({
+          provider,
+          id: model,
+          name: model,
+          reasoning: { efforts: [] }
+        });
+      });
+      await expect(llm.resolveModelInfo('m', 'model')).rejects.toThrow(
+        '适配器为 provider "m" 模型 "model" 返回了无效的推理元数据。'
+      );
+      h6.replace([]);
+      const h7 = withRoute((adapter) => {
+        adapter.resolved = async (provider, model) => ({
+          provider,
+          id: model,
+          name: model,
+          reasoning: { efforts: [{ id: '' as never, name: 'a' }] }
+        });
+      });
+      await expect(llm.resolveModelInfo('m', 'model')).rejects.toThrow(
+        '适配器为 provider "m" 模型 "model" 返回了无效或重复的推理强度元数据。'
+      );
+      h7.replace([]);
+      const h8 = withRoute((adapter) => {
+        adapter.resolved = async (provider, model) => ({
+          provider,
+          id: model,
+          name: model,
+          reasoning: {
+            efforts: [{ id: 'low' as never, name: 'Low' }],
+            defaultEffort: 'x' as never
+          }
+        });
+      });
+      await expect(llm.resolveModelInfo('m', 'model')).rejects.toThrow(
+        '适配器为 provider "m" 模型 "model" 返回了未知的默认推理强度。'
+      );
+      h8.replace([]);
+      const h9 = withRoute(() => {});
+      await expect(
+        llm.resolveCallConfig({ provider: 'm', model: 'model', reasoningEffort: 'high' as never })
+      ).rejects.toThrow('provider "m" 模型 "model" 不支持推理强度 "high"。');
+      const prepared = await llm.prepareCall({ provider: 'm', model: 'model' });
+      const options = { provider: 'm', model: 'model', messages: [] };
+      prepared.stream(options);
+      expect(() => prepared.stream(options)).toThrow('准备好的 LLM 调用只能派发一次。');
+      const prepared2 = await llm.prepareCall({ provider: 'm', model: 'model' });
+      expect(() => prepared2.stream({ ...options, model: 'other' })).toThrow(
+        '准备好的 LLM 调用配置在适配器派发前发生了变化。'
+      );
+      expect(() => llm.registration('missing')).toThrow('provider "missing" 未注册适配器。');
+      await expect(
+        llm.prepareCall({ provider: 'm', model: 'model', maxTokens: Number.NaN })
+      ).rejects.toThrow('准备好的 LLM 调用配置必须是可无损序列化的 JSON 对象。');
+      h9.replace([]);
+      for (const entry of calls) entry.dispose();
+    } finally {
+      await root.fiber.dispose();
+    }
+  });
+});
+
+describe('localized harness runtime tool messages', () => {
+  const makeTool = (overrides: Partial<ToolDefinition> & { name?: string } = {}): ToolDefinition =>
+    ({
+      name: 't',
+      description: 'd',
+      parameters: { type: 'object', properties: {} },
+      output: {
+        schema: { type: 'object', additionalProperties: true },
+        render: () => [{ type: 'text', text: 'ok' }]
+      },
+      sideEffect: 'none',
+      execute: async () => ({}),
+      ...overrides
+    }) as ToolDefinition;
+
+  it('localizes tool construction, scope and registration guards', async () => {
+    expect(() => new ToolExecutionError('m', 'c', [{ type: 'tool-call' } as never])).toThrow(
+      '工具失败内容无效。'
+    );
+    expect(() =>
+      defineTool({
+        name: 't',
+        description: 'd',
+        parameters: {},
+        output: { schema: { type: 'string' }, render: () => [] },
+        execute: async () => 'x',
+        timeoutMs: 0
+      })
+    ).toThrow('defineTool(t)：timeoutMs 必须是正有限数值。');
+    const root = new Context();
+    try {
+      await root.plugin(SystemPrompt, { includeHarnessIdentity: false });
+      await root.plugin(ToolRuntime);
+      const tools = root.get('tools') as ToolRuntime;
+      expect(() => tools.presentAs('ptc')).toThrow(
+        'keeco tools: 不支持 presentAs("ptc") —— 仅组合原生展示方式（见 docs/runtime/ADOPTION-MAP.md）。'
+      );
+      expect(() => tools.presentAs('native')).toThrow(
+        'tools.presentAs() 需要作用域上下文（agent.ctx）：上下文全局展示方式由 tools 行的 `mode` 配置字段指定。'
+      );
+      expect(() => tools.restrict({ allow: [] })).toThrow(
+        'tools.restrict() 需要作用域上下文（agent.ctx）：上下文全局限制会屏蔽所有智能体 —— 请改为对目标智能体禁用该工具。'
+      );
+      expect(() => tools.guardAvailability(async () => undefined)).toThrow('需要智能体作用域。');
+      const scope = createScope(root, {});
+      try {
+        const scoped = scope.ctx.get('tools') as ToolRuntime;
+        scoped.presentAs('native');
+        expect(() => scoped.presentAs('native')).toThrow(
+          'tools.presentAs("native") 与此作用域已声明的 "native" 冲突；一次组合只能选择一种展示方式。'
+        );
+        expect(() => scoped.restrict({})).toThrow(
+          'tools.restrict({}) 是空操作：请传入 `allow` 和/或 `deny`（空过滤器几乎总是空配置实体化导致的缺陷）。'
+        );
+        expect(scoped.guardAvailability(async () => undefined)).toBeTypeOf('function');
+      } finally {
+        await scope.dispose();
+      }
+      expect(() => tools.register(makeTool(), { x: 1 } as never)).toThrow(
+        '条件工具注册需要显式的宿主适配器。'
+      );
+      expect(() => tools.register(makeTool({ name: 'bad', parameters: [] as never }))).toThrow(
+        '工具 "bad" 必须声明 JSON 对象输入 schema。'
+      );
+      expect(() => tools.register(makeTool({ name: 'bad', output: undefined as never }))).toThrow(
+        '工具 "bad" 必须声明 output { schema, render, presentationMeta? }。'
+      );
+      expect(() => tools.register(makeTool({ name: 'bad', timeoutMs: 0 }))).toThrow(
+        '工具 "bad" 的 timeoutMs 必须是正有限数值。'
+      );
+      expect(() => tools.captureDispatchResult({} as never, {} as never)).toThrow(
+        '工具执行状态不可用。'
+      );
+      expect(() => tools.bindArguments({} as never, { a: 1 })).toThrow(
+        '工具参数已绑定到本次调用。'
+      );
+    } finally {
+      await root.fiber.dispose();
+    }
+  });
+
+  it('localizes tool execution, output projection, post-execute and approval failures', async () => {
+    const root = new Context();
+    try {
+      await root.plugin(SystemPrompt, { includeHarnessIdentity: false });
+      await root.plugin(ToolRuntime);
+      root.provide('approval', {
+        check: async () => ({ kind: 'allow' }) as never,
+        request: async () => 'unavailable'
+      });
+      const tools = root.get('tools') as ToolRuntime;
+      const signal = new AbortController().signal;
+      const run = (name: string, args: unknown = {}) =>
+        tools.execute({
+          callId: `c-${name}` as never,
+          name,
+          arguments: args,
+          signal
+        });
+      tools.register(makeTool({ name: 'plain' }));
+      const badArgs = await run('plain', { bad: undefined });
+      expect(badArgs).toMatchObject({
+        isError: true,
+        error: { message: '工具执行参数必须可无损 JSON 序列化。' }
+      });
+      tools.register(
+        makeTool({
+          name: 'bind',
+          prepare: async () => ({ bad: undefined })
+        })
+      );
+      const bound = await run('bind');
+      expect(bound).toMatchObject({
+        isError: true,
+        error: { message: '准备好的参数必须是可无损序列化的 JSON。' }
+      });
+      tools.register(
+        makeTool({
+          name: 'render-bad',
+          output: {
+            schema: { type: 'object', additionalProperties: true },
+            render: () => [{ type: 'text', text: () => '' }] as never
+          }
+        })
+      );
+      const renderBad = await run('render-bad');
+      expect(renderBad.isError).toBe(true);
+      if (renderBad.isError)
+        expect(renderBad.error.message).toContain('output.render 返回了不可无损序列化的 JSON。');
+      tools.register(
+        makeTool({
+          name: 'meta-bad',
+          output: {
+            schema: { type: 'object', additionalProperties: true },
+            render: () => [{ type: 'text', text: 'ok' }],
+            presentationMeta: () => ({ bad: undefined }) as never
+          }
+        })
+      );
+      const metaBad = await run('meta-bad');
+      expect(metaBad.isError).toBe(true);
+      if (metaBad.isError)
+        expect(metaBad.error.message).toContain(
+          'output.presentationMeta 返回了不可无损序列化的 JSON。'
+        );
+      tools.register(
+        makeTool({
+          name: 'value-bad',
+          execute: async () => ({ bad: undefined })
+        })
+      );
+      const valueBad = await run('value-bad');
+      expect(valueBad.isError).toBe(true);
+      if (valueBad.isError) expect(valueBad.error.message).toContain('值不是可无损序列化的 JSON。');
+      tools.register(makeTool({ name: 'post' }));
+      const offPost = root.on(
+        'tools/post-execute',
+        async () =>
+          ({
+            kind: 'accept',
+            content: [],
+            value: 1
+          }) as never
+      );
+      const postBad = await run('post');
+      expect(postBad.isError).toBe(true);
+      if (postBad.isError)
+        expect(postBad.error.message).toContain(
+          'tools/post-execute 的 accept 决定不能同时替换 value 与 content。'
+        );
+      offPost();
+      tools.register(
+        makeTool({
+          name: 'post-fail',
+          execute: async () => {
+            throw new Error('boom');
+          }
+        })
+      );
+      const offPostFail = root.on(
+        'tools/post-execute',
+        async () =>
+          ({
+            kind: 'accept',
+            value: 1
+          }) as never
+      );
+      const postFail = await run('post-fail');
+      expect(postFail.isError).toBe(true);
+      if (postFail.isError)
+        expect(postFail.error.message).toContain('tools/post-execute 不能替换失败结果的值。');
+      offPostFail();
+      tools.register(makeTool({ name: 'ask' }));
+      const offAsk = root.on('tools/pre-execute', async () => ({ kind: 'ask' }) as never);
+      const askNoAgent = await run('ask');
+      expect(askNoAgent).toMatchObject({
+        isError: true,
+        error: { message: '工具 "ask" 需要审批，但本次调用没有可路由的智能体。' }
+      });
+      const { host, generation } = await preparedGeneration('pub-localized-tools');
+      closers.push(() => host.close());
+      const ctx = generation.internalContext();
+      ctx.provide('approval', {
+        check: async () => ({ kind: 'allow' }) as never,
+        request: async () => 'unavailable'
+      });
+      const agents = ctx.get('agents') as AgentRegistry;
+      const handle = await agents.create({ sessionId: SessionId('localized-ask') });
+      closers.push(() => handle.dispose());
+      const askTools = ctx.get('tools') as ToolRuntime;
+      const offGenAsk = ctx.on('tools/pre-execute', async () => ({ kind: 'ask' }) as never);
+      askTools.register(makeTool({ name: 'ask2' }));
+      const askUnavailable = await askTools.execute({
+        callId: 'c-ask2' as never,
+        name: 'ask2',
+        arguments: {},
+        signal,
+        agent: handle.agent
+      });
+      expect(askUnavailable).toMatchObject({
+        isError: true,
+        error: { message: '工具 "ask2" 需要审批，但没有可用的审批通道。' }
+      });
+      offGenAsk();
+      offAsk();
+    } finally {
+      await root.fiber.dispose();
+    }
+  });
+});
+
+describe('localized harness runtime agent messages', () => {
+  it('localizes projection schemas and persisted inbox folds', () => {
+    expect(() => turnBoundaryProjectionDefinition.stateSchema(null)).toThrow(
+      'turnBoundary state 必须是对象。'
+    );
+    expect(() =>
+      turnBoundaryProjectionDefinition.stateSchema({
+        openTurnStartSeq: 'x',
+        lastStepStartSeq: null,
+        lastStepBoundary: null,
+        lastTurn: 0
+      })
+    ).toThrow('turnBoundary openTurnStartSeq 必须是非负安全整数或 null。');
+    expect(() =>
+      turnBoundaryProjectionDefinition.stateSchema({
+        openTurnStartSeq: null,
+        lastStepStartSeq: null,
+        lastStepBoundary: null,
+        lastTurn: -1
+      })
+    ).toThrow('turnBoundary lastTurn 必须是非负安全整数。');
+    expect(() =>
+      turnBoundaryProjectionDefinition.stateSchema({
+        openTurnStartSeq: null,
+        lastStepStartSeq: null,
+        lastStepBoundary: 5,
+        lastTurn: 0
+      })
+    ).toThrow('turnBoundary lastStepBoundary 必须是对象或 null。');
+    expect(() =>
+      turnBoundaryProjectionDefinition.stateSchema({
+        openTurnStartSeq: null,
+        lastStepStartSeq: null,
+        lastStepBoundary: { kind: 'x', seq: 0 },
+        lastTurn: 0
+      })
+    ).toThrow('turnBoundary lastStepBoundary.kind 必须是 "start" 或 "end"。');
+    expect(() =>
+      turnBoundaryProjectionDefinition.stateSchema({
+        openTurnStartSeq: null,
+        lastStepStartSeq: null,
+        lastStepBoundary: { kind: 'start', seq: -1 },
+        lastTurn: 0
+      })
+    ).toThrow('turnBoundary lastStepBoundary.seq 必须是非负安全整数或 null。');
+    expect(() => inboxProjectionDefinition.stateSchema(null)).toThrow('inbox state 必须是对象。');
+    expect(() => inboxProjectionDefinition.stateSchema({ 'next-turn': [] })).toThrow(
+      'inbox "next-step" 必须是数组。'
+    );
+    expect(() =>
+      inboxProjectionDefinition.apply({ 'next-turn': [], 'next-step': [] }, {
+        type: 'agent/inbox/spliced',
+        seq: 1,
+        data: { target: 'next-turn', start: 99, removedCount: 0, inserted: [] }
+      } as never)
+    ).toThrow('会话序号 1 的持久化 inbox splice 无效。');
+    const message = createUserMessage({
+      content: [{ type: 'text', text: 'x' }],
+      source: { kind: 'user' }
+    });
+    expect(() =>
+      inboxProjectionDefinition.apply({ 'next-turn': [message], 'next-step': [] }, {
+        type: 'agent/inbox/spliced',
+        seq: 1,
+        data: { target: 'next-turn', start: 1, removedCount: 0, inserted: [message] }
+      } as never)
+    ).toThrow('会话序号 1 的持久化 inbox splice 无效。');
+  });
+
+  it('localizes AgentLoop config validation and agent lifecycle failures', async () => {
+    const { host, generation } = await preparedGeneration('pub-localized-agent');
+    closers.push(() => host.close());
+    const ctx = generation.internalContext();
+    await expect(
+      ctx.isolate('agentLoop').plugin(AgentLoop, {
+        maxParallelToolCalls: 1,
+        agents: [{ id: 'a', sessionId: SessionId('s'), resumeSessionId: SessionId('r') }]
+      })
+    ).rejects.toThrow('智能体 "a"：sessionId 与 resumeSessionId 不能同时设置。');
+    await expect(
+      ctx.isolate('agentLoop').plugin(AgentLoop, {
+        maxParallelToolCalls: 1,
+        agents: [
+          { id: 'a', sessionId: SessionId('s') },
+          { id: 'b', sessionId: SessionId('s') }
+        ]
+      })
+    ).rejects.toThrow('智能体 "a" 与 "b" 使用了重复的精确会话身份 "s"。');
+    const agents = ctx.get('agents') as AgentRegistry;
+    await expect(
+      agents.create({
+        sessionId: SessionId('localized-bad-options'),
+        agentOptions: { maxTokens: 0 }
+      })
+    ).rejects.toThrow('agent maxTokens 必须是正安全整数。');
+    await expect(
+      agents.create({
+        sessionId: SessionId('localized-aborted'),
+        signal: AbortSignal.abort('why')
+      })
+    ).rejects.toThrow('智能体 "localized-aborted" 创建中止。');
+    await expect(
+      agents.resume({ resumeSessionId: SessionId('localized-missing') })
+    ).rejects.toThrow('无法恢复：未配置会话持久化（请加载会话持久化后端）。');
+  });
+});
+
+describe('localized model adapter messages', () => {
+  it('localizes embedding response validation and client failures', async () => {
+    expect(() => validateEmbeddingResponse({ model: 'm', data: [] }, { input: 'x' })).toThrow(
+      '嵌入响应结构无效。'
+    );
+    expect(() =>
+      validateEmbeddingResponse(
+        { model: 'm', data: [{ index: 5, embedding: [1] }] },
+        { input: 'x' }
+      )
+    ).toThrow('嵌入响应索引与输入不匹配。');
+    expect(() =>
+      validateEmbeddingResponse(
+        { model: 'm', data: [{ index: 0, embedding: '***' }] },
+        { input: 'x', encoding_format: 'base64' }
+      )
+    ).toThrow('嵌入向量 base64 无效。');
+    expect(() =>
+      validateEmbeddingResponse(
+        { model: 'm', data: [{ index: 0, embedding: 'AAA=' }] },
+        { input: 'x', encoding_format: 'base64' }
+      )
+    ).toThrow('嵌入向量字节长度无效。');
+    expect(() =>
+      validateEmbeddingResponse(
+        { model: 'm', data: [{ index: 0, embedding: 'abc' }] },
+        { input: 'x', encoding_format: 'float' }
+      )
+    ).toThrow('嵌入向量编码无效。');
+    expect(() =>
+      validateEmbeddingResponse(
+        { model: 'm', data: [{ index: 0, embedding: [1, 'x'] }] },
+        { input: 'x' }
+      )
+    ).toThrow('嵌入向量维度或数值无效。');
+    expect(() =>
+      validateEmbeddingResponse(
+        {
+          model: 'm',
+          data: [{ index: 0, embedding: [1] }],
+          usage: { prompt_tokens: -1, total_tokens: 0 }
+        },
+        { input: 'x' }
+      )
+    ).toThrow('嵌入用量无效。');
+    const client = createEmbeddingClient(
+      async () => ({
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+        body: new Response('<html>').body!
+      }),
+      { tenantId: 't', userId: 'u', modelIdentifier: 'm' }
+    );
+    await expect(client.embed({ input: 'x' })).rejects.toThrow('嵌入响应不是有效的 JSON。');
+  });
+
+  it('localizes multimodal embedding and output budget guards', () => {
+    expect(() =>
+      prepareMultimodalEmbeddingRequest(
+        { protocol: 'multimodal.embeddings', body: new FormData() } as never,
+        'jina.embeddings',
+        'm'
+      )
+    ).toThrow('不支持的嵌入协议。');
+    expect(() =>
+      prepareMultimodalEmbeddingRequest(
+        {
+          protocol: 'multimodal.embeddings',
+          body: {
+            model: 'm',
+            input: [{ type: 'text', text: 'a' }],
+            task: 'retrieval.query'
+          }
+        } as never,
+        'llamacpp.embeddings',
+        'm'
+      )
+    ).toThrow('该提供方不支持嵌入任务选择。');
+    expect(() => resolveOutputAllowance(null, 0)).toThrow('请求输出额度无效。');
+    expect(() => resolveOutputAllowance(0)).toThrow('模型输出容量无效。');
+  });
+
+  it('localizes protocol translation and video task guards', async () => {
+    expect(() =>
+      translateProtocolRequest(
+        { protocol: 'anthropic.messages', body: new FormData() } as never,
+        'openai.chat',
+        'm'
+      )
+    ).toThrow('此请求需要原生协议路由。');
+    const result = (body: unknown) => ({
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+      body: new Response(JSON.stringify(body)).body!
+    });
+    await expect(
+      translateProtocolResult(
+        result({ choices: [{ message: { role: 'assistant', content: 'x' } }] }),
+        'openai.chat',
+        { protocol: 'anthropic.messages', body: { model: 'm', messages: [] } } as never,
+        'm'
+      )
+    ).rejects.toThrow('转换后的模型响应无效。');
+    await expect(
+      translateProtocolResult(
+        result({
+          choices: [
+            {
+              message: { role: 'assistant', content: 'x', refusal: 'yes' },
+              finish_reason: 'stop'
+            }
+          ]
+        }),
+        'openai.chat',
+        { protocol: 'anthropic.messages', body: { model: 'm', messages: [] } } as never,
+        'm'
+      )
+    ).rejects.toThrow('模型提供方拒绝了该请求。');
+    await expect(
+      translateProtocolResult(
+        result({
+          choices: [
+            {
+              message: { role: 'assistant', content: 'x' },
+              finish_reason: 'content_filter'
+            }
+          ]
+        }),
+        'openai.chat',
+        { protocol: 'anthropic.messages', body: { model: 'm', messages: [] } } as never,
+        'm'
+      )
+    ).rejects.toThrow('模型提供方拒绝了该请求。');
+    await expect(
+      translateProtocolResult(
+        result({ status: 'incomplete', output: [] }),
+        'openai.responses',
+        { protocol: 'anthropic.messages', body: { model: 'm', messages: [] } } as never,
+        'm'
+      )
+    ).rejects.toThrow('模型提供方响应未完成。');
+    await expect(
+      translateProtocolResult(
+        {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+          body: new Response(new Uint8Array(17 * 1024 * 1024)).body!
+        },
+        'openai.chat',
+        { protocol: 'anthropic.messages', body: { model: 'm', messages: [] } } as never,
+        'm'
+      )
+    ).rejects.toThrow('模型响应超出大小上限。');
+    const sse = translateProtocolResult(
+      {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+        body: new Response('data: {"choices":[{"delta":{"content":"hi"}}]}\n\ndata: [DONE]\n\n')
+          .body!
+      },
+      'openai.chat',
+      { protocol: 'anthropic.messages', body: { model: 'm', stream: true } } as never,
+      'm'
+    );
+    const translated = await sse;
+    await expect(new Response(translated.body).text()).rejects.toThrow('模型流在完成前中断。');
+    expect(() => validateVideoInput({})).toThrow('视频输入无效或提供方参数不受支持。');
+    expect(() => videoTaskPath('runway.video', 'bad id')).toThrow('视频任务身份无效。');
+    expect(() => parseVideoObservation('runway.video', { id: 'ok' })).toThrow('缺少视频任务状态。');
+    expect(() =>
+      parseVideoObservation('runway.video', { id: 'a', status: 'running' }, 'b')
+    ).toThrow('视频任务身份不匹配。');
+    expect(() => parseVideoObservation('runway.video', { id: 'ok', status: 'succeeded' })).toThrow(
+      '缺少视频结果。'
+    );
+    expect(() =>
+      parseVideoObservation('runway.video', {
+        id: 'ok',
+        status: 'succeeded',
+        output: ['http://x']
+      })
+    ).toThrow('视频结果 URL 不安全。');
+    expect(() =>
+      parseVideoObservation('runway.video', {
+        id: 'ok',
+        status: 'succeeded',
+        output: ['not a url']
+      })
+    ).toThrow('视频结果无效。');
   });
 });
 

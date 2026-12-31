@@ -667,7 +667,7 @@ function checkValue(schema: Record<string, unknown>, value: unknown, path: strin
         if (frame.childIndex < frame.children.length) {
           const child = frame.children[frame.childIndex];
           /* v8 ignore next -- childIndex is bounded by children.length. */
-          if (child === undefined) throw new Error('missing schema-value child frame');
+          if (child === undefined) throw new Error('缺少 schema-value 子帧。');
           frame.childIndex++;
           frames.push(valueFrame(child.node, child.value, child.path));
           continue;
@@ -1785,7 +1785,7 @@ export class ToolExecutionError extends HarnessError {
   constructor(message: string, code: string, content: ContentBlock[]) {
     super(message, code);
     if (content.some((block) => !['text', 'image', 'file'].includes(block.type)))
-      throw new TypeError('invalid tool failure content');
+      throw new TypeError('工具失败内容无效。');
     failureContent.set(this, materializePresentation(content) as unknown as ContentBlock[]);
   }
 }
@@ -1990,7 +1990,7 @@ function snapshotProjection(toolName: string, projector: string, candidate: unkn
   try {
     const detached = snapshotJsonValue(candidate);
     if (detached === undefined)
-      throw new ToolOutputError(toolName, [`output.${projector} returned non-lossless JSON`]);
+      throw new ToolOutputError(toolName, [`output.${projector} 返回了不可无损序列化的 JSON。`]);
     return detached;
   } catch (error) {
     if (error instanceof ToolOutputError) throw error;
@@ -2002,11 +2002,12 @@ function snapshotProjection(toolName: string, projector: string, candidate: unkn
 function snapshotToolValue(toolName: string, candidate: unknown): JsonValue {
   try {
     const detached = snapshotJsonValue(candidate);
-    if (detached === undefined) throw new ToolOutputError(toolName, ['value is not lossless JSON']);
+    if (detached === undefined)
+      throw new ToolOutputError(toolName, ['值不是可无损序列化的 JSON。']);
     return detached;
   } catch (error) {
     if (error instanceof ToolOutputError) throw error;
-    throw new ToolOutputError(toolName, [`value snapshot failed: ${errorMessage(error)}`]);
+    throw new ToolOutputError(toolName, [`值快照失败：${errorMessage(error)}`]);
   }
 }
 
@@ -2052,8 +2053,7 @@ function failureMessageFromContent(content: ContentBlock[]): string {
 /** Snapshot and freeze one durable tool-result projection or reject lossy data. */
 function materializePresentation(candidate: unknown): JsonValue {
   const detached = snapshotJsonValue(candidate);
-  if (detached === undefined)
-    throw new TypeError('tool result must be losslessly JSON-serializable');
+  if (detached === undefined) throw new TypeError('工具结果必须可无损 JSON 序列化。');
   return deepFreeze(detached) as JsonValue;
 }
 
@@ -2270,13 +2270,13 @@ export class ToolRuntime extends Service {
   presentAs(mode: ToolPresentationMode): () => void {
     if (mode !== 'native')
       throw new Error(
-        `keeco tools: presentAs("${mode}") is not supported — only the native presentation is composed ` +
-          '(see docs/runtime/ADOPTION-MAP.md).'
+        `keeco tools: 不支持 presentAs("${mode}") —— 仅组合原生展示方式` +
+          '（见 docs/runtime/ADOPTION-MAP.md）。'
       );
     const ctx = this.ctx;
     if (scopeOf(ctx) === undefined)
       throw new Error(
-        'tools.presentAs() requires a scoped context (agent.ctx): a context-global presentation is the `mode` config field on the tools row'
+        'tools.presentAs() 需要作用域上下文（agent.ctx）：上下文全局展示方式由 tools 行的 `mode` 配置字段指定。'
       );
     return ctx.effect(
       function* (this: ToolRuntime) {
@@ -2285,7 +2285,7 @@ export class ToolRuntime extends Service {
           (layer) => {
             if (layer.mode !== undefined)
               throw new Error(
-                `tools.presentAs("${mode}") conflicts with "${layer.mode}" already declared for this scope; one composition selects one presentation`
+                `tools.presentAs("${mode}") 与此作用域已声明的 "${layer.mode}" 冲突；一次组合只能选择一种展示方式。`
               );
             layer.mode = mode;
             return () => {
@@ -2323,7 +2323,7 @@ export class ToolRuntime extends Service {
     presentation?: Pick<ToolOutputDefinition, 'presentationMeta'>
   ): () => void {
     const tool = declaredTool(this.ctx.fiber, id);
-    if (typeof handler !== 'function') throw new TypeError('A tool binding requires a handler');
+    if (typeof handler !== 'function') throw new TypeError('工具绑定需要提供处理函数。');
     assertSupportedJsonSchema(tool.output);
     return this.register({
       name: tool.id,
@@ -2356,7 +2356,7 @@ export class ToolRuntime extends Service {
       options !== undefined &&
       (options === null || typeof options !== 'object' || Object.keys(options).length)
     )
-      throw new TypeError('Conditional tool registration requires an explicit host adapter');
+      throw new TypeError('条件工具注册需要显式的宿主适配器。');
     const name = definition.name;
     // Native/MCP inputs retain their full JSON Schema (including Zod bounds,
     // references and unions). The limited output/defineTool DSL is not their
@@ -2368,7 +2368,7 @@ export class ToolRuntime extends Service {
     }: Pick<ToolSchema, 'parameters' | 'description'>) => {
       const inputSchema = snapshotJsonValue(parameters);
       if (!isPlainJsonRecord(inputSchema))
-        throw new TypeError(`tool "${name}" must declare a JSON object input schema`);
+        throw new TypeError(`工具 "${name}" 必须声明 JSON 对象输入 schema。`);
       // The validator annotates schemas during reference resolution.
       const validator = new Validator(
         snapshotJsonValue(inputSchema) as InputJsonSchema,
@@ -2391,13 +2391,11 @@ export class ToolRuntime extends Service {
       (output.observation !== undefined && typeof output.observation !== 'function') ||
       (output.presentationMeta !== undefined && typeof output.presentationMeta !== 'function')
     )
-      throw new TypeError(
-        `tool "${name}" must declare output { schema, render, presentationMeta? }`
-      );
+      throw new TypeError(`工具 "${name}" 必须声明 output { schema, render, presentationMeta? }。`);
     assertSupportedJsonSchema(output.schema);
     const timeoutMs = definition.timeoutMs;
     if (timeoutMs !== undefined && (!Number.isFinite(timeoutMs) || timeoutMs <= 0))
-      throw new TypeError(`tool "${name}" timeoutMs must be a positive finite number`);
+      throw new TypeError(`工具 "${name}" 的 timeoutMs 必须是正有限数值。`);
     const owner = this.ctx.fiber;
     const origin = pluginContractOf(owner);
     let activity = definition.activity;
@@ -2462,13 +2460,13 @@ export class ToolRuntime extends Service {
     const scope = scopeOf(this.ctx);
     if (scope === undefined)
       throw new Error(
-        'tools.restrict() requires a scoped context (agent.ctx): a context-global restriction would mask every agent — deny the tool for the intended agent instead'
+        'tools.restrict() 需要作用域上下文（agent.ctx）：上下文全局限制会屏蔽所有智能体 —— 请改为对目标智能体禁用该工具。'
       );
     const allow = filter.allow;
     const deny = filter.deny;
     if (allow === undefined && deny === undefined)
       throw new Error(
-        'tools.restrict({}) is a no-op: pass `allow` and/or `deny` (an empty filter is almost always a materialized-empty-config bug)'
+        'tools.restrict({}) 是空操作：请传入 `allow` 和/或 `deny`（空过滤器几乎总是空配置实体化导致的缺陷）。'
       );
     const compiled: CompiledRestriction = {
       ...(allow !== undefined ? { allow: new Set(allow) } : {}),
@@ -2507,7 +2505,7 @@ export class ToolRuntime extends Service {
   /** A hidden tool must not expose its schema through argument errors, even
    * when a pre-execute listener short-circuits the normal waterfall. */
   guardAvailability(guard: ToolAvailabilityGuard): () => void {
-    if (scopeOf(this.ctx) === undefined) throw new Error('agent scope required');
+    if (scopeOf(this.ctx) === undefined) throw new Error('需要智能体作用域。');
     return this.layers.effect(this.ctx, (layer) => layer.availability.append(guard), {
       label: 'tools.guardAvailability()',
       notify: false
@@ -2675,10 +2673,9 @@ export class ToolRuntime extends Service {
    * has seen can change, so an approval always covers what runs.
    */
   bindArguments(exec: Readonly<ToolExecution>, prepared: unknown): void {
-    if (!this.unboundArguments.delete(exec))
-      throw new Error('tool arguments are already bound to this call');
+    if (!this.unboundArguments.delete(exec)) throw new Error('工具参数已绑定到本次调用。');
     const value = snapshotJsonValue(prepared);
-    if (value === undefined) throw new TypeError('prepared arguments must be lossless JSON');
+    if (value === undefined) throw new TypeError('准备好的参数必须是可无损序列化的 JSON。');
     if (deepEqualJson(value, exec.arguments)) return;
     this.requestedArguments.set(exec.token, exec.arguments);
     (exec as { arguments: unknown }).arguments = deepFreeze(value);
@@ -2688,12 +2685,12 @@ export class ToolRuntime extends Service {
    * receipt. This is pre-post-policy data, never a final model projection. */
   captureDispatchResult(exec: ToolRunContext, result: ToolExecutionResult): ToolExecutionResult {
     const deferred = this.deferredContexts.get(exec);
-    if (deferred === undefined) throw new Error('tool execution state is unavailable');
+    if (deferred === undefined) throw new Error('工具执行状态不可用。');
     const contexts = new Map<string, UserMessage>();
     for (const context of [...deferred, ...(result.additionalContexts ?? [])]) {
       const previous = contexts.get(context.id);
       if (previous && !deepEqualJson(previous, context))
-        throw new Error('tool deferred context identity conflict');
+        throw new Error('工具延后上下文身份冲突。');
       contexts.set(context.id, context);
     }
     const captured = this.materializeFinalResult({
@@ -2738,7 +2735,7 @@ export class ToolRuntime extends Service {
     const { schema: parameters, description } = this.inputFor(definition, scope)!;
     const detached = detachParameters ? snapshotJsonValue(parameters) : parameters;
     if (detached === undefined)
-      throw new Error(`tool "${name}" parameters must be lossless JSON before schema projection`);
+      throw new Error(`工具 "${name}" 参数在 schema 投影前必须是可无损序列化的 JSON。`);
     return {
       name,
       description,
@@ -2871,8 +2868,7 @@ export class ToolRuntime extends Service {
     let rejectedArguments: unknown;
     try {
       const detached = snapshotJsonValue(exec.arguments);
-      if (detached === undefined)
-        throw new TypeError('tool execution arguments must be losslessly JSON-serializable');
+      if (detached === undefined) throw new TypeError('工具执行参数必须可无损 JSON 序列化。');
       // A schema refusal still needs the exact, detached invocation in its durable receipt.
       // Otherwise a later Session cannot authenticate the failed call's history.
       rejectedArguments = deepFreeze(detached);
@@ -2881,7 +2877,7 @@ export class ToolRuntime extends Service {
         ? coerceJsonSchemaValue(registeredInput.schema, detached)
         : detached;
       if (visible) {
-        if (!registeredInput) throw new TypeError('tool input validator unavailable');
+        if (!registeredInput) throw new TypeError('工具输入校验器不可用。');
         const result = registeredInput.validator.validate(argumentsValue);
         const violations = result.valid
           ? []
@@ -3128,8 +3124,7 @@ export class ToolRuntime extends Service {
   private callerCancelled(exec: ToolRunContext): boolean {
     const state = this.cancellationStates.get(exec);
     /* v8 ignore next -- only registry-minted executions reach the staged scheduler methods */
-    if (state === undefined)
-      throw new Error('tool registry scheduler invariant violated: missing cancellation state');
+    if (state === undefined) throw new Error('工具注册表调度器不变量被破坏：缺少取消状态。');
     return state.callerSignal.aborted;
   }
 
@@ -3140,8 +3135,7 @@ export class ToolRuntime extends Service {
   ): ToolExecutionResult {
     const state = this.cancellationStates.get(exec);
     /* v8 ignore next -- only registry-minted executions reach the staged scheduler methods */
-    if (state === undefined)
-      throw new Error('tool registry scheduler invariant violated: missing cancellation state');
+    if (state === undefined) throw new Error('工具注册表调度器不变量被破坏：缺少取消状态。');
     return state.bodyInvoked ? toolAbortedResult(prior) : toolAbortedBeforeDispatchResult(prior);
   }
 
@@ -3153,8 +3147,7 @@ export class ToolRuntime extends Service {
   private async dispatchToolBody(exec: ToolRunContext): Promise<ToolExecutionResult> {
     const state = this.cancellationStates.get(exec);
     /* v8 ignore next -- only registry-minted executions reach the staged scheduler methods */
-    if (state === undefined)
-      throw new Error('tool registry scheduler invariant violated: missing cancellation state');
+    if (state === undefined) throw new Error('工具注册表调度器不变量被破坏：缺少取消状态。');
     const wrapperSignal = exec.signal;
     const fused = fuseToolSignals(state.callerSignal, wrapperSignal);
     const signal = fused.signal;
@@ -3412,7 +3405,7 @@ export class ToolRuntime extends Service {
       return {
         decision: {
           kind: 'deny',
-          reason: ask.reason ?? `tool "${exec.name}" requires approval (not yet supported)`
+          reason: ask.reason ?? `工具 "${exec.name}" 需要审批（暂不支持）。`
         },
         approvalCancelled: false
       };
@@ -3420,7 +3413,7 @@ export class ToolRuntime extends Service {
       return {
         decision: {
           kind: 'deny',
-          reason: `tool "${exec.name}" requires approval, but the call has no agent to route it through`
+          reason: `工具 "${exec.name}" 需要审批，但本次调用没有可路由的智能体。`
         },
         approvalCancelled: false
       };
@@ -3533,7 +3526,7 @@ export class ToolRuntime extends Service {
         return {
           decision: {
             kind: 'deny',
-            reason: `tool "${exec.name}" requires approval, but no approval channel is available`
+            reason: `工具 "${exec.name}" 需要审批，但没有可用的审批通道。`
           },
           approvalCancelled: false
         };
@@ -3575,13 +3568,10 @@ export class ToolRuntime extends Service {
       });
     }
     if (Object.hasOwn(decision, 'content') && Object.hasOwn(decision, 'value'))
-      throw new TypeError(
-        'tools/post-execute accept decision cannot replace both value and content'
-      );
+      throw new TypeError('tools/post-execute 的 accept 决定不能同时替换 value 与 content。');
     const additionalContexts = [...(result.additionalContexts ?? []), ...decisionContexts];
     if (Object.hasOwn(decision, 'value')) {
-      if (result.isError)
-        throw new TypeError('tools/post-execute cannot replace the value of a failed result');
+      if (result.isError) throw new TypeError('tools/post-execute 不能替换失败结果的值。');
       const tool = this.resolveFor(exec);
       if (tool === undefined) throw new ToolNotFoundError(exec.name);
       const replaced = this.createSuccessResult(exec, tool, decision.value, result.verification);
@@ -4275,7 +4265,7 @@ export function defineTool<const S extends ParameterSchemaSpec, const O extends 
     options.timeoutMs !== undefined &&
     (!Number.isFinite(options.timeoutMs) || options.timeoutMs <= 0)
   )
-    throw new Error(`defineTool(${options.name}): timeoutMs must be a positive finite number`);
+    throw new Error(`defineTool(${options.name})：timeoutMs 必须是正有限数值。`);
   const parameters = parameterSchemaSpecToJsonSchema(options.parameters);
   const outputSchema = valueSchemaSpecToJsonSchema(options.output.schema);
   const validate = (args: unknown): string[] => validateJsonSchemaValue(parameters, args, '');

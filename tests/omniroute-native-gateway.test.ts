@@ -565,7 +565,7 @@ describe('native OmniRoute core integration', () => {
         'openai.chat',
         'model'
       )
-    ).toThrow(/native protocol/);
+    ).toThrow('此请求需要原生协议路由。');
   });
 
   it('does not fallback after a partial stream or treat missing terminal events as success', async () => {

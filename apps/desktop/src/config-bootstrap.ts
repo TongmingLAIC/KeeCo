@@ -79,7 +79,7 @@ export function parseDesktopArgs(argv: readonly string[]): DesktopArgs {
         break;
       case '--dev-browser':
         if (inlineValue !== 'open' && inlineValue !== 'resume')
-          throw new DesktopBootstrapError('desktop_arg_invalid', 'Invalid browser launch option.');
+          throw new DesktopBootstrapError('desktop_arg_invalid', '浏览器启动选项无效。');
         parsed.devBrowser = inlineValue;
         break;
       case '--with-desktop-window':

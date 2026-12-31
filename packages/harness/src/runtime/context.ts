@@ -260,13 +260,11 @@ function validateToolOrder(toolOrder: string[] | undefined): string[] | undefine
   if (toolOrder === undefined || toolOrder.length === 0) return undefined;
   const seen = new Set<string>();
   for (const name of toolOrder) {
-    if (seen.has(name)) throw new Error(`toolOrder lists "${name}" more than once`);
+    if (seen.has(name)) throw new Error(`toolOrder 多次列出 "${name}"。`);
     seen.add(name);
   }
   if (!seen.has(TOOL_ORDER_REST))
-    throw new Error(
-      `toolOrder must contain the "${TOOL_ORDER_REST}" rest entry (where unlisted tools are inserted)`
-    );
+    throw new Error(`toolOrder 必须包含 "${TOOL_ORDER_REST}" 兜底项（未列出的工具插入于此）。`);
   return toolOrder;
 }
 
@@ -314,16 +312,14 @@ function orderTools(
   knownNames: Set<string>
 ): ToolSchema[] {
   if (tools.some((tool) => tool.name === TOOL_ORDER_REST))
-    throw new Error(
-      `tool provider returned reserved tool name "${TOOL_ORDER_REST}" (reserved for toolOrder's rest entry)`
-    );
+    throw new Error(`工具提供方返回了保留工具名 "${TOOL_ORDER_REST}"（保留给 toolOrder 兜底项）。`);
   if (toolOrder === undefined) return tools.sort(compareToolNames);
   const unknown = toolOrder.filter((name) => name !== TOOL_ORDER_REST && !knownNames.has(name));
   if (unknown.length > 0)
     throw new Error(
-      `toolOrder lists unregistered tool${unknown.length > 1 ? 's' : ''} ${unknown
+      `toolOrder 列出了未注册工具 ${unknown
         .map((name) => `"${name}"`)
-        .join(', ')}; known tools: ${[...knownNames].sort().join(', ') || '(none)'}`
+        .join(', ')}；已知工具：${[...knownNames].sort().join(', ') || '（无）'}`
     );
   const listed = new Set(toolOrder);
   const rest = tools.filter((tool) => !listed.has(tool.name)).sort(compareToolNames);
@@ -354,7 +350,7 @@ function detachToolParameters(
 ): Record<string, unknown> {
   const detached = snapshotJsonValue(parameters);
   if (detached === undefined || typeof detached !== 'object' || Array.isArray(detached))
-    throw new Error(`tool "${name}" parameters must be a lossless JSON object before assembly`);
+    throw new Error(`工具 "${name}" 参数在组装前必须是可无损序列化的 JSON 对象。`);
   return detached as Record<string, unknown>;
 }
 
@@ -436,7 +432,7 @@ function interpolate(
     if (group === null) {
       if (text.indexOf('}}', open + 2) >= 0)
         throw new Error(
-          `malformed prompt variable reference at "${text.slice(open, open + 16)}…" in ${kind} "${input.name}" (references are complete simple {{name}} groups)`
+          `${kind} "${input.name}" 中的提示变量引用格式错误："${text.slice(open, open + 16)}…"（引用必须是完整的简单 {{name}} 组）。`
         );
       result += text.slice(last, open + 2);
       last = open + 2;
@@ -445,21 +441,19 @@ function interpolate(
     const name = group[0].slice(2, -2);
     if (!VARIABLE_NAME.test(name))
       throw new Error(
-        `malformed prompt variable reference "{{${name}}}" in ${kind} "${input.name}" (variable names match ${String(VARIABLE_NAME)})`
+        `${kind} "${input.name}" 中的提示变量引用格式错误："{{${name}}}"（变量名需匹配 ${String(VARIABLE_NAME)}）。`
       );
     if (!Object.hasOwn(variables, name)) {
       const known = Object.keys(variables);
       throw new Error(
-        `unknown prompt variable "{{${name}}}" in ${kind} "${input.name}"; registered variables: ${
-          known.length > 0 ? known.join(', ') : '(none)'
+        `${kind} "${input.name}" 中的提示变量未知："{{${name}}}"；已注册变量：${
+          known.length > 0 ? known.join(', ') : '（无）'
         }`
       );
     }
     const value = variables[name];
     if (value === undefined)
-      throw new Error(
-        `prompt variable "{{${name}}}" has no value for this assembly (${kind} "${input.name}")`
-      );
+      throw new Error(`提示变量 "{{${name}}}" 在本次组装中没有值（${kind} "${input.name}"）。`);
     result += text.slice(last, open) + value;
     last = open + group[0].length;
   }
@@ -484,7 +478,7 @@ class PromptLayer {
       (name) =>
         new Error(
           scope === undefined
-            ? `prompt section "${name}" is already registered (for a per-agent override, register through that agent's \`agent.ctx\` instead)`
+            ? `提示分段 "${name}" 已注册（如需按智能体覆盖，请通过该智能体的 \`agent.ctx\` 注册）。`
             : `prompt section "${name}" is already registered in this scope`
         )
     );
@@ -492,7 +486,7 @@ class PromptLayer {
       (name) =>
         new Error(
           scope === undefined
-            ? `prompt context "${name}" is already registered (for a per-agent override, register through that agent's \`agent.ctx\` instead)`
+            ? `提示上下文 "${name}" 已注册（如需按智能体覆盖，请通过该智能体的 \`agent.ctx\` 注册）。`
             : `prompt context "${name}" is already registered in this scope`
         )
     );
@@ -575,7 +569,7 @@ export class SystemPrompt extends Service {
    */
   section(section: PromptSection): () => void {
     if (!Number.isFinite(section.order))
-      throw new TypeError(`prompt section "${section.name}" order must be a finite number`);
+      throw new TypeError(`提示分段 "${section.name}" 的 order 必须是有限数值。`);
     return this.layers.effect(this.ctx, (layer) => layer.sections.insert(section.name, section), {
       label: 'systemPrompt.section()'
     });
@@ -607,7 +601,7 @@ export class SystemPrompt extends Service {
    */
   context(context: PromptContext): () => void {
     if (!Number.isFinite(context.order))
-      throw new TypeError(`prompt context "${context.name}" order must be a finite number`);
+      throw new TypeError(`提示上下文 "${context.name}" 的 order 必须是有限数值。`);
     return this.layers.effect(this.ctx, (layer) => layer.contexts.insert(context.name, context), {
       label: 'systemPrompt.context()'
     });
@@ -648,9 +642,7 @@ export class SystemPrompt extends Service {
    */
   variable(name: string, provider: (context: AssembleContext) => string | undefined): () => void {
     if (!VARIABLE_NAME.test(name))
-      throw new Error(
-        `invalid prompt variable name "${name}" (must match ${String(VARIABLE_NAME)})`
-      );
+      throw new Error(`提示变量名 "${name}" 无效（必须匹配 ${String(VARIABLE_NAME)}）。`);
     return this.layers.effect(this.ctx, (layer) => layer.variables.insert(name, provider), {
       label: 'systemPrompt.variable()'
     });
@@ -665,7 +657,7 @@ export class SystemPrompt extends Service {
       source.mode !== 'contributions' ||
       source.ctx.root.fiber === this.ctx.root.fiber
     )
-      throw new Error('Prompt contributions require a private contribution namespace and a host');
+      throw new Error('提示贡献需要私有贡献命名空间和宿主。');
     return this.layers.effect(
       this.ctx,
       (layer) => {
@@ -729,8 +721,7 @@ export class SystemPrompt extends Service {
         variable: new Set(layer.variables.keys())
       };
       const claim = (kind: keyof typeof names, name: string) => {
-        if (names[kind].has(name))
-          throw new Error(`prompt ${kind} "${name}" is already registered in this scope`);
+        if (names[kind].has(name)) throw new Error(`提示${kind} "${name}" 已在此作用域注册。`);
         names[kind].add(name);
       };
       for (const registration of layer.contributions.values()) {
@@ -741,7 +732,7 @@ export class SystemPrompt extends Service {
             source.ctx.root.fiber.uid === null ||
             source.ctx.fiber.uid === null
           )
-            throw new Error('Session prompt contribution withdrawn');
+            throw new Error('会话提示贡献已撤回。');
         };
         confirm();
         const {
@@ -808,7 +799,7 @@ export class SystemPrompt extends Service {
     const completeSections = sectionDefinitions.filter((section) => section.complete === true);
     if (completeSections.length > 1)
       throw new Error(
-        `multiple complete prompt sections are active: ${completeSections.map((section) => JSON.stringify(section.name)).join(', ')}`
+        `多个完整提示分段同时生效：${completeSections.map((section) => JSON.stringify(section.name)).join(', ')}。`
       );
     let completeSection: AssembledSection | undefined;
     const assembly: PromptAssembly = {

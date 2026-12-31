@@ -119,9 +119,7 @@ it('addresses private catalog routes without discovery, alternate adapters, or u
     expect(llm.listProviders()).toEqual([]);
     const prepared = await llm.prepareCall({ provider: id, model: 'private-model' });
     expect(prepared.config.provider).toBe(id);
-    expect(() => llm.registerAdapter([id], llm.registration(id).adapter)).toThrow(
-      /already registered/
-    );
+    expect(() => llm.registerAdapter([id], llm.registration(id).adapter)).toThrow(/已注册/);
     const chunks = [];
     for await (const chunk of prepared.stream({
       provider: id,
@@ -142,13 +140,13 @@ it('addresses private catalog routes without discovery, alternate adapters, or u
       routes: { 'catalog:shared': { name: 'Shared' } },
       clientFor: () => client
     });
-    expect(() => llm.registration(id)).toThrow(/no adapter registered/);
+    expect(() => llm.registration(id)).toThrow(/未注册适配器/);
     expect(llm.listProviders()).toEqual([{ id: 'catalog:shared', name: 'Shared' }]);
     bootstrap.updateCatalogRoutes(registration);
     expect(llm.registration(id).provider).toEqual({ id, name: id });
     expect(llm.listProviders()).toEqual([]);
     bootstrap.updateCatalogRoutes({ routes: {}, clientFor: () => client });
-    expect(() => llm.registration(id)).toThrow(/no adapter registered/);
+    expect(() => llm.registration(id)).toThrow(/未注册适配器/);
   } finally {
     await bootstrap.close();
   }

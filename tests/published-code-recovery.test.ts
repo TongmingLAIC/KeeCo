@@ -374,8 +374,8 @@ describe('PublishedCodeRecovery', () => {
     expect((await loader.importModule('@keeco/plugins/knowledge')).marker).toBe(
       'retained-knowledge'
     );
-    await expect(loader.importModule('@keeco/plugins/private')).rejects.toThrow('does not export');
-    await expect(loader.importModule('@keeco/plugins/missing')).rejects.toThrow('does not exist');
+    await expect(loader.importModule('@keeco/plugins/private')).rejects.toThrow('未导出');
+    await expect(loader.importModule('@keeco/plugins/missing')).rejects.toThrow('不存在');
   });
   it('stages the pinned closure and imports real module bytes through the stage node_modules', async () => {
     const fixture = await recoveryFixture([
