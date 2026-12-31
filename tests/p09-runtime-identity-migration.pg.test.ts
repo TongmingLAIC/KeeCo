@@ -343,7 +343,7 @@ describe('P09.5 — old-data decode rules (local contract only, no retired class
       validateStoredEvents(meta, [
         { type: 'some-future-event', seq: 0, at: '2026-09-28T00:00:00.000Z' } as never
       ])
-    ).toThrow(/unknown to this harness/);
+    ).toThrow(/此 harness 未知的事件类型/);
     // ignorable: true is the only escape hatch, and it keeps the event
     // skipped-but-visible instead of interpreted.
     expect(() =>

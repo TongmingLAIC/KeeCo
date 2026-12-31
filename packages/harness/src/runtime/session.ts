@@ -137,7 +137,7 @@ declare module '@keeco/cordis' {
  */
 export function SessionSeq(value: number): SessionSeq {
   if (!Number.isSafeInteger(value) || value < 0 || Object.is(value, -0))
-    throw new TypeError(`SessionSeq must be a non-negative safe integer, got ${String(value)}`);
+    throw new TypeError(`SessionSeq 必须是非负安全整数，实际为 ${String(value)}。`);
   return brandNumber(value);
 }
 
@@ -148,9 +148,7 @@ export function SessionSeq(value: number): SessionSeq {
  */
 export function SessionLogOffset(value: number): SessionLogOffset {
   if (!Number.isSafeInteger(value) || value < 0 || Object.is(value, -0))
-    throw new TypeError(
-      `SessionLogOffset must be a non-negative safe integer, got ${String(value)}`
-    );
+    throw new TypeError(`SessionLogOffset 必须是非负安全整数，实际为 ${String(value)}。`);
   return brandNumber(value);
 }
 
@@ -864,14 +862,14 @@ function validateSessionEventData(event: EventDataLike, subject: string): void {
       !pin(data['selection']) ||
       !pin(data['reduction'])
     )
-      throw new Error(`${subject}: invalid context policy binding`);
+      throw new Error(`${subject}：上下文策略绑定无效。`);
   }
   const data = event.data;
   if (SURFACE_EVENT_TYPES.has(event.type) && isRecord(data)) {
     const message = event.type === 'user/message' ? data : data['message'];
     if (isRecord(message)) {
       if ((event.type === 'developer/message') !== (message['role'] === 'developer'))
-        throw new Error(`${subject} developer/message and developer role must occur together`);
+        throw new Error(`${subject} 的 developer/message 与 developer 角色必须同时出现。`);
       if (
         message['role'] !== 'developer' &&
         Array.isArray(message['content']) &&
@@ -881,7 +879,7 @@ function validateSessionEventData(event: EventDataLike, subject: string): void {
             (block['type'] === 'tool-addition' || block['type'] === 'tool-removal')
         )
       )
-        throw new Error(`${subject} tool-change blocks require developer role`);
+        throw new Error(`${subject} 的工具变更块需要 developer 角色。`);
       if (event.type === 'developer/message' && Array.isArray(message['content'])) {
         let hasAdditions = false;
         for (const block of message['content']) {
@@ -891,15 +889,15 @@ function validateSessionEventData(event: EventDataLike, subject: string): void {
           )
             continue;
           if (typeof block['toolName'] !== 'string' || block['toolName'].length === 0)
-            throw new Error(`${subject} ${String(block['type'])} requires a nonempty toolName`);
+            throw new Error(`${subject} 的 ${String(block['type'])} 需要非空 toolName。`);
           if (block['type'] === 'tool-addition') {
             hasAdditions = true;
             if (Object.hasOwn(block, 'tool'))
-              throw new Error(`${subject} tool-addition must omit inline tool definitions`);
+              throw new Error(`${subject} 的 tool-addition 必须省略内联工具定义。`);
           }
         }
         if (hasAdditions ? !isEventSeq(data['headerSeq']) : Object.hasOwn(data, 'headerSeq'))
-          throw new Error(`${subject} requires headerSeq exactly when tool additions are present`);
+          throw new Error(`${subject} 仅在存在工具新增时才应携带 headerSeq。`);
       }
     }
   }
@@ -917,21 +915,21 @@ function validateSessionEventData(event: EventDataLike, subject: string): void {
       typeof recovery['requestDigest'] !== 'string' ||
       !/^sha256:[a-f0-9]{64}$/.test(recovery['requestDigest'])
     )
-      throw new Error(`${subject} has invalid model receipt recovery metadata`);
+      throw new Error(`${subject} 的模型回执恢复元数据无效。`);
   }
   if (event.type === 'request/header') {
-    if (!isRecord(data)) throw new Error(`${subject} data must be an object`);
+    if (!isRecord(data)) throw new Error(`${subject} 的 data 必须是对象。`);
     const header = data['header'];
-    if (!isRecord(header)) throw new Error(`${subject} header must be an object`);
+    if (!isRecord(header)) throw new Error(`${subject} 的 header 必须是对象。`);
     if (Object.hasOwn(header, 'system'))
-      throw new Error(`${subject} must omit header.system; use system/message`);
+      throw new Error(`${subject} 必须省略 header.system；请改用 system/message。`);
     if (Array.isArray(header['tools']) && header['tools'].length === 0)
-      throw new Error(`${subject} must omit empty tools`);
+      throw new Error(`${subject} 必须省略空 tools。`);
     const defaults = header['adapterDefaults'];
     if (isRecord(defaults) && Object.keys(defaults).length === 0)
-      throw new Error(`${subject} must omit empty adapterDefaults`);
+      throw new Error(`${subject} 必须省略空 adapterDefaults。`);
   } else if (event.type === 'tool/result') {
-    if (!isRecord(data)) throw new Error(`${subject} data must be an object`);
+    if (!isRecord(data)) throw new Error(`${subject} 的 data 必须是对象。`);
     const continuation = data['continuation'];
     const notDispatched = data['notDispatched'];
     if (notDispatched !== undefined) {
@@ -953,7 +951,7 @@ function validateSessionEventData(event: EventDataLike, subject: string): void {
         !Array.isArray(continuation['contextIds']) ||
         continuation['contextIds'].length !== 0
       )
-        throw new Error(`${subject} has invalid non-dispatch evidence`);
+        throw new Error(`${subject} 的未派发证据无效。`);
     }
     if (continuation !== undefined) {
       const message = data['message'];
@@ -965,12 +963,12 @@ function validateSessionEventData(event: EventDataLike, subject: string): void {
         !continuation['contextIds'].every((id) => typeof id === 'string' && id.length > 0) ||
         (continuation['concludesTurn'] && (!isRecord(message) || message['isError'] !== false))
       )
-        throw new Error(`${subject} has invalid tool continuation metadata`);
+        throw new Error(`${subject} 的工具延续元数据无效。`);
     }
     if (data['error'] === undefined) return;
     const message = data['message'];
     if (!isRecord(message) || message['isError'] !== true)
-      throw new Error(`${subject} error requires message.isError === true`);
+      throw new Error(`${subject} 的 error 需要 message.isError === true。`);
   }
 }
 
@@ -1026,23 +1024,18 @@ function surfaceOpOf(event: SessionEvent): SurfaceOp | undefined {
   if (!isSurfaceEligibleType(type)) {
     if (!KNOWN_SESSION_EVENT_TYPES.has(type) && event.ignorable === true) return undefined;
     if (event.surfaceOp !== undefined)
-      throw new Error(`session event "${type}" is not surface-eligible and cannot carry surfaceOp`);
+      throw new Error(`会话事件 "${type}" 不具备表面资格，不能携带 surfaceOp。`);
     if (event.sourceEventSeqs !== undefined)
-      throw new Error(
-        `session event "${type}" is not surface-eligible and cannot carry sourceEventSeqs`
-      );
+      throw new Error(`会话事件 "${type}" 不具备表面资格，不能携带 sourceEventSeqs`);
     return undefined;
   }
   const op = event.surfaceOp;
   if (op === undefined)
-    throw new Error(
-      `session event "${event.type}" is surface-eligible and requires a surfaceOp marker`
-    );
+    throw new Error(`会话事件 "${event.type}" 具备表面资格，需要 surfaceOp 标记`);
   if (op === 'append') return op;
   if (op === null || typeof op !== 'object' || Array.isArray(op))
-    throw new Error(`session event "${event.type}" carries an invalid surfaceOp`);
-  if (!isReplaceOp(op))
-    throw new Error(`session event "${event.type}" carries an invalid replace surfaceOp`);
+    throw new Error(`会话事件 "${event.type}" 携带无效的 surfaceOp。`);
+  if (!isReplaceOp(op)) throw new Error(`会话事件 "${event.type}" 携带无效的 replace surfaceOp。`);
   return op;
 }
 
@@ -1053,33 +1046,29 @@ function assertSourceEventReferences(
 ): void {
   const raw = event.sourceEventSeqs;
   if (event.type === 'assistant/message' && raw !== undefined)
-    throw new Error('assistant/message embeds its source stream and cannot carry sourceEventSeqs');
+    throw new Error('assistant/message 内嵌其源流，不能携带 sourceEventSeqs。');
   const sources = new Set<number>();
   if (raw !== undefined) {
     if (!Array.isArray(raw))
-      throw new Error(
-        `sourceEventSeqs on event at seq ${String(event.seq)} must be an array when present`
-      );
-    if (raw.length === 0) throw new Error('sourceEventSeqs must not be empty');
+      throw new Error(`序号 ${String(event.seq)} 的事件中的 sourceEventSeqs 存在时必须是数组`);
+    if (raw.length === 0) throw new Error('sourceEventSeqs 不能为空。');
     let nonEarlierSource: number | undefined;
     for (const source of raw) {
       if (!isEventSeq(source))
-        throw new Error(
-          `session event "${event.type}" sourceEventSeqs must densely contain non-negative safe integers`
-        );
+        throw new Error(`会话事件 "${event.type}" 的 sourceEventSeqs 必须密集包含非负安全整数`);
       sources.add(source);
       if (nonEarlierSource === undefined && source >= event.seq) nonEarlierSource = source;
     }
-    if (sources.size !== raw.length) throw new Error('sourceEventSeqs must not contain duplicates');
+    if (sources.size !== raw.length) throw new Error('sourceEventSeqs 不能包含重复项。');
     if (nonEarlierSource !== undefined)
       throw new Error(
-        `sourceEventSeqs must reference earlier events: ${String(nonEarlierSource)} >= current seq ${String(event.seq)}`
+        `sourceEventSeqs 必须引用更早的事件：${String(nonEarlierSource)} >= 当前序号 ${String(event.seq)}`
       );
   }
   const missing = shadowedSeqs.filter((seq) => !sources.has(seq));
   if (missing.length > 0)
     throw new Error(
-      `surface replace: sourceEventSeqs must include every shadowed surface node; missing ${missing.map(String).join(', ')}`
+      `表面替换：sourceEventSeqs 必须包含每个被遮蔽的表面节点；缺少 ${missing.map(String).join(', ')}`
     );
 }
 
@@ -1095,22 +1084,22 @@ function assertDeveloperHeader(
   const headerSeq = event.data.headerSeq;
   const headerEvent = events[headerSeq - baseSeq];
   if (headerSeq >= event.seq || headerEvent?.type !== 'request/header')
-    throw new Error('developer/message headerSeq must reference an earlier request/header');
+    throw new Error('developer/message 的 headerSeq 必须引用更早的 request/header。');
   for (const block of event.data.message.content) {
     if (block.type !== 'tool-addition') continue;
     const definitions =
       headerEvent.data.header.tools?.filter((tool) => tool.name === block.toolName) ?? [];
     if (definitions.length !== 1)
       throw new Error(
-        `developer/message tool-addition "${block.toolName}" must name exactly one tool in headerSeq ${String(headerSeq)}`
+        `developer/message 的 tool-addition "${block.toolName}" 必须在 headerSeq ${String(headerSeq)} 中恰好命名一个工具`
       );
     const definition = definitions[0]!;
     if (typeof definition.description !== 'string' || !isRecord(definition.parameters))
       throw new Error(
-        `developer/message tool-addition "${block.toolName}" requires a complete tool definition in headerSeq ${String(headerSeq)}`
+        `developer/message 的 tool-addition "${block.toolName}" 需要在 headerSeq ${String(headerSeq)} 中提供完整工具定义`
       );
     if (Object.hasOwn(definition, 'deferLoading') && definition.deferLoading !== true)
-      throw new Error('developer/message referenced tool deferLoading must be true when present');
+      throw new Error('developer/message 引用的工具存在 deferLoading 时必须为 true。');
   }
 }
 
@@ -1124,9 +1113,7 @@ function assertDeveloperHeader(
 export function validateSurfaceMetadata(event: SessionEvent): SurfaceOp | undefined {
   const op = surfaceOpOf(event);
   if (op !== undefined && op !== 'append' && (op.startSeq >= event.seq || op.endSeq >= event.seq))
-    throw new Error(
-      `surface replace at seq ${String(event.seq)}: startSeq and endSeq must reference earlier events`
-    );
+    throw new Error(`序号 ${String(event.seq)} 的表面替换：startSeq 与 endSeq 必须引用更早的事件`);
   if (op !== undefined) assertSourceEventReferences(event, []);
   return op;
 }
@@ -1144,14 +1131,12 @@ function replacementRange(
   op: { startSeq: SessionSeq; endSeq: SessionSeq }
 ): SurfaceReplacementRange {
   const startIdx = state.nodes.indexOf(op.startSeq);
-  if (startIdx === -1)
-    throw new Error(`surface replace: start seq ${String(op.startSeq)} not found in surface`);
+  if (startIdx === -1) throw new Error(`表面替换：起始序号 ${String(op.startSeq)} 不在表面中。`);
   const endIdx = state.nodes.indexOf(op.endSeq);
-  if (endIdx === -1)
-    throw new Error(`surface replace: end seq ${String(op.endSeq)} not found in surface`);
+  if (endIdx === -1) throw new Error(`表面替换：结束序号 ${String(op.endSeq)} 不在表面中。`);
   if (startIdx > endIdx)
     throw new Error(
-      `surface replace: start seq ${String(op.startSeq)} (index ${String(startIdx)}) is after end seq ${String(op.endSeq)} (index ${String(endIdx)})`
+      `表面替换：起始序号 ${String(op.startSeq)}（索引 ${String(startIdx)}）位于结束序号 ${String(op.endSeq)}（索引 ${String(endIdx)}）之后`
     );
   return {
     startIdx,
@@ -1168,18 +1153,17 @@ function assertToolResultRewrite(
   baseSeq: SessionLogOffset
 ): void {
   if (event.type !== 'tool/result') return;
-  if (shadowedSeqs.length !== 1)
-    throw new Error('tool/result surface replacement must rewrite exactly one current node');
+  if (shadowedSeqs.length !== 1) throw new Error('tool/result 表面替换必须恰好改写一个当前节点。');
   for (const originalSeq of shadowedSeqs) {
     const original = events[originalSeq - baseSeq];
     if (original?.type !== 'tool/result')
-      throw new Error('tool/result surface replacement must target a current tool/result');
+      throw new Error('tool/result 表面替换必须指向一个当前 tool/result。');
     const originalRest: Record<string, unknown> = { ...original.data };
     const replacementRest: Record<string, unknown> = { ...event.data };
     originalRest['message'] = { ...original.data.message, content: null };
     replacementRest['message'] = { ...event.data.message, content: null };
     if (!deepEqualJson(originalRest, replacementRest))
-      throw new Error('tool/result surface replacement may change only content');
+      throw new Error('tool/result 表面替换只能修改 content。');
   }
 }
 
@@ -1201,9 +1185,7 @@ function assertSystemHeadRewrite(
   const headSeq = state.nodes[0];
   if (headSeq === undefined || events[headSeq - baseSeq]?.type !== 'system/message') return;
   if (event.type !== 'system/message' || shadowedSeqs.length !== 1)
-    throw new Error(
-      'surface replace: node 0 holds the system prompt and may be rewritten only by a system/message over exactly that node'
-    );
+    throw new Error('表面替换：节点 0 承载系统提示，只能由恰好覆盖该节点的 system/message 改写');
 }
 
 /** One validated surface transition, prepared before any state mutates. */
@@ -1247,9 +1229,7 @@ function planSurfaceEvent(
   projections: readonly SessionMessageProjection[]
 ): SurfacePlan | undefined {
   if (event.seq !== expectedSeq)
-    throw new Error(
-      `session event seq ${String(event.seq)} is not contiguous; expected ${String(expectedSeq)}`
-    );
+    throw new Error(`会话事件序号 ${String(event.seq)} 不连续；期望 ${String(expectedSeq)}`);
   const surfaceOp = validateSurfaceMetadata(event);
   assertDeveloperHeader(event, events, baseSeq);
   if (event.type === 'surface/claimed' || event.type === 'surface/discarded') {
@@ -1285,9 +1265,7 @@ function planSurfaceEvent(
       })
     };
   if (MESSAGE_PROJECTION_EVENT_TYPES.has(event.type))
-    throw new Error(
-      `session event "${event.type}" requires a message projection; load its owning plugin or supply its projection definition`
-    );
+    throw new Error(`会话事件 "${event.type}" 需要消息投影；请加载其所属插件或提供投影定义`);
   if (surfaceOp === undefined) return undefined;
   if (surfaceOp === 'append')
     return {
@@ -1549,7 +1527,7 @@ export class SurfaceManager implements SessionSurface {
     for (const projection of required)
       if (!this.projections.includes(projection))
         throw new Error(
-          `session message projection "${projection.type}" was removed or replaced; restore the session with its owning plugin`
+          `会话消息投影 "${projection.type}" 已被移除或替换；请使用其所属插件恢复会话`
         );
   }
 }
@@ -1692,8 +1670,7 @@ class ToolHistoryProjection {
       const additions = message.content.flatMap((block) => {
         if (block.type !== 'tool-addition') return [];
         const tool = definitions?.find((candidate) => candidate.name === block.toolName);
-        if (tool === undefined)
-          throw new Error(`tool history: missing definition for ${block.toolName}`);
+        if (tool === undefined) throw new Error(`工具历史：缺少 ${block.toolName} 的定义`);
         return [tool];
       });
       for (const tool of additions) this.declared.set(tool.name, tool);
@@ -1920,7 +1897,7 @@ export function buildForkSeed(
   const boundaryEvent = events[boundary];
   /* v8 ignore next -- the caller validates the boundary against the source log. */
   if (boundaryEvent === undefined)
-    throw new Error(`fork boundary ${String(boundary)} does not exist in the source log`);
+    throw new Error(`fork 边界 ${String(boundary)} 在源日志中不存在`);
   prefix.push({
     type: 'session/end-seed',
     seq: SessionSeq(boundary + 1),
@@ -2015,38 +1992,37 @@ export function decodeSeqRanges(
   value: unknown,
   maxEntries: number = Number.MAX_SAFE_INTEGER
 ): SessionSeq[] {
-  if (!Array.isArray(value)) throw new TypeError('sourceEventSeqs must be an array');
+  if (!Array.isArray(value)) throw new TypeError('sourceEventSeqs 必须是数组。');
   const decoded: SessionSeq[] = [];
   let hasRange = false;
   for (const entry of value) {
     if (typeof entry === 'number') {
       assertSeq(entry);
-      if (decoded.length >= maxEntries)
-        throw new TypeError('sourceEventSeqs exceeds its event sequence');
+      if (decoded.length >= maxEntries) throw new TypeError('sourceEventSeqs 超出其事件序列。');
       decoded.push(SessionSeq(entry));
       continue;
     }
     if (!Array.isArray(entry) || entry.length !== 2)
-      throw new TypeError('sourceEventSeqs range entries must be [start, end] pairs');
+      throw new TypeError('sourceEventSeqs 区间项必须是 [start, end] 对。');
     const start = entry[0]!;
     const end = entry[1]!;
     assertSeq(start);
     assertSeq(end);
-    if (end < start) throw new TypeError('sourceEventSeqs ranges require start <= end');
+    if (end < start) throw new TypeError('sourceEventSeqs 区间要求 start <= end。');
     if (end - start + 1 > maxEntries - decoded.length)
-      throw new TypeError('sourceEventSeqs range exceeds its event sequence');
+      throw new TypeError('sourceEventSeqs 区间超出其事件序列。');
     for (let seq = start; seq <= end; seq += 1) decoded.push(SessionSeq(seq));
     hasRange = true;
   }
   if (hasRange && !isStrictlyIncreasing(decoded))
-    throw new TypeError('sourceEventSeqs ranges must be strictly increasing');
+    throw new TypeError('sourceEventSeqs 区间必须严格递增。');
   return decoded;
 }
 
 /** Require one non-negative safe event sequence. */
 function assertSeq(value: number): void {
   if (!Number.isSafeInteger(value) || value < 0)
-    throw new TypeError('sourceEventSeqs must contain non-negative safe integers');
+    throw new TypeError('sourceEventSeqs 必须包含非负安全整数。');
 }
 
 // ---------------------------------------------------------------------------
@@ -2056,44 +2032,40 @@ function assertSeq(value: number): void {
 /** Validate and freeze one detached creation header in place. */
 function validateSessionHeader(id: SessionId, input: unknown): SessionHeader {
   if (input === null || typeof input !== 'object' || Array.isArray(input))
-    throw new Error('session header is not a plain JSON record');
+    throw new Error('会话头不是普通 JSON 记录。');
   const record = input as Record<string, unknown>;
-  if (Object.hasOwn(record, 'seedLength'))
-    throw new Error('session header has invalid field "seedLength"');
+  if (Object.hasOwn(record, 'seedLength')) throw new Error('会话头包含无效字段 "seedLength"。');
   if (record['version'] !== SESSION_FORMAT_VERSION)
     throw new Error(
-      `session header version must be ${String(SESSION_FORMAT_VERSION)}, got ${String(record['version'])}`
+      `会话头版本必须是 ${String(SESSION_FORMAT_VERSION)}，实际为 ${String(record['version'])}`
     );
   if (record['id'] !== id)
-    throw new Error(
-      `session header id "${String(record['id'])}" does not match session id "${id}"`
-    );
+    throw new Error(`会话头 id "${String(record['id'])}" 与会话 id "${id}" 不一致`);
   if (
     typeof record['createdAt'] !== 'number' ||
     !Number.isSafeInteger(record['createdAt']) ||
     record['createdAt'] < 0
   )
-    throw new Error('session header createdAt must be a non-negative safe integer');
+    throw new Error('会话头 createdAt 必须是非负安全整数。');
   if (record['cwd'] !== undefined) {
-    if (typeof record['cwd'] !== 'string') throw new Error('session header cwd must be a string');
+    if (typeof record['cwd'] !== 'string') throw new Error('会话头 cwd 必须是字符串。');
     if (!runtimePlatform().isAbsolutePath(record['cwd']))
-      throw new Error(`session header cwd must be an absolute path, got "${record['cwd']}"`);
+      throw new Error(`会话头 cwd 必须是绝对路径，实际为 "${record['cwd']}"。`);
   }
   if (record['parentSession'] !== undefined && typeof record['parentSession'] !== 'string')
-    throw new Error('session header parentSession must be a string');
-  if (typeof record['isSeeded'] !== 'boolean')
-    throw new Error('session header isSeeded must be a boolean');
+    throw new Error('会话头 parentSession 必须是字符串。');
+  if (typeof record['isSeeded'] !== 'boolean') throw new Error('会话头 isSeeded 必须是布尔值。');
   if (record['origin'] !== undefined && record['origin'] !== 'subagent')
-    throw new Error('session header origin must be "subagent"');
+    throw new Error('会话头 origin 必须是 "subagent"。');
   if (
     record['delegationDepth'] !== undefined &&
     (typeof record['delegationDepth'] !== 'number' ||
       !Number.isSafeInteger(record['delegationDepth']) ||
       record['delegationDepth'] < 0)
   )
-    throw new Error('session header delegationDepth must be a non-negative safe integer');
+    throw new Error('会话头 delegationDepth 必须是非负安全整数。');
   if (record['agentPreset'] !== undefined && typeof record['agentPreset'] !== 'string')
-    throw new Error('session header agentPreset must be a string');
+    throw new Error('会话头 agentPreset 必须是字符串。');
   return deepFreeze(record) as unknown as SessionHeader;
 }
 
@@ -2102,7 +2074,7 @@ function validateRestoredSessionHeader(id: SessionId, input: unknown): SessionHe
   if (input !== null && typeof input === 'object' && !Array.isArray(input)) {
     const prototype = Reflect.getPrototypeOf(input);
     if (prototype !== Object.prototype && prototype !== null)
-      throw new Error('session header is not a plain JSON record');
+      throw new Error('会话头不是普通 JSON 记录。');
   }
   return validateSessionHeader(id, input);
 }
@@ -2119,7 +2091,7 @@ function snapshotSessionHeader(id: SessionId, source?: SessionHeader): SessionHe
         }
       : source
   );
-  if (snapshot === undefined) throw new Error('session header is not losslessly JSON-serializable');
+  if (snapshot === undefined) throw new Error('会话头无法无损 JSON 序列化。');
   return validateSessionHeader(id, snapshot);
 }
 
@@ -2163,14 +2135,14 @@ export function adoptSessionEvent<T extends SessionEvent>(event: T): T {
  */
 export function snapshotSessionEvent<T extends SessionEvent>(event: T): T {
   const snapshot = snapshotJsonValue(event);
-  if (snapshot === undefined) throw new Error('session event is not losslessly JSON-serializable');
+  if (snapshot === undefined) throw new Error('会话事件无法无损 JSON 序列化。');
   return adoptSessionEvent(snapshot as unknown as T);
 }
 
 /** Validate the fixed event envelope after one-pass JSON materialization. */
 function assertSessionEventEnvelope(value: unknown, index: number): void {
   if (value === null || typeof value !== 'object' || Array.isArray(value))
-    throw new Error(`seed event at index ${String(index)} has an invalid event envelope`);
+    throw new Error(`索引 ${String(index)} 的种子事件的事件信封无效。`);
   const event = value as Record<string, unknown>;
   for (const key in event)
     switch (key) {
@@ -2183,7 +2155,7 @@ function assertSessionEventEnvelope(value: unknown, index: number): void {
       case 'ignorable':
         break;
       default:
-        throw new Error(`seed event at index ${String(index)} has an invalid event envelope`);
+        throw new Error(`索引 ${String(index)} 的种子事件的事件信封无效。`);
     }
   const type = event['type'];
   const seq = event['seq'];
@@ -2199,7 +2171,7 @@ function assertSessionEventEnvelope(value: unknown, index: number): void {
     event['data'] === undefined ||
     (event['ignorable'] !== undefined && event['ignorable'] !== true)
   )
-    throw new Error(`seed event at index ${String(index)} has an invalid event envelope`);
+    throw new Error(`索引 ${String(index)} 的种子事件的事件信封无效。`);
   const candidate: EventDataLike = { type, data: event['data'] };
   validateSessionEventData(candidate, `seed ${type} at index ${String(index)}`);
   switch (type) {
@@ -2225,16 +2197,14 @@ function assertCurrentLlmShape(event: EventDataLike, index: number): void {
     const headerRecord = record?.['header'];
     const config = isRecord(headerRecord) ? headerRecord['config'] : undefined;
     if (!hasProviderModel(config))
-      throw new Error(`seed request/header at index ${String(index)} lacks provider/model`);
+      throw new Error(`索引 ${String(index)} 的种子 request/header 缺少 provider/model。`);
     const configRecord = config;
     const reasoningEffort = configRecord['reasoningEffort'];
     if (
       reasoningEffort !== undefined &&
       (typeof reasoningEffort !== 'string' || reasoningEffort.length === 0)
     )
-      throw new Error(
-        `seed request/header at index ${String(index)} has an invalid reasoningEffort`
-      );
+      throw new Error(`索引 ${String(index)} 的种子 request/header 的 reasoningEffort 无效`);
     assertAdapterDefaults(
       isRecord(headerRecord) ? headerRecord['adapterDefaults'] : undefined,
       configRecord,
@@ -2242,11 +2212,9 @@ function assertCurrentLlmShape(event: EventDataLike, index: number): void {
     );
     const reason = record?.['reason'];
     if (reason !== 'initial' && reason !== 'resume' && reason !== 'change' && reason !== 'series')
-      throw new Error(`seed request/header at index ${String(index)} has an invalid reason`);
+      throw new Error(`索引 ${String(index)} 的种子 request/header 的 reason 无效。`);
     if (record?.['startsSeries'] !== undefined && record['startsSeries'] !== true)
-      throw new Error(
-        `seed request/header at index ${String(index)} has an invalid startsSeries marker`
-      );
+      throw new Error(`索引 ${String(index)} 的种子 request/header 的 startsSeries 标记无效`);
   }
   const type = event.type;
   if (type === 'assistant/attempt') {
@@ -2274,7 +2242,7 @@ function assertAssistantSettlementShape(data: unknown, type: string, index: numb
     Object.is(step, -0) ||
     !Array.isArray(record?.['stream'])
   )
-    throw new Error(`seed ${type} at index ${String(index)} has invalid settlement fields`);
+    throw new Error(`索引 ${String(index)} 的种子 ${type} 的结算字段无效。`);
 }
 
 const allowedAdapterKeys = new Set(['reasoningEffort', 'maxTokens']);
@@ -2287,14 +2255,14 @@ function assertAdapterDefaults(
 ): void {
   if (value === undefined) return;
   if (!isRecord(value))
-    throw new Error(`seed request/header at index ${String(index)} has invalid adapterDefaults`);
+    throw new Error(`索引 ${String(index)} 的种子 request/header 的 adapterDefaults 无效。`);
   if (
     Object.keys(value).some((key) => !allowedAdapterKeys.has(key)) ||
     Object.values(value).some((marker) => marker !== true) ||
     (value['reasoningEffort'] === true && config['reasoningEffort'] === undefined) ||
     (value['maxTokens'] === true && config['maxTokens'] === undefined)
   )
-    throw new Error(`seed request/header at index ${String(index)} has invalid adapterDefaults`);
+    throw new Error(`索引 ${String(index)} 的种子 request/header 的 adapterDefaults 无效。`);
 }
 
 /** The surface event types whose payload carries an identified message. */
@@ -2329,29 +2297,29 @@ function assertMessageEventShape(event: EventDataLike, subject: string): void {
         ? record['message']
         : undefined;
   if (!isRecord(message) || typeof message['id'] !== 'string' || message['id'] === '')
-    throw new Error(`${subject} lacks an identified message`);
+    throw new Error(`${subject} 缺少带 id 的消息。`);
   const expectedRole = MESSAGE_ROLE_BY_TYPE[type];
   if (message['role'] !== expectedRole)
-    throw new Error(`${subject} message must have role "${expectedRole}"`);
+    throw new Error(`${subject} 的消息角色必须是 "${expectedRole}"。`);
   const source = message['source'];
   if (!isRecord(source) || typeof source['kind'] !== 'string' || source['kind'] === '')
-    throw new Error(`${subject} message has invalid source`);
-  if (!Array.isArray(message['content'])) throw new Error(`${subject} message has invalid content`);
+    throw new Error(`${subject} 的消息 source 无效。`);
+  if (!Array.isArray(message['content'])) throw new Error(`${subject} 的消息 content 无效。`);
   if (type === 'system/message') {
     if (source['kind'] !== 'system-prompt')
-      throw new Error(`${subject} message must have system-prompt source`);
+      throw new Error(`${subject} 的消息必须具有 system-prompt source。`);
     return;
   }
   if (type === 'assistant/message') {
     if (source['kind'] !== 'model' || !hasProviderModel(source))
-      throw new Error(`${subject} message must have model source`);
+      throw new Error(`${subject} 的消息必须具有 model source。`);
     return;
   }
   if (type !== 'tool/result') return;
   if (source['kind'] !== 'tool' || typeof source['callId'] !== 'string' || source['callId'] === '')
-    throw new Error(`${subject} message must have tool source`);
+    throw new Error(`${subject} 的消息必须具有 tool source。`);
   if (message['toolCallId'] !== source['callId'])
-    throw new Error(`${subject} message has mismatched tool call ids`);
+    throw new Error(`${subject} 的消息工具调用 id 不匹配。`);
 }
 
 /** Whether an unknown value carries the current provider/model pair. */
@@ -2420,7 +2388,7 @@ function freshSessionTrace(): SessionTrace {
 
 /** Fail one invariant violation as a routable harness error. */
 function failSessionInvariant(message: string): never {
-  throw new HarnessError(`session invariant: ${message}`, 'INVARIANT');
+  throw new HarnessError(`会话不变量：${message}`, 'INVARIANT');
 }
 
 /** Assert that a step-scoped event names the currently open turn and step. */
@@ -2433,7 +2401,7 @@ function requireOpenStep(
 ): void {
   if (trace.openTurn !== turn || trace.openStep !== step)
     fail(
-      `${kind} names turn ${String(turn)}/step ${String(step)} but open is turn ${String(trace.openTurn)}/step ${String(trace.openStep)}`
+      `${kind} 指向 turn ${String(turn)}/step ${String(step)}，但当前打开的是 turn ${String(trace.openTurn)}/step ${String(trace.openStep)}`
     );
 }
 
@@ -2444,7 +2412,7 @@ function validateTraceEvent(
   fail: (message: string) => void
 ): SessionTraceTransition {
   if (event.seq <= trace.lastSeq)
-    fail(`seq must strictly increase: saw ${String(event.seq)} after ${String(trace.lastSeq)}`);
+    fail(`seq 必须严格递增：在 ${String(trace.lastSeq)} 之后看到 ${String(event.seq)}`);
   let openTurn = trace.openTurn;
   let openStep = trace.openStep;
   let nextTurn = trace.nextTurn;
@@ -2456,10 +2424,10 @@ function validateTraceEvent(
     case 'turn/start': {
       if (trace.openTurn !== null)
         fail(
-          `turn/start ${String(event.data.turn)} while turn ${String(trace.openTurn)} is still open`
+          `turn ${String(trace.openTurn)} 仍处于打开状态时出现 turn/start ${String(event.data.turn)}`
         );
       if (event.data.turn !== trace.nextTurn)
-        fail(`turn/start expected turn ${String(trace.nextTurn)}, got ${String(event.data.turn)}`);
+        fail(`turn/start 期望 turn ${String(trace.nextTurn)}，实际为 ${String(event.data.turn)}`);
       openTurn = event.data.turn;
       nextStep = 1;
       break;
@@ -2467,11 +2435,11 @@ function validateTraceEvent(
     case 'turn/end': {
       if (trace.openTurn !== event.data.turn)
         fail(
-          `turn/end ${String(event.data.turn)} does not match open turn ${String(trace.openTurn)}`
+          `turn/end ${String(event.data.turn)} 与当前打开的 turn ${String(trace.openTurn)} 不一致`
         );
       if (trace.openStep !== null)
         fail(
-          `turn/end ${String(event.data.turn)} while step ${String(trace.openStep)} is still open`
+          `step ${String(trace.openStep)} 仍处于打开状态时出现 turn/end ${String(event.data.turn)}`
         );
       openTurn = null;
       nextTurn += 1;
@@ -2480,15 +2448,15 @@ function validateTraceEvent(
     case 'step/start': {
       if (trace.openTurn !== event.data.turn)
         fail(
-          `step/start in turn ${String(event.data.turn)} but open turn is ${String(trace.openTurn)}`
+          `turn ${String(event.data.turn)} 中出现 step/start，但当前打开的 turn 是 ${String(trace.openTurn)}`
         );
       if (trace.openStep !== null)
         fail(
-          `step/start ${String(event.data.step)} while step ${String(trace.openStep)} is still open`
+          `step ${String(trace.openStep)} 仍处于打开状态时出现 step/start ${String(event.data.step)}`
         );
       if (event.data.step !== trace.nextStep)
         fail(
-          `step/start expected step ${String(trace.nextStep)} in turn ${String(event.data.turn)}, got ${String(event.data.step)}`
+          `turn ${String(event.data.turn)} 的 step/start 期望 step ${String(trace.nextStep)}，实际为 ${String(event.data.step)}`
         );
       openStep = event.data.step;
       break;
@@ -2521,8 +2489,7 @@ function validateTraceEvent(
       // Session has already validated a content rewrite that cites its replaced event.
       // It is durable turn work, not a second execution of the original call.
       if (event.surfaceOp !== 'append') {
-        if (trace.openTurn === null)
-          fail('tool/result surface replacement appended outside any open turn');
+        if (trace.openTurn === null) fail('tool/result 表面替换被追加到任何打开 turn 之外');
         break;
       }
       requireOpenStep(trace, 'tool/result', event.data.turn, event.data.step, fail);
@@ -2530,7 +2497,7 @@ function validateTraceEvent(
       const syntheticNotStarted =
         event.data.message.isError === true && event.data.error?.code === TOOL_NOT_STARTED;
       if (!trace.pendingCalls.has(callId) && !syntheticNotStarted)
-        fail(`tool/result for ${callId} with no prior tool/call in this step`);
+        fail(`本 step 中 ${callId} 的 tool/result 之前没有对应的 tool/call`);
       pendingCalls = { kind: 'delete', callId };
       break;
     }
@@ -2546,9 +2513,7 @@ function validateTraceEvent(
     case 'request/header':
     case 'request/context': {
       if (trace.openTurn === null)
-        fail(
-          `${event.type} appended outside any open turn (core execution events must be turn-enclosed)`
-        );
+        fail(`${event.type} 被追加到任何打开 turn 之外（核心执行事件必须位于 turn 内）`);
       break;
     }
     default:
@@ -3016,14 +2981,12 @@ export class Session {
       for (const [index, source] of seed.entries()) {
         const snapshot = mode === 'snapshot' ? snapshotJsonValue(source) : source;
         if (snapshot === undefined)
-          throw new Error(
-            `seed event at index ${String(index)} is not losslessly JSON-serializable`
-          );
+          throw new Error(`索引 ${String(index)} 的种子事件无法无损 JSON 序列化`);
         assertSessionEventEnvelope(snapshot, index);
         const event = snapshot as unknown as SessionEvent;
         if (event.seq !== index)
           throw new Error(
-            `seed event at index ${String(index)} has seq ${String(event.seq)} (expected ${String(index)}); seed must be contiguous from 0`
+            `索引 ${String(index)} 的种子事件序号为 ${String(event.seq)}（期望 ${String(index)}）；seed 必须从 0 开始连续`
           );
         let transition: SessionTraceTransition;
         try {
@@ -3031,7 +2994,7 @@ export class Session {
           transition = validateTraceEvent(this.trace, event, failSessionInvariant);
         } catch (error) {
           throw new Error(
-            `invalid seed event at index ${String(index)}: ${error instanceof Error ? error.message : 'invalid surface metadata'}`,
+            `索引 ${String(index)} 的种子事件无效：${error instanceof Error ? error.message : '表面元数据无效'}`,
             { cause: error }
           );
         }
@@ -3043,14 +3006,14 @@ export class Session {
     this.firstLiveSeq = SessionLogOffset(this.log.length);
     this.header = restoredHeader ?? snapshotSessionHeader(id, header);
     if (this.header.isSeeded && seed === undefined)
-      throw new Error('seeded session requires an explicit constructor seed');
+      throw new Error('种子会话需要显式提供构造器 seed。');
     if (this.header.isSeeded && suppliedInheritedEventCount === undefined)
-      throw new Error('seeded session requires an inherited event count');
+      throw new Error('种子会话需要提供继承事件计数。');
     const inheritedEventCount = SessionLogOffset(suppliedInheritedEventCount ?? 0);
     if (!this.header.isSeeded && inheritedEventCount !== 0)
-      throw new Error('unseeded session inherited event count must be 0');
+      throw new Error('非种子会话的继承事件计数必须为 0。');
     if (!replaying && inheritedEventCount > this.log.length)
-      throw new Error('session inherited event count exceeds its event log');
+      throw new Error('会话继承事件计数超出其事件日志。');
     const seedMarker = this.log[inheritedEventCount];
     const markedSeed =
       seedMarker?.type === 'session/end-seed' && seedMarker.data.inherited === true;
@@ -3060,9 +3023,7 @@ export class Session {
       inheritedEventCount !== this.log.length &&
       !markedSeed
     )
-      throw new Error(
-        'seeded session constructor seed must equal its inherited prefix or mark its inherited cut'
-      );
+      throw new Error('种子会话的构造器 seed 必须等于其继承前缀，或标记其继承切点');
     if (
       !checkpoint &&
       markedSeed &&
@@ -3070,7 +3031,7 @@ export class Session {
         .slice(inheritedEventCount + 1)
         .some((event) => event.type === 'session/end-seed' && event.data.inherited === true)
     )
-      throw new Error('session inherited event count must identify the final inherited marker');
+      throw new Error('会话继承事件计数必须指向最后一个继承标记。');
     this.inheritedEventCount = inheritedEventCount;
     this.firstLifecycleSeq =
       mode === 'snapshot' && this.header.isSeeded ? inheritedEventCount : this.firstLiveSeq;
@@ -3193,13 +3154,12 @@ export class Session {
     };
     const dataSnapshot = snapshotJsonValue(data);
     if (dataSnapshot === undefined)
-      throw new Error(`session event "${type}" carries non-JSON-serializable data`);
+      throw new Error(`会话事件 "${type}" 携带不可 JSON 序列化的 data。`);
     const surfaceMetadataSnapshot = snapshotJsonValue(surfaceMetadata);
     if (surfaceMetadataSnapshot === undefined)
-      throw new Error(`session event "${type}" carries non-JSON-serializable surface metadata`);
+      throw new Error(`会话事件 "${type}" 携带不可 JSON 序列化的表面元数据。`);
     const entry = attachments.get(this);
-    if (entry?.appending)
-      throw new Error('session append cannot reenter while another append is being published');
+    if (entry?.appending) throw new Error('另一条 append 正在发布时，会话 append 不能重入。');
     const event = deepFreeze({
       type,
       seq: SessionSeq(this.log.length),
@@ -3286,13 +3246,12 @@ export class Session {
   adoptPersistedEvent(event: SessionEvent): SessionEvent {
     if (this.writeFailure) throw this.writeFailure;
     const snapshot = snapshotJsonValue(event);
-    if (snapshot === undefined)
-      throw new Error('adopted session event is not losslessly JSON-serializable');
+    if (snapshot === undefined) throw new Error('采纳的会话事件无法无损 JSON 序列化。');
     assertSessionEventEnvelope(snapshot, this.log.length);
     const candidate = snapshot as unknown as SessionEvent;
     if (candidate.seq !== this.log.length)
       throw new Error(
-        `adopted session event at seq ${String(candidate.seq)} does not continue this log (next seq ${String(this.log.length)}); the in-process log diverged from the stored log`
+        `序号 ${String(candidate.seq)} 的采纳会话事件无法延续此日志（下一个序号 ${String(this.log.length)}）；进程内日志已与存储日志分叉`
       );
     let transition: SessionTraceTransition;
     try {
@@ -3300,7 +3259,7 @@ export class Session {
       transition = validateTraceEvent(this.trace, candidate, failSessionInvariant);
     } catch (error) {
       throw new Error(
-        `invalid adopted session event at seq ${String(candidate.seq)}: ${error instanceof Error ? error.message : 'invalid surface metadata'}`,
+        `序号 ${String(candidate.seq)} 的采纳会话事件无效：${error instanceof Error ? error.message : '表面元数据无效'}`,
         { cause: error }
       );
     }
@@ -3439,7 +3398,7 @@ export class SessionStore extends Service {
    */
   registerMessageProjection(projection: SessionMessageProjection): () => Promise<void> {
     if (this.projections.some((item) => item.type === projection.type))
-      throw new Error(`session message projection "${projection.type}" is already registered`);
+      throw new Error(`会话消息投影 "${projection.type}" 已注册。`);
     return this.ctx.effect(() => {
       this.projections.push(projection);
       return () => {
@@ -3512,7 +3471,7 @@ export class SessionStore extends Service {
       do sessionId = brandString<SessionId>(`session-${String(++this.counter)}`);
       while (this.store.has(sessionId));
     else sessionId = brandString<SessionId>(id);
-    if (this.store.has(sessionId)) throw new Error(`session "${sessionId}" already exists`);
+    if (this.store.has(sessionId)) throw new Error(`会话 "${sessionId}" 已存在。`);
     if (options !== undefined) {
       const { eventState } = options;
       switch (eventState) {
@@ -3574,8 +3533,8 @@ export class SessionStore extends Service {
   enter(session: Session): () => void {
     const id = session.id;
     const carrier = scopeTarget(session, scopeOf(this.ctx));
-    if (this.store.has(id)) throw new Error(`session "${id}" already exists`);
-    if (attachments.has(session)) throw new Error(`session "${id}" is already attached to a store`);
+    if (this.store.has(id)) throw new Error(`会话 "${id}" 已存在。`);
+    if (attachments.has(session)) throw new Error(`会话 "${id}" 已挂载到某个存储。`);
     const entry: StoreAttachment = {
       id,
       session,
@@ -3625,8 +3584,7 @@ export class SessionStore extends Service {
    */
   announce(session: Session): void {
     const entry = this.liveEntryFor(session);
-    if (entry.announced || entry.announcing)
-      throw new Error(`session "${entry.id}" was already announced`);
+    if (entry.announced || entry.announcing) throw new Error(`会话 "${entry.id}" 已宣布。`);
     entry.announced = true;
     const callbackArgs: unknown[] = [session];
     entry.announcing = true;
@@ -3730,7 +3688,7 @@ export class SessionStore extends Service {
   private liveEntryFor(session: Session): StoreAttachment {
     const entry = attachments.get(session);
     if (entry === undefined || this.store.get(entry.id) !== entry)
-      throw new Error(`session "${session.id}" is not live in this store`);
+      throw new Error(`会话 "${session.id}" 在此存储中不是活跃状态。`);
     return entry;
   }
 
@@ -3769,10 +3727,7 @@ export class SessionStore extends Service {
    */
   fork(source: SessionForkSource, boundary?: SessionSeq, childSessionId?: SessionId): Session {
     if (childSessionId !== undefined && this.get(childSessionId) !== undefined)
-      throw new SessionForkError(
-        `session "${childSessionId}" already exists`,
-        'SESSION_ALREADY_EXISTS'
-      );
+      throw new SessionForkError(`会话 "${childSessionId}" 已存在`, 'SESSION_ALREADY_EXISTS');
     const liveSource = this._resolveForkSource(source);
     const events = liveSource.snapshotEvents();
     const resolved = this._forkBoundary(liveSource.id, events, boundary);
@@ -3823,20 +3778,20 @@ export class SessionStore extends Service {
     }
     if (!Number.isSafeInteger(boundary) || boundary < 0)
       throw new SessionForkError(
-        `fork boundary for session "${sessionId}" must be a non-negative safe integer, got ${String(boundary)}`,
+        `会话 "${sessionId}" 的 fork 边界必须是非负安全整数，实际为 ${String(boundary)}`,
         'INVALID_BOUNDARY'
       );
     if (boundary >= events.length) {
       const lastSeq = lastEvent?.seq;
       throw new SessionForkError(
-        `fork boundary ${String(boundary)} does not exist in session "${sessionId}" (last seq: ${lastSeq === undefined ? 'none' : String(lastSeq)})`,
+        `fork 边界 ${String(boundary)} 在会话 "${sessionId}" 中不存在（最后序号：${lastSeq === undefined ? '无' : String(lastSeq)}）`,
         'INVALID_BOUNDARY'
       );
     }
     const boundaryEvent = events[boundary];
     if (boundaryEvent === undefined || boundaryEvent.seq !== boundary)
       throw new SessionForkError(
-        `fork boundary ${String(boundary)} does not match a contiguous event seq in session "${sessionId}"`,
+        `fork 边界 ${String(boundary)} 与会话 "${sessionId}" 中的连续事件序号不匹配`,
         'INVALID_BOUNDARY'
       );
     return boundary;
@@ -3847,17 +3802,14 @@ export class SessionStore extends Service {
     if (typeof source === 'string') {
       const session = this.get(source);
       if (session === undefined)
-        throw new SessionForkError(`session "${source}" not found`, 'SESSION_NOT_FOUND');
+        throw new SessionForkError(`会话 "${source}" 不存在`, 'SESSION_NOT_FOUND');
       return session;
     }
     const live = this.get(source.id);
     if (live === undefined)
-      throw new SessionForkError(`session "${source.id}" not found`, 'SESSION_NOT_FOUND');
+      throw new SessionForkError(`会话 "${source.id}" 不存在`, 'SESSION_NOT_FOUND');
     if (live !== source)
-      throw new SessionForkError(
-        `session "${source.id}" is not the live store instance`,
-        'SESSION_NOT_LIVE'
-      );
+      throw new SessionForkError(`会话 "${source.id}" 不是存储中的活跃实例`, 'SESSION_NOT_LIVE');
     return source;
   }
 }
@@ -3896,7 +3848,7 @@ export class SessionPersistenceNotFoundError extends Error {
 
   /** @param sessionId - absent durable Session identity. */
   constructor(sessionId: SessionId) {
-    super(`session "${sessionId}" not found`);
+    super(`会话 "${sessionId}" 不存在。`);
     this.sessionId = sessionId;
     this.name = 'SessionPersistenceNotFoundError';
   }
@@ -3908,7 +3860,7 @@ export class SessionAlreadyExistsError extends Error {
 
   /** @param sessionId - the occupied durable Session identity. */
   constructor(sessionId: SessionId) {
-    super(`session "${sessionId}" already exists`);
+    super(`会话 "${sessionId}" 已存在。`);
     this.sessionId = sessionId;
     this.name = 'SessionAlreadyExistsError';
   }
@@ -3920,7 +3872,7 @@ export class SessionAlreadyOwnedError extends Error {
 
   /** @param sessionId - the session whose write ownership is taken. */
   constructor(sessionId: SessionId) {
-    super(`session "${sessionId}" is already owned by an active write handle`);
+    super(`会话 "${sessionId}" 已被一个活跃写句柄占用。`);
     this.sessionId = sessionId;
     this.name = 'SessionAlreadyOwnedError';
   }
@@ -3935,7 +3887,7 @@ export class SessionReadOnlyError extends Error {
    * @param operation - the refused mutating operation name.
    */
   constructor(sessionId: SessionId, operation: string) {
-    super(`session "${sessionId}": ${operation} is not available on a read handle`);
+    super(`会话 "${sessionId}"：读句柄不支持 ${operation}。`);
     this.sessionId = sessionId;
     this.name = 'SessionReadOnlyError';
   }
@@ -3954,7 +3906,7 @@ export class SessionOwnershipLostError extends Error {
 
   /** @param sessionId - the session whose write ownership this handle lost. */
   constructor(sessionId: SessionId) {
-    super(`session "${sessionId}": write ownership was lost; close this handle and reopen`);
+    super(`会话 "${sessionId}"：写所有权已丢失；请关闭此句柄并重新打开。`);
     this.sessionId = sessionId;
     this.name = 'SessionOwnershipLostError';
   }
@@ -3969,7 +3921,7 @@ export class SessionHandleClosedError extends Error {
    * @param operation - the refused operation name.
    */
   constructor(sessionId: SessionId, operation: string) {
-    super(`session "${sessionId}": ${operation} on a closed handle`);
+    super(`会话 "${sessionId}"：句柄已关闭，无法执行 ${operation}。`);
     this.sessionId = sessionId;
     this.name = 'SessionHandleClosedError';
   }
@@ -4034,8 +3986,8 @@ export class SessionFormatUnsupportedError extends Error {
  */
 export function sessionFormatVersionRefusal(id: string, version: number): string {
   return version > SESSION_FORMAT_VERSION
-    ? `session "${id}" uses log format v${version}, but this harness reads only v${SESSION_FORMAT_VERSION}: the log was written by a newer harness — upgrade the harness to open it`
-    : `session "${id}" uses log format v${version}, older than the supported v${SESSION_FORMAT_VERSION}, and this build ships no upgrade path for it`;
+    ? `会话 "${id}" 使用日志格式 v${version}，但此 harness 仅支持 v${SESSION_FORMAT_VERSION}：该日志由更新的 harness 写入——请升级 harness 后打开`
+    : `会话 "${id}" 使用日志格式 v${version}，低于支持的 v${SESSION_FORMAT_VERSION}，此构建不提供升级路径`;
 }
 
 // ---------------------------------------------------------------------------
@@ -4045,7 +3997,7 @@ export function sessionFormatVersionRefusal(id: string, version: number): string
 /** Build a format refusal that points at the raw artifact when the backend has one. */
 function unsupported(reason: string, location?: SessionLocation): SessionFormatUnsupportedError {
   return new SessionFormatUnsupportedError(
-    location === undefined ? reason : `${reason} (raw log: ${location.path})`,
+    location === undefined ? reason : `${reason}（原始日志：${location.path}）`,
     location
   );
 }
@@ -4056,10 +4008,7 @@ function unsupported(reason: string, location?: SessionLocation): SessionFormatU
  * @param meta - the stored header.
  */
 export function assertStoredId(id: SessionId, meta: SessionHeader): void {
-  if (meta.id !== id)
-    throw new Error(
-      `stored session identity mismatch: requested "${id}", header contains "${meta.id}"`
-    );
+  if (meta.id !== id) throw new Error(`存储会话身份不匹配：请求 "${id}"，会话头包含 "${meta.id}"`);
 }
 
 /**
@@ -4097,14 +4046,14 @@ export function validateStoredEvents(
   for (const event of events) {
     if (!KNOWN_SESSION_EVENT_TYPES.has(event.type) && event.ignorable !== true)
       throw unsupported(
-        `session "${meta.id}" contains event type "${event.type}" (seq ${event.seq}) unknown to this harness and not marked ignorable; refusing to interpret the log — it was likely written by a newer harness`,
+        `会话 "${meta.id}" 包含此 harness 未知的事件类型 "${event.type}"（序号 ${event.seq}）且未标记 ignorable；拒绝解释该日志——它很可能由更新的 harness 写入`,
         location
       );
     if (event.type === 'request/header') {
       const data: unknown = event.data;
       if (isRecord(data) && data['reason'] === 'fallback')
         throw unsupported(
-          `session "${meta.id}" contains a request/header event (seq ${event.seq}) with the unsupported legacy reason "fallback"; refusing to interpret the log — it was written by a retired pre-release harness`,
+          `会话 "${meta.id}" 包含使用已不支持的旧版 reason "fallback" 的 request/header 事件（序号 ${event.seq}）；拒绝解释该日志——它由已退役的预发布 harness 写入`,
           location
         );
     }
@@ -4114,7 +4063,7 @@ export function validateStoredEvents(
   } catch (error) {
     if (error instanceof SessionFormatUnsupportedError) throw error;
     throw new SessionPersistenceCorruptionError(
-      `stored session "${meta.id}" failed validation: ${String(error)}`,
+      `存储会话 "${meta.id}" 校验失败：${String(error)}`,
       { cause: error }
     );
   }
@@ -4129,11 +4078,10 @@ export function validateStoredEvents(
  */
 export function materializeCreateHeader(header: SessionHeader): SessionHeader {
   const snapshot = snapshotJsonValue(header);
-  if (snapshot === undefined)
-    throw new TypeError('session metadata must be losslessly JSON-serializable');
+  if (snapshot === undefined) throw new TypeError('会话元数据必须可无损 JSON 序列化。');
   const createdAt = isRecord(snapshot) ? snapshot['createdAt'] : undefined;
   if (typeof createdAt !== 'number' || !Number.isSafeInteger(createdAt) || createdAt < 0)
-    throw new TypeError('session metadata createdAt must be a non-negative safe integer');
+    throw new TypeError('会话元数据 createdAt 必须是非负安全整数。');
   return snapshot as unknown as SessionHeader;
 }
 
@@ -4148,9 +4096,7 @@ export function materializeCreateHeader(header: SessionHeader): SessionHeader {
 export function materializeAppendBatch(events: readonly SessionEvent[]): readonly SessionEvent[] {
   const batch = snapshotJsonValue(events);
   if (batch === undefined)
-    throw new TypeError(
-      'session event batch is not losslessly JSON-serializable because it contains non-JSON-serializable data'
-    );
+    throw new TypeError('会话事件批次包含不可 JSON 序列化的数据，无法无损 JSON 序列化');
   return batch as unknown as readonly SessionEvent[];
 }
 
@@ -4168,7 +4114,7 @@ export function assertContiguous(
   for (const [index, event] of events.entries())
     if (event.seq !== cursor + index)
       throw new Error(
-        `append seq mismatch for "${id}": expected ${String(cursor + index)} at index ${String(index)}, got ${String(event.seq)}`
+        `"${id}" 的 append 序号不匹配：索引 ${String(index)} 期望 ${String(cursor + index)}，实际为 ${String(event.seq)}`
       );
 }
 
@@ -4761,7 +4707,7 @@ export class SessionProjectionRegistry extends Service {
     };
     if (!Number.isSafeInteger(definition.stateVersion) || definition.stateVersion < 0)
       throw new Error(
-        `session projection ${JSON.stringify(definition.key)} stateVersion must be a non-negative integer, got ${String(definition.stateVersion)}`
+        `会话投影 ${JSON.stringify(definition.key)} 的 stateVersion 必须是非负整数，实际为 ${String(definition.stateVersion)}`
       );
     const dispose = this.ctx.effect(
       function* (this: SessionProjectionRegistry) {
@@ -4776,7 +4722,7 @@ export class SessionProjectionRegistry extends Service {
         else {
           if (existing.def.stateVersion !== erased.stateVersion)
             throw new Error(
-              `session projection key ${JSON.stringify(key)} is already registered at stateVersion ${String(existing.def.stateVersion)}; refusing to share it with stateVersion ${String(erased.stateVersion)}`
+              `会话投影键 ${JSON.stringify(key)} 已以 stateVersion ${String(existing.def.stateVersion)} 注册；拒绝与 stateVersion ${String(erased.stateVersion)} 共用`
             );
           existing.refs += 1;
         }
@@ -5015,7 +4961,7 @@ export class SessionProjectionRegistry extends Service {
         row.seq <= endSeq;
       if (!usable && baseSeq > 0)
         throw new Error(
-          `session projection ${JSON.stringify(def.key)} cannot restore from seq ${String(baseSeq)}: its checkpoint row is missing, version-mismatched, or beyond the supplied log end; re-read from seq 0`
+          `会话投影 ${JSON.stringify(def.key)} 无法从序号 ${String(baseSeq)} 恢复：其检查点行缺失、版本不匹配或超出所提供日志末尾；请从序号 0 重新读取`
         );
       let state = usable ? def.stateSchema(row.val) : def.init(header, inheritedEventCount);
       const startIndex = (usable ? row.seq : beforeBase) - baseSeq + 1;
@@ -5024,7 +4970,7 @@ export class SessionProjectionRegistry extends Service {
         const expectedSeq = SessionSeq(baseSeq + index);
         if (event === undefined || event.seq !== expectedSeq)
           throw new Error(
-            `session projection ${JSON.stringify(def.key)} cannot restore across missing seq ${String(expectedSeq)}`
+            `会话投影 ${JSON.stringify(def.key)} 无法跨越缺失序号 ${String(expectedSeq)} 恢复`
           );
         state = def.apply(state, event);
       }
@@ -5149,9 +5095,7 @@ export class SessionProjectionRegistry extends Service {
     for (let seq = cell.observedSeq + 1; seq <= throughSeq; seq += 1) {
       const event = session.eventAt(SessionSeq(seq));
       if (event === undefined || event.seq !== seq)
-        throw new Error(
-          `session projection ${JSON.stringify(def.key)} cannot advance across missing seq ${String(seq)}`
-        );
+        throw new Error(`会话投影 ${JSON.stringify(def.key)} 无法跨越缺失序号 ${String(seq)} 前进`);
       const next = def.apply(cell.state, event);
       if (!Object.is(next, cell.state)) {
         cell.views[0] = cell.views[1];
@@ -5207,9 +5151,7 @@ export class SessionProjectionRegistry extends Service {
   private viewCell(registration: ProjectionRegistration, cell: ProjectionCell): unknown {
     const wire = registration.def.wire;
     if (wire === undefined)
-      throw new Error(
-        `session projection ${JSON.stringify(registration.def.key)} has no wire view`
-      );
+      throw new Error(`会话投影 ${JSON.stringify(registration.def.key)} 没有 wire 视图`);
     return wire.viewSchema(wire.view(cell.state));
   }
 }

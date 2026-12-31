@@ -54,7 +54,7 @@ export function clampTimeout(
   name = 'timeoutMs'
 ): number {
   if (requested !== undefined && (!Number.isFinite(requested) || requested <= 0))
-    throw new Error(`${name} must be a positive finite number`);
+    throw new Error(`${name} 必须是正有限数值。`);
   return Math.min(requested ?? def, max);
 }
 
@@ -143,8 +143,8 @@ export function idleWatchdog(
   return {
     signal,
     async next<T>(iterator: AsyncIterator<T>): Promise<IteratorResult<T>> {
-      if (disposed) throw new Error('idleWatchdog is disposed');
-      if (outstanding) throw new Error('idleWatchdog next is already outstanding');
+      if (disposed) throw new Error('idleWatchdog 已释放。');
+      if (outstanding) throw new Error('idleWatchdog 的 next 已有未完成调用。');
       outstanding = true;
       arm();
       try {

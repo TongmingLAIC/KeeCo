@@ -178,7 +178,7 @@ describe.skipIf(!existsSync(configPath))('F01.5 adoption round (PostgreSQL)', ()
       expect(failed?.status).toBe('failed');
       expect(failed?.failure?.code).toBe('recovery_unavailable');
       expect(failed?.failure?.message).toContain(
-        `session "${ownership.runtimeSessionId}" contains event type "future/event" (seq 0) unknown to this harness`
+        `会话 "${ownership.runtimeSessionId}" 包含此 harness 未知的事件类型 "future/event"（序号 0）`
       );
       // …which cost the run behind it nothing.
       expect(adopted).toEqual([healthy.runId]);

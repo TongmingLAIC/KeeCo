@@ -16263,3 +16263,162 @@ describe('localized plugin declaration, contract and bundle patch messages', () 
     );
   });
 });
+
+describe('localized harness session and registry messages', () => {
+  it('localizes session sequence and log-offset bounds', async () => {
+    const { SessionSeq, SessionLogOffset } = await import('@keeco/harness/runtime/session');
+    expect(() => SessionSeq(-1)).toThrow('SessionSeq 必须是非负安全整数，实际为 -1。');
+    expect(() => SessionSeq(1.5)).toThrow(/SessionSeq 必须是非负安全整数/);
+    expect(() => SessionLogOffset(-2)).toThrow('SessionLogOffset 必须是非负安全整数，实际为 -2。');
+  });
+
+  it('localizes session header validation', async () => {
+    const { Session, SessionId } = await import('@keeco/harness/runtime/session');
+    const id = SessionId('localized-header');
+    expect(() =>
+      Session.create(id, undefined, {
+        version: 4,
+        id: SessionId('other'),
+        createdAt: 1,
+        isSeeded: false
+      })
+    ).toThrow(/与会话 id .* 不一致/);
+    expect(() =>
+      Session.create(id, undefined, { version: 4, id, createdAt: -1, isSeeded: false })
+    ).toThrow('会话头 createdAt 必须是非负安全整数。');
+    expect(() =>
+      Session.create(id, undefined, {
+        version: 4,
+        id,
+        createdAt: 1,
+        isSeeded: false,
+        cwd: 'relative/path'
+      })
+    ).toThrow(/会话头 cwd 必须是绝对路径/);
+    expect(() =>
+      Session.create(id, undefined, { version: 4, id, createdAt: 1, isSeeded: 'no' as never })
+    ).toThrow('会话头 isSeeded 必须是布尔值。');
+    expect(() =>
+      Session.create(id, undefined, {
+        version: 4,
+        id,
+        createdAt: 1,
+        isSeeded: false,
+        origin: 'x' as never
+      })
+    ).toThrow('会话头 origin 必须是 "subagent"。');
+    expect(() =>
+      Session.create(id, undefined, { version: 3 as never, id, createdAt: 1, isSeeded: false })
+    ).toThrow(/会话头版本必须是 4/);
+  });
+
+  it('localizes seed envelope, surface and trace failures', async () => {
+    const { Session, SessionId } = await import('@keeco/harness/runtime/session');
+    const id = SessionId('localized-seed');
+    expect(() =>
+      Session.create(id, [{ type: 'turn/start', seq: 1, time: 1, data: { turn: 1 } } as never])
+    ).toThrow(/种子事件序号为 1（期望 0）/);
+    expect(() =>
+      Session.create(id, [{ type: 'user/message', seq: 0, time: 1, data: {}, extra: 1 } as never])
+    ).toThrow(/种子事件的事件信封无效/);
+    const session = Session.create(id);
+    session.append('turn/start', { turn: 1 });
+    expect(() => session.append('turn/start', { turn: 2 })).toThrow(/仍处于打开状态/);
+    expect(() => session.append('turn/end', { turn: 2, reason: { kind: 'completed' } })).toThrow(
+      /与当前打开的 turn 1 不一致/
+    );
+    expect(() => session.append('image/offload', { messageId: 'm' } as never)).toThrow(
+      /需要消息投影/
+    );
+  });
+
+  it('localizes session store, fork and handle errors', async () => {
+    const { Context } = await import('@keeco/cordis');
+    const {
+      SessionStore,
+      SessionId,
+      SessionSeq,
+      SessionAlreadyExistsError,
+      SessionAlreadyOwnedError,
+      SessionReadOnlyError,
+      SessionHandleClosedError
+    } = await import('@keeco/harness/runtime/session');
+    const ctx = new Context();
+    const store = new SessionStore(ctx);
+    try {
+      const source = store.create(SessionId('localized-store'));
+      source.append('turn/start', { turn: 1 });
+      expect(() => store.create(SessionId('localized-store'))).toThrow(
+        '会话 "localized-store" 已存在。'
+      );
+      expect(() => store.fork(source, SessionSeq(99), SessionId('child'))).toThrow(
+        /fork 边界 99 在会话 "localized-store" 中不存在/
+      );
+      expect(() => store.fork(SessionId('ghost'))).toThrow('会话 "ghost" 不存在');
+      expect(() => store.fork(source, undefined, SessionId('localized-store'))).toThrow(
+        /会话 "localized-store" 已存在/
+      );
+      expect(new SessionAlreadyExistsError(SessionId('x')).message).toBe('会话 "x" 已存在。');
+      expect(new SessionAlreadyOwnedError(SessionId('x')).message).toBe(
+        '会话 "x" 已被一个活跃写句柄占用。'
+      );
+      expect(new SessionReadOnlyError(SessionId('x'), 'append').message).toBe(
+        '会话 "x"：读句柄不支持 append。'
+      );
+      expect(new SessionHandleClosedError(SessionId('x'), 'flush').message).toBe(
+        '会话 "x"：句柄已关闭，无法执行 flush。'
+      );
+      expect(store.get(SessionId('localized-store'))).toBe(source);
+    } finally {
+      await ctx.fiber.dispose();
+    }
+  });
+
+  it('localizes agent registry, scope, timeout, kernel and capability messages', async () => {
+    const { Context } = await import('@keeco/cordis');
+    const { AgentRegistry } = await import('@keeco/harness/runtime/agent');
+    const { bindScopeParent } = await import('@keeco/harness/runtime/scope');
+    const { clampTimeout, idleWatchdog } =
+      await import('../packages/harness/src/runtime/timeout.js');
+    const { requestedCapabilities } = await import('@keeco/harness/kernel');
+    const { Session, SessionId } = await import('@keeco/harness/runtime/session');
+    const ctx = new Context();
+    const registry = new AgentRegistry(ctx);
+    try {
+      const a: Record<string, unknown> = {};
+      const b: Record<string, unknown> = {};
+      bindScopeParent(b, a);
+      expect(() => bindScopeParent(a, b)).toThrow('keeco 作用域：父级作用域链接会形成环。');
+      expect(() => clampTimeout(0, 10, 100)).toThrow('timeoutMs 必须是正有限数值。');
+      const watchdog = idleWatchdog(undefined, 100, 'code');
+      let release: ((value: IteratorResult<string>) => void) | undefined;
+      const iterator: AsyncIterator<string> = {
+        next: () => new Promise((resolve) => (release = resolve))
+      };
+      const pending = watchdog.next(iterator);
+      await expect(watchdog.next(iterator)).rejects.toThrow(
+        'idleWatchdog 的 next 已有未完成调用。'
+      );
+      watchdog[Symbol.dispose]();
+      await expect(watchdog.next(iterator)).rejects.toThrow('idleWatchdog 已释放。');
+      release?.({ value: 'done', done: true });
+      await expect(pending).resolves.toEqual({ value: 'done', done: true });
+      expect(() =>
+        requestedCapabilities({ name: 'p', kernel: true, apply: 1 as never } as never, {})
+      ).toThrow('p：内核插件是带有 apply(ctx) 的对象。');
+      expect(() =>
+        requestedCapabilities(
+          { name: 'p', kernel: true, apply: () => {}, provide: 'x' } as never,
+          {}
+        )
+      ).toThrow('p：内核插件不能提供 Cordis 服务。');
+      expect(() => registry.setFactory({} as never)).not.toThrow();
+      expect(() => registry.setFactory({} as never)).toThrow('智能体工厂已注册。');
+      const session = Session.create(SessionId('agent-id'));
+      const agent = { id: 'other', session } as never;
+      expect(() => registry.enter(agent, undefined)).toThrow(/与会话 id "agent-id" 不一致/);
+    } finally {
+      await ctx.fiber.dispose();
+    }
+  });
+});
