@@ -58,7 +58,7 @@ const scopeParents = new WeakMap<ScopeKey, ScopeKey | undefined>();
 /** Cycle-checked write shared by the bind and every rebind. */
 function linkScopeParent(key: ScopeKey, parent: ScopeKey | undefined): void {
   for (let cursor = parent; cursor !== undefined; cursor = scopeParents.get(cursor)) {
-    if (cursor === key) throw new Error('keeco scope: scope parent link would form a cycle');
+    if (cursor === key) throw new Error('keeco 作用域：父级作用域链接会形成环。');
   }
   scopeParents.set(key, parent);
 }

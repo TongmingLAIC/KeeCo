@@ -665,7 +665,7 @@ describe('V59 — Session 恢复/分支/fork（身份、历史、parent scope �
       const borrowedHeader = structuredClone(source.header);
       expect(() =>
         Session.create(SessionId('v59-restore'), borrowedEvents, borrowedHeader)
-      ).toThrow(/does not match session id/);
+      ).toThrow(/与会话 id .* 不一致/);
       const restored = Session.create(SessionId('v59-src'), borrowedEvents, borrowedHeader);
       expect(String(restored.id)).toBe('v59-src');
       expect(JSON.stringify(restored.deriveMessages())).toContain('v59 shared history');

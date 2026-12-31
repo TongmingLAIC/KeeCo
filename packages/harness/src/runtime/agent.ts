@@ -1345,7 +1345,7 @@ export class AgentRegistry extends Service {
    */
   setFactory(factory: AgentFactory): () => void {
     const dispose = this.ctx.effect(() => {
-      if (this.factory !== undefined) throw new Error('an agent factory is already registered');
+      if (this.factory !== undefined) throw new Error('智能体工厂已注册。');
       // Avoid stacking two Cordis shadow layers when a caller passes a Service
       // already read through a context. Calls are re-traced through their
       // actual owner context below.
@@ -1452,12 +1452,12 @@ export class AgentRegistry extends Service {
   enter(agent: Agent, owner: Agent | undefined): () => void {
     const id = agent.id;
     if (id !== agent.session.id) {
-      throw new Error(`agent id "${id}" does not match session id "${agent.session.id}"`);
+      throw new Error(`智能体 id "${id}" 与会话 id "${agent.session.id}" 不一致。`);
     }
     const carrier = scopeTarget(agent, agent);
     // This is the authoritative collision boundary. Concurrent create/resume
     // operations may both prepare, but only one exact entry can publish.
-    if (this.store.has(id)) throw new Error(`agent "${id}" is already registered`);
+    if (this.store.has(id)) throw new Error(`智能体 "${id}" 已注册。`);
     const entry: AgentEntry = {
       id,
       agent,
@@ -1534,10 +1534,10 @@ export class AgentRegistry extends Service {
   async announce(agent: Agent, source: SessionStartSource, signal?: AbortSignal): Promise<void> {
     const entry = this.store.get(agent.id);
     if (entry === undefined || entry.agent !== agent) {
-      throw new Error(`agent "${agent.id}" is not live in this registry`);
+      throw new Error(`智能体 "${agent.id}" 在此注册表中不是活跃状态。`);
     }
     if (entry.announced || entry.announcing) {
-      throw new Error(`agent "${entry.id}" was already announced`);
+      throw new Error(`智能体 "${entry.id}" 已宣布。`);
     }
     // Mark before dispatch so a listener cannot recursively create a second
     // lifecycle edge; detach still pairs a partially delivered first edge.

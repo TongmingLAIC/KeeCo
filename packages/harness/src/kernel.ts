@@ -165,9 +165,8 @@ export function requestedCapabilities(
 ): readonly HostCapability[] {
   if (!isKernelPlugin(plugin)) return [];
   if (typeof plugin.apply !== 'function')
-    throw new TypeError(`${label}: a kernel plugin is an object with apply(ctx)`);
-  if (plugin.provide)
-    throw new TypeError(`${label}: a kernel plugin cannot provide a Cordis service`);
+    throw new TypeError(`${label}：内核插件是带有 apply(ctx) 的对象。`);
+  if (plugin.provide) throw new TypeError(`${label}：内核插件不能提供 Cordis 服务。`);
   const requested = Object.keys(Inject.resolve(plugin.inject));
   const missing = requested.filter((name) => !Object.hasOwn(ports, name));
   if (missing.length)
@@ -215,7 +214,7 @@ export function installedPlugin(plugin: Plugin, ports: KernelPorts, label?: stri
         // Registered after the plugin's own fiber, so its calls end before its cleanup runs.
         entry.effect(() => () => stopping.abort(), 'kernel calls');
         await fiber;
-        if (fiber.state !== FiberState.ACTIVE) throw new Error('kernel plugin did not activate');
+        if (fiber.state !== FiberState.ACTIVE) throw new Error('内核插件未激活。');
       }
     } satisfies Plugin.Object;
     wrappers.set(plugin, wrapper);

@@ -484,11 +484,11 @@ describe('P06 — input handoff on the single loop path (reconcile, residue, ste
       // A gap seq refuses loudly…
       expect(() =>
         session.adoptPersistedEvent(fixtureUserEvent(session.seq + 1, 'in-adopt2', 'gap'))
-      ).toThrow(/does not continue this log/);
+      ).toThrow(/无法延续此日志/);
       // …so does a duplicate seq…
       expect(() =>
         session.adoptPersistedEvent(fixtureUserEvent(session.seq - 1, 'in-adopt3', 'dup'))
-      ).toThrow(/does not continue this log/);
+      ).toThrow(/无法延续此日志/);
       // …and a foreign envelope key never enters the log.
       expect(() =>
         session.adoptPersistedEvent({
@@ -499,7 +499,7 @@ describe('P06 — input handoff on the single loop path (reconcile, residue, ste
           surfaceOp: 'append',
           extra: 1
         } as unknown as SessionEvent)
-      ).toThrow(/invalid event envelope/);
+      ).toThrow(/事件信封无效/);
     } finally {
       detach();
     }

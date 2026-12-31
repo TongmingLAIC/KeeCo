@@ -76,7 +76,7 @@ export class CapabilityView {
         phase: 'dispatch',
         generationId: this.generation.id,
         publicationId: this.generation.publicationId,
-        reason: 'generation has no live tool runtime',
+        reason: '当前代没有活跃的工具运行时',
         retryable: false
       });
     return tools;
@@ -97,7 +97,7 @@ export class CapabilityView {
         phase: 'dispatch',
         generationId: this.generation.id,
         publicationId: this.generation.publicationId,
-        reason: `tool ${toolName} is not visible in this generation`,
+        reason: `工具 ${toolName} 在当前代不可见`,
         retryable: false
       });
     const identity = this.options.identityOf?.(toolName);
@@ -135,7 +135,7 @@ export class CapabilityView {
         code: HarnessErrorCode.toolNotFound,
         phase: 'dispatch',
         generationId: this.generation.id,
-        reason: `tool ${toolName} is not visible in this generation`,
+        reason: `工具 ${toolName} 在当前代不可见`,
         retryable: false
       });
     return {
@@ -147,7 +147,7 @@ export class CapabilityView {
             code: HarnessErrorCode.toolNotFound,
             phase: 'dispatch',
             generationId: this.generation.id,
-            reason: 'pinned tool caller scope does not match its acquisition scope',
+            reason: '固定工具的调用方作用域与其获取作用域不匹配',
             retryable: false
           });
         return tools.executePinned(definition, exec);
