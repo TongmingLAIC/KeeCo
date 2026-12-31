@@ -140,6 +140,104 @@ type ApiCall = <T>(
 type Draft = { submissionToken: string };
 type SessionView = { session: { mainRunId?: string } };
 type GoalsView = { goals: GoalView[] };
+
+const SAFE_SANDBOX_BACKENDS = ['bubblewrap', 'seatbelt', 'docker'] as const;
+const SAFE_SANDBOX_CODES = [
+  'checking',
+  'native_unavailable',
+  'native_unsupported',
+  'docker_missing',
+  'docker_unavailable',
+  'image_unavailable',
+  'closed',
+  'probe_failed'
+] as const;
+const SAFE_SANDBOX_DIAGNOSTICS = [
+  'rtm_newaddr_eperm',
+  'userns_eperm',
+  'eperm',
+  'eacces',
+  'enoent',
+  'timeout'
+] as const;
+const SAFE_SANDBOX_BACKEND_SET = new Set<string>(SAFE_SANDBOX_BACKENDS);
+const SAFE_SANDBOX_CODE_SET = new Set<string>(SAFE_SANDBOX_CODES);
+const SAFE_TYPED_ERROR_CODES = new Set([
+  'sandbox_unavailable',
+  'project_sandbox_unavailable',
+  'graph_sandbox_unavailable',
+  'authoring_coding_sandbox_unavailable'
+]);
+const SAFE_SANDBOX_FAILURE_RE = new RegExp(
+  `^sandbox_unavailable(?::(?:${SAFE_SANDBOX_BACKENDS.join('|')}))?:(?:${SAFE_SANDBOX_CODES.join('|')})(?::(?:${SAFE_SANDBOX_DIAGNOSTICS.join('|')}))?$`
+);
+const SAFE_FAILURE_RE = /^(?:api_\d{3}:\/api\/[a-zA-Z0-9/_-]+|[a-z][a-z0-9_]{1,120})$/;
+
+function classifySandboxDiagnostic(
+  detail: string
+): (typeof SAFE_SANDBOX_DIAGNOSTICS)[number] | null {
+  if (/RTM_NEWADDR.*Operation not permitted|Failed RTM_NEWADDR/i.test(detail))
+    return 'rtm_newaddr_eperm';
+  if (
+    /Creating new namespace failed.*Operation not permitted|setting up uid map.*(?:Operation not permitted|Permission denied)|No permissions to create a new namespace/i.test(
+      detail
+    )
+  )
+    return 'userns_eperm';
+  if (/Operation not permitted|\bEPERM\b/i.test(detail)) return 'eperm';
+  if (/Permission denied|\bEACCES\b/i.test(detail)) return 'eacces';
+  if (/\bENOENT\b|No such file or directory/i.test(detail)) return 'enoent';
+  if (/\bETIMEDOUT\b|timed out/i.test(detail)) return 'timeout';
+  return null;
+}
+
+export function formatSandboxFailureCode(code: string, backend?: string, detail = ''): string {
+  const parts = ['sandbox_unavailable'];
+  if (backend && SAFE_SANDBOX_BACKEND_SET.has(backend)) parts.push(backend);
+  parts.push(SAFE_SANDBOX_CODE_SET.has(code) ? code : 'probe_failed');
+  const diagnostic = classifySandboxDiagnostic(detail);
+  if (diagnostic) parts.push(diagnostic);
+  return parts.join(':');
+}
+
+function classifySandboxErrorMessage(message: string): string | null {
+  if (message.startsWith('原生代码沙箱探测失败。')) {
+    const backend = message.includes('bwrap')
+      ? 'bubblewrap'
+      : message.includes('sandbox-exec')
+        ? 'seatbelt'
+        : undefined;
+    return formatSandboxFailureCode('native_unavailable', backend, message);
+  }
+  if (message.startsWith('当前操作系统没有原生代码沙箱。'))
+    return formatSandboxFailureCode('native_unsupported');
+  if (message.startsWith('原生代码沙箱已关闭。')) return formatSandboxFailureCode('closed');
+  if (message.startsWith('project_sandbox_unavailable:')) return 'project_sandbox_unavailable';
+  if (
+    /\bbwrap:\s*(?:loopback:|Creating new namespace|setting up uid map|No permissions)/i.test(
+      message
+    )
+  )
+    return formatSandboxFailureCode('native_unavailable', 'bubblewrap', message);
+  return null;
+}
+
+/** Map an acceptance failure to a secret-safe code without echoing model text or raw error bodies. */
+export function formatAcceptanceFailure(error: unknown, failedCheck?: string | null): string {
+  if (failedCheck) return failedCheck;
+  if (error instanceof Error) {
+    if (error.name === 'AbortError' || ('code' in error && error.code === 'ABORT_ERR'))
+      return 'acceptance_aborted';
+    if (SAFE_FAILURE_RE.test(error.message) || SAFE_SANDBOX_FAILURE_RE.test(error.message))
+      return error.message;
+    const sandboxCode = classifySandboxErrorMessage(error.message);
+    if (sandboxCode) return sandboxCode;
+    if ('code' in error && typeof error.code === 'string' && SAFE_TYPED_ERROR_CODES.has(error.code))
+      return error.code;
+  }
+  return 'acceptance_run_failed';
+}
+
 export async function runCodingAcceptance(
   provider: Provider,
   options: {
@@ -273,13 +371,41 @@ export async function runCodingAcceptance(
     });
     const probe = join(root, 'sandbox-probe');
     await mkdir(probe);
-    const runtime = await host.runtime.context.codingSandbox.run({
-      directory: probe,
-      command: ['node', '--version'],
-      cwd: '',
-      timeoutMs: 10000,
-      signal: options.signal ?? new AbortController().signal
-    });
+    const sandbox = host.runtime.context.codingSandbox;
+    let runtime;
+    try {
+      options.signal?.throwIfAborted();
+      const readiness = await sandbox.readiness.refresh(true);
+      options.signal?.throwIfAborted();
+      if (!readiness.ready)
+        throw new Error(
+          formatSandboxFailureCode(readiness.code, sandbox.backend, readiness.message)
+        );
+      runtime = await sandbox.run({
+        directory: probe,
+        command: ['node', '--version'],
+        cwd: '',
+        timeoutMs: 10000,
+        signal: options.signal ?? new AbortController().signal
+      });
+    } catch (error) {
+      if (options.signal?.aborted) throw error;
+      const message = error instanceof Error ? error.message : '';
+      if (SAFE_SANDBOX_FAILURE_RE.test(message)) throw error;
+      const detail =
+        error instanceof Error && 'code' in error && typeof error.code === 'string'
+          ? `${message} ${error.code}`
+          : message;
+      const readiness = await sandbox.readiness.refresh().catch(() => null);
+      throw new Error(
+        formatSandboxFailureCode(
+          readiness && !readiness.ready ? readiness.code : 'probe_failed',
+          sandbox.backend,
+          readiness && !readiness.ready ? readiness.message : detail
+        ),
+        { cause: error }
+      );
+    }
     check(
       'project runtime accepts an isolated snapshot without host mounts',
       runtime.exitCode === 0
@@ -886,12 +1012,10 @@ export async function runCodingAcceptance(
     report.failure = report.checks.find((item) => !item.passed)?.name ?? null;
     report.passed = !report.failure;
   } catch (error) {
-    const message = error instanceof Error ? error.message : '';
-    report.failure =
-      report.checks.find((item) => !item.passed)?.name ??
-      (/^(?:api_\d{3}:\/api\/[a-zA-Z0-9/_-]+|[a-z][a-z0-9_]{1,120})$/.test(message)
-        ? message
-        : 'acceptance_run_failed');
+    report.failure = formatAcceptanceFailure(
+      error,
+      report.checks.find((item) => !item.passed)?.name
+    );
   } finally {
     const stopWork = async () => {
       if (call && sessionId && goalId) {

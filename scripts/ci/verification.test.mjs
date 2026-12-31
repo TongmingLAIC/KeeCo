@@ -760,6 +760,19 @@ test('only the named macOS browser assertion may be skipped in Linux browser acc
   assert.throws(() => validateCriticalResult(report, suite), /Critical assertion skipped/);
 });
 
+test('coding real-model verifier requires all 14 cases with no skips', () => {
+  const path = 'tests/coding-real-model-acceptance.test.ts';
+  const suite = { group: 'backend-serial', files: [path] };
+  const file = { path, passed: 14, skipped: [] };
+  const report = { result: { files: [file] } };
+  validateCriticalResult(report, suite);
+  file.passed = 13;
+  assert.throws(() => validateCriticalResult(report, suite), /Critical cases missing/);
+  file.passed = 14;
+  file.skipped.push('checks correct outcomes without counting fixtures as real models');
+  assert.throws(() => validateCriticalResult(report, suite), /Critical assertion skipped/);
+});
+
 function buildFixture(t) {
   const directory = mkdtempSync(join(tmpdir(), 'keeco-ci-artifact-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
