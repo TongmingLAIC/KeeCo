@@ -16327,9 +16327,10 @@ describe('localized harness session and registry messages', () => {
     expect(() => session.append('turn/end', { turn: 2, reason: { kind: 'completed' } })).toThrow(
       /与当前打开的 turn 1 不一致/
     );
-    expect(() => session.append('image/offload', { messageId: 'm' } as never)).toThrow(
-      /需要消息投影/
-    );
+    expect(() =>
+      // @ts-expect-error image/offload is a plugin-projected event outside the core SessionEventMap
+      session.append('image/offload', { messageId: 'm' } as never)
+    ).toThrow(/需要消息投影/);
   });
 
   it('localizes session store, fork and handle errors', async () => {
