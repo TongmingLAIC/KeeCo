@@ -138,7 +138,7 @@ export interface ActInput {
 
 export type ActOutcome =
   | { receipt: ActionReceipt }
-  | { error: ReturnType<typeof interactionError>; effectHappened: boolean };
+  | { error: ReturnType<typeof interactionError>; effectHappened: boolean; aborted?: boolean };
 
 /** Execute one semantic action against the live browser. */
 export async function executeAction(input: ActInput): Promise<ActOutcome> {
@@ -370,7 +370,8 @@ export async function executeAction(input: ActInput): Promise<ActOutcome> {
         false
       ),
       // The input may have reached the page before the failure surfaced.
-      effectHappened: true
+      effectHappened: true,
+      ...(isAbortError(error) ? { aborted: true } : {})
     };
   }
 }
@@ -523,6 +524,10 @@ export async function executeWait(
     );
   }
   return { condition, outcome: current() ? 'timeout' : 'cancelled' };
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === 'AbortError';
 }
 
 function bounded(error: unknown): string {
