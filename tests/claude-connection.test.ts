@@ -1,5 +1,5 @@
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
-import { mkdtemp, realpath, rm, mkdir, symlink } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -59,8 +59,10 @@ async function world(scenario = '', writable = false) {
       env: { ...input.env, KEECO_TEST_SCENARIO: scenario }
     });
   };
+  const executable = join(root, 'claude-stub');
+  await writeFile(executable, '#!/bin/sh\n', { mode: 0o755 });
   const config: ClaudeConnectionConfig = {
-    executable: process.execPath,
+    executable,
     home: join(root, 'profile'),
     workspaceRoot: join(root, 'work'),
     writable,
@@ -293,10 +295,60 @@ it('does not publish completion if owned process cleanup cannot be confirmed', a
 
 it('enforces the host deadline while the runtime is unresponsive', async () => {
   const w = await world('hang');
-  const connection = new ClaudeConnection({ ...w.config, timeoutMs: 1000 }, w.all, w.runner);
+  // Stub only pre-dispatch metadata probes so the 1000ms host deadline reliably
+  // fires against the dispatched hanging process even under heavy CPU load.
+  const runner: ClaudeProcessRunner = async (input) => {
+    input.signal.throwIfAborted();
+    if (input.args.includes('--version')) {
+      return { code: 0, stdout: '2.1.302 (Claude Code)\n' };
+    }
+    if (input.args.includes('auth')) {
+      return {
+        code: 0,
+        stdout: JSON.stringify({ loggedIn: true, configDirectory: input.env.CLAUDE_CONFIG_DIR })
+      };
+    }
+    return w.runner(input);
+  };
+  const connection = new ClaudeConnection({ ...w.config, timeoutMs: 1000 }, w.all, runner);
   cleanup.push(() => connection.close());
   await expect(connection.run(w.input)).rejects.toMatchObject({ code: 'EXTERNAL_UNKNOWN' });
+  expect(w.launches).toHaveLength(1);
+  expect(w.launches[0]?.input).toBe(w.input.prompt);
   expect((await w.store.find(w.input.runId, w.input.callId))?.state).toBe('unknown');
+});
+
+it('fails without marking unknown when the host deadline expires before dispatch', async () => {
+  const w = await world();
+  let preDispatchAborted = false;
+  const runner: ClaudeProcessRunner = async (input) => {
+    input.signal.throwIfAborted();
+    if (input.args.includes('--version')) {
+      return { code: 0, stdout: '2.1.302 (Claude Code)\n' };
+    }
+    if (input.args.includes('auth')) {
+      await new Promise<void>((_resolve, reject) => {
+        input.signal.addEventListener(
+          'abort',
+          () => {
+            preDispatchAborted = true;
+            reject(input.signal.reason);
+          },
+          { once: true }
+        );
+      });
+    }
+    return w.runner(input);
+  };
+  const connection = new ClaudeConnection({ ...w.config, timeoutMs: 1000 }, w.all, runner);
+  cleanup.push(() => connection.close());
+  await expect(connection.run(w.input)).rejects.toMatchObject({ name: 'TimeoutError' });
+  expect(preDispatchAborted).toBe(true);
+  expect(w.launches).toHaveLength(0);
+  expect((await w.store.find(w.input.runId, w.input.callId))?.state).toBe('failed');
+  expect(
+    await w.connection.run({ ...w.input, callId: 'after-pre-dispatch-timeout' })
+  ).toMatchObject({ state: 'completed' });
 });
 
 it('contributes strict tools through the same Cordis authorization and lifecycle gate', async () => {
