@@ -8,7 +8,6 @@ const dedicatedExclusions: string[] = JSON.parse(
   process.env.KEECO_CI_DEDICATED_TEST_EXCLUDES ?? '[]'
 );
 const setupFiles = ['tests/helpers/office-node-platform.ts'];
-if (process.env.KEECO_CI_DEFER_BASELINE === '1') setupFiles.push('scripts/ci/skip-baseline.mjs');
 const ciHookTimeout = Number(process.env.KEECO_CI_HOOK_TIMEOUT);
 // Vitest 5 does not propagate top-level/CLI hookTimeout overrides into projects
 // that declare their own hookTimeout, so CI passes the override explicitly.

@@ -483,7 +483,6 @@ jobs:
           M01B_CODEX_PG: '1'
           # One schema migration at a time on the runner's disk-backed PostgreSQL service.
           VITEST_MAX_WORKERS: '1'
-          KEECO_CI_DEFER_BASELINE: '1'
           GH_TOKEN: ${{ github.token }}
           PLAN_ATTEMPT: ${{ needs.prepare.outputs.plan-attempt }}
           WORKER_ID: ${{ matrix.worker }}
