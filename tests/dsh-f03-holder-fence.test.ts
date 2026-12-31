@@ -228,7 +228,7 @@ describe('F03 — immutable holder fence and lease-loss convergence (bridge path
       rejected = error;
     }
     expect(rejected).toBeInstanceOf(Error);
-    expect((rejected as Error).message).toMatch(/lost its writer lease/);
+    expect((rejected as Error).message).toMatch(/丢失写入租约/);
     expect(client.calls.length).toBe(callsBefore);
     expect(ledger.correlationsOf('run-f03b')).toEqual([]);
   });

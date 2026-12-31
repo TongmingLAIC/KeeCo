@@ -319,7 +319,7 @@ describe('F01.5 adoption rounds isolate one run from the next', () => {
       ).rejects.toThrow('session-event-conflict');
       expect(ledger.runFacts(ownership.runId)?.status).toBe('failed');
       expect(ledger.failures.get(ownership.runId)).toBe(
-        `input_reconciliation_required: accept input in-conflict on run ${ownership.runId} refused: session-event-conflict`
+        `input_reconciliation_required: 运行 ${ownership.runId} 上的输入 in-conflict 被拒绝：session-event-conflict`
       );
       expect(ledger.claimFacts(ownership.runtimeSessionId)?.released).toBe(true);
     } finally {

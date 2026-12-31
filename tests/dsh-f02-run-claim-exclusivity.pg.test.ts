@@ -858,7 +858,7 @@ describe.skipIf(!existsSync(configPath))('F02 run-claim exclusivity (PostgreSQL)
     }
     await expect(
       replacement.replacePreparedModelInput({ ...revise, ownership: oldOwner })
-    ).rejects.toThrow('late write refused');
+    ).rejects.toThrow('迟到写入被拒绝');
     expect(
       await replacement.replacePreparedModelInput({ ...revise, sourceId: 'other-source' })
     ).toBe(false);
@@ -1048,7 +1048,7 @@ describe.skipIf(!existsSync(configPath))('F02 run-claim exclusivity (PostgreSQL)
       const next = await restored.claimQueuedRun(claimInput);
       if (!next.claimed) throw new Error('takeover failed');
       const nextOwnership = { ...claimInput, writerFence: next.fence };
-      await expect(restored.enterModelDispatch(entry)).rejects.toThrow('late write refused');
+      await expect(restored.enterModelDispatch(entry)).rejects.toThrow('迟到写入被拒绝');
       const calls = await restored.loadCorrelations(ownership.runId);
       expect(calls[0]?.modelInput?.entry?.phase).toBe(phase === 'entered' ? 'entered' : 'prepared');
       const resumed = { ...begin, ownership: nextOwnership, attemptId: 'second-attempt' };

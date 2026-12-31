@@ -102,7 +102,7 @@ try {
     const describe = String;
     delete globalThis.eval;
     globalThis.call = async (name, args = {}) => {
-      if (typeof name !== 'string') throw new TypeError('call(name, args) needs a tool name');
+      if (typeof name !== 'string') throw new TypeError('call(name, args) 需要工具名');
       return parse(await request(name, stringify(args) ?? '{}'));
     };
     try {

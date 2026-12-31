@@ -502,9 +502,7 @@ export class MissingSessionPersistenceError extends Error {
     readonly publicationId: string,
     reason: string
   ) {
-    super(
-      `generation ${generationId} (publication ${publicationId}) has no session-persistence backend: ${reason}`
-    );
+    super(`代次 ${generationId}（发布 ${publicationId}）没有会话持久化后端：${reason}`);
     this.name = 'MissingSessionPersistenceError';
   }
 }
@@ -845,11 +843,11 @@ export class AgentRunBridge {
     const prior = await this.ledger.resolveRunForSession(input.ownership.runtimeSessionId);
     if (prior && prior.runId !== input.ownership.runId)
       throw new Error(
-        `session ${input.ownership.runtimeSessionId} is durably mapped to run ${prior.runId}; refusing to bridge run ${input.ownership.runId} onto a foreign session`
+        `会话 ${input.ownership.runtimeSessionId} 已持久化映射到运行 ${prior.runId}；拒绝将运行 ${input.ownership.runId} 桥接到外部会话`
       );
     if (prior && prior.publicationId !== input.ownership.publicationId)
       throw new Error(
-        `session ${input.ownership.runtimeSessionId} was bridged under publication ${prior.publicationId}; run ${input.ownership.runId} pins ${input.ownership.publicationId} — refusing cross-publication resume`
+        `会话 ${input.ownership.runtimeSessionId} 已在发布 ${prior.publicationId} 下桥接；运行 ${input.ownership.runId} 固定为 ${input.ownership.publicationId}——拒绝跨发布恢复`
       );
     // F02.1: the atomic claim. Every refusal is typed — entries branch on
     // QueuedRunClaimError.detail.reason instead of parsing message text.
@@ -2002,7 +2000,7 @@ export class AgentRunBridge {
                 const history = await agent.session.readHistory();
                 if (!validNotDispatchedProofs(ownership, history, calls))
                   throw new InputReconciliationError(
-                    `input_reconciliation_required: run ${ownership.runId} has an untrusted not-dispatched tool proof`
+                    `input_reconciliation_required: 运行 ${ownership.runId} 存在不可信的未调度工具证明`
                   );
                 const approvals =
                   loadedApprovals ??
@@ -2075,7 +2073,7 @@ export class AgentRunBridge {
                 ) {
                   if (!validNotDispatchedProofs(ownership, recovered, calls))
                     throw new InputReconciliationError(
-                      `input_reconciliation_required: run ${ownership.runId} has an untrusted not-dispatched tool proof`
+                      `input_reconciliation_required: 运行 ${ownership.runId} 存在不可信的未调度工具证明`
                     );
                   calls = await settleInterruptedCalls(this.ledger, ownership, calls);
                   await recoverExactly(agent, signal, inputs, calls);
@@ -2153,7 +2151,7 @@ export class AgentRunBridge {
           !recoverable.has(pending.inputId)
         )
           throw new InputReconciliationError(
-            `input_reconciliation_required: run ${ownership.runId} input ${pending.inputId} has no proven completion or native continuation; inspect durable calls before retry`
+            `input_reconciliation_required: 运行 ${ownership.runId} 的输入 ${pending.inputId} 没有已证明的完成或原生延续；重试前请检查持久化调用`
           );
       }
       if (resume && recoverable.size && input.restoreBrowserPage) {
@@ -2361,7 +2359,7 @@ export class AgentRunBridge {
       if (cleanupFailures.length === 0) throw cause;
       throw new AggregateError(
         [cause, ...cleanupFailures],
-        `bridged run ${ownership.runId} failed to start and its cleanup also failed`,
+        `桥接运行 ${ownership.runId} 启动失败且清理也失败`,
         { cause }
       );
     }
@@ -2372,7 +2370,7 @@ export class AgentRunBridge {
     if (hold.lost) return;
     hold.lost = { reason, at: new Date() };
     hold.stopRenewal?.();
-    hold.abort.abort(new DOMException(`Session lost its writer lease (${reason})`, 'AbortError'));
+    hold.abort.abort(new DOMException(`会话丢失写入租约（${reason}）`, 'AbortError'));
   }
 
   /** The generation's mounted session-persistence backend, when one exists. */
@@ -2464,14 +2462,12 @@ export class AgentRunBridge {
     if (this.closing) throw new Error('run_bridge_closed');
     if (hold.lost)
       throw new Error(
-        `session ${hold.ownership.runtimeSessionId} lost its writer lease (${hold.lost.reason}); refusing to hand input ${input.inputId} to the loop`
+        `会话 ${hold.ownership.runtimeSessionId} 丢失写入租约（${hold.lost.reason}）；拒绝将输入 ${input.inputId} 交给循环`
       );
     const sessions = this.generation.internalContext().get('sessions') as SessionStore | undefined;
     const session = sessions?.get(agent.id);
     if (sessions === undefined || session === undefined)
-      throw new Error(
-        `bridged run ${hold.ownership.runId} has no live session for agent ${String(agent.id)}`
-      );
+      throw new Error(`桥接运行 ${hold.ownership.runId} 没有智能体 ${String(agent.id)} 的活跃会话`);
     const persistence = this.persistenceOfGeneration();
     if (persistence === undefined)
       throw new MissingSessionPersistenceError(
@@ -2487,11 +2483,11 @@ export class AgentRunBridge {
     const stat = await persistence.stat(sessionId);
     if (stat === undefined)
       throw new Error(
-        `session ${hold.ownership.runtimeSessionId} has no stored log to accept input ${input.inputId} into`
+        `会话 ${hold.ownership.runtimeSessionId} 没有可接收输入 ${input.inputId} 的已存储日志`
       );
     if (stat.eventCount === undefined)
       throw new Error(
-        `session ${hold.ownership.runtimeSessionId} has no stored event count to accept input ${input.inputId} into`
+        `会话 ${hold.ownership.runtimeSessionId} 没有可接收输入 ${input.inputId} 的已存储事件数`
       );
     let expected = stat.eventCount;
     let accepted: AcceptRunInputResult | undefined;
@@ -2506,11 +2502,11 @@ export class AgentRunBridge {
         const refreshed = await persistence.stat(sessionId);
         if (refreshed === undefined)
           throw new Error(
-            `session ${hold.ownership.runtimeSessionId} lost its stored log while accepting input ${input.inputId}`
+            `会话 ${hold.ownership.runtimeSessionId} 在接收输入 ${input.inputId} 时丢失了已存储日志`
           );
         if (refreshed.eventCount === undefined)
           throw new Error(
-            `session ${hold.ownership.runtimeSessionId} lost its stored event count while accepting input ${input.inputId}`
+            `会话 ${hold.ownership.runtimeSessionId} 在接收输入 ${input.inputId} 时丢失了已存储事件数`
           );
         expected = refreshed.eventCount;
       }
@@ -2555,7 +2551,7 @@ export class AgentRunBridge {
     }
     if (accepted === undefined)
       throw new Error(
-        `accept input ${input.inputId} on run ${hold.ownership.runId} exhausted its ${String(MAX_ACCEPT_ATTEMPTS)} CAS attempts`
+        `运行 ${hold.ownership.runId} 上的输入 ${input.inputId} 已耗尽 ${String(MAX_ACCEPT_ATTEMPTS)} 次 CAS 尝试`
       );
     // Post-commit in-memory sync, in the order the contracts require: the
     // persistence handle's stored cursor first (a later adopt failure must
@@ -2581,7 +2577,7 @@ export class AgentRunBridge {
         Number(missing[missing.length - 1]!.seq) !== accepted.sessionEventSeq
       )
         throw new Error(
-          `stored session ${hold.ownership.runtimeSessionId} did not return the accepted event at seq ${String(accepted.sessionEventSeq)}`
+          `已存储会话 ${hold.ownership.runtimeSessionId} 未返回序号 ${String(accepted.sessionEventSeq)} 的已接受事件`
         );
       for (const stored of missing) session.adoptPersistedEvent(stored);
       const adopted = session.eventAt(SessionSeq(accepted.sessionEventSeq));
@@ -2594,7 +2590,7 @@ export class AgentRunBridge {
         adoptedData.source.inputId !== input.inputId
       )
         throw new Error(
-          `live session ${hold.ownership.runtimeSessionId} holds a different event at seq ${String(accepted.sessionEventSeq)} than the accepted input ${input.inputId}`
+          `活跃会话 ${hold.ownership.runtimeSessionId} 在序号 ${String(accepted.sessionEventSeq)} 持有与已接受输入 ${input.inputId} 不同的事件`
         );
       message = adopted.data as UserMessage;
     } else {
@@ -2610,7 +2606,7 @@ export class AgentRunBridge {
         data.source.inputId !== input.inputId
       )
         throw new Error(
-          `live session ${hold.ownership.runtimeSessionId} holds a different event at seq ${String(accepted.sessionEventSeq)} than the accepted input ${input.inputId}`
+          `活跃会话 ${hold.ownership.runtimeSessionId} 在序号 ${String(accepted.sessionEventSeq)} 持有与已接受输入 ${input.inputId} 不同的事件`
         );
       message = present.data as UserMessage;
     }
@@ -2689,7 +2685,7 @@ export class AgentRunBridge {
     if (!recorded.created && recorded.processedAt !== undefined) return 'already-delivered';
     if (recorded.recoveryRequired)
       throw new Error(
-        `input_reconciliation_required: ${inputId} has legacy processing without durable turn proof`
+        `input_reconciliation_required: 输入 ${inputId} 存在无持久化回合证明的旧式处理`
       );
     if (recorded.deliveryBoundary === 'tool') {
       if (recorded.sessionEventSeq === undefined) {
@@ -2787,7 +2783,7 @@ async function readStoredEvents(
     const page = await reader.read(fromSeq, count);
     if (page.events.length > 0 && Number(page.events[0]!.seq) !== fromSeq)
       throw new Error(
-        `stored session ${String(sessionId)} returned events starting at seq ${String(page.events[0]!.seq)} instead of ${String(fromSeq)}`
+        `已存储会话 ${String(sessionId)} 返回的事件起始序号为 ${String(page.events[0]!.seq)}，而非 ${String(fromSeq)}`
       );
     return page.events;
   } finally {
@@ -3397,7 +3393,7 @@ function attachDurableDispatch(
       // would execute under already belongs to someone else.
       if (hold.lost)
         throw new Error(
-          `session ${options.sessionId} lost its writer lease (${hold.lost.reason}); refusing new dispatch`
+          `会话 ${options.sessionId} 丢失写入租约（${hold.lost.reason}）；拒绝新调度`
         );
       if (hold.toolRecovery) throw new Error('native_tool_recovery_model_dispatch_forbidden');
       const ownership = hold.ownership;
@@ -3856,7 +3852,7 @@ function attachDurableDispatch(
           const lost = hold.lost as LiveHold['lost'];
           if (lost)
             throw new Error(
-              `session ${options.sessionId} lost its writer lease (${lost.reason}) during dispatch ${callId}; closing the stream`
+              `会话 ${options.sessionId} 在调度 ${callId} 期间丢失写入租约（${lost.reason}）；正在关闭流`
             );
           if (chunk.type === 'usage') {
             // Billing closed at the recorded finish: a violating late usage
@@ -4434,7 +4430,7 @@ class StreamAssembler {
 }
 
 function usageChunkToUsage(chunk: StreamChunk): NonNullable<DispatchReceipt['usage']> {
-  if (chunk.type !== 'usage') throw new Error('usage chunk expected');
+  if (chunk.type !== 'usage') throw new Error('期望 usage 分块');
   return runtimeUsageToReceipt(chunk.usage);
 }
 

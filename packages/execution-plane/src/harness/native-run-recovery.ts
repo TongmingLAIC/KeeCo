@@ -322,7 +322,7 @@ export async function resumeInterruptedRun(
     );
     if (approval)
       throw new InputReconciliationError(
-        `input_reconciliation_required: run ${ownership.runId} has an unresolved tool approval (${callId}: ${approval.status}) that cannot be closed as not started`
+        `input_reconciliation_required: 运行 ${ownership.runId} 存在未解决的工具有待批准（${callId}：${approval.status}），无法按未启动关闭`
       );
   }
   const { session, inbox } = agent;

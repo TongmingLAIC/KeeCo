@@ -1103,11 +1103,11 @@ describe('P07b — 候选准备/提交/退役（bootstrap 资源键纪律）', (
           entries: [],
           moduleResolver: fixtureResolver(new Map())
         })
-      ).rejects.toThrow(/refusing to reuse the candidate key/);
+      ).rejects.toThrow(/拒绝将候选键复用于/);
       // The switch verifies the committed publication before moving anything.
       expect(() =>
         bootstrap.switchInstallation('inst-p07', 'op-1', { publicationId: 'pub-p07-other' })
-      ).toThrow(/durable commit says/);
+      ).toThrow(/持久化提交为/);
       const { previousGenerationId } = bootstrap.switchInstallation('inst-p07', 'op-1', {
         publicationId: 'pub-p07-cand'
       });
@@ -1161,7 +1161,7 @@ describe('P07b — 候选准备/提交/退役（bootstrap 资源键纪律）', (
         moduleResolver: fixtureResolver(new Map())
       };
       await expect(bootstrap.mountCandidate(defaultCandidate as never)).rejects.toThrow(
-        /require an installationId/
+        /需要 installationId/
       );
     } finally {
       await bootstrap.close();

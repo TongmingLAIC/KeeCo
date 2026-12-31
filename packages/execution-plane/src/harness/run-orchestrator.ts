@@ -697,7 +697,7 @@ export class AgentRunOrchestrator {
       return { generation, bridge: this.bridgeState.bridge };
     if (this.bridged.size > 0 || this.starting.size > 0)
       throw new Error(
-        `harness generation switched to ${generation.id} while ${this.bridged.size} bridged runs remain; drain them before switching loops (I-07/I-12)`
+        `harness 代次已切换为 ${generation.id}，但仍有 ${this.bridged.size} 个桥接运行；切换循环前请先排空它们（I-07/I-12）`
       );
     const previous = this.bridgeState;
     this.bridgeState = {

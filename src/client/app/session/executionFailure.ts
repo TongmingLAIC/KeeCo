@@ -247,7 +247,7 @@ export function knownFailureText(
   if (isRunRecoveryFailure(payload)) {
     if (
       payload.failure?.code === 'unknown_side_effect' ||
-      /^(?:settlement_unavailable: )?run [\w-]+ settlement blocked \(external-unknown\); awaiting durable convergence$/.test(
+      /^(?:settlement_unavailable: )?运行 [\w-]+ 结算受阻（external-unknown）；等待持久化收敛$/.test(
         payload.failure?.message ?? ''
       )
     )

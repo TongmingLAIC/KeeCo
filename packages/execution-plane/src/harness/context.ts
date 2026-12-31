@@ -512,9 +512,7 @@ export interface TrustedSectionInput {
  */
 export function registerTrustedSection(ctx: Context, input: TrustedSectionInput): () => void {
   if (input.trust === 'authorized-reference')
-    throw new Error(
-      `section ${input.name}: authorized reference material must register as context, not a system section`
-    );
+    throw new Error(`区段 ${input.name}：授权参考材料必须注册为上下文，而不是系统区段`);
   return systemPrompt(ctx).section({
     name: input.name,
     order: input.order,

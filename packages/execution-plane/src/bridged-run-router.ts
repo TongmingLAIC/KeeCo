@@ -197,9 +197,7 @@ export function createBridgedRunRouter(options: BridgedRunRouterOptions): Bridge
     if (!verdict.settled) {
       if (verdict.blocked === 'run-not-running') return;
       throw Object.assign(
-        new Error(
-          `run ${runId} settlement blocked (${verdict.blocked}); awaiting durable convergence`
-        ),
+        new Error(`运行 ${runId} 结算受阻（${verdict.blocked}）；等待持久化收敛`),
         { code: verdict.blocked }
       );
     }

@@ -306,7 +306,7 @@ it('gives calls of a dead holder one final receipt and never touches the live ho
           ['tool:current', { outcome: 'cancelled', reason }]
         ])
       );
-    await expect(settle(dead, 'fenced out')).rejects.toThrow('late write refused');
+    await expect(settle(dead, 'fenced out')).rejects.toThrow('迟到写入被拒绝');
     await settle(live, 'first');
     await settle(live, 'second');
     await expect(

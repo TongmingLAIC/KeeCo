@@ -237,11 +237,11 @@ export class GovernedLlmAdapter extends LlmAdapter {
       });
       if (!invocation)
         throw new Error(
-          `governed dispatch refused: session ${options.sessionId ?? '(sessionless)'} has no sealed run binding on route ${options.provider}; model identity is never taken from request arguments (R03.2)`
+          `受治理调度被拒绝：会话 ${options.sessionId ?? '（无会话）'} 在路由 ${options.provider} 上没有已封存的运行绑定；模型身份绝不取自请求参数（R03.2）`
         );
       if (invocation.modelIdentifier !== null && invocation.modelIdentifier !== options.model)
         throw new Error(
-          `governed dispatch refused: route ${options.provider}/${options.model} disagrees with the sealed binding model ${invocation.modelIdentifier}; the DSH model id is a routing request, never a re-selection (R03.2)`
+          `受治理调度被拒绝：路由 ${options.provider}/${options.model} 与已封存绑定模型 ${invocation.modelIdentifier} 不一致；DSH 模型 id 只是路由请求，绝不重新选择（R03.2）`
         );
       publishNativeTiming(options, 'routing', routingStarted);
     }

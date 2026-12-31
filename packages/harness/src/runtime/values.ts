@@ -77,7 +77,7 @@ export function randomUUID(): string {
  */
 export function assertNever(value: never, context?: string): never {
   const rendered = JSON.stringify(value) ?? String(value);
-  throw new Error(`unreachable variant${context ? ` in ${context}` : ''}: ${rendered}`);
+  throw new Error(`不可达分支${context ? `（位于 ${context}）` : ''}：${rendered}`);
 }
 
 // ---------------------------------------------------------------------------

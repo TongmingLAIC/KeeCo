@@ -86,9 +86,7 @@ async function archivedWorkerModules(
   // Monitor's plugin is a Cordis Plugin.Object definition (the same shape the
   // compiled-in table mounts), not a callable.
   if (archivedMonitorPlugin === null || typeof archivedMonitorPlugin !== 'object')
-    throw new Error(
-      'Archived package @keeco/monitor does not export monitorPlugin; the pinned bytes cannot mount Monitor'
-    );
+    throw new Error('归档包 @keeco/monitor 未导出 monitorPlugin；固定的字节无法挂载 Monitor');
   const push = async (name: string, plugin: unknown, config?: unknown): Promise<void> => {
     const pin = recovery.pinOf(name);
     if (!pin) throw new Error(`发布未固定 ${name}；Worker 无法从归档挂载它。`);

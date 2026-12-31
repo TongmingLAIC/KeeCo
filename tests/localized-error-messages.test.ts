@@ -347,12 +347,19 @@ import {
   type RunRecord
 } from '@keeco/agent-runtime';
 import { graphNodeRequestKey, graphSequenceCallKey } from '@keeco/agent-runtime/graph';
+import { AcceptRunInputRefusalError, LateWriteError, RunInputConflictError } from '@keeco/harness';
+import { assertNever } from '../packages/harness/src/runtime/values.js';
 import {
   ConnectorToolTarget,
   HarnessBootstrap,
+  MissingSessionPersistenceError,
   WorkflowTaskTarget,
   agentPinAuthorityOf,
+  archivedWorkerCapabilitySources,
   assembleExecutionTargets,
+  createBridgedRunRouter,
+  createPersonalLocalModelClient,
+  registerTrustedSection,
   decideRunApprovalRoute,
   getRunApprovalModeRoute,
   listRunApprovalsRoute,
@@ -16421,5 +16428,182 @@ describe('localized harness session and registry messages', () => {
     } finally {
       await ctx.fiber.dispose();
     }
+  });
+});
+
+describe('localized harness session errors and execution-plane refusals', () => {
+  it('localizes late-write, input conflict and input refusal errors', () => {
+    expect(
+      new LateWriteError({
+        runId: 'run-1',
+        callId: 'call-1',
+        expectedFence: 'fence-a',
+        cause: 'fence-mismatch',
+        currentFence: 'fence-b'
+      }).message
+    ).toBe(
+      '迟到写入被拒绝：运行 run-1 调用 call-1 期望围栏 fence-a（fence-mismatch，当前 fence-b）'
+    );
+    expect(new LateWriteError({ runId: 'run-2', expectedFence: 'fence-a' }).message).toBe(
+      '迟到写入被拒绝：运行 run-2 期望围栏 fence-a（fence-mismatch，当前 （无））'
+    );
+    expect(
+      new RunInputConflictError({
+        runId: 'run-1',
+        inputId: 'in-1',
+        conflict: 'content',
+        recorded: { role: 'user', content: 'a' },
+        replayed: { role: 'user', content: 'b' }
+      }).message
+    ).toBe('运行 run-1 的输入 in-1 已持久化记录为不同的 content（已记录 "a"，重放 "b"）');
+    expect(
+      new AcceptRunInputRefusalError({
+        runId: 'run-1',
+        runtimeSessionId: 'sess-1',
+        inputId: 'in-1',
+        reason: 'session-event-conflict'
+      }).message
+    ).toBe('运行 run-1 上的输入 in-1 被拒绝：session-event-conflict');
+    expect(
+      new AcceptRunInputRefusalError({
+        runId: 'run-1',
+        runtimeSessionId: 'sess-1',
+        inputId: 'in-1',
+        reason: 'session-seq-stale',
+        actualEventCount: 3
+      }).message
+    ).toBe('运行 run-1 上的输入 in-1 被拒绝：session-seq-stale（已存储事件数 3）');
+    expect(
+      new AcceptRunInputRefusalError({
+        runId: 'run-1',
+        runtimeSessionId: 'sess-1',
+        inputId: 'in-1',
+        reason: 'tenant-mismatch',
+        mappingTenantId: 'tenant-2'
+      }).message
+    ).toBe('运行 run-1 上的输入 in-1 被拒绝：tenant-mismatch（映射租户 tenant-2）');
+  });
+
+  it('localizes harness bootstrap and graph execution-plane refusals', async () => {
+    const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'owner-1' });
+    await expect(
+      bootstrap.mountCandidate({
+        publicationId: 'pub-1',
+        candidateId: 'cand-1',
+        binding: null as never,
+        moduleResolver: {
+          import: () => {
+            throw new Error('unused');
+          },
+          list: () => []
+        } as never
+      })
+    ).rejects.toThrow('harness 引导（api）的候选挂载需要 installationId；进程默认组合没有候选通道');
+    expect(() =>
+      bootstrap.switchInstallation('inst-1', 'cand-1', { publicationId: 'pub-1' })
+    ).toThrow('harness 引导（api）没有安装 inst-1 的候选 cand-1');
+    await bootstrap.close();
+  });
+
+  it('localizes trusted section refusal, missing session persistence and capability archive refusals', async () => {
+    const root = new Context();
+    try {
+      expect(() =>
+        registerTrustedSection(root, {
+          name: 'mem',
+          order: 1,
+          trust: 'authorized-reference',
+          text: 'reference'
+        })
+      ).toThrow('区段 mem：授权参考材料必须注册为上下文，而不是系统区段');
+      expect(new MissingSessionPersistenceError('gen-1', 'pub-1', 'no backend').message).toBe(
+        '代次 gen-1（发布 pub-1）没有会话持久化后端：no backend'
+      );
+      await expect(
+        archivedWorkerCapabilitySources({
+          importModule: async () => ({})
+        })
+      ).rejects.toThrow(
+        '归档包 @keeco/agent-context 未导出 agentContextPlugin；固定的字节无法构建此能力行'
+      );
+      await expect(
+        archivedWorkerCapabilitySources({
+          importModule: async (name: string) =>
+            name === '@keeco/agent-context'
+              ? { agentContextPlugin: {} }
+              : { createBudgetPlugin: () => undefined }
+        })
+      ).rejects.toThrow(/归档包 .* 未导出 .*；固定的字节无法构建此能力行/);
+    } finally {
+      await root.fiber.dispose();
+    }
+  });
+
+  it('localizes personal-local governance refusal without a governed client factory', () => {
+    expect(() =>
+      createPersonalLocalModelClient({
+        store: {} as never,
+        credentials: {} as never,
+        principal: { tenantId: 't', userId: 'u' } as never,
+        governance: { quotaGuard: {} as never }
+      })
+    ).toThrow(
+      '个人本地治理需要受治理的调度客户端工厂（model-governance 仅限 Node；便携宿主无法提供配额/用量治理）'
+    );
+  });
+
+  it('localizes bridged run settlement blocked and unreachable variant messages', async () => {
+    let settlement:
+      ((runId: string, context: { writerFence: string }) => Promise<void>) | undefined;
+    const router = createBridgedRunRouter({
+      orchestrator: {
+        selectOrCreate: async (_input, onSettled) => {
+          settlement = onSettled;
+          return { path: 'bridge' } as never;
+        },
+        deliver: async () => true,
+        canServeBinding: () => true
+      },
+      ledger: {
+        settleBridgedRun: async () => ({ settled: false, blocked: 'writer-lost' }),
+        resolveSessionForRun: async () => ({
+          tenantId: 'tenant',
+          publicationId: 'pub-1',
+          conversationId: 'personal-local:run-1',
+          runtimeSessionId: 'personal-local-run-1',
+          createdAt: new Date(0).toISOString()
+        }),
+        claimQueuedRun: async () => ({ claimed: false }),
+        releaseWriter: async () => undefined
+      },
+      runs: {
+        getRun: async () =>
+          ({
+            id: 'run-1',
+            tenantId: 'tenant',
+            status: 'running',
+            executionKind: 'harness',
+            binding: { bindingId: 'b1' },
+            input: { prompt: 'hi' },
+            leaseGeneration: 1,
+            createdAt: new Date(0),
+            composition: { publicationId: 'pub-1' }
+          }) as never,
+        refuseQueuedRun: async () => ({ refused: false })
+      },
+      scanRecoverable: async () => [],
+      generation: () => ({ id: 'gen-1', publicationId: 'pub-1' }),
+      sessionPersistence: () => true,
+      agentOptionsOf: async () => ({}) as never,
+      prefix: 'personal-local'
+    });
+    expect(await router.route('run-1')).toBe('bridge');
+    await expect(settlement!('run-1', { writerFence: 'fence-1' })).rejects.toThrow(
+      '运行 run-1 结算受阻（writer-lost）；等待持久化收敛'
+    );
+    expect(() => assertNever('unexpected' as never, 'switch-site')).toThrow(
+      '不可达分支（位于 switch-site）："unexpected"'
+    );
+    expect(() => assertNever('unexpected' as never)).toThrow('不可达分支："unexpected"');
   });
 });
