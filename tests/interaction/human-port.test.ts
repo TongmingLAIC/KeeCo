@@ -416,6 +416,200 @@ describe.skipIf(!chromiumReady)('WP06 human port (real browser)', () => {
     }
   }, 30000);
 
+  it('completes activate when a popup opens before locator.click settles', async () => {
+    const context = runContext();
+    const opened = await service.open({
+      context,
+      scope: { tenantId: newEntityId(), workspaceId: newEntityId() },
+      url: site.baseUrl + '/windows'
+    });
+    if (!opened.opened) throw Error(opened.error.message);
+    const id = opened.resourceId;
+    const binding = opened.binding;
+    const releaseClick = Promise.withResolvers<void>();
+    try {
+      await provider.borrowApplicationPage(
+        binding,
+        async () => {},
+        async (value) => {
+          const page = value as Page;
+          await page.route(site.baseUrl + '/hold-popup-click', async (route) => {
+            await releaseClick.promise;
+            await route.fulfill({ status: 200, body: 'ok' });
+          });
+          await page.setContent(`
+            <title>Parent</title>
+            <button id="early-popup" type="button">Open early popup</button>
+            <script>
+              document.getElementById('early-popup').addEventListener('mousedown', () => {
+                // noopener gives the popup its own renderer so Playwright emits 'popup' while this click stays blocked.
+                window.open('/detail', '_blank', 'noopener');
+                const xhr = new XMLHttpRequest();
+                xhr.open('GET', '/hold-popup-click', false);
+                xhr.send();
+              });
+            </script>
+          `);
+        }
+      );
+      const seen = await service.observe({ context, resourceId: id, request: { modes: ['dom'] } });
+      if ('error' in seen) throw Error(seen.error.message);
+      const button = seen.observation.parts
+        .flatMap((part) => (part.mode === 'dom' ? part.nodes : []))
+        .find((node) => node.name === 'Open early popup');
+      if (!button) throw Error('Missing early popup button');
+      const activation = await service.act({
+        context,
+        resourceId: id,
+        invocationId: newEntityId(),
+        action: {
+          kind: 'activate',
+          target: {
+            targetRef: button.ref,
+            observationId: seen.observation.observationId,
+            revision: seen.observation.revision
+          }
+        }
+      });
+      releaseClick.resolve();
+      expect(activation, JSON.stringify(activation)).toMatchObject({
+        receipt: { execution: 'completed', effect: 'possible' }
+      });
+      await expect
+        .poll(async () => (await provider.tabs(binding)).find((tab) => tab.active)?.url)
+        .toBe(site.baseUrl + '/detail');
+      expect(await service.read({ context, resourceId: id })).toMatchObject({
+        text: expect.stringContaining('Details')
+      });
+    } finally {
+      releaseClick.resolve();
+      await service.stop({ resourceId: id, reason: 'model_stop' });
+    }
+  });
+
+  it.each(['an unrelated tab', 'a pre-existing popup'] as const)(
+    'rejects activate with target_changed when selecting %s mid-click',
+    async (kind) => {
+      const context = runContext();
+      const opened = await service.open({
+        context,
+        scope: { tenantId: newEntityId(), workspaceId: newEntityId() },
+        url: site.baseUrl + '/windows'
+      });
+      if (!opened.opened) throw Error(opened.error.message);
+      const id = opened.resourceId;
+      const binding = opened.binding;
+      const switchEnvelope = () => ({
+        initiator: 'human' as const,
+        invocationId: newEntityId(),
+        operationId: newEntityId(),
+        subjectId: context.subjectId,
+        runId: context.runId,
+        leaseId: newEntityId(),
+        binding,
+        fence: 0,
+        argsDigest: '0'.repeat(64),
+        policyRevision: context.policyRevision,
+        deadline: new Date(Date.now() + 30_000).toISOString(),
+        grantRef: context.grantRef
+      });
+      const releaseClick = Promise.withResolvers<void>();
+      try {
+        const parentUrl = site.baseUrl + '/windows';
+        const mouseDown = Promise.withResolvers<void>();
+        const page = await provider.borrowApplicationPage(
+          binding,
+          async () => {},
+          async (value) => value as Page
+        );
+        if (kind === 'an unrelated tab') {
+          const other = await page.context().newPage();
+          await other.goto(site.baseUrl + '/detail');
+        } else {
+          const [child] = await Promise.all([
+            page.waitForEvent('popup'),
+            page.evaluate((url) => {
+              window.open(url, '_blank');
+            }, site.baseUrl + '/detail')
+          ]);
+          await child.waitForLoadState('domcontentloaded');
+          const parentTab = (await provider.tabs(binding)).find((tab) => tab.url === parentUrl);
+          if (!parentTab?.target) throw Error('Missing parent tab');
+          expect(
+            await provider.act(
+              { action: { kind: 'switch_page', target: parentTab.target } },
+              switchEnvelope(),
+              new AbortController().signal
+            )
+          ).toMatchObject({ execution: 'completed' });
+        }
+        await page.route(site.baseUrl + '/hold-switch-click', async (route) => {
+          mouseDown.resolve();
+          await releaseClick.promise;
+          await route.fulfill({ status: 200, body: 'ok' });
+        });
+        await page.setContent(`
+          <title>Parent</title>
+          <button id="slow-click" type="button">Slow action</button>
+          <script>
+            document.getElementById('slow-click').addEventListener('mousedown', () => {
+              const xhr = new XMLHttpRequest();
+              xhr.open('GET', '/hold-switch-click', false);
+              xhr.send();
+            });
+          </script>
+        `);
+        const otherTab = (await provider.tabs(binding)).find((tab) => !tab.active);
+        if (!otherTab?.target) throw Error('Missing inactive target tab');
+        const seen = await service.observe({
+          context,
+          resourceId: id,
+          request: { modes: ['dom'] }
+        });
+        if ('error' in seen) throw Error(seen.error.message);
+        const button = seen.observation.parts
+          .flatMap((part) => (part.mode === 'dom' ? part.nodes : []))
+          .find((node) => node.name === 'Slow action');
+        if (!button) throw Error('Missing slow button');
+
+        const pending = service.act({
+          context,
+          resourceId: id,
+          invocationId: newEntityId(),
+          action: {
+            kind: 'activate',
+            target: {
+              targetRef: button.ref,
+              observationId: seen.observation.observationId,
+              revision: seen.observation.revision
+            }
+          }
+        });
+        await mouseDown.promise;
+        expect(
+          await provider.act(
+            { action: { kind: 'switch_page', target: otherTab.target } },
+            switchEnvelope(),
+            new AbortController().signal
+          )
+        ).toMatchObject({ execution: 'completed' });
+        const result = await pending;
+        releaseClick.resolve();
+        expect(result, JSON.stringify(result)).toMatchObject({
+          receipt: {
+            execution: 'rejected',
+            effect: 'possible',
+            errorCode: 'target_changed',
+            errorDetail: expect.stringContaining('This operation was aborted')
+          }
+        });
+      } finally {
+        releaseClick.resolve();
+        await service.stop({ resourceId: id, reason: 'model_stop' });
+      }
+    }
+  );
+
   afterAll(async () => {
     await provider.dispose();
     await rmLaunchRoot(launchRoot);

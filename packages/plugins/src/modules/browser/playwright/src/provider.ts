@@ -634,16 +634,29 @@ export class PlaywrightProvider implements BrowserDriverProvider {
                 : 'type',
           envelope.fence
         );
+    const page = driver.registry.page;
+    const selectionSignal = driver.pages.selectionSignal;
     const modal = new AbortController();
-    const actionSignal = AbortSignal.any([signal, driver.pages.selectionSignal, modal.signal]);
+    const actionSignal = AbortSignal.any([signal, selectionSignal, modal.signal]);
     const capture = this.beginDriverInput(driver, action.kind === 'scroll' ? 'scroll' : undefined);
     const outcome = await driver.pages
       .untilDialog(
-        driver.registry.page,
+        page,
         async () => {
           await capture?.ready;
+          if (modal.signal.aborted) {
+            return {
+              error: interactionError('target_changed', 'native dialog opened before input', false),
+              effectHappened: false
+            };
+          }
+          if (!signal.aborted && (selectionSignal.aborted || driver.registry.page !== page)) {
+            return {
+              error: interactionError('target_changed', 'page switched before input', false),
+              effectHappened: false
+            };
+          }
           const at = action.kind === 'scroll' && action.at;
-          const page = driver.registry.page;
           const transform = driver.registry.transformRevision;
           const result = await executeAction({
             registry: driver.registry,
@@ -685,6 +698,24 @@ export class PlaywrightProvider implements BrowserDriverProvider {
         activity?.finish();
       });
     if ('receipt' in outcome) return outcome.receipt;
+    // A popup opened by an activate click can fire before locator.click()'s CDP
+    // ack returns, aborting selectionSignal even though the click succeeded.
+    if (
+      action.kind === 'activate' &&
+      outcome.effectHappened &&
+      outcome.aborted &&
+      !signal.aborted &&
+      !modal.signal.aborted &&
+      driver.pages.isPopupFrom(selectionSignal, page)
+    ) {
+      return {
+        operationId: envelope.operationId,
+        execution: 'completed',
+        effect: 'possible',
+        verification: 'not_checked',
+        attachmentIds: []
+      };
+    }
     return {
       operationId: envelope.operationId,
       execution: 'rejected',

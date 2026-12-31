@@ -37,6 +37,7 @@ export class BrowserPages {
   private readonly entries = new Map<Page, PageEntry>();
   private readonly listeners = new Set<(page: Page) => void>();
   private readonly selectionGuards = new Set<() => void>();
+  private readonly popupOpeners = new WeakMap<AbortSignal, Page>();
 
   constructor(
     private readonly registry: TargetRegistry,
@@ -63,7 +64,7 @@ export class BrowserPages {
       const entry = this.entries.get(popup);
       if (!entry) return;
       entry.opener = page;
-      if (this.registry.page === page) this.select(popup);
+      if (this.registry.page === page) this.select(popup, page);
     });
   }
 
@@ -109,9 +110,16 @@ export class BrowserPages {
     });
   }
 
-  private select(page: Page) {
+  /** True only when `signal` aborted because `opener` itself opened a new popup. */
+  isPopupFrom(signal: AbortSignal, opener: Page): boolean {
+    return this.popupOpeners.get(signal) === opener;
+  }
+
+  private select(page: Page, popupFrom?: Page) {
     if (page === this.registry.page) return;
-    this.selection.abort();
+    const previous = this.selection;
+    if (popupFrom) this.popupOpeners.set(previous.signal, popupFrom);
+    previous.abort();
     this.selection = new AbortController();
     this.registry.selectPage(page);
     this.selectionRevision = this.registry.revision;
