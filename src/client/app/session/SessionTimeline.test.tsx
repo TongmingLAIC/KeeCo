@@ -2520,9 +2520,7 @@ describe('SessionTimeline', () => {
     expect(details.textContent).not.toContain('private recovery diagnostic');
     expect(within(details).getByRole('button', { name: '复制问题信息' })).toBeTruthy();
     rerender(
-      renderRows(
-        'settlement_unavailable: run r1 settlement blocked (external-unknown); awaiting durable convergence'
-      )
+      renderRows('settlement_unavailable: 运行 r1 结算受阻（external-unknown）；等待持久化收敛')
     );
     expect(screen.getByRole('status').textContent).toBe(
       '有一项操作的结果未确认。请先核对操作结果，再决定是否重试。'

@@ -95,9 +95,7 @@ function archivedFn(
 ): (...args: never[]) => unknown {
   const value = module[exportName];
   if (typeof value !== 'function')
-    throw new Error(
-      `Archived package ${packageName} does not export ${exportName}; the pinned bytes cannot build this capability row`
-    );
+    throw new Error(`归档包 ${packageName} 未导出 ${exportName}；固定的字节无法构建此能力行`);
   return value as (...args: never[]) => unknown;
 }
 
@@ -120,7 +118,7 @@ export async function archivedWorkerCapabilitySources(
   // shape the compiled-in table passes), not a callable.
   if (agentContextPlugin === null || typeof agentContextPlugin !== 'object')
     throw new Error(
-      'Archived package @keeco/agent-context does not export agentContextPlugin; the pinned bytes cannot build this capability row'
+      '归档包 @keeco/agent-context 未导出 agentContextPlugin；固定的字节无法构建此能力行'
     );
   return {
     createBudgetPlugin: archivedFn(

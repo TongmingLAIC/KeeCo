@@ -275,11 +275,11 @@ export class LateWriteError extends Error {
     }
   ) {
     super(
-      `late write refused: run ${detail.runId}${
-        detail.callId ? ` call ${detail.callId}` : ''
-      } expected fence ${detail.expectedFence} (${detail.cause ?? 'fence-mismatch'}, current ${
-        detail.currentFence ?? '(none)'
-      })`
+      `迟到写入被拒绝：运行 ${detail.runId}${
+        detail.callId ? ` 调用 ${detail.callId}` : ''
+      } 期望围栏 ${detail.expectedFence}（${detail.cause ?? 'fence-mismatch'}，当前 ${
+        detail.currentFence ?? '（无）'
+      }）`
     );
     this.name = 'LateWriteError';
   }
@@ -314,8 +314,8 @@ export class RunInputConflictError extends Error {
     }
   ) {
     super(
-      `run input ${detail.inputId} on run ${detail.runId} is durably recorded with a different ${detail.conflict}` +
-        ` (recorded ${JSON.stringify(detail.recorded[detail.conflict])}, replayed ${JSON.stringify(detail.replayed[detail.conflict])})`
+      `运行 ${detail.runId} 的输入 ${detail.inputId} 已持久化记录为不同的 ${detail.conflict}` +
+        `（已记录 ${JSON.stringify(detail.recorded[detail.conflict])}，重放 ${JSON.stringify(detail.replayed[detail.conflict])}）`
     );
     this.name = 'RunInputConflictError';
   }
@@ -491,11 +491,11 @@ export class AcceptRunInputRefusalError extends Error {
     }
   ) {
     super(
-      `accept input ${detail.inputId} on run ${detail.runId} refused: ${detail.reason}` +
+      `运行 ${detail.runId} 上的输入 ${detail.inputId} 被拒绝：${detail.reason}` +
         (detail.actualEventCount !== undefined
-          ? ` (stored event count ${String(detail.actualEventCount)})`
+          ? `（已存储事件数 ${String(detail.actualEventCount)}）`
           : detail.mappingTenantId !== undefined
-            ? ` (mapping tenant ${detail.mappingTenantId})`
+            ? `（映射租户 ${detail.mappingTenantId}）`
             : '')
     );
     this.name = 'AcceptRunInputRefusalError';

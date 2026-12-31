@@ -388,7 +388,7 @@ export class HarnessBootstrap {
   useSessionPersistence(plugin: Plugin): void {
     if (this.generations.size > 0)
       throw new Error(
-        `harness bootstrap (${this.role}) already holds mounted generations; the session-persistence backend must be attached before the first mount`
+        `harness 引导（${this.role}）已持有已挂载的代次；会话持久化后端必须在首次挂载前附加`
       );
     this.sessionPersistence = plugin;
   }
@@ -479,7 +479,7 @@ export class HarnessBootstrap {
   ): Promise<HarnessGeneration> {
     if (request.installationId === undefined)
       throw new Error(
-        `harness bootstrap (${this.role}) candidate mounts require an installationId; the process-default composition has no candidate channel`
+        `harness 引导（${this.role}）的候选挂载需要 installationId；进程默认组合没有候选通道`
       );
     return this.mountSlot(
       this.candidateKey(request.installationId, request.candidateId),
@@ -508,11 +508,11 @@ export class HarnessBootstrap {
     const candidate = this.generations.get(this.candidateKey(installationId, candidateId));
     if (!candidate)
       throw new Error(
-        `harness bootstrap (${this.role}) holds no candidate ${candidateId} for installation ${installationId}`
+        `harness 引导（${this.role}）没有安装 ${installationId} 的候选 ${candidateId}`
       );
     if (candidate.publicationId !== committed.publicationId)
       throw new Error(
-        `harness bootstrap (${this.role}) candidate ${candidateId} holds publication ${candidate.publicationId} but the durable commit says ${committed.publicationId}; refusing to switch`
+        `harness 引导（${this.role}）的候选 ${candidateId} 持有发布 ${candidate.publicationId}，但持久化提交为 ${committed.publicationId}；拒绝切换`
       );
     const liveKey = `installation:${installationId}`;
     const previous = this.generations.get(liveKey);
@@ -584,11 +584,11 @@ export class HarnessBootstrap {
     if (held) {
       if (!candidate)
         throw new Error(
-          `harness bootstrap (${this.role}/${key}) already holds generation for publication ${held.publicationId}; release it before mounting a new one`
+          `harness 引导（${this.role}/${key}）已持有发布 ${held.publicationId} 的代次；请先释放再挂载新代次`
         );
       if (held.publicationId !== request.publicationId)
         throw new Error(
-          `harness bootstrap (${this.role}/${key}) holds publication ${held.publicationId}; refusing to reuse the candidate key for publication ${request.publicationId}`
+          `harness 引导（${this.role}/${key}）持有发布 ${held.publicationId}；拒绝将候选键复用于发布 ${request.publicationId}`
         );
       return 'task' in held ? held.task : held;
     }
@@ -646,8 +646,8 @@ export class HarnessBootstrap {
     } catch (error) {
       const report = await this.host.release(generation);
       throw new Error(
-        `generation activation failed for publication ${request.publicationId}${
-          report.errors.length ? ` (release errors: ${report.errors.join('; ')})` : ''
+        `发布 ${request.publicationId} 的代次激活失败${
+          report.errors.length ? `（释放错误：${report.errors.join('; ')}）` : ''
         }`,
         { cause: error }
       );

@@ -103,7 +103,7 @@ export function createExecutionScopedTarget(
       if (invocationFailure && releaseFailure)
         throw new AggregateError(
           [invocationFailure, releaseFailure],
-          'Plugin operation and Cordis scope release both failed'
+          '插件操作与 Cordis 作用域释放均失败'
         );
       if (invocationFailure) throw invocationFailure;
       // A release failure AFTER a settled operation must not falsify the

@@ -538,7 +538,7 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
     await router.route(run.id);
     const settle = fake.log.settlements[0]!;
     await expect(settle(run.id, { writerFence: 'fence-not-mine' })).rejects.toThrow(
-      /settlement blocked \(writer-lost\)/
+      /结算受阻（writer-lost）/
     );
     expect((await store.getRun(run.id))?.status).toBe('running');
   });

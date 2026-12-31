@@ -411,7 +411,7 @@ describe('V55 — 记忆中的指令性文本（保留引用来源，不自动�
           trust: 'authorized-reference',
           text: imperative
         })
-      ).toThrow(/authorized reference material must register as context/);
+      ).toThrow(/授权参考材料必须注册为上下文/);
       // The same imperative text AS reference material registers fine — memory
       // content is served, never dropped — and lands in CONTEXTS with its
       // contributor identity, never in the system sections.

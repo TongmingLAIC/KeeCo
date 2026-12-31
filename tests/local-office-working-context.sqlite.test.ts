@@ -362,7 +362,7 @@ it('keeps what a call used exactly once, with the receipt that lands', async () 
       )
     ).rows[0];
   const callId = await w.insert(value, { operation: 'create', pending: true });
-  await expect(settle(callId, recordedResourceUses, 'lost')).rejects.toThrow('late write refused');
+  await expect(settle(callId, recordedResourceUses, 'lost')).rejects.toThrow('迟到写入被拒绝');
   expect(await used(callId)).toEqual({ dispatch_state: 'in-flight', used: 0 });
   await settle(callId, recordedResourceUses);
   await settle(callId, recordedResourceUses);

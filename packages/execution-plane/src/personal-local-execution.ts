@@ -157,7 +157,7 @@ export function createPersonalLocalModelClient(
     ? (() => {
         if (!options.governedClient)
           throw new Error(
-            'personal-local governance requires the governed dispatch-client factory (model-governance is Node-only; portable hosts cannot supply quota/usage governance)'
+            '个人本地治理需要受治理的调度客户端工厂（model-governance 仅限 Node；便携宿主无法提供配额/用量治理）'
           );
         return options.governedClient({ ...deps, ...options.governance });
       })()

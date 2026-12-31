@@ -256,7 +256,7 @@ describe('P06/F07 — lease retention, preparing-phase loss, and cleanup converg
     // Let the (no longer authorized) initialization finish: the create
     // itself completes, but the input handoff refuses under the lost hold.
     releaseSetup();
-    await expect(startPromise).rejects.toThrow(/lost its writer lease/);
+    await expect(startPromise).rejects.toThrow(/丢失写入租约/);
     // Fail-closed facts: no dispatch ever started (no NEW call beyond the
     // baseline the failed preparing phase could never have produced)…
     expect(client.calls.length).toBe(callsAtStart);
