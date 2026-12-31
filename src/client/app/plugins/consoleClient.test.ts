@@ -106,12 +106,12 @@ it('refuses ordinary installation assets and unknown imports before dispatching 
   const { signal } = new AbortController();
   const input = descriptor('tenant-console', [], '');
   await expect(loadConsoleClient({ ...input, generation: 'stale' }, signal)).rejects.toThrow(
-    'Invalid management'
+    '无效的管理客户端清单'
   );
   input.assets[0].url = '/api/v1/plugins/client-assets/consoles/../other/client.js';
-  await expect(loadConsoleClient(input, signal)).rejects.toThrow('Invalid management');
+  await expect(loadConsoleClient(input, signal)).rejects.toThrow('无效的管理客户端清单');
   await expect(
     loadConsoleClient(descriptor('platform-console', ['constructor'], ''), signal)
-  ).rejects.toThrow('Invalid management');
+  ).rejects.toThrow('无效的管理客户端清单');
   expect(document.querySelector('script')).toBeNull();
 });

@@ -10,6 +10,6 @@ it('selects a historical tool by its declared name and rejects conflicting owner
   expect(registry.owner('calendar.save')).toBe(second);
   expect(registry.owner('unknown.save')).toBeUndefined();
   expect(() => createRecordedTools([first, { ...second, tools: ['notes.save'] }])).toThrow(
-    'Duplicate recorded tool'
+    '重复的记录工具：notes.save'
   );
 });
