@@ -16488,9 +16488,11 @@ describe('localized harness session errors and execution-plane refusals', () => 
     const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'owner-1' });
     await expect(
       bootstrap.mountCandidate({
+        role: 'api',
         publicationId: 'pub-1',
         candidateId: 'cand-1',
-        binding: null as never,
+        entries: [],
+        ownerId: 'owner-1',
         moduleResolver: {
           import: () => {
             throw new Error('unused');
@@ -16545,7 +16547,7 @@ describe('localized harness session errors and execution-plane refusals', () => 
         store: {} as never,
         credentials: {} as never,
         principal: { tenantId: 't', userId: 'u' } as never,
-        governance: { quotaGuard: {} as never }
+        governance: { quotaGuard: {} as never, usageMeter: null, traceSink: null }
       })
     ).toThrow(
       '个人本地治理需要受治理的调度客户端工厂（model-governance 仅限 Node；便携宿主无法提供配额/用量治理）'
@@ -16565,15 +16567,22 @@ describe('localized harness session errors and execution-plane refusals', () => 
         canServeBinding: () => true
       },
       ledger: {
-        settleBridgedRun: async () => ({ settled: false, blocked: 'writer-lost' }),
+        settleBridgedRun: async () => ({
+          settled: false,
+          outcome: 'failed',
+          blocked: 'writer-lost'
+        }),
         resolveSessionForRun: async () => ({
           tenantId: 'tenant',
           publicationId: 'pub-1',
           conversationId: 'personal-local:run-1',
+          runId: 'run-1',
           runtimeSessionId: 'personal-local-run-1',
-          createdAt: new Date(0).toISOString()
+          createdAt: new Date(0).toISOString(),
+          generationId: 'gen-1',
+          writerFence: 'fence-1'
         }),
-        claimQueuedRun: async () => ({ claimed: false }),
+        claimQueuedRun: async () => ({ claimed: false, reason: 'writer-conflict' }),
         releaseWriter: async () => undefined
       },
       runs: {
