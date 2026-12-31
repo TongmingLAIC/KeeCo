@@ -310,7 +310,7 @@ export function commandArgumentNames(type: DocumentCommand['type']) {
 function rejectArguments(path: string, reason = 'fields are missing or unsupported'): never {
   throw new OfficeError(
     'operationInvalid',
-    `invalid arguments: ${path}: ${reason}. Supply correct parameters before retrying.`
+    `invalid arguments: ${path}: ${reason}。请在重试前提供正确参数。`
   );
 }
 

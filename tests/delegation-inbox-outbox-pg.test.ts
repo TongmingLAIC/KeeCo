@@ -141,9 +141,9 @@ describePg('delegation inbox/outbox PG twins (exclusive schema)', () => {
         postgresEngine(bare.pool, { detached: true })
       );
       const bareUsage = new SqlDelegationUsageStore(postgresEngine(bare.pool, { detached: true }));
-      await expect(bareInbox.initialize()).rejects.toThrow(/delegation inbox tables missing/);
-      await expect(bareOutbox.initialize()).rejects.toThrow(/delegation outbox tables missing/);
-      await expect(bareUsage.initialize()).rejects.toThrow(/delegation usage tables missing/);
+      await expect(bareInbox.initialize()).rejects.toThrow(/委托收件箱表缺失/);
+      await expect(bareOutbox.initialize()).rejects.toThrow(/委托发件箱表缺失/);
+      await expect(bareUsage.initialize()).rejects.toThrow(/委托用量表缺失/);
     } finally {
       await bare.close();
     }

@@ -687,7 +687,7 @@ export class SessionContextService {
     if (reads.length && options.readHistory) {
       const { maxBytes } = options.readHistory;
       if (!Number.isSafeInteger(maxBytes) || maxBytes < 1024)
-        throw new SessionError('invalid_request', 'Invalid read history budget');
+        throw new SessionError('invalid_request', '无效的读取历史预算');
       noticeSections.push(...budgetReadHistory(reads, maxBytes));
     }
     noticeSections.push(...historicalPlans.values());
@@ -962,7 +962,7 @@ export class SessionContextService {
       input.throughSeq < 0 ||
       input.throughSeq > head
     ) {
-      throw new Error('context compaction throughSeq is outside the event log');
+      throw new Error('上下文压缩的 throughSeq 超出事件日志范围');
     }
     // Compression inherits the strictest covered source audience. Otherwise
     // an owner's private facts could become shared model context via a summary.

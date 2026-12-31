@@ -32,7 +32,7 @@ for (const value of (details as readonly CatalogDetails[][]).flat()) {
   if (catalog.has(value.packageKey)) throw new Error('目录条目重复：' + value.packageKey);
   if (value.sealedAliases)
     for (const key of value.sealedAliases.packages) {
-      if (sealedComponents.has(key)) throw Error('Ambiguous historical package key ' + key);
+      if (sealedComponents.has(key)) throw Error('历史包键不明确：' + key);
       sealedComponents.set(key, value.sealedAliases.component);
     }
   catalog.set(value.packageKey, value);

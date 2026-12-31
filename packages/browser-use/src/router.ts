@@ -65,13 +65,13 @@ export class ProviderRouter implements BrowserDriverProvider {
     provider: BrowserDriverProvider;
   }): { status: 'registered' } | { status: 'refused'; reason: string } {
     if (input.alias === this.options.defaultAlias)
-      return { status: 'refused', reason: `alias ${input.alias} is the local provider` };
+      return { status: 'refused', reason: `别名 ${input.alias} 是本地提供方` };
     if (this.remotes.has(input.alias)) {
       const owner = this.remoteNodes.get(input.alias);
       if (owner === input.nodeId) return { status: 'registered' };
       return {
         status: 'refused',
-        reason: `alias ${input.alias} already serves node ${owner ?? 'unknown'}`
+        reason: `别名 ${input.alias} 已服务于节点 ${owner ?? 'unknown'}`
       };
     }
     this.remotes.set(input.alias, input.provider);

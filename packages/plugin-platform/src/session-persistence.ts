@@ -335,7 +335,7 @@ export class SqlSessionPersistence extends SessionPersistence {
     const inherited = options?.inheritedEventCount ?? 0;
     if (meta.isSeeded !== inherited > 0)
       throw new Error(
-        `session ${key} create refused: header.isSeeded=${String(meta.isSeeded)} does not match inheritedEventCount=${inherited}`
+        `会话 ${key} 创建被拒绝：header.isSeeded=${String(meta.isSeeded)} 与 inheritedEventCount=${inherited} 不匹配`
       );
     const document = JSON.stringify(meta);
     const fence = await this.engine.transact(async (tx) => {
@@ -514,7 +514,7 @@ export class SqlSessionPersistence extends SessionPersistence {
     if (failed.length)
       throw new AggregateError(
         results.flatMap((result) => (result.status === 'rejected' ? [result.reason] : [])),
-        `session persistence flush failed for ${failed.map((handle) => String(handle.id)).join(', ')}`
+        `会话持久化刷新失败：${failed.map((handle) => String(handle.id)).join(', ')}`
       );
   }
 
@@ -559,7 +559,7 @@ export class SqlSessionPersistence extends SessionPersistence {
   override observeExternalAppend(id: SessionId, throughSeq: number): void {
     if (!Number.isSafeInteger(throughSeq) || throughSeq < 0)
       throw new Error(
-        `observed external append for session ${String(id)} carries an invalid stored count ${String(throughSeq)}`
+        `观察到会话 ${String(id)} 的外部追加携带无效的已存储计数 ${String(throughSeq)}`
       );
     this.writeHandles.get(String(id))?.advanceStoredCount(throughSeq);
   }
@@ -934,11 +934,11 @@ export class SqlSessionPersistence extends SessionPersistence {
   private assertMappingServesLog(id: SessionId, row: LogRow, mapping: MappingFacts): void {
     if (row.publicationId !== '' && row.publicationId !== mapping.publicationId)
       throw new Error(
-        `session ${String(id)} is stored under publication ${row.publicationId}; refusing to serve mapping publication ${mapping.publicationId} (cross-publication recovery refused)`
+        `会话 ${String(id)} 存储在发布 ${row.publicationId} 下；拒绝提供映射发布 ${mapping.publicationId}（拒绝跨发布恢复）`
       );
     if (row.tenantId !== '' && row.tenantId !== mapping.tenantId)
       throw new Error(
-        `session ${String(id)} is stored under tenant ${row.tenantId}; refusing to serve mapping tenant ${mapping.tenantId} (cross-tenant recovery refused)`
+        `会话 ${String(id)} 存储在租户 ${row.tenantId} 下；拒绝提供映射租户 ${mapping.tenantId}（拒绝跨租户恢复）`
       );
   }
 

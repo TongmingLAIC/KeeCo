@@ -22,7 +22,7 @@ export async function openListener(d: AccountRoutesScope) {
   if (originPort !== 0 && config.server?.port !== undefined && config.server.port !== originPort) {
     await app.close();
     throw new Error(
-      `local_origin_port_mismatch: identity.localOrigin port ${originPort} and server.port ${config.server.port} disagree — the local host refuses to serve one origin while advertising another`
+      `local_origin_port_mismatch: identity.localOrigin 端口 ${originPort} 与 server.port ${config.server.port} 不一致——本地宿主拒绝 to serve one origin while advertising another`
     );
   }
   await app.listen({ host: '127.0.0.1', port: originPort });
@@ -33,7 +33,7 @@ export async function openListener(d: AccountRoutesScope) {
     // throws — anything else here means the socket layer lied to us.
     await app.close();
     throw new Error(
-      `local_origin_port_mismatch: bound port ${port} differs from the configured origin port ${originPort}`
+      `local_origin_port_mismatch: 绑定端口 ${port} 与配置的来源端口 ${originPort} 不同`
     );
   }
   app.log.info({ port, dataRoot: layout.root }, 'personal-local runtime listening');

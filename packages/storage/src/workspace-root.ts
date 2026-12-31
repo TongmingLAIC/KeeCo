@@ -52,7 +52,7 @@ export function resolveWorkspaceMinFreeBytes(
 ): number {
   if (configured !== undefined) {
     if (!Number.isSafeInteger(configured) || configured <= 0)
-      throw new TypeError('personal.workspacePolicy.minFreeBytes must be a positive safe integer');
+      throw new TypeError('personal.workspacePolicy.minFreeBytes 必须是正安全整数。');
   }
   return Math.max(floorBytes, configured ?? WORKSPACE_MIN_FREE_DEFAULT_BYTES);
 }
@@ -97,7 +97,7 @@ export async function selectWorkspaceRoot(input: {
   const pathApi = platform === 'win32' ? path.win32 : path;
   if (configuredRoot !== undefined && configuredRoot !== '') {
     if (!pathApi.isAbsolute(configuredRoot))
-      throw new TypeError('personal.workspaceRoot must be an absolute path');
+      throw new TypeError('personal.workspaceRoot 必须是绝对路径。');
     return measure(statfs, pathApi.resolve(configuredRoot), 'configured-root', thresholdBytes);
   }
   const fallback = (): WorkspaceRootResolution => ({

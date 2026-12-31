@@ -455,7 +455,7 @@ export async function workerCommand(
           layer: 'L3',
           component: 'plugin-platform',
           name: 'harness.worker_recovery_failed',
-          message: `startup recovery did not complete: ${String(error)}`
+          message: `启动恢复未完成：${String(error)}`
         })
       );
     }
@@ -989,7 +989,7 @@ export async function workerCommand(
             layer: 'L3',
             component: 'agent-runtime',
             name: 'session_goal_wake.failed',
-            message: outcome.message ?? 'goal wake failed'
+            message: outcome.message ?? '目标唤醒失败'
           })
         );
       }
@@ -1079,7 +1079,7 @@ export async function workerCommand(
         level: 'error',
         component: 'plugin-platform',
         name: 'harness.reconcile_failed',
-        message: 'Worker installation reconciliation failed; retrying next pass'
+        message: 'Worker 安装协调失败；下一轮重试'
       })
     );
   });
@@ -1231,7 +1231,7 @@ export async function workerCommand(
               level: 'error',
               component: 'plugin-platform',
               name: 'composition.lease_lost',
-              message: 'Published worker lease lost; exiting for supervisor restart'
+              message: '已发布的 Worker 租约丢失；退出以便监督进程重启'
             })
           );
           process.exitCode = 1;

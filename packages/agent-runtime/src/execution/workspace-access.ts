@@ -68,22 +68,16 @@ export class WorkspaceAccess {
 
   assert(op: WorkspaceOperation, sessionId: string, turnId: string): void {
     if (this.revoked) {
-      throw new WorkspaceAccessError(
-        'revoked',
-        'workspace grant was revoked; operation has no effect'
-      );
+      throw new WorkspaceAccessError('revoked', '工作区授权已撤销；操作无效');
     }
     if (sessionId !== this.grant.sessionId || turnId !== this.grant.turnId) {
       throw new WorkspaceAccessError(
         'grant_mismatch',
-        'workspace grant is bound to one session/turn; allow-once does not continue'
+        '工作区授权绑定到单个会话/回合；一次性允许不会延续'
       );
     }
     if (!this.grant.allow.includes(op)) {
-      throw new WorkspaceAccessError(
-        'denied',
-        `workspace operation ${op} is not in the current grant`
-      );
+      throw new WorkspaceAccessError('denied', `工作区操作 ${op} 不在当前授权中`);
     }
   }
 
@@ -101,13 +95,10 @@ export class WorkspaceAccess {
         }
         return { path: walked, root };
       } catch (error) {
-        errors.push(error instanceof Error ? error.message : 'containment failed');
+        errors.push(error instanceof Error ? error.message : '包含检查失败');
       }
     }
-    throw new WorkspaceAccessError(
-      'path_denied',
-      errors[0] ?? `path ${requested} is not inside the grant`
-    );
+    throw new WorkspaceAccessError('path_denied', errors[0] ?? `路径 ${requested} 不在授权范围内`);
   }
 
   private rootsFor(op: WorkspaceOperation): readonly string[] {
@@ -118,13 +109,10 @@ export class WorkspaceAccess {
 
   private absoluteCandidates(requested: string): string[] {
     if (requested.includes('\0')) {
-      throw new WorkspaceAccessError('path_denied', 'path must not contain NUL');
+      throw new WorkspaceAccessError('path_denied', '路径不得包含 NUL');
     }
     if (requested.includes('://')) {
-      throw new WorkspaceAccessError(
-        'path_denied',
-        'remote URI is a user reference only; workspace I/O does not fetch it'
-      );
+      throw new WorkspaceAccessError('path_denied', '远程 URI 仅供用户引用；工作区 I/O 不会抓取它');
     }
     if (isAbsolute(requested)) return [requested];
     return [
@@ -143,7 +131,7 @@ const GRANT_OPERATIONS: ReadonlySet<WorkspaceOperation> = new Set(['read', 'writ
 
 function requireNonNegativeInteger(value: number, name: string): number {
   if (!Number.isInteger(value) || value < 0) {
-    throw new WorkspaceAccessError('invalid_args', `${name} must be a non-negative integer`);
+    throw new WorkspaceAccessError('invalid_args', `${name} 必须是非负整数`);
   }
   return value;
 }
@@ -153,7 +141,7 @@ function snapshotGrant(grant: WorkspaceGrant): WorkspaceGrant {
     grant.allow.filter((op): op is WorkspaceOperation => GRANT_OPERATIONS.has(op))
   );
   if (allow.length !== grant.allow.length) {
-    throw new WorkspaceAccessError('invalid_args', 'grant.allow contains unknown operations');
+    throw new WorkspaceAccessError('invalid_args', 'grant.allow 包含未知操作');
   }
   return Object.freeze({
     sessionId: String(grant.sessionId),
@@ -185,14 +173,11 @@ export function isInside(root: string, path: string): boolean {
  */
 export function walkUnfollowed(absolute: string, lastMayMissing: boolean): string {
   if (!absolute.startsWith(sep)) {
-    throw new WorkspaceAccessError('path_denied', 'workspace paths must be absolute on POSIX');
+    throw new WorkspaceAccessError('path_denied', 'POSIX 上的工作区路径必须是绝对路径');
   }
   const parts = absolute.split(sep).filter((part) => part.length > 0 && part !== '.');
   if (parts.includes('..')) {
-    throw new WorkspaceAccessError(
-      'path_denied',
-      'parent segments are not resolved after containment'
-    );
+    throw new WorkspaceAccessError('path_denied', '包含检查后不再解析父级路径段');
   }
   const normalized = parts.length === 0 ? sep : `${sep}${parts.join(sep)}`;
   let current: string = sep;
@@ -205,13 +190,13 @@ export function walkUnfollowed(absolute: string, lastMayMissing: boolean): strin
       stat = lstatSync(current);
     } catch (error) {
       if (lastMayMissing && (error as NodeJS.ErrnoException).code === 'ENOENT') return normalized;
-      throw new WorkspaceAccessError('path_denied', `path does not exist: ${current}`);
+      throw new WorkspaceAccessError('path_denied', `路径不存在：${current}`);
     }
     if (stat.isSymbolicLink()) {
-      throw new WorkspaceAccessError('symlink_denied', `symbolic link rejected at ${current}`);
+      throw new WorkspaceAccessError('symlink_denied', `拒绝符号链接：${current}`);
     }
     if (!last && !stat.isDirectory()) {
-      throw new WorkspaceAccessError('path_denied', `not a directory: ${current}`);
+      throw new WorkspaceAccessError('path_denied', `不是目录：${current}`);
     }
   }
   return current;

@@ -84,9 +84,7 @@ export class SqlDelegationUsageStore implements DelegationUsageStore {
     for (const table of ['delegation_usage_records', 'delegation_unpriced_calls'])
       if ((await this.engine.describe(table)).length === 0) missing.push(table);
     if (missing.length > 0)
-      throw new Error(
-        `delegation usage tables missing (${missing.join(', ')}) — the 'delegations' migration has not run`
-      );
+      throw new Error(`委托用量表缺失（${missing.join(', ')}）——尚未运行 'delegations' 迁移`);
   }
 
   async markUnpriced(tenantId: string, reference: string, usageKey: string): Promise<void> {

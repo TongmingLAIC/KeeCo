@@ -16,8 +16,8 @@ export function contributionEntries<T>(slot: string, modules: Record<string, unk
       owner.split('/').some((part) => !part || part.startsWith('.')) ||
       match?.[2] !== slot
     )
-      throw new Error(`Invalid contribution path for ${slot}: ${path}`);
-    if (owners.has(owner)) throw new Error(`Duplicate contribution for ${slot}: ${owner}`);
+      throw new Error(`${slot} 的贡献路径无效：${path}`);
+    if (owners.has(owner)) throw new Error(`${slot} 的贡献重复：${owner}`);
     owners.add(owner);
     if (
       !declaration ||
@@ -26,7 +26,7 @@ export function contributionEntries<T>(slot: string, modules: Record<string, unk
       declaration.value == null ||
       ('order' in declaration && !Number.isFinite(declaration.order))
     )
-      throw new Error(`Invalid contribution for ${slot}: ${owner}`);
+      throw new Error(`${slot} 的贡献无效：${owner}`);
     const { order = 0, value } = declaration as Contribution<T>;
     return { owner, order, value };
   });
@@ -71,7 +71,7 @@ export function uniqueEntries<T>(
 ): Map<string, T> {
   const result = new Map<string, T>();
   for (const [key, value] of entries) {
-    if (!key || result.has(key)) throw new Error(`Invalid or duplicate key for ${slot}: ${key}`);
+    if (!key || result.has(key)) throw new Error(`${slot} 的键无效或重复：${key}`);
     result.set(key, value);
   }
   return result;

@@ -53,7 +53,7 @@ function CatalogEditor({ section, children }: { section: string; children: React
   // Only the authoring contributions declare an editor section; anything else
   // is a contract violation rather than a silent plain render.
   if (section !== 'agents' && section !== 'workflows')
-    throw new Error('Invalid catalog editor: ' + section);
+    throw new Error('无效的目录编辑器：' + section);
   return <CatalogWorkspace editor={section}>{children}</CatalogWorkspace>;
 }
 

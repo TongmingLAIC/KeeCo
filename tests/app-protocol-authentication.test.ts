@@ -696,7 +696,7 @@ describe('machine credential revalidation (§4)', () => {
     });
     await expect(failing.revalidate(query)).resolves.toMatchObject({
       decision: 'unavailable',
-      reason: 'account authority unavailable'
+      reason: '账户权威不可用'
     });
 
     // While the authority was down the account was disabled — when it comes
@@ -726,7 +726,7 @@ describe('machine credential revalidation (§4)', () => {
         credentialId: minted.keyId,
         requiredOperation: 'models.read'
       })
-    ).resolves.toMatchObject({ decision: 'unavailable', reason: 'key authority unavailable' });
+    ).resolves.toMatchObject({ decision: 'unavailable', reason: '密钥权威不可用' });
     const authError = rejection(
       await fresh.authority
         .authenticate({ bearer: 'Bearer whatever-token-value' })

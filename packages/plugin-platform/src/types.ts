@@ -122,7 +122,7 @@ export function assertValidVersion(version: string): void {
   if (!/^[0-9]/.test(version) || version.trim() !== version || !valid(version)) {
     throw new PluginPlatformError(
       'plugin_conflict',
-      'version must be an explicit semver; "latest" is forbidden'
+      'version 必须是显式的 semver；禁止使用 "latest"'
     );
   }
 }

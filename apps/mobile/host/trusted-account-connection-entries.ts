@@ -145,7 +145,7 @@ export class MobileSecretsOutboundSealer implements OutboundCredentialSealer {
  */
 function aadText(aad?: Uint8Array): string {
   if (!(aad instanceof Uint8Array) || aad.length === 0) {
-    const error = new Error('enterprise credential sealing requires its row aad');
+    const error = new Error('企业凭据封存需要其行 aad');
     (error as { code?: string }).code = 'secret_sealer_aad_required';
     throw error;
   }

@@ -100,7 +100,7 @@ export function setHomeFavorites(favorites: readonly HomeFavorite[], subjectId?:
 /** Returns whether the plugin is favorited after the change. */
 export function toggleHomeFavorite(favorite: HomeFavorite, subjectId?: string) {
   const record = homeFavoriteRecord(favorite);
-  if (!record) throw new Error('Invalid home favorite');
+  if (!record) throw new Error('无效的首页收藏');
   const current = readHomeFavorites(subjectId);
   const exists = current.some((item) => item.packageKey === record.packageKey);
   setHomeFavorites(
@@ -111,7 +111,7 @@ export function toggleHomeFavorite(favorite: HomeFavorite, subjectId?: string) {
 }
 export function replaceHomeFavorite(favorite: HomeFavorite, subjectId?: string) {
   const record = homeFavoriteRecord(favorite);
-  if (!record) throw new Error('Invalid home favorite');
+  if (!record) throw new Error('无效的首页收藏');
   const current = readHomeFavorites(subjectId);
   if (!current.some((item) => item.packageKey === record.packageKey)) return;
   setHomeFavorites(

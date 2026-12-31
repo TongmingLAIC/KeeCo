@@ -215,7 +215,7 @@ export function emptyPackage(): Uint8Array {
 export function generationOutlineFromPlan(plan: unknown): GenerationOutline {
   const value = plan as GenerationOutline;
   if (!value || typeof value !== 'object')
-    throw new GenerationError('commandInvalid', 'outline must be an object');
+    throw new GenerationError('commandInvalid', 'outline 必须是对象。');
   return value;
 }
 

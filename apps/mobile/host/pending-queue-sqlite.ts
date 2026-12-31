@@ -44,7 +44,7 @@ const COLUMNS =
 const REQUIRED_TEXT = (row: Record<string, unknown>, column: string): string => {
   const value = row[column];
   if (typeof value !== 'string') {
-    throw new TypeError(`mobile_pending_writes.${column} must be a string`);
+    throw new TypeError(`mobile_pending_writes.${column} 必须是字符串`);
   }
   return value;
 };
@@ -52,7 +52,7 @@ const REQUIRED_TEXT = (row: Record<string, unknown>, column: string): string => 
 const REQUIRED_NUMBER = (row: Record<string, unknown>, column: string): number => {
   const value = row[column];
   if (typeof value !== 'number' || !Number.isSafeInteger(value)) {
-    throw new TypeError(`mobile_pending_writes.${column} must be a safe integer`);
+    throw new TypeError(`mobile_pending_writes.${column} 必须是安全整数`);
   }
   return value;
 };
@@ -60,12 +60,12 @@ const REQUIRED_NUMBER = (row: Record<string, unknown>, column: string): number =
 const toEntry = (row: Record<string, unknown>): MobilePendingWrite => {
   const state = REQUIRED_TEXT(row, 'state');
   if (state !== 'pending' && state !== 'quarantined') {
-    throw new TypeError(`mobile_pending_writes.state carries an unknown value: ${state}`);
+    throw new TypeError(`mobile_pending_writes.state 携带未知值：${state}`);
   }
   const reason = row['quarantine_reason'];
   const at = row['quarantine_at'];
   if (state === 'quarantined' && (typeof reason !== 'string' || typeof at !== 'number')) {
-    throw new TypeError('a quarantined mobile write must carry its refusal reason and time');
+    throw new TypeError('隔离的移动端写入必须携带拒绝原因与时间');
   }
   return {
     id: REQUIRED_TEXT(row, 'id'),

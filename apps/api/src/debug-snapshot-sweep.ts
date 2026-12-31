@@ -69,8 +69,8 @@ export class DebugSnapshotSweep {
       }
     }
     if (failures.length) {
-      this.options.log?.(new AggregateError(failures, 'Debug snapshot sweep pass failed'));
-      throw new AggregateError(failures, 'Debug snapshot sweep pass failed');
+      this.options.log?.(new AggregateError(failures, '调试快照扫描轮次失败'));
+      throw new AggregateError(failures, '调试快照扫描轮次失败');
     }
     return purged;
   }

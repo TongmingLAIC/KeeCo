@@ -196,7 +196,7 @@ it('uses the typed Office receipt even if the model-facing wording changes', () 
 
 it('distinguishes the recovery actions recorded for an Office export and a stale history reference', () => {
   const old =
-    '内容核验暂未完成，草稿已保存。可对同一文档重试导出；不要重新创建文档。. Supply correct parameters before retrying.';
+    '内容核验暂未完成，草稿已保存。可对同一文档重试导出；不要重新创建文档。. 请在重试前提供正确参数。';
   expect(toolFailureText(old)).toContain('同一文档');
   const last = '内容核验超时，草稿已保存。已完成 73 条初核、32 条复核。继续导出将从这里接续。';
   expect(toolFailureText(last, 'office.publication_review_timeout')).toBe(last);

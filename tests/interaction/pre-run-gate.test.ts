@@ -207,7 +207,7 @@ describe('verifyBrowserPreRun (neutral verifier)', () => {
         check: 'node_online',
         ok: false,
         code: 'precondition_node_offline',
-        message: 'node liveness check failed',
+        message: '节点存活检查失败',
         recovery: 'retry'
       }
     ]);

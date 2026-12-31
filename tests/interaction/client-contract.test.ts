@@ -654,7 +654,7 @@ describe('WP06 InteractionClient over an injected transport (§3.2)', () => {
     const mismatched = await client.state('res-1');
     expect(mismatched).toEqual({
       code: 'contract_error',
-      detail: 'state answer resourceId mismatch'
+      detail: '状态应答的 resourceId 不匹配'
     });
     // Subsequent valid state for res-1 must not be flagged as resyncRequired by the rejected fence=9.
     const valid = await client.state('res-1');

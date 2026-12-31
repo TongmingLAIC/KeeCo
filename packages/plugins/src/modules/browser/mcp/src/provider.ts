@@ -360,7 +360,7 @@ export class McpBrowserProvider implements BrowserDriverProvider {
       return refusedReceipt(
         envelope.operationId,
         'target_changed',
-        'target belongs to a superseded observation; reobserve'
+        '目标属于已被取代的观察；请重新观察。'
       );
     if (action.kind === 'activate') {
       const receipt = await this.callTool(

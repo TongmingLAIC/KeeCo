@@ -160,7 +160,7 @@ describe('remote node dedupe (A09/A10)', () => {
 
       // Real corruption mid-file blocks recovery — never "no history".
       writeFileSync(path, '{"type":"garbage"}\n' + readFileSync(path, 'utf8'));
-      expect(() => new FileNodeJournal(path)).toThrow(/journal unreadable/);
+      expect(() => new FileNodeJournal(path)).toThrow('节点日志不可读');
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
@@ -249,6 +249,6 @@ describe('remote node dedupe (A09/A10)', () => {
       invocationId: newEntityId(),
       argsDigest: sha256(JSON.stringify({ action: 'click' }))
     });
-    expect(outcome).toEqual({ status: 'refused', detail: 'args payload malformed' });
+    expect(outcome).toEqual({ status: 'refused', detail: 'args 载荷格式错误' });
   });
 });

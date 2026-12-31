@@ -115,9 +115,7 @@ export function loadRepositoryOAuthFile(
       ...(result.gitee && { gitee: result.gitee })
     };
   } catch {
-    throw new Error(
-      'Repository authorization credentials unavailable or invalid; values are not logged.'
-    );
+    throw new Error('仓库授权凭据不可用或无效；不记录其值。');
   }
 }
 function validConfig(

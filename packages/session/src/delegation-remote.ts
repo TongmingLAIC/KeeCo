@@ -238,9 +238,7 @@ export class RemoteDelegationService {
       // A fence without a self-reference cannot evaluate anything, and a
       // self-reference without a fence silently disables R09 — both are
       // composition bugs, fail at construction, never at order intake.
-      throw new Error(
-        'RemoteDelegationService: authorityFence and selfAuthority must be wired together'
-      );
+      throw new Error('RemoteDelegationService：authorityFence 与 selfAuthority 必须同时接入');
     }
   }
 

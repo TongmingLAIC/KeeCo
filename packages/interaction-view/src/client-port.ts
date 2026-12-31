@@ -413,8 +413,7 @@ export class ClientPortService implements ClientPort {
   ): Promise<import('@keeco/interaction-contracts').Observation> {
     await this.resourceAndLease(resourceId);
     const observe = this.deps.context.observeLive;
-    if (!observe)
-      throw new ClientPortError('observer_missing', 'no live observer is wired for observations');
+    if (!observe) throw new ClientPortError('observer_missing', '未接入用于观察的实时观察器');
     return observe(resourceId, modes);
   }
 
@@ -445,19 +444,18 @@ export class ClientPortService implements ClientPort {
     const open = this.deps.context.openAttachment;
     const frameAvailable = this.deps.context.frameAvailable;
     if (!open || !frameAvailable)
-      throw new ClientPortError('not_implemented', 'no attachment plane is wired for frames');
+      throw new ClientPortError('not_implemented', '未接入用于帧的附件通道');
     if (!frameAvailable(resourceId, attachmentId))
-      throw new ClientPortError('resource_not_found', 'no such live frame');
+      throw new ClientPortError('resource_not_found', '不存在此实时帧');
     const opened =
       this.deps.context.liveFramePixels?.(resourceId, attachmentId) ??
       (await open({ attachmentId, asSubjectId: resource.ownerSubjectId }));
-    if ('refused' in opened)
-      throw new ClientPortError('resource_not_found', 'no such frame attachment');
+    if ('refused' in opened) throw new ClientPortError('resource_not_found', '不存在此帧附件');
     const current = await this.resourceAndLease(resourceId);
     if (current.resource.fence !== resource.fence || !frameAvailable(resourceId, attachmentId))
-      throw new ClientPortError('resource_not_found', 'frame authority changed');
+      throw new ClientPortError('resource_not_found', '帧权限已变化');
     if (authorize && 'refused' in (await authorize({ subjectId: this.deps.subjectId, resourceId })))
-      throw new ClientPortError('resource_use_forbidden', 'resource authorization changed');
+      throw new ClientPortError('resource_use_forbidden', '资源授权已变化');
     return opened;
   }
 
@@ -535,11 +533,10 @@ export class ClientPortService implements ClientPort {
       }
     });
     if (!outcome.negotiated) {
-      throw new ClientPortError(
-        'view_not_negotiable',
-        `view negotiation refused: ${outcome.reason}`,
-        { reason: outcome.reason, detail: outcome.detail }
-      );
+      throw new ClientPortError('view_not_negotiable', `视图协商被拒绝：${outcome.reason}`, {
+        reason: outcome.reason,
+        detail: outcome.detail
+      });
     }
     return {
       transport: outcome.transport,
@@ -573,7 +570,7 @@ export class ClientPortService implements ClientPort {
       if (taken.status === 'refused') {
         // One precise reason per refusal — 'already-human-controlled' is the
         // user-actionable one; anything else is a genuine race.
-        throw new ClientPortError('already_human_controlled', `takeover refused: ${taken.reason}`, {
+        throw new ClientPortError('already_human_controlled', `接管被拒绝：${taken.reason}`, {
           reason: taken.reason
         });
       }
@@ -607,14 +604,14 @@ export class ClientPortService implements ClientPort {
           ? (await this.deps.store.listResourceLeases(resourceId))[0]
           : undefined);
       if (!lease || lease.holder.kind !== 'controller')
-        throw new ClientPortError('not_controller', 'no controller lease to hand back');
+        throw new ClientPortError('not_controller', '没有可交还的控制者租约');
       if (lease.holder.subjectId !== this.deps.subjectId)
-        throw new ClientPortError('not_controller', 'controller lease held by another account');
+        throw new ClientPortError('not_controller', '控制者租约由其他账户持有');
       if (expectedFence !== undefined && expectedFence !== Number(lease.fence))
         throw new ClientPortError('not_controller', '此标签页的控制权已改变，请确认当前状态。');
       const recovering = !active;
       if (!recovering && resource.fence !== lease.fence)
-        throw new ClientPortError('not_controller', 'handback raced a transfer');
+        throw new ClientPortError('not_controller', '交还与转移发生竞争');
       if (
         recovering &&
         (lease.status !== 'revoked' ||
@@ -622,15 +619,12 @@ export class ClientPortService implements ClientPort {
           resource.fence !== lease.fence + 1n ||
           !(await workflow?.isPrepared(Number(lease.fence))))
       )
-        throw new ClientPortError('not_controller', 'no prepared workflow return to retry');
+        throw new ClientPortError('not_controller', '没有可重试的已准备工作流返回');
       if ((await this.inFlightOperations(resourceId, true)).length)
         throw new ClientPortError('handoff_pending', '先前操作尚未结束，请稍后再交还控制权。');
       const observe = this.deps.context.observeFresh;
       if (!observe)
-        throw new ClientPortError(
-          'observer_missing',
-          'resume requires a fresh observation; no observer is wired'
-        );
+        throw new ClientPortError('observer_missing', '恢复需要新的观察；但未接入观察器');
       if (
         desktopMode &&
         (!isLocalDesktop(resource) || expectedFence === undefined || recovering || workflow)
@@ -651,12 +645,12 @@ export class ClientPortService implements ClientPort {
           reason: 'handback',
           onlyIfActive: true
         });
-        if (!revoked) throw new ClientPortError('not_controller', 'handback raced a transfer');
+        if (!revoked) throw new ClientPortError('not_controller', '交还与转移发生竞争');
         const refreshed = await this.deps.store.getResource(resourceId);
         fence = Number((refreshed ?? resource).fence);
         await this.deps.context.onFenceMoved?.(resourceId, fence);
         if ((prepared || commit) && refreshed?.fence !== lease.fence + 1n)
-          throw new ClientPortError('not_controller', 'handback raced a transfer');
+          throw new ClientPortError('not_controller', '交还与转移发生竞争');
       }
       const observed = await observe(resourceId).catch((error: unknown) => {
         if (!prepared) throw error;
@@ -760,7 +754,7 @@ export class ClientPortService implements ClientPort {
       ownerSubjectId: this.deps.subjectId
     });
     if (rows.length === 0)
-      throw new ClientPortError('delivery_not_found', 'no delivered files for this delivery id');
+      throw new ClientPortError('delivery_not_found', '此交付 ID 没有已交付的文件');
     return rows.map((row) => ({
       attachmentRef: row.attachmentId,
       displayName: row.filename,
@@ -816,10 +810,7 @@ export class ClientPortService implements ClientPort {
   ): Promise<void> {
     const { resource } = await this.resourceAndLease(resourceId);
     if (annotations.length === 0 || annotations.length > 16)
-      throw new ClientPortError(
-        'annotation_invalid',
-        'annotations must carry between 1 and 16 marks'
-      );
+      throw new ClientPortError('annotation_invalid', '标注必须包含 1 到 16 个标记');
     const seen = new Set<string>();
     for (const mark of annotations) {
       if (
@@ -831,20 +822,16 @@ export class ClientPortService implements ClientPort {
         mark.revision < 1 ||
         mark.note.length > 2000
       )
-        throw new ClientPortError('annotation_invalid', 'annotation shape is out of bounds');
+        throw new ClientPortError('annotation_invalid', '标注结构超出边界');
       const key = `${mark.observationId}:${mark.targetRef}`;
-      if (seen.has(key)) throw new ClientPortError('annotation_invalid', 'duplicate target mark');
+      if (seen.has(key)) throw new ClientPortError('annotation_invalid', '目标标记重复');
       seen.add(key);
     }
     const surfaceRevision = this.deps.context.currentSurfaceRevision;
     if (!surfaceRevision)
-      throw new ClientPortError(
-        'observer_missing',
-        'no live surface is wired to prove annotation freshness'
-      );
+      throw new ClientPortError('observer_missing', '未接入实时表面以证明标注新鲜度');
     const current = surfaceRevision(resourceId);
-    if (current === null)
-      throw new ClientPortError('observer_missing', 'no live browser session for this resource');
+    if (current === null) throw new ClientPortError('observer_missing', '此资源没有实时浏览器会话');
     for (const mark of annotations) {
       if (mark.revision !== current)
         throw new ClientPortError('observation_stale', '页面已变化，请重新观察后标注。', {
@@ -903,7 +890,7 @@ export class ClientPortService implements ClientPort {
         refused: {
           at: 'control_boundary',
           code: 'resource_mismatch',
-          message: 'controller token does not belong to this resource and account'
+          message: '控制者令牌不属于此资源与账户'
         }
       };
     const guard = await this.deps.context.authorizeResourceUse?.({
@@ -953,7 +940,7 @@ export class ClientPortService implements ClientPort {
         current.fence !== resource.fence ||
         !['ready', 'active'].includes(current.status)
       )
-        throw new ClientPortError('resource_not_found', 'page is no longer active');
+        throw new ClientPortError('resource_not_found', '页面已不再活动');
     };
     await check();
     if (resource.kind !== 'browser' || !this.deps.context.pageInfo)
@@ -1067,7 +1054,7 @@ export class ClientPortService implements ClientPort {
       lease.holder.kind !== 'controller' ||
       lease.holder.subjectId !== this.deps.subjectId
     )
-      throw new ClientPortError('not_controller', 'this account holds no controller lease');
+      throw new ClientPortError('not_controller', '此账户不持有控制者租约');
     if (
       !(await this.deps.leases.renew({
         leaseId: lease.id,
@@ -1075,7 +1062,7 @@ export class ClientPortService implements ClientPort {
         ttlMs: this.deps.context.controllerTtlMs ?? DEFAULT_LEASE_TTL_MS
       }))
     )
-      throw new ClientPortError('not_controller', 'controller lease expired');
+      throw new ClientPortError('not_controller', '控制者租约已过期');
     return this.deps.control.grantToken({
       leaseId: lease.id,
       subjectId: this.deps.subjectId,
@@ -1096,7 +1083,7 @@ export class ClientPortService implements ClientPort {
       resource.launchSpec.temporary ||
       resource.ownerSubjectId !== this.deps.subjectId
     )
-      throw new ClientPortError('resource_not_found', 'no such resource');
+      throw new ClientPortError('resource_not_found', '不存在此资源');
     const lease =
       (await this.deps.store.listActiveLeases()).find((row) => row.resourceId === resourceId) ??
       null;

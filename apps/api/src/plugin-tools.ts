@@ -53,7 +53,7 @@ export class PluginToolFailure extends Error {
     cause?: Error,
     readonly publicMessage?: string
   ) {
-    super(code === '' ? 'plugin tool invocation failed' : code, { cause });
+    super(code === '' ? '插件工具调用失败' : code, { cause });
     this.name = 'PluginToolFailure';
   }
 }
@@ -170,7 +170,7 @@ export function registerPluginToolRoutes(
       if (invoker === null) {
         request.log.error(
           { tool: params.tool, failurePhase: 'invoker_unavailable' },
-          'plugin tool invocation unavailable'
+          '插件工具调用不可用'
         );
         return writePluginToolFailure(reply, 503, 'plugin_tool_unavailable');
       }
@@ -201,7 +201,7 @@ export function registerPluginToolRoutes(
         if (payload === undefined) {
           request.log.error(
             { tool: params.tool, failurePhase: 'empty_result' },
-            'plugin tool invocation unavailable'
+            '插件工具调用不可用'
           );
           return writePluginToolFailure(reply, 503, 'plugin_tool_unavailable');
         }
@@ -219,7 +219,7 @@ export function registerPluginToolRoutes(
                 failureStatus: failure.status,
                 cause: safeFailureDetails(failure.cause)
               },
-              'plugin tool invocation unavailable'
+              '插件工具调用不可用'
             );
           }
           return writePluginToolFailure(reply, failure.status, failure.code, failure.publicMessage);
@@ -230,7 +230,7 @@ export function registerPluginToolRoutes(
             failurePhase,
             cause: safeFailureDetails(error)
           },
-          'plugin tool invocation unavailable'
+          '插件工具调用不可用'
         );
         return writePluginToolFailure(reply, 503, 'plugin_tool_unavailable');
       }

@@ -389,16 +389,12 @@ describe.skipIf(!existsSync(configPath))('F01 session persistence (PostgreSQL)',
       [sessionId, runId, OTHER_PUBLICATION]
     );
     const second = backend();
-    await expect(second.open(SessionId(sessionId), 'write')).rejects.toThrow(
-      /cross-publication recovery refused/
-    );
+    await expect(second.open(SessionId(sessionId), 'write')).rejects.toThrow(/拒绝跨发布恢复/);
     await pool.query(
       'UPDATE agent_session_mappings SET publication_id = $3, tenant_id = $4 WHERE runtime_session_id = $1 AND run_id = $2',
       [sessionId, runId, OWN.publicationId, 'tenant-foreign']
     );
-    await expect(second.open(SessionId(sessionId), 'write')).rejects.toThrow(
-      /cross-tenant recovery refused/
-    );
+    await expect(second.open(SessionId(sessionId), 'write')).rejects.toThrow(/拒绝跨租户恢复/);
     await handle.close();
   });
 

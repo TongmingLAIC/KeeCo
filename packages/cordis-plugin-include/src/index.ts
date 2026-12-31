@@ -314,7 +314,7 @@ export class Include extends EntryTree {
       throw new ConfigFileError(
         'validate',
         this.filename,
-        new TypeError('config file must be a top-level array')
+        new TypeError('配置文件必须是顶层数组。')
       );
     }
 

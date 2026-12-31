@@ -19,7 +19,7 @@ const SAFE_KEY_SEGMENT = /^[a-zA-Z0-9_.:-]{1,128}$/;
 
 function assertKeySegment(label: string, value: string): void {
   if (!SAFE_KEY_SEGMENT.test(value) || value === '.' || value === '..') {
-    throw new Error(`Invalid ${label} for archive key: ${JSON.stringify(value)}`);
+    throw new Error(`归档键的 ${label} 无效：${JSON.stringify(value)}`);
   }
 }
 

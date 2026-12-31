@@ -97,10 +97,7 @@ export function registerFeishuOAuthRoutes(app: FastifyInstance, options: FeishuO
     code: string
   ) => {
     await writeLoginEvent(request, { method: 'feishu', result: 'failure', reason: code });
-    request.log.warn(
-      { event: 'auth.feishu.failed', code, requestId: request.id },
-      'Feishu sign-in failed'
-    );
+    request.log.warn({ event: 'auth.feishu.failed', code, requestId: request.id }, '飞书登录失败');
     return reply
       .code(status)
       .send({ error: { code, message: errors[code], requestId: request.id } });

@@ -825,7 +825,7 @@ export function parseInvocation(
     try {
       const outline: unknown =
         typeof args.outline === 'string' ? JSON.parse(args.outline) : args.outline;
-      if (!isPlainObject(outline)) throw new Error('outline must be an object');
+      if (!isPlainObject(outline)) throw new Error('outline 必须是对象。');
       validateOutline(outline as unknown as GenerationOutline);
     } catch (error) {
       throw new OfficeArgumentError(error instanceof Error ? error.message : 'invalid outline');

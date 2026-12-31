@@ -166,7 +166,7 @@ export namespace CordisError {
   export type Code = keyof typeof Code;
 
   export const Code = {
-    INACTIVE_EFFECT: 'cannot create effect on inactive context'
+    INACTIVE_EFFECT: '无法在非活动上下文上创建效果'
   } as const;
 }
 
@@ -505,7 +505,7 @@ export class Fiber {
             release.task,
             new Promise<never>((_, reject) => {
               timer = setTimeout(
-                () => reject(new Error('Effect cleanup deadline exceeded')),
+                () => reject(new Error('效果清理超出截止时间')),
                 this.cleanupTimeoutMs
               );
             })
@@ -809,7 +809,7 @@ export class Fiber {
           cleanup,
           new Promise<never>((_, reject) => {
             timer = setTimeout(
-              () => reject(new Error(`Cleanup unconfirmed after ${this.cleanupTimeoutMs}ms`)),
+              () => reject(new Error(`经过 ${this.cleanupTimeoutMs}ms 后清理仍未确认`)),
               this.cleanupTimeoutMs
             );
           })

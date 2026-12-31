@@ -110,7 +110,7 @@ function toLogical(
     return {
       refused: {
         code: 'transform_stale',
-        detail: `invalid capture transform scale ${transform.scale}; re-render and quote the new transform`
+        detail: `捕获变换缩放 ${transform.scale} 无效；请重新渲染并引用新的变换`
       }
     };
   }
@@ -118,7 +118,7 @@ function toLogical(
     return {
       refused: {
         code: 'transform_stale',
-        detail: `frame captured at rotation ${transform.rotation}°; re-render and quote the new transform`
+        detail: `帧在旋转 ${transform.rotation}° 时捕获；请重新渲染并引用新的变换`
       }
     };
   }
@@ -191,14 +191,14 @@ export function mapClientInput(
         return {
           refused: {
             code: 'ignored_during_composition',
-            detail: 'key events during IME composition are consumed by the input method'
+            detail: '输入法组合期间的按键事件由输入法消费'
           }
         };
       }
       const invalid = event.keys.find((token) => !keyTokenPattern.test(token));
       if (invalid !== undefined) {
         return {
-          refused: { code: 'invalid_key_token', detail: `unrecognised key token: ${invalid}` }
+          refused: { code: 'invalid_key_token', detail: `无法识别的按键标记：${invalid}` }
         };
       }
       return { action: { kind: 'key', target: context.target, keys: event.keys as KeyToken[] } };

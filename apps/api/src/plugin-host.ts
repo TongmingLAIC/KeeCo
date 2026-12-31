@@ -119,9 +119,7 @@ async function main() {
 
 main().catch((error: unknown) => {
   if (error instanceof RuntimeAdmissionError) console.error(error.code);
-  console.error('KeeCo could not start:', error);
-  console.error(
-    'KeeCo could not start. Check YAML configuration, dependencies and port availability.'
-  );
+  console.error('KeeCo 无法启动：', error);
+  console.error('KeeCo 无法启动。请检查 YAML 配置、依赖与端口可用性。');
   process.exitCode = 1;
 });

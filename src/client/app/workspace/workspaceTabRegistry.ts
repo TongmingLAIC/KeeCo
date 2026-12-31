@@ -26,7 +26,7 @@ const providers = uniqueEntries(
   'workspace.tabs',
   extensions.flatMap((provider) =>
     provider.kinds.map((kind) => {
-      if (reserved.has(kind)) throw new Error('Reserved workspace tab: ' + kind);
+      if (reserved.has(kind)) throw new Error('保留的工作区标签页：' + kind);
       return [kind, provider] as const;
     })
   )
@@ -35,8 +35,7 @@ export const workspaceTools = uniqueEntries(
   'workspace.tabs.tools',
   extensions.flatMap((provider) =>
     (provider.tools ?? []).map((tool) => {
-      if (!provider.kinds.includes(tool.kind))
-        throw new Error('Unknown workspace tool: ' + tool.kind);
+      if (!provider.kinds.includes(tool.kind)) throw new Error('未知的工作区工具：' + tool.kind);
       return [tool.kind, tool] as const;
     })
   )

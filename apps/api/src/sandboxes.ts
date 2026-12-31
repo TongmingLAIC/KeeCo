@@ -78,8 +78,8 @@ export function registerSandboxRoutes(app: FastifyInstance, options: SandboxRout
         error: {
           code: 'sandbox_not_found',
           message: facts
-            ? `Sandbox ${id} not found (the composed lane is ${facts.id}).`
-            : `Sandbox ${id} not found (no sandbox lane is composed).`
+            ? `未找到沙箱 ${id}（已装配的通道为 ${facts.id}）。`
+            : `未找到沙箱 ${id}（未装配沙箱通道）。`
         }
       });
     return reply.send({

@@ -211,8 +211,7 @@ export async function openLocalStandardPlugins(options: {
   let recovery: Awaited<ReturnType<typeof localMcpRecovery>> | undefined;
   const recover = async () => {
     const { failed } = await recovery!.scan();
-    for (const { id, code } of failed)
-      app.log.warn({ bindingId: id, code }, 'MCP connection recovery failed');
+    for (const { id, code } of failed) app.log.warn({ bindingId: id, code }, 'MCP 连接恢复失败');
   };
   app.addHook('onClose', async () => {
     clearInterval(recoveryTimer);
@@ -479,7 +478,7 @@ export async function openLocalStandardPlugins(options: {
         owner,
         runFor: options.runFor,
         register: options.register,
-        onError: (error) => app.log.warn({ err: error }, 'MCP tool projection refresh failed')
+        onError: (error) => app.log.warn({ err: error }, 'MCP 工具投影刷新失败')
       });
       recovery = await localMcpRecovery(owner, store, await options.consoleOwner());
       await recover();
@@ -487,7 +486,7 @@ export async function openLocalStandardPlugins(options: {
       // Startup may precede the previous owner's lease expiry. Never take over a live lease.
       recoveryTimer = setInterval(() => {
         recovering ??= recover()
-          .catch((err: unknown) => app.log.warn({ err }, 'MCP recovery scan failed'))
+          .catch((err: unknown) => app.log.warn({ err }, 'MCP 恢复扫描失败'))
           .finally(() => {
             recovering = undefined;
           });

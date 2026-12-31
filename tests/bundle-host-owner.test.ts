@@ -251,9 +251,7 @@ it('activates an installed Bundle that declares the desktop runtime family', asy
     expect(family.owner.isReady(await enable(family.service))).toBe(true);
     // The operating system alone is not the family an installed Bundle declares.
     const operatingSystem = open(process.platform);
-    await expect(enable(operatingSystem.service)).rejects.toThrow(
-      'Plugin component operation failed'
-    );
+    await expect(enable(operatingSystem.service)).rejects.toThrow('插件组件操作失败');
   } finally {
     for (const owner of owners) await owner.close();
     await host.closeAndConfirm();

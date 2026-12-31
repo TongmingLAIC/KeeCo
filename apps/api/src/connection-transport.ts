@@ -172,7 +172,7 @@ export function registerConnectionTransportRoutes(
         if (!parsed.success) {
           app.log.error(
             { requestId: request.id, issues: parsed.error.issues.length },
-            'identity claim view drifted from the frozen DTO'
+            '身份认领视图偏离了冻结的 DTO'
           );
           return reply.code(500).send({
             error: {

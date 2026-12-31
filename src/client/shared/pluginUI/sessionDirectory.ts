@@ -21,6 +21,6 @@ export const SessionDirectoryContext = createContext<SessionDirectoryHost | null
 
 export function useSessionDirectory() {
   const host = useContext(SessionDirectoryContext);
-  if (!host) throw new Error('Missing session directory provider');
+  if (!host) throw new Error('缺少会话目录提供方');
   return host;
 }

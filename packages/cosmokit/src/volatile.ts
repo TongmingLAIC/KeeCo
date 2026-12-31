@@ -18,9 +18,9 @@ interface WritableVolatile extends Volatile<unknown> {
 }
 
 function snapshot(value: unknown, ancestors = new Set<object>()): unknown {
-  if (typeof value === 'function') throw new TypeError('volatile config cannot contain functions');
+  if (typeof value === 'function') throw new TypeError('volatile 配置不能包含函数');
   if (value === null || typeof value !== 'object') return value;
-  if (ancestors.has(value)) throw new TypeError('volatile config cannot contain cycles');
+  if (ancestors.has(value)) throw new TypeError('volatile 配置不能包含循环引用');
   ancestors.add(value);
   try {
     if (Array.isArray(value)) return Object.freeze(value.map((item) => snapshot(item, ancestors)));
@@ -28,7 +28,7 @@ function snapshot(value: unknown, ancestors = new Set<object>()): unknown {
       Object.getPrototypeOf(value) !== Object.prototype &&
       Object.getPrototypeOf(value) !== null
     ) {
-      throw new TypeError('volatile config objects must be plain objects or arrays');
+      throw new TypeError('volatile 配置对象必须是普通对象或数组');
     }
     return Object.freeze(
       Object.fromEntries(

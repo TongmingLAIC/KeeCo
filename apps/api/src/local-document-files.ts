@@ -255,7 +255,7 @@ export async function mountLocalDocumentFiles(input: {
             if (source.kind === 'document') await documents.readDocument(actor, source.id, 0);
             else await synchronizeAttachment(actor, source.id);
           } catch (error) {
-            app.log.warn({ err: error, source: source.id }, 'Legacy artifact could not be placed');
+            app.log.warn({ err: error, source: source.id }, '无法放置旧版产物');
           }
         }
       },
@@ -294,7 +294,7 @@ export async function mountLocalDocumentFiles(input: {
         const actor = await nativeFiles.owner();
         if (actor) await catalog.refreshDirectory(actor, true);
       },
-      (error) => app.log.warn({ err: error }, 'Local artifact index refresh failed')
+      (error) => app.log.warn({ err: error }, '本地产物索引刷新失败')
     );
     app.addHook('onClose', watcher.close);
   }

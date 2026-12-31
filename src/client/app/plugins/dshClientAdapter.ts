@@ -14,8 +14,7 @@ export function dshClientPlugin(
   descriptor: ClientModuleDescriptor,
   registry: UISurfaceRegistry
 ): Plugin.Object {
-  if (!module || typeof module !== 'object')
-    throw new Error('DSH Client factory must export a plugin');
+  if (!module || typeof module !== 'object') throw new Error('DSH Client 工厂必须导出插件');
   const source = module as { default?: unknown; inject?: unknown; apply?: unknown };
   const plugin = (source.default ?? source) as { inject?: unknown; apply?: unknown };
   if (
@@ -23,14 +22,14 @@ export function dshClientPlugin(
     (plugin.inject !== undefined &&
       (!Array.isArray(plugin.inject) || plugin.inject.some((name) => name !== 'slots')))
   )
-    throw new Error('DSH Client plugin requires an unsupported service contract');
+    throw new Error('DSH Client 插件需要不受支持的服务契约');
   const apply = plugin.apply as (ctx: Context) => unknown;
   return {
     name: `dsh-client:${descriptor.moduleId}`,
     apply(ctx) {
       const slot = (name: string) => {
         const mapped = dshClientSlots[name];
-        if (!mapped) throw new Error(`DSH Client slot requires an adapter: ${name}`);
+        if (!mapped) throw new Error(`DSH Client 插槽需要适配器：${name}`);
         return mapped;
       };
       const slots = {
@@ -48,7 +47,7 @@ export function dshClientPlugin(
             !options.id ||
             typeof component !== 'function'
           )
-            throw new Error('DSH Client slot registration requires an unsupported contract');
+            throw new Error('DSH Client 插槽注册需要不受支持的契约');
           return registry.register(ctx, {
             id: `${descriptor.installationId}:${options.id}`,
             installationId: descriptor.installationId,

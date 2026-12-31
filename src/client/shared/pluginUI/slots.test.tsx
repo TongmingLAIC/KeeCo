@@ -23,12 +23,10 @@ it.each(['session.composer.permission-level', 'session.approval-card'] as const)
       version: '0.1.0',
       generation: 'first'
     };
-    expect(() => registry.registerSlot(root, source, { name }, load)).toThrow(
-      'Reserved permission slot'
-    );
+    expect(() => registry.registerSlot(root, source, { name }, load)).toThrow('保留的权限槽。');
     expect(() =>
       registry.register(root, { slot: name } as Parameters<typeof registry.register>[1])
-    ).toThrow('Reserved permission slot');
+    ).toThrow('保留的权限槽。');
     expect(load).not.toHaveBeenCalled();
     expect(registry.core.snapshot()).toEqual([]);
   }
@@ -49,7 +47,7 @@ it('validates native candidate identities even when a JavaScript plugin bypasses
       { name: 'project.panel' } as SlotRegistration<'project.panel'>,
       async () => () => null
     )
-  ).toThrow('contract');
+  ).toThrow('无效的槽注册契约。');
   expect(() =>
     registry.registerSlot(
       root,
@@ -57,7 +55,7 @@ it('validates native candidate identities even when a JavaScript plugin bypasses
       { name: 'resource.viewer', id: 'wrong' } as unknown as SlotRegistration<'resource.viewer'>,
       async () => () => null
     )
-  ).toThrow('contract');
+  ).toThrow('无效的槽注册契约。');
   expect(registry.core.snapshot()).toEqual([]);
 });
 
@@ -88,7 +86,7 @@ it('validates presentation without running plugin code: home panels need it, oth
         } as unknown as SlotRegistration<'home.panel'>,
         async () => () => null
       )
-    ).toThrow('contract');
+    ).toThrow('无效的槽注册契约。');
   }
   expect(() =>
     registry.registerSlot(
@@ -97,7 +95,7 @@ it('validates presentation without running plugin code: home panels need it, oth
       { name: 'home.panel', id: 'example.panel' } as SlotRegistration<'home.panel'>,
       async () => () => null
     )
-  ).toThrow('requires presentation');
+  ).toThrow('插槽注册需要 presentation');
   expect(() =>
     registry.registerSlot(
       root,
@@ -109,7 +107,7 @@ it('validates presentation without running plugin code: home panels need it, oth
       } as unknown as SlotRegistration<'project.panel'>,
       async () => () => null
     )
-  ).toThrow('does not accept presentation');
+  ).toThrow('插槽注册不接受 presentation');
   expect(registry.core.snapshot()).toEqual([]);
 });
 
@@ -245,7 +243,7 @@ it('publishes an activation as one change and exposes nothing after a conflictin
   registry.core.subscribe(() => {
     seen.push(registry.core.snapshot().map((entry) => entry.id));
   });
-  expect(() => bad.publish()).toThrow('priority');
+  expect(() => bad.publish()).toThrow('该优先级已注册插槽候选');
   expect(seen).toEqual([['one', 'two']]);
   await conflicting.dispose();
   await fiber.dispose();

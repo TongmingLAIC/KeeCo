@@ -17,7 +17,7 @@ declare module '@keeco/cordis' {
 }
 export function defineMcpRuntimePlugin(deps: McpRuntimeDeps): Plugin.Object<void> {
   if (!deps.authority || !deps.credentials || !deps.store)
-    throw new Error('MCP runtime requires authority, credentials and intent store');
+    throw new Error('MCP 运行时需要授权方、凭据和意图存储');
   return {
     name: 'keeco-protocol-mcp',
     apply(ctx) {

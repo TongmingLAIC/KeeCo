@@ -144,18 +144,12 @@ export class StandardMcpPluginCatalog
         view.componentKey === selection.componentKey
     );
     if (installation.length === 0)
-      throw new AgentPlatformError(
-        'plugin_provider_revoked',
-        'Plugin package provider is no longer active.'
-      );
+      throw new AgentPlatformError('plugin_provider_revoked', '插件包提供方已不再活跃。');
     const definition = installation.find(
       ({ view }) => view.definitionRevisionDigest === selection.definitionRevisionDigest
     );
     if (!definition)
-      throw new AgentPlatformError(
-        'plugin_definition_mismatch',
-        'Plugin definition no longer matches the selected package component.'
-      );
+      throw new AgentPlatformError('plugin_definition_mismatch', '插件定义已不再匹配所选包组件。');
     if (definition.view.projectionDigest !== selection.projectionDigest)
       throw new AgentPlatformError(
         'plugin_provider_conflict',

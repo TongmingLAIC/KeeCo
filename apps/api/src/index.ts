@@ -28,6 +28,6 @@ async function main() {
   if (process.connected) process.once('disconnect', shutdown);
 }
 main().catch(() => {
-  console.error('KeeCo ingress could not start; check configuration and port availability.');
+  console.error('KeeCo 入口无法启动；请检查配置与端口可用性。');
   process.exitCode = 1;
 });

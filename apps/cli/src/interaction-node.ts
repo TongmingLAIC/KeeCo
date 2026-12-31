@@ -33,9 +33,7 @@ import { pairingCodeFromCarrier } from '@keeco/contracts';
 
 function credentialBox(config: AppConfig): SecretsBox {
   if (!config.secrets?.masterKey)
-    throw new Error(
-      'Remote nodes require a managed secrets.masterKey; development fallback is forbidden'
-    );
+    throw new Error('远端节点需要受管的 secrets.masterKey；禁止使用开发回退。');
   return new SecretsBox({
     ...config.secrets,
     masterKey: config.secrets.masterKey,

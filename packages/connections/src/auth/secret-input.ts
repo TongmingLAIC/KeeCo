@@ -22,7 +22,7 @@ export function createSecretInputAuthMethod(
     fields: [{ name: 'token', label: '访问令牌', secret: true }]
   }
 ): AuthMethodDefinition {
-  if (!options.fields.length) throw new Error('secret-input requires at least one field');
+  if (!options.fields.length) throw new Error('secret-input 至少需要一个字段');
   return {
     id: 'secret-input',
     available(

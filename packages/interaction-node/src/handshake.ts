@@ -279,7 +279,7 @@ export class PairingAuthority {
 
   async issuePairing(input: PairingIssue): Promise<{ code: string; expiresMs: number }> {
     if (!Number.isFinite(input.now) || !Number.isFinite(input.ttlMs) || input.ttlMs <= 0)
-      throw new Error('pairing issue requires finite now and positive ttlMs');
+      throw new Error('pairing issue 需要有限数值的 now 与正数 ttlMs');
     const bytes = randomBytes(8);
     let code = '';
     for (const byte of bytes) code += PAIRING_CODE_ALPHABET[byte % PAIRING_CODE_ALPHABET.length]!;

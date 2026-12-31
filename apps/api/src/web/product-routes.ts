@@ -470,10 +470,7 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
       configurations: candidateConfigurations,
       resolveActor: async (request) => {
         const principal = request.sessionPrincipal;
-        if (!principal)
-          throw new Error(
-            'Agent candidate configuration route reached without a session principal'
-          );
+        if (!principal) throw new Error('Agent 候选配置路由在没有会话主体的情况下被访问。');
         return {
           tenantId: principal.user.tenantId,
           userId: principal.user.id,
@@ -537,10 +534,7 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
       configuration: installationConfiguration,
       resolveActor: async (request) => {
         const principal = request.sessionPrincipal;
-        if (!principal)
-          throw new Error(
-            'Agent installation configuration route reached without a session principal'
-          );
+        if (!principal) throw new Error('Agent 安装配置路由在没有会话主体的情况下被访问。');
         return {
           tenantId: principal.user.tenantId,
           userId: principal.user.id,

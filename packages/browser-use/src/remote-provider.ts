@@ -69,7 +69,7 @@ import {
 
 const INVALID_REQUEST: InteractionError = {
   code: 'invalid_request',
-  message: 'remote call payload failed validation',
+  message: '远端调用载荷未通过校验',
   recovery: 'reconfigure',
   retryable: false
 };
@@ -79,7 +79,7 @@ function asInteractionError(error: unknown): InteractionError {
   if (parsed.success) return parsed.data;
   return {
     code: 'capability_unavailable',
-    message: `remote provider failure: ${String((error as Error)?.message ?? error).slice(0, 160)}`,
+    message: `远端提供方失败：${String((error as Error)?.message ?? error).slice(0, 160)}`,
     recovery: 'reconfigure',
     retryable: false
   };
@@ -88,7 +88,7 @@ function asInteractionError(error: unknown): InteractionError {
 function nodeOffline(detail: string): InteractionError {
   return {
     code: 'node_offline',
-    message: `remote node unreachable: ${detail.slice(0, 160)}`,
+    message: `远端节点不可达：${detail.slice(0, 160)}`,
     recovery: 'retry',
     retryable: true
   };
@@ -142,7 +142,7 @@ export class NodeBrowserExecutor implements NodeExecutor {
           error:
             fetched.status === 'miss'
               ? INVALID_REQUEST
-              : { ...INVALID_REQUEST, message: 'staged args digest mismatch' }
+              : { ...INVALID_REQUEST, message: '暂存参数摘要不匹配' }
         }
       });
       return { execution: 'failed', effect: 'none' };
@@ -205,8 +205,7 @@ export class NodeBrowserExecutor implements NodeExecutor {
   private effectOf(call: RemoteCall, value: unknown): Awaited<ReturnType<NodeExecutor['execute']>> {
     if (call.op !== 'act') return { execution: 'completed', effect: remoteCallEffect(call) };
     const receipt = actionReceiptSchema.parse(value);
-    if (receipt.operationId !== call.tee.operationId)
-      throw new Error('Business receipt identity mismatch');
+    if (receipt.operationId !== call.tee.operationId) throw new Error('业务回执身份不匹配');
     return {
       execution: receipt.execution,
       effect: receipt.effect,
@@ -329,7 +328,7 @@ async function remoteRoundTrip<T>(
     if (outcome.reason === 'out_of_scope' || outcome.reason === 'no_secret')
       throw asInteractionError({
         code: 'capability_unavailable',
-        message: `node refused dispatch (${outcome.reason})`,
+        message: `节点拒绝派发（${outcome.reason}）`,
         recovery: 'reconfigure',
         retryable: false
       });
@@ -352,7 +351,7 @@ async function remoteRoundTrip<T>(
     !('ok' in entry.result) ||
     typeof (entry.result as { ok?: unknown }).ok !== 'boolean'
   )
-    throw asInteractionError({ ...INVALID_REQUEST, message: 'node result payload malformed' });
+    throw asInteractionError({ ...INVALID_REQUEST, message: '节点结果载荷格式错误' });
   const payload = entry.result as { ok: boolean; value?: unknown; error?: unknown };
   if (!payload.ok) throw asInteractionError(payload.error);
   return payload.value as T;
@@ -422,20 +421,20 @@ export class RemoteBrowserProvider implements BrowserDriverProvider {
     if (spec.executionNodeId && spec.executionNodeId !== this.options.nodeId)
       throw asInteractionError({
         code: 'authorization_revoked',
-        message: 'Resource is sealed to another execution node',
+        message: '资源已封存到另一个执行节点',
         recovery: 'stop',
         retryable: false
       });
     if (spec.providerId !== this.options.providerId)
       throw asInteractionError({
         ...INVALID_REQUEST,
-        message: `spec provider ${spec.providerId} is not this remote provider (${this.options.providerId})`
+        message: `spec 提供方 ${spec.providerId} 不是此远端提供方（${this.options.providerId}）`
       });
     const activation = await this.options.bindingOf(spec.resourceId);
     if (activation === null)
       throw asInteractionError({
         ...INVALID_REQUEST,
-        message: `no live activation for resource ${spec.resourceId}`
+        message: `资源 ${spec.resourceId} 没有活跃激活`
       });
     const opened = await this.roundTrip<ResourceBindingOpen>({
       op: 'open',

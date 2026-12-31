@@ -121,7 +121,7 @@ function requireSpec(peer: Parameters<AcpAgentHostPort['spawn']>[0]['peer']): Ac
   if (!spec || typeof spec.workspaceRoot !== 'string' || spec.workspaceRoot.length === 0)
     throw new IsolationPolicyError(
       'invalid_args',
-      `untrusted peer ${peer.peerId} has no approved isolation spec (workspaceRoot required)`
+      `不受信任的对端 ${peer.peerId} 没有已批准的隔离规格（需要 workspaceRoot）`
     );
   return spec;
 }
@@ -137,7 +137,7 @@ function assertEnvAllowed(
     if (!allowed.has(key))
       throw new IsolationPolicyError(
         'env_refused',
-        `stdio host refuses unapproved env key ${key} for peer ${peerId}; credentials inject by name, the host environment is never inherited`
+        `stdio 宿主拒绝未批准的环境变量名 ${key}（对端 ${peerId}）；凭据按名称注入，宿主环境永不继承`
       );
   }
 }
@@ -151,7 +151,7 @@ export function assertOsIsolationCapable(capabilities: PlatformIsolationCapabili
   if (!capabilities.osIsolation)
     throw new IsolationPolicyError(
       'isolation_unavailable',
-      `no verified OS isolation adapter on ${capabilities.platform} (adapter: ${capabilities.adapter}); refusing to spawn an untrusted peer without real isolation`
+      `在 ${capabilities.platform} 上没有经过验证的操作系统隔离适配器（适配器：${capabilities.adapter}）；拒绝在没有真实隔离的情况下启动不受信任的对端`
     );
 }
 
@@ -181,7 +181,7 @@ export function acpChildOfIsolatedProcess(owned: IsolatedProcessLike): AcpChildP
       if (!cleanup.released)
         throw new IsolationPolicyError(
           'cleanup_failed',
-          `stdio close did not confirm containment (${cleanup.reason ?? 'unknown'})`
+          `stdio 关闭未确认隔离完成（${cleanup.reason ?? '未知'}）`
         );
     }
   };
@@ -263,7 +263,7 @@ export function acpHostFromOsIsolatedPort(port: OsIsolatedAgentHostPort): AcpAge
         if (unsupported.length > 0)
           throw new IsolationPolicyError(
             'invalid_args',
-            `peer ${input.peer.peerId} requires isolation terms the thin OsIsolatedAgentHostPort cannot forward: ${unsupported.join('; ')}; wire isolatedStdioAcpHost or extend the port`
+            `对端 ${input.peer.peerId} 要求的隔离条款无法由精简的 OsIsolatedAgentHostPort 转发：${unsupported.join('; ')}；请接入 isolatedStdioAcpHost 或扩展该端口`
           );
       }
       return port.spawn({

@@ -268,10 +268,10 @@ const encodeCursor = (at: Date, id: string): string =>
 
 function decodeCursor(cursor: string): [string, string] {
   const bytes = decodeBase64UrlBytes(cursor);
-  if (bytes === null) throw new SessionError('cursor_invalid', 'invalid session list cursor');
+  if (bytes === null) throw new SessionError('cursor_invalid', '无效的会话列表游标');
   const decoded = utf8Codec().decode(bytes);
   const separator = decoded.lastIndexOf('|');
-  if (separator < 0) throw new SessionError('cursor_invalid', 'invalid session list cursor');
+  if (separator < 0) throw new SessionError('cursor_invalid', '无效的会话列表游标');
   return [decoded.slice(0, separator), decoded.slice(separator + 1)];
 }
 
@@ -438,7 +438,7 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
           [await tx.now(), sessionId, tenantId]
         )
       ).rows[0];
-      if (!allocated) throw new SessionError('session_not_found', `session ${sessionId} not found`);
+      if (!allocated) throw new SessionError('session_not_found', `会话 ${sessionId} 未找到`);
       await this.insertEvent(tx, sessionId, num(allocated['seq']), event);
     }
   }
@@ -764,7 +764,7 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
           );
         }
         const row = await this.readSession(tx, input.tenantId, input.sessionId);
-        if (!row) throw new SessionError('session_not_found', 'session disappeared after insert');
+        if (!row) throw new SessionError('session_not_found', '会话在插入后消失');
         return mapSession(row);
       });
     return management ? create() : this.coordinated(input.tenantId, input.sessionId, create);
@@ -799,8 +799,7 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
       if (found) {
         const session = await this.readSession(tx, input.tenantId, text(found['session_id']));
         // An alias without its session is corruption, not a create signal.
-        if (!session)
-          throw new SessionError('session_not_found', 'alias points at a missing session');
+        if (!session) throw new SessionError('session_not_found', '别名指向不存在的会话');
         return { session: mapSession(session), created: false };
       }
       const at = input.now.toISOString();
@@ -973,7 +972,7 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
       const [at, id] = decodeCursor(options.cursor);
       const stamp = new Date(at);
       if (Number.isNaN(stamp.getTime()))
-        throw new SessionError('cursor_invalid', 'invalid session list cursor');
+        throw new SessionError('cursor_invalid', '无效的会话列表游标');
       filters += ' AND (s.updated_at < ? OR (s.updated_at = ? AND s.id < ?))';
       params.push(stamp.toISOString(), stamp.toISOString(), id);
     }
@@ -1079,7 +1078,7 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
     return this.coordinated(scope.tenantId, sessionId, () =>
       this.engine.transact(async (tx) => {
         const current = await this.lockSession(tx, scope.tenantId, sessionId);
-        if (!current) throw new SessionError('session_not_found', `session ${sessionId} not found`);
+        if (!current) throw new SessionError('session_not_found', `会话 ${sessionId} 未找到`);
         if (num(current['revision']) !== expectedRevision)
           return { outcome: 'revision_conflict' as const, session: mapSession(current) };
         const update = set(await tx.now());
@@ -1105,7 +1104,7 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
     return this.coordinated(scope.tenantId, sessionId, () =>
       this.engine.transact(async (tx) => {
         const current = await this.lockSession(tx, scope.tenantId, sessionId);
-        if (!current) throw new SessionError('session_not_found', `session ${sessionId} not found`);
+        if (!current) throw new SessionError('session_not_found', `会话 ${sessionId} 未找到`);
         if (num(current['stop_epoch']) !== expectedStopEpoch)
           return { outcome: 'stop_epoch_conflict' as const, session: mapSession(current) };
         const updated = (
@@ -1280,7 +1279,7 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
         [member.sessionId, member.tenantId]
       )
     ).rows[0];
-    if (!head) throw new SessionError('session_not_found', `session ${member.sessionId} not found`);
+    if (!head) throw new SessionError('session_not_found', `会话 ${member.sessionId} 未找到`);
     const event = membershipEvent(member, kind, num(head['policy_revision']), audit, now);
     await this.insertEvent(tx, member.sessionId, num(head['seq']), {
       eventId: event.eventId,
@@ -1313,13 +1312,12 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
     _now: Date
   ): Promise<BindRunOutcome> {
     if (!(await this.hasTable('agent_runs')))
-      throw new SessionError('run_not_bound', `run ${input.runId} not found in tenant`);
+      throw new SessionError('run_not_bound', `租户内未找到运行 ${input.runId}`);
     return this.coordinated(scope.tenantId, input.sessionId, () =>
       this.engine.transact(async (tx) => {
         // Lock order: session row, then run row.
         const session = await this.lockSession(tx, scope.tenantId, input.sessionId);
-        if (!session)
-          throw new SessionError('session_not_found', `session ${input.sessionId} not found`);
+        if (!session) throw new SessionError('session_not_found', `会话 ${input.sessionId} 未找到`);
         const run = (
           await tx.query(
             `UPDATE agent_runs SET status=status WHERE id=? AND tenant_id=?
@@ -1327,11 +1325,11 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
             [input.runId, scope.tenantId]
           )
         ).rows[0];
-        if (!run) throw new SessionError('run_not_bound', `run ${input.runId} not found in tenant`);
+        if (!run) throw new SessionError('run_not_bound', `租户内未找到运行 ${input.runId}`);
         if (run['session_id'] !== null && text(run['session_id']) !== input.sessionId)
           throw new SessionError(
             'run_already_bound',
-            `run ${input.runId} already bound to session ${text(run['session_id'])}`
+            `运行 ${input.runId} 已绑定到会话 ${text(run['session_id'])}`
           );
         // A run first bound here carries the context the dispatch fence
         // revalidates: no session inputs authorize it, at the session's
@@ -1435,7 +1433,7 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
     return this.coordinated(scope.tenantId, sessionId, () =>
       this.engine.transact(async (tx) => {
         const head = await this.lockSession(tx, scope.tenantId, sessionId);
-        if (!head) throw new SessionError('session_not_found', `session ${sessionId} not found`);
+        if (!head) throw new SessionError('session_not_found', `会话 ${sessionId} 未找到`);
         const appended: AppendedEvent[] = [];
         const processGuard = new ProcessAppendGuard();
         const accepted = new Map<string, AppendedEvent>();
@@ -1532,7 +1530,7 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
         scope.tenantId
       ])
     ).rows[0];
-    if (!row) throw new SessionError('session_not_found', `session ${sessionId} not found`);
+    if (!row) throw new SessionError('session_not_found', `会话 ${sessionId} 未找到`);
     return Math.max(0, num(row['next_event_seq']) - 1);
   }
 
@@ -2008,13 +2006,13 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
               [goalId, sessionId, scope.tenantId]
             )
           ).rows[0];
-          if (!current) throw new SessionError('goal_not_found', `goal ${goalId} not found`);
+          if (!current) throw new SessionError('goal_not_found', `目标 ${goalId} 未找到`);
           throw new SessionError(
             'goal_revision_conflict',
-            `goal ${goalId} moved from revision ${patch.expectedRevision} to ${num(current['revision'])}`
+            `目标 ${goalId} 已从修订 ${patch.expectedRevision} 变更为 ${num(current['revision'])}`
           );
         }
-        if (!session) throw new SessionError('session_not_found', `session ${sessionId} not found`);
+        if (!session) throw new SessionError('session_not_found', `会话 ${sessionId} 未找到`);
         await this.appendNewEvents(tx, scope.tenantId, sessionId, [
           ...(patch.event ? [patch.event] : []),
           ...(patch.events ?? [])

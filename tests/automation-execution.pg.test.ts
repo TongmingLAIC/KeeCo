@@ -972,7 +972,7 @@ describePg('published automation through API and independent worker', () => {
       throw new Error('Injected automation cleanup failure');
     });
     try {
-      await expect(application.app.close()).rejects.toThrow('Resource cleanup failed');
+      await expect(application.app.close()).rejects.toThrow('资源清理失败');
       expect(host.released).toBe(true);
       expect(end).toHaveBeenCalledOnce();
       expect(application.runtime.released).toBe(true);

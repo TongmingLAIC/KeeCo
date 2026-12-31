@@ -160,7 +160,7 @@ export function createIsolationHostFromConfig(
   const isolation = config.acp?.isolation;
   if (!isolation) {
     throw new Error(
-      'Configure acp.isolation in YAML before spawning an untrusted ACP peer (OS isolation is required; a same-user subprocess is not a security boundary)'
+      '启动不受信任的 ACP 对端前请在 YAML 中配置 acp.isolation（必须使用操作系统隔离；同用户子进程不是安全边界）。'
     );
   }
   const credentialRefs = isolation.credentialRefs;
@@ -288,7 +288,7 @@ export async function createAcpCliRuntime(
   const serveConfig = config.acp?.serve;
   if (!serveConfig) {
     throw new Error(
-      'Configure acp.serve in YAML before `acp serve` (subject, agentInfo); a local process is not a principal'
+      '执行 `acp serve` 前请在 YAML 中配置 acp.serve（subject、agentInfo）；本地进程不是主体。'
     );
   }
   const diagnostics = options.diagnostics ?? (() => undefined);

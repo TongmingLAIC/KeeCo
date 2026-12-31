@@ -33,7 +33,7 @@ export class GraphPlanBudget {
   spend(count = 1): void {
     this.remaining -= count;
     if (this.remaining < 0)
-      throw new GraphPlanError('graph_plan_budget', '/graph', 'graph analysis budget exceeded');
+      throw new GraphPlanError('graph_plan_budget', '/graph', '图分析预算已超限');
   }
 }
 

@@ -407,7 +407,7 @@ export function OfficePreviewProvider({
           createClientCorrelationToken()
         );
         if (sequence !== openSequence.current || scope !== collaborationIdRef.current) return false;
-        if (!resolved.documentId) throw new Error('Missing document identity');
+        if (!resolved.documentId) throw new Error('缺少文档标识。');
         next = { ...next, documentId: resolved.documentId, name: resolved.name || next.name };
       } catch (reason) {
         if (sequence === openSequence.current)

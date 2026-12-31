@@ -329,7 +329,7 @@ export class NodeBrokerClient {
   constructor(options: NodeBrokerClientOptions) {
     const maxResponseBytes = options.maxResponseBytes ?? DEFAULT_BROKER_MAX_RESPONSE_BYTES;
     if (!Number.isSafeInteger(maxResponseBytes) || maxResponseBytes <= 0) {
-      throw new RangeError('maxResponseBytes must be a positive safe integer');
+      throw new RangeError('maxResponseBytes 必须是正安全整数');
     }
     this.options = {
       timeoutMs: 30_000,
@@ -359,13 +359,13 @@ export class NodeBrokerClient {
     if (outcome.status !== 'ok') return outcome;
     const parsed = await readLimitedJsonBody(outcome.value, this.options.maxResponseBytes);
     if (parsed.status === 'too_large')
-      return { status: 'refused', detail: 'broker response exceeded size limit' };
+      return { status: 'refused', detail: 'broker 响应超出大小限制' };
     if (parsed.status !== 'ok' || typeof parsed.value !== 'object' || parsed.value === null)
-      return { status: 'refused', detail: 'args payload malformed' };
+      return { status: 'refused', detail: 'args 载荷格式错误' };
     const staged = (parsed.value as { args?: unknown }).args;
-    if (staged === undefined) return { status: 'refused', detail: 'args payload malformed' };
+    if (staged === undefined) return { status: 'refused', detail: 'args 载荷格式错误' };
     if (sha256Hex(JSON.stringify(staged)) !== input.argsDigest)
-      return { status: 'refused', detail: 'staged args digest mismatch' };
+      return { status: 'refused', detail: '暂存参数摘要不匹配' };
     return { status: 'ok', value: { args: staged } };
   }
 
@@ -407,7 +407,7 @@ export class NodeBrokerClient {
     if (outcome.status !== 'ok') return outcome;
     const parsed = await readLimitedJsonBody(outcome.value, this.options.maxResponseBytes);
     if (parsed.status === 'too_large')
-      return { status: 'refused', detail: 'broker response exceeded size limit' };
+      return { status: 'refused', detail: 'broker 响应超出大小限制' };
     return { status: 'ok', value: parsed.status === 'ok' ? parsed.value : null };
   }
 
@@ -466,7 +466,7 @@ export class NodeBrokerClient {
     }
     if (response.status === 409) {
       await cancelResponseBody(response);
-      return { status: 'refused', detail: 'broker conflict' };
+      return { status: 'refused', detail: 'broker 冲突' };
     }
     if (!response.ok) {
       await cancelResponseBody(response);

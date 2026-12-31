@@ -17,7 +17,9 @@ import {
 it('does not grant IPC or other runtime images without explicit host configuration', () => {
   const base = { denyRead: [], readRoots: ['/tmp'], writeRoots: ['/tmp'] };
   expect(seatbeltStdioProfile(base)).not.toContain('unix-socket');
-  expect(() => seatbeltStdioProfile({ ...base, privateSocketWriteRoot: 2 })).toThrow('socket root');
+  expect(() => seatbeltStdioProfile({ ...base, privateSocketWriteRoot: 2 })).toThrow(
+    'socket 根目录'
+  );
   expect(seatbeltStdioProfile({ ...base, privateSocketWriteRoot: 0 })).toContain(
     '(remote unix-socket (subpath (param "W0")))'
   );
@@ -71,7 +73,7 @@ it('remaps privateSocketWriteRoot after writeRoots deduplication and rejects / o
         writeRoots: ['/', '/tmp/sock'],
         privateSocketWriteRoot: 0
       })
-    ).toThrow('private socket root cannot be /');
+    ).toThrow('私有 socket 根目录不能是 /');
 
     expect(() =>
       writeStdioSeatbelt(scratch, {
@@ -81,7 +83,7 @@ it('remaps privateSocketWriteRoot after writeRoots deduplication and rejects / o
         writeRoots: ['', '/tmp/sock'],
         privateSocketWriteRoot: 0
       })
-    ).toThrow('private socket root must be a host write root');
+    ).toThrow('私有 socket 根目录必须是宿主写根目录');
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }

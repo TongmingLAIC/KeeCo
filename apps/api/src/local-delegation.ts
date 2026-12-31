@@ -982,10 +982,7 @@ export async function mountLocalDelegation(host: LocalDelegationHost): Promise<v
         } catch (error) {
           // One session's store/transport failure must not stop the beat for
           // its siblings; the next pass retries it from the same enumeration.
-          app.log.warn(
-            { sessionId: target.sessionId, err: error },
-            'delegation reconcile pass failed for one session'
-          );
+          app.log.warn({ sessionId: target.sessionId, err: error }, '一个会话的委托协调轮次失败');
         }
       }
       return { progressed, hasMore: outboundScanCursor !== undefined };
@@ -1073,7 +1070,7 @@ export async function mountLocalDelegation(host: LocalDelegationHost): Promise<v
           })
           .catch((error) => {
             failed = true;
-            app.log.warn(error, 'delegation recovery pass failed');
+            app.log.warn(error, '委托恢复轮次失败');
           })
           .finally(() => {
             recoveryPass = undefined;
@@ -1108,7 +1105,7 @@ export async function mountLocalDelegation(host: LocalDelegationHost): Promise<v
         await delegationBilling.billing!.convergeBudgetActuals(actor.tenantId);
         await reconcileRemoteOrders(actor.tenantId);
       })
-      .catch((error) => app.log.warn(error, 'delegation startup pass failed'));
+      .catch((error) => app.log.warn(error, '委托启动轮次失败'));
     state.target = {
       service,
       inbox,

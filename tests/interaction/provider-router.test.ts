@@ -279,14 +279,14 @@ describe('ProviderRouter (WP11 remote-provider slice)', () => {
         nodeId: newEntityId(),
         provider: new RecordingProvider('x')
       })
-    ).toEqual({ status: 'refused', reason: expect.stringContaining('local provider') });
+    ).toEqual({ status: 'refused', reason: expect.stringContaining('本地提供方') });
     expect(
       router.registerRemote({
         alias: 'remote-a',
         nodeId: newEntityId(),
         provider: new RecordingProvider('y')
       })
-    ).toEqual({ status: 'refused', reason: expect.stringContaining('already serves node') });
+    ).toEqual({ status: 'refused', reason: expect.stringContaining('已服务于节点') });
     // The same node re-publishing is idempotent (capabilities refresh).
     expect(
       router.registerRemote({ alias: 'remote-a', nodeId: remoteNodeId, provider: remote })

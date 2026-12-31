@@ -85,14 +85,14 @@ describe('WP09 step 4 — target annotations (§12.3)', () => {
     const unwired = makePort(ACCOUNT_A);
     await expect(unwired.annotateTargets(resource.id, [mark()])).rejects.toMatchObject({
       code: 'observer_missing',
-      message: 'no live surface is wired to prove annotation freshness'
+      message: '未接入实时表面以证明标注新鲜度'
     });
 
     // A surface exists but this resource has no live session on it.
     const dead = makePort(ACCOUNT_A, { currentSurfaceRevision: () => null });
     await expect(dead.annotateTargets(resource.id, [mark()])).rejects.toMatchObject({
       code: 'observer_missing',
-      message: 'no live browser session for this resource'
+      message: '此资源没有实时浏览器会话'
     });
 
     // The page moved past the quoted revision: 409 carries the current one so
@@ -162,16 +162,16 @@ describe('WP09 step 4 — target annotations (§12.3)', () => {
     );
     await expect(port.annotateTargets(resource.id, batch)).rejects.toMatchObject({
       code: 'annotation_invalid',
-      message: 'annotations must carry between 1 and 16 marks'
+      message: '标注必须包含 1 到 16 个标记'
     });
     await expect(
       port.annotateTargets(resource.id, [mark({ observationId }), mark({ observationId })])
-    ).rejects.toMatchObject({ code: 'annotation_invalid', message: 'duplicate target mark' });
+    ).rejects.toMatchObject({ code: 'annotation_invalid', message: '目标标记重复' });
     await expect(
       port.annotateTargets(resource.id, [mark({ targetRef: '' })])
     ).rejects.toMatchObject({
       code: 'annotation_invalid',
-      message: 'annotation shape is out of bounds'
+      message: '标注结构超出边界'
     });
     await expect(port.annotateTargets(resource.id, [mark({ revision: 0 })])).rejects.toMatchObject({
       code: 'annotation_invalid'

@@ -22,7 +22,7 @@ export function invocationDetails(items: readonly RecordedInvocation[]) {
     for (const detail of value.details?.(items) ?? []) {
       const existing = details.get(detail.callId) ?? [];
       if (existing.some((item) => item.owner === owner))
-        throw new Error('Duplicate invocation detail: ' + owner);
+        throw new Error('重复的调用详情：' + owner);
       existing.push({ ...detail, owner });
       details.set(detail.callId, existing);
     }

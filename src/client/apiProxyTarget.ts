@@ -52,10 +52,10 @@ export function resolveApiProxyTarget(configuredTarget: string): string {
   try {
     parsed = new URL(target);
   } catch {
-    throw new Error('API proxy target must be an absolute HTTP(S) URL');
+    throw new Error('API 代理目标必须是绝对 HTTP(S) URL');
   }
   if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.host) {
-    throw new Error('API proxy target must be an absolute HTTP(S) URL');
+    throw new Error('API 代理目标必须是绝对 HTTP(S) URL');
   }
   return target.replace(/\/$/, '');
 }

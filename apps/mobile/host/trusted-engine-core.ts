@@ -346,11 +346,11 @@ export function createTrustedEngineCore(definitions: {
 
     initialize(payload: unknown): Promise<void> {
       if (admission === 'closed') {
-        throw new TrustedEngineCoreError('trusted_state_invalid', 'engine is closed');
+        throw new TrustedEngineCoreError('trusted_state_invalid', '引擎已关闭');
       }
       return serialized(async () => {
         if (admission === 'closed') {
-          throw new TrustedEngineCoreError('trusted_state_invalid', 'engine is closed');
+          throw new TrustedEngineCoreError('trusted_state_invalid', '引擎已关闭');
         }
         initializations += 1;
         if (initializations > 1) {
@@ -583,11 +583,11 @@ export function createTrustedEngineCore(definitions: {
     },
     leaveDeviceWindow(): Promise<void> {
       if (admission !== 'open' || !deviceWindow)
-        throw new TrustedEngineCoreError('trusted_state_invalid', 'device window cannot resume');
+        throw new TrustedEngineCoreError('trusted_state_invalid', '设备窗口无法恢复');
       return serialized(async () => {
         await hooks.onResume();
         if (admissionNow() !== 'open')
-          throw new TrustedEngineCoreError('trusted_state_invalid', 'host no longer active');
+          throw new TrustedEngineCoreError('trusted_state_invalid', '宿主已不再活跃');
         deviceWindow = false;
       });
     },
@@ -595,7 +595,7 @@ export function createTrustedEngineCore(definitions: {
       // Synchronous gate first: invokes issued immediately after this call
       // refuse, even before the drain below runs.
       if (admission === 'closed') {
-        throw new TrustedEngineCoreError('trusted_state_invalid', 'engine is closed');
+        throw new TrustedEngineCoreError('trusted_state_invalid', '引擎已关闭');
       }
       admission = 'suspended';
       suspensionDrained = false;

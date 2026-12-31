@@ -53,7 +53,7 @@ it('lets read-only work finish without a runner and verifies workspace changes a
     await expect(verify()).resolves.toBeUndefined();
     await db.query('CREATE TABLE shell_executions(run_id,call_id,status,result)');
     await db.query("INSERT INTO shell_executions VALUES(?,'shell','running',NULL)", [run]);
-    await expect(verify(true)).rejects.toThrow('running shell command');
+    await expect(verify(true)).rejects.toThrow('正在运行的 shell 命令');
     await db.query("UPDATE shell_executions SET status='completed',result=?", [
       JSON.stringify({ sourceChanged: false })
     ]);
@@ -61,14 +61,14 @@ it('lets read-only work finish without a runner and verifies workspace changes a
     await db.query('UPDATE shell_executions SET result=?', [
       JSON.stringify({ sourceChanged: true })
     ]);
-    await expect(verify()).rejects.toThrow('unavailable');
+    await expect(verify()).rejects.toThrow('快照执行提供方不可用');
     await verify(true);
     expect(reviewTestedSource).toHaveBeenCalledWith(actor, root, session, run, true);
     await db.query('DELETE FROM shell_executions');
     await record('workspace.files.write', 'index.ts');
-    await expect(verify()).rejects.toThrow('unavailable');
+    await expect(verify()).rejects.toThrow('快照执行提供方不可用');
     reviewTestedSource.mockResolvedValue({ ok: false, issues: [], verifiedExecutionIds: [] });
-    await expect(verify(true)).rejects.toThrow('No passing test receipt');
+    await expect(verify(true)).rejects.toThrow('当前文件没有满足所需检查的通过测试回执');
     const verifiedCases = vi.fn(async () => true);
     const offline = (goalVerificationCallIds?: string[]) =>
       verifyLocalCodingFinish(
@@ -89,14 +89,14 @@ it('lets read-only work finish without a runner and verifies workspace changes a
     });
     await expect(offline()).resolves.toBeUndefined();
     verifiedCases.mockResolvedValueOnce(false);
-    await expect(offline()).rejects.toThrow('No passing test receipt');
-    await expect(offline([])).rejects.toThrow('No passing test receipt');
+    await expect(offline()).rejects.toThrow('当前文件没有满足所需检查的通过测试回执');
+    await expect(offline([])).rejects.toThrow('当前文件没有满足所需检查的通过测试回执');
     reviewTestedSource.mockResolvedValue({
       ok: false,
       issues: [{ reason: 'missing-full' }, { reason: 'failed' }],
       verifiedExecutionIds: []
     });
-    await expect(offline()).rejects.toThrow('No passing test receipt');
+    await expect(offline()).rejects.toThrow('当前文件没有满足所需检查的通过测试回执');
     expect(verifiedCases).toHaveBeenCalledTimes(2);
     await record('project.process.run', 'old');
     await record('project.process.run', 'current');
@@ -110,8 +110,8 @@ it('lets read-only work finish without a runner and verifies workspace changes a
         editPaths: [],
         goalVerificationCallIds
       });
-    await expect(finishGoal([])).rejects.toThrow('verification criterion');
-    await expect(finishGoal(['tool:old'])).rejects.toThrow('verification criterion');
+    await expect(finishGoal([])).rejects.toThrow('目标报告需要一条验证标准');
+    await expect(finishGoal(['tool:old'])).rejects.toThrow('目标报告需要一条验证标准');
     await expect(finishGoal(['tool:current'])).resolves.toBeUndefined();
   } finally {
     await db.close();
@@ -176,7 +176,7 @@ it('asks for a test only where this Run changed source and left it behind', asyn
     await call('workspace.files.write', { path: '_extract.js', expectedVersion: 0 });
     await shell(['.build/dump.py'], []);
     await expect(verify()).rejects.toThrow(
-      'This Run created ["_extract.js",".build/dump.py"]. Remove any that only helped'
+      '本次运行创建了 ["_extract.js",".build/dump.py"]。请移除仅为本次任务提供辅助的文件'
     );
     present.clear();
     await shell([], ['_extract.js']);
@@ -191,7 +191,7 @@ it('asks for a test only where this Run changed source and left it behind', asyn
     expect(reviewTestedSource).not.toHaveBeenCalled();
 
     await call('git.branch_change', {});
-    await expect(verify()).rejects.toThrow('No passing test receipt');
+    await expect(verify()).rejects.toThrow('当前文件没有满足所需检查的通过测试回执');
     expect(reviewTestedSource).toHaveBeenLastCalledWith(actor, root, session, run, false);
 
     await call(
@@ -199,7 +199,7 @@ it('asks for a test only where this Run changed source and left it behind', asyn
       { path: 'lib' },
       { kind: 'directory', files: ['lib/old.js'] }
     );
-    await expect(verify()).rejects.toThrow('No passing test receipt');
+    await expect(verify()).rejects.toThrow('当前文件没有满足所需检查的通过测试回执');
     expect(reviewTestedSource).toHaveBeenLastCalledWith(actor, root, session, run, true);
   } finally {
     await db.close();
@@ -227,7 +227,7 @@ it('raises unverified source changes at a plain ending only while the Run can st
         ]
       );
     const verify = vi.fn(async () => {
-      throw new HarnessError('No passing test receipt', 'DISPATCH_REFUSED');
+      throw new HarnessError('当前文件没有满足所需检查的通过测试回执', 'DISPATCH_REFUSED');
     });
     const open = (capability: string) =>
       openCodingDelivery(
@@ -243,7 +243,7 @@ it('raises unverified source changes at a plain ending only while the Run can st
     expect(await open('workspace.files.write')).toEqual([]);
     expect(verify).not.toHaveBeenCalled();
     expect(await open('project.process.run')).toMatchObject([
-      { subject: 'code', revision: 'first', text: expect.stringContaining('No passing test') }
+      { subject: 'code', revision: 'first', text: expect.stringContaining('通过测试回执') }
     ]);
     await save('index.ts', 'second', '2026-10-03');
     expect(await open('project.process.run')).toMatchObject([{ revision: 'second' }]);
@@ -308,9 +308,9 @@ it('checks planned saves against current versions and never probes a path from a
         { editPaths: [file.path] },
         { currentFolderRevision: async () => rev, sourceInputs }
       );
-    await expect(finish(2)).rejects.toThrow('No confirmed save');
+    await expect(finish(2)).rejects.toThrow('已计划的文件没有已确认的保存');
     expect(sourceInputs).not.toHaveBeenCalled();
-    await expect(finish(1)).rejects.toThrow('changed after saving');
+    await expect(finish(1)).rejects.toThrow('在保存后发生变化');
   } finally {
     await db.close();
     await rm(directory, { recursive: true, force: true });

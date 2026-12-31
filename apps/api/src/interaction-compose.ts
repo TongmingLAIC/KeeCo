@@ -633,7 +633,7 @@ export function createBrowserToolInvoker(input: {
         }
         if (!resourceId)
           throw new HarnessError(
-            'browser_resource_required: connect the current tab, or call browser.open if a fresh tab is suitable. Repeating a tab operation will not establish a connection.',
+            'browser_resource_required: 请连接当前标签页，或在需要新标签页时调用 browser.open。重复标签页操作不会建立连接。',
             'browser_resource_required'
           );
       }

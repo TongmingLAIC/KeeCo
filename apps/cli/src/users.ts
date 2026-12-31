@@ -27,7 +27,7 @@ export async function usersCommand(
     const name = flags.get('name');
     if (!email || !name) {
       throw new Error(
-        'Usage: users create --email <email> --name <display name> [--password <password>] [--roles a,b]'
+        '用法：users create --email <email> --name <显示名> [--password <password>] [--roles a,b]'
       );
     }
     const password = flags.get('password') ?? (await promptPassword());
@@ -50,7 +50,7 @@ export async function usersCommand(
     const email = flags.get('email');
     if (!email) {
       throw new Error(
-        'Usage: users reset-password --email <email> [--password <password>]  (operator recovery; revokes all sessions)'
+        '用法：users reset-password --email <email> [--password <password>]  （运维恢复；撤销全部会话）'
       );
     }
     const password = flags.get('password') ?? (await promptPassword());
@@ -61,7 +61,7 @@ export async function usersCommand(
     return;
   }
   throw new Error(
-    'Usage: users list | users create --email <email> --name <display name> | users reset-password --email <email>'
+    '用法：users list | users create --email <email> --name <显示名> | users reset-password --email <email>'
   );
 }
 

@@ -89,7 +89,7 @@ export const interactionErrorSchema = z
     if (error.recovery !== RECOVERY_BY_ERROR_CODE[error.code])
       ctx.addIssue({
         code: 'custom',
-        message: `recovery must follow the canonical mapping for ${error.code}`
+        message: `恢复必须遵循 ${error.code} 的规范映射`
       });
   });
 export type InteractionError = z.infer<typeof interactionErrorSchema>;

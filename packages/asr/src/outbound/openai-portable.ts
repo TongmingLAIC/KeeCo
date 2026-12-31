@@ -25,7 +25,7 @@ export async function dialOpenAICompatibleWithSocket(
   const queue = new AsrEventQueue(256);
   let closed = false;
   let stopped = false;
-  const failure = () => new AsrTransportError('speech transport interrupted');
+  const failure = () => new AsrTransportError('语音传输中断');
   const close = async () => {
     if (closed) return;
     closed = true;

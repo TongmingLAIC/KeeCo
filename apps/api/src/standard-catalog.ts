@@ -19,12 +19,12 @@ export function standardCatalog(
   const offers = [];
   const registry = [];
   for (const provider of providers) {
-    if (keys.has(provider.key)) throw Error('Duplicate standard plugin: ' + provider.key);
+    if (keys.has(provider.key)) throw Error('重复的标准插件：' + provider.key);
     keys.add(provider.key);
     if (webView && provider.webHosts) {
       const services = provider.webHosts(() => webView(provider.runtimeKey));
       for (const key of Object.keys(services))
-        if (Object.hasOwn(hosts, key)) throw Error('Duplicate standard plugin service: ' + key);
+        if (Object.hasOwn(hosts, key)) throw Error('重复的标准插件服务：' + key);
       Object.assign(hosts, services);
     }
     const entry = provider.catalog?.(hosts);
@@ -33,7 +33,7 @@ export function standardCatalog(
       entry.offer.key !== provider.key ||
       entry.offer.agentPlugin.packageKey !== provider.packageKey
     )
-      throw Error('Standard plugin offer owner mismatch: ' + provider.key);
+      throw Error('标准插件提供者所有者不匹配：' + provider.key);
     offers.push(entry.offer);
     if (entry.registry) registry.push(entry.registry);
   }

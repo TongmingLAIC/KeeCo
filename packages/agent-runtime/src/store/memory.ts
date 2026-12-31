@@ -928,7 +928,7 @@ export class InMemoryRunStore implements RunStore {
             run.failure = {
               code: 'budget_exhausted',
               message:
-                'Run deadline expired while awaiting tool approval; declare a larger submission.budget.runDeadlineMs for this lane to continue longer'
+                '等待工具审批期间运行截止时间已过；请声明更大的 submission.budget.runDeadlineMs 让此通道继续运行'
             };
             run.updatedAt = input.now;
             this.emit(run.id, 'run.failed', { code: 'budget_exhausted' }, input.now);
@@ -1227,7 +1227,7 @@ export class InMemoryRunStore implements RunStore {
     now: Date
   ): Promise<ExtendRunBudgetResult> {
     if (!Number.isFinite(minRunDeadlineMs) || minRunDeadlineMs <= 0) {
-      throw new TypeError('extendRunBudget: minRunDeadlineMs must be a positive finite number');
+      throw new TypeError('extendRunBudget：minRunDeadlineMs 必须是正有限数值');
     }
     return this.transaction(() => {
       const run = this.runs.get(runId);

@@ -120,11 +120,7 @@ export function createA2AHttpHandler(
       return;
     }
     if (inbound.isClosed()) {
-      sendJson(
-        res,
-        503,
-        errorEnvelope(null, A2A_SERVER_ERROR.ADMISSION_CLOSED, 'admission closed')
-      );
+      sendJson(res, 503, errorEnvelope(null, A2A_SERVER_ERROR.ADMISSION_CLOSED, '准入已关闭'));
       return;
     }
 
@@ -161,11 +157,7 @@ export function createA2AHttpHandler(
         return;
       }
       if (inbound.isClosed()) {
-        sendJson(
-          res,
-          503,
-          errorEnvelope(null, A2A_SERVER_ERROR.ADMISSION_CLOSED, 'admission closed')
-        );
+        sendJson(res, 503, errorEnvelope(null, A2A_SERVER_ERROR.ADMISSION_CLOSED, '准入已关闭'));
         return;
       }
       const card = await inbound.track(inbound.cardFor(agentKey, principal));
@@ -224,7 +216,7 @@ export function createA2AHttpHandler(
       sendJson(
         res,
         400,
-        errorEnvelope(rpcId, -32009, `A2A protocol version ${version} not supported (only 1.0)`)
+        errorEnvelope(rpcId, -32009, `不支持 A2A 协议版本 ${version}（仅支持 1.0）`)
       );
       return;
     }
@@ -240,7 +232,7 @@ export function createA2AHttpHandler(
         : ({ kind: 'read-card', agentKey } as const);
     const decision = await authorization.authorize(principal, operation);
     if (!decision.allowed) {
-      sendJson(res, 403, errorEnvelope(rpcId, A2A_SERVER_ERROR.FORBIDDEN, 'request forbidden'));
+      sendJson(res, 403, errorEnvelope(rpcId, A2A_SERVER_ERROR.FORBIDDEN, '请求被禁止'));
       return;
     }
 
@@ -253,7 +245,7 @@ export function createA2AHttpHandler(
       sendJson(
         res,
         404,
-        errorEnvelope(rpcId, A2A_SERVER_ERROR.AGENT_NOT_PUBLISHED, 'agent is not published')
+        errorEnvelope(rpcId, A2A_SERVER_ERROR.AGENT_NOT_PUBLISHED, 'Agent 未发布')
       );
       return;
     }
@@ -267,11 +259,7 @@ export function createA2AHttpHandler(
     });
 
     if (inbound.isClosed()) {
-      sendJson(
-        res,
-        503,
-        errorEnvelope(rpcId, A2A_SERVER_ERROR.ADMISSION_CLOSED, 'admission closed')
-      );
+      sendJson(res, 503, errorEnvelope(rpcId, A2A_SERVER_ERROR.ADMISSION_CLOSED, '准入已关闭'));
       return;
     }
 
@@ -435,7 +423,7 @@ async function streamSse(
       res.write(
         `event: error\ndata: ${JSON.stringify({
           code: -32603,
-          message: 'stream failed'
+          message: '流式传输失败'
         })}\n\n`
       );
     }

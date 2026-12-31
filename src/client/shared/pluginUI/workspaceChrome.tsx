@@ -23,6 +23,6 @@ export const WorkspaceChromeContext = createContext<WorkspaceChrome | null>(null
 
 export function useWorkspaceChrome() {
   const chrome = useContext(WorkspaceChromeContext);
-  if (!chrome) throw new Error('Workspace controls require a workspace host');
+  if (!chrome) throw new Error('工作区控件需要工作区宿主。');
   return chrome;
 }

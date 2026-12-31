@@ -106,7 +106,7 @@ describe('Web system surface assembly', () => {
       level: 'info',
       component: 'api',
       name: 'system.inspected',
-      message: 'Platform status requested'
+      message: '请求了平台状态'
     });
 
     const window = await app.inject('/api/v1/monitor/events');

@@ -100,7 +100,7 @@ export function nextAgentStepDecision(
   for (const call of calls) {
     const value = (call.input.graphRequest as { sequence?: unknown } | undefined)?.sequence;
     if (!Number.isSafeInteger(value) || Number(value) < 0 || bySequence.has(Number(value)))
-      return invalid('Agent node call sequence is invalid or duplicated');
+      return invalid('Agent 节点调用序列无效或重复');
     bySequence.set(Number(value), call);
   }
   const settled = (call: CallRecord): AgentStepDecision | null => {
@@ -121,7 +121,7 @@ export function nextAgentStepDecision(
       const candidates: unknown = saved
         ? (saved.input.steerInputs ?? [])
         : steers.filter((entry) => entry.ready !== false && !consumed.has(entry.inputId));
-      if (!Array.isArray(candidates)) return invalid('Agent node steer evidence is malformed');
+      if (!Array.isArray(candidates)) return invalid('Agent 节点补充证据格式错误');
       for (const candidate of candidates) {
         if (
           !candidate ||
@@ -138,7 +138,7 @@ export function nextAgentStepDecision(
               sameSteerParts((candidate as AgentStepSteer).parts, entry.parts)
           )
         )
-          return invalid('Agent node steer evidence does not match accepted input');
+          return invalid('Agent 节点补充证据与已接受输入不匹配');
         consumed.add(candidate.inputId);
         const accepted = steers.find(
           (entry) => entry.inputId === candidate.inputId && entry.text === candidate.text
@@ -182,11 +182,11 @@ export function nextAgentStepDecision(
     if (action.action === 'complete')
       return sequence === calls.length
         ? { kind: 'complete', output: action.output }
-        : invalid('Agent node has calls beyond its final model response');
+        : invalid('Agent 节点在最终模型响应之后仍有调用');
     if (action.action === 'create-model-call') {
       const call = bySequence.get(sequence);
       if (!call) {
-        if (sequence !== calls.length) return invalid('Agent node call sequence has a gap');
+        if (sequence !== calls.length) return invalid('Agent 节点调用序列存在缺口');
         return {
           kind: 'model',
           sequence,
@@ -200,7 +200,7 @@ export function nextAgentStepDecision(
         call.capabilityId !== 'model.generate' ||
         call.input.round !== action.iteration
       )
-        return invalid('Agent node model receipt does not match the expected turn');
+        return invalid('Agent 节点模型回执与预期回合不匹配');
       const pending = settled(call);
       if (pending) return pending;
       if (call.status === 'failed')
@@ -225,7 +225,7 @@ export function nextAgentStepDecision(
         ) ||
         new Set(response.toolCalls.map((tool) => tool.id)).size !== response.toolCalls.length
       )
-        return invalid('Agent node model response has invalid or duplicate tool calls');
+        return invalid('Agent 节点模型响应包含无效或重复的工具调用');
       state = defaultAgentDriver.modelSettled(state, response);
       sequence++;
       continue;
@@ -235,7 +235,7 @@ export function nextAgentStepDecision(
       for (const tool of action.tools) {
         const call = bySequence.get(sequence);
         if (!call) {
-          if (sequence !== calls.length) return invalid('Agent node call sequence has a gap');
+          if (sequence !== calls.length) return invalid('Agent 节点调用序列存在缺口');
           return { kind: 'tool', sequence, round: state.iteration, tool };
         }
         if (
@@ -245,7 +245,7 @@ export function nextAgentStepDecision(
           call.input.round !== state.iteration ||
           call.input.rawArguments !== tool.arguments
         )
-          return invalid('Agent node tool receipt does not match the model request');
+          return invalid('Agent 节点工具回执与模型请求不匹配');
         const pending = settled(call);
         if (pending) return pending;
         outcomes.push({
@@ -272,5 +272,5 @@ export function nextAgentStepDecision(
     }
     return { kind: 'waiting' };
   }
-  return invalid('Agent node replay did not converge');
+  return invalid('Agent 节点重放未收敛');
 }

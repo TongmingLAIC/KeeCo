@@ -397,7 +397,7 @@ describe('delegation authority fence (R09 over EC-05c)', () => {
           authorityFence: fencePort(),
           now: () => new Date(nowMs)
         })
-    ).toThrow(/authorityFence and selfAuthority must be wired together/);
+    ).toThrow(/authorityFence 与 selfAuthority 必须同时接入/);
   });
 
   it('fenceAndRecover converges the old owner: rejects its received orders, cancels and settles its live runs', async () => {

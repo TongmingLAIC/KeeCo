@@ -249,7 +249,7 @@ export class LoggerService {
   }
 
   set bufferSize(size: number) {
-    if (!Number.isSafeInteger(size) || size < 0) throw new RangeError('Invalid logger buffer size');
+    if (!Number.isSafeInteger(size) || size < 0) throw new RangeError('无效的日志缓冲区大小');
     const retained = size ? this.buffer.slice(-size) : [];
     this._bufferSize = size;
     this._buffer = retained;

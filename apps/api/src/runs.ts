@@ -742,7 +742,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
       level: 'info',
       component: 'api',
       name: 'run.rewind_requested',
-      message: `Rewind requested for ${runId}`,
+      message: `请求了 ${runId} 的回退`,
       requestId: request.id
     });
     const rewound = await service.rewind(runId, body.checkpointId);

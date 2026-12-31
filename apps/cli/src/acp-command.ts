@@ -14,7 +14,7 @@ function flagValue(args: string[], name: string): string | undefined {
   const index = args.indexOf(`--${name}`);
   if (index < 0) return undefined;
   const value = args[index + 1];
-  if (!value || value.startsWith('--')) throw new Error(`--${name} requires a value`);
+  if (!value || value.startsWith('--')) throw new Error(`--${name} 需要一个值`);
   return value;
 }
 
@@ -78,9 +78,7 @@ export async function acpCommand(args: string[], config: AppConfig): Promise<voi
     throw new Error('--configuration-history 不能修改配置。');
   const serveConfig = config.acp?.serve;
   if (!serveConfig) {
-    throw new Error(
-      'Configure acp.serve.subject in YAML; outbound connect needs an acting principal'
-    );
+    throw new Error('请在 YAML 中配置 acp.serve.subject；出站连接需要执行主体。');
   }
   // Composition-time refusal: unsupported platforms throw here, never spawn.
   const host = historySession

@@ -7,7 +7,7 @@ export function createRecordedTools(contributions: readonly RecordedTool[]) {
   const tools = new Map<string, RecordedTool>();
   for (const contribution of contributions) {
     for (const tool of contribution.tools) {
-      if (tools.has(tool)) throw new Error('Duplicate recorded tool: ' + tool);
+      if (tools.has(tool)) throw new Error('重复的记录工具：' + tool);
       tools.set(tool, contribution);
     }
   }

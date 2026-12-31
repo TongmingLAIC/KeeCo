@@ -48,7 +48,7 @@ export default function A2uiSurface({
           .filter((line) => line.trim())
           .map((line) => A2uiMessageSchema.parse(JSON.parse(line)))
       );
-      if (processor.getSurfaces().size === 0) throw new Error('A2UI has no remaining surface.');
+      if (processor.getSurfaces().size === 0) throw new Error('A2UI 没有剩余的表面。');
       // History can contain streams admitted before final-state validation.
       // Validate every surface before appending any of them to avoid partial UI.
       for (const surface of processor.getSurfaces().values()) {

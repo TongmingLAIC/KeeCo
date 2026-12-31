@@ -86,7 +86,7 @@ type Row = Record<string, EngineValue>;
 const text = (value: EngineValue | undefined): string => String(value ?? '');
 const instant = (value: string | Date): string => new Date(value).toISOString();
 const time = (value: EngineValue | undefined): string => {
-  if (value == null) throw new Error('Missing sync timestamp');
+  if (value == null) throw new Error('缺少同步时间戳');
   return instant(text(value));
 };
 const parseJson = (value: EngineValue | undefined): unknown =>

@@ -248,7 +248,7 @@ export function governedNativeExecutorResolver(options: {
                 });
               if (!dispatched && error instanceof WebsiteAdmissionError) throw error;
               if (dispatched && op.sideEffect !== 'none')
-                return externalEffectUnknown('Native tool did not confirm its external outcome.');
+                return externalEffectUnknown('原生工具未确认其外部结果。');
               throw new Error('native_plugin_execution_failed', { cause: error });
             } finally {
               invocationLifetime.abort(new Error('原生调用已结束。'));

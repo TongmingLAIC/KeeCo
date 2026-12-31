@@ -50,9 +50,7 @@ export class CordisPluginActivator implements PluginActivator {
     }
     const plugin = this.registry[key];
     if (!plugin) {
-      throw new Error(
-        `no trusted module registered for ${key}; bundle loading arrives with P13 artifacts`
-      );
+      throw new Error(`未为 ${key} 注册受信任模块；bundle 加载随 P13 产物到来`);
     }
     const fiber: Fiber = this.root.plugin(plugin);
     try {

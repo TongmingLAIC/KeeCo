@@ -50,14 +50,14 @@ export function permissionOptionsOf(
   params: RequestPermissionRequest
 ): { ok: true; options: AcpPermissionOptionView[] } | { ok: false; reason: string } {
   const offered = params.options ?? [];
-  if (offered.length === 0) return { ok: false, reason: 'peer offered no options' };
+  if (offered.length === 0) return { ok: false, reason: '对端未提供任何选项' };
   const seen = new Set<string>();
   const options: AcpPermissionOptionView[] = [];
   for (const option of offered) {
     if (typeof option.optionId !== 'string' || option.optionId.length === 0)
-      return { ok: false, reason: 'option without optionId' };
+      return { ok: false, reason: '选项缺少 optionId' };
     if (seen.has(option.optionId))
-      return { ok: false, reason: `duplicate optionId ${option.optionId}` };
+      return { ok: false, reason: `optionId 重复：${option.optionId}` };
     seen.add(option.optionId);
     options.push({
       optionId: option.optionId,

@@ -1327,7 +1327,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
         try {
           await d.localWorkflows?.pump();
         } catch (err) {
-          app.log.warn({ err }, 'personal-local workflow pump failed');
+          app.log.warn({ err }, 'personal-local 工作流泵失败');
         }
         if (d.bridge) {
           // Recovered browser restoration inside adopt() must not delay ready runs.
@@ -1336,7 +1336,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
             .then((routed) => {
               if (routed > 0) d.sessionLoop?.kick();
             })
-            .catch((err: unknown) => app.log.warn({ err }, 'personal-local bridge adoption failed'))
+            .catch((err: unknown) => app.log.warn({ err }, 'personal-local 桥接接管失败'))
             .finally(() => {
               bridgeAdoption = undefined;
             });
@@ -1349,9 +1349,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
             await d.localSessionCapabilities?.recover();
             await d.revisionTasks?.advance();
           })()
-            .catch((err: unknown) =>
-              app.log.warn({ err }, 'session capability/revision recovery failed')
-            )
+            .catch((err: unknown) => app.log.warn({ err }, '会话能力/修订恢复失败'))
             .finally(() => {
               capabilityRevisionWork = undefined;
             });
@@ -1372,9 +1370,8 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
       },
       ...(sessionTitleGeneration ? { titles: sessionTitleGeneration } : {}),
       onSessionError: (sessionId, err) =>
-        app.log.warn({ err, sessionId }, 'personal-local session advance failed'),
-      onError: (error, phase) =>
-        app.log.warn(error, `personal-local session loop ${phase} pass failed`)
+        app.log.warn({ err, sessionId }, 'personal-local 会话推进失败'),
+      onError: (error, phase) => app.log.warn(error, `personal-local 会话循环 ${phase} 轮次失败`)
     });
     d.sessionLoop.start();
     d.sessionLoop.kick();

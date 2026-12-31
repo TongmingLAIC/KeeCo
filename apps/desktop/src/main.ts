@@ -665,7 +665,7 @@ class DesktopHost {
       if (this.args.dataRoot !== null || resolution.path !== this.defaultRoot) {
         throw new DesktopBootstrapError(
           'desktop_data_root_unwritable',
-          'The chosen data root is not writable on this host.'
+          '所选数据根目录在此宿主上不可写。'
         );
       }
       const fallback = join(userData, 'data');
@@ -869,10 +869,7 @@ class DesktopHost {
       ? join(process.resourcesPath, 'config.desktop.yaml')
       : join(app.getAppPath(), 'resources', 'config.desktop.yaml');
     const templateText = await readFile(templatePath, 'utf8').catch(() => {
-      throw new DesktopBootstrapError(
-        'desktop_template_missing',
-        'The desktop config template is missing.'
-      );
+      throw new DesktopBootstrapError('desktop_template_missing', '缺少桌面配置模板。');
     });
     this.config = await prepareDesktopConfig({
       layout: this.requireLayout(),
@@ -941,7 +938,7 @@ class DesktopHost {
     if (!existsSync(backendEntry)) {
       throw new DesktopBootstrapError(
         'desktop_backend_missing',
-        'The bundled personal-local backend entrypoint (local-entry.js) was not found. Build the server before launching the desktop host.'
+        '未找到内置的个人本地后端入口（local-entry.js）。请在启动桌面宿主前构建服务端。'
       );
     }
 
@@ -949,7 +946,7 @@ class DesktopHost {
     if (nodeBinary === null || (isAbsolute(nodeBinary) && !existsSync(nodeBinary))) {
       throw new DesktopBootstrapError(
         'desktop_node_runtime_missing',
-        'A packaged Node 24 runtime was not found. Pass --node-binary or build the desktop bundle.'
+        '未找到打包的 Node 24 运行时。请传入 --node-binary 或构建桌面包。'
       );
     }
 
@@ -1030,7 +1027,7 @@ class DesktopHost {
     }
     throw new DesktopBootstrapError(
       'desktop_system_root_unknown',
-      'Could not locate the Windows system directory for the managed process environment.'
+      '无法定位受管进程环境的 Windows 系统目录。'
     );
   }
 
@@ -1482,14 +1479,11 @@ class DesktopHost {
     const contentType = await this.probeRenderer(origin);
     if (this.quitting || window.isDestroyed()) return;
     if (contentType === null)
-      throw new DesktopBootstrapError(
-        'renderer_load_failed',
-        'The local service could not deliver the workspace interface.'
-      );
+      throw new DesktopBootstrapError('renderer_load_failed', '本地服务无法提供工作区界面。');
     if (!contentType.startsWith('text/html')) {
       throw new DesktopBootstrapError(
         'desktop_renderer_missing',
-        'The local backend is running but does not serve the built web client. Build the client (npm run build:client) and make sure the personal-local entry serves dist/client on the same origin.'
+        '本地后端正在运行，但未提供已构建的 Web 客户端。请构建客户端（npm run build:client）并确认 personal-local 入口在同一来源上提供 dist/client。'
       );
     }
     await window.loadURL(`${origin}/`).catch(() => {

@@ -462,7 +462,7 @@ export class SessionItemProjection {
       foldedEvents = 0;
     for (;;) {
       const session = await this.store.getSession(scope, sessionId);
-      if (!session) throw new SessionError('session_not_found', 'Session not found');
+      if (!session) throw new SessionError('session_not_found', '会话不存在。');
       while (through < session.nextEventSeq - 1) {
         const { events } = await this.store.listEvents(scope, sessionId, {
           afterSeq: through,

@@ -341,7 +341,7 @@ describe('service resolution and lifecycle fast paths', () => {
     const invalid = ctx.plugin((scope) => {
       Reflect.get(scope, 'reviewService');
     });
-    await expect(invalid.await()).rejects.toThrow('without inject');
+    await expect(invalid.await()).rejects.toThrow('未声明 inject');
     await invalid.dispose();
     ctx.accessor('reviewAccessor', {
       get(_receiver, error) {

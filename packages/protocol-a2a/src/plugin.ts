@@ -80,16 +80,16 @@ export function validateA2AProtocolConfig(input: {
   try {
     url = new URL(input.baseUrl);
   } catch {
-    throw new Error(`a2a protocol config: baseUrl is not a valid URL: ${input.baseUrl}`);
+    throw new Error(`a2a 协议配置：baseUrl 不是有效的 URL：${input.baseUrl}`);
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:')
-    throw new Error(`a2a protocol config: baseUrl must be http(s), got ${url.protocol}`);
+    throw new Error(`a2a 协议配置：baseUrl 必须是 http(s)，实际为 ${url.protocol}`);
   type DurationField =
     'blockingWaitMs' | 'pollIntervalMs' | 'requestTimeoutMs' | 'verifyListPageSize';
   const positive = (name: DurationField, value: number | undefined): number => {
     if (value === undefined) return DEFAULT_CONFIG[name];
     if (!Number.isInteger(value) || value < 1 || value > 3_600_000)
-      throw new Error(`a2a protocol config: ${name} must be an integer in [1, 3600000]`);
+      throw new Error(`a2a 协议配置：${name} 必须是 [1, 3600000] 内的整数`);
     return value;
   };
   const budgets = validateBudgets(input.budgets);
@@ -116,9 +116,7 @@ function validateBudgets(input: A2AInboundBudgets | undefined): A2AInboundBudget
   if (input === undefined) return undefined;
   const int = (name: string, value: number, min: number, max: number): number => {
     if (!Number.isInteger(value) || value < min || value > max)
-      throw new Error(
-        `a2a protocol config: budgets.${name} must be an integer in [${min}, ${max}]`
-      );
+      throw new Error(`a2a 协议配置：budgets.${name} 必须是 [${min}, ${max}] 内的整数`);
     return value;
   };
   const budgets: A2AInboundBudgets = {
@@ -247,8 +245,7 @@ export class A2AProtocolService extends Service {
 
   /** Outbound half; throws explicitly when the peer ports were not provided. */
   get outbound(): A2AOutboundService {
-    if (!this.outboundRef)
-      throw new Error('a2a protocol: outbound is inactive (peer registry or credentials missing)');
+    if (!this.outboundRef) throw new Error('a2a 协议：出站未激活（缺少对端注册表或凭据）');
     return this.outboundRef;
   }
 
@@ -308,13 +305,9 @@ export function defineA2AProtocolPlugin(
   if (!deps.runStore) missing.push('runStore');
   if (!deps.protocolStore) missing.push('protocolStore');
   if (missing.length > 0)
-    throw new Error(
-      `a2a protocol plugin: refusing activation, missing deps: ${missing.join(', ')}`
-    );
+    throw new Error(`a2a 协议插件：拒绝激活，缺少依赖：${missing.join(', ')}`);
   if ((deps.peers === undefined) !== (deps.credentials === undefined))
-    throw new Error(
-      'a2a protocol plugin: peers and credentials must be provided together (outbound half)'
-    );
+    throw new Error('a2a 协议插件：peers 与 credentials 必须同时提供（出站部分）');
   const config = validateA2AProtocolConfig(configInput);
 
   return {

@@ -296,7 +296,7 @@ export function assembleRunRouting(
               level: outcome === 'refused' ? 'error' : outcome === 'unrouted' ? 'warn' : 'info',
               component: 'agent-runs',
               name: `route.${outcome}`,
-              message: `run ${runId}: ${note ?? outcome}`
+              message: `运行 ${runId}：${note ?? outcome}`
             })
         })
       : null;
@@ -315,7 +315,7 @@ export function assembleRunRouting(
               level: 'warn',
               component: 'agent-runs',
               name: 'system_one.sync_failed',
-              message: 'Unable to refresh System One. Decisions still require a live control check.'
+              message: '无法刷新 System One。决策仍需要实时控制检查。'
             });
           });
         return router.route(run.id);
@@ -334,7 +334,7 @@ export function assembleRunRouting(
             level: 'warn',
             component: 'agent-runs',
             name: 'harness.api_adoption_run_failed',
-            message: `run ${entry.runId} could not be adopted; the remaining runs are still adopted: ${String(error)}`
+            message: `运行 ${entry.runId} 无法被接管；其余运行仍会被接管：${String(error)}`
           })
       });
     } catch (error) {
@@ -343,7 +343,7 @@ export function assembleRunRouting(
         level: 'warn',
         component: 'agent-runs',
         name: 'harness.api_adoption_failed',
-        message: `run adoption did not complete: ${String(error)}`
+        message: `运行接管未完成：${String(error)}`
       });
     }
   };

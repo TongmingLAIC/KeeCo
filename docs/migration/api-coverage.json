@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-12-29T14:34:47.183Z",
+  "updatedAt": "2026-12-31T14:48:50.757Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -306,7 +306,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/feishu-oauth.ts:154",
+        "locator": "apps/api/src/feishu-oauth.ts:151",
         "route": "GET /api/center/v1/auth/feishu/authorize"
       },
       "evidence": [
@@ -351,7 +351,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/feishu-oauth.ts:262",
+        "locator": "apps/api/src/feishu-oauth.ts:259",
         "route": "POST /api/center/v1/auth/feishu/callback"
       },
       "evidence": [
@@ -400,7 +400,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/feishu-oauth.ts:184",
+        "locator": "apps/api/src/feishu-oauth.ts:181",
         "route": "POST /api/center/v1/auth/feishu/complete"
       },
       "evidence": [
@@ -439,7 +439,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/feishu-oauth.ts:148",
+        "locator": "apps/api/src/feishu-oauth.ts:145",
         "route": "GET /api/center/v1/auth/feishu/config"
       },
       "evidence": [
@@ -8050,7 +8050,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:645",
+        "locator": "apps/api/src/model-catalog.ts:642",
         "route": "POST /api/self/v1/maas/models/delete"
       },
       "evidence": [
@@ -8300,7 +8300,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:404",
+        "locator": "apps/api/src/model-catalog.ts:401",
         "route": "POST /api/self/v1/maas/providers/delete"
       },
       "evidence": [
@@ -8475,7 +8475,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:507",
+        "locator": "apps/api/src/model-catalog.ts:504",
         "route": "POST /api/self/v1/maas/providers/test-connection"
       },
       "evidence": [
@@ -9249,7 +9249,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:802",
+        "locator": "apps/api/src/model-catalog.ts:799",
         "route": "GET /api/self/v1/models/detail"
       },
       "evidence": [
@@ -9286,7 +9286,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:558",
+        "locator": "apps/api/src/model-catalog.ts:555",
         "route": "GET /api/self/v1/models/protocol-route-graph"
       },
       "evidence": [
@@ -12081,7 +12081,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-lifecycle.ts:414",
+        "locator": "apps/api/src/agent-lifecycle.ts:405",
         "route": "POST /api/v1/agent-installations"
       },
       "evidence": [
@@ -12381,7 +12381,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-lifecycle.ts:485",
+        "locator": "apps/api/src/agent-lifecycle.ts:476",
         "route": "POST /api/v1/agents/a2a-settings"
       },
       "evidence": [
@@ -12549,7 +12549,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-lifecycle.ts:237",
+        "locator": "apps/api/src/agent-lifecycle.ts:234",
         "route": "GET /api/v1/agents/candidates/admission"
       },
       "evidence": [
@@ -12586,7 +12586,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-lifecycle.ts:250",
+        "locator": "apps/api/src/agent-lifecycle.ts:247",
         "route": "POST /api/v1/agents/candidates/admission-decisions"
       },
       "evidence": [
@@ -13448,7 +13448,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-lifecycle.ts:458",
+        "locator": "apps/api/src/agent-lifecycle.ts:449",
         "route": "POST /api/v1/agents/personal-use-activation"
       },
       "evidence": [
@@ -13503,7 +13503,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-lifecycle.ts:305",
+        "locator": "apps/api/src/agent-lifecycle.ts:296",
         "route": "GET /api/v1/agents/releases"
       },
       "evidence": [
@@ -13560,7 +13560,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-lifecycle.ts:325",
+        "locator": "apps/api/src/agent-lifecycle.ts:316",
         "route": "POST /api/v1/agents/releases"
       },
       "evidence": [
@@ -13617,7 +13617,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-lifecycle.ts:381",
+        "locator": "apps/api/src/agent-lifecycle.ts:372",
         "route": "POST /api/v1/agents/releases/revocations"
       },
       "evidence": [
@@ -14025,7 +14025,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/local-host-auth.ts:118",
+        "locator": "apps/api/src/local-host-auth.ts:116",
         "route": "POST /api/v1/auth/local-default"
       },
       "evidence": [
@@ -14138,7 +14138,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/local-host-auth.ts:118",
+        "locator": "apps/api/src/local-host-auth.ts:116",
         "route": "POST /api/v1/auth/local-host"
       },
       "evidence": [
@@ -14244,7 +14244,7 @@
       "frontendCallers": [
         {
           "file": "src/client/components/advanced/auth/ManagementCredentialBoundary.tsx",
-          "line": 314,
+          "line": 313,
           "group": "leaveManagement",
           "anchor": "/api/v1/auth/management-session"
         }
@@ -14366,7 +14366,7 @@
         },
         {
           "file": "src/client/components/advanced/auth/ManagementCredentialBoundary.tsx",
-          "line": 290,
+          "line": 289,
           "group": "result",
           "anchor": "/api/v1/auth/management-session"
         },
@@ -16087,7 +16087,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/repository-authorization.ts:207",
+        "locator": "apps/api/src/repository-authorization.ts:205",
         "route": "GET /api/v1/connectors/{provider}/authorization"
       },
       "evidence": [
@@ -16166,7 +16166,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/repository-authorization.ts:236",
+        "locator": "apps/api/src/repository-authorization.ts:234",
         "route": "POST /api/v1/connectors/{provider}/authorization"
       },
       "evidence": [
@@ -23844,7 +23844,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:732",
+        "locator": "apps/api/src/model-catalog.ts:729",
         "route": "GET /api/v1/model-grants"
       },
       "evidence": [
@@ -23901,7 +23901,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:753",
+        "locator": "apps/api/src/model-catalog.ts:750",
         "route": "POST /api/v1/model-grants"
       },
       "evidence": [
@@ -23958,7 +23958,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:765",
+        "locator": "apps/api/src/model-catalog.ts:762",
         "route": "POST /api/v1/model-grants/delete"
       },
       "evidence": [
@@ -24168,7 +24168,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:399",
+        "locator": "apps/api/src/model-catalog.ts:396",
         "route": "POST /api/v1/model-providers/delete"
       },
       "evidence": [
@@ -24242,7 +24242,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:447",
+        "locator": "apps/api/src/model-catalog.ts:444",
         "route": "POST /api/v1/model-providers/enable"
       },
       "evidence": [
@@ -24285,7 +24285,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:462",
+        "locator": "apps/api/src/model-catalog.ts:459",
         "route": "POST /api/v1/model-providers/models/check"
       },
       "evidence": [
@@ -24322,7 +24322,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:501",
+        "locator": "apps/api/src/model-catalog.ts:498",
         "route": "GET /api/v1/model-providers/protocol-checks"
       },
       "evidence": [
@@ -24359,7 +24359,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:483",
+        "locator": "apps/api/src/model-catalog.ts:480",
         "route": "POST /api/v1/model-providers/protocols/check"
       },
       "evidence": [
@@ -24457,7 +24457,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:716",
+        "locator": "apps/api/src/model-catalog.ts:713",
         "route": "POST /api/v1/model-routes/delete"
       },
       "evidence": [
@@ -24494,7 +24494,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:700",
+        "locator": "apps/api/src/model-catalog.ts:697",
         "route": "POST /api/v1/model-routes/update"
       },
       "evidence": [
@@ -24747,7 +24747,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:276",
+        "locator": "apps/api/src/model-catalog.ts:273",
         "route": "POST /api/v1/models/:id/publication-revisions"
       },
       "evidence": [
@@ -24946,7 +24946,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:521",
+        "locator": "apps/api/src/model-catalog.ts:518",
         "route": "GET /api/v1/models/catalog-default"
       },
       "evidence": [
@@ -24997,7 +24997,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:526",
+        "locator": "apps/api/src/model-catalog.ts:523",
         "route": "POST /api/v1/models/catalog-default"
       },
       "evidence": [
@@ -25122,7 +25122,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:644",
+        "locator": "apps/api/src/model-catalog.ts:641",
         "route": "POST /api/v1/models/delete"
       },
       "evidence": [
@@ -25163,7 +25163,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:801",
+        "locator": "apps/api/src/model-catalog.ts:798",
         "route": "GET /api/v1/models/detail"
       },
       "evidence": [
@@ -25202,7 +25202,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:557",
+        "locator": "apps/api/src/model-catalog.ts:554",
         "route": "GET /api/v1/models/protocol-route-graph"
       },
       "evidence": [
@@ -25243,7 +25243,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:599",
+        "locator": "apps/api/src/model-catalog.ts:596",
         "route": "POST /api/v1/models/protocol-route-graph/upsert"
       },
       "evidence": [
@@ -25280,7 +25280,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:559",
+        "locator": "apps/api/src/model-catalog.ts:556",
         "route": "POST /api/v1/models/protocol-route-graph/verify"
       },
       "evidence": [
@@ -25317,7 +25317,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:661",
+        "locator": "apps/api/src/model-catalog.ts:658",
         "route": "GET /api/v1/models/routes"
       },
       "evidence": [
@@ -25362,7 +25362,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-catalog.ts:684",
+        "locator": "apps/api/src/model-catalog.ts:681",
         "route": "POST /api/v1/models/routes"
       },
       "evidence": [
@@ -27302,7 +27302,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/plugins/clientModules.ts",
-          "line": 71,
+          "line": 70,
           "group": "literal:call-argument"
         }
       ],
@@ -34053,7 +34053,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/session-events.ts:411",
+        "locator": "apps/api/src/session-events.ts:408",
         "route": "GET /api/v1/sessions/:sessionId/events"
       },
       "evidence": [
@@ -34651,7 +34651,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/session-events.ts:504",
+        "locator": "apps/api/src/session-events.ts:501",
         "route": "GET /api/v1/sessions/:sessionId/items"
       },
       "evidence": [
@@ -40418,7 +40418,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/user-terminal/host/routes.ts:64",
+        "locator": "packages/plugins/src/modules/user-terminal/host/routes.ts:63",
         "route": "GET /api/v1/user-terminals"
       },
       "evidence": [
@@ -40461,7 +40461,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/user-terminal/host/routes.ts:68",
+        "locator": "packages/plugins/src/modules/user-terminal/host/routes.ts:67",
         "route": "POST /api/v1/user-terminals"
       },
       "evidence": [
@@ -40504,7 +40504,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/user-terminal/host/routes.ts:73",
+        "locator": "packages/plugins/src/modules/user-terminal/host/routes.ts:72",
         "route": "POST /api/v1/user-terminals/:id"
       },
       "evidence": [
@@ -40549,7 +40549,7 @@
         }
       ],
       "node": {
-        "locator": "packages/plugins/src/modules/user-terminal/host/routes.ts:58",
+        "locator": "packages/plugins/src/modules/user-terminal/host/routes.ts:57",
         "route": "GET /api/v1/user-terminals/environment"
       },
       "evidence": [
@@ -49759,37 +49759,37 @@
       "method": "POST",
       "path": "/api/v1/agents/candidates",
       "matchPath": "/api/v1/agents/candidates",
-      "locator": "apps/api/src/agent-lifecycle.ts:209"
+      "locator": "apps/api/src/agent-lifecycle.ts:206"
     },
     {
       "method": "GET",
       "path": "/api/v1/agents/candidates",
       "matchPath": "/api/v1/agents/candidates",
-      "locator": "apps/api/src/agent-lifecycle.ts:226"
+      "locator": "apps/api/src/agent-lifecycle.ts:223"
     },
     {
       "method": "POST",
       "path": "/api/v1/agents/candidates/admission-decisions/revocations",
       "matchPath": "/api/v1/agents/candidates/admission-decisions/revocations",
-      "locator": "apps/api/src/agent-lifecycle.ts:282"
+      "locator": "apps/api/src/agent-lifecycle.ts:276"
     },
     {
       "method": "GET",
       "path": "/api/v1/agent-installations",
       "matchPath": "/api/v1/agent-installations",
-      "locator": "apps/api/src/agent-lifecycle.ts:408"
+      "locator": "apps/api/src/agent-lifecycle.ts:399"
     },
     {
       "method": "POST",
       "path": "/api/v1/agent-installations/uninstall",
       "matchPath": "/api/v1/agent-installations/uninstall",
-      "locator": "apps/api/src/agent-lifecycle.ts:434"
+      "locator": "apps/api/src/agent-lifecycle.ts:425"
     },
     {
       "method": "GET",
       "path": "/api/v1/agents/published-config",
       "matchPath": "/api/v1/agents/published-config",
-      "locator": "apps/api/src/agent-lifecycle.ts:505"
+      "locator": "apps/api/src/agent-lifecycle.ts:496"
     },
     {
       "method": "GET",
@@ -49999,19 +49999,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/composition/web/system-surface.ts:345"
+      "locator": "apps/api/src/composition/web/system-surface.ts:343"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/composition/web/system-surface.ts:356"
+      "locator": "apps/api/src/composition/web/system-surface.ts:354"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/composition/web/system-surface.ts:367"
+      "locator": "apps/api/src/composition/web/system-surface.ts:365"
     },
     {
       "method": "GET",
@@ -50677,19 +50677,19 @@
       "method": "POST",
       "path": "/api/v1/model-providers/enable-for-team",
       "matchPath": "/api/v1/model-providers/enable-for-team",
-      "locator": "apps/api/src/model-catalog.ts:448"
+      "locator": "apps/api/src/model-catalog.ts:445"
     },
     {
       "method": "GET",
       "path": "/api/v1/models/capabilities",
       "matchPath": "/api/v1/models/capabilities",
-      "locator": "apps/api/src/model-catalog.ts:780"
+      "locator": "apps/api/src/model-catalog.ts:777"
     },
     {
       "method": "GET",
       "path": "/api/self/v1/models/capabilities",
       "matchPath": "/api/self/v1/models/capabilities",
-      "locator": "apps/api/src/model-catalog.ts:785"
+      "locator": "apps/api/src/model-catalog.ts:782"
     },
     {
       "method": "POST",

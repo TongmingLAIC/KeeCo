@@ -86,10 +86,10 @@ export class AcpAdmissionAuthority {
     this.now = options.now ?? (() => new Date());
     const defaultTtlMs = options.defaultTtlMs ?? DEFAULT_TTL_MS;
     if (!Number.isFinite(defaultTtlMs) || defaultTtlMs <= 0)
-      throw new Error('acp admission: defaultTtlMs must be a positive finite number');
+      throw new Error('acp 准入：defaultTtlMs 必须是正有限数值');
     const maxLiveGrants = options.maxLiveGrants ?? DEFAULT_MAX_LIVE;
     if (!Number.isInteger(maxLiveGrants) || maxLiveGrants < 1)
-      throw new Error('acp admission: maxLiveGrants must be a positive integer');
+      throw new Error('acp 准入：maxLiveGrants 必须是正整数');
     this.defaultTtlMs = defaultTtlMs;
     this.maxLiveGrants = maxLiveGrants;
   }
@@ -111,18 +111,17 @@ export class AcpAdmissionAuthority {
       typeof input.subject.workspaceId !== 'string' ||
       input.subject.workspaceId.length === 0
     )
-      throw new Error('acp admission: subject must carry kind/id/tenantId/workspaceId');
+      throw new Error('acp 准入：subject 必须携带 kind/id/tenantId/workspaceId');
     const ttlMs = input.ttlMs ?? this.defaultTtlMs;
-    if (!Number.isFinite(ttlMs) || ttlMs <= 0)
-      throw new Error('acp admission: ttlMs must be a positive finite number');
+    if (!Number.isFinite(ttlMs) || ttlMs <= 0) throw new Error('acp 准入：ttlMs 必须是正有限数值');
     const issuedAt = this.now();
     const expiresAt = new Date(issuedAt.getTime() + ttlMs);
     if (!Number.isFinite(issuedAt.getTime()) || !Number.isFinite(expiresAt.getTime()))
-      throw new Error('acp admission: ttlMs produces an invalid expiration timestamp');
+      throw new Error('acp 准入：ttlMs 产生的过期时间戳无效');
     if (this.grants.size >= this.maxLiveGrants) this.sweep();
     if (this.grants.size >= this.maxLiveGrants)
       throw new Error(
-        `acp admission: live grant bound reached (${this.maxLiveGrants}); revoke or let expire before minting`
+        `acp 准入：已达活跃授权上限（${this.maxLiveGrants}）；请先撤销或等待过期后再签发`
       );
     const grant: AcpAdmissionGrant = Object.freeze({
       handle: randomBytes(32).toString('base64url'),

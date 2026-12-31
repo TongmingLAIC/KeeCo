@@ -302,7 +302,7 @@ export async function composeSessionPlugins(d: AgentRuntimeScope) {
         subjectId: stoppedOwner.userId,
         subjectKind: 'user'
       })
-      .catch((error: unknown) => app.log.warn({ err: error }, 'System plugin restore failed'));
+      .catch((error: unknown) => app.log.warn({ err: error }, '系统插件恢复失败'));
   void memoryServer?.resumeHosted();
   const composeLocalPlugins = async (
     principal: Parameters<typeof resolveSessionPluginComposition>[2],

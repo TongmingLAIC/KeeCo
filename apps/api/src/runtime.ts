@@ -173,8 +173,7 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
         level: 'info',
         component: 'cordis',
         name: 'permission_control.disabled',
-        message:
-          'Permission control is not enabled: calls that need confirmation are refused with the reason.'
+        message: '权限控制未启用：需要确认的调用会附带原因被拒绝。'
       });
     // Generation teardown can use the storage and diagnostic services mounted above.
     const harness = new HarnessBootstrap({

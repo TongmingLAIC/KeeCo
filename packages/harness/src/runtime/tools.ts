@@ -1380,10 +1380,7 @@ export class ToolArgsError extends HarnessError {
   readonly violations: string[];
 
   constructor(violations: string[]) {
-    super(
-      `invalid arguments: ${violations.join('; ')}. Supply correct parameters before retrying.`,
-      'INVALID_ARGS'
-    );
+    super(`invalid arguments: ${violations.join('; ')}。请在重试前提供正确参数。`, 'INVALID_ARGS');
     this.name = 'ToolArgsError';
     this.violations = violations;
   }

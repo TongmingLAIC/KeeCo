@@ -275,14 +275,11 @@ export function readGraphDriverState(plan: GraphPlan, source: unknown): GraphDri
       error instanceof GraphPlanError && error.code === 'graph_plan_budget'
         ? 'graph_state_budget'
         : 'graph_state_invalid',
-      'Graph driver state is malformed or exceeds storage bounds'
+      '图驱动状态格式错误或超出存储边界'
     );
   }
   const invalid = () => {
-    throw new GraphDriverError(
-      'graph_state_invalid',
-      'Graph driver state does not match its plan or active scopes'
-    );
+    throw new GraphDriverError('graph_state_invalid', '图驱动状态与其计划或活动作用域不匹配');
   };
   if (state.planDigest !== plan.digest) invalid();
   const nodes = new Set(plan.nodes.map(({ node }) => node.id));

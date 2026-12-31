@@ -1076,7 +1076,7 @@ describe('asr outbound dialers over a local ws server', () => {
           setTimeout(() => rejectPromise(new Error('dial_hung')), 1500)
         )
       ])
-    ).rejects.toThrow(/closed before task started/);
+    ).rejects.toThrow('连接在任务开始前已关闭。');
   });
 
   it('dialAliyunDashScopeAt rejects cleanly on null JSON acknowledgement without throwing uncaught errors', async () => {
@@ -1102,7 +1102,7 @@ describe('asr outbound dialers over a local ws server', () => {
           setTimeout(() => rejectPromise(new Error('dial_hung')), 1500)
         )
       ])
-    ).rejects.toThrow(/unexpected task start acknowledgement/);
+    ).rejects.toThrow('意外的任务启动确认。');
   });
 
   it('dialAliyunDashScopeAt times out if the server never sends task-started', async () => {
@@ -1125,7 +1125,7 @@ describe('asr outbound dialers over a local ws server', () => {
       dialAliyunDashScopeAt({ apiKey: 'sk-test' }, `ws://127.0.0.1:${address.port}`, {
         ackTimeoutMs: 150
       })
-    ).rejects.toThrow(/timed out/);
+    ).rejects.toThrow('任务启动确认超时。');
   });
 
   it('DashScopeClient surfaces an error event instead of crashing on a mid-stream null JSON frame', async () => {

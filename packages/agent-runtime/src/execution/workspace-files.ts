@@ -78,7 +78,7 @@ interface HostResponse {
 
 function requirePositiveInteger(value: unknown, name: string): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
-    throw new WorkspaceAccessError('invalid_args', `${name} must be a positive integer`);
+    throw new WorkspaceAccessError('invalid_args', `${name} 必须是正整数`);
   }
   return value;
 }
@@ -94,16 +94,13 @@ export function resolveLineRange(
     input.lineRange !== undefined &&
     (input.lineStart !== undefined || input.lineEnd !== undefined)
   ) {
-    throw new WorkspaceAccessError(
-      'invalid_args',
-      'use either lineRange or lineStart/lineEnd, not both'
-    );
+    throw new WorkspaceAccessError('invalid_args', 'lineRange 与 lineStart/lineEnd 只能二选一');
   }
   let start: number | undefined;
   let end: number | undefined;
   if (input.lineRange !== undefined) {
     if (typeof input.lineRange !== 'object' || input.lineRange === null) {
-      throw new WorkspaceAccessError('invalid_args', 'lineRange must be an object');
+      throw new WorkspaceAccessError('invalid_args', 'lineRange 必须是对象');
     }
     start = requirePositiveInteger(input.lineRange.start, 'lineRange.start');
     end =
@@ -120,13 +117,10 @@ export function resolveLineRange(
   }
   if (end === undefined) end = start + MAX_LINE_RANGE - 1;
   if (end < start) {
-    throw new WorkspaceAccessError('invalid_args', 'line range end must not precede start');
+    throw new WorkspaceAccessError('invalid_args', '行范围结束不能早于开始');
   }
   if (end - start + 1 > MAX_LINE_RANGE) {
-    throw new WorkspaceAccessError(
-      'invalid_args',
-      `line range may cover at most ${MAX_LINE_RANGE} lines`
-    );
+    throw new WorkspaceAccessError('invalid_args', `行范围最多覆盖 ${MAX_LINE_RANGE} 行`);
   }
   return { start, end };
 }
@@ -149,10 +143,7 @@ export class WorkspaceFileService {
   read(input: FileReadInput): FileReadResult {
     this.access.assert('read', input.sessionId, input.turnId);
     if (input.encoding !== undefined && input.encoding !== 'utf8') {
-      throw new WorkspaceAccessError(
-        'encoding_unsupported',
-        'only utf8 file encoding is implemented'
-      );
+      throw new WorkspaceAccessError('encoding_unsupported', '仅实现 utf8 文件编码');
     }
     const range = resolveLineRange(input);
     const contained = this.access.contain(input.path, 'read');
@@ -182,16 +173,13 @@ export class WorkspaceFileService {
   write(input: FileWriteInput): { path: string; bytes: number } {
     this.access.assert('write', input.sessionId, input.turnId);
     if (input.encoding !== undefined && input.encoding !== 'utf8') {
-      throw new WorkspaceAccessError(
-        'encoding_unsupported',
-        'only utf8 file encoding is implemented'
-      );
+      throw new WorkspaceAccessError('encoding_unsupported', '仅实现 utf8 文件编码');
     }
     const bytes = Buffer.byteLength(input.content, 'utf8');
     if (bytes > this.access.grant.maxWriteBytes) {
       throw new WorkspaceAccessError(
         'too_large',
-        `write exceeds maxWriteBytes=${this.access.grant.maxWriteBytes}`
+        `写入超过 maxWriteBytes=${this.access.grant.maxWriteBytes}`
       );
     }
     const contained = this.access.contain(input.path, 'write');
@@ -238,7 +226,7 @@ function runFileHost(request: HostRequest): HostResponse {
   if (!seatbeltAvailable()) {
     throw new WorkspaceAccessError(
       'platform_unsupported',
-      'workspace file I/O requires macOS Seatbelt; in-process open is not race-safe'
+      '工作区文件 I/O 需要 macOS Seatbelt；进程内打开无法避免竞态'
     );
   }
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'keeco-file-')));
@@ -276,13 +264,13 @@ function runFileHost(request: HostRequest): HostResponse {
     try {
       parsed = JSON.parse(line) as HostResponse;
     } catch {
-      const err = (spawned.stderr ?? '').trim() || `file host exit ${spawned.status ?? 'null'}`;
+      const err = (spawned.stderr ?? '').trim() || `文件宿主退出码 ${spawned.status ?? 'null'}`;
       throw new WorkspaceAccessError('path_denied', err.slice(0, 240));
     }
     if (!parsed.ok) {
       throw new WorkspaceAccessError(
         parsed.code ?? 'path_denied',
-        parsed.message ?? 'file host denied'
+        parsed.message ?? '文件宿主拒绝'
       );
     }
     return parsed;

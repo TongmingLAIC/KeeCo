@@ -206,7 +206,7 @@ export class InMemoryAcpProtocolStore implements AcpProtocolStore {
   private readonly configuration: AcpConfigurationEvent[] = [];
   async appendConfiguration(input: AcpConfigurationWrite): Promise<AcpConfigurationEvent> {
     return this.transaction(() => {
-      if (!this.sessions.has(input.sessionKey)) throw new Error('Unknown ACP session');
+      if (!this.sessions.has(input.sessionKey)) throw new Error('未知的 ACP 会话');
       const { now, ...data } = input;
       const row = { ...data, id: newEntityId(), createdAt: now.toISOString() };
       this.configuration.push(clone(row));

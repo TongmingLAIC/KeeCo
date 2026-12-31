@@ -60,8 +60,10 @@ describe('WP06 frame ring: bounded, keep-latest, cursor-resumable (A27)', () => 
 
   it('refuses to ingest a frame without bytes', () => {
     const ring = new FrameRing();
-    expect(() => ring.ingest(frame('', 1))).toThrow(/without bytes/);
-    expect(() => ring.ingest(frame(undefined as unknown as string, 1))).toThrow(/without bytes/);
+    expect(() => ring.ingest(frame('', 1))).toThrow('不含字节的帧不是有效帧');
+    expect(() => ring.ingest(frame(undefined as unknown as string, 1))).toThrow(
+      '不含字节的帧不是有效帧'
+    );
     expect(ring.size()).toBe(0);
   });
 

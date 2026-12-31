@@ -159,7 +159,7 @@ export const knowledgeConfigSchema = z
       .default(null)
   })
   .refine((value) => value.engine !== 'ragflow' || value.ragflow !== null, {
-    message: 'knowledge.ragflow is required when knowledge.engine is ragflow'
+    message: 'knowledge.engine 为 ragflow 时必须配置 knowledge.ragflow'
   });
 
 const evaluationFields = Object.fromEntries(
@@ -531,7 +531,7 @@ export const configSchema = z.strictObject({
         .default(null)
     })
     .refine((value) => value.directory !== null || value.s3 !== null, {
-      message: 'artifacts.directory or artifacts.s3 is required'
+      message: '必须配置 artifacts.directory 或 artifacts.s3'
     })
     .nullable()
     .default(null),
@@ -1080,7 +1080,7 @@ export const configSchema = z.strictObject({
       /** HMAC key for host tokens: standard base64 of ≥16 bytes. Operator
        *  secret; belongs in gitignored local YAML only. */
       hostTokenKey: z.base64().refine((value) => Buffer.from(value, 'base64').length >= 16, {
-        message: 'document.hostTokenKey must decode to at least 16 bytes'
+        message: 'document.hostTokenKey 解码后必须至少 16 字节'
       }),
       /** Legacy bound: 0 < ttl ≤ 120s. */
       hostTokenTtlMs: z.number().int().min(1000).max(120_000).default(60_000)
@@ -1097,7 +1097,7 @@ export const configSchema = z.strictObject({
       /** HMAC key for channel host tokens: standard base64 of ≥16 bytes.
        *  Operator secret; belongs in gitignored local YAML only. */
       hostTokenKey: z.base64().refine((value) => Buffer.from(value, 'base64').length >= 16, {
-        message: 'channels.hostTokenKey must decode to at least 16 bytes'
+        message: 'channels.hostTokenKey 解码后必须至少 16 字节'
       }),
       /** Legacy bound: 0 < ttl ≤ 120s. */
       hostTokenTtlMs: z.number().int().min(1000).max(120_000).default(60_000),
@@ -1185,7 +1185,7 @@ export const configSchema = z.strictObject({
       allowDevFallback: z.boolean().default(false)
     })
     .refine((value) => value.masterKey !== undefined || value.allowDevFallback, {
-      message: 'secrets.masterKey is required unless allowDevFallback is enabled'
+      message: '除非启用 allowDevFallback，否则必须配置 secrets.masterKey'
     })
     .nullable()
     .default(null),
@@ -1234,13 +1234,13 @@ export const configSchema = z.strictObject({
         ctx.addIssue({
           code: 'custom',
           path: ['proxyUrl'],
-          message: 'proxy mode requires proxyUrl'
+          message: 'proxy 模式需要 proxyUrl'
         });
       if (value.proxyMode === 'direct' && value.proxyUrl)
         ctx.addIssue({
           code: 'custom',
           path: ['proxyUrl'],
-          message: 'direct mode must omit proxyUrl'
+          message: 'direct 模式不得设置 proxyUrl'
         });
     })
     .prefault({}),
@@ -1517,7 +1517,7 @@ export const configSchema = z.strictObject({
     })
     .refine((value) => !value.defaultEnterpriseName || !!value.defaultEnterpriseOrigin, {
       path: ['defaultEnterpriseName'],
-      message: 'personal.defaultEnterpriseName requires personal.defaultEnterpriseOrigin'
+      message: 'personal.defaultEnterpriseName 需要同时配置 personal.defaultEnterpriseOrigin'
     })
     .nullable()
     .default(null)

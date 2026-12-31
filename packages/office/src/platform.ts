@@ -17,7 +17,7 @@ export function installOfficePlatform(platform: OfficePlatform): void {
   installed = platform;
 }
 export function officePlatform(): OfficePlatform {
-  if (!installed) throw new Error('Office host facilities are not installed');
+  if (!installed) throw new Error('Office 宿主设施未安装。');
   return installed;
 }
 export function officeBytes(value: string | ArrayLike<number>, _encoding?: 'utf8'): Uint8Array {

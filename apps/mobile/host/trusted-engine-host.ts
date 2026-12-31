@@ -293,7 +293,7 @@ export function adoptTrustedBundle(
       if (typeof deadlineMs !== 'number' || !Number.isSafeInteger(deadlineMs) || deadlineMs <= 0) {
         throw new TrustedEngineHostError(
           'trusted_host_invalid',
-          'deadlineMs must be a positive safe integer of milliseconds'
+          'deadlineMs 必须是毫秒正安全整数。'
         );
       }
       // Host-side admission bound over the UNION of queued executions and

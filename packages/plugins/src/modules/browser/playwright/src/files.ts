@@ -85,7 +85,7 @@ export async function stageDownload(input: {
         if (size > maxBytes) {
           stream.destroy();
           out.destroy();
-          reject(new Error('download exceeds size budget'));
+          reject(new Error('下载超出大小预算。'));
           return;
         }
         digest.update(chunk);

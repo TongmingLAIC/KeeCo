@@ -2,10 +2,7 @@ import type { LoopAggregation } from '@keeco/contracts/graph-definition';
 import { GraphEvaluationError, graphNull, graphNumber, type GraphValue } from './value.js';
 
 const mismatch = (): never => {
-  throw new GraphEvaluationError(
-    'graph_schema_mismatch',
-    'Loop reduction value does not match its declared operation'
-  );
+  throw new GraphEvaluationError('graph_schema_mismatch', '循环归约值与其声明的操作不匹配');
 };
 
 /** Exact bounded decimal addition. Exponent gaps never allocate unbounded zero strings. */
@@ -30,10 +27,7 @@ function sum(values: readonly GraphValue[]): GraphValue {
     }
     const lowest = Math.min(exponent, power);
     if (Math.max(exponent, power) - lowest > 2048)
-      throw new GraphEvaluationError(
-        'graph_evaluation_budget',
-        'Exact decimal reduction exceeds coefficient budget'
-      );
+      throw new GraphEvaluationError('graph_evaluation_budget', '精确十进制归约超出系数预算');
     coefficient =
       coefficient * 10n ** BigInt(exponent - lowest) + next * 10n ** BigInt(power - lowest);
     exponent = lowest;
@@ -43,10 +37,7 @@ function sum(values: readonly GraphValue[]): GraphValue {
         exponent++;
       }
     if (coefficient.toString().length > 1024)
-      throw new GraphEvaluationError(
-        'graph_evaluation_budget',
-        'Exact decimal reduction exceeds coefficient budget'
-      );
+      throw new GraphEvaluationError('graph_evaluation_budget', '精确十进制归约超出系数预算');
   }
   return graphNumber(
     coefficient === 0n ? '0' : exponent === 0 ? `${coefficient}` : `${coefficient}e${exponent}`

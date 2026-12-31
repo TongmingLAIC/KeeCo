@@ -55,13 +55,13 @@ export function combineSignals(
       timer.unref?.();
       return;
     }
-    const reason = new Error(`timed out after ${timeoutMs}ms`);
+    const reason = new Error(`超时：${timeoutMs}ms`);
     reason.name = 'TimeoutError';
     controller.abort(reason);
     clear();
   };
   absoluteTimer = setTimeout(() => {
-    const reason = new Error(`stream exceeded ${maxDurationMs}ms`);
+    const reason = new Error(`流超过 ${maxDurationMs}ms`);
     reason.name = 'TimeoutError';
     controller.abort(reason);
     clear();
@@ -470,11 +470,11 @@ async function send(
       throw new ProviderHttpError(
         'provider_timeout',
         0,
-        `model provider timed out after ${input.timeoutMs}ms`
+        `模型提供方在 ${input.timeoutMs}ms 后超时`
       );
     if (signal.aborted) throw classifyAbort(signal, input.timeoutMs);
     if (input.dispatch) throw error; // Preserve trusted gateway authorization and quota refusals.
-    throw new ProviderHttpError('provider_unreachable', 0, 'model provider unreachable');
+    throw new ProviderHttpError('provider_unreachable', 0, '模型提供方不可达');
   }
   if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
     await discardBody(response);

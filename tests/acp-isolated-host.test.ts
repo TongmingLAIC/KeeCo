@@ -131,7 +131,7 @@ describe('untrusted external agents through the P07-L OS-isolated host (P25c r3 
         memoryLimits: false,
         notes: []
       })
-    ).toThrow(/no verified OS isolation adapter/);
+    ).toThrow(/没有经过验证的操作系统隔离适配器/);
   });
 
   describe.skipIf(!CAPABILITIES.osIsolation)(
@@ -357,13 +357,13 @@ describe('untrusted external agents through the P07-L OS-isolated host (P25c r3 
             name: 'network open',
             profile: { network: 'open' },
             code: 'network_unsupported',
-            message: /network: open is refused/
+            message: /拒绝 network: open/
           },
           {
             name: 'egress host that is not an absolute http(s) URL',
             profile: { network: { egressHosts: ['example.com'] } },
             code: 'invalid_args',
-            message: /network\.egressHosts\[0\] must be an absolute http\(s\):\/\/host\[:port\] URL/
+            message: /network\.egressHosts\[0\] 必须是绝对 http\(s\):\/\/host\[:port\] URL/
           },
           {
             name: 'cpu quota',

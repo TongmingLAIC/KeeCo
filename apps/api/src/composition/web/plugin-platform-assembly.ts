@@ -114,7 +114,7 @@ export async function assemblePluginPlatform(
           level: 'warn',
           component: 'plugin-platform',
           name: 'harness.recovery_reclaimed',
-          message: `operation ${item.operationId} was left unsettled by a previous process and now requires re-submission`
+          message: `操作 ${item.operationId} 被前一进程遗留为未结算，现在需要重新提交`
         });
       else if (item.action !== 'resumed')
         monitor.record({
@@ -122,9 +122,9 @@ export async function assemblePluginPlatform(
           level: 'info',
           component: 'plugin-platform',
           name: 'harness.recovery_live_elsewhere',
-          message: `operation ${item.operationId} stayed with its ${
-            item.action === 'live-elsewhere' ? 'live owner' : 'winning claimant'
-          }; this process left it alone`
+          message: `操作 ${item.operationId} 留在其${
+            item.action === 'live-elsewhere' ? '活跃所有者' : '胜出认领者'
+          }处；本进程未干预`
         });
     }
     // Every installation recorded as enabled is mounted again on this process.
@@ -136,7 +136,7 @@ export async function assemblePluginPlatform(
           level: 'info',
           component: 'plugin-platform',
           name: 'harness.remount_skipped',
-          message: `installation ${item.installationId} stayed unmounted this start; its desired state stands and a later enable converges it`
+          message: `安装 ${item.installationId} 本次启动保持未挂载；其期望状态不变，稍后启用会使其收敛`
         });
     }
     // Converge live generations with the committed durable head, covering a
@@ -154,7 +154,7 @@ export async function assemblePluginPlatform(
             level: 'info',
             component: 'plugin-platform',
             name: 'harness.reconcile_switched',
-            message: `installation ${item.installationId} converged to its committed publication after a missed switch`
+            message: `安装 ${item.installationId} 在错过切换后收敛到其已提交发布`
           });
         else if (item.action !== 'current')
           monitor.record({
@@ -162,7 +162,7 @@ export async function assemblePluginPlatform(
             level: 'warn',
             component: 'plugin-platform',
             name: 'harness.reconcile_unavailable',
-            message: `installation ${item.installationId} could not converge to its committed publication (${item.reason ?? item.action})`
+            message: `安装 ${item.installationId} 无法收敛到其已提交发布（${item.reason ?? item.action}）`
           });
       }
     }

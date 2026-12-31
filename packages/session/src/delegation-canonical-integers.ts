@@ -46,7 +46,7 @@ const describeValue = (value: unknown): string => {
 export function canonicalInteger(value: unknown, field: string, min: number): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < min) {
     throw new DelegationNonCanonicalIntegerError(
-      `delegation integer field ${field} is not a canonical integer >= ${min}`,
+      `委托整数字段 ${field} 不是 >= ${min} 的规范整数`,
       field,
       describeValue(value)
     );
@@ -56,7 +56,7 @@ export function canonicalInteger(value: unknown, field: string, min: number): nu
     // whose storage/comparison would silently lose precision — refuse it,
     // never clamp or round it into a key or watermark.
     throw new DelegationNonCanonicalIntegerError(
-      `delegation integer field ${field} exceeds the safe integer range`,
+      `委托整数字段 ${field} 超出安全整数范围`,
       field,
       describeValue(value)
     );
@@ -91,7 +91,7 @@ export function readCanonicalInteger(value: unknown, field: string): number {
   const parsed = typeof value === 'number' ? value : Number(value);
   if (!Number.isSafeInteger(parsed)) {
     throw new DelegationNonCanonicalIntegerError(
-      `persisted delegation integer ${field} is outside the lossless read range`,
+      `持久化的委托整数 ${field} 超出无损读取范围`,
       field,
       describeValue(value)
     );

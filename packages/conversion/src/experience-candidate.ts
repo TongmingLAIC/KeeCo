@@ -98,7 +98,7 @@ export function extractSkillCandidate(
   if (samples.length < 2) {
     candidate.status = 'evidence_insufficient';
     throw new EvidenceInsufficientError(
-      `conversion: evidence insufficient (${samples.length} sample)`,
+      `conversion: 证据不足（${samples.length} 个样本）`,
       candidate
     );
   }
@@ -106,7 +106,7 @@ export function extractSkillCandidate(
   const capabilities = new Set<string>();
   for (const sample of samples) {
     if (sample.tenantId !== tenantId) {
-      throw new EvidenceInsufficientError('conversion: cross-tenant sample refused', candidate);
+      throw new EvidenceInsufficientError('conversion: 拒绝跨租户样本', candidate);
     }
     candidate.sampleRefs.push(sample.runId);
     for (const condition of sample.appliesWhen) conditions.add(condition);
@@ -123,7 +123,7 @@ export function extractSkillCandidate(
   }
   if (conditions.size === 0) {
     candidate.status = 'evidence_insufficient';
-    throw new EvidenceInsufficientError('conversion: no shared applicability condition', candidate);
+    throw new EvidenceInsufficientError('conversion: 没有共同的适用条件', candidate);
   }
   candidate.appliesWhen = [...conditions].sort();
   candidate.dependsOn = [...capabilities].sort();
@@ -228,7 +228,7 @@ export async function replayCandidate(
   baselineQuality: number
 ): Promise<{ candidate: SkillCandidate; results: ReplayResult[] }> {
   if (runner === null || grader === null) {
-    throw new Error('conversion: candidate replay unavailable');
+    throw new Error('conversion: 候选重放不可用');
   }
   if (
     tenantId.trim() === '' ||
@@ -237,7 +237,7 @@ export async function replayCandidate(
     candidate.ownerUserId !== userId ||
     candidate.cases.length === 0
   ) {
-    throw new Error('conversion: candidate replay unavailable');
+    throw new Error('conversion: 候选重放不可用');
   }
   const results: ReplayResult[] = [];
   let qualitySum = 0;

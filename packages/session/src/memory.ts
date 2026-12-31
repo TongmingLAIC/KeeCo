@@ -475,7 +475,7 @@ export class InMemorySessionStore
       const existing = this.core.sessions.get(input.sessionId);
       if (existing) {
         if (existing.tenantId !== input.tenantId) {
-          throw new SessionError('session_not_found', 'session id owned by another tenant');
+          throw new SessionError('session_not_found', '会话 ID 属于其他租户');
         }
         if (
           imported &&
@@ -549,7 +549,7 @@ export class InMemorySessionStore
         const existing = this.core.sessions.get(alias.sessionId);
         if (!existing || existing.tenantId !== input.tenantId) {
           // Corruption, not a create signal: fail closed (PG twin behavior).
-          throw new SessionError('session_not_found', 'alias points at a missing session');
+          throw new SessionError('session_not_found', '别名指向不存在的会话');
         }
         return { session: { ...existing }, created: false };
       }
@@ -661,7 +661,7 @@ export class InMemorySessionStore
       subjects?: readonly { tenantId: string; userId: string }[];
     }
   ): Promise<{ sessions: SessionRecord[]; nextCursor: string | null }> {
-    if (options?.runningOnly) throw new Error('Running session lookup requires the run ledger');
+    if (options?.runningOnly) throw new Error('查询运行中的会话需要运行账本');
     const limit = Math.min(Math.max(options?.limit ?? 50, 1), 200);
     const subjects = options?.subjects ?? [{ tenantId: scope.tenantId, userId: principalId }];
     const memberships = [...this.core.memberships.values()].filter(
@@ -982,7 +982,7 @@ export class InMemorySessionStore
       if (existing && existing.sessionId !== input.sessionId) {
         throw new SessionError(
           'run_already_bound',
-          `run ${input.runId} already bound to session ${existing.sessionId}`
+          `运行 ${input.runId} 已绑定到会话 ${existing.sessionId}`
         );
       }
       if ((input.runRole === 'root' || input.runRole === 'continuation') && !input.parentRunId) {
@@ -1374,12 +1374,12 @@ export class InMemorySessionStore
       this.require(scope, sessionId);
       const record = this.core.goals.get(goalId);
       if (!record || record.sessionId !== sessionId || record.tenantId !== scope.tenantId) {
-        throw new SessionError('goal_not_found', `goal ${goalId} not found`);
+        throw new SessionError('goal_not_found', `目标 ${goalId} 未找到`);
       }
       if (record.revision !== patch.expectedRevision) {
         throw new SessionError(
           'goal_revision_conflict',
-          `goal ${goalId} moved from revision ${patch.expectedRevision} to ${record.revision}`
+          `目标 ${goalId} 已从修订 ${patch.expectedRevision} 变更为 ${record.revision}`
         );
       }
       if (patch.sessionFence) {
@@ -1997,7 +1997,7 @@ export class InMemorySessionStore
   private require(scope: SessionTenantScope, sessionId: string): SessionRecord {
     const record = this.core.sessions.get(sessionId);
     if (!record || record.tenantId !== scope.tenantId) {
-      throw new SessionError('session_not_found', `session ${sessionId} not found`);
+      throw new SessionError('session_not_found', `会话 ${sessionId} 未找到`);
     }
     return record;
   }

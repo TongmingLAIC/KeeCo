@@ -115,7 +115,7 @@ function parseOptions(rest: string[]): { options: Map<string, string>; positiona
     const arg = rest[i]!;
     if (arg.startsWith('--')) {
       const value = rest[i + 1];
-      if (value === undefined || value.startsWith('--')) throw new Error(`${arg} requires a value`);
+      if (value === undefined || value.startsWith('--')) throw new Error(`${arg} 需要一个值`);
       options.set(arg, value);
       i += 1;
     } else positional.push(arg);

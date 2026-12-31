@@ -23,7 +23,7 @@ const byKey = uniqueEntries(
   'profile.deviceViews',
   views.map((entry) => [entry.value.key, entry] as const)
 );
-if (byKey.has('manage')) throw new Error('Reserved profile device view: manage');
+if (byKey.has('manage')) throw new Error('保留的 profile 设备视图：manage');
 
 export function ProfileDevicesView({ local }: { local: boolean }) {
   useInterfaceLanguage();

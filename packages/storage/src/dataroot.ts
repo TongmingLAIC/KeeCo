@@ -103,12 +103,10 @@ function assertPersonalDiskPolicyLimits(limits: PersonalDiskPolicyLimits): void 
     number
   ][]) {
     if (!Number.isSafeInteger(value) || value <= 0)
-      throw new TypeError(`personal.diskPolicy.${name} must be a positive safe integer`);
+      throw new TypeError(`personal.diskPolicy.${name} 必须是正安全整数`);
   }
   if (limits.minFreeFloorBytes > limits.minFreeCeilingBytes)
-    throw new TypeError(
-      'personal.diskPolicy.minFreeFloorBytes must not exceed minFreeCeilingBytes'
-    );
+    throw new TypeError('personal.diskPolicy.minFreeFloorBytes 不得大于 minFreeCeilingBytes');
 }
 
 /**
@@ -122,7 +120,7 @@ export function computePersonalDiskMinFreeBytes(
   limits: PersonalDiskPolicyLimits = PERSONAL_DISK_POLICY_DEFAULT_LIMITS
 ): number {
   if (!Number.isSafeInteger(dataDirBytes) || dataDirBytes < 0)
-    throw new TypeError('dataDirBytes must be a non-negative safe integer');
+    throw new TypeError('dataDirBytes 必须是非负安全整数');
   assertPersonalDiskPolicyLimits(limits);
   return Math.min(limits.minFreeCeilingBytes, Math.max(limits.minFreeFloorBytes, 2 * dataDirBytes));
 }
@@ -147,7 +145,7 @@ export function classifyPersonalDiskCapacity(
 ): PersonalDiskClassification {
   const { freeBytes, dataDirBytes } = input;
   if (!Number.isSafeInteger(freeBytes) || freeBytes < 0)
-    throw new TypeError('freeBytes must be a non-negative safe integer');
+    throw new TypeError('freeBytes 必须是非负安全整数');
   const minFreeBytes = computePersonalDiskMinFreeBytes(dataDirBytes, limits);
   const criticalBelowBytes = Math.min(
     minFreeBytes,
@@ -169,7 +167,7 @@ export function computePersonalDiskWriteReservationBytes(
 ): number {
   if (tier === 'ok') return 0;
   if (!Number.isSafeInteger(freeBytes) || freeBytes < 0)
-    throw new TypeError('freeBytes must be a non-negative safe integer');
+    throw new TypeError('freeBytes 必须是非负安全整数');
   return Math.min(PERSONAL_DISK_POLICY_WRITE_RESERVATION_MAX_BYTES, Math.floor(freeBytes / 4));
 }
 
@@ -192,7 +190,7 @@ function existingLayoutEntry(path: string, directory = false) {
   try {
     const info = lstatSync(path);
     if (directory ? !info.isDirectory() : !info.isFile())
-      throw new Error(`Unexpected personal data entry: ${path}`);
+      throw new Error(`意外的个人数据条目：${path}`);
     return true;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
@@ -201,7 +199,7 @@ function existingLayoutEntry(path: string, directory = false) {
 }
 
 export function resolvePersonalDataRoot(root: string): PersonalDataLayout {
-  if (!root.trim()) throw new Error('Personal data root must be a non-empty path');
+  if (!root.trim()) throw new Error('个人数据根目录必须是非空路径');
   const base = resolve(root);
   const artifactsDir = resolve(base, 'artifacts');
   const databaseFile = resolve(base, 'keeco.sqlite3');
@@ -210,9 +208,7 @@ export function resolvePersonalDataRoot(root: string): PersonalDataLayout {
   // Opening an existing profile must retain its original SQLite owner and blob keys.
   const legacy = existingLayoutEntry(previousDatabase);
   if (legacy && existingLayoutEntry(databaseFile))
-    throw new Error(
-      'The personal data root contains two SQLite databases. Choose one data layout before opening KeeCo.'
-    );
+    throw new Error('个人数据根目录包含两个 SQLite 数据库。请在打开 KeeCo 前选定一种数据布局。');
   return {
     root: base,
     databaseFile: legacy ? previousDatabase : databaseFile,

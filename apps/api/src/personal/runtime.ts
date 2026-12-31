@@ -759,7 +759,7 @@ export async function composeRuntime(d: BootScope) {
         : {})
     });
     if (registration.name !== d.personalPlugins.linkAuthority?.packageKey)
-      throw Error('Personal link owner mismatch');
+      throw Error('个人链接所有者不匹配');
     await runtime.composition.mountAll([registration]);
   }
   const desktopSystem = await mountDesktopSystemPlugins({

@@ -183,10 +183,7 @@ class XfyunRTASRClient implements AsrStreamClient {
 
   private write(payload: string): Promise<void> {
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(
-        () => reject(new Error('asr outbound: write timed out')),
-        WRITE_TIMEOUT_MS
-      );
+      const timer = setTimeout(() => reject(new Error('asr 出站：写入超时')), WRITE_TIMEOUT_MS);
       timer.unref?.();
       this.socket.send(payload, (error) => {
         clearTimeout(timer);

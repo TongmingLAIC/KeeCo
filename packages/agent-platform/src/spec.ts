@@ -237,9 +237,7 @@ export function validateAgentSpec(spec: AgentSpec): ValidationIssue[] {
 export function canonicalizeSpec(spec: AgentSpec): CanonicalSpec {
   const errors = validateAgentSpec(spec).filter((issue) => issue.severity === 'error');
   if (errors.length > 0) {
-    throw new Error(
-      `agent spec is not canonicalizable: ${errors.map((issue) => issue.code).join(', ')}`
-    );
+    throw new Error(`agent spec 无法规范化：${errors.map((issue) => issue.code).join(', ')}`);
   }
   return canonicalOf(spec);
 }

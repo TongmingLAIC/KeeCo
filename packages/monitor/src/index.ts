@@ -71,7 +71,7 @@ export class MonitorService extends Service {
   constructor(ctx: Context, config: MonitorConfig) {
     super(ctx, 'monitor');
     if (!Number.isInteger(config.capacity) || config.capacity < 1 || config.capacity > 10000)
-      throw new Error('Invalid monitor capacity');
+      throw new Error('无效的监控容量');
     this.capacity = config.capacity;
   }
 
@@ -115,7 +115,7 @@ export class MonitorService extends Service {
   }
 
   subscribe(listener: () => void): () => void {
-    if (this.listeners.size >= 32) throw new Error('Monitor subscriber limit reached');
+    if (this.listeners.size >= 32) throw new Error('已达到监控订阅者上限');
     this.subscriptionsCleared = false;
     this.listeners.add(listener);
     return () => {

@@ -189,14 +189,14 @@ export function createMobileNativeBridgeHost(
   if (!isObject(options)) {
     throw new MobileNativeBridgeHostError(
       'mobile_native_host_options_invalid',
-      'native bridge host options must be an object'
+      '原生桥接宿主选项必须是对象'
     );
   }
   const rawCapabilities = options['capabilities'];
   if (!isObject(rawCapabilities)) {
     throw new MobileNativeBridgeHostError(
       'mobile_native_host_capability_invalid',
-      'native bridge host capabilities must be an object'
+      '原生桥接宿主能力必须是对象'
     );
   }
   const capabilities: Partial<Record<MobileNativeCapabilityName, boolean>> = {};
@@ -207,13 +207,13 @@ export function createMobileNativeBridgeHost(
     if (!(MOBILE_NATIVE_CAPABILITY_NAMES as readonly string[]).includes(name)) {
       throw new MobileNativeBridgeHostError(
         'mobile_native_host_capability_invalid',
-        `capability name is outside the bridge vocabulary: ${name.slice(0, 40)}`
+        `能力名不在桥接词表内：${name.slice(0, 40)}`
       );
     }
     if (typeof value !== 'boolean') {
       throw new MobileNativeBridgeHostError(
         'mobile_native_host_capability_invalid',
-        `capability ${name} must be a boolean`
+        `能力 ${name} 必须是布尔值`
       );
     }
     capabilities[name as MobileNativeCapabilityName] = value;
@@ -223,7 +223,7 @@ export function createMobileNativeBridgeHost(
   if (platformLabel !== undefined && !isValidNativeBridgeLabel(platformLabel)) {
     throw new MobileNativeBridgeHostError(
       'mobile_native_host_options_invalid',
-      'platformLabel must be a short identifier label (letters, digits, underscore, space, dot, dash)'
+      'platformLabel 必须是短标识标签（字母、数字、下划线、空格、点、短横线）'
     );
   }
 
@@ -233,26 +233,26 @@ export function createMobileNativeBridgeHost(
     if (!isObject(rawOperations)) {
       throw new MobileNativeBridgeHostError(
         'mobile_native_host_operation_invalid',
-        'native bridge host operations must be an object'
+        '原生桥接宿主操作必须是对象'
       );
     }
     for (const [name, handler] of Object.entries(rawOperations)) {
       if (!(MOBILE_NATIVE_OPERATIONS as readonly string[]).includes(name)) {
         throw new MobileNativeBridgeHostError(
           'mobile_native_host_operation_invalid',
-          `operation is outside the protocol vocabulary: ${name.slice(0, 40)}`
+          `操作不在协议词表内：${name.slice(0, 40)}`
         );
       }
       if (name === 'host.describe') {
         throw new MobileNativeBridgeHostError(
           'mobile_native_host_handler_conflicting',
-          'host.describe is the protocol handshake implemented by the assembly; register handlers for domain operations instead'
+          'host.describe 是由装配层实现的协议握手；请改为注册领域操作的处理函数'
         );
       }
       if (typeof handler !== 'function') {
         throw new MobileNativeBridgeHostError(
           'mobile_native_host_operation_invalid',
-          `operation ${name} must map to a handler function`
+          `操作 ${name} 必须映射到处理函数`
         );
       }
       handlers.set(name as MobileNativeOperation, handler as MobileNativeHostHandler);
@@ -275,7 +275,7 @@ export function createMobileNativeBridgeHost(
   ) {
     throw new MobileNativeBridgeHostError(
       'mobile_native_host_protocol_invalid',
-      'native bridge host protocol must be {major >= 1, minor >= 0}'
+      '原生桥接宿主协议必须是 {major >= 1, minor >= 0}'
     );
   }
 
@@ -295,7 +295,7 @@ export function createMobileNativeBridgeHost(
   ) {
     throw new MobileNativeBridgeHostError(
       'mobile_native_host_options_invalid',
-      'newChannel must be a function minting nbc- channel generations'
+      'newChannel 必须是生成 nbc- 通道代次的函数'
     );
   }
   const newChannel =
@@ -317,10 +317,7 @@ export function createMobileNativeBridgeHost(
         return failureEnvelope(
           protocol,
           readableRequestKey(rawRequest),
-          nativeBridgeFailure(
-            'mobile_bridge_malformed_envelope',
-            'request envelope is not serializable JSON'
-          )
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', '请求信封不是可序列化的 JSON')
         );
       }
       if (requestBytes > MOBILE_NATIVE_BRIDGE_MAX_ENVELOPE_BYTES) {
@@ -329,7 +326,7 @@ export function createMobileNativeBridgeHost(
           readableRequestKey(rawRequest),
           nativeBridgeFailure(
             'mobile_bridge_envelope_too_large',
-            `request envelope exceeds ${MOBILE_NATIVE_BRIDGE_MAX_ENVELOPE_BYTES} bytes`
+            `请求信封超过 ${MOBILE_NATIVE_BRIDGE_MAX_ENVELOPE_BYTES} 字节`
           )
         );
       }
@@ -375,7 +372,7 @@ export function createMobileNativeBridgeHost(
           request.key,
           nativeBridgeFailure(
             'mobile_bridge_operation_unavailable',
-            `no native handler is registered for ${request.operation} yet`
+            `尚未为 ${request.operation} 注册原生处理函数`
           )
         );
       }
@@ -395,10 +392,7 @@ export function createMobileNativeBridgeHost(
           return failureEnvelope(
             protocol,
             request.key,
-            nativeBridgeFailure(
-              'mobile_bridge_operation_failed',
-              'the host channel factory failed to mint a channel generation'
-            )
+            nativeBridgeFailure('mobile_bridge_operation_failed', '宿主通道工厂未能生成通道代次')
           );
         }
         if (!isValidNativeBridgeChannel(channel)) {
@@ -407,7 +401,7 @@ export function createMobileNativeBridgeHost(
             request.key,
             nativeBridgeFailure(
               'mobile_bridge_operation_failed',
-              'the host channel factory produced an invalid channel generation'
+              '宿主通道工厂生成了无效的通道代次'
             )
           );
         }
@@ -427,7 +421,7 @@ export function createMobileNativeBridgeHost(
               request.key,
               nativeBridgeFailure(
                 'mobile_bridge_operation_failed',
-                `the native handler result for ${request.operation} must be null or an object`
+                `${request.operation} 的原生处理结果必须是 null 或对象`
               )
             );
           }
@@ -437,7 +431,7 @@ export function createMobileNativeBridgeHost(
               request.key,
               nativeBridgeFailure(
                 'mobile_bridge_operation_failed',
-                `the native handler for ${request.operation} must not mint its own channel`
+                `${request.operation} 的原生处理函数不得自行生成通道`
               )
             );
           }
@@ -456,7 +450,7 @@ export function createMobileNativeBridgeHost(
             request.key,
             nativeBridgeFailure(
               'mobile_bridge_operation_failed',
-              `the native handler result for ${request.operation} is not serializable JSON`
+              `${request.operation} 的原生处理结果不是可序列化的 JSON`
             )
           );
         }
@@ -468,7 +462,7 @@ export function createMobileNativeBridgeHost(
             request.key,
             nativeBridgeFailure(
               'mobile_bridge_operation_failed',
-              `result for ${request.operation} exceeds the ${MOBILE_NATIVE_BRIDGE_MAX_ENVELOPE_BYTES}-byte envelope bound; stream it instead`
+              `${request.operation} 的结果超过 ${MOBILE_NATIVE_BRIDGE_MAX_ENVELOPE_BYTES} 字节的信封边界；请改用流式传输`
             )
           );
         }
@@ -481,7 +475,7 @@ export function createMobileNativeBridgeHost(
           request.key,
           nativeBridgeFailure(
             'mobile_bridge_operation_failed',
-            `the native handler for ${request.operation} failed`
+            `${request.operation} 的原生处理函数执行失败`
           )
         );
       }
@@ -511,7 +505,7 @@ export function mobileEnvironmentFromNativeDescription(
   if (host.protocol.major !== MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR) {
     throw nativeBridgeError(
       'mobile_bridge_protocol_incompatible',
-      `host description speaks protocol v${host.protocol.major}.${host.protocol.minor}, client speaks v${MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR}.${MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR}`
+      `宿主描述使用协议 v${host.protocol.major}.${host.protocol.minor}，客户端使用 v${MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR}.${MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR}`
     );
   }
   return {

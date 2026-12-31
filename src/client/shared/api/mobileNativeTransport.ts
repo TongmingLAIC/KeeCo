@@ -186,9 +186,9 @@ function isMobileNativeBridgeError(error: unknown): error is MobileNativeBridgeE
  */
 function callerAborted(): Error {
   if (typeof DOMException !== 'undefined') {
-    return new DOMException('the mobile native request was aborted', 'AbortError');
+    return new DOMException('移动端原生请求已中止', 'AbortError');
   }
-  const error = new Error('the mobile native request was aborted');
+  const error = new Error('移动端原生请求已中止');
   error.name = 'AbortError';
   return error;
 }
@@ -546,7 +546,7 @@ async function sessionEventsStreamResponse(
     const pageCursor = outcome['cursor'];
     const policyRevision = outcome['policyRevision'];
     if (typeof pageCursor !== 'string' || typeof policyRevision !== 'number') {
-      throw new Error('session.events poll contract violation');
+      throw new Error('session.events 轮询契约违规');
     }
     const resyncRequired = outcome['resyncRequired'] === true;
     const previewsTruncated = outcome['previewsTruncated'] === true;

@@ -126,7 +126,7 @@ for (const page of pages.flat()) {
         paths.some((prefix) => fullPath === prefix || fullPath.startsWith(prefix + '/'))
       )
     )
-      throw new Error('Invalid plugin route: ' + path);
+      throw new Error('无效的插件路由：' + path);
     pluginRoutes[mount].push({ ...route, path });
   }
 }

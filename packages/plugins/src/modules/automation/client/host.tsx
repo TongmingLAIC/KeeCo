@@ -8,6 +8,6 @@ export interface AutomationUIHost extends Pick<RuntimeHost, 'QueryMessage' | 'Me
 export const AutomationUIHostContext = createContext<AutomationUIHost | null>(null);
 export function useAutomationUIHost() {
   const value = useContext(AutomationUIHostContext);
-  if (!value) throw new Error('Automation UI host unavailable');
+  if (!value) throw new Error('自动化 UI 宿主不可用。');
   return value;
 }

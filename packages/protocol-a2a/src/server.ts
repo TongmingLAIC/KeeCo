@@ -211,9 +211,7 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
   ): Promise<AgentCard> {
     // Deliberately not implemented; the card declares extendedAgentCard:false.
     // Spec-correct refusal, never a business success.
-    throw new ExtendedAgentCardNotConfiguredError(
-      'Extended agent card is not configured on this endpoint'
-    );
+    throw new ExtendedAgentCardNotConfiguredError('此端点未配置扩展 Agent 卡片');
   }
 
   async sendMessage(
@@ -252,7 +250,7 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
   async getTask(params: GetTaskRequest, context: ServerCallContext): Promise<Task> {
     const { binding } = await this.requireTaskAccess(params.id, context, 'read-task');
     const run = await this.deps.runStore.getRun(binding.runId);
-    if (!run) throw new TaskNotFoundError(`Task not found: ${params.id}`);
+    if (!run) throw new TaskNotFoundError(`任务未找到：${params.id}`);
     return this.snapshotTask(run, binding, { historyLength: params.historyLength });
   }
 
@@ -293,7 +291,7 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
   async cancelTask(params: CancelTaskRequest, context: ServerCallContext): Promise<Task> {
     const { binding } = await this.requireTaskAccess(params.id, context, 'cancel-task');
     const run = await this.deps.runStore.getRun(binding.runId);
-    if (!run) throw new TaskNotFoundError(`Task not found: ${params.id}`);
+    if (!run) throw new TaskNotFoundError(`任务未找到：${params.id}`);
     if (isTerminalRunStatus(run.status)) {
       if (run.status === 'canceled')
         return this.snapshotTask(run, binding, { historyLength: undefined });
@@ -303,7 +301,7 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
     }
     const result = await this.deps.runService.cancel(run.id);
     if (result.outcome === 'rejected' && result.reason === 'run-missing')
-      throw new TaskNotFoundError(`Task not found: ${params.id}`);
+      throw new TaskNotFoundError(`任务未找到：${params.id}`);
     const after = result.outcome === 'rejected' ? run : result.run;
     return this.snapshotTask(after, binding, { historyLength: undefined });
   }
@@ -314,7 +312,7 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
   ): AsyncGenerator<StreamResponse, void, undefined> {
     const { binding } = await this.requireTaskAccess(params.id, context, 'read-task');
     const run = await this.deps.runStore.getRun(binding.runId);
-    if (!run) throw new TaskNotFoundError(`Task not found: ${params.id}`);
+    if (!run) throw new TaskNotFoundError(`任务未找到：${params.id}`);
     yield {
       payload: {
         $case: 'task',
@@ -365,7 +363,7 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
   private requirePrincipal(context: ServerCallContext): A2ATransportPrincipal {
     const value = context.state.get(A2A_PRINCIPAL_STATE_KEY);
     if (!isA2ATransportPrincipal(value))
-      throw rpcError(A2A_SERVER_ERROR.AUTH_REQUIRED, 'A2A transport principal missing');
+      throw rpcError(A2A_SERVER_ERROR.AUTH_REQUIRED, '缺少 A2A 传输主体');
     return value;
   }
 
@@ -379,10 +377,9 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
     } catch {
       // Stable public message only — the port's own failure text may embed
       // credentials or internals and never reaches the wire.
-      throw rpcError(A2A_SERVER_ERROR.FORBIDDEN, 'Authorization dependency failed (fail closed)');
+      throw rpcError(A2A_SERVER_ERROR.FORBIDDEN, '授权依赖失败（按失败关闭处理）');
     }
-    if (!decision.allowed)
-      throw rpcError(A2A_SERVER_ERROR.FORBIDDEN, 'request forbidden by policy');
+    if (!decision.allowed) throw rpcError(A2A_SERVER_ERROR.FORBIDDEN, '策略禁止此请求');
   }
 
   /**
@@ -399,13 +396,13 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
   ): Promise<{ principal: A2ATransportPrincipal; binding: A2ATaskBindingRecord }> {
     const principal = this.requirePrincipal(context);
     const binding = await this.deps.protocolStore.getTaskBinding(externalTaskId);
-    if (!binding) throw new TaskNotFoundError(`Task not found: ${externalTaskId}`);
+    if (!binding) throw new TaskNotFoundError(`任务未找到：${externalTaskId}`);
     if (
       binding.tenantId !== principal.tenantId ||
       binding.workspaceId !== principal.workspaceId ||
       binding.agentKey !== this.agent.agentKey
     )
-      throw new TaskNotFoundError(`Task not found: ${externalTaskId}`);
+      throw new TaskNotFoundError(`任务未找到：${externalTaskId}`);
     await this.requireAuthorized(principal, {
       kind: action,
       agentKey: this.agent.agentKey,
@@ -421,15 +418,15 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
 
   private normalizeMessage(message: Message): { messageId: string; text: string } {
     if (!message.messageId)
-      throw new RequestMalformedError('message.messageId is required (business idempotency id)');
+      throw new RequestMalformedError('message.messageId 为必填项（业务幂等 ID）');
     const extraction = textOfParts(message.parts);
     if (!extraction.ok) {
       if (extraction.reason === 'non-text')
         throw new ContentTypeNotSupportedError(extraction.detail);
-      throw new RequestMalformedError(`message parts rejected: ${extraction.detail}`);
+      throw new RequestMalformedError(`消息片段被拒绝：${extraction.detail}`);
     }
     if (extraction.text.length > 20_000)
-      throw new RequestMalformedError('prompt exceeds the 20000 character submission bound');
+      throw new RequestMalformedError('提示词超过 20000 字符的提交上限');
     return { messageId: message.messageId, text: extraction.text };
   }
 
@@ -452,11 +449,11 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
           ? Number(raw)
           : NaN;
     if (!Number.isInteger(depth) || depth < 0)
-      throw new RequestMalformedError(`${A2A_DEPTH_METADATA_KEY} must be a non-negative integer`);
+      throw new RequestMalformedError(`${A2A_DEPTH_METADATA_KEY} 必须是非负整数`);
     if (depth > maxDepth)
       throw rpcError(
         A2A_SERVER_ERROR.RECURSION_DEPTH_EXCEEDED,
-        `a2a recursion depth ${depth} exceeds the configured maximum ${maxDepth}`,
+        `a2a 递归深度 ${depth} 超过配置上限 ${maxDepth}`,
         { reason: 'a2a_recursion_depth_exceeded', depth, maxDepth }
       );
   }
@@ -467,8 +464,8 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
     context: ServerCallContext
   ): Promise<AdmittedSend> {
     if (this.admission.isClosed())
-      throw rpcError(A2A_SERVER_ERROR.ADMISSION_CLOSED, 'A2A admission is closed');
-    if (!params.message) throw new RequestMalformedError('SendMessageRequest.message is required');
+      throw rpcError(A2A_SERVER_ERROR.ADMISSION_CLOSED, 'A2A 准入已关闭');
+    if (!params.message) throw new RequestMalformedError('SendMessageRequest.message 为必填项');
     const principal = this.requirePrincipal(context);
     await this.requireAuthorized(principal, { kind: 'submit', agentKey: this.agent.agentKey });
     const cardConversation = params.metadata?.['keeco.openSession'] === true;
@@ -483,7 +480,7 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
     )
       throw rpcError(
         A2A_SERVER_ERROR.FORBIDDEN,
-        'A new card conversation requires a published card and an authorized user session.'
+        '新建卡片会话需要已发布的卡片和已授权的用户会话。'
       );
     const { messageId, text } = this.normalizeMessage(params.message);
     const budgets = this.deps.config.budgets;
@@ -527,7 +524,7 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
     if (intentOutcome.outcome === 'conflict')
       throw rpcError(
         A2A_SERVER_ERROR.IDEMPOTENCY_CONFLICT,
-        `messageId ${messageId} was already accepted with a different request digest`,
+        `messageId ${messageId} 已被接受但请求摘要不同`,
         { reason: intentOutcome.reason }
       );
     const intent = intentOutcome.record;
@@ -542,7 +539,7 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
         // The binding must belong to THIS agent endpoint; anything else is a
         // ledger inconsistency, never a cross-agent run handover.
         if (existingBinding.agentKey !== this.agent.agentKey)
-          throw rpcError(-32603, 'bound task does not belong to this agent endpoint');
+          throw rpcError(-32603, '已绑定的任务不属于此 Agent 端点');
         let resolvedIntent = intent;
         if (intent.state !== 'submitted') {
           resolvedIntent =
@@ -591,7 +588,7 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
         });
         throw rpcError(
           A2A_SERVER_ERROR.RATE_LIMITED,
-          `inbound submission budget exceeded (${recent} > ${budgets.maxSubmissionsPerWindow} per ${budgets.windowMs}ms window)`,
+          `入站提交预算已超限（${recent} > 每 ${budgets.windowMs}ms 窗口 ${budgets.maxSubmissionsPerWindow}）`,
           { reason: 'a2a_rate_limited' }
         );
       }
@@ -618,14 +615,14 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
       });
       throw rpcError(
         A2A_SERVER_ERROR.SUBMISSION_REFUSED,
-        `Submission refused (${submission.reason}): ${submission.message}`,
+        `提交被拒绝（${submission.reason}）：${submission.message}`,
         { reason: submission.reason }
       );
     }
     if (submission.outcome === 'conflict')
       throw rpcError(
         A2A_SERVER_ERROR.IDEMPOTENCY_CONFLICT,
-        `local submit key ${intent.localSubmitKey} exists with a different digest`
+        `本地提交键 ${intent.localSubmitKey} 已存在且摘要不同`
       );
     if (this.deps.routeRun && !cardConversation)
       await this.deps.routeRun({ id: submission.run.id, tenantId: submission.run.tenantId });
@@ -661,7 +658,7 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
       now: this.now()
     });
     if (bind.outcome === 'exists' && bind.record.runId !== run.id)
-      throw rpcError(-32603, 'external task id collision; refusing to rebind');
+      throw rpcError(-32603, '外部任务 ID 冲突；拒绝重新绑定');
     const externalTaskId = bind.record.externalTaskId;
     if (intent.state !== 'submitted' || intent.externalTaskId !== externalTaskId) {
       await this.deps.protocolStore.updateInboundIntent({
@@ -909,7 +906,7 @@ export class A2AInboundService {
   async close(): Promise<void> {
     this.closing ??= (async () => {
       this.closed = true;
-      this.abort.abort(new Error('a2a inbound service closed'));
+      this.abort.abort(new Error('a2a 入站服务已关闭'));
       while (this.inflight.size > 0) {
         await Promise.allSettled([...this.inflight]);
       }

@@ -47,14 +47,11 @@ function isInside(root: string, path: string): boolean {
 
 function walkUnfollowed(absolute: string, lastMayMissing: boolean): string {
   if (!absolute.startsWith(sep)) {
-    throw new WorkspaceAccessError('path_denied', 'workspace paths must be absolute on POSIX');
+    throw new WorkspaceAccessError('path_denied', 'POSIX 上的工作区路径必须是绝对路径');
   }
   const parts = absolute.split(sep).filter((part) => part.length > 0 && part !== '.');
   if (parts.includes('..')) {
-    throw new WorkspaceAccessError(
-      'path_denied',
-      'parent segments are not resolved after containment'
-    );
+    throw new WorkspaceAccessError('path_denied', '包含检查后不再解析父级路径段');
   }
   const normalized = parts.length === 0 ? sep : `${sep}${parts.join(sep)}`;
   let current: string = sep;
@@ -67,13 +64,13 @@ function walkUnfollowed(absolute: string, lastMayMissing: boolean): string {
       stat = lstatSync(current);
     } catch (error) {
       if (lastMayMissing && (error as NodeJS.ErrnoException).code === 'ENOENT') return normalized;
-      throw new WorkspaceAccessError('path_denied', `path does not exist: ${current}`);
+      throw new WorkspaceAccessError('path_denied', `路径不存在：${current}`);
     }
     if (stat.isSymbolicLink()) {
-      throw new WorkspaceAccessError('symlink_denied', `symbolic link rejected at ${current}`);
+      throw new WorkspaceAccessError('symlink_denied', `拒绝符号链接：${current}`);
     }
     if (!last && !stat.isDirectory()) {
-      throw new WorkspaceAccessError('path_denied', `not a directory: ${current}`);
+      throw new WorkspaceAccessError('path_denied', `不是目录：${current}`);
     }
   }
   return current;
@@ -83,7 +80,7 @@ const MAX_LINE_RANGE = 10_000;
 
 function requirePositiveInteger(value: unknown, name: string): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
-    throw new WorkspaceAccessError('invalid_args', `${name} must be a positive integer`);
+    throw new WorkspaceAccessError('invalid_args', `${name} 必须是正整数`);
   }
   return value;
 }
@@ -96,10 +93,7 @@ function decodeUtf8Strict(bytes: Buffer): string {
   try {
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
-    throw new WorkspaceAccessError(
-      'encoding_invalid',
-      'file is not valid UTF-8; partial code points are not returned'
-    );
+    throw new WorkspaceAccessError('encoding_invalid', '文件不是有效的 UTF-8；不会返回部分码点');
   }
 }
 
@@ -118,13 +112,10 @@ function sliceLines(
   const requestedEnd =
     lineEnd === undefined ? start + MAX_LINE_RANGE - 1 : requirePositiveInteger(lineEnd, 'lineEnd');
   if (requestedEnd < start) {
-    throw new WorkspaceAccessError('invalid_args', 'line range end must not precede start');
+    throw new WorkspaceAccessError('invalid_args', '行范围结束不能早于开始');
   }
   if (requestedEnd - start + 1 > MAX_LINE_RANGE) {
-    throw new WorkspaceAccessError(
-      'invalid_args',
-      `line range may cover at most ${MAX_LINE_RANGE} lines`
-    );
+    throw new WorkspaceAccessError('invalid_args', `行范围最多覆盖 ${MAX_LINE_RANGE} 行`);
   }
   const lines = content.split('\n');
   // A trailing LF does not open an extra empty line.
@@ -132,7 +123,7 @@ function sliceLines(
   if (start > Math.max(lineCount, 1)) {
     throw new WorkspaceAccessError(
       'line_range_out_of_bounds',
-      `lineStart ${start} is past the last line (${lineCount})`
+      `lineStart ${start} 超过最后一行（${lineCount}）`
     );
   }
   const end = Math.min(requestedEnd, lineCount);
@@ -141,7 +132,7 @@ function sliceLines(
 
 function requireNonNegativeInteger(value: number, name: string): number {
   if (!Number.isInteger(value) || value < 0) {
-    throw new WorkspaceAccessError('invalid_args', `${name} must be a non-negative integer`);
+    throw new WorkspaceAccessError('invalid_args', `${name} 必须是非负整数`);
   }
   return value;
 }
@@ -159,7 +150,7 @@ function readBounded(fd: number, maxReadBytes: number): Buffer {
     total += n;
   }
   if (total > budget) {
-    throw new WorkspaceAccessError('too_large', `file exceeds maxReadBytes=${budget}`);
+    throw new WorkspaceAccessError('too_large', `文件超过 maxReadBytes=${budget}`);
   }
   return Buffer.concat(chunks, total);
 }
@@ -167,10 +158,7 @@ function readBounded(fd: number, maxReadBytes: number): Buffer {
 function noFollowFlag(): number {
   if ('O_NOFOLLOW' in constants && typeof constants.O_NOFOLLOW === 'number')
     return constants.O_NOFOLLOW;
-  throw new WorkspaceAccessError(
-    'platform_unsupported',
-    'O_NOFOLLOW is required for workspace writes'
-  );
+  throw new WorkspaceAccessError('platform_unsupported', '工作区写入需要 O_NOFOLLOW');
 }
 
 function openNoFollow(path: string, flags: number): number {
@@ -189,13 +177,13 @@ function hostRead(request: HostRequest): {
   const walked = walkUnfollowed(request.path, false);
   const root = request.roots.find((item) => isInside(item, walked));
   if (!root) {
-    throw new WorkspaceAccessError('path_denied', `${walked} is outside authorized roots`);
+    throw new WorkspaceAccessError('path_denied', `${walked} 超出授权根目录`);
   }
   const fd = openNoFollow(walked, constants.O_RDONLY);
   try {
     const stat = fstatSync(fd);
     if (!stat.isFile()) {
-      throw new WorkspaceAccessError('path_denied', 'workspace reads are limited to regular files');
+      throw new WorkspaceAccessError('path_denied', '工作区读取仅限普通文件');
     }
     const raw = decodeUtf8Strict(readBounded(fd, request.maxReadBytes));
     const ranged = sliceLines(raw, request.lineStart, request.lineEnd);
@@ -220,14 +208,11 @@ function hostWrite(request: HostRequest): { ok: true; path: string; bytes: numbe
   const walked = walkUnfollowed(request.path, true);
   const root = request.writeRoots.find((item) => isInside(item, walked));
   if (!root) {
-    throw new WorkspaceAccessError('path_denied', `${walked} is outside authorized roots`);
+    throw new WorkspaceAccessError('path_denied', `${walked} 超出授权根目录`);
   }
   const bytes = Buffer.byteLength(request.content ?? '', 'utf8');
   if (bytes > requireNonNegativeInteger(request.maxWriteBytes, 'maxWriteBytes')) {
-    throw new WorkspaceAccessError(
-      'too_large',
-      `write exceeds maxWriteBytes=${request.maxWriteBytes}`
-    );
+    throw new WorkspaceAccessError('too_large', `写入超过 maxWriteBytes=${request.maxWriteBytes}`);
   }
   const dir = dirname(walked);
   walkUnfollowed(dir, true);

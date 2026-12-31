@@ -76,7 +76,7 @@ export function AuthProcessingPage() {
       returnTo.current = state.returnTo;
       const { candidates } = state;
       const candidate = preferredLoginCandidate(candidates);
-      if (!candidate) throw new Error('login returned no activation candidate');
+      if (!candidate) throw new Error('登录未返回激活候选。');
       storeLoginContexts(candidates);
       const result = await activateLogin(candidate.surface, candidate.tenantId);
       syncRememberedEmail(state.email, state.remember);

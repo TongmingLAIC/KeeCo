@@ -15,13 +15,13 @@ if (
   !token ||
   !/^[A-Za-z0-9_-]{43}$/.test(token)
 ) {
-  throw Error('Invalid local KeeCo MCP connection');
+  throw Error('无效的本地 KeeCo MCP 连接');
 }
 await startMcpStdioBridge({
   endpoint: url,
   requestInit: { headers: { Authorization: 'Bearer ' + token }, redirect: 'error' },
   fetch(input, init) {
-    if (String(input) !== url.href) throw Error('Unexpected MCP endpoint');
+    if (String(input) !== url.href) throw Error('意外的 MCP 端点');
     return fetch(input, { ...init, redirect: 'error' });
   }
 });

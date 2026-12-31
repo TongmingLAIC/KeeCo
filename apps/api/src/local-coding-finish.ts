@@ -59,7 +59,7 @@ async function verifyPlannedSaves(
   const missing = paths.filter((path) => !saved.has(path));
   if (missing.length)
     throw new HarnessError(
-      `No confirmed save for planned files ${JSON.stringify(missing.slice(0, 3))}. Inspect current files and complete the missing work. If the approach changed, revise agent.plan. Do not rewrite unchanged files just to produce receipts.`,
+      `已计划的文件没有已确认的保存：${JSON.stringify(missing.slice(0, 3))}。请检查当前文件并完成缺失的工作。如果方案有变，请修订 agent.plan。不要为了生成回执而重写未改动的文件。`,
       'DISPATCH_REFUSED'
     );
   const current = await files.sourceInputs(actor, rootId, paths);
@@ -75,7 +75,7 @@ async function verifyPlannedSaves(
   const changed = paths.filter((path) => !matched.has(path));
   if (changed.length || revision !== (await files.currentFolderRevision(actor, rootId)))
     throw new HarnessError(
-      `Planned files or folder changed after saving. Re-read and reconcile the current work before retrying. Preserve user changes. ${JSON.stringify(changed.slice(0, 3))}`,
+      `已计划的文件或文件夹在保存后发生变化。重试前请重新读取并核对当前工作。保留用户的改动。${JSON.stringify(changed.slice(0, 3))}`,
       'DISPATCH_REFUSED'
     );
 }
@@ -166,10 +166,7 @@ export async function verifyLocalCodingFinish(
 ) {
   const { operations, touches, unattributed, moved, running } = await localFileChanges(db, runId);
   if (running)
-    throw new HarnessError(
-      'Wait for the running shell command before reporting completion.',
-      'DISPATCH_REFUSED'
-    );
+    throw new HarnessError('请等待正在运行的 shell 命令完成后再报告完成。', 'DISPATCH_REFUSED');
   const created = new Map<string, boolean>();
   for (const { added, altered } of touches) {
     for (const path of altered) if (testable(path) && !created.has(path)) created.set(path, false);
@@ -194,10 +191,7 @@ export async function verifyLocalCodingFinish(
   if (!requiresTest && !(moved && operations.some(({ tool }) => tool === 'project.process.run')))
     return;
   if (!execution) {
-    throw new HarnessError(
-      'The snapshot execution provider is unavailable. The current source could not be verified.',
-      'DISPATCH_REFUSED'
-    );
+    throw new HarnessError('快照执行提供方不可用。无法验证当前源码。', 'DISPATCH_REFUSED');
   }
   const review = await execution.reviewTestedSource(actor, rootId, sessionId, runId, requiresTest);
   // A complete offline suite can supply a missing full test, never excuse an outstanding check.
@@ -212,7 +206,7 @@ export async function verifyLocalCodingFinish(
     return;
   if (!review.ok)
     throw new HarnessError(
-      `No passing test receipt for required checks on the current files (${review.issues.length} outstanding). ${JSON.stringify(review.issues.slice(0, 4))}. Inspect executionId with project.process.review. Resolve unknown outcomes and missing inputs first. Rerun failed or stale checks with the same command, cwd and sourcePaths after corrections. For missing-full, run a relevant test without sourcePaths.${kept.length ? ` This Run created ${JSON.stringify(kept.slice(0, 4))}. Remove any that only helped with this task: a removed helper needs no test.` : ''}`,
+      `当前文件没有满足所需检查的通过测试回执（${review.issues.length} 项未完成）。${JSON.stringify(review.issues.slice(0, 4))}。请用 project.process.review 检查 executionId。先解决未知结果和缺失输入。修正后以相同的 command、cwd 和 sourcePaths 重跑失败或过期的检查。对于 missing-full，请不带 sourcePaths 运行相关测试。${kept.length ? ` 本次运行创建了 ${JSON.stringify(kept.slice(0, 4))}。请移除仅为本次任务提供辅助的文件：已移除的辅助文件无需测试。` : ''}`,
       'DISPATCH_REFUSED'
     );
   if (!requiresTest || !checks.goalVerificationCallIds) return;
@@ -226,7 +220,7 @@ export async function verifyLocalCodingFinish(
     )
   )
     throw new HarnessError(
-      'The goal report needs a verification criterion citing a passing project.process.run on the current full snapshot. Find its original call ID with agent.result part=index.',
+      '目标报告需要一条验证标准，引用当前完整快照上一次通过的 project.process.run。请用 agent.result part=index 找到它原来的调用 ID。',
       'DISPATCH_REFUSED'
     );
   const saves = operations.filter((row) => /\.files\.(edit|write)$/.test(String(row.tool)));
@@ -260,7 +254,7 @@ export async function verifyLocalCodingFinish(
     )
   )
     throw new HarnessError(
-      'Git verification needs a complete git.diff after the relevant saves. Use path to narrow a truncated patch. Cite index metadata, earlier or empty diffs as observations only. If no patch is available, verify changes from current files and state the limit.',
+      'Git 验证需要在相关保存之后有一份完整的 git.diff。可用 path 缩小被截断的补丁。引用 index 元数据、较早的或空的 diff 只能作为观察项。如果没有可用补丁，请基于当前文件验证改动并说明该限制。',
       'DISPATCH_REFUSED'
     );
 }

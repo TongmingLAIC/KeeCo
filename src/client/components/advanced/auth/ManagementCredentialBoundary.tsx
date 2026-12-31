@@ -198,8 +198,7 @@ function ManagementEntry({
               body: { tenantId: target.tenantId }
             });
             if (!live || current !== generation || invalidated) return;
-            if (!matches(target, issued.active))
-              throw new Error('Issued scope differs from requested grant');
+            if (!matches(target, issued.active)) throw new Error('签发的范围与请求的授予不一致。');
             active = issued.active;
           }
           setRefreshFailed(false);
@@ -292,7 +291,7 @@ function ManagementEntry({
         body: { tenantId: selected.tenantId }
       });
       if (result.active.tenantId !== selected.tenantId || result.active.userId !== selected.userId)
-        throw new Error('Issued scope differs from selected grant');
+        throw new Error('签发的范围与所选授予不一致。');
       setStatus((current) =>
         current && current === status ? { ...current, active: result.active } : current
       );

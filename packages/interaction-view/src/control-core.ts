@@ -138,11 +138,11 @@ export class ControlChannel {
     | { refused: { at: 'executor'; code: string; message: string } }
   > {
     const token = this.tokens.get(input.token);
-    if (!token) return this.refuse('token_unknown', 'controller token is not known here');
+    if (!token) return this.refuse('token_unknown', '控制者令牌在此处未知');
     if (input.expectedSubjectId !== undefined && token.subjectId !== input.expectedSubjectId)
-      return this.refuse('not_controller', 'controller token does not belong to this account');
+      return this.refuse('not_controller', '控制者令牌不属于此账户');
     if (input.expectedResourceId !== undefined && token.resourceId !== input.expectedResourceId)
-      return this.refuse('resource_mismatch', 'controller token does not belong to this resource');
+      return this.refuse('resource_mismatch', '控制者令牌不属于此资源');
     return this.withResourceControl(token.resourceId, () => this.submitCurrent(input));
   }
 
@@ -162,7 +162,7 @@ export class ControlChannel {
       if (current === null || coordinate.transformRevision !== current)
         return this.refuse(
           'transform_stale',
-          `transform revision ${coordinate.transformRevision} is not the current ${current ?? 'none'}; re-render and re-quote`
+          `变换修订 ${coordinate.transformRevision} 不是当前修订 ${current ?? 'none'}；请重新渲染并重新引用`
         );
     }
     const executed = await this.executor.execute({ action: input.action, controllerToken: token });
@@ -180,22 +180,22 @@ export class ControlChannel {
 
   async authorize(tokenRef: string) {
     const token = this.tokens.get(tokenRef);
-    if (!token) return this.refuse('token_unknown', 'controller token is not known here');
+    if (!token) return this.refuse('token_unknown', '控制者令牌在此处未知');
     const lease = await this.store.getLease(token.leaseId);
-    if (!lease) return this.refuse('token_unknown', 'lease record vanished');
-    if (lease.status !== 'active') return this.refuse('lease_dead', `lease is ${lease.status}`);
+    if (!lease) return this.refuse('token_unknown', '租约记录已消失');
+    if (lease.status !== 'active') return this.refuse('lease_dead', `租约状态为 ${lease.status}`);
     const deadlineMs = Date.parse(lease.deadlineAt);
     if (!Number.isFinite(deadlineMs) || deadlineMs <= this.now().getTime())
-      return this.refuse('lease_expired', 'controller lease deadline passed');
+      return this.refuse('lease_expired', '控制者租约截止时间已过');
     if (lease.resourceId !== token.resourceId)
-      return this.refuse('resource_mismatch', 'token resource differs from lease');
+      return this.refuse('resource_mismatch', '令牌资源与租约不一致');
     if (lease.holder.kind !== 'controller' || lease.holder.subjectId !== token.subjectId)
-      return this.refuse('not_controller', 'lease is not held by this controller');
-    if (lease.mode !== 'human') return this.refuse('not_human_mode', `lease mode is ${lease.mode}`);
+      return this.refuse('not_controller', '租约不由此控制者持有');
+    if (lease.mode !== 'human') return this.refuse('not_human_mode', `租约模式为 ${lease.mode}`);
     if (Number(lease.fence) !== token.fence)
       return this.refuse(
         'fence_stale',
-        `controller fence ${token.fence} superseded by ${Number(lease.fence)}`
+        `控制者围栏 ${token.fence} 已被 ${Number(lease.fence)} 取代`
       );
     const resource = await this.store.getResource(token.resourceId);
     if (
@@ -203,7 +203,7 @@ export class ControlChannel {
       Number(resource.fence) !== token.fence ||
       !['ready', 'active'].includes(resource.status)
     )
-      return this.refuse('fence_stale', 'resource is no longer controllable');
+      return this.refuse('fence_stale', '资源已不再可控');
     // Revocation fences queued agent work, but cannot undo a provider call
     // already in progress. Keep human writes out until its outcome is known.
     const pending = await this.store.listOperations({

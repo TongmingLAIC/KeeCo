@@ -15,14 +15,13 @@ export function devicePresentations<T>(
   for (const [path, entries] of Object.entries(modules)) {
     const [, platform, directory] = path.match(/\/system\/(android|ios)\/([^/]+)\/client\//u) ?? [];
     if (platform !== 'android' && platform !== 'ios')
-      throw new Error('Unexpected device presentation path: ' + path);
+      throw new Error('意外的设备展示路径：' + path);
     const views = byPlatform[platform];
     for (const [action, view] of Object.entries(entries)) {
-      if (views.has(action))
-        throw new Error('Duplicate device presentation: ' + platform + '/' + action);
+      if (views.has(action)) throw new Error('重复的设备展示：' + platform + '/' + action);
       const owner = deviceOwner(platform, action as MobileDeviceAction);
       if (!owner || devicePaths[owner] !== platform + '/' + directory)
-        throw new Error('Unexpected device presentation owner: ' + path + ' ' + action);
+        throw new Error('意外的设备展示所有者：' + path + ' ' + action);
       views.set(action, view);
     }
   }

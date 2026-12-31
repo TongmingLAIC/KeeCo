@@ -120,7 +120,7 @@ describe('Cordis service and event namespaces', () => {
     const branch = mountServiceScope(owner, 'clock reader', [port]);
     const duplicate = mountServiceScope(owner, 'conflicting aliases', [port, port]);
     try {
-      await expect(duplicate.ready).rejects.toThrow('Invalid scope export');
+      await expect(duplicate.ready).rejects.toThrow('无效的作用域导出');
       await duplicate.dispose();
       const cancelled = mountServiceScope(owner, 'cancelled setup', [port]);
       const stopped = expect(cancelled.ready).rejects.toThrow();

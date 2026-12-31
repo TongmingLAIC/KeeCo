@@ -521,7 +521,7 @@ describe('standard plugin durable installation boundary', () => {
     });
     await expect(h.service.upgrade(actor, row.id, 2, next.packageId)).rejects.toMatchObject({
       code: 'release_failed',
-      message: 'Plugin component operation failed'
+      message: '插件组件操作失败'
     });
     const pending = await h.service.inspect(actor, row.id);
     expect(pending.installation).toMatchObject({
@@ -563,7 +563,7 @@ describe('standard plugin durable installation boundary', () => {
       await h.service.enable(actor, row.id, 1);
       await expect(h.service.revoke(actor, row.id, 2, 'done')).rejects.toMatchObject({
         code: 'release_failed',
-        message: 'Plugin component operation failed'
+        message: '插件组件操作失败'
       });
       expect(closed).toBe(false);
       await handle.write('still open');

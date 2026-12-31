@@ -75,7 +75,7 @@ function extreme(mode: 'min' | 'max', parameters: unknown[]): number {
 // library so ranges and omitted branches keep their behaviour.
 const libraryIf = new FormulaParser({
   onVariable: () => {
-    throw new Error('A condition never reads a named range.');
+    throw new Error('条件从不读取命名区域。');
   },
   onCell: () => 0,
   onRange: () => [[0]]
@@ -104,7 +104,7 @@ const carriesError = (...parameters: never[]): boolean =>
 
 const libraryTable = new FormulaParser({
   onVariable: () => {
-    throw new Error('The wrapper never reads a named range.');
+    throw new Error('包装器从不读取命名区域。');
   },
   onCell: () => 0,
   onRange: () => [[0]]
@@ -238,7 +238,7 @@ export function calculateSheetCells(source: InputCell[], requested: string[]) {
   let unavailableReads = 0;
   const unavailable = (): never => {
     unavailableReads++;
-    throw new Error('Calculation is deferred.');
+    throw new Error('计算已推迟。');
   };
   const scalar = (value: CalculatedCell): Scalar =>
     value.type === 'n'

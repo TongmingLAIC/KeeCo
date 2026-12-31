@@ -150,7 +150,7 @@ describePg(
         store.transact(actor.tenantId, (state) => {
           state.bindings[0]!.tenantId = 'tenant-other';
         })
-      ).rejects.toThrow(/left its tenant/);
+      ).rejects.toThrow(/离开了所属租户/);
       expect((await facts('mcp_installed_bindings'))[0]).toEqual(binding);
     });
 

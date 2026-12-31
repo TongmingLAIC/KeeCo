@@ -19,8 +19,7 @@ const approval = new Map<string, string>();
 const actions = new Map<string, Map<string, Failure>>();
 function merge<T>(map: Map<string, T>, entries?: Record<string, T>) {
   for (const [code, message] of Object.entries(entries ?? {})) {
-    if (map.has(code) && map.get(code) !== message)
-      throw new Error('Conflicting device failure: ' + code);
+    if (map.has(code) && map.get(code) !== message) throw new Error('冲突的设备失败：' + code);
     map.set(code, message);
   }
 }
@@ -30,15 +29,14 @@ const plugins = import.meta.glob<DeviceFailures>(
 );
 for (const [path, plugin] of Object.entries(plugins)) {
   const [, platform, folder] = path.match(/\/system\/(android|ios)\/([^/]+)\/client\//u) ?? [];
-  if (platform !== 'android' && platform !== 'ios')
-    throw new Error('Invalid device failure path: ' + path);
+  if (platform !== 'android' && platform !== 'ios') throw new Error('无效的设备失败路径：' + path);
   merge(messages, plugin.messages);
   merge(bridge, plugin.bridge);
   merge(approval, plugin.approval);
   for (const [action, failures] of Object.entries(plugin.actions ?? {})) {
     const owner = deviceOwners[platform][action];
     if (!owner || devicePaths[owner] !== platform + '/' + folder)
-      throw new Error('Invalid device failure owner: ' + path + ' ' + action);
+      throw new Error('无效的设备失败所有者：' + path + ' ' + action);
     const entries = actions.get(action) ?? new Map<string, Failure>();
     merge(entries, failures);
     actions.set(action, entries);

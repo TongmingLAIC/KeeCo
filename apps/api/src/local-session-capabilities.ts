@@ -174,8 +174,7 @@ export async function openLocalSessionCapabilities(options: {
     delegations,
     store: options.delegations,
     workspaceId,
-    onError: (sessionId, error) =>
-      app.log.warn({ err: error, sessionId }, 'session delegation recovery failed')
+    onError: (sessionId, error) => app.log.warn({ err: error, sessionId }, '会话委托恢复失败')
   });
   const genui = context.genui;
   genui.interactions.bind({ questions: delegations });
@@ -372,7 +371,7 @@ export async function openLocalSessionCapabilities(options: {
     if (!rootId) {
       if (checks.editPaths.length)
         throw new HarnessError(
-          'No authorized local folder for the planned saves. Check the workspace and revise the plan if needed.',
+          '没有可用于计划保存的已授权本地文件夹。请检查工作区并按需修改计划。',
           'DISPATCH_REFUSED'
         );
       return;
@@ -396,7 +395,7 @@ export async function openLocalSessionCapabilities(options: {
     );
     if ((await options.codingRoot(actor, sessionId)) !== rootId)
       throw new HarnessError(
-        'The active workspace changed during verification. Review the current folder.',
+        '校验期间活动工作区发生了变化。请检查当前文件夹。',
         'DISPATCH_REFUSED'
       );
   }
@@ -408,7 +407,7 @@ export async function openLocalSessionCapabilities(options: {
         ...sessionDeliveryChecks(() => options.runs(), sqliteEngine(db)),
         (run) => openCodingDelivery(db, run, () => beforeCodingFinish(run, { editPaths: [] }))
       ],
-      (error, runId) => app.log.warn({ err: error, runId }, 'Delivery check failed')
+      (error, runId) => app.log.warn({ err: error, runId }, '交付检查失败')
     ),
     goalCompletionPreflight: createGoalCompletionPreflight({
       admission: options.admission,

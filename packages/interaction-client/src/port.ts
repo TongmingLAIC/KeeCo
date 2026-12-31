@@ -114,7 +114,7 @@ export class InteractionClient {
     const raw = await this.transport.request('interaction.hello', hello);
     const parsed = negotiatedSessionSchema.safeParse(raw);
     if (!parsed.success)
-      return { code: 'contract_error', detail: 'server answer failed negotiation schema' };
+      return { code: 'contract_error', detail: '服务端应答未通过协商 schema 校验' };
     this.negotiated = parsed.data;
     return parsed.data;
   }
@@ -123,9 +123,9 @@ export class InteractionClient {
   async state(resourceId: string): Promise<ClientResourceState | ClientCallError> {
     const raw = await this.transport.request('interaction.state', { resourceId });
     const parsed = stateResponseSchema.safeParse(raw);
-    if (!parsed.success) return { code: 'contract_error', detail: 'state answer failed schema' };
+    if (!parsed.success) return { code: 'contract_error', detail: '状态应答未通过 schema 校验' };
     if (parsed.data.resourceId !== resourceId)
-      return { code: 'contract_error', detail: 'state answer resourceId mismatch' };
+      return { code: 'contract_error', detail: '状态应答的 resourceId 不匹配' };
     const facts: StateFacts = parsed.data;
     const projected = projectClientState({
       facts,
@@ -182,7 +182,7 @@ export class InteractionClient {
       ...(input.intent !== undefined ? { intent: input.intent } : {})
     });
     if (!request.success)
-      return { refused: { code: 'invalid_action', message: 'action failed client-side schema' } };
+      return { refused: { code: 'invalid_action', message: '操作未通过客户端 schema 校验' } };
     const raw = await this.transport.request('interaction.action', {
       resourceId: input.resourceId,
       ...request.data
@@ -198,8 +198,7 @@ export class InteractionClient {
         })
       ])
       .safeParse(raw);
-    if (!parsed.success)
-      return { code: 'contract_error', detail: 'action answer matched no known shape' };
+    if (!parsed.success) return { code: 'contract_error', detail: '操作应答不匹配任何已知结构' };
     return parsed.data;
   }
 
@@ -217,7 +216,7 @@ export class InteractionClient {
         inFlightUnknown: z.array(z.string().min(1).max(128)).max(64)
       })
       .safeParse(raw);
-    if (!parsed.success) return { code: 'contract_error', detail: 'takeover answer failed schema' };
+    if (!parsed.success) return { code: 'contract_error', detail: '接管应答未通过 schema 校验' };
     return parsed.data;
   }
 
@@ -241,7 +240,7 @@ export class InteractionClient {
         regrantedLeaseId: z.string().min(1).max(128).nullable()
       })
       .safeParse(raw);
-    if (!parsed.success) return { code: 'contract_error', detail: 'resume answer failed schema' };
+    if (!parsed.success) return { code: 'contract_error', detail: '恢复应答未通过 schema 校验' };
     return parsed.data;
   }
 
@@ -258,7 +257,7 @@ export class InteractionClient {
         leftovers: z.array(z.string().min(1).max(128)).max(64)
       })
       .safeParse(raw);
-    if (!parsed.success) return { code: 'contract_error', detail: 'stop answer failed schema' };
+    if (!parsed.success) return { code: 'contract_error', detail: '停止应答未通过 schema 校验' };
     return parsed.data;
   }
 

@@ -59,7 +59,7 @@ export async function verifyPersistentIdentityCapability(
     return {
       ok: false,
       reason: 'schema_failed',
-      detail: `identity domain migrations failed: ${error instanceof Error ? error.message : String(error)}`,
+      detail: `身份域迁移失败：${error instanceof Error ? error.message : String(error)}`,
       schemaVersion: 0
     };
   }
@@ -82,7 +82,7 @@ export async function verifyPersistentIdentityCapability(
       return {
         ok: false,
         reason: 'probe_failed',
-        detail: 'identity_local_defaults singleton invariant violated',
+        detail: '违反 identity_local_defaults 单例不变量',
         schemaVersion: IDENTITY_SQLITE_SCHEMA_VERSION
       };
     }
@@ -90,7 +90,7 @@ export async function verifyPersistentIdentityCapability(
     return {
       ok: false,
       reason: 'probe_failed',
-      detail: `transactional probe failed: ${error instanceof Error ? error.message : String(error)}`,
+      detail: `事务探针失败：${error instanceof Error ? error.message : String(error)}`,
       schemaVersion: IDENTITY_SQLITE_SCHEMA_VERSION
     };
   }

@@ -133,15 +133,12 @@ export class OsKeyVault {
     try {
       plaintext = this.safeStorage.decryptString(Buffer.from(envelope.data, 'base64'));
     } catch {
-      throw new VaultError(
-        'host_key_decrypt_failed',
-        'The stored key could not be decrypted by the OS keychain.'
-      );
+      throw new VaultError('host_key_decrypt_failed', '无法通过操作系统钥匙串解密已存储的密钥。');
     }
     if (!isCanonicalMasterKey(plaintext)) {
       throw new VaultError(
         'host_key_invalid_material',
-        'The decrypted key material is not a 32-byte base64 key.'
+        '解密后的密钥材料不是 32 字节的 base64 密钥。'
       );
     }
     return plaintext;
@@ -152,7 +149,7 @@ export class OsKeyVault {
     if (!isCanonicalMasterKey(masterKey)) {
       throw new VaultError(
         'host_key_invalid_material',
-        'masterKey must be canonical base64 of exactly 32 bytes.'
+        'masterKey 必须是恰好 32 字节的规范 base64。'
       );
     }
     await this.writeAtomically(keyId, this.encryptEnvelope(keyId, masterKey));
@@ -164,10 +161,7 @@ export class OsKeyVault {
     try {
       ciphertext = this.safeStorage.encryptString(masterKey);
     } catch {
-      throw new VaultError(
-        'host_key_storage_failed',
-        'The OS keychain refused to encrypt the key.'
-      );
+      throw new VaultError('host_key_storage_failed', '操作系统钥匙串拒绝加密密钥。');
     }
     const envelope: VaultEnvelope = {
       v: 1,
@@ -205,14 +199,14 @@ export class OsKeyVault {
     if (reason !== null) {
       throw new VaultError(
         'host_key_unavailable',
-        `The OS keychain is unavailable for key operations on this host (${reason}).`
+        `此宿主上操作系统钥匙串不可用于密钥操作（${reason}）。`
       );
     }
   }
 
   private assertKeyId(keyId: string): void {
     if (!CONTROL_KEY_ID_PATTERN.test(keyId)) {
-      throw new VaultError('host_key_id_invalid', 'keyId is malformed.');
+      throw new VaultError('host_key_id_invalid', 'keyId 格式错误。');
     }
   }
 

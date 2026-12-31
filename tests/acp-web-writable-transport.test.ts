@@ -81,7 +81,7 @@ it('rejects a backpressured write when the underlying stream errors or closes be
   const writer2 = webWritableFromNode(pipeClosed).getWriter();
   const pending2 = writer2.write(new Uint8Array(64));
   queueMicrotask(() => pipeClosed.destroy());
-  await expect(pending2).rejects.toThrow('stream closed before drain');
+  await expect(pending2).rejects.toThrow('流在排空之前已关闭');
 }, 1_000);
 
 it('settles close() when the underlying stream is already destroyed or destroyed mid-close', async () => {

@@ -20,15 +20,15 @@ it.each([
   { schema: 'keeco.trace.v1', archivedAt: 'invalid', trace: {} }
 ])('rejects incomplete v1 archives in both readers', async (value) => {
   const body = gzipSync(JSON.stringify(value));
-  expect(() => decodeTraceArchive(body)).toThrow('Invalid trace archive envelope');
-  await expect(decodeTraceArchiveAsync(body)).rejects.toThrow('Invalid trace archive envelope');
+  expect(() => decodeTraceArchive(body)).toThrow('无效的追踪归档信封');
+  await expect(decodeTraceArchiveAsync(body)).rejects.toThrow('无效的追踪归档信封');
 });
 
 it.each(['', '../other', 'tenant/nested', 'tenant\\bad', '.', '..', 'a'.repeat(129)])(
   'rejects unsafe tenantId %j when building trace archive keys',
   (badTenant) => {
     expect(() => traceArchiveKey(badTenant, new Date('2026-12-09T00:00:00Z'), 'api:req-1')).toThrow(
-      'Invalid tenant id for archive key'
+      '归档键的 tenant id 无效'
     );
   }
 );
@@ -38,7 +38,7 @@ it.each(['', '../escape', 'a/b', '.', '..'])(
   (badRequestId) => {
     expect(() =>
       traceArchiveKey('tenant-1', new Date('2026-12-09T00:00:00Z'), badRequestId)
-    ).toThrow('Invalid request id for archive key');
+    ).toThrow('归档键的 request id 无效');
   }
 );
 

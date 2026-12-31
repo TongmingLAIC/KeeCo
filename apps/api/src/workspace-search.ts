@@ -377,7 +377,7 @@ export function registerWorkspaceSearchRoutes(
           {
             sources: available,
             failed(category, err) {
-              request.log.error({ err, category }, 'workspace search source failed');
+              request.log.error({ err, category }, '工作区搜索来源失败');
             }
           },
           { body: parsed.data, params: {}, query: {} }

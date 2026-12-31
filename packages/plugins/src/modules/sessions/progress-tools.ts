@@ -216,9 +216,7 @@ export function sessionProgressTools(
               (step) => step && typeof step.text === 'string' && step.status === 'completed'
             )
           )
-            throw new Error(
-              'A plan update sharing the finalization round must record verified completed steps.'
-            );
+            throw new Error('与最终化同一回合的计划更新必须记录已验证的已完成步骤。');
           currentPlan = planSteps.parse(parsed.steps);
         }
         const indexes = input['completedStepIndexes'] as number[] | undefined;
@@ -228,15 +226,13 @@ export function sessionProgressTools(
             !currentPlan ||
             indexes.some((index) => index >= currentPlan!.length))
         )
-          throw new Error(
-            'completedStepIndexes must reference verified steps in the current plan.'
-          );
+          throw new Error('completedStepIndexes 必须引用当前计划中已验证的步骤。');
         const steps = currentPlan?.map((step, index) =>
           indexes?.includes(index) ? { ...step, status: 'completed' } : step
         );
         if (input['status'] === 'completed' && steps?.some((step) => step.status !== 'completed'))
           throw new Error(
-            'Complete and verify the remaining plan steps before finalizing. If the user explicitly deferred those steps, update the plan to the current requested scope and preserve the deferred work in your final reply without marking it completed. Otherwise use blocked for concrete unresolved work.'
+            '最终化前请完成并验证剩余计划步骤。如果用户明确推迟了这些步骤，请把计划更新为当前请求的范围，并在最终回复中保留被推迟的工作而不将其标记为已完成。否则对确实未解决的阻塞工作使用 blocked。'
           );
         let summary = input['summary'];
         if (input['reuseCheckpointReply'] === true) {

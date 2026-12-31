@@ -121,7 +121,7 @@ export class InMemoryInstalledMcpStore implements InstalledMcpStore {
   }
   async listRecoverable(at: string): Promise<{ tenantId: string; id: string }[]> {
     const boundary = Date.parse(at);
-    if (!Number.isFinite(boundary)) throw new Error('Invalid MCP recovery boundary');
+    if (!Number.isFinite(boundary)) throw new Error('无效的 MCP 恢复边界');
     const rows: { tenantId: string; id: string }[] = [];
     for (const [tenantId, state] of this.states)
       for (const binding of state.bindings)

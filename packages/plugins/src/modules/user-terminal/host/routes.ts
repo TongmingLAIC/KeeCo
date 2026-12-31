@@ -15,8 +15,7 @@ export function registerUserTerminalRoutes(
 ) {
   const actor = (request: FastifyRequest): TerminalActor => {
     const current = actorFor(request);
-    if (!current?.ownerId)
-      throw Object.assign(new Error('Local owner required'), { statusCode: 401 });
+    if (!current?.ownerId) throw Object.assign(new Error('需要本地所有者'), { statusCode: 401 });
     return current;
   };
   const use =

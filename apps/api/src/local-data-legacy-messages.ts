@@ -59,7 +59,7 @@ export function legacyDataMessages(
       ? JSON.stringify(call.status === 'succeeded' ? call.result : call.error)
       : call.status === 'succeeded'
         ? result
-        : `tool failed: ${call.error?.code ?? call.status}${call.error?.message && call.error.message !== call.error.code ? `\n${call.error.message}` : ''}`;
+        : `工具失败：${call.error?.code ?? call.status}${call.error?.message && call.error.message !== call.error.code ? `\n${call.error.message}` : ''}`;
     if (message.content !== expected) throw invalid();
     let media: ReturnType<typeof toolMediaParts> = [];
     if (call.status === 'succeeded') {

@@ -166,7 +166,7 @@ export function registerTagsRoutes(app: FastifyInstance, options: TagsRoutesOpti
   app.post('/api/v1/tags', async (request, reply) => {
     try {
       const parsed = createSchema.safeParse(request.body);
-      if (!parsed.success) throw invalidTag('Tag payload is invalid.');
+      if (!parsed.success) throw invalidTag('标签载荷无效。');
       const body = parsed.data;
       const tag = await service.create(actorOf(options, request), {
         label: body.label,
@@ -191,9 +191,9 @@ export function registerTagsRoutes(app: FastifyInstance, options: TagsRoutesOpti
   app.post('/api/v1/tags/update', async (request, reply) => {
     const id = (request.query as Record<string, string | undefined>)['id'] ?? '';
     try {
-      if (id.trim() === '') throw invalidTag('Tag id is required.');
+      if (id.trim() === '') throw invalidTag('标签 ID 是必填项。');
       const parsed = updateSchema.safeParse(request.body);
-      if (!parsed.success) throw invalidTag('Tag payload is invalid.');
+      if (!parsed.success) throw invalidTag('标签载荷无效。');
       const body = parsed.data;
       const tag = await service.update(actorOf(options, request), id, {
         ...(body.i18n !== undefined ? { i18n: body.i18n } : {}),
@@ -218,7 +218,7 @@ export function registerTagsRoutes(app: FastifyInstance, options: TagsRoutesOpti
   app.post('/api/v1/tags/delete', async (request, reply) => {
     const id = (request.query as Record<string, string | undefined>)['id'] ?? '';
     try {
-      if (id.trim() === '') throw invalidTag('Tag id is required.');
+      if (id.trim() === '') throw invalidTag('标签 ID 是必填项。');
       await service.delete(actorOf(options, request), id);
       return reply.send({ id, status: 'deleted' });
     } catch (error) {

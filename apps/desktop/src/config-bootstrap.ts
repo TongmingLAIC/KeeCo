@@ -108,10 +108,7 @@ export function resolveDataRoot(input: {
 }): DataRootResolution {
   const chosen = input.argvValue ?? input.settingsValue ?? input.defaultRoot;
   if (!isAbsolute(chosen)) {
-    throw new DesktopBootstrapError(
-      'desktop_data_root_not_absolute',
-      'The data root must be an absolute path.'
-    );
+    throw new DesktopBootstrapError('desktop_data_root_not_absolute', '数据根目录必须是绝对路径。');
   }
   return { path: chosen, custom: chosen !== input.defaultRoot };
 }
@@ -217,12 +214,7 @@ export async function allocateLoopbackPort(): Promise<number> {
       const address = server.address();
       server.close(() => {
         if (address === null || typeof address === 'string') {
-          reject(
-            new DesktopBootstrapError(
-              'desktop_port_unavailable',
-              'Could not allocate a loopback port.'
-            )
-          );
+          reject(new DesktopBootstrapError('desktop_port_unavailable', '无法分配回环端口。'));
           return;
         }
         resolve(address.port);
@@ -265,27 +257,21 @@ export function summarizeDesktopConfig(text: string): DesktopConfigSummary {
   if (host === undefined || portText === undefined || localOrigin === undefined) {
     throw new DesktopBootstrapError(
       'desktop_config_invalid',
-      'config.yaml must define server.host, server.port and identity.localOrigin in the generated shape.'
+      'config.yaml 必须按生成的格式定义 server.host、server.port 与 identity.localOrigin。'
     );
   }
   if (host !== '127.0.0.1') {
-    throw new DesktopBootstrapError(
-      'desktop_config_invalid',
-      'The desktop backend must bind 127.0.0.1 only.'
-    );
+    throw new DesktopBootstrapError('desktop_config_invalid', '桌面后端只能绑定 127.0.0.1。');
   }
   const port = Number(portText);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new DesktopBootstrapError(
-      'desktop_config_invalid',
-      'server.port is not a valid TCP port.'
-    );
+    throw new DesktopBootstrapError('desktop_config_invalid', 'server.port 不是有效的 TCP 端口。');
   }
   const expectedOrigin = `http://127.0.0.1:${port}`;
   if (localOrigin !== expectedOrigin) {
     throw new DesktopBootstrapError(
       'desktop_config_mismatch',
-      `identity.localOrigin must equal ${expectedOrigin}; edit or delete config.yaml, then restart.`
+      `identity.localOrigin 必须等于 ${expectedOrigin}；请编辑或删除 config.yaml 后重启。`
     );
   }
   return { host, port, localOrigin };
@@ -311,10 +297,7 @@ export async function prepareDesktopConfig(input: {
   const existing = await readFile(input.layout.configPath, 'utf8').catch(
     (error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return null;
-      throw new DesktopBootstrapError(
-        'desktop_config_invalid',
-        'The existing configuration cannot be read.'
-      );
+      throw new DesktopBootstrapError('desktop_config_invalid', '无法读取现有配置。');
     }
   );
   if (existing !== null) {
@@ -436,13 +419,13 @@ function readValue(
 ): string {
   if (inlineValue !== null) {
     if (inlineValue === '') {
-      throw new DesktopBootstrapError('desktop_arg_invalid', `${flag} requires a value.`);
+      throw new DesktopBootstrapError('desktop_arg_invalid', `${flag} 需要一个值。`);
     }
     return inlineValue;
   }
   const next = argv[index + 1];
   if (next === undefined || next.startsWith('--')) {
-    throw new DesktopBootstrapError('desktop_arg_invalid', `${flag} requires a value.`);
+    throw new DesktopBootstrapError('desktop_arg_invalid', `${flag} 需要一个值。`);
   }
   return next;
 }
@@ -450,7 +433,7 @@ function readValue(
 function readPositiveInt(value: string, flag: string): number {
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed <= 0) {
-    throw new DesktopBootstrapError('desktop_arg_invalid', `${flag} must be a positive integer.`);
+    throw new DesktopBootstrapError('desktop_arg_invalid', `${flag} 必须是正整数。`);
   }
   return parsed;
 }

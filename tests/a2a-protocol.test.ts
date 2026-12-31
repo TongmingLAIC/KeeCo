@@ -516,7 +516,7 @@ describe('P25b inbound: card endpoint', () => {
       expect(res.status).toBe(403);
       const body = (await res.json()) as { error: { code: number; message: string } };
       expect(body.error.code).toBe(-32091);
-      expect(body.error.message).toBe('request forbidden');
+      expect(body.error.message).toBe('请求被禁止');
       expect(JSON.stringify(body)).not.toContain('synthetic-secret');
       expect(JSON.stringify(body)).not.toContain('policy lookup');
     } finally {

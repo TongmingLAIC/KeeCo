@@ -205,7 +205,7 @@ export async function localDataGateway(
       return direct(input);
     request.signal.throwIfAborted();
     const windowMs = Math.ceil(retry.refusedInferenceUntil - performance.now());
-    if (windowMs <= 0) throw new DOMException('Inference window exceeded', 'TimeoutError');
+    if (windowMs <= 0) throw new DOMException('超出推理窗口', 'TimeoutError');
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(windowMs)]);
     // Route fallback and refusal recovery share one limit. Only dispatch is
     // repeatable: the consumer owns the first response and any read failure.

@@ -85,7 +85,7 @@ export async function migrateChannelAccounts(
             )
           ).toString('utf8') !== identity
         )
-          throw new Error('Conflicting application account history.');
+          throw new Error('应用账户历史冲突。');
         return account;
       };
       const routes = await db.query<MigrationRow>(

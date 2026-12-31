@@ -112,7 +112,7 @@ describe('AcpAdmissionAuthority (host-minted, protocol-stream-unforgeable handle
     });
     authority.mint({ subject: SUBJECT });
     authority.mint({ subject: SUBJECT });
-    expect(() => authority.mint({ subject: SUBJECT })).toThrow(/live grant bound/);
+    expect(() => authority.mint({ subject: SUBJECT })).toThrow(/活跃授权上限/);
     clock += 5_001;
     expect(authority.sweep()).toBe(2);
     expect(() => authority.mint({ subject: SUBJECT })).not.toThrow();
@@ -152,7 +152,7 @@ describe('AcpAdmissionAuthority (host-minted, protocol-stream-unforgeable handle
 
   it('rejects ttlMs values that overflow Date into an immortal Invalid Date', () => {
     const authority = new AcpAdmissionAuthority({ now: () => new Date(1_700_000_000_000) });
-    expect(() => authority.mint({ subject: SUBJECT, ttlMs: 1e16 })).toThrow(/expiration/i);
+    expect(() => authority.mint({ subject: SUBJECT, ttlMs: 1e16 })).toThrow(/过期/);
   });
 
   it('rejects invalid constructor options instead of silently disabling bounds', () => {

@@ -268,7 +268,7 @@ export class BrowserHumanPort implements ControlExecutor, TransformLookup {
     const resource = await this.deps.store.getResource(resourceId);
     if (!resource)
       return {
-        refused: { code: 'resource_unknown', message: `no resource ${resourceId}` }
+        refused: { code: 'resource_unknown', message: `没有资源 ${resourceId}` }
       };
     const activation = await this.deps.store.currentActivation(resourceId);
     if (!activation)
@@ -316,5 +316,5 @@ function driverRefusal(error: unknown): { code: string; message: string } {
 }
 
 function reasonFor(providerReason: string | undefined): string {
-  return providerReason ?? 'no live browser session for this resource';
+  return providerReason ?? '此资源没有实时浏览器会话';
 }

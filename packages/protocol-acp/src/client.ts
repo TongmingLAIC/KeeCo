@@ -229,7 +229,7 @@ export class AcpClientRole {
     if (config.trust === 'untrusted') {
       if (this.deps.host && this.deps.host.isolation === 'os-isolated') return this.deps.host;
       throw new Error(
-        'acp client role: refusing UNTRUSTED external agent connection — no P07 OS-isolation host port is wired (cleared env or same-user subprocesses are not a security boundary)'
+        'acp 客户端角色：拒绝连接不受信任的外部 Agent——未接入 P07 操作系统隔离宿主端口（清空环境变量或同用户子进程不是安全边界）'
       );
     }
     if (this.deps.host) {
@@ -237,12 +237,12 @@ export class AcpClientRole {
         this.deps.host.isolation !== 'first-party-trusted' &&
         this.deps.host.isolation !== 'os-isolated'
       )
-        throw new Error('acp client role: host port reports an unknown isolation class');
+        throw new Error('acp 客户端角色：宿主端口报告了未知的隔离类别');
       return this.deps.host;
     }
     if (this.deps.config.allowFirstPartyTrustedHost !== true)
       throw new Error(
-        'acp client role: no agent host port provided and allowFirstPartyTrustedHost is not enabled; refusing to spawn'
+        'acp 客户端角色：未提供 Agent 宿主端口且未启用 allowFirstPartyTrustedHost；拒绝启动'
       );
     return {
       isolation: 'first-party-trusted',
@@ -275,7 +275,7 @@ export class AcpClientRole {
     peerId: string;
     principal: AcpTransportPrincipal;
   }): Promise<AcpClientConnection> {
-    if (this.closed) throw new Error('acp client role: admission is closed');
+    if (this.closed) throw new Error('acp 客户端角色：准入已关闭');
     let decision;
     try {
       decision = await this.deps.authorization.authorize(input.principal, {
@@ -283,14 +283,12 @@ export class AcpClientRole {
         peerId: input.peerId
       });
     } catch {
-      throw new Error('acp client role: authorization dependency failed (fail closed)');
+      throw new Error('acp 客户端角色：授权依赖失败（按失败关闭处理）');
     }
-    if (!decision.allowed)
-      throw new Error(`acp client role: outbound connect to ${input.peerId} forbidden by policy`);
+    if (!decision.allowed) throw new Error(`acp 客户端角色：策略禁止对外连接到 ${input.peerId}`);
     const config = await this.deps.registry.get(input.peerId);
-    if (!config)
-      throw new Error(`acp client role: unknown or unapproved external agent ${input.peerId}`);
-    if (this.closed) throw new Error('acp client role: admission is closed');
+    if (!config) throw new Error(`acp 客户端角色：未知或未批准的外部 Agent ${input.peerId}`);
+    if (this.closed) throw new Error('acp 客户端角色：准入已关闭');
     const host = this.resolveHost(config);
     const scope: AcpScope = {
       tenantId: input.principal.tenantId,
@@ -314,7 +312,7 @@ export class AcpClientRole {
         connectionId: record.connectionId,
         now: this.now()
       });
-      throw new Error('acp client role: admission is closed');
+      throw new Error('acp 客户端角色：准入已关闭');
     }
     let child: AcpChildProcess;
     try {
@@ -348,7 +346,7 @@ export class AcpClientRole {
         role: 'client',
         reason: 'role-close-during-spawn'
       });
-      throw new Error('acp client role: admission is closed');
+      throw new Error('acp 客户端角色：准入已关闭');
     }
     const connection = new AcpClientConnection(
       this,
@@ -361,7 +359,7 @@ export class AcpClientRole {
     this.connections.add(connection);
     if (this.closed) {
       await connection.close('role-close');
-      throw new Error('acp client role: admission is closed');
+      throw new Error('acp 客户端角色：准入已关闭');
     }
     this.deps.observe?.observe({
       kind: 'connection-open',
@@ -396,8 +394,7 @@ export class AcpClientRole {
       kind: 'outbound-config-read',
       peerId: input.peerId
     });
-    if (!decision.allowed)
-      throw new RequestError(ACP_ERROR.FORBIDDEN, 'ACP configuration access denied');
+    if (!decision.allowed) throw new RequestError(ACP_ERROR.FORBIDDEN, 'ACP 配置访问被拒绝');
     const session = await this.deps.protocolStore.findSession({
       role: 'client',
       peerId: input.peerId,
@@ -409,7 +406,7 @@ export class AcpClientRole {
         ownerSubjectId: input.principal.id
       }
     });
-    if (!session) throw new Error('Unknown ACP session');
+    if (!session) throw new Error('未知的 ACP 会话');
     const events = await this.deps.protocolStore.listConfiguration(session.sessionKey);
     const last = events.findLast((e) => e.kind === 'observed');
     const unconfirmed = events.filter(
@@ -445,8 +442,7 @@ export class AcpClientRole {
         turnId: turn.turnId,
         state: 'unknown',
         unknownReason: 'process-exit',
-        failureDetail:
-          'host process restarted; remote outcome unknown and deliberately not re-sent',
+        failureDetail: '宿主进程已重启；远端结果未知且刻意不重发',
         now: this.now()
       });
       markedUnknown += 1;
@@ -537,7 +533,7 @@ export class AcpClientConnection {
       this.childExit = exit;
       if (!this.markedClosed) void this.onTransportLost(`child-exit:${exit.code ?? exit.signal}`);
     });
-    if (this.markedClosed) throw new Error('acp client connection: closed during spawn');
+    if (this.markedClosed) throw new Error('acp 客户端连接：在启动期间已关闭');
     const initializeMs =
       this.deps.config.initializeTimeoutMs ?? ACP_TRANSPORT_DEFAULTS.initializeTimeoutMs;
     const timeout = new AbortController();
@@ -546,7 +542,7 @@ export class AcpClientConnection {
     // $/cancel_request), so the deadline itself races and the catch below
     // tears the process tree down — the handshake can never hang forever.
     const deadline = new Promise<never>((_, reject) => {
-      const onAbort = () => reject(new Error(`initialize timed out after ${initializeMs}ms`));
+      const onAbort = () => reject(new Error(`initialize 在 ${initializeMs}ms 后超时`));
       if (timeout.signal.aborted) onAbort();
       else timeout.signal.addEventListener('abort', onAbort, { once: true });
     });
@@ -573,7 +569,7 @@ export class AcpClientConnection {
       ]);
       if (response.protocolVersion !== ACP_PROTOCOL_VERSION)
         throw new Error(
-          `external agent ${this.peer.peerId} speaks protocolVersion ${String(response.protocolVersion)}, expected ${ACP_PROTOCOL_VERSION}`
+          `外部 Agent ${this.peer.peerId} 使用 protocolVersion ${String(response.protocolVersion)}，期望 ${ACP_PROTOCOL_VERSION}`
         );
       this.canLoadSession = response.agentCapabilities?.loadSession === true;
       await this.deps.protocolStore.updateConnectionPeer({
@@ -589,7 +585,7 @@ export class AcpClientConnection {
       // Partial initialization failure: the process tree is torn down and
       // the connection fact is closed — no half-open state survives.
       await this.markClosed('initialize-failed');
-      throw error instanceof Error ? error : new Error(`acp handshake failed: ${String(error)}`);
+      throw error instanceof Error ? error : new Error(`acp 握手失败：${String(error)}`);
     }
     clearTimeout(timer);
   }
@@ -629,7 +625,7 @@ export class AcpClientConnection {
         app.onRequest(method, () => {
           throw new RequestError(
             RequestError.methodNotFound('').code,
-            `capability ${method} is not available on this host`,
+            `此宿主不提供能力 ${method}`,
             { reason: 'capability-not-integrated', integration }
           );
         });
@@ -656,26 +652,21 @@ export class AcpClientConnection {
   }> {
     const provider = this.deps.workspace;
     if (!provider)
-      throw new RequestError(
-        RequestError.methodNotFound('').code,
-        'workspace capabilities are not available on this host',
-        { reason: 'capability-not-integrated', integration: 'P07' }
-      );
+      throw new RequestError(RequestError.methodNotFound('').code, '此宿主不提供工作区能力', {
+        reason: 'capability-not-integrated',
+        integration: 'P07'
+      });
     const session = this.sessions.get(sessionId);
     if (!session)
       throw RequestError.invalidParams(
         { field: 'sessionId' },
-        `unknown session ${JSON.stringify(sessionId)}`
+        `未知会话 ${JSON.stringify(sessionId)}`
       );
     const turnId = session.activeTurnId;
     if (turnId === null)
-      throw new RequestError(
-        ACP_ERROR.FORBIDDEN,
-        'no open turn on this session; workspace capabilities are granted per turn',
-        {
-          reason: 'no-active-turn'
-        }
-      );
+      throw new RequestError(ACP_ERROR.FORBIDDEN, '此会话没有进行中的回合；工作区能力按回合授予', {
+        reason: 'no-active-turn'
+      });
     let bundle = this.workspaceTurns.get(turnId);
     if (!bundle) {
       const grant = await provider.grant({
@@ -686,7 +677,7 @@ export class AcpClientConnection {
         cwd: session.cwd
       });
       if (!grant)
-        throw new RequestError(ACP_ERROR.FORBIDDEN, 'workspace grant denied for this turn', {
+        throw new RequestError(ACP_ERROR.FORBIDDEN, '此回合的工作区授权被拒绝', {
           reason: 'workspace-grant-denied'
         });
       const built = workspaceFilesFromGrant(grant);
@@ -885,8 +876,8 @@ export class AcpClientConnection {
   }
 
   private async openSession(cwd: string, existingId?: string): Promise<{ sessionId: string }> {
-    if (!this.sdk) throw new Error('acp client connection: not connected');
-    if (!isAbsolutePath(cwd)) throw new Error(`cwd must be absolute, got ${JSON.stringify(cwd)}`);
+    if (!this.sdk) throw new Error('acp 客户端连接：尚未连接');
+    if (!isAbsolutePath(cwd)) throw new Error(`cwd 必须是绝对路径，实际为 ${JSON.stringify(cwd)}`);
     let decision;
     try {
       decision = await this.deps.authorization.authorize(this.principal, {
@@ -894,10 +885,10 @@ export class AcpClientConnection {
         peerId: this.peer.peerId
       });
     } catch {
-      throw new Error('acp client role: authorization dependency failed (fail closed)');
+      throw new Error('acp 客户端角色：授权依赖失败（按失败关闭处理）');
     }
     if (!decision.allowed)
-      throw new Error(`acp client role: outbound session on ${this.peer.peerId} forbidden`);
+      throw new Error(`acp 客户端角色：禁止在 ${this.peer.peerId} 上发起出站会话`);
     const response = existingId
       ? {
           ...(await this.sdk.agent.request(methods.agent.session.load, {
@@ -928,7 +919,7 @@ export class AcpClientConnection {
       mcpServerNames: [],
       now: this.now()
     });
-    if (outcome.outcome === 'exists') throw new Error('acp client: session id collision from peer');
+    if (outcome.outcome === 'exists') throw new Error('acp 客户端：对端返回的会话 ID 冲突');
     this.sessions.set(response.sessionId, {
       configOptions: [],
       configRevision: 0,
@@ -956,13 +947,12 @@ export class AcpClientConnection {
     write: boolean
   ): Promise<OutboundSessionState> {
     const session = this.sessions.get(sessionId);
-    if (!session) throw new Error('Unknown ACP session');
+    if (!session) throw new Error('未知的 ACP 会话');
     const decision = await this.deps.authorization.authorize(this.principal, {
       kind: write ? 'outbound-config-write' : 'outbound-config-read',
       peerId: this.peer.peerId
     });
-    if (!decision.allowed)
-      throw new RequestError(ACP_ERROR.FORBIDDEN, 'ACP configuration access denied');
+    if (!decision.allowed) throw new RequestError(ACP_ERROR.FORBIDDEN, 'ACP 配置访问被拒绝');
     return session;
   }
 
@@ -1010,10 +1000,9 @@ export class AcpClientConnection {
     value: string
   ): Promise<AcpConfigurationEvent> {
     const session = this.sessions.get(sessionId);
-    if (!session || this.markedClosed || !this.sdk)
-      throw new Error('ACP configuration unavailable');
+    if (!session || this.markedClosed || !this.sdk) throw new Error('ACP 配置不可用');
     if (session.configBusy)
-      throw new RequestError(ACP_ERROR.SESSION_BUSY, 'ACP configuration change in progress');
+      throw new RequestError(ACP_ERROR.SESSION_BUSY, 'ACP 配置变更正在进行中');
     session.configBusy = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const cancelled = new AbortController();
@@ -1021,10 +1010,10 @@ export class AcpClientConnection {
     this.closeSignal.signal.addEventListener('abort', onClose, { once: true });
     try {
       await this.authorizeConfiguration(sessionId, true);
-      if (this.markedClosed || !this.sdk) throw new Error('ACP configuration unavailable');
+      if (this.markedClosed || !this.sdk) throw new Error('ACP 配置不可用');
       const option = session.configOptions.find((o) => o.id === configId);
       if (!session.configKnown || !option || !option.options.some((o) => o.value === value))
-        throw RequestError.invalidParams({}, 'Unsupported ACP configuration value');
+        throw RequestError.invalidParams({}, '不支持的 ACP 配置值');
       const revision = session.configRevision;
       const requestId = newEntityId();
       const base = {
@@ -1106,13 +1095,12 @@ export class AcpClientConnection {
     promptText: string;
     cancellationSignal?: AbortSignal;
   }): Promise<AcpOutboundTurn> {
-    if (!this.sdk) throw new Error('acp client connection: not connected');
-    if (input.turnKey.length === 0)
-      throw new Error('turnKey is required (business idempotency id)');
+    if (!this.sdk) throw new Error('acp 客户端连接：尚未连接');
+    if (input.turnKey.length === 0) throw new Error('turnKey 为必填项（业务幂等 ID）');
     const session = this.sessions.get(input.sessionId);
-    if (!session) throw new Error(`unknown outbound session ${input.sessionId}`);
+    if (!session) throw new Error(`未知的出站会话 ${input.sessionId}`);
     const stored = await this.deps.protocolStore.getSession(session.sessionKey);
-    if (!stored) throw new Error(`unknown outbound session ${input.sessionId}`);
+    if (!stored) throw new Error(`未知的出站会话 ${input.sessionId}`);
     let decision;
     try {
       decision = await this.deps.authorization.authorize(this.principal, {
@@ -1120,10 +1108,10 @@ export class AcpClientConnection {
         peerId: this.peer.peerId
       });
     } catch {
-      throw new Error('acp client role: authorization dependency failed (fail closed)');
+      throw new Error('acp 客户端角色：授权依赖失败（按失败关闭处理）');
     }
     if (!decision.allowed)
-      throw new Error(`acp client role: outbound prompt on ${this.peer.peerId} forbidden`);
+      throw new Error(`acp 客户端角色：禁止在 ${this.peer.peerId} 上发起出站提示`);
     const digest = outboundTurnDigest({
       peerId: this.peer.peerId,
       promptText: input.promptText,
@@ -1135,9 +1123,7 @@ export class AcpClientConnection {
     });
     if (existing) {
       if (existing.promptDigest !== digest)
-        throw new Error(
-          `turnKey ${input.turnKey} was already accepted with a different prompt digest (conflict)`
-        );
+        throw new Error(`turnKey ${input.turnKey} 已被接受但提示摘要不同（冲突）`);
       return {
         turnId: existing.turnId,
         turnSeq: existing.turnSeq,
@@ -1146,7 +1132,7 @@ export class AcpClientConnection {
         result: this.awaitTurnResult(existing)
       };
     }
-    if (this.markedClosed || !this.sdk) throw new Error('acp client connection: not connected');
+    if (this.markedClosed || !this.sdk) throw new Error('acp 客户端连接：尚未连接');
     const claim = await this.deps.protocolStore.claimTurn({
       sessionKey: session.sessionKey,
       scope: {
@@ -1163,10 +1149,10 @@ export class AcpClientConnection {
       now: this.now()
     });
     if (claim.outcome === 'missing' || claim.outcome === 'scope-mismatch')
-      throw new Error(`unknown outbound session ${input.sessionId}`);
+      throw new Error(`未知的出站会话 ${input.sessionId}`);
     if (claim.outcome === 'busy')
       throw new Error(
-        `session ${input.sessionId} already has an open turn (${claim.openTurn.idempotencyKey})`
+        `会话 ${input.sessionId} 已有进行中的回合（${claim.openTurn.idempotencyKey}）`
       );
     const turn = claim.record;
     session.activeTurnId = turn.turnId;
@@ -1174,7 +1160,7 @@ export class AcpClientConnection {
       turnId: turn.turnId,
       now: this.now()
     });
-    if (send.outcome === 'missing') throw new Error('turn vanished before send claim');
+    if (send.outcome === 'missing') throw new Error('回合在发送认领前消失');
     if (send.outcome === 'already-sent') {
       // Another replica won the send claim: wait for the authoritative record.
       return {
@@ -1203,8 +1189,8 @@ export class AcpClientConnection {
   ): Promise<{ stopReason: AcpStopReason; outputText: string }> {
     const sdk = this.sdk;
     if (!sdk) {
-      await this.markTurnUnknown(turn, 'process-exit', 'connection closed before send');
-      throw new Error('acp client connection: not connected');
+      await this.markTurnUnknown(turn, 'process-exit', '连接在发送前已关闭');
+      throw new Error('acp 客户端连接：尚未连接');
     }
     session.assistantText = '';
     session.assistantBytes = 0;
@@ -1229,7 +1215,7 @@ export class AcpClientConnection {
       const escalate = () => {
         setTimeout(() => {
           if (!settled)
-            reject(new Error(`acp turn timed out after ${timeoutMs}ms (+${graceMs}ms grace)`));
+            reject(new Error(`acp 回合在 ${timeoutMs}ms 后超时（另加 ${graceMs}ms 宽限期）`));
         }, graceMs);
       };
       if (cancel.signal.aborted) escalate();
@@ -1277,11 +1263,7 @@ export class AcpClientConnection {
       clearTimeout(timer);
       if (session.activeTurnId === turn.turnId) session.activeTurnId = null;
       if (this.markedClosed) {
-        await this.markTurnUnknown(
-          turn,
-          await this.lossClass(),
-          `connection lost: ${errorText(error)}`
-        );
+        await this.markTurnUnknown(turn, await this.lossClass(), `连接丢失：${errorText(error)}`);
       } else if (timedOut) {
         // The deadline already waited out the grace window; if the peer
         // answered in that window the store says so, otherwise the outcome is
@@ -1293,7 +1275,7 @@ export class AcpClientConnection {
             outputText: settledNow.outputText ?? ''
           };
         }
-        await this.markTurnUnknown(turn, 'timeout', 'request timed out; remote outcome unknown');
+        await this.markTurnUnknown(turn, 'timeout', '请求超时；远端结果未知');
         await this.close('turn-timeout');
       } else {
         // Stream broke mid-turn with no terminal response: unknown outcome,
@@ -1329,15 +1311,13 @@ export class AcpClientConnection {
       const fresh = await this.deps.protocolStore.getTurn(turn.turnId);
       if (fresh && isTerminalTurnState(fresh.state)) {
         if (fresh.state === 'unknown')
-          throw new Error(
-            `turn ${turn.turnId} ended with unknown remote outcome (${fresh.unknownReason})`
-          );
+          throw new Error(`回合 ${turn.turnId} 以未知远端结果结束（${fresh.unknownReason}）`);
         return { stopReason: fresh.stopReason ?? 'refusal', outputText: fresh.outputText ?? '' };
       }
       try {
         await sleep(25, this.closeSignal.signal);
       } catch {
-        throw new Error('connection closed while awaiting turn result');
+        throw new Error('等待回合结果时连接已关闭');
       }
     }
   }
@@ -1455,7 +1435,7 @@ export class AcpClientConnection {
             options: normalized.options
           }),
           new Promise<never>((_, reject) => {
-            const onLost = () => reject(new Error('permission decision overtaken by close'));
+            const onLost = () => reject(new Error('关闭先于权限决策完成'));
             if (this.closeSignal.signal.aborted || signal.aborted) onLost();
             else {
               this.closeSignal.signal.addEventListener('abort', onLost, { once: true });
@@ -1525,7 +1505,7 @@ export class AcpClientConnection {
       if (!session.activeTurnId) continue;
       const turn = await this.deps.protocolStore.getTurn(session.activeTurnId);
       if (turn && !isTerminalTurnState(turn.state))
-        await this.markTurnUnknown(turn, lossClass, `transport lost: ${reason}`);
+        await this.markTurnUnknown(turn, lossClass, `传输丢失：${reason}`);
       session.activeTurnId = null;
     }
     this.revokeAllWorkspaceTurns('transport-lost');
@@ -1545,7 +1525,7 @@ export class AcpClientConnection {
    */
   async close(reason: string): Promise<void> {
     if (!this.markedClosed) {
-      this.closeSignal.abort(new Error(`closing: ${reason}`));
+      this.closeSignal.abort(new Error(`正在关闭：${reason}`));
     }
     await this.markClosed(reason);
   }
@@ -1554,7 +1534,7 @@ export class AcpClientConnection {
     if (this.closingPromise) return this.closingPromise;
     this.markedClosed = true;
     this.closingPromise = (async () => {
-      this.closeSignal.abort(new Error(`closed: ${reason}`));
+      this.closeSignal.abort(new Error(`已关闭：${reason}`));
       this.endQueues();
       this.revokeAllWorkspaceTurns('connection-closed');
       try {

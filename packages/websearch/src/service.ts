@@ -97,7 +97,7 @@ export class WebSearchService {
       this.timeoutMs < 1 ||
       this.timeoutMs > 30000
     )
-      throw new Error('invalid WebSearch capacity');
+      throw new Error('无效的 WebSearch 容量');
   }
   private store(): ProviderStore {
     if (!this.options.store) throw new WebSearchError('unavailable');

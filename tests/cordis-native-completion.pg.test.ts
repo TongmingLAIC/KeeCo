@@ -426,7 +426,7 @@ suite('generic Cordis installation business and management closure', () => {
     });
     expect(await s.target.execute(await s.command(item.id, 'unknown', {}))).toMatchObject({
       outcome: 'external-unknown',
-      error: { message: 'Native tool did not confirm its external outcome.' }
+      error: { message: '原生工具未确认其外部结果。' }
     });
   });
 });

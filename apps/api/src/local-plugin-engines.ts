@@ -115,7 +115,7 @@ export function createLocalPluginEngines(host: LocalPluginEngineHost): PluginEng
   const sessions = runtime.context.personalLocalSessions;
   return new PluginEngineHost({
     evidenceDirectory: join(host.dataRoot, 'application-engine-evidence'),
-    onError: (error) => host.log.warn({ code: pluginHostErrorCode(error) }, 'plugin engine failed'),
+    onError: (error) => host.log.warn({ code: pluginHostErrorCode(error) }, '插件引擎失败'),
     withHost: async (input, registration, task) => {
       const p = input.invocation.principal;
       const owner = await owners.current();
@@ -480,7 +480,7 @@ export function createLocalPluginEngines(host: LocalPluginEngineHost): PluginEng
                 // transport reason, HTTP status); never credentials or narration.
                 ...(pluginHostErrorLogFields(error) as Record<string, unknown>)
               },
-              'plugin host port failed'
+              '插件宿主端口失败'
             ),
           model: async (request) => {
             const invocation = input.invocation;

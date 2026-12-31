@@ -103,7 +103,7 @@ function managementErrorOf(decision: Decision): ConnectionManagementError {
         decisionStatus('unavailable')
       );
     case 'allow':
-      throw new Error('allow decision rendered as an error');
+      throw new Error('allow 决定被错误地渲染为错误');
   }
 }
 

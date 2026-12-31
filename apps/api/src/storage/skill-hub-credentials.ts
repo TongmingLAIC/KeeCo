@@ -58,8 +58,7 @@ export function createSkillHubCredentialReader(
     resolveApiKey: async (sourceKey: string) => {
       const sealed = await sealedCredential(engine, tenantId, sourceKey);
       if (sealed === null) return null;
-      if (!secretsBox)
-        throw unavailable('A hub credential exists but the secrets master key is not configured.');
+      if (!secretsBox) throw unavailable('存在 Hub 凭据，但未配置 secrets 主密钥。');
       return secretsBox.decrypt(sealed);
     }
   };

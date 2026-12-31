@@ -4,7 +4,7 @@
  */
 export function createClientIdempotencyKey(operation: string) {
   const scope = operation.trim();
-  if (!scope) throw new Error('Idempotency operation is required.');
+  if (!scope) throw new Error('幂等操作是必填项。');
   return `${scope}:${createClientRandomHex(16)}`;
 }
 

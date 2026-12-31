@@ -39,16 +39,15 @@ export class MeetingUIRegistry extends Service {
     super(ctx, 'meetingSurfaces');
   }
   register(ctx: Context, contribution: MeetingUIContribution) {
-    if (contribution.contractVersion !== 1) throw new Error('Unsupported meeting UI contract');
+    if (contribution.contractVersion !== 1) throw new Error('不支持的会议 UI 契约。');
     if (
       !contribution.pluginKey ||
       !/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(contribution.version)
     )
-      throw new Error('Meeting UI requires an explicit version');
+      throw new Error('会议 UI 需要显式版本。');
     if (this.entry?.pluginKey !== undefined && this.entry.pluginKey !== contribution.pluginKey)
-      throw new Error('Meeting UI already has an owner');
-    if (this.entry?.version === contribution.version)
-      throw new Error('Meeting UI version already registered');
+      throw new Error('会议 UI 已有归属者。');
+    if (this.entry?.version === contribution.version) throw new Error('会议 UI 版本已注册。');
     let active = true;
     let suspensions = 0;
     const leases = new Set<(beforeDeactivate?: boolean) => Promise<void>>();
@@ -106,7 +105,7 @@ export class MeetingUIRegistry extends Service {
         if (errors.length)
           throw new AggregateError(
             errors.map((result) => result.reason),
-            'Meeting UI cleanup failed'
+            '会议 UI 清理失败。'
           );
       };
     });

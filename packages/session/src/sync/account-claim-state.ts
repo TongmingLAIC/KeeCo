@@ -63,7 +63,7 @@ export function viewAccountClaimState(facts: AccountClaimStateFacts): AccountCla
   if (localDefaultId === '')
     throw new AccountClaimStateError(
       'account_claim_state_unavailable',
-      'A local default account id is required to render a claim view'
+      '渲染认领视图需要本地默认账户 ID'
     );
 
   const blockers: string[] = [];

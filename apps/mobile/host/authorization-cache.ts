@@ -63,7 +63,7 @@ export async function openMobileAuthorizationCache(
 ): Promise<MobileAuthorizationCache> {
   assertSqliteDriverShape(database);
   if (options.crypto === undefined || options.crypto === null) {
-    throw new TypeError('openMobileAuthorizationCache requires a native IdentityCryptoPort bridge');
+    throw new TypeError('openMobileAuthorizationCache 需要原生 IdentityCryptoPort 桥接');
   }
   assertIdentityCryptoShape(options.crypto);
   const store = await openSqliteDeviceAuthorizationStore(database, {

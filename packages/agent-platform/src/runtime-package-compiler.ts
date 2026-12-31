@@ -80,9 +80,7 @@ function validateCompilerInput(manifest: PackageManifest): void {
   if (manifest.spec.lifecycle.startupGraceSeconds < 1) problems.push('startupGraceSeconds');
   if (manifest.spec.lifecycle.stopDeadlineSeconds < 1) problems.push('stopDeadlineSeconds');
   if (problems.length > 0) {
-    throw new RuntimePackageInputError(
-      `runtime package CUE validation: invalid fields: ${problems.join(', ')}`
-    );
+    throw new RuntimePackageInputError(`运行时包 CUE 校验失败：无效字段：${problems.join(', ')}`);
   }
 }
 

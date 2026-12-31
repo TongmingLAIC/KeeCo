@@ -58,27 +58,25 @@ function resolve(platform: keyof typeof deviceOwners) {
     const entry = contribution(action, platform);
     if (!entry) continue;
     if (entry.kind === 'save') {
-      if (result.saves[entry.destination])
-        throw new Error('Duplicate attachment destination: ' + entry.destination);
+      if (result.saves[entry.destination]) throw new Error('重复的附件目标：' + entry.destination);
       result.saves[entry.destination] = action;
     } else if (entry.kind === 'reference') {
       if (!fileActions.has(action) || result.references.has(entry.scheme))
-        throw new Error('Invalid attachment reference: ' + entry.scheme);
+        throw new Error('无效的附件引用：' + entry.scheme);
       result.references.set(entry.scheme, { ...entry, action });
     } else if (entry.kind === 'batch') {
-      if (fileScopes[action] !== 'attachment')
-        throw new Error('Invalid attachment destination: ' + action);
+      if (fileScopes[action] !== 'attachment') throw new Error('无效的附件目标：' + action);
       if (result.batches[entry.destination])
-        throw new Error('Duplicate attachment destination: ' + entry.destination);
+        throw new Error('重复的附件目标：' + entry.destination);
       result.batches[entry.destination] = { ...entry, action };
     } else if (entry.kind === 'inbox') {
       // Only incoming-share actions can run automatically when a local composer is visible.
       if (result.inbox || fileScopes[action] !== 'incoming-share')
-        throw new Error('Invalid attachment inbox: ' + action);
+        throw new Error('无效的附件收件箱：' + action);
       result.inbox = { ...entry, action };
     } else {
       if (!fileActions.has(action) || fileScopes[action] === 'incoming-share')
-        throw new Error('Invalid attachment picker: ' + action);
+        throw new Error('无效的附件选择器：' + action);
       for (const source of Object.keys(entry.sources) as AttachmentSource[]) {
         const input = entry.sources[source]!;
         const { canImportCopy } = entry;
@@ -90,7 +88,7 @@ function resolve(platform: keyof typeof deviceOwners) {
             ...(canImportCopy ? { importCopy: true } : {})
           }).success
         )
-          throw new Error('Invalid attachment source: ' + source);
+          throw new Error('无效的附件来源：' + source);
         result.sources[source] = { kind: 'picker', action, input, canImportCopy };
       }
     }

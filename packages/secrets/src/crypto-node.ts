@@ -30,11 +30,11 @@ export const nodeSecretsCrypto: SecretsCrypto = {
     // trailing bits; strictness comes from the pattern check plus a
     // decode→encode round-trip comparison.
     if (text.length % 4 !== 0 || !BASE64_PATTERN.test(text)) {
-      throw new TypeError('base64 input is not canonical standard base64');
+      throw new TypeError('base64 输入不是规范的标准 base64');
     }
     const raw = Buffer.from(text, 'base64');
     if (raw.toString('base64') !== text) {
-      throw new TypeError('base64 input is not canonical standard base64');
+      throw new TypeError('base64 输入不是规范的标准 base64');
     }
     return new Uint8Array(raw);
   },

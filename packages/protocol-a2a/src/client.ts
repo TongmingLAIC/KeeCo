@@ -236,11 +236,9 @@ export function outboundDepthMetadata(
 ): Record<string, unknown> {
   const raw = input.depth ?? 1;
   if (!Number.isInteger(raw) || raw < 1 || raw > 64)
-    throw new Error(
-      `a2a outbound depth must be an integer in [1, 64], got ${JSON.stringify(input.depth)}`
-    );
+    throw new Error(`a2a 出站深度必须是 [1, 64] 内的整数，实际为 ${JSON.stringify(input.depth)}`);
   if (input.metadata !== undefined && A2A_DEPTH_METADATA_KEY in input.metadata)
-    throw new Error(`a2a outbound metadata may not set reserved key ${A2A_DEPTH_METADATA_KEY}`);
+    throw new Error(`a2a 出站 metadata 不得设置保留键 ${A2A_DEPTH_METADATA_KEY}`);
   return { ...(input.metadata ?? {}), [A2A_DEPTH_METADATA_KEY]: raw };
 }
 
@@ -297,12 +295,10 @@ export function guardedFetchFor(baseUrl: string, fallback: typeof fetch): typeof
     try {
       origin = new URL(raw).origin;
     } catch {
-      return Promise.reject(new Error(`A2A outbound blocked: unparseable request URL ${raw}`));
+      return Promise.reject(new Error(`A2A 出站被阻止：无法解析请求 URL ${raw}`));
     }
     if (origin !== allowed) {
-      return Promise.reject(
-        new Error(`A2A outbound blocked: ${origin} is not the approved peer origin ${allowed}`)
-      );
+      return Promise.reject(new Error(`A2A 出站被阻止：${origin} 不是已批准的对端来源 ${allowed}`));
     }
     return fallback(input, { ...init, redirect: 'error' });
   };
@@ -338,9 +334,9 @@ const PROVABLE_REFUSAL_CODES = new Set([-32601, -32602, -32005]);
 
 /** Stable public messages for provable refusals — never the peer's own text. */
 const REFUSAL_MESSAGES: Record<number, string> = {
-  [-32601]: 'method not supported by the peer',
-  [-32602]: 'request rejected as malformed by the peer',
-  [-32005]: 'peer does not support the requested content type'
+  [-32601]: '对端不支持此方法',
+  [-32602]: '对端以格式错误为由拒绝请求',
+  [-32005]: '对端不支持所请求的内容类型'
 };
 
 /**
@@ -379,13 +375,13 @@ export function classifySendFailure(error: unknown): FailureClassification {
       return {
         kind: 'refused',
         code: envelopeCode,
-        message: REFUSAL_MESSAGES[envelopeCode] ?? 'request refused by the peer'
+        message: REFUSAL_MESSAGES[envelopeCode] ?? '请求被对端拒绝'
       };
     }
     return {
       kind: 'unknown',
       reason: 'remote-error',
-      detail: `remote error envelope ${envelopeCode ?? 'unclassified'}`
+      detail: `远端错误信封 ${envelopeCode ?? '未分类'}`
     };
   }
   return { kind: 'unknown', reason: 'network', detail };
@@ -400,13 +396,11 @@ export function approvedCardClient(
   const iface = (card.supportedInterfaces ?? []).find(
     (candidate) => candidate.protocolBinding === 'JSONRPC'
   );
-  if (!iface) throw new Error(`approved card declares no JSONRPC interface`);
+  if (!iface) throw new Error(`已批准的卡片未声明 JSONRPC 接口`);
   const urlOrigin = new URL(iface.url).origin;
   const approvedOrigin = new URL(baseUrl).origin;
   if (urlOrigin !== approvedOrigin)
-    throw new Error(
-      `approved card points at ${urlOrigin}, outside the approved origin ${approvedOrigin}`
-    );
+    throw new Error(`已批准的卡片指向 ${urlOrigin}，超出已批准来源 ${approvedOrigin}`);
   const factory = new ClientFactory({
     transports: [new JsonRpcTransportFactory({ fetchImpl: guardedFetchFor(baseUrl, baseFetch) })]
   });
@@ -689,7 +683,7 @@ export class A2AOutboundService {
         scopeKey
       });
       if (inContext.length === 0)
-        throw new A2AOutboundNotOwnedError(`context ${contextId} on peer ${peerId}`);
+        throw new A2AOutboundNotOwnedError(`对端 ${peerId} 上的上下文 ${contextId}`);
       const client = await this.clientFor(peer, principal);
       const params: ListTasksRequest = {
         tenant: '',
@@ -774,7 +768,7 @@ export class A2AOutboundService {
       if (!decision || !decision.allowed)
         throw new A2AOutboundRefusedError(
           'cancel-remote-forbidden',
-          `Remote cancel on peer ${peerId} forbidden`
+          `禁止取消对端 ${peerId} 上的远端任务`
         );
       await this.requireOwnedRemoteTask(scopeKey, peerId, remoteTaskId);
       const client = await this.clientFor(peer, principal);
@@ -818,9 +812,7 @@ export class A2AOutboundService {
         scopeKey
       });
       if (!existing)
-        throw new A2AOutboundNotOwnedError(
-          `message ${messageId} to peer ${peerId} in this principal's scope`
-        );
+        throw new A2AOutboundNotOwnedError(`此主体作用域内发往对端 ${peerId} 的消息 ${messageId}`);
       if (existing.state === 'terminal') return existing;
 
       if (existing.remoteTaskId !== null) {
@@ -870,7 +862,7 @@ export class A2AOutboundService {
    */
   async close(): Promise<void> {
     this.closed = true;
-    this.abort.abort(new Error('a2a outbound service closed'));
+    this.abort.abort(new Error('a2a 出站服务已关闭'));
     if (this.active > 0) {
       await new Promise<void>((resolve) => {
         this.idleWaiters.push(resolve);
@@ -905,7 +897,7 @@ export class A2AOutboundService {
     if (!decision.allowed)
       throw new A2AOutboundRefusedError(
         `outbound-forbidden:${decision.code}`,
-        `Outbound send to peer ${input.peerId} forbidden: ${decision.message}`
+        `禁止向对端 ${input.peerId} 出站发送：${decision.message}`
       );
     const peer = await this.deps.peers.getPeer(input.peerId, {
       tenantId: input.principal.tenantId,
@@ -1087,7 +1079,7 @@ export class A2AOutboundService {
     } catch (error) {
       throw new A2AOutboundCredentialError(
         'outbound-credential-unavailable',
-        `peer ${peer.peerId} credential could not be resolved (${error instanceof Error ? error.name : 'Error'})`,
+        `无法解析对端 ${peer.peerId} 的凭据（${error instanceof Error ? error.name : 'Error'}）`,
         error
       );
     }
@@ -1220,7 +1212,7 @@ export class A2AOutboundService {
     if (!decision || !decision.allowed)
       throw new A2AOutboundRefusedError(
         'read-remote-forbidden',
-        `Remote read on peer ${peerId} forbidden`
+        `禁止读取对端 ${peerId} 上的远端任务`
       );
     return { peer, scopeKey: scopeKeyOf(principal) };
   }
@@ -1246,7 +1238,7 @@ export class A2AOutboundService {
         remoteTaskId: input.taskId
       });
       if (holders.length > 0 && !holders.some((intent) => intent.scopeKey === scopeKey)) {
-        throw new A2AOutboundNotOwnedError(`remote task ${input.taskId} on peer ${input.peerId}`);
+        throw new A2AOutboundNotOwnedError(`对端 ${input.peerId} 上的远端任务 ${input.taskId}`);
       }
     }
     if (input.contextId !== undefined) {
@@ -1255,7 +1247,7 @@ export class A2AOutboundService {
         contextId: input.contextId
       });
       if (holders.length > 0 && !holders.some((intent) => intent.scopeKey === scopeKey)) {
-        throw new A2AOutboundNotOwnedError(`context ${input.contextId} on peer ${input.peerId}`);
+        throw new A2AOutboundNotOwnedError(`对端 ${input.peerId} 上的上下文 ${input.contextId}`);
       }
     }
   }
@@ -1276,7 +1268,7 @@ export class A2AOutboundService {
       scopeKey
     });
     if (owned.length === 0)
-      throw new A2AOutboundNotOwnedError(`remote task ${remoteTaskId} on peer ${peerId}`);
+      throw new A2AOutboundNotOwnedError(`对端 ${peerId} 上的远端任务 ${remoteTaskId}`);
   }
 
   private async observeTaskUpdate(

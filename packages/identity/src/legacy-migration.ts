@@ -361,7 +361,7 @@ export async function migrateLegacyIdentity(
           password: 'forced-reset',
           roles: [],
           externalIdentities: bindingsByUser.get(dupe.id)?.length ?? 0,
-          reason: 'duplicate email'
+          reason: '邮箱重复'
         });
       }
     }

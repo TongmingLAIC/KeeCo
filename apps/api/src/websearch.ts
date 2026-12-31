@@ -29,7 +29,7 @@ function failure(reply: FastifyReply, error: unknown): FastifyReply {
       code: failure.code,
       message:
         failure.code === 'upstream_error' && failure.message === failure.code
-          ? 'upstream request failed'
+          ? '上游请求失败'
           : failure.message
     }
   });

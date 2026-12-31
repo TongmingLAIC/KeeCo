@@ -51,7 +51,7 @@ export class GraphEvaluationBudget {
         value < 1 ||
         value > GRAPH_EVALUATION_LIMITS[name as keyof GraphEvaluationLimits]
       )
-        throw new GraphEvaluationError('graph_evaluation_budget', 'invalid graph evaluation limit');
+        throw new GraphEvaluationError('graph_evaluation_budget', '无效的图求值上限');
   }
   visit(depth: number, bytes = 0): void {
     this.work++;
@@ -61,13 +61,13 @@ export class GraphEvaluationBudget {
       this.work > this.limits.maxWork ||
       this.bytes > this.limits.maxBytes
     )
-      throw new GraphEvaluationError('graph_evaluation_budget', 'graph evaluation limit exceeded');
+      throw new GraphEvaluationError('graph_evaluation_budget', '图求值上限已超出');
   }
 }
 
 export const graphNull = (): GraphValue => ({ kind: 'null' });
 const invalid = (): never => {
-  throw new GraphEvaluationError('graph_value_invalid', 'invalid graph value');
+  throw new GraphEvaluationError('graph_value_invalid', '无效的图值');
 };
 const numberPattern = /^(-?)(0|[1-9][0-9]*)(?:\.([0-9]+))?(?:[eE]([+-]?[0-9]+))?$/;
 export function graphNumber(token: string): GraphValue {
@@ -113,7 +113,7 @@ export function graphObject(entries: Iterable<readonly [string, GraphValue]>): G
   const fields: Record<string, GraphValue> = Object.create(null) as Record<string, GraphValue>;
   for (const [name, value] of entries) {
     if (Object.hasOwn(fields, name))
-      throw new GraphEvaluationError('graph_value_invalid', 'duplicate graph object field');
+      throw new GraphEvaluationError('graph_value_invalid', '重复的图对象字段');
     Object.defineProperty(fields, name, {
       value,
       enumerable: true,
@@ -131,7 +131,7 @@ export function parseGraphValue(
 ): GraphValue {
   const budget = new GraphEvaluationBudget(limits);
   if (utf8ByteLength(json) > budget.limits.maxBytes)
-    throw new GraphEvaluationError('graph_evaluation_budget', 'graph JSON exceeds byte limit');
+    throw new GraphEvaluationError('graph_evaluation_budget', '图 JSON 超出字节上限');
   // Preflight nesting before JSON.parse builds the tree or runs recursive revivers.
   let depth = 0,
     quoted = false,
@@ -220,7 +220,7 @@ export function encodeGraphValue(
       const items = graphDataProperty(item, 'items');
       if (!Array.isArray(items)) return invalid();
       if (items.length > budget.limits.maxWork)
-        throw new GraphEvaluationError('graph_evaluation_budget', 'graph array exceeds work limit');
+        throw new GraphEvaluationError('graph_evaluation_budget', '图数组超出工作量上限');
       return (
         text('[') +
         Array.from({ length: items.length }, (_, index) =>
@@ -248,7 +248,7 @@ export function encodeGraphValue(
   };
   const json = encode(value, 0);
   if (utf8ByteLength(json) > budget.limits.maxBytes)
-    throw new GraphEvaluationError('graph_evaluation_budget', 'graph JSON exceeds byte limit');
+    throw new GraphEvaluationError('graph_evaluation_budget', '图 JSON 超出字节上限');
   return json;
 }
 
@@ -285,7 +285,7 @@ export function chargeGraphValue(
       if (!Array.isArray(items)) return invalid();
       budget.visit(depth, items.length + 2);
       if (items.length > budget.limits.maxWork)
-        throw new GraphEvaluationError('graph_evaluation_budget', 'graph array exceeds work limit');
+        throw new GraphEvaluationError('graph_evaluation_budget', '图数组超出工作量上限');
       for (let index = 0; index < items.length; index++)
         chargeGraphValue(graphDataProperty(items, String(index)) as GraphValue, budget, depth + 1);
       return;
