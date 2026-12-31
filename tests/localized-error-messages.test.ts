@@ -437,9 +437,6 @@ import {
   SKILL_IDS
 } from './execution-binding/fixtures.js';
 import {
-  HarnessHost,
-  HarnessOperationError,
-  HarnessErrorCode,
   LifecycleCoordinator,
   assertRuntimeTransition,
   classifyConfigChange,
@@ -455,16 +452,9 @@ import {
   sealPortablePackage,
   portablePackageFiles,
   preparePackageRuntime,
-  harnessHostPeers,
-  type GenerationSpec,
   type ControlGate,
-  type OperationContext,
   type ManagementRequest,
   type ManagementOutcome,
-  type ArchiveReader,
-  type ArchiveEntry,
-  type PackageDescriptor,
-  type InstalledContent,
   type PackageApproval
 } from '@keeco/harness';
 import {
@@ -474,9 +464,7 @@ import {
   expandAssistantStream,
   LlmError,
   LlmRuntime,
-  LlmAdapter,
-  type TimedStreamChunk,
-  type AssistantStreamRecord
+  LlmAdapter
 } from '@keeco/harness/runtime/models';
 import {
   SystemPrompt,
@@ -507,17 +495,16 @@ import {
   translateProtocolResult,
   validateVideoInput,
   videoTaskPath,
-  parseVideoObservation,
-  ProviderHttpError
+  parseVideoObservation
 } from '@keeco/model-adapters';
 import { prepareMultimodalEmbeddingRequest } from '../packages/model-adapters/src/providers/multimodal-embeddings.js';
 import { parseDesktopArgs, DesktopBootstrapError } from '../apps/desktop/src/config-bootstrap.js';
-import { OsKeyVault, VaultError, type SafeStorageLike } from '../apps/desktop/src/vault.js';
+import { OsKeyVault, type SafeStorageLike } from '../apps/desktop/src/vault.js';
 import { runPackageProcess } from '../packages/harness/src/package-process.js';
 import { mountAccountProvider, readDisabledConnectionModules } from '@keeco/connections';
 import { GraphWaitInteractions } from '@keeco/execution-plane';
 import { create as createTar } from 'tar';
-import { mkdir, readdir, stat, symlink } from 'node:fs/promises';
+import { mkdir, symlink } from 'node:fs/promises';
 import { preparedGeneration, stubResolver } from './fixtures/dsh-run-path/helpers.js';
 import { baseNode } from './helpers/graph-driver-fixtures.js';
 
