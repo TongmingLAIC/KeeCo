@@ -624,7 +624,7 @@ describe('delegation authority fence (R09 over EC-05c)', () => {
       now: () => new Date(nowMs)
     });
     await expect(service.receiveOrder('tenant-a', identity(), payload())).rejects.toThrow(
-      /exceeds the safe integer range/
+      /超出安全整数范围/
     );
     expect(exec.state.submits).toBe(0);
   });

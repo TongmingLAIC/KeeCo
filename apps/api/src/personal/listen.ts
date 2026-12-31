@@ -22,7 +22,7 @@ export async function openListener(d: AccountRoutesScope) {
   if (originPort !== 0 && config.server?.port !== undefined && config.server.port !== originPort) {
     await app.close();
     throw new Error(
-      `local_origin_port_mismatch: identity.localOrigin 端口 ${originPort} 与 server.port ${config.server.port} 不一致——本地宿主拒绝 to serve one origin while advertising another`
+      `local_origin_port_mismatch: identity.localOrigin 端口 ${originPort} 与 server.port ${config.server.port} 不一致——本地宿主拒绝在实际服务来源与对外宣告来源不一致时继续运行`
     );
   }
   await app.listen({ host: '127.0.0.1', port: originPort });

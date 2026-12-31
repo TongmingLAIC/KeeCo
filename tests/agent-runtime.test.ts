@@ -195,7 +195,7 @@ describe('domain rules', () => {
     expect(validateToolArguments(schema, { text: 'hi' })).toBeNull();
     expect(validateToolArguments(schema, { text: 'hi', count: 3 })).toBeNull();
     expect(validateToolArguments(schema, { text: 'hi', extra: true })).toBeNull();
-    expect(validateToolArguments(schema, { count: 3 })).toContain('required');
+    expect(validateToolArguments(schema, { count: 3 })).toContain('必填');
     expect(validateToolArguments(schema, { text: 42 })).toContain('text');
     expect(validateToolArguments(schema, { text: 'hi', count: 'many' })).toContain('count');
     expect(validateToolArguments(schema, { text: 'hi', count: 'many' })).toContain(
@@ -226,20 +226,20 @@ describe('domain rules', () => {
   it('enforces additionalProperties: false without properties and ignores Object.prototype keys', () => {
     expect(
       validateToolArguments({ type: 'object', additionalProperties: false }, { unexpected: 1 })
-    ).toContain('not an allowed property');
+    ).toContain('不是允许的属性');
     expect(validateToolArguments({ type: 'object', additionalProperties: false }, {})).toBeNull();
     expect(
       validateToolArguments(
         { type: 'object', properties: { text: { type: 'string' } }, additionalProperties: false },
         { text: 'hi', toString: 'evil' }
       )
-    ).toContain('arguments.toString is not an allowed property');
+    ).toContain('arguments.toString 不是允许的属性');
     expect(
       validateToolArguments(
         { type: 'object', properties: { toString: { type: 'string' } }, required: ['toString'] },
         {}
       )
-    ).toContain('arguments.toString is required');
+    ).toContain('arguments.toString 为必填项');
   });
 });
 

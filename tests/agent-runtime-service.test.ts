@@ -734,7 +734,7 @@ function serviceContract(
           run.driverState.transcript.some(
             (entry) =>
               entry.role === 'tool' &&
-              entry.content.includes('arguments.text must be string (got integer)')
+              entry.content.includes('arguments.text 必须是 string（实际为 integer）')
           )
       ).toBe(true);
     });

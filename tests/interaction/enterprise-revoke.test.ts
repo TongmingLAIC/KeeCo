@@ -685,10 +685,10 @@ describe('enterprise revocation: human path and lifecycle faces', () => {
     expect(after).toMatchObject({
       refused: { at: 'executor', code: 'authorization_revoked' }
     });
-    await expect(h.humanPort.observeLive(opened.resourceId, ['dom'])).rejects.toThrow(/revoked/);
+    await expect(h.humanPort.observeLive(opened.resourceId, ['dom'])).rejects.toThrow(/已撤销/);
     const facts = await h.humanPort.viewFacts(opened.resourceId, FAKE_AUTHORITY_ACCOUNT);
     expect(facts.available).toBe(false);
-    expect(facts.availabilityReason ?? '').toContain('revoked');
+    expect(facts.availabilityReason ?? '').toContain('已撤销');
   });
 
   it('the DELETE sweep tombstone kills leases — old controller tokens die at the control boundary', async () => {
