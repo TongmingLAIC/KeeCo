@@ -56,7 +56,7 @@ export function parseDashScopeMessage(data: string): AsrEvent[] {
     return [
       {
         kind: 'error',
-        cause: new AsrProviderError('aliyun_dashscope', 'malformed message payload')
+        cause: new AsrProviderError('aliyun_dashscope', '消息载荷格式错误')
       }
     ];
   }

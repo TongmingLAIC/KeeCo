@@ -118,38 +118,38 @@ ${NPM_BOOTSTRAP}
  const directories=[], paths=[];
  let ended=false,entries=0,files=0,bytes=0;
  for await(const line of readline.createInterface({input:sourceStream ? require('node:fs').createReadStream(sourceStream) : process.stdin,crlfDelay:Infinity})) {
-  if(ended || line.length>${Math.ceil(projectSourceLimits.fileBytes / 3) * 4 + 4096}) throw Error('invalid snapshot stream');
+  if(ended || line.length>${Math.ceil(projectSourceLimits.fileBytes / 3) * 4 + 4096}) throw Error('快照流无效');
   const entry=JSON.parse(line);
   if(entry.type==='end'){ended=true;continue;}
   if(typeof entry.type==='string' && entry.type.startsWith('npm-')) {await receiveNpm(entry);continue;}
-  if(npmState) throw Error('source after dependency snapshot');
+  if(npmState) throw Error('依赖快照之后不能再出现源码');
   if(++entries>${projectSourceLimits.entries} || typeof entry.path!=='string' || entry.path.includes(String.fromCharCode(92)) || entry.path.includes(String.fromCharCode(0)) ||
-    !entry.path.split('/').every(part=>part && part!=='.' && part!=='..')) throw Error('invalid snapshot path');
+    !entry.path.split('/').every(part=>part && part!=='.' && part!=='..')) throw Error('快照路径无效');
   const target=path.join(workspace,entry.path);
   if(entry.type==='directory') {await fs.mkdir(target,{mode:0o700});directories.push(entry.path);}
   else if(entry.type==='file') {
-   if(typeof entry.data!=='string' || !Number.isInteger(entry.mode) || entry.mode<0 || entry.mode>0o777) throw Error('invalid snapshot file');
+   if(typeof entry.data!=='string' || !Number.isInteger(entry.mode) || entry.mode<0 || entry.mode>0o777) throw Error('快照文件无效');
    const data=Buffer.from(entry.data,'base64');
-   if(++files>${projectSourceLimits.files} || data.length>${projectSourceLimits.fileBytes} || (bytes+=data.length)>${projectSourceLimits.totalBytes}) throw Error('snapshot limit exceeded');
+   if(++files>${projectSourceLimits.files} || data.length>${projectSourceLimits.fileBytes} || (bytes+=data.length)>${projectSourceLimits.totalBytes}) throw Error('快照超过大小限制');
    await fs.writeFile(target,data,{flag:'wx',mode:entry.mode});
    await fs.chmod(target,entry.mode);
    paths.push(entry.path);
-  } else throw Error('invalid snapshot entry');
+  } else throw Error('快照条目无效');
  }
- if(!ended) throw Error('incomplete snapshot');
+ if(!ended) throw Error('快照不完整');
  await prepareNpm();
  if(expected){
    const files=[];
-   for(const name of directories) if(!(await fs.lstat(path.join(workspace,name))).isDirectory()) throw Error('invalid source directory');
+   for(const name of directories) if(!(await fs.lstat(path.join(workspace,name))).isDirectory()) throw Error('源码目录无效');
    for(const name of paths){
      const file=path.join(workspace,name), stat=await fs.lstat(file);
-     if(!stat.isFile()) throw Error('invalid source file');
+     if(!stat.isFile()) throw Error('源码文件无效');
      files.push([name,digest(await fs.readFile(file)),stat.mode & 0o777]);
    }
-   if(digest(Buffer.from(JSON.stringify(['code-tree-v2',directories,files])))!==expected) throw Error('materialized source digest mismatch');
+   if(digest(Buffer.from(JSON.stringify(['code-tree-v2',directories,files])))!==expected) throw Error('物化源码摘要不匹配');
  }
  const cwd=process.argv[1];
- if(cwd && (!cwd.split('/').every(part=>part && part!=='.' && part!=='..') || cwd.includes(String.fromCharCode(92)))) throw Error('invalid working directory');
+ if(cwd && (!cwd.split('/').every(part=>part && part!=='.' && part!=='..') || cwd.includes(String.fromCharCode(92)))) throw Error('工作目录无效');
  const child=spawn(process.argv[2],process.argv.slice(3),{cwd:path.join(workspace,cwd),stdio:['ignore','inherit','inherit']});
  child.on('error',error=>{console.error(error.message);process.exitCode=127;});
  child.on('exit',(code,signal)=>{process.exitCode=code ?? (128+(require('node:os').constants.signals[signal]||1));});

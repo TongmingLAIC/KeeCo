@@ -375,7 +375,7 @@ export function personalLocalRegistrations(
                       return {
                         outcome: 'refused' as const,
                         reason: 'missing_service' as const,
-                        message: 'No local actor yet: the run scope is unresolved'
+                        message: '尚无本地执行者：运行范围尚未解析'
                       };
                     }
                     return service.submit(input, {

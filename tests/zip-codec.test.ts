@@ -131,7 +131,7 @@ describe('@keeco/zip inflate budget and structural guards', () => {
       (Error & { code?: string }) | undefined;
     expect(error).toBeInstanceOf(Error);
     expect(error?.code).toBe('packageInvalid');
-    expect(error?.message).toContain('unexpected size');
+    expect(error?.message).toContain('大小异常');
   });
 
   test('parseZip rejects EOCD disk entry count mismatch, out-of-bounds central directory, and truncated entries', () => {

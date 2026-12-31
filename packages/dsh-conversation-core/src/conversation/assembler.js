@@ -868,7 +868,7 @@ export class ConversationNodeAssembler {
         const builder = view.builder ?? view.definition.create();
         const definition = view.groupDefinition;
         if (definition !== undefined && builder.groupInput === undefined) {
-            throw new Error(`conversation group target "${view.target}" requires builder.groupInput()`);
+            throw new Error(`会话分组目标 "${view.target}" 需要 builder.groupInput()`);
         }
         view.builder = builder;
         const timeline = this.locationIndex.snapshot();
@@ -886,7 +886,7 @@ export class ConversationNodeAssembler {
             const change = definition.buildGroups(context);
             if ((initial || input.kind === 'replace')
                 && (change === null || change.entries === undefined || change.groups.kind !== 'replace')) {
-                throw new Error(`conversation group target "${view.target}" requires complete grouping for replacement input`);
+                throw new Error(`会话分组目标 "${view.target}" 需要完整分组才能替换输入`);
             }
             if (change !== null) {
                 context.store.prepareAndInstall(change, input.readNode);

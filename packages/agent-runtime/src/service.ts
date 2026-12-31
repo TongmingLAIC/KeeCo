@@ -2770,8 +2770,7 @@ export class AgentRunService {
           level: 'warn',
           component: 'agent-runtime',
           name: 'attempt.lease_renewal_exhausted',
-          message:
-            'Lease renewal stopped past the command deadline; the lease now expires for recovery',
+          message: '租约续期已超过命令截止时间而停止；租约现到期等待恢复',
           runId: claim.run.id,
           callId: claim.call.id
         });
@@ -3391,16 +3390,11 @@ export class AgentRunService {
       const marker = admission as { code: string; message?: unknown };
       return failed(
         marker.code,
-        typeof marker.message === 'string'
-          ? marker.message
-          : 'Tool arguments were refused at admission'
+        typeof marker.message === 'string' ? marker.message : '工具参数在准入时被拒绝'
       );
     }
     if (claim.call.approval?.status === 'rejected')
-      return failed(
-        'tool_approval_rejected',
-        claim.call.approval.refusal ?? 'Tool call was rejected'
-      );
+      return failed('tool_approval_rejected', claim.call.approval.refusal ?? '工具调用已被拒绝');
     // Human confirmation approves the operation, not future changes to the
     // capability authority: the permission policy answers again before anything runs.
     const verdict = await this.callVerdictOf(
@@ -3416,16 +3410,16 @@ export class AgentRunService {
           : 'capability_grant_revoked',
         verdict.code === APPROVAL_POLICY_UNAVAILABLE
           ? verdict.reason
-          : 'Capability authorization changed or could not be verified before dispatch'
+          : '派发前能力授权已变化或无法验证'
       );
     const approval = claim.call.approval;
     if (approval || verdict.kind === 'ask') {
       if (!approval || approval.requestDigest !== approvalDigest(claim.run, claim.call))
-        return failed('tool_approval_invalid', 'Tool approval does not match the accepted call');
+        return failed('tool_approval_invalid', '工具批准与已接受的调用不匹配');
       if (approval.status !== 'approved')
         return failed(
           approval.status === 'rejected' ? 'tool_approval_rejected' : 'tool_approval_pending',
-          'Tool call has not been approved'
+          '工具调用尚未获批'
         );
       // A person's confirmation answers a call the policy still asks about. An approval
       // the policy gave only stands while the policy still allows the call.
@@ -4177,8 +4171,7 @@ export class AgentRunService {
           level: 'warn',
           component: 'agent-runtime',
           name: 'run.quarantined_bindingless',
-          message:
-            'Active run without execution binding refused auto-resumption (authenticated mode); explicit re-submission required',
+          message: '无执行绑定的活动运行拒绝自动恢复（认证模式）；需要显式重新提交',
           runId
         });
         return;

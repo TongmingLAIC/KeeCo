@@ -2,7 +2,7 @@ const MAX_DATE_MS = 8.64e15;
 
 export class UnrepresentableTokenLifetime extends Error {
   constructor() {
-    super('repository token lifetime is not a valid date');
+    super('仓库令牌有效期不是有效日期');
     this.name = 'UnrepresentableTokenLifetime';
   }
 }

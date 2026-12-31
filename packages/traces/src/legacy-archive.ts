@@ -159,7 +159,7 @@ export async function archiveLegacyTraces(
   const mode = options.mode ?? 'dry-run';
   const sourceSchema = quoteIdent(options.sourceSchema).slice(1, -1);
   if (!options.tenantId) {
-    throw new LegacyTraceArchiveError('invalid_options', 'tenantId is required');
+    throw new LegacyTraceArchiveError('invalid_options', '需要 tenantId');
   }
 
   const capture = await pool.connect();
@@ -368,7 +368,7 @@ function flagValue(argv: string[], name: string): string | undefined {
   if (index < 0) return undefined;
   const value = argv[index + 1];
   if (value === undefined || value.startsWith('--')) {
-    throw new LegacyTraceArchiveError('invalid_cli', `${name} requires a value`);
+    throw new LegacyTraceArchiveError('invalid_cli', `${name} 需要提供值`);
   }
   return value;
 }
@@ -392,10 +392,7 @@ export function parseLegacyArchiveCliArgs(argv: string[]): LegacyTraceArchiveCli
     );
   }
   if (!apply && planDigest) {
-    throw new LegacyTraceArchiveError(
-      'invalid_cli',
-      '--plan-digest is only valid together with --apply'
-    );
+    throw new LegacyTraceArchiveError('invalid_cli', '--plan-digest 只能与 --apply 一起使用');
   }
   return {
     config,

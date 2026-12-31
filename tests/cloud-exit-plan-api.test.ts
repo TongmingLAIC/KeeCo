@@ -209,7 +209,7 @@ describe('cloud-exit plan route', () => {
         kind: 'running_work_unverified',
         resourceKind: 'session',
         resourceId: 'ses-1',
-        detail: 'The execution ledger could not report running work for this resource'
+        detail: '执行账本无法报告此资源的运行中工作'
       }
     ]);
   });

@@ -332,10 +332,10 @@ export function CreatorCenterPage() {
   const exportSkill = (target: CreatorSkillTarget) =>
     exportWork(async () => {
       const revisionId = target.latestRevisionId;
-      if (!revisionId) throw Error('Skill has no revision to export');
+      if (!revisionId) throw Error('该技能没有可导出的修订');
       const { manifest } = await readOwnSkillRevision(revisionId);
       if (!manifest?.entry && !manifest?.instructionTemplate)
-        throw Error('Skill revision has no entry to export');
+        throw Error('该技能修订没有可导出的入口');
       const files = manifest.entry
         ? Object.fromEntries(
             await Promise.all(

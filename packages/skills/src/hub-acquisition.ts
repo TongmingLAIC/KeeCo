@@ -244,17 +244,17 @@ export class SkillHubAcquisitionService {
       return {
         code: INSTRUCTIONS_ONLY,
         severity: 'warning',
-        message: `The package targets ${supported}. On ${current} only SKILL.md can be installed. Scripts and other files will be excluded.`,
+        message: `技能包面向 ${supported}。在 ${current} 上只能安装 SKILL.md，脚本和其他文件将被排除。`,
         details: { current, supported }
       };
     }
-    const list = new Intl.ListFormat('en');
+    const list = new Intl.ListFormat('zh-CN');
     const current = `${systemNames[target.operatingSystem]} (${target.clientType})`;
     const message = [
-      `This skill version does not support ${current}.`,
+      `此技能版本不支持 ${current}。`,
       operatingSystems?.length &&
-        `Supported operating systems are ${list.format(operatingSystems.map((os) => systemNames[os]))}.`,
-      clientTypes?.length && `Supported clients are ${list.format(clientTypes)}.`
+        `支持的操作系统为 ${list.format(operatingSystems.map((os) => systemNames[os]))}。`,
+      clientTypes?.length && `支持的客户端为 ${list.format(clientTypes)}。`
     ]
       .filter(Boolean)
       .join(' ');
@@ -453,7 +453,7 @@ export class SkillHubAcquisitionService {
       )
         inspection.findings.push({
           code: 'compatibility_unknown',
-          message: 'Platform compatibility has not been fully declared.',
+          message: '该技能尚未完整声明平台兼容性。',
           severity: 'warning'
         });
       entryHead = decodeHead(inspection.entry.bytes);
@@ -504,7 +504,7 @@ export class SkillHubAcquisitionService {
     if (alreadyInstalled)
       findings.push({
         code: 'already_installed',
-        message: 'This exact remote version is already installed locally.',
+        message: '本地已安装此版本的相同内容。',
         severity: 'info'
       });
 
@@ -587,7 +587,7 @@ export class SkillHubAcquisitionService {
     if (record.status === 'failed' || !record.installable)
       throw new SkillHubError(
         'hub_import_failed',
-        record.failure?.message ?? 'This acquisition is not installable.'
+        record.failure?.message ?? '此获取记录不可安装。'
       );
 
     return this.withFingerprintLock(record, async () => {
@@ -602,7 +602,7 @@ export class SkillHubAcquisitionService {
         if (latest?.status === 'installed' || latest?.status === 'linked') return latest;
         throw new SkillHubError(
           'hub_import_failed',
-          latest?.failure?.message ?? 'Acquisition changed. Preview it again.'
+          latest?.failure?.message ?? '获取记录已变化，请重新预览。'
         );
       }
       try {
@@ -613,7 +613,7 @@ export class SkillHubAcquisitionService {
             ? { code: error.code, message: error.message }
             : {
                 code: 'hub_import_failed',
-                message: 'Hub import failed.'
+                message: '技能社区导入失败。'
               };
         await this.store
           .transitionAcquisition(record.tenantId, record.id, ['confirming'], {
@@ -1021,7 +1021,7 @@ export function inspectHubPackage(
       findings.push({
         code: 'file_too_large',
         details: { path: name },
-        message: `Entry ${name} exceeds the 8 MiB community per-file cap.`,
+        message: `文件 ${name} 超过社区单文件 8 MiB 限制。`,
         severity: 'blocking'
       });
   }
@@ -1029,13 +1029,13 @@ export function inspectHubPackage(
     findings.push({
       code: 'too_many_entries',
       details: { count: fileEntries.length, limit: HUB_COMMUNITY_MAX_ENTRIES },
-      message: `Package has ${fileEntries.length} entries; the community cap is ${HUB_COMMUNITY_MAX_ENTRIES}.`,
+      message: `技能包包含 ${fileEntries.length} 个文件，社区上限为 ${HUB_COMMUNITY_MAX_ENTRIES} 个。`,
       severity: 'blocking'
     });
   if (totalUncompressed > HUB_COMMUNITY_PACKAGE_MAX_BYTES)
     findings.push({
       code: 'package_too_large',
-      message: 'Uncompressed package content exceeds the 16 MiB community cap.',
+      message: '解压后内容超过社区 16 MiB 限制。',
       severity: 'blocking'
     });
 
@@ -1055,7 +1055,7 @@ export function inspectHubPackage(
       findings.push({
         code: 'unrelated_file',
         details: { path: candidate.name },
-        message: `Entry ${candidate.name} is outside the entry directory and is not imported.`,
+        message: `文件 ${candidate.name} 不在技能目录内，不会导入。`,
         severity: 'info'
       });
       continue;
@@ -1086,7 +1086,7 @@ export function inspectHubPackage(
       findings.push({
         code: 'unsupported_asset_type',
         details: { path: relative },
-        message: `Entry ${relative} has no supported skill media type and is not imported.`,
+        message: `文件 ${relative} 的类型不受支持，不会导入。`,
         severity: 'warning'
       });
       continue;
@@ -1104,7 +1104,7 @@ export function inspectHubPackage(
     findings.push({
       code: 'entry_too_large',
       details: { bytes: entryFile.bytes.length, limit: MAX_SKILL_ENTRY_BYTES },
-      message: `SKILL.md is ${entryFile.bytes.length} bytes; the local import bound is ${MAX_SKILL_ENTRY_BYTES}.`,
+      message: `SKILL.md 为 ${entryFile.bytes.length} 字节，本地导入上限为 ${MAX_SKILL_ENTRY_BYTES} 字节。`,
       severity: 'blocking'
     });
   const assets = files.filter((file) => file.path !== SKILL_ENTRY_PATH);
@@ -1112,7 +1112,7 @@ export function inspectHubPackage(
     findings.push({
       code: 'too_many_assets',
       details: { count: assets.length, limit: MAX_SKILL_ASSETS },
-      message: `Package carries ${assets.length} assets; the local import bound is ${MAX_SKILL_ASSETS}.`,
+      message: `技能包包含 ${assets.length} 个附件，本地导入上限为 ${MAX_SKILL_ASSETS} 个。`,
       severity: 'blocking'
     });
   const oversized = assets.find((file) => file.bytes.length > MAX_SKILL_ASSET_BYTES);
@@ -1120,7 +1120,7 @@ export function inspectHubPackage(
     findings.push({
       code: 'asset_too_large',
       details: { path: oversized.path, limit: MAX_SKILL_ASSET_BYTES },
-      message: `Asset ${oversized.path} exceeds the local ${MAX_SKILL_ASSET_BYTES}-byte bound.`,
+      message: `附件 ${oversized.path} 超过本地 ${MAX_SKILL_ASSET_BYTES} 字节上限。`,
       severity: 'blocking'
     });
   const referenceBytes = assets
@@ -1129,7 +1129,7 @@ export function inspectHubPackage(
   if (referenceBytes > MAX_SKILL_REFERENCE_BYTES)
     findings.push({
       code: 'reference_budget_exceeded',
-      message: 'Reference assets exceed the local 4 MiB budget.',
+      message: '参考资料超过本地 4 MiB 上限。',
       severity: 'blocking'
     });
 
@@ -1152,7 +1152,7 @@ export function inspectHubPackage(
   } catch (cause) {
     throw new SkillHubError(
       'hub_entry_invalid',
-      cause instanceof Error ? cause.message : 'SKILL.md does not parse as a standard agent skill.',
+      cause instanceof Error ? cause.message : 'SKILL.md 无法解析为标准技能说明。',
       { cause }
     );
   }
@@ -1163,7 +1163,7 @@ export function inspectHubPackage(
     if (!(error instanceof SkillError)) throw error;
     findings.push({
       code: 'invalid_manifest',
-      message: 'Package paths, media types or asset sizes violate the skill manifest rules.',
+      message: '技能包的路径、类型或附件大小不符合技能清单规则。',
       severity: 'blocking'
     });
   }

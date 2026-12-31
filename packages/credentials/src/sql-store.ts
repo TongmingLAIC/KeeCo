@@ -67,10 +67,7 @@ export function credentialLockKey(tenantId: string, key: CredentialKey): string 
 }
 
 function conflict(): CredentialError {
-  return new CredentialError(
-    'credential_conflict',
-    'Credential record changed while it was being written.'
-  );
+  return new CredentialError('credential_conflict', '凭证记录在写入期间发生了变化。');
 }
 
 /**
@@ -113,7 +110,7 @@ export class SqlCredentialStore implements CredentialStore {
         )
       );
     } catch {
-      throw new CredentialError('credential_unreadable', 'Credential record could not be opened.');
+      throw new CredentialError('credential_unreadable', '无法打开凭据记录。');
     }
   }
 
@@ -305,10 +302,7 @@ export class SqlCredentialStore implements CredentialStore {
       [credentialKeyScope(key), credentialKeyId(key)]
     );
     if (result.rows.length > 1)
-      throw new CredentialError(
-        'credential_ambiguous',
-        'More than one credential record matches this key.'
-      );
+      throw new CredentialError('credential_ambiguous', '有多条凭证记录匹配此键。');
     const row = result.rows[0];
     return row ? { tenantId: String(row['tenant_id']), payload: await this.open(row) } : undefined;
   }

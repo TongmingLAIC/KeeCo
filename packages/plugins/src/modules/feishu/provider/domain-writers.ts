@@ -88,7 +88,7 @@ export const sheetInput = z
       dimensions.rows * dimensions.columns > 10_000 ||
       Buffer.byteLength(JSON.stringify(value)) > 1024 * 1024
     ) {
-      context.addIssue({ code: 'custom', message: 'A bounded, exact rectangle is required.' });
+      context.addIssue({ code: 'custom', message: '需要一个有界且精确的矩形区域。' });
     }
   });
 const sheetSelection = z

@@ -1273,9 +1273,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     } catch (error) {
       return refuse(
         'missing_service',
-        `binding construction failed; run refused (${
-          error instanceof Error ? error.message : 'invalid facts'
-        })`
+        `绑定构建失败；运行被拒绝（${error instanceof Error ? error.message : '事实无效'})`
       );
     }
   }

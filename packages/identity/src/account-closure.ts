@@ -24,7 +24,7 @@ export class AccountClosureError extends Error {
   readonly statusCode = 409;
   readonly code = 'account_closure_blocked';
   constructor(readonly blockers: AccountClosureBlocker[]) {
-    super('Account closure requires ownership handover or pending migration cleanup');
+    super('账号注销需要完成所有权交接或待处理的迁移清理');
   }
 }
 export class ClosureTenantLockUnavailable extends Error {}
@@ -58,7 +58,7 @@ export async function previewAccountClosure(
     );
   } catch (error) {
     if ((error as { code?: string } | null)?.code === '55P03')
-      throw new ClosureTenantLockUnavailable('Account closure tenant lock unavailable', {
+      throw new ClosureTenantLockUnavailable('账号注销的租户锁不可用', {
         cause: error
       });
     throw error;

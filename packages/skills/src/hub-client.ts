@@ -351,7 +351,7 @@ export class SkillHubClient {
       await response.body?.cancel();
       throw new SkillHubError(
         response.status === 401 ? 'hub_unauthorized' : 'hub_forbidden',
-        'The community token is invalid or cannot publish.'
+        '社区令牌无效或无法发布。'
       );
     }
     if (response.status === 409) {
@@ -767,7 +767,7 @@ export class SkillHubClient {
       finalUrl = target.toString();
     }
     if (!current.ok)
-      throw this.httpError(current.status, `Package download failed with HTTP ${current.status}.`);
+      throw this.httpError(current.status, `技能包下载失败（HTTP ${current.status}）。`);
     const bytes = await this.readBody(
       current,
       this.limits.maxPackageBytes,
@@ -860,7 +860,7 @@ export class SkillHubClient {
       if (cause instanceof Error && cause.message === 'https_response_too_large')
         throw new SkillHubError(
           download ? 'hub_package_too_large' : 'hub_payload_too_large',
-          'Hub response exceeded its byte limit.'
+          '技能社区响应超过字节上限。'
         );
       const aborted =
         init.signal?.aborted ||
@@ -946,7 +946,7 @@ export class SkillHubClient {
             status: 429
           });
         if (!response.ok)
-          throw this.httpError(response.status, `Hub request failed with HTTP ${response.status}.`);
+          throw this.httpError(response.status, `技能社区请求失败（HTTP ${response.status}）。`);
         const contentType = response.headers.get('content-type') ?? '';
         if (!contentType.includes('json'))
           throw new SkillHubError(

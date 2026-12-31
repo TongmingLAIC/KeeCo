@@ -609,7 +609,7 @@ export class KleinWorkflowHost {
             if (!active) {
               if (args.action !== 'start') throw Error('请使用 start 开始工作流。');
               if (!validateInput(args.input ?? {}))
-                throw Error('INVALID_INPUT: ' + ajv.errorsText(validateInput.errors));
+                throw Error('输入无效：' + ajv.errorsText(validateInput.errors));
               const workflowId = newEntityId();
               await this.db.query(
                 "INSERT INTO klein_mcp_workflows(scope,workflow_id,query_digest,status) VALUES(?,?,?,?) ON CONFLICT(scope) DO UPDATE SET workflow_id=excluded.workflow_id,query_digest=excluded.query_digest,status=excluded.status,snapshot=NULL,waiting_fence=NULL WHERE klein_mcp_workflows.status='completed'",

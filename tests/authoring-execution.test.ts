@@ -290,11 +290,11 @@ describe('Coding test environment', () => {
         'w3',
         signal()
       )
-    ).rejects.toThrow('Supply exactly one of content or text.');
+    ).rejects.toThrow('请只提供 content 或 text 之一。');
     await expect(read('c.js')).rejects.toThrow();
     await expect(
       session.invoke('workspace.files.write', { path: 'd.js' }, 'w4', signal())
-    ).rejects.toThrow('Supply exactly one of content or text.');
+    ).rejects.toThrow('请只提供 content 或 text 之一。');
     await session.close();
   });
   it('reports missing isolation instead of executing a host command', async () => {

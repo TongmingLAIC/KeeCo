@@ -179,9 +179,7 @@ for (const kind of ['memory', 'sqlite'] as const)
     if (kind === 'sqlite')
       it('refuses a foreign composition before writing a pin', async () => {
         const { store, input, foreign } = await fixture();
-        await expect(foreign!().bindRunConnection(input)).rejects.toThrow(
-          'Published plugin composition'
-        );
+        await expect(foreign!().bindRunConnection(input)).rejects.toThrow('已发布的插件组合');
         expect(await store.getRunConnection(input.runId, input.connectorId)).toBeNull();
       });
     it('retains the immutable connection across rewind generations while rejecting the old attempt', async () => {

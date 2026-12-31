@@ -166,15 +166,14 @@ export function wordInspectionWindow(
   windowBytes = TEXT_WINDOW_BYTES
 ) {
   if (!record(metadata) || !Array.isArray(metadata.blocks) || !metadata.blocks.every(record))
-    throw new OfficeServiceError('document_invalid', 'Word blocks unavailable.');
+    throw new OfficeServiceError('document_invalid', 'Word 块不可用。');
   const all: Fields[] = metadata.blocks;
   const source = target
     ? all.filter((block) => block.blockId === target || block.table === target)
     : all;
-  if (target && !source.length)
-    throw new OfficeServiceError('target_missing', 'Word block not found.');
+  if (target && !source.length) throw new OfficeServiceError('target_missing', '未找到 Word 块。');
   if (offset > source.length || (contentOffset && typeof source[offset]?.text !== 'string'))
-    throw new OfficeArgumentError('Use a Word block offset from the outline or next.input.');
+    throw new OfficeArgumentError('请使用来自 outline 或 next.input 的 Word 块偏移量。');
   if (target && source.length === 1 && !offset && !contentOffset && size(source[0]) < windowBytes)
     return { metadata: { kind: 'docx', coverage: 'block', partial: true, blocks: source } };
   const overview =
@@ -214,10 +213,10 @@ export function pptxInspectionWindow(
   windowBytes = TEXT_WINDOW_BYTES
 ) {
   if (!record(metadata) || !Array.isArray(metadata.slides) || !metadata.slides.every(record))
-    throw new OfficeServiceError('document_invalid', 'Presentation slides unavailable.');
+    throw new OfficeServiceError('document_invalid', '演示文稿幻灯片不可用。');
   const source = metadata.slides.map((slide) => {
     if (typeof slide.slideId !== 'string' || !Array.isArray(slide.elements))
-      throw new OfficeServiceError('document_invalid', 'Presentation slide unavailable.');
+      throw new OfficeServiceError('document_invalid', '演示文稿幻灯片不可用。');
     return {
       slideId: slide.slideId,
       ...(slide.hidden ? { hidden: true } : {}),
@@ -225,7 +224,7 @@ export function pptxInspectionWindow(
     };
   });
   if (offset > source.length || (contentOffset && !source[offset]))
-    throw new OfficeArgumentError('Use a slide offset from the outline or next.input.');
+    throw new OfficeArgumentError('请使用来自 outline 或 next.input 的幻灯片偏移量。');
   const overview: Fields = {
     kind: 'pptx',
     slideCount: source.length,
@@ -322,7 +321,7 @@ function textWindow(
           units += char.length;
         }
         item.text = text.slice(units);
-        if (!item.text) throw new OfficeArgumentError('Use contentOffset from next.input.');
+        if (!item.text) throw new OfficeArgumentError('请使用 next.input 中的 contentOffset。');
       } else item.text = text;
     }
     const bytes =
@@ -337,7 +336,7 @@ function textWindow(
       // A paragraph or slide may exceed the entire window. Continue by Unicode scalar.
       const value = item.text;
       if (typeof value !== 'string')
-        throw new OfficeServiceError('document_invalid', 'Oversized text block.');
+        throw new OfficeServiceError('document_invalid', '文本块过大。');
       item.text = '';
       item.truncated = true;
       item.startCharacter = start;
@@ -350,7 +349,7 @@ function textWindow(
         count++;
         units += char.length;
       }
-      if (!count) throw new OfficeServiceError('document_invalid', 'Oversized text block.');
+      if (!count) throw new OfficeServiceError('document_invalid', '文本块过大。');
       item.text = value.slice(0, units);
       items.push(item);
       next = { offset: index, contentOffset: start + count };

@@ -15,21 +15,21 @@ type Current = Extract<PluginDeclaration, { specVersion: '1.1' }>;
 type Tool = Extract<Current['capabilities'][number], { kind: 'tool' }>;
 
 function fields(node: ts.Node | undefined) {
-  if (!node || !ts.isObjectLiteralExpression(node)) throw Error('Expected an object literal');
+  if (!node || !ts.isObjectLiteralExpression(node)) throw Error('需要对象字面量');
   const result = new Map<string, ts.Node>();
   for (const prop of node.properties) {
     if (!prop.name || !(ts.isIdentifier(prop.name) || ts.isStringLiteralLike(prop.name)))
-      throw Error('Computed properties and spreads need a target binding');
+      throw Error('计算属性与展开语法需要显式的目标绑定');
     const name = prop.name.text;
     if (result.has(name) || ['__proto__', 'constructor', 'prototype'].includes(name))
-      throw Error('Duplicate or unsupported tool property: ' + name);
+      throw Error('工具属性重复或不受支持：' + name);
     result.set(name, ts.isPropertyAssignment(prop) ? prop.initializer : prop);
   }
   return result;
 }
 
 function literal(node: ts.Node | undefined): unknown {
-  if (!node) throw Error('Tool declaration is missing a required field');
+  if (!node) throw Error('工具声明缺少必需字段');
   if (ts.isStringLiteralLike(node)) return node.text;
   if (ts.isNumericLiteral(node)) return Number(node.text);
   if (node.kind === ts.SyntaxKind.NullKeyword) return null;
@@ -71,8 +71,7 @@ export function registeredTool(
           )
         );
       });
-    if (!typed || arg.arguments.length !== 1)
-      throw Error('Tool factory needs an explicit target binding');
+    if (!typed || arg.arguments.length !== 1) throw Error('工具工厂需要显式的目标绑定');
     arg = arg.arguments[0];
   }
   const options = fields(arg);
@@ -81,7 +80,7 @@ export function registeredTool(
   const output = literal(fields(options.get('output')).get('schema'));
   if (!typed) {
     if (!input || typeof input !== 'object' || Array.isArray(input))
-      throw Error('Tool input must declare a JSON schema object');
+      throw Error('工具输入必须声明 JSON schema 对象');
     assertSupportedJsonSchema(output);
   }
   return {
@@ -149,7 +148,7 @@ export function assignToolOwners(
   return registrations.map(({ tool, path }) => {
     const ids = owners.get(path);
     if (ids?.size !== 1)
-      throw Error('Cannot determine owning Cordis entry for ' + tool.id + ' in ' + path);
+      throw Error('无法确定 ' + tool.id + ' 在 ' + path + ' 中归属的 Cordis 条目');
     return { ...tool, entry: [...ids][0]! };
   });
 }
@@ -179,7 +178,7 @@ export function portableDeclaration(
     declaration.agents?.length ||
     declaration.workflows?.length
   )
-    throw Error('Host-specific members, permissions or connections require an explicit DSH target');
+    throw Error('宿主专属成员、权限或连接需要显式的 DSH 目标');
   const signature = (t: Tool) =>
     canonicalPluginContract([t.id, t.entry, t.input, t.output, t.effect, t.permissions]);
   const actual = new Map(tools.map((t) => [t.id, signature(t)]));
@@ -190,8 +189,6 @@ export function portableDeclaration(
       (t) => t.kind !== 'tool' || t.permissions.length || actual.get(t.id) !== signature(t)
     )
   )
-    throw Error(
-      'Capability inventory differs from portable registrations or requires host permissions'
-    );
+    throw Error('能力清单与可移植注册不一致，或需要宿主权限');
   return declaration;
 }

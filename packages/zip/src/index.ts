@@ -60,7 +60,7 @@ export function createZipCodec(
         return offset;
       }
     }
-    throw new PackageError('packageInvalid', 'ZIP end of central directory was not found.');
+    throw new PackageError('packageInvalid', '未找到 ZIP 中央目录结束记录。');
   }
 
   function decodeName(bytes: Uint8Array, utf8: boolean): string {
@@ -81,34 +81,34 @@ export function createZipCodec(
     // package whose headers agree on an unsafe raw name must be rejected here —
     // not sanitized into something that looks safe.
     if (name.startsWith('/') || name.startsWith('\\')) {
-      throw new PackageError('packageRejected', 'ZIP entry name is absolute or UNC-style.', {
+      throw new PackageError('packageRejected', 'ZIP 条目名称是绝对路径或 UNC 风格。', {
         name
       });
     }
     if (/^[A-Za-z]:/.test(name)) {
-      throw new PackageError('packageRejected', 'ZIP entry name carries a drive letter.', { name });
+      throw new PackageError('packageRejected', 'ZIP 条目名称带有盘符。', { name });
     }
     // Detection of control characters in attacker-controlled raw names is the
     // purpose of this regex; the lint rule is suppressed locally.
     // eslint-disable-next-line no-control-regex
     if (/[\u0000-\u001f]/.test(name)) {
-      throw new PackageError('packageRejected', 'ZIP entry name contains control characters.', {
+      throw new PackageError('packageRejected', 'ZIP 条目名称包含控制字符。', {
         name
       });
     }
     if (name.split(/[\\/]/).includes('..')) {
-      throw new PackageError('packageRejected', 'ZIP entry path escapes the package root.', {
+      throw new PackageError('packageRejected', 'ZIP 条目路径越出包根目录。', {
         name
       });
     }
     const normalized = normalizeZipName(name);
     if (!normalized || normalized.endsWith('/')) {
-      throw new PackageError('packageRejected', 'ZIP directory entries are not OPC parts.', {
+      throw new PackageError('packageRejected', 'ZIP 目录条目不是 OPC 部件。', {
         name
       });
     }
     if (normalized.includes('..') || normalized.includes(':') || normalized.includes('\\')) {
-      throw new PackageError('packageRejected', 'ZIP entry path is unsafe.', { name });
+      throw new PackageError('packageRejected', 'ZIP 条目路径不安全。', { name });
     }
     return normalized;
   }
@@ -144,7 +144,7 @@ export function createZipCodec(
     compressedData: Uint8Array;
   } {
     if (offset + 30 > data.length || readU32(data, offset) !== LOCAL_SIG) {
-      throw new PackageError('packageInvalid', 'ZIP local header is missing or corrupt.', {
+      throw new PackageError('packageInvalid', 'ZIP 本地文件头缺失或损坏。', {
         name: entry.name
       });
     }
@@ -163,18 +163,14 @@ export function createZipCodec(
       nameLength !== entry.nameBytes.length ||
       !entry.nameBytes.every((value, index) => data[offset + 30 + index] === value)
     ) {
-      throw new PackageError(
-        'packageRejected',
-        'ZIP local header name does not match the central directory.',
-        { name: entry.name }
-      );
+      throw new PackageError('packageRejected', 'ZIP 本地文件头名称与中央目录不一致。', {
+        name: entry.name
+      });
     }
     if (localMethod !== entry.compressionMethod || localFlags !== entry.flagBits) {
-      throw new PackageError(
-        'packageRejected',
-        'ZIP local header flags or method do not match the central directory.',
-        { name: entry.name }
-      );
+      throw new PackageError('packageRejected', 'ZIP 本地文件头标志或压缩方法不一致。', {
+        name: entry.name
+      });
     }
     if (entry.flagBits & FLAG_DATA_DESCRIPTOR) {
       // With bit 3 the local header usually carries zeros; real values that
@@ -184,33 +180,29 @@ export function createZipCodec(
         (localCompressedSize !== 0 && localCompressedSize !== entry.compressedSize) ||
         (localUncompressedSize !== 0 && localUncompressedSize !== entry.uncompressedSize);
       if (contradicts) {
-        throw new PackageError(
-          'packageRejected',
-          'ZIP local header sizes contradict the central directory.',
-          { name: entry.name }
-        );
+        throw new PackageError('packageRejected', 'ZIP 本地文件头大小与中央目录矛盾。', {
+          name: entry.name
+        });
       }
     } else if (
       localCrc !== entry.crc32 ||
       localCompressedSize !== entry.compressedSize ||
       localUncompressedSize !== entry.uncompressedSize
     ) {
-      throw new PackageError(
-        'packageRejected',
-        'ZIP local header sizes do not match the central directory.',
-        { name: entry.name }
-      );
+      throw new PackageError('packageRejected', 'ZIP 本地文件头大小与中央目录不一致。', {
+        name: entry.name
+      });
     }
     const headerEnd = offset + 30 + nameLength + extraLength;
     if (headerEnd > data.length) {
-      throw new PackageError('packageInvalid', 'ZIP local header is truncated.', {
+      throw new PackageError('packageInvalid', 'ZIP 本地文件头被截断。', {
         name: entry.name
       });
     }
     let dataEnd = headerEnd + entry.compressedSize;
     if (entry.flagBits & FLAG_DATA_DESCRIPTOR) {
       if (dataEnd + 12 > data.length) {
-        throw new PackageError('packageInvalid', 'ZIP data descriptor is truncated.', {
+        throw new PackageError('packageInvalid', 'ZIP 数据描述符被截断。', {
           name: entry.name
         });
       }
@@ -224,24 +216,22 @@ export function createZipCodec(
       } else if (dataDescriptorMatches(data, dataEnd, entry)) {
         dataEnd += 12;
       } else if (hasSignature && dataEnd + 16 > data.length) {
-        throw new PackageError('packageInvalid', 'ZIP data descriptor is truncated.', {
+        throw new PackageError('packageInvalid', 'ZIP 数据描述符被截断。', {
           name: entry.name
         });
       } else {
-        throw new PackageError(
-          'packageRejected',
-          'ZIP data descriptor does not match the central directory.',
-          { name: entry.name }
-        );
+        throw new PackageError('packageRejected', 'ZIP 数据描述符与中央目录不一致。', {
+          name: entry.name
+        });
       }
     }
     if (dataEnd > data.length) {
-      throw new PackageError('packageInvalid', 'ZIP local data exceeds the archive.', {
+      throw new PackageError('packageInvalid', 'ZIP 本地数据超出归档范围。', {
         name: entry.name
       });
     }
     if (offset < cdEnd && dataEnd > cdOffset) {
-      throw new PackageError('packageInvalid', 'ZIP local record overlaps the central directory.', {
+      throw new PackageError('packageInvalid', 'ZIP 本地记录与中央目录重叠。', {
         name: entry.name
       });
     }
@@ -253,11 +243,11 @@ export function createZipCodec(
 
   function parseZip(data: Uint8Array): ParsedZip {
     if (data.length < 22) {
-      throw new PackageError('packageInvalid', 'Office package is not a valid ZIP.');
+      throw new PackageError('packageInvalid', 'Office 包不是有效的 ZIP。');
     }
     const eocd = findEocd(data);
     if (readU16(data, eocd + 4) !== 0 || readU16(data, eocd + 6) !== 0) {
-      throw new PackageError('packageRejected', 'Multi-disk ZIP archives are rejected.');
+      throw new PackageError('packageRejected', '拒绝多磁盘 ZIP 归档。');
     }
     const diskEntryCount = readU16(data, eocd + 8);
     const entryCount = readU16(data, eocd + 10);
@@ -265,23 +255,17 @@ export function createZipCodec(
     const cdOffset = readU32(data, eocd + 16);
     const commentLength = readU16(data, eocd + 20);
     if (diskEntryCount !== entryCount) {
-      throw new PackageError(
-        'packageInvalid',
-        'ZIP central directory entry count is inconsistent.'
-      );
+      throw new PackageError('packageInvalid', 'ZIP 中央目录条目数不一致。');
     }
     if (entryCount > MAX_ZIP_ENTRIES) {
-      throw new PackageError('packageRejected', `Package has too many parts (${entryCount}).`);
+      throw new PackageError('packageRejected', `包包含过多部件（${entryCount}）。`);
     }
     if (cdOffset === ZIP64 || cdSize === ZIP64) {
-      throw new PackageError(
-        'packageRejected',
-        'ZIP64 packages are not accepted in this kernel profile.'
-      );
+      throw new PackageError('packageRejected', '此内核配置不接受 ZIP64 包。');
     }
     const cdEnd = cdOffset + cdSize;
     if (cdOffset > eocd || cdEnd > eocd) {
-      throw new PackageError('packageInvalid', 'ZIP central directory bounds are invalid.');
+      throw new PackageError('packageInvalid', 'ZIP 中央目录边界无效。');
     }
     const entries: ZipEntry[] = [];
     const seen = new Set<string>();
@@ -289,7 +273,7 @@ export function createZipCodec(
     let uncompressedTotal = 0;
     for (let index = 0; index < entryCount; index += 1) {
       if (cursor + 46 > cdEnd || readU32(data, cursor) !== CENTRAL_SIG) {
-        throw new PackageError('packageInvalid', 'ZIP central directory is corrupt.');
+        throw new PackageError('packageInvalid', 'ZIP 中央目录损坏。');
       }
       const versionMadeBy = readU16(data, cursor + 4);
       const versionNeeded = readU16(data, cursor + 6);
@@ -308,7 +292,7 @@ export function createZipCodec(
       const localOffset = readU32(data, cursor + 42);
       const nextCursor = cursor + 46 + nameLength + extraLength + commentLen;
       if (nextCursor > cdEnd) {
-        throw new PackageError('packageInvalid', 'ZIP central directory entry is truncated.');
+        throw new PackageError('packageInvalid', 'ZIP 中央目录条目被截断。');
       }
       const nameBytes = data.subarray(cursor + 46, cursor + 46 + nameLength);
       const extra = data.subarray(cursor + 46 + nameLength, cursor + 46 + nameLength + extraLength);
@@ -320,41 +304,31 @@ export function createZipCodec(
       }
       const name = assertSafeZipName(rawName);
       if (seen.has(name)) {
-        throw new PackageError('packageRejected', 'Package contains duplicate part names.', {
+        throw new PackageError('packageRejected', '包包含重复的部件名称。', {
           name
         });
       }
       if (flagBits & FLAG_ENCRYPTED) {
-        throw new PackageError('packageRejected', 'Encrypted packages cannot be opened.', { name });
+        throw new PackageError('packageRejected', '无法打开加密包。', { name });
       }
       if ([compressedSize, uncompressedSize, localOffset].includes(ZIP64)) {
-        throw new PackageError(
-          'packageRejected',
-          'ZIP64 packages are not accepted in this kernel profile.',
-          { name }
-        );
+        throw new PackageError('packageRejected', '此内核配置不接受 ZIP64 包。', { name });
       }
       if (uncompressedSize > MAX_PART_BYTES) {
-        throw new PackageError('packageRejected', `Part ${name} exceeds the size limit.`);
+        throw new PackageError('packageRejected', `部件 ${name} 超过大小限制。`);
       }
       if (compressionMethod === METHOD_STORE && compressedSize !== uncompressedSize) {
-        throw new PackageError(
-          'packageInvalid',
-          `Stored part ${name} has mismatched compressed and uncompressed sizes.`
-        );
+        throw new PackageError('packageInvalid', `存储的部件 ${name} 压缩与未压缩大小不一致。`);
       }
       if (
         uncompressedSize > 0 &&
         (compressedSize === 0 || uncompressedSize / compressedSize > MAX_COMPRESSION_RATIO)
       ) {
-        throw new PackageError(
-          'packageRejected',
-          `Part ${name} exceeds the compression-ratio limit.`
-        );
+        throw new PackageError('packageRejected', `部件 ${name} 超过压缩比限制。`);
       }
       uncompressedTotal += uncompressedSize;
       if (uncompressedTotal > MAX_UNCOMPRESSED_BYTES) {
-        throw new PackageError('packageRejected', 'Package uncompressed size exceeds the limit.');
+        throw new PackageError('packageRejected', '包解压后大小超过限制。');
       }
       const local = readLocalRecord(data, localOffset, cdOffset, cdEnd, {
         name,
@@ -407,22 +381,16 @@ export function createZipCodec(
           'code' in error &&
           error.code === 'ERR_BUFFER_TOO_LARGE'
         ) {
-          throw new PackageError(
-            'packageInvalid',
-            `Part ${entry.name} inflated to an unexpected size.`
-          );
+          throw new PackageError('packageInvalid', `部件 ${entry.name} 解压后大小异常。`);
         }
         throw error;
       }
     }
     if (inflated.length !== entry.uncompressedSize) {
-      throw new PackageError(
-        'packageInvalid',
-        `Part ${entry.name} inflated to an unexpected size.`
-      );
+      throw new PackageError('packageInvalid', `部件 ${entry.name} 解压后大小异常。`);
     }
     if (crc32(inflated) !== entry.crc32) {
-      throw new PackageError('packageInvalid', `Part ${entry.name} failed CRC-32.`);
+      throw new PackageError('packageInvalid', `部件 ${entry.name} 未通过 CRC-32 校验。`);
     }
     return inflated;
   }
@@ -575,7 +543,7 @@ export function createZipCodec(
   function requireEntry(zip: ParsedZip, name: string): ZipEntry {
     const entry = zip.entries.find((item) => item.name === name);
     if (!entry) {
-      throw new PackageError('packageInvalid', `Office package is missing ${name}.`);
+      throw new PackageError('packageInvalid', `Office 包缺少 ${name}。`);
     }
     return entry;
   }

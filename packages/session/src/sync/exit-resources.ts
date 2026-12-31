@@ -177,10 +177,9 @@ export interface ExitDocumentBoundary {
 
 const documentDetail = (count: number | null): string => {
   if (count === null)
-    return 'The document domain is not enumerated and no cloud count projection was supplied: its size is unknown, not zero. A deletion plan must not be approved until the document owner supplies its facts.';
-  if (count === 0)
-    return 'The document domain is not enumerated (cloud-authoritative); the cloud holds 0 documents for this tenant.';
-  return `The document domain is not enumerated (cloud-authoritative); ${count} cloud document(s) exist and are not part of this plan. A deletion plan must not be approved until the document owner supplies its facts.`;
+    return '文档域未枚举，且未提供云端计数投影：其大小未知而非零。在文档所有者提供事实之前，不得批准删除计划。';
+  if (count === 0) return '文档域未枚举（云端权威）；该租户在云端没有文档。';
+  return `文档域未枚举（云端权威）；云端存在 ${count} 个文档，且不在本计划内。在文档所有者提供事实之前，不得批准删除计划。`;
 };
 
 /** The absent-projection fact: unknown, not zero. */

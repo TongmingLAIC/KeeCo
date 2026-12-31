@@ -19,8 +19,7 @@ if (Boolean(values.directory) === Boolean(values.online))
   throw Error(
     'Specify --directory <catalog> for an offline source or --online for an explicit refresh'
   );
-if (!/^[0-9a-f]{40}$/.test(values.commit))
-  throw Error('Specify the full larksuite/cli commit hash');
+if (!/^[0-9a-f]{40}$/.test(values.commit)) throw Error('请指定完整的 larksuite/cli 提交哈希');
 const source = `https://raw.githubusercontent.com/larksuite/cli/${values.commit}/internal/registry/catalog/`;
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
@@ -40,13 +39,13 @@ async function fetchSource(name, retry = true) {
 async function read(name) {
   if (values.directory) return readFile(join(values.directory, name));
   const response = await fetchSource(name);
-  if (!response.ok) throw Error(`Could not load ${name} (${response.status})`);
+  if (!response.ok) throw Error(`无法加载 ${name}（${response.status}）`);
   return Buffer.from(await response.arrayBuffer());
 }
 
 const raw = await read('manifest.json');
 if (values.commit === revision && digest(raw) !== manifestDigest)
-  throw Error('Unexpected registry manifest');
+  throw Error('注册表清单不符合预期');
 const manifest = JSON.parse(raw);
 if (
   manifest.schema_version !== 1 ||
@@ -54,19 +53,18 @@ if (
   !manifest.services.length ||
   manifest.services.length > 128
 )
-  throw Error('Invalid registry manifest');
+  throw Error('注册表清单无效');
 async function shard({ name, file, size, sha256 }) {
   if (
     typeof name !== 'string' ||
     !/^[a-z][a-z0-9_-]*$/.test(name) ||
     file !== `services/${name}.json`
   )
-    throw Error('Invalid shard path');
+    throw Error('分片路径无效');
   const bytes = await read(file);
-  if (bytes.length !== size || digest(bytes) !== sha256)
-    throw Error('Invalid shard digest for ' + name);
+  if (bytes.length !== size || digest(bytes) !== sha256) throw Error('分片摘要无效：' + name);
   const service = JSON.parse(bytes);
-  if (service.name !== name) throw Error('Invalid service ' + name);
+  if (service.name !== name) throw Error('服务无效：' + name);
   return service;
 }
 const services = [];
@@ -78,7 +76,7 @@ const target = new URL('./operations.generated.ts', import.meta.url);
 const license = await readFile(new URL('./LICENSE.larksuite-cli', import.meta.url), 'utf8');
 const revisions = Object.fromEntries(
   manifest.services.map(({ name, revision }) => {
-    if (!Number.isSafeInteger(revision) || revision < 0) throw Error('Invalid service revision');
+    if (!Number.isSafeInteger(revision) || revision < 0) throw Error('服务修订无效');
     return [name, revision];
   })
 );
@@ -111,7 +109,7 @@ ${operations.map((op) => '  ' + JSON.stringify(op)).join(',\n')}
 ];
 `;
 if (values.check) {
-  if ((await readFile(target, 'utf8')) !== out) throw Error('Feishu catalog is out of date');
+  if ((await readFile(target, 'utf8')) !== out) throw Error('飞书目录已过期');
 } else await writeFile(target, out);
 console.log(
   `Feishu catalog: ${operations.length} user operations from ${services.length} services`

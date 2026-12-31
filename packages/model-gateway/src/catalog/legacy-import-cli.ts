@@ -21,7 +21,7 @@ function flagValue(argv: string[], name: string): string | undefined {
   if (index < 0) return undefined;
   const value = argv[index + 1];
   if (value === undefined || value.startsWith('--')) {
-    throw new LegacyImportError('invalid_cli', `${name} requires a value`);
+    throw new LegacyImportError('invalid_cli', `${name} 需要提供值`);
   }
   return value;
 }
@@ -45,7 +45,7 @@ export function parseLegacyImportCliArgs(argv: string[]): LegacyImportCliArgs {
     );
   }
   if (!apply && planDigest) {
-    throw new LegacyImportError('invalid_cli', '--plan-digest is only valid together with --apply');
+    throw new LegacyImportError('invalid_cli', '--plan-digest 只能与 --apply 一起使用');
   }
   return apply && planDigest
     ? { config, source, target, apply: true, planDigest }

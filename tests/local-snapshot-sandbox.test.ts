@@ -61,7 +61,7 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
         signal: new AbortController().signal
       });
       expect(result.exitCode).toBe(125);
-      expect(result.stderr.text).toContain('materialized source digest mismatch');
+      expect(result.stderr.text).toContain('物化源码摘要不匹配');
       expect(result.stdout.text).not.toContain('executed');
       expect(result.verifiedSourceDigest).toBeUndefined();
     });
@@ -191,7 +191,7 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
           });
           expect(result.code).toBe(125);
           expect(result.stdout).not.toContain('COMMAND_EXECUTED');
-          expect(result.stderr).toMatch(/incomplete snapshot|invalid snapshot path/);
+          expect(result.stderr).toMatch(/快照不完整|快照路径无效/);
         } finally {
           await sandbox.dispose();
         }

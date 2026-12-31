@@ -34,9 +34,7 @@ function publicUrl(input: string): URL {
     url.hash ||
     url.href.length > 1024
   )
-    return invalid(
-      'Use a public HTTPS repository or file URL without credentials, query or fragment.'
-    );
+    return invalid('请使用不含登录信息和查询参数或片段的公开 HTTPS 仓库或文件链接。');
   return url;
 }
 
@@ -73,7 +71,7 @@ export class PublicSkillSource {
     if (source.hostname === 'github.com') {
       const match = githubRepo.exec(source.pathname);
       if (match) {
-        if (isInvalidGithubSegment(match[2]!)) return invalid('Invalid GitHub repository URL.');
+        if (isInvalidGithubSegment(match[2]!)) return invalid('GitHub 仓库链接无效。');
         const repo = (match[1] + '/' + match[2]).toLowerCase();
         source = new URL('https://github.com/' + repo);
         revision =
@@ -88,14 +86,14 @@ export class PublicSkillSource {
                 )
               )
             ).sha;
-        if (!commitPattern.test(revision)) return invalid('Invalid GitHub commit.');
+        if (!commitPattern.test(revision)) return invalid('GitHub 提交无效。');
         download = new URL('https://codeload.github.com/' + repo + '/zip/' + revision);
         repoArchive = true;
       } else {
         const blobMatch = githubBlob.exec(source.pathname);
         if (blobMatch) {
           if (isInvalidGithubSegment(blobMatch[1]!) || isInvalidGithubSegment(blobMatch[2]!))
-            return invalid('Invalid GitHub repository URL.');
+            return invalid('GitHub 仓库链接无效。');
           download = new URL(
             `/${blobMatch[1]!}/${blobMatch[2]!}/${blobMatch[3]!}`,
             'https://raw.githubusercontent.com'
@@ -109,11 +107,11 @@ export class PublicSkillSource {
       throw new SkillHubError('hub_source_conflict', '来源内容已变化，请重新预览。');
     const raw = !repoArchive && (bytes[0] !== 0x50 || bytes[1] !== 0x4b);
     if (raw) {
-      if (bytes.length > 65536) return invalid('A SKILL.md entry exceeds 64 KiB.');
+      if (bytes.length > 65536) return invalid('SKILL.md 条目超过 64 KiB。');
       try {
         parseCommunitySkill(bytes);
       } catch {
-        return invalid('This URL did not return a valid SKILL.md or ZIP.');
+        return invalid('此链接未返回有效的 SKILL.md 或 ZIP。');
       }
     }
     let zip;
@@ -145,16 +143,14 @@ export class PublicSkillSource {
       .filter((e) => e.name === 'SKILL.md' || e.name.endsWith('/SKILL.md'))
       .map((e) => e.name.slice(root.length));
     if (!entries.length)
-      return invalid(
-        'No SKILL.md was found. Choose a Skill file, ZIP archive or GitHub repository.'
-      );
+      return invalid('未找到 SKILL.md。请选择技能文件、ZIP 压缩包或 GitHub 仓库。');
     if (entries.length > 128)
-      return invalid('Too many skills in one source. Choose a smaller archive or a SKILL.md URL.');
+      return invalid('单一来源包含过多技能。请选择更小的压缩包或 SKILL.md 链接。');
     const sourceUrl = source.href;
     const candidates = entries.map((entry) => {
       const ref = new URL(sourceUrl);
       ref.hash = encodeURIComponent(entry);
-      if (ref.href.length > 1536) return invalid('Skill source path is too long.');
+      if (ref.href.length > 1536) return invalid('技能来源路径过长。');
       return { entry, sourceKey: PUBLIC_SKILL_SOURCE, remoteAssetId: ref.href, version: pinned };
     });
     return {
@@ -162,8 +158,7 @@ export class PublicSkillSource {
       version: pinned,
       candidates,
       packageFor: (entry: string) => {
-        if (!entries.includes(entry))
-          return invalid('The requested skill is absent from the pinned source.');
+        if (!entries.includes(entry)) return invalid('请求的技能不在已固定的来源中。');
         const prefix = root + entry.slice(0, -'SKILL.md'.length);
         const nested = entries
           .map((path) => root + path.slice(0, -'SKILL.md'.length))
@@ -227,7 +222,7 @@ export class PublicSkillSource {
         ref = new URL(remoteAssetId);
         entry = decodeURIComponent(ref.hash.slice(1));
       } catch {
-        return invalid('Noncanonical skill source.');
+        return invalid('技能来源不规范。');
       }
       ref.hash = '';
       if (!previous || previous.url !== ref.href || previous.version !== version)
@@ -241,8 +236,7 @@ export class PublicSkillSource {
         throw error;
       }
       const pkg = source.packageFor(entry);
-      if (pkg.filesystem.remoteAssetId !== remoteAssetId)
-        return invalid('Noncanonical skill source.');
+      if (pkg.filesystem.remoteAssetId !== remoteAssetId) return invalid('技能来源不规范。');
       return pkg;
     };
   }

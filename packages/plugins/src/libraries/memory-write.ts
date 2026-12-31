@@ -42,14 +42,13 @@ export const memoryWriteToolSchema = z
         ctx.addIssue({
           code: 'custom',
           path: ['entry'],
-          message:
-            'Entry operations require the personal scope and no document text or document forget flag.'
+          message: '条目操作需要 personal 范围，且不能同时提供文档 text 或文档 forget 标志。'
         });
       if (value.entry.operation === 'revoke' && value.intent !== 'explicit')
         ctx.addIssue({
           code: 'custom',
           path: ['intent'],
-          message: 'Revoking a memory entry requires intent=explicit.'
+          message: '撤销记忆条目需要 intent=explicit。'
         });
       return;
     }
@@ -57,12 +56,12 @@ export const memoryWriteToolSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['text'],
-        message: 'Supply the memory text, or set forget=true to remove matching memories.'
+        message: '请提供记忆文本，或设置 forget=true 以删除匹配的记忆。'
       });
     if (value.forget === true && value.intent === 'preference')
       ctx.addIssue({
         code: 'custom',
         path: ['intent'],
-        message: 'Forgetting requires intent=explicit.'
+        message: '遗忘需要 intent=explicit。'
       });
   });

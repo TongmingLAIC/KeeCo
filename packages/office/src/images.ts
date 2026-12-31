@@ -57,7 +57,7 @@ export function validateImage(bytes: Uint8Array): {
     // pngjs verifies every chunk CRC while decoding (checkCRC defaults on).
     const decoded = PNG.sync.read(Buffer.from(bytes), { checkCRC: true });
     if (!decoded.width || !decoded.height || decoded.data.length === 0)
-      throw new ImageValidationError('PNG failed to decode');
+      throw new ImageValidationError('PNG 解码失败');
     return { format: 'png', width: decoded.width, height: decoded.height };
   }
   if (jpegHeader) {
@@ -68,8 +68,8 @@ export function validateImage(bytes: Uint8Array): {
       maxMemoryUsageInMB: 512
     });
     if (!decoded.width || !decoded.height || decoded.data.length === 0)
-      throw new ImageValidationError('JPEG failed to decode');
+      throw new ImageValidationError('JPEG 解码失败');
     return { format: 'jpeg', width: decoded.width, height: decoded.height };
   }
-  throw new ImageValidationError('image is not a decodable PNG or JPEG');
+  throw new ImageValidationError('图像不是可解码的 PNG 或 JPEG');
 }

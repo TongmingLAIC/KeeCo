@@ -416,7 +416,7 @@ export function createTracedModelClient(
             : isProviderHttpError(error)
               ? error.status
               : 0;
-        const errorMessage = error instanceof Error ? error.message : 'model failed';
+        const errorMessage = error instanceof Error ? error.message : '模型失败';
         const usage = isProviderHttpError(error) ? (error.usage ?? ZERO_USAGE) : ZERO_USAGE;
         await settled(
           status,

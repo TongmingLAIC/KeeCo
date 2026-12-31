@@ -116,7 +116,7 @@ export async function externalModelRelay(
           JSON.stringify({
             error: {
               type: 'permission_error',
-              message: 'KeeCo model request denied or unavailable.'
+              message: 'KeeCo 模型请求被拒绝或不可用。'
             }
           })
         );

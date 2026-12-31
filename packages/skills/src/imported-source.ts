@@ -7,7 +7,7 @@ export const skillImportedSourceSchema = z.strictObject({
   schemaVersion: z.literal(1),
   market: z.literal('github'),
   sourceUrl: z.string().regex(/^https:\/\/[\w.-]+(?::443)?\/[\w\-./~%@?#=&+]*$/, {
-    message: 'A public HTTPS source URL is required'
+    message: '需要公开的 HTTPS 来源 URL'
   }),
   sourceDigest: digest
 });

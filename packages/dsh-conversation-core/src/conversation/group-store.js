@@ -57,20 +57,20 @@ export class ConversationGroupStore {
         const size = this.groups.size - removes.size
             + [...upserts.keys()].filter(key => !this.groups.has(key)).length;
         if (size !== nextRootGroups.size) {
-            throw new Error('conversation group records and root references must correspond one-to-one');
+            throw new Error('会话分组记录与根引用必须一一对应');
         }
         for (const key of removes) {
             if (nextRootGroups.has(key))
-                throw new Error(`conversation group "${key}" is still referenced`);
+                throw new Error(`会话分组 "${key}" 仍被引用`);
         }
         for (const key of upserts.keys()) {
             if (!nextRootGroups.has(key))
-                throw new Error(`conversation group "${key}" has no root reference`);
+                throw new Error(`会话分组 "${key}" 没有根引用`);
         }
         if (nextRootGroups !== this.rootGroups) {
             for (const key of nextRootGroups) {
                 if (!upserts.has(key) && !this.groups.has(key)) {
-                    throw new Error(`conversation root references missing group "${key}"`);
+                    throw new Error(`会话根引用指向不存在的分组 "${key}"`);
                 }
             }
         }
@@ -88,13 +88,13 @@ export class ConversationGroupStore {
         };
         const addReference = (reference) => {
             if (readNode(reference.key) === undefined) {
-                throw new Error(`conversation group references missing Node "${reference.key}"`);
+                throw new Error(`会话分组引用了不存在的节点 "${reference.key}"`);
             }
             const parts = partsOf(reference.key);
             if (parts.has(reference.groupPart)
                 || (reference.groupPart === undefined && parts.size > 0)
                 || parts.has(undefined)) {
-                throw new Error(`conversation Node "${reference.key}" has overlapping rendering positions`);
+                throw new Error(`会话节点 "${reference.key}" 的渲染位置重叠`);
             }
             parts.add(reference.groupPart);
         };
@@ -163,7 +163,7 @@ export class ConversationGroupStore {
             if (entry.kind !== 'group')
                 continue;
             if (keys.has(entry.key))
-                throw new Error(`conversation group "${entry.key}" has duplicate root references`);
+                throw new Error(`会话分组 "${entry.key}" 存在重复的根引用`);
             keys.add(entry.key);
         }
         return keys;
@@ -173,7 +173,7 @@ export class ConversationGroupStore {
         const removes = new Set();
         const add = (snapshot) => {
             if (upserts.has(snapshot.key))
-                throw new Error(`conversation group "${snapshot.key}" has duplicate upserts`);
+                throw new Error(`会话分组 "${snapshot.key}" 存在重复的 upsert`);
             const previous = this.groups.get(snapshot.key);
             if (previous === undefined) {
                 upserts.set(snapshot.key, snapshot);
@@ -197,11 +197,11 @@ export class ConversationGroupStore {
                     add(snapshot);
                 for (const key of update.groups.removes) {
                     if (removes.has(key))
-                        throw new Error(`conversation group "${key}" has duplicate removals`);
+                        throw new Error(`会话分组 "${key}" 存在重复的删除`);
                     if (!this.groups.has(key))
-                        throw new Error(`conversation group "${key}" cannot be removed because it is absent`);
+                        throw new Error(`会话分组 "${key}" 不存在，无法删除`);
                     if (upserts.has(key))
-                        throw new Error(`conversation group "${key}" cannot be upserted and removed together`);
+                        throw new Error(`会话分组 "${key}" 不能同时 upsert 和删除`);
                     removes.add(key);
                 }
                 break;

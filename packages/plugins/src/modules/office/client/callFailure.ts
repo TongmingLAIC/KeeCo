@@ -62,7 +62,10 @@ export function officeCallFailure(raw: string, failureCode?: string) {
       );
   }
   // Older receipts contain only the public message from the Office service.
-  if (message === 'office: document or proposal not found')
+  if (
+    message === 'office: document or proposal not found' ||
+    message === 'office: 未找到文档或方案'
+  )
     return interfaceCopy('未找到文档或方案。请检查所选文档。');
   if (/^生成已启动（generationId=/.test(message))
     return interfaceCopy('此文档已启动生成。请继续生成页面或修改大纲，无需重新创建文档。');

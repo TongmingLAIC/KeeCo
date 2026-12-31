@@ -254,7 +254,7 @@ function flagValue(argv: string[], name: string): string | undefined {
   if (index < 0) return undefined;
   const value = argv[index + 1];
   if (value === undefined || value.startsWith('--')) {
-    throw new LegacyUsageImportError('invalid_cli', `${name} requires a value`);
+    throw new LegacyUsageImportError('invalid_cli', `${name} 需要提供值`);
   }
   return value;
 }
@@ -280,10 +280,7 @@ export function parseLegacyUsageImportCliArgs(argv: string[]): LegacyUsageImport
     );
   }
   if (!apply && planDigest) {
-    throw new LegacyUsageImportError(
-      'invalid_cli',
-      '--plan-digest is only valid together with --apply'
-    );
+    throw new LegacyUsageImportError('invalid_cli', '--plan-digest 只能与 --apply 一起使用');
   }
   return {
     config,
@@ -464,7 +461,7 @@ export async function importLegacyUsage(
     ? quoteIdent(options.referenceSchema).slice(1, -1)
     : targetSchema;
   const tenantId = options.tenantId;
-  if (!tenantId) throw new LegacyUsageImportError('invalid_options', 'tenantId is required');
+  if (!tenantId) throw new LegacyUsageImportError('invalid_options', '需要 tenantId');
   const mode = options.mode ?? 'dry-run';
 
   const rehearsed = await ensureRehearsalStructure(pool, referenceSchema, targetSchema);

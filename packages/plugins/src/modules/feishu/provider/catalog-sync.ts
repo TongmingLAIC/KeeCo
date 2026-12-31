@@ -52,12 +52,12 @@ async function read(fetch: AuthorizedFetch, file: string, signal: AbortSignal) {
   const response = await fetch(baseUrl + file, { method: 'GET', redirect: 'manual', signal });
   if (response.status !== 200 || response.redirected) {
     await response.body?.cancel();
-    throw Error('Feishu catalog unavailable');
+    throw Error('飞书目录不可用');
   }
   const data = new Uint8Array(await response.arrayBuffer());
   signal.throwIfAborted();
   if (data.length > (file === 'manifest.json' ? 128 * 1024 : shardLimit))
-    throw Error('Catalog too large');
+    throw Error('飞书目录过大');
   return data;
 }
 
@@ -97,7 +97,7 @@ export function createCatalogSync() {
         size > 24 * 1024 * 1024 ||
         s.revision < (revisions[s.name] ?? 0)
       )
-        throw Error('Invalid Feishu catalog revision');
+        throw Error('飞书目录修订无效');
       names.add(s.name);
       revisions[s.name] = s.revision;
     }
@@ -110,7 +110,7 @@ export function createCatalogSync() {
           if (cached) return cached;
           const bytes = await read(fetch, s.file, signal);
           if (bytes.length !== s.size || hash(bytes) !== s.sha256)
-            throw Error('Feishu catalog checksum mismatch');
+            throw Error('飞书目录校验和不匹配');
           return parse(bytes);
         })
       );
@@ -119,7 +119,7 @@ export function createCatalogSync() {
         const s = batch[j]!;
         const value = res.value;
         if (!value || typeof value !== 'object' || !('name' in value) || value.name !== s.name)
-          throw Error('Feishu catalog service mismatch');
+          throw Error('飞书目录服务不匹配');
         shards.set(s.sha256, value);
       }
     }

@@ -45,7 +45,7 @@ export const desktopFileDeclaration = {
   resourcePermission: 'projects.files.read',
   schema: z.strictObject({
     path: projectFilePathSchema.refine((path) => !/^[A-Za-z]:/u.test(path), {
-      message: 'Use a path relative to the selected folder.'
+      message: '请使用相对于所选文件夹的路径。'
     }),
     expectedVersion: z.number().int().positive().optional()
   })

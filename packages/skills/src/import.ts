@@ -54,8 +54,7 @@ export class SkillImportService {
             {
               code: 'instruction_only',
               severity: 'info',
-              message:
-                'Only SKILL.md is imported; scripts and other repository files are not executed or imported.'
+              message: '仅导入 SKILL.md，不执行也不导入脚本和其他仓库文件。'
             }
           ]
         }

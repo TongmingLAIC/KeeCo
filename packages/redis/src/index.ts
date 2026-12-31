@@ -218,14 +218,11 @@ export function createRateLimiter(
         async consume(bucket, limit, windowMs, amount = 1) {
           guard();
           if (!Number.isInteger(limit) || limit < 1)
-            throw new RedisError('redis_invalid_key', 'rate limit must be a positive integer');
+            throw new RedisError('redis_invalid_key', '限流值必须是正整数');
           if (!Number.isInteger(windowMs) || windowMs < 1)
-            throw new RedisError('redis_invalid_key', 'rate-limit window must be a positive ms');
+            throw new RedisError('redis_invalid_key', '限流窗口必须是正毫秒数');
           if (!Number.isSafeInteger(amount) || amount < 1)
-            throw new RedisError(
-              'redis_invalid_key',
-              'rate-limit amount must be a positive integer'
-            );
+            throw new RedisError('redis_invalid_key', '限流数量必须是正整数');
           const key = namespace.key(tenantId, 'ratelimit', bucket);
           const [count, ttl] = (await client.eval(CONSUME_SCRIPT, {
             keys: [key],
@@ -236,9 +233,9 @@ export function createRateLimiter(
         async status(bucket, limit, windowMs) {
           guard();
           if (!Number.isInteger(limit) || limit < 1)
-            throw new RedisError('redis_invalid_key', 'rate limit must be a positive integer');
+            throw new RedisError('redis_invalid_key', '限流值必须是正整数');
           if (!Number.isInteger(windowMs) || windowMs < 1)
-            throw new RedisError('redis_invalid_key', 'rate-limit window must be a positive ms');
+            throw new RedisError('redis_invalid_key', '限流窗口必须是正毫秒数');
           const key = namespace.key(tenantId, 'ratelimit', bucket);
           const [raw, ttl] = await Promise.all([client.get(key), client.pTTL(key)]);
           if (raw === null || ttl === -2) {

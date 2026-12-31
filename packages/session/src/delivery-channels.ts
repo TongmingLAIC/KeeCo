@@ -131,7 +131,7 @@ export function createArtifactExportChannel(
       } catch (error) {
         return {
           outcome: 'unknown' as const,
-          evidenceRef: error instanceof Error ? error.message : 'export failed'
+          evidenceRef: error instanceof Error ? error.message : '导出失败'
         };
       }
     }

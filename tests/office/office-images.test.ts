@@ -63,7 +63,7 @@ describe('approved image budgets and full decode', () => {
 
   test('non-image bytes are rejected', () => {
     expect(() => validateImage(new TextEncoder().encode('definitely not an image'))).toThrow(
-      /PNG or JPEG/
+      /PNG 或 JPEG/
     );
   });
 

@@ -199,7 +199,7 @@ export function agendaTools(
             ctx.addIssue({
               code: 'custom',
               path: ['until'],
-              message: 'The query range must be non-empty and span at most 366 days.'
+              message: '查询范围不能为空，且跨度不能超过 366 天。'
             });
         }),
       outputSchema: z.object({

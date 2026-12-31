@@ -111,7 +111,7 @@ export async function goalCompletionEvidence(
     const failed = () =>
       new GoalCompletionError(
         'goal_completion_evidence_failed',
-        `${receipt.callId} (${receipt.tool}). This receipt does not establish ${observation ? 'a finished, recorded command result' : 'successful verification'}. Use agent.result part=index to locate original receipts. A historical failure may support a criterion with purpose=observation, never a claim that a fix passed; keep a separate verification criterion with current passing results. Missing or unfinished results cannot be completed observations.`
+        `${receipt.callId} (${receipt.tool})。此回执不能证明${observation ? '已完成并记录的命令结果' : '验证成功'}。请用 agent.result part=index 定位原始回执。历史失败可以作为 purpose=observation 的准则依据，但不能证明修复已通过；请另设一个引用当前通过结果的验证准则。缺失或未完成的结果不能作为完整的观察。`
       );
     if (!observation && receipt.unproven) throw failed();
     // Tool transport success alone is not a successful command/test receipt.
@@ -141,7 +141,7 @@ export async function goalCompletionEvidence(
     )
       throw new GoalCompletionError(
         'goal_completion_evidence_failed',
-        `${receipt.callId} (${receipt.tool}). A subtask or consultation reports a model's judgement, which does not verify a requirement. Cite the original receipt that establishes it, or cite this report with purpose=observation.`
+        `${receipt.callId} (${receipt.tool})。子任务或咨询报告的是模型判断，不能验证要求。请引用能证明该要求的原始回执，或以 purpose=observation 引用此报告。`
       );
     const shellCommand = ['shell.run', 'shell.wait'].includes(currentCapabilityId(receipt.tool));
     if (
@@ -231,7 +231,7 @@ export async function goalCompletionEvidence(
   const incomplete = (attachmentId: string, pages: number[] = []) =>
     new GoalCompletionError(
       'goal_attachment_coverage_incomplete',
-      `${JSON.stringify(attachmentId)} needs matching read receipts${pages.length ? ' for missing pages ' + pages.slice(0, 10).join(', ') : ' for the requested version and range'}. Report any unreadable scope instead of claiming completion.`
+      `${JSON.stringify(attachmentId)} 需要匹配的读取回执${pages.length ? '（缺失页面 ' + pages.slice(0, 10).join(', ') + '）' : '（针对所请求的版本和范围）'}。无法读取的部分请如实报告，不要宣告完成。`
     );
   const groups = new Map<
     string,

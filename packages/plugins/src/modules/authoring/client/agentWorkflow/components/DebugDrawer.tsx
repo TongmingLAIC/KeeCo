@@ -98,7 +98,7 @@ class WorkflowDebugStageError extends Error {
     readonly cause: unknown,
     readonly stage: DebugStage
   ) {
-    super(cause instanceof Error ? cause.message : 'Workflow debug request failed');
+    super(cause instanceof Error ? cause.message : '工作流调试请求失败');
     this.name = 'WorkflowDebugStageError';
   }
 }
