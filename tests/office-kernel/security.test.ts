@@ -200,35 +200,35 @@ test('an absolute raw name present in both headers is rejected before normalizat
       { name: 'ppt/slides/slide1.xml', payload: utf8Encode('<a/>') },
       { name: '/tmp/bad.bin', payload: utf8Encode('smuggled') }
     ]),
-    /absolute or UNC-style/
+    /绝对路径或 UNC 风格/
   );
 });
 
 test('a backslash-rooted raw name is rejected before normalization', () => {
   expectPackageRejected(
     rawRecordZip([{ name: '\\tmp\\bad.bin', payload: utf8Encode('smuggled') }]),
-    /absolute or UNC-style/
+    /绝对路径或 UNC 风格/
   );
 });
 
 test('NUL bytes in a raw name are rejected', () => {
   expectPackageRejected(
     rawRecordZip([{ name: 'ba\u0000d.bin', payload: utf8Encode('smuggled') }]),
-    /control characters/
+    /控制字符/
   );
 });
 
 test('raw traversal segments are rejected before normalization', () => {
   expectPackageRejected(
     rawRecordZip([{ name: '..\\evil.bin', payload: utf8Encode('smuggled') }]),
-    /escapes the package root/
+    /越出包根目录/
   );
 });
 
 test('a drive-letter raw name is rejected', () => {
   expectPackageRejected(
     rawRecordZip([{ name: 'C:evil.bin', payload: utf8Encode('smuggled') }]),
-    /drive letter/
+    /盘符/
   );
 });
 

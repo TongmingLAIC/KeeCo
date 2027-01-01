@@ -111,14 +111,14 @@ test('rejects insets that hide the whole image or target a non-picture', () => {
       [{ type: 'setPictureCrop', elementId, crop: { left: 50, top: 0, right: 50, bottom: 0 } }],
       host
     )
-  ).toThrow(/visible/);
+  ).toThrow(/可见/);
   expect(() =>
     applyCommands(
       opened,
       [{ type: 'setPictureCrop', elementId, crop: { left: 0, top: 60, right: 0, bottom: 60 } }],
       host
     )
-  ).toThrow(/visible/);
+  ).toThrow(/可见/);
   const shape = inspectDocument(opened).slides[0]!.elements.find(
     (element) => element.kind === 'shape'
   )!;

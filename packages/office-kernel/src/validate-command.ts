@@ -307,7 +307,7 @@ export function commandArgumentNames(type: DocumentCommand['type']) {
   return fields[type].filter((field) => field !== 'allowOverflow');
 }
 
-function rejectArguments(path: string, reason = 'fields are missing or unsupported'): never {
+function rejectArguments(path: string, reason = '字段缺失或不受支持'): never {
   throw new OfficeError(
     'operationInvalid',
     `invalid arguments: ${path}: ${reason}。请在重试前提供正确参数。`
@@ -316,17 +316,17 @@ function rejectArguments(path: string, reason = 'fields are missing or unsupport
 
 export function validateCommands(value: unknown): asserts value is DocumentCommand[] {
   if (!Array.isArray(value) || value.length < 1)
-    rejectArguments('commands', 'expected a non-empty command array');
+    rejectArguments('commands', 'commands 必须是非空数组');
   assertOfficeControlBudget(value);
   const refs = new Set<string>();
   for (let index = 0; index < value.length; index += 1) {
     const command = value[index];
-    const invalid = (reason = 'fields are missing or unsupported'): never =>
+    const invalid = (reason = '字段缺失或不受支持'): never =>
       rejectArguments(`commands[${index}]`, reason);
-    if (!command || typeof command !== 'object') invalid('expected a command object with type');
+    if (!command || typeof command !== 'object') invalid('需要带 type 的命令对象');
     if (!Object.hasOwn(fields, command.type))
       invalid(
-        `unsupported PPTX command type. Supported: ${Object.keys(fields).join(', ')}. To replace a text box use {type:"setTextBody",elementId:"<inspect elementId>",paragraphs:[{runs:[{text:"..."}]}]}`
+        `不支持的 PPTX 命令类型。支持的类型：${Object.keys(fields).join(', ')}。替换文本框请使用 {type:"setTextBody",elementId:"<inspect elementId>",paragraphs:[{runs:[{text:"..."}]}]}`
       );
     const allowed = fields[command.type as DocumentCommand['type']];
     const unexpected = Object.keys(command).filter(
@@ -336,12 +336,12 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       const named = unexpected.filter((key) => /^[A-Za-z][A-Za-z0-9]{0,40}$/.test(key));
       invalid(
         named.length > 0
-          ? `${String(command.type)} does not accept ${named.map((key) => `"${key}"`).join(', ')}. Allowed fields: ${allowed.join(', ')}`
-          : 'fields are missing or unsupported'
+          ? `${String(command.type)} 不接受 ${named.map((key) => `"${key}"`).join(', ')}。允许的字段：${allowed.join(', ')}`
+          : '字段缺失或不受支持'
       );
     }
     if ('allowOverflow' in command && command.allowOverflow !== true)
-      invalid('allowOverflow accepts only the literal true');
+      invalid('allowOverflow 只接受字面量 true');
     for (const field of allowed) {
       const item = command[field];
       if (item === undefined && optional.has(field)) continue;
@@ -371,15 +371,15 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       )
         continue;
       if (item === undefined)
-        invalid(`${command.type} requires field ${field}; allowed fields: ${allowed.join(', ')}`);
+        invalid(`${command.type} 需要字段 ${field}；允许的字段：${allowed.join(', ')}`);
       if (field === 'picture') {
         if (!isPicturePlacement(item) || command.xEmu === undefined)
-          invalid('picture requires cover or contain and an explicit frame');
+          invalid('picture 需要 cover 或 contain 以及显式的 frame');
         continue;
       }
       if (field === 'headline') {
         if (command.layout !== 'canvas' || !isCanvasHeadline(item))
-          invalid('headline requires a valid canvas title frame and point size');
+          invalid('headline 需要有效的画布标题框和磅值');
         continue;
       }
       if (field === 'layers') {
@@ -391,12 +391,12 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         continue;
       }
       if (field === 'showLegend') {
-        if (typeof item !== 'boolean') invalid('showLegend must be a boolean');
+        if (typeof item !== 'boolean') invalid('showLegend 必须是布尔值');
         continue;
       }
       if (field === 'vert') {
         if (!['vert', 'vert270', 'eaVert'].includes(item as string))
-          invalid('vert must be vert, vert270 or eaVert');
+          invalid('vert 必须是 vert、vert270 或 eaVert');
         continue;
       }
       if (field === 'elementIds') {
@@ -407,7 +407,7 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
           item.some((id) => typeof id !== 'string' || !id || id.length > 128) ||
           new Set(item).size !== item.length
         )
-          invalid('elementIds must list two or more unique element ids');
+          invalid('elementIds 必须列出两个或更多不重复的元素 id');
         continue;
       }
       if (
@@ -432,21 +432,21 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         continue;
       }
       if (field === 'grayscale') {
-        if (typeof item !== 'boolean') invalid('grayscale must be a boolean');
+        if (typeof item !== 'boolean') invalid('grayscale 必须是布尔值');
         continue;
       }
       // Boolean opt-out; the literal-true requirement is checked above.
       if (field === 'allowOverflow') continue;
       if (field === 'hidden') {
-        if (typeof item !== 'boolean') invalid('hidden must be a boolean');
+        if (typeof item !== 'boolean') invalid('hidden 必须是布尔值');
         continue;
       }
       if (field === 'show') {
-        if (typeof item !== 'boolean') invalid('show must be a boolean');
+        if (typeof item !== 'boolean') invalid('show 必须是布尔值');
         continue;
       }
       if (command.type === 'setTableStyle' && TABLE_STYLE_FLAGS.has(field)) {
-        if (typeof item !== 'boolean') invalid(`${field} must be a boolean`);
+        if (typeof item !== 'boolean') invalid(`${field} 必须是布尔值`);
         continue;
       }
       if (
@@ -502,10 +502,8 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         frame.some((value) => value !== undefined) &&
         (!frame.every(integer) || command.cxEmu <= 0 || command.cyEmu <= 0)
       )
-        invalid(
-          'duplicateElement requires a complete positive-size frame when positioning the copy'
-        );
-      if (command.name !== undefined && !command.name.trim()) invalid('name must be nonempty');
+        invalid('duplicateElement 定位副本时需要完整且尺寸为正的 frame');
+      if (command.name !== undefined && !command.name.trim()) invalid('name 不能为空');
     }
     if (command.type === 'insertSlide') {
       if (
@@ -515,14 +513,14 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       )
         invalid();
       if (command.layout !== undefined && !isSlideLayout(command.layout)) {
-        invalid(`insertSlide layout must be one of ${SLIDE_LAYOUTS.join(', ')}`);
+        invalid(`insertSlide 的 layout 必须是以下之一：${SLIDE_LAYOUTS.join(', ')}`);
       }
       if (command.bullets !== undefined) {
         if (
           !Array.isArray(command.bullets) ||
           command.bullets.some((line: unknown) => !text(line))
         ) {
-          invalid('insertSlide bullets must be an array of plain text strings');
+          invalid('insertSlide 的 bullets 必须是纯文本字符串数组');
         }
       }
     }
@@ -552,15 +550,15 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       command.type === 'setSlideLayout' &&
       !THEME_LAYOUTS.includes(command.layout as (typeof THEME_LAYOUTS)[number])
     )
-      invalid(`setSlideLayout layout must be one of ${THEME_LAYOUTS.join(', ')}`);
+      invalid(`setSlideLayout 的 layout 必须是以下之一：${THEME_LAYOUTS.join(', ')}`);
     if (command.type === 'rearrangeTheme' && !isOfficeThemeId(command.theme))
-      invalid(`rearrangeTheme theme must be one of ${OFFICE_THEME_IDS.join(', ')}`);
+      invalid(`rearrangeTheme 的 theme 必须是以下之一：${OFFICE_THEME_IDS.join(', ')}`);
     if (
       command.type === 'rearrangeTheme' &&
       command.variant !== undefined &&
       !isThemeVariant(command.theme, command.variant)
     )
-      invalid('rearrangeTheme variant must belong to the chosen theme');
+      invalid('rearrangeTheme 的 variant 必须属于所选主题');
     if (command.type === 'setThemeFonts') {
       if (
         !['majorLatin', 'majorEa', 'minorLatin', 'minorEa'].some(
@@ -587,43 +585,43 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       invalid();
     if (command.type === 'setSlideFooter') {
       if (typeof command.text !== 'string' || command.text.length > 1024)
-        invalid('text must be a string of at most 1024 characters');
+        invalid('text 必须是最多 1024 个字符的字符串');
     }
     if (command.type === 'setSlideTransition') {
       if (
         !['none', 'fade', 'push', 'wipe', 'cover', 'zoom', 'flip', 'cut'].includes(command.effect)
       )
-        invalid('effect must be one of none, fade, push, wipe, cover, zoom, flip or cut');
+        invalid('effect 必须是 none、fade、push、wipe、cover、zoom、flip 或 cut 之一');
       if (
         command.durationMs !== undefined &&
         (!integer(command.durationMs) || command.durationMs < 0 || command.durationMs > 60000)
       )
-        invalid('durationMs must be an integer between 0 and 60000');
+        invalid('durationMs 必须是 0 到 60000 之间的整数');
     }
     if (command.type === 'setElementHyperlink') {
       // Empty clears the link; otherwise require an http(s) or mailto target.
       if (command.url !== '' && !/^(https?:\/\/|mailto:)\S+$/i.test(command.url))
-        invalid('url must be an http(s):// or mailto: address, or empty to remove');
-      if (command.url.length > 2048) invalid('url is too long');
+        invalid('url 必须是 http(s):// 或 mailto: 地址，留空表示移除');
+      if (command.url.length > 2048) invalid('url 过长');
     }
     if (command.type === 'setTextDirection') {
       if (!['horz', 'vert', 'vert270', 'eaVert'].includes(command.direction))
-        invalid('direction must be horz, vert, vert270 or eaVert');
+        invalid('direction 必须是 horz、vert、vert270 或 eaVert');
     }
     if (
       command.type === 'insertTextBox' &&
       command.direction !== undefined &&
       !['vert', 'vert270', 'eaVert'].includes(command.direction)
     )
-      invalid('direction must be vert, vert270 or eaVert');
+      invalid('direction 必须是 vert、vert270 或 eaVert');
     if (command.type === 'setTextColumns') {
       if (!integer(command.count) || command.count < 1 || command.count > 16)
-        invalid('count must be an integer from 1 to 16');
+        invalid('count 必须是 1 到 16 的整数');
       if (
         command.spacingEmu !== undefined &&
         (!integer(command.spacingEmu) || command.spacingEmu < 0 || command.spacingEmu > 914400)
       )
-        invalid('spacingEmu must be an integer from 0 to 914400');
+        invalid('spacingEmu 必须是 0 到 914400 的整数');
     }
     if (command.type === 'setPictureCrop') {
       const crop = command.crop as Record<string, unknown> | undefined;
@@ -634,17 +632,17 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         Object.keys(crop).length !== sides.length ||
         sides.some((side) => !(side in crop))
       )
-        invalid('crop requires exactly left, top, right and bottom');
+        invalid('crop 需要且只需要 left、top、right 和 bottom');
       for (const side of sides) {
         const value = crop![side];
         if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 99)
-          invalid('crop insets must be percentages from 0 to 99');
+          invalid('crop 的内缩必须是 0 到 99 的百分比');
       }
       // Each axis must leave at least one percent of the source visible.
       if ((crop!.left as number) + (crop!.right as number) >= 100)
-        invalid('left plus right crop must leave at least 1 percent visible');
+        invalid('left 与 right 裁剪之和必须至少保留 1% 可见');
       if ((crop!.top as number) + (crop!.bottom as number) >= 100)
-        invalid('top plus bottom crop must leave at least 1 percent visible');
+        invalid('top 与 bottom 裁剪之和必须至少保留 1% 可见');
     }
     if (
       command.type === 'setSlideSize' &&
@@ -918,7 +916,7 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         command.preset === 'path' ||
         command.preset === 'text')
     )
-      invalid('preset must be a drawable OOXML geometry name');
+      invalid('preset 必须是可绘制的 OOXML 几何名称');
     if (
       command.type === 'setPictureTransparency' &&
       (!finite(command.transparency) || command.transparency < 0 || command.transparency > 100)
@@ -958,7 +956,7 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
           command.categories.filter((value: string) => value === command.highlightCategory)
             .length !== 1)
       )
-        invalid('highlightCategory must name one category in a single-series bar or column chart');
+        invalid('highlightCategory 必须是单系列条形图或柱形图中的一个类别');
       for (const item of command.series as OfficeChartSeries[]) {
         if (
           !item ||
@@ -1033,7 +1031,7 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
     }
     if (command.type === 'replaceText' && !command.expectedText) {
       invalid(
-        'replaceText requires expectedText to be the current non-empty text in that object. An empty text box is written with setTextBody: elementId and paragraphs:[{runs:[{text:"..."}]}]'
+        'replaceText 的 expectedText 必须是该对象当前的非空文本。写入空文本框请使用 setTextBody：elementId 与 paragraphs:[{runs:[{text:"..."}]}]'
       );
     }
     if (

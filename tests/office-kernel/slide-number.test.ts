@@ -110,5 +110,5 @@ test('rejects a missing slide and a non-boolean show', () => {
       [{ type: 'setSlideNumber', slideId: opened.model.slides[0]!.slideId, show: 'yes' }],
       testHost
     )
-  ).toThrow(/boolean/);
+  ).toThrow(/布尔值/);
 });

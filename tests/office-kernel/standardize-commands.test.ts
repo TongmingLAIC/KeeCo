@@ -94,7 +94,7 @@ test('an empty replacement precondition cannot overwrite an existing title', () 
       ],
       testHost
     )
-  ).toThrow(/requires expectedText/);
+  ).toThrow(/expectedText 必须/);
   expect(
     inspectDocument(opened).slides[0]?.elements.find((item) => item.elementId === title!.elementId)
       ?.text
