@@ -194,6 +194,7 @@ describePg('enterprise device overlay (WP12 step 1 设备, A23)', () => {
 
   it('union semantics: the same node under two of the caller enterprises lists twice — a grant, not an ambiguity', async () => {
     const shared = newEntityId();
+    await seedNodeCredential(shared, memberAccount);
     await store.register({
       tenantId: ORG_A,
       nodeId: shared,
