@@ -7,9 +7,19 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { generateKeyPairSync } from 'node:crypto';
 import { stringify } from 'yaml';
-import { IdentityAuthorizationService, ServiceAccountService } from '@keeco/identity';
+import {
+  AccountClosureError,
+  IdentityAuthorizationService,
+  PersonalSpaceBusyError,
+  ServiceAccountService
+} from '@keeco/identity';
 import { openIdentityDirectory } from './helpers/identity-directory.js';
-import { NATIVE_SKILL_PRODUCER } from '@keeco/skills';
+import {
+  NATIVE_SKILL_PRODUCER,
+  PublicSkillSource,
+  SkillHubError,
+  inspectHubPackage
+} from '@keeco/skills';
 import { SkillPublicationSource } from '../packages/plugins/src/modules/skills/publication.js';
 import { ModelPublicationSource } from '../packages/plugins/src/modules/model-routing/publication.js';
 import { checkModelContent } from '../packages/model-gateway/src/model-content-policy.js';
@@ -39,11 +49,16 @@ import {
   resolveProfile
 } from '@keeco/plugins';
 import {
+  AuthorityHandoffCoordinator,
   InMemorySessionStore,
   SessionEventReader,
   SessionItemProjection,
   SessionPreviewHub,
-  createMemorySessionCore
+  buildCloudExitPlan,
+  createArtifactExportChannel,
+  createMemorySessionCore,
+  planAccountClaim,
+  unknownDocumentBoundary
 } from '@keeco/session';
 import { allowedSessionApplication } from './helpers/session-application.js';
 import { PluginUnavailableError } from '../apps/api/src/plugin-errors.js';
@@ -116,6 +131,7 @@ import {
   lockDependencies,
   pluginCordisInventoryRoute,
   standardPluginRefusal,
+  PluginActivationCleanupError,
   validateArchiveEntries,
   type PluginInstallationRecord,
   type PluginOwnerStore,
@@ -155,7 +171,7 @@ import {
 import { manifestPackageSupply } from '@keeco/imports/local-preview';
 import { parseManifest } from '@keeco/imports/manifest';
 import { ExternalContentScanner } from '@keeco/plugin-platform/resources';
-import { StorageEngineError } from '@keeco/storage';
+import { ObjectStoreError, S3ObjectStore, StorageEngineError } from '@keeco/storage';
 import { parseAgentSkill, parseStandaloneSkillPackage } from '@keeco/imports';
 import { SyncWatermarkWindow, decodeCursor, normalizeSyncSelection } from '@keeco/session';
 import { AutomationDispatcher, nextOccurrence } from '@keeco/automation';
@@ -212,13 +228,27 @@ import {
   HostTokenSigner,
   InMemoryDocumentStore,
   InvocationError,
+  LegacyDocumentImportError,
   documentDigest,
   documentHandoffState,
+  importLegacyDocumentHistory,
   zeroInvocationScope
 } from '@keeco/document';
 import { identityAliases } from '../packages/document/src/identity-aliases.js';
 import { legacyDocumentHistory } from '../packages/document/src/legacy-index.js';
-import { OfficeServiceError, reviewScope } from '@keeco/office';
+import {
+  ImageValidationError,
+  OfficeArgumentError,
+  OfficeServiceError,
+  conflict,
+  idempotencyConflict,
+  invalidRequest,
+  notFound,
+  parseInvocation,
+  reviewScope,
+  validateImage
+} from '@keeco/office';
+import { pptxInspectionWindow, wordInspectionWindow } from '@keeco/office/portable';
 import { assertModelOperationSchema } from '../packages/contracts/src/model-operation-schema.js';
 import { createUtf8StreamDecoder } from '../packages/contracts/src/utf8.js';
 import { sha256BytesHex } from '@keeco/contracts/sha256';
@@ -265,7 +295,12 @@ import type {
   LlmModelInfo
 } from '@keeco/harness/runtime/types';
 import type { AgentRegistry } from '@keeco/harness/runtime/agent';
-import { InMemoryCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
+import {
+  CredentialError,
+  InMemoryCredentialStore,
+  createCredentialsPlugin,
+  credentialKey
+} from '@keeco/credentials';
 import {
   ConnectionsService,
   SqlConnectionCoreStore,
@@ -322,6 +357,7 @@ import { SecretsBox, SecretsError, generateMasterKey } from '@keeco/secrets';
 import {
   ExecutionPublicationService,
   LiveExecutorRegistry,
+  RunCompositionAdmissionError,
   MachinePrincipalError,
   ModelAuthorityError,
   PluginExecutionTarget,
@@ -423,6 +459,20 @@ import {
   type ProviderInput
 } from '@keeco/model-gateway';
 import { SkillError, SkillHubClient, SkillService, InMemorySkillStore } from '@keeco/skills';
+import {
+  AsrProviderError,
+  parseDashScopeMessage,
+  parseOpenAICompatibleMessage,
+  parseXfyunRTASRMessage
+} from '@keeco/asr';
+import { RedisNamespace, createRateLimiter } from '@keeco/redis';
+import { parseZip, zipFromParts } from '@keeco/zip/node';
+import { parseLegacyImportCliArgs } from '@keeco/model-gateway';
+import { parseLegacyArchiveCliArgs } from '@keeco/traces';
+import { parseLegacyUsageImportCliArgs } from '@keeco/usage';
+import { ConversationGroupStore } from '@keeco/dsh-conversation-core';
+import { agendaTools } from '@keeco/plugins/agenda';
+
 import { RouteError } from '@keeco/contracts/host-route';
 import {
   AGENT_IDS,
@@ -16669,5 +16719,318 @@ describe('localized plugin platform, interaction and bridge messages', () => {
           maxPayloadBytes: 0
         })
     ).toThrow('maxPayloadBytes 必须是正安全整数');
+  });
+});
+
+describe('localized round4 package, sync and client messages', () => {
+  it('localizes ZIP package framing, naming and part-size errors', () => {
+    const bytes = new TextEncoder().encode('part');
+    expect(() => parseZip(new Uint8Array(4))).toThrow('Office 包不是有效的 ZIP。');
+    expect(() => parseZip(new Uint8Array(22))).toThrow('未找到 ZIP 中央目录结束记录。');
+    expect(() => zipFromParts({ '../escape': bytes })).toThrow('ZIP 条目路径越出包根目录。');
+    expect(() => zipFromParts({ '/absolute': bytes })).toThrow(
+      'ZIP 条目名称是绝对路径或 UNC 风格。'
+    );
+    expect(() => zipFromParts({ 'C:drive': bytes })).toThrow('ZIP 条目名称带有盘符。');
+  });
+
+  it('localizes Redis rate-limit argument errors', async () => {
+    const connection = { client: {}, isReady: () => true, close: async () => {} } as never;
+    const limiter = createRateLimiter(connection, new RedisNamespace('keeco')).forTenant(
+      'tenant-1'
+    );
+    await expect(limiter.consume('bucket', 0, 1000)).rejects.toThrow('限流值必须是正整数');
+    await expect(limiter.consume('bucket', 5, 0)).rejects.toThrow('限流窗口必须是正毫秒数');
+    await expect(limiter.consume('bucket', 5, 1000, 0)).rejects.toThrow('限流数量必须是正整数');
+    await expect(limiter.status('bucket', 0, 1000)).rejects.toThrow('限流值必须是正整数');
+    await expect(limiter.status('bucket', 5, 0)).rejects.toThrow('限流窗口必须是正毫秒数');
+  });
+
+  it('localizes ASR protocol payload and upstream errors', () => {
+    for (const parse of [
+      parseOpenAICompatibleMessage,
+      parseDashScopeMessage,
+      parseXfyunRTASRMessage
+    ]) {
+      const [event] = parse('[]') as [{ kind: string; cause: AsrProviderError }, boolean];
+      expect(event.kind).toBe('error');
+      expect(event.cause).toBeInstanceOf(AsrProviderError);
+      expect(event.cause.message).toContain('消息载荷格式错误');
+    }
+    const [badType] = parseOpenAICompatibleMessage('{"type":5}');
+    expect((badType as { cause: AsrProviderError }).cause.message).toContain('消息类型格式错误');
+    const [upstream] = parseOpenAICompatibleMessage('{"type":"error"}');
+    expect((upstream as { cause: AsrProviderError }).cause.message).toContain('上游错误');
+  });
+
+  it('localizes S3 object store configuration and pagination errors', async () => {
+    const base = {
+      endpoint: 'http://127.0.0.1:9000',
+      region: 'us-east-1',
+      bucket: 'keeco-test',
+      prefix: 'traces/',
+      forcePathStyle: true,
+      accessKeyId: 'a',
+      secretAccessKey: 'b',
+      timeoutMs: 5_000
+    };
+    expect(() => new S3ObjectStore({ ...base, endpoint: 'not a url' })).toThrow('S3 endpoint 无效');
+    expect(() => new S3ObjectStore({ ...base, bucket: 'BAD' })).toThrow('S3 bucket 名称无效');
+    expect(() => new S3ObjectStore({ ...base, timeoutMs: 0 })).toThrow('S3 timeoutMs 必须是正整数');
+    expect(() => new S3ObjectStore({ ...base, bucket: 'BAD' })).toThrow(ObjectStoreError);
+  });
+
+  it('localizes public Skill source URLs, GitHub links and hub errors', async () => {
+    const source = new PublicSkillSource(async () => new TextEncoder().encode('x'));
+    await expect(source.discover('http://example.test/skill')).rejects.toThrow(
+      '请使用不含登录信息和查询参数或片段的公开 HTTPS 仓库或文件链接。'
+    );
+    await expect(source.discover('https://user:secret@example.test/skill')).rejects.toThrow(
+      SkillHubError
+    );
+    await expect(source.discover('https://example.test/skill?x=1')).rejects.toThrow(
+      '请使用不含登录信息和查询参数或片段的公开 HTTPS 仓库或文件链接。'
+    );
+    await expect(source.discover('https://github.com/Example/.git')).rejects.toThrow(
+      'GitHub 仓库链接无效。'
+    );
+    expect(typeof inspectHubPackage).toBe('function');
+  });
+
+  it('localizes Office argument, error factory and image validation messages', () => {
+    expect(invalidRequest().message).toBe('office: 请求无效');
+    expect(notFound().message).toBe('office: 未找到文档或方案');
+    expect(conflict().message).toBe('office: 文档变更冲突');
+    expect(idempotencyConflict().message).toBe('office: 幂等键被用于不同的输入');
+    expect(() => parseInvocation('create', '{"title":"x"}')).toThrow(
+      'office: create 需要显式 format'
+    );
+    expect(() => parseInvocation('setdefaults', '{"themeId":"briefing"}')).toThrow(
+      '按主题名称设置默认值时需要 format'
+    );
+    expect(() => parseInvocation('transact', '{"commands":[]}')).toThrow(
+      'office: transact 需要来自文档回执或所选文档的 arguments.documentId。'
+    );
+    expect(() => parseInvocation('startgeneration', '{"documentId":"d","outline":"[]"}')).toThrow(
+      'outline 必须是对象。'
+    );
+    expect(() => parseInvocation('transact', '{"documentId":"d","commands":[]}')).toThrow(
+      OfficeArgumentError
+    );
+    expect(() => validateImage(new Uint8Array([1, 2, 3]))).toThrow('图像不是可解码的 PNG 或 JPEG');
+    expect(() => validateImage(new Uint8Array([1, 2, 3]))).toThrow(ImageValidationError);
+  });
+
+  it('localizes Office inspection window failures', () => {
+    expect(() => wordInspectionWindow({})).toThrow('Word 块不可用。');
+    expect(() => pptxInspectionWindow({})).toThrow('演示文稿幻灯片不可用。');
+    expect(() => wordInspectionWindow({ blocks: [] }, 'missing')).toThrow('未找到 Word 块。');
+    expect(() =>
+      wordInspectionWindow({ blocks: [{ blockId: 'a', type: 'paragraph', text: 'x' }] }, 'a', 9)
+    ).toThrow('请使用来自 outline 或 next.input 的 Word 块偏移量。');
+  });
+
+  it('localizes credential store conflicts and ambiguous records', async () => {
+    const store = new InMemoryCredentialStore();
+    const key = credentialKey('notes', 'one');
+    await store.modifyRecord('t1', key, async () => ({ grant: { token: 'x' } }));
+    await store.modifyRecord('t2', key, async () => ({ grant: { token: 'y' } }));
+    await expect(store.readSole(key)).rejects.toThrow('有多条凭证记录匹配此键。');
+    await expect(store.readSole(key)).rejects.toThrow(CredentialError);
+  });
+
+  it('localizes identity closure, personal purge and activation cleanup errors', () => {
+    expect(new AccountClosureError([]).message).toBe(
+      '账号注销需要完成所有权交接或待处理的迁移清理'
+    );
+    expect(new PersonalSpaceBusyError().message).toBe(
+      '个人空间仍有进行中的任务或上传，请待其结束后重试'
+    );
+    const error = new PluginActivationCleanupError({ release: async () => {} }, new Error('x'));
+    expect(error.message).toBe('插件激活清理失败');
+  });
+
+  it('localizes execution admission, exit plan, account claim and export channel messages', async () => {
+    expect(new RunCompositionAdmissionError().message).toBe(
+      '已发布的插件组合在此执行节点上尚未就绪'
+    );
+    expect(unknownDocumentBoundary().detail).toBe(
+      '文档域未枚举，且未提供云端计数投影：其大小未知而非零。在文档所有者提供事实之前，不得批准删除计划。'
+    );
+    const plan = buildCloudExitPlan({
+      tenantId: 't',
+      generatedAt: '2026-01-01T00:00:00.000Z',
+      resources: [
+        { resourceKind: 'session', resourceId: 's1', authority: 'cloud', governance: 'restricted' },
+        { resourceKind: 'session', resourceId: 's2', authority: 'local', governance: 'none' },
+        { resourceKind: 'session', resourceId: 's3', authority: 'cloud', governance: 'none' }
+      ],
+      pendingIntents: [],
+      handoffs: []
+    });
+    expect(plan.resources.map((row) => row.reason)).toEqual([
+      '企业/第三方策略将此资源保留在其授权方',
+      '本地授权已是导出源',
+      '云端授权必须先完成移交，其副本才可信'
+    ]);
+    expect(plan.blockers.map((row) => row.detail)).toContain('云端授权资源尚无移交记录');
+    const refused = planAccountClaim({
+      tenantId: 't',
+      from: { principal: { type: 'user', id: 'u1' }, accountId: 'a1' },
+      to: { principal: { type: 'user', id: 'u2' }, accountId: 'a2' },
+      provenSameHuman: false,
+      checkpoints: [],
+      openIntents: [],
+      fromPreference: null,
+      toPreference: null,
+      createdAt: '2026-01-01T00:00:00.000Z'
+    });
+    expect(refused).toMatchObject({
+      status: 'refused',
+      reason: '账号认领需要 A02 证明两个身份属于同一人'
+    });
+    const claimed = planAccountClaim({
+      tenantId: 't',
+      from: { principal: { type: 'user', id: 'u1' }, accountId: 'a1' },
+      to: { principal: { type: 'user', id: 'u2' }, accountId: 'a2' },
+      provenSameHuman: true,
+      checkpoints: [{ checkpointId: 'c1', resourceKind: 'session', resourceId: 's' }],
+      openIntents: [],
+      fromPreference: null,
+      toPreference: null,
+      createdAt: '2026-01-01T00:00:00.000Z'
+    });
+    if (claimed.status !== 'planned') throw new Error('expected plan');
+    expect(claimed.plan.steps[0]?.detail).toBe('游标绑定按主体隔离；目标将基于全新快照重建');
+    const channel = createArtifactExportChannel({
+      authority: {
+        describe: async () => null,
+        read: async () => {
+          throw 'boom';
+        }
+      },
+      artifacts: {
+        put: async () => {
+          throw new Error('unused');
+        }
+      }
+    });
+    const delivered = await channel.deliver({
+      idempotencyKey: 'k',
+      target: { targetId: 't1', kind: 'export', destination: 'd' },
+      items: [{ resourceId: 'r', versionRef: 'v', digest: 'sha256:' + 'a'.repeat(40) }],
+      tenantId: 't'
+    });
+    expect(delivered).toMatchObject({ outcome: 'unknown', evidenceRef: '导出失败' });
+  });
+
+  it('localizes handoff restore decisions and conversation group store validation', async () => {
+    const sealed = {
+      transferId: 'tr-1',
+      tenantId: 't1',
+      resourceKind: 'session',
+      resourceId: 's1',
+      phase: 'source-sealed',
+      supersededBy: null,
+      aborted: null
+    } as never;
+    const coordinator = new AuthorityHandoffCoordinator({
+      create: async () => 'created',
+      read: async () => null,
+      update: async () => null,
+      listByResource: async () => [sealed]
+    });
+    expect(await coordinator.inspectRestore('t1', 'session', 's1')).toMatchObject({
+      mode: 'read-only',
+      reason: '已存在封存的交接；写入前请对照当前权威核对。'
+    });
+    const open = new AuthorityHandoffCoordinator({
+      create: async () => 'created',
+      read: async () => null,
+      update: async () => null,
+      listByResource: async () => []
+    });
+    expect(await open.inspectRestore('t1', 'session', 's1')).toEqual({
+      mode: 'writable',
+      reason: '此资源没有已封存的移交'
+    });
+    const store = new ConversationGroupStore();
+    expect(() =>
+      store.prepareAndInstall(
+        { entries: [{ kind: 'group', key: 'a' }], groups: { kind: 'replace', snapshots: [] } },
+        () => undefined
+      )
+    ).toThrow('会话分组记录与根引用必须一一对应');
+    expect(() =>
+      store.prepareAndInstall(
+        {
+          entries: [
+            { kind: 'group', key: 'a' },
+            { kind: 'group', key: 'a' }
+          ],
+          groups: {
+            kind: 'replace',
+            snapshots: [{ key: 'a', members: [], data: null }]
+          }
+        },
+        () => undefined
+      )
+    ).toThrow('会话分组 "a" 存在重复的根引用');
+  });
+
+  it('localizes legacy import CLI and agenda schema messages', async () => {
+    expect(() =>
+      parseLegacyArchiveCliArgs(['--config', 'a', '--source', 'b', '--plan-digest', 'x'])
+    ).toThrow('--plan-digest 只能与 --apply 一起使用');
+    expect(() =>
+      parseLegacyUsageImportCliArgs([
+        '--config',
+        'a',
+        '--source',
+        'b',
+        '--target',
+        'c',
+        '--plan-digest',
+        'x'
+      ])
+    ).toThrow('--plan-digest 只能与 --apply 一起使用');
+    expect(() =>
+      parseLegacyImportCliArgs([
+        '--config',
+        'a',
+        '--source',
+        'b',
+        '--target',
+        'c',
+        '--plan-digest',
+        'x'
+      ])
+    ).toThrow('--plan-digest 只能与 --apply 一起使用');
+    expect(() => parseLegacyImportCliArgs(['--config', '--source', 'b'])).toThrow(
+      '--config 需要提供值'
+    );
+    await expect(
+      importLegacyDocumentHistory({} as never, {
+        sourceSchema: 'a',
+        targetSchema: 'b',
+        planDigest: 'x'
+      })
+    ).rejects.toThrow('计划摘要仅对 apply 有效');
+    await expect(
+      importLegacyDocumentHistory({} as never, { sourceSchema: 'a', targetSchema: 'a' })
+    ).rejects.toThrow(LegacyDocumentImportError);
+    const unused = async () => {
+      throw new Error('unused');
+    };
+    const read = agendaTools(() => undefined, unused, unused).find(
+      (tool) => tool.id === 'agenda.events.read'
+    )!;
+    const parsed = read.schema.safeParse({
+      from: '2026-01-02T00:00:00+08:00',
+      until: '2026-01-01T00:00:00+08:00'
+    });
+    expect(parsed.success).toBe(false);
+    if (!parsed.success)
+      expect(parsed.error.issues[0]?.message).toBe('查询范围不能为空，且跨度不能超过 366 天。');
   });
 });

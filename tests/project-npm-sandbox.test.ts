@@ -157,7 +157,7 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
       ]);
       expect(result.exitCode, result.stderr.text).toBe(125);
       expect(result.stdout.text).not.toContain('COMMAND_EXECUTED');
-      expect(result.stderr.text).toContain('dependency preparation failed');
+      expect(result.stderr.text).toContain('依赖准备失败');
       expect(result.stderr.text).toMatch(/ENOTCACHED|EUSAGE/);
       expect(await ids()).toBe('');
     }, 45000);
@@ -226,7 +226,7 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
           await transfer;
           expect(result.code, result.stderr).toBe(125);
           expect(result.stdout).not.toContain('COMMAND_EXECUTED');
-          expect(result.stderr).toMatch(/dependency source changed|dependency integrity mismatch/);
+          expect(result.stderr).toMatch(/依赖来源已变化|依赖完整性不匹配/);
         } finally {
           await sandbox.dispose();
         }

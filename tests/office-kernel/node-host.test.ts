@@ -113,7 +113,7 @@ describe('a lying ZIP header cannot bypass the computation-layer budgets', () =>
         declaredUncompressed: MAX_PART_BYTES + 1
       }
     ]);
-    expect(() => parseZip(oversized)).toThrow(/exceeds the size limit/);
+    expect(() => parseZip(oversized)).toThrow(/超过大小限制/);
   });
 
   test('parseZip rejects a declared compression ratio above 100', () => {
@@ -121,13 +121,13 @@ describe('a lying ZIP header cannot bypass the computation-layer budgets', () =>
     const lying = craftedZip([
       { name: 'ppt/ratio.bin', payload, declaredUncompressed: deflateRawSync(payload).length * 101 }
     ]);
-    expect(() => parseZip(lying)).toThrow(/compression-ratio/);
+    expect(() => parseZip(lying)).toThrow(/压缩比/);
   });
 
   test('parseZip rejects more than 10000 entries', () => {
     const parts: Record<string, Uint8Array> = {};
     for (let index = 0; index < 10001; index += 1) parts[`ppt/e${index}.bin`] = utf8Encode('x');
-    expect(() => parseZip(zipFromParts(parts))).toThrow(/too many parts/);
+    expect(() => parseZip(zipFromParts(parts))).toThrow(/过多部件/);
   });
 
   test('parseZip rejects a declared total uncompressed size above 256 MiB', () => {
@@ -139,7 +139,7 @@ describe('a lying ZIP header cannot bypass the computation-layer budgets', () =>
       payload: randomBytes(700 * 1024),
       declaredUncompressed: 60 * 1024 * 1024
     }));
-    expect(() => parseZip(craftedZip(entries))).toThrow(/uncompressed size exceeds the limit/);
+    expect(() => parseZip(craftedZip(entries))).toThrow(/解压后大小超过限制/);
   });
 });
 

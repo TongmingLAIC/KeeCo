@@ -43,9 +43,7 @@ export function parseXfyunRTASRMessage(data: string): AsrEvent[] {
     return [{ kind: 'error', cause }];
   }
   if (!isPlainObject(parsed)) {
-    return [
-      { kind: 'error', cause: new AsrProviderError('xfyun_rtasr', 'malformed message payload') }
-    ];
+    return [{ kind: 'error', cause: new AsrProviderError('xfyun_rtasr', '消息载荷格式错误') }];
   }
   const message = parsed as { action?: string; code?: string; desc?: string; data?: unknown };
   switch (message.action) {

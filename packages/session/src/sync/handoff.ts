@@ -505,10 +505,10 @@ export class AuthorityHandoffCoordinator {
         record.phase === 'target-active' ||
         record.phase === 'completed'
     );
-    if (!sealed) return { mode: 'writable', reason: 'No sealed handoff exists for this resource' };
+    if (!sealed) return { mode: 'writable', reason: '此资源没有已封存的移交' };
     return {
       mode: 'read-only',
-      reason: 'A sealed handoff exists; verify against the current authority before writing',
+      reason: '已存在封存的交接；写入前请对照当前权威核对。',
       transferId: sealed.transferId
     };
   }

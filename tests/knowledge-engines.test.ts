@@ -212,7 +212,7 @@ describe('ragflow client HTTP behavior (stubbed fetch)', () => {
       timeoutMs: 1000
     });
     await expect(engine.deleteDataset({ id: 'ds' })).rejects.toThrow(
-      'ragflow：dataset deletion 失败，代码 102：no permission'
+      'ragflow：数据集删除失败，代码 102：no permission'
     );
   });
 

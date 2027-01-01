@@ -70,20 +70,20 @@ const changes = z
   .strict()
   .superRefine((value, context) => {
     if (!Object.values(value).some((field) => field !== undefined))
-      context.addIssue({ code: 'custom', message: 'An explicit event change is required.' });
+      context.addIssue({ code: 'custom', message: '需要显式的日程变更。' });
     const start = value.startTime,
       end = value.endTime;
     if (Boolean(start) !== Boolean(end))
-      context.addIssue({ code: 'custom', message: 'Both event times are required.' });
+      context.addIssue({ code: 'custom', message: '必须同时提供开始与结束时间。' });
     if (!start || !end) return;
     if ('date' in start !== 'date' in end) {
-      context.addIssue({ code: 'custom', message: 'Event time kinds must match.' });
+      context.addIssue({ code: 'custom', message: '开始与结束时间类型必须一致。' });
       return;
     }
     const from = 'date' in start ? Date.parse(start.date) : Number(start.timestamp) * 1000;
     const to = 'date' in end ? Date.parse(end.date) : Number(end.timestamp) * 1000;
     if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from)
-      context.addIssue({ code: 'custom', message: 'Event end must follow its start.' });
+      context.addIssue({ code: 'custom', message: '结束时间必须晚于开始时间。' });
   });
 const updateInput = z.object({ calendarId, eventId, changes }).strict();
 const deleteInput = z.object({ calendarId, eventId }).strict();

@@ -69,7 +69,7 @@ function validateOptions(options: LegacyDocumentImportOptions): void {
     );
   }
   if (options.mode !== 'apply' && options.planDigest !== undefined) {
-    throw new LegacyDocumentImportError('invalid_cli', 'plan digest is only valid for apply');
+    throw new LegacyDocumentImportError('invalid_cli', '计划摘要仅对 apply 有效');
   }
 }
 

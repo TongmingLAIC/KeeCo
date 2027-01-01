@@ -502,7 +502,7 @@ export function parseInvocation(
     (typeof parsed['documentId'] !== 'string' || parsed['documentId'].trim() === '')
   )
     throw new OfficeArgumentError(
-      `office: ${typedOperation} requires arguments.documentId from the document receipt or selection.`
+      `office: ${typedOperation} 需要来自文档回执或所选文档的 arguments.documentId。`
     );
   const args: OfficeArguments = {};
   if (
@@ -512,7 +512,7 @@ export function parseInvocation(
     !['pptx', 'docx', 'xlsx'].includes(String(parsed['format']))
   )
     throw new OfficeArgumentError(
-      'office: setdefaults with a theme name requires format (docx, xlsx or pptx), or use an exact templateId.'
+      'office: 按主题名称设置默认值时需要 format（docx、xlsx 或 pptx），或使用精确的 templateId。'
     );
   if (
     !options.allowLegacyCreateReceipt &&
@@ -521,7 +521,7 @@ export function parseInvocation(
     (typeof parsed['format'] !== 'string' || !isOfficeFormat(parsed['format']))
   )
     throw new OfficeArgumentError(
-      'office: create requires an explicit format or a selected template. Use docx for Word, xlsx for spreadsheets or pptx for presentations.'
+      'office: create 需要显式 format 或已选模板。Word 用 docx，电子表格用 xlsx，演示文稿用 pptx。'
     );
   if (
     typedOperation === 'capabilities' &&
@@ -660,15 +660,15 @@ export function parseInvocation(
   const rawCommands = commandList(args.commands);
   if (Object.prototype.hasOwnProperty.call(parsed, 'commands') && rawCommands === null)
     throw new OfficeArgumentError(
-      'office: commands must be a JSON array of command objects. Pass the array directly to avoid double escaping; a legacy string must decode to a valid JSON array.'
+      'office: commands 必须是命令对象的 JSON 数组。请直接传数组以避免双重转义；旧版字符串必须能解码为有效的 JSON 数组。'
     );
   if (rawCommands !== null) {
     if (rawCommands.length < 1)
-      throw new OfficeArgumentError('office: commands must contain at least one edit.');
+      throw new OfficeArgumentError('office: commands 至少需要一项编辑。');
     for (const [index, item] of rawCommands.entries()) {
       if (!isPlainObject(item) || typeof item['type'] !== 'string' || !item['type'])
         throw new OfficeArgumentError(
-          `office: commands[${index}].type is required. Use {"type":"rearrangeTheme","theme":"civic"}, not "command" or "operation". Correct the rejected call; no preview or edit has been produced.`
+          `office: commands[${index}].type 为必填项。使用 {"type":"rearrangeTheme","theme":"civic"}，而非 "command" 或 "operation"。请修正被拒绝的调用；未生成预览或编辑。`
         );
       commandTypes.add(item['type']);
     }

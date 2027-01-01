@@ -680,11 +680,7 @@ interface LockSession {
 export function postgresIsolatedEngine(pool: Pool): StorageEngine {
   const holder = {};
   const fenced = new AsyncLocalStorage<readonly LockSession[]>();
-  const lostKey = () =>
-    new StorageEngineError(
-      'engine_coordination_lost',
-      'The coordinated key was lost with its connection'
-    );
+  const lostKey = () => new StorageEngineError('engine_coordination_lost', '协调键随其连接丢失。');
   const refuseLost = () => {
     if (fenced.getStore()?.some((used) => used.lost)) throw lostKey();
   };
@@ -872,7 +868,7 @@ export function postgresIsolatedEngine(pool: Pool): StorageEngine {
         // must still be able to borrow a connection each.
         const active = keyedRowHolds.get(pool) ?? 0;
         if (active + 2 >= (pool.options.max ?? 10))
-          throw new StorageEngineError('engine_hold_unavailable', 'No capacity for a row hold');
+          throw new StorageEngineError('engine_hold_unavailable', '没有可用的行持有容量');
         keyedRowHolds.set(pool, active + 1);
         try {
           return await holdRows(guards, work, key);

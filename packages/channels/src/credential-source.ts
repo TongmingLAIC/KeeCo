@@ -132,10 +132,7 @@ export class ChannelCredentialSource implements CredentialStore {
       return { tenantId: view.tenantId, payload: channelGrantFromView(view) };
     } catch (error) {
       if (error instanceof ChannelError && error.code === 'channel_event_credentials') {
-        throw new CredentialError(
-          'credential_ambiguous',
-          'More than one credential record matches this key.'
-        );
+        throw new CredentialError('credential_ambiguous', '有多条凭证记录匹配此键。');
       }
       throw error;
     }

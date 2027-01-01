@@ -507,7 +507,7 @@ it.each([false, true])(
       input: { sessionContext: { sessionId: f.sessionId, answeringInputSeq: f.input.inputSeq } }
     } as import('@keeco/agent-runtime').RunRecord;
     await expect(validate(run, { ...f.report, objective: '实现' })).rejects.toThrow(
-      `Expected objective: ${JSON.stringify(f.goal.objective)}`
+      `期望目标：${JSON.stringify(f.goal.objective)}`
     );
     await expect(validate(run, f.report)).resolves.toBeUndefined();
     expect((await f.store.getGoal(f.scope, f.sessionId, f.goal.id))!.completion ?? null).toBeNull();
@@ -1251,7 +1251,7 @@ it('enforces the selected pages and leaves reference files outside the required 
       undefined,
       scope
     );
-  await expect(check(1)).rejects.toThrow('missing pages 2');
+  await expect(check(1)).rejects.toThrow('缺失页面 2');
   await expect(check(2, other)).rejects.toThrow('goal_attachment_coverage_incomplete');
   await expect(check(2, attachmentId, 'sha256:' + 'd'.repeat(64))).rejects.toThrow(
     'goal_attachment_coverage_incomplete'
@@ -1318,7 +1318,7 @@ it('combines long page sets across criteria without concealing gaps, mixed purpo
       }
     }));
   await expect(check()).resolves.toHaveLength(21);
-  await expect(check(80)).rejects.toThrow('missing pages 81');
+  await expect(check(80)).rejects.toThrow('缺失页面 81');
   await expect(check(81, 82)).rejects.toThrow('goal_attachment_page_count_changed');
   report.criteria[1]!.purpose = 'observation';
   await expect(check()).rejects.toThrow('goal_attachment_coverage_incomplete');

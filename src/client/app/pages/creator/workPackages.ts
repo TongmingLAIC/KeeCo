@@ -47,7 +47,7 @@ export interface SkillPackageInput {
 /** A skill as the package KeeCo installs: a `keeco.yaml` Skill document and the SKILL.md it points at. */
 export function skillPackageFiles(skill: SkillPackageInput, assets?: PackageFiles): PackageFiles {
   const entry = assets?.['SKILL.md'];
-  if (assets && entry === undefined) throw Error('Skill revision assets are missing SKILL.md');
+  if (assets && entry === undefined) throw Error('技能修订的附件缺少 SKILL.md');
   const header = entry?.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1];
   const metadata = header === undefined ? undefined : parseDocument(header);
   const sourceName = metadata?.errors.length === 0 ? metadata.get('name') : undefined;

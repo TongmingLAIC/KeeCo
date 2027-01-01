@@ -19,7 +19,7 @@ export class PluginActivationCleanupError extends Error {
     readonly handle: PluginActivationHandle,
     cause: unknown
   ) {
-    super('Plugin activation cleanup failed', { cause });
+    super('插件激活清理失败', { cause });
     this.name = 'PluginActivationCleanupError';
   }
 }

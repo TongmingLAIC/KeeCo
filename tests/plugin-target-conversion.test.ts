@@ -186,7 +186,7 @@ describe('standalone publication targets', () => {
       targetDigest: null,
       files: [],
       findings: [
-        expect.objectContaining({ message: expect.stringContaining('owning Cordis entry') })
+        expect.objectContaining({ message: expect.stringContaining('归属的 Cordis 条目') })
       ]
     });
   });

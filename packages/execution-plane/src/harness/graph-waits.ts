@@ -80,7 +80,7 @@ export class GraphWaitInteractions {
           kind: 'ready',
           outcome: 'failed',
           code: 'workflow_node_input_invalid',
-          message: error instanceof Error ? error.message : 'Invalid question'
+          message: error instanceof Error ? error.message : '问题无效'
         };
       }
     }
@@ -128,7 +128,7 @@ export class GraphWaitInteractions {
         outcome: 'failed',
         code:
           row['status'] === 'rejected' ? 'workflow_approval_rejected' : 'workflow_wait_cancelled',
-        message: `Node ${node.id}: ${row['status']}`
+        message: `节点 ${node.id}：${row['status'] === 'rejected' ? '已拒绝' : '已取消'}`
       };
     const port = row['status'] === 'timed_out' ? 'timeout' : 'success';
     const value =

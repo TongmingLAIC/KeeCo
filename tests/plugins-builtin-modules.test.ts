@@ -1879,7 +1879,7 @@ describe('builtin memory tools', () => {
     // refused with memory_text_required; it is now a readable field violation.
     const empty = memoryWriteToolSchema.safeParse({});
     expect(empty.success).toBe(false);
-    if (!empty.success) expect(empty.error.issues[0]?.message).toContain('Supply the memory text');
+    if (!empty.success) expect(empty.error.issues[0]?.message).toContain('请提供记忆文本');
     expect(memoryWriteToolSchema.safeParse({ forget: true }).success).toBe(true);
     // explicit_forget_required, likewise stated up front.
     expect(memoryWriteToolSchema.safeParse({ forget: true, intent: 'preference' }).success).toBe(

@@ -9,11 +9,11 @@ const keys = new Set<string>();
 export const bundledContentDisplay = new Map(
   bundledContent.map((name) => {
     const key = name.slice(name.lastIndexOf('/') + 1);
-    if (keys.has(key)) throw Error('Duplicate bundled content key: ' + key);
+    if (keys.has(key)) throw Error('内置内容键重复：' + key);
     keys.add(key);
     const manifestUrl = new URL(import.meta.resolve(name + '/keeco.yaml'));
     const { root, resources } = parseManifest(readFileSync(manifestUrl, 'utf8'));
-    if (root !== 'Plugin/' + key) throw Error('Unexpected bundled manifest root: ' + root);
+    if (root !== 'Plugin/' + key) throw Error('内置清单根路径不符合预期：' + root);
     const resource = resources.get(root)!;
     const display = manifestResourceDisplay(resource.metadata);
     const ref = parseResourceIcon(display.icon);

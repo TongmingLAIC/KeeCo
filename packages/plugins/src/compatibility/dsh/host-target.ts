@@ -135,7 +135,7 @@ export function buildHostPluginTarget(input: HostTargetInput): HostTargetResult 
     refuse(
       'package.json/engines/dsh',
       'host-version-incompatible',
-      'The declared DSH version range does not include the tested adapter contract'
+      '声明的 DSH 版本范围不包含已测试的适配器契约'
     );
   let declared: ReturnType<typeof readBundleDeclaration>;
   try {
@@ -166,7 +166,7 @@ export function buildHostPluginTarget(input: HostTargetInput): HostTargetResult 
         refuse(
           path,
           'host-api-unsupported',
-          `Unsupported import from ${specifier}; supported exports: ${contract.exports.join(', ')}`
+          `不支持的导入来源 ${specifier}；支持的导出：${contract.exports.join(', ')}`
         );
       const destination = contract[input.target];
       const peer =
@@ -177,32 +177,24 @@ export function buildHostPluginTarget(input: HostTargetInput): HostTargetResult 
       return destination;
     }
     if (specifier.startsWith(targetPrefix))
-      refuse(path, 'host-service-needs-port', `No tested host contract for ${specifier}`);
+      refuse(path, 'host-service-needs-port', `没有已测试的宿主契约：${specifier}`);
     return specifier;
   };
   if (metadata.runtime.bundle.platforms?.length)
     refuse(
       'package.json',
       'host-platform-needs-port',
-      'DSH operating systems and KeeCo host platforms require an explicit target mapping'
+      'DSH 操作系统与 KeeCo 宿主平台需要显式的目标映射'
     );
   if (metadata.runtime.bundle.browserPages || metadata.runtime.bundle.browserReads)
-    refuse(
-      'package.json',
-      'host-service-needs-port',
-      'Browser resource contracts require an explicit host target'
-    );
+    refuse('package.json', 'host-service-needs-port', '浏览器资源契约需要显式的宿主目标');
   if (metadata.runtime.client)
-    refuse(
-      'package.json',
-      'client-target-required',
-      'This artifact requires the Client adapter in addition to its Host target'
-    );
+    refuse('package.json', 'client-target-required', '此产物除宿主目标外还需要 Client 适配器');
   if (metadata.runtime.profile)
     refuse(
       'package.json',
       'profile-target-required',
-      'Export selected Bundle targets before exporting their Profile'
+      '导出 Profile 之前请先导出选定的 Bundle 目标'
     );
 
   for (const [path, bytes] of source) {
@@ -256,12 +248,7 @@ export function buildHostPluginTarget(input: HostTargetInput): HostTargetResult 
               : [undefined];
           for (const name of names) {
             if (name) requiredServices.set(name, path);
-            else
-              refuse(
-                path,
-                'host-service-needs-port',
-                'Dynamic Cordis inject requires an explicit target binding'
-              );
+            else refuse(path, 'host-service-needs-port', '动态 Cordis 注入需要显式的目标绑定');
           }
         }
         if (staticField && node.name.text === 'provide' && ts.isStringLiteralLike(node.initializer))
@@ -286,11 +273,7 @@ export function buildHostPluginTarget(input: HostTargetInput): HostTargetResult 
               : undefined;
           replace(node.moduleSpecifier, clause?.name ? ['default', ...(names ?? [])] : names);
           if (['module', 'node:module', 'vm', 'node:vm'].includes(node.moduleSpecifier.text))
-            refuse(
-              path,
-              'dynamic-host-resolution',
-              'Host target cannot introduce an independent module resolver or evaluator'
-            );
+            refuse(path, 'dynamic-host-resolution', '宿主目标不能引入独立的模块解析器或求值器');
         }
       } else if (
         ts.isExportDeclaration(node) &&
@@ -324,11 +307,7 @@ export function buildHostPluginTarget(input: HostTargetInput): HostTargetResult 
             node.arguments.length !== 2 ||
             !handler
           )
-            refuse(
-              path,
-              'tool-contract-needs-port',
-              'Tool binding requires a literal id and a portable declared contract'
-            );
+            refuse(path, 'tool-contract-needs-port', '工具绑定需要字面量 id 和可移植的声明契约');
           else {
             registrations.push({ path, tool: operation });
             const properties = Object.entries({
@@ -378,11 +357,7 @@ export function buildHostPluginTarget(input: HostTargetInput): HostTargetResult 
           node.expression.name.text !== 'register' &&
           !(bound && input.target === 'dsh')
         )
-          refuse(
-            path,
-            'tool-service-method-unsupported',
-            'Only tool registration is covered by Host contract 1'
-          );
+          refuse(path, 'tool-service-method-unsupported', '宿主契约 1 只覆盖工具注册');
         if (
           node.expression.kind === ts.SyntaxKind.ImportKeyword ||
           (ts.isIdentifier(node.expression) &&
@@ -390,11 +365,7 @@ export function buildHostPluginTarget(input: HostTargetInput): HostTargetResult 
         ) {
           // Static ESM imports have a reviewable closed contract. Dynamic host
           // lookup and CJS require need an explicit additional adapter.
-          refuse(
-            path,
-            'dynamic-host-resolution',
-            'Use static ESM imports for this target contract'
-          );
+          refuse(path, 'dynamic-host-resolution', '此目标契约请使用静态 ESM 导入');
         }
         if (
           ts.isPropertyAccessExpression(node.expression) &&
@@ -403,21 +374,13 @@ export function buildHostPluginTarget(input: HostTargetInput): HostTargetResult 
           node.expression.expression.name.text === 'tools' &&
           node.arguments.length !== 1
         )
-          refuse(
-            path,
-            'tool-registration-options',
-            'Conditional DSH tool registration is not covered by Host contract 1'
-          );
+          refuse(path, 'tool-registration-options', '宿主契约 1 不覆盖条件式 DSH 工具注册');
       } else if (
         ts.isNewExpression(node) &&
         ts.isIdentifier(node.expression) &&
         node.expression.text === 'Function'
       ) {
-        refuse(
-          path,
-          'dynamic-host-resolution',
-          'Generated module code is not covered by this target contract'
-        );
+        refuse(path, 'dynamic-host-resolution', '此目标契约不覆盖生成的模块代码');
       }
       ts.forEachChild(node, walk);
     };
@@ -439,16 +402,12 @@ export function buildHostPluginTarget(input: HostTargetInput): HostTargetResult 
 
   for (const [service, path] of requiredServices)
     if (!providedServices.has(service))
-      refuse(
-        path,
-        'host-service-needs-port',
-        'No target binding for required Cordis service: ' + service
-      );
+      refuse(path, 'host-service-needs-port', '必需的 Cordis 服务没有目标绑定：' + service);
 
   for (const path of metadata.runtime.bundle.patch) {
     const bytes = source.get(path);
     if (!bytes) {
-      refuse(path, 'missing-patch', 'Declared Bundle patch is missing');
+      refuse(path, 'missing-patch', '声明的 Bundle 补丁缺失');
       continue;
     }
     try {
@@ -469,11 +428,7 @@ export function buildHostPluginTarget(input: HostTargetInput): HostTargetResult 
       const rows = patches;
       output.set(path, Buffer.from(JSON.stringify(rows, null, 2) + '\n'));
     } catch (error) {
-      refuse(
-        path,
-        'patch-needs-port',
-        error instanceof Error ? error.message : 'Invalid Bundle patch'
-      );
+      refuse(path, 'patch-needs-port', error instanceof Error ? error.message : 'Bundle 补丁无效');
     }
   }
 
@@ -481,7 +436,7 @@ export function buildHostPluginTarget(input: HostTargetInput): HostTargetResult 
   try {
     const paths = metadata.runtime.bundle.patch;
     const first = paths[0];
-    if (!first || !output.has(first)) throw Error('Bundle requires a patch');
+    if (!first || !output.has(first)) throw Error('Bundle 需要补丁');
     const provenance = manifest.keecoTarget as Record<string, unknown> | undefined;
     const entries = applyEntryPatches([], patchesForOwners, () => {});
     const tools = assignToolOwners(registrations, entries, manifest, metadata.name, localImports);
@@ -533,7 +488,7 @@ export function buildHostPluginTarget(input: HostTargetInput): HostTargetResult 
           refuse(
             `package.json/${field}/${name}`,
             'host-version-incompatible',
-            `The declared range does not include tested ${name}@${testedVersion}`
+            `声明的范围不包含已测试的 ${name}@${testedVersion}`
           );
         const destination = contract[input.target];
         usedPeers.set(
@@ -548,7 +503,7 @@ export function buildHostPluginTarget(input: HostTargetInput): HostTargetResult 
         refuse(
           `package.json/${field}/${name}`,
           'host-dependency-needs-port',
-          `No target dependency contract for ${name}`
+          `没有针对 ${name} 的目标依赖契约`
         );
       else destination[name] = range;
     }

@@ -105,7 +105,7 @@ export interface ListRunsOptions {
 /** The local executor did not prepare the current durable composition head. */
 export class RunCompositionAdmissionError extends Error {
   constructor() {
-    super('Published plugin composition is not ready on this execution node');
+    super('已发布的插件组合在此执行节点上尚未就绪');
   }
 }
 

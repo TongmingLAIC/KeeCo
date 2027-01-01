@@ -78,8 +78,7 @@ const provider: ToolResultProvider = (tool) => {
                 tool: 'agent.result',
                 arguments: { callId, part: 'result', maxCharacters: defaultCharacters }
               },
-              detail:
-                'Full authorized rows, manifests and remaining entries are available from this receipt. Use nextOffset to continue.'
+              detail: '完整的已授权行、清单和剩余条目可从本回执获取。请使用 nextOffset 继续。'
             });
           }
         }

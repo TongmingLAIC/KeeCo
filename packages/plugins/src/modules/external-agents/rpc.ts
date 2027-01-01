@@ -74,7 +74,7 @@ export class AgentRpc {
         this.write(
           approval
             ? { id: message.id, result: { decision: 'decline' } }
-            : { id: message.id, error: { code: -32601, message: 'Unsupported client request' } }
+            : { id: message.id, error: { code: -32601, message: '不支持的客户端请求' } }
         );
         return;
       }

@@ -132,31 +132,31 @@ export function buildCloudExitPlan(input: CloudExitInput): CloudExitPlan {
     if (resource.governance === 'restricted') {
       disposition = 'not-exported';
       requiresHandoff = false;
-      reason = 'Enterprise/third-party policy keeps this resource at its authority';
+      reason = '企业/第三方策略将此资源保留在其授权方';
     } else if (resource.governance === 'external-authority') {
       disposition = 'reference-only';
       requiresHandoff = false;
-      reason = 'External authority is referenced, never copied into the export';
+      reason = '外部授权仅作引用，不会复制进导出';
     } else if (resource.authority === 'local') {
       disposition = 'export';
       requiresHandoff = false;
-      reason = 'Local authority is already the export source';
+      reason = '本地授权已是导出源';
     } else if (sealed) {
       disposition = 'export';
       requiresHandoff = true;
-      reason = `Authority moved by sealed handoff ${handoff!.transferId}`;
+      reason = `授权已由封存移交 ${handoff!.transferId} 转移`;
     } else {
       disposition = 'export';
       requiresHandoff = true;
-      reason = 'Cloud authority must be handed off before its copy is trustworthy';
+      reason = '云端授权必须先完成移交，其副本才可信';
       blockers.push({
         kind: handoff === undefined ? 'handoff_not_started' : 'handoff_incomplete',
         resourceKind: resource.resourceKind,
         resourceId: resource.resourceId,
         detail:
           handoff === undefined
-            ? 'No handoff exists for a cloud-authoritative resource'
-            : `Handoff ${handoff.transferId} is ${handoff.phase}`
+            ? '云端授权资源尚无移交记录'
+            : `移交 ${handoff.transferId} 处于 ${handoff.phase} 阶段`
       });
     }
 
@@ -165,14 +165,14 @@ export function buildCloudExitPlan(input: CloudExitInput): CloudExitPlan {
         kind: 'running_work_unverified',
         resourceKind: resource.resourceKind,
         resourceId: resource.resourceId,
-        detail: 'The execution ledger could not report running work for this resource'
+        detail: '执行账本无法报告此资源的运行中工作'
       });
     } else if ((resource.runningWork ?? 0) > 0) {
       blockers.push({
         kind: 'running_work',
         resourceKind: resource.resourceKind,
         resourceId: resource.resourceId,
-        detail: `${resource.runningWork} execution(s) still running`
+        detail: `仍有 ${resource.runningWork} 个执行在运行`
       });
     }
 

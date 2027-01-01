@@ -69,7 +69,7 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
     const response = await this.call<{ id?: string }>('POST', '/api/v1/datasets', payload);
     const id = response.data?.id ?? '';
     if ((response.code ?? 0) !== 0 || id === '') {
-      throw ragflowAPIError('dataset creation', response.code ?? -1, response.message ?? '');
+      throw ragflowAPIError('数据集创建', response.code ?? -1, response.message ?? '');
     }
     return { id };
   }
@@ -79,14 +79,14 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
     const datasetId = encodePathSegment(ref.id, 'dataset');
     const response = await this.call('PUT', `/api/v1/datasets/${datasetId}`, payload);
     if ((response.code ?? 0) !== 0) {
-      throw ragflowAPIError('dataset update', response.code ?? -1, response.message ?? '');
+      throw ragflowAPIError('数据集更新', response.code ?? -1, response.message ?? '');
     }
   }
 
   async deleteDataset(ref: KnowledgeEngineDatasetRef): Promise<void> {
     const response = await this.call('DELETE', '/api/v1/datasets', { ids: [ref.id] });
     if ((response.code ?? 0) !== 0) {
-      throw ragflowAPIError('dataset deletion', response.code ?? -1, response.message ?? '');
+      throw ragflowAPIError('数据集删除', response.code ?? -1, response.message ?? '');
     }
   }
 
@@ -105,7 +105,7 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
     );
     const id = response.data?.[0]?.id ?? '';
     if ((response.code ?? 0) !== 0 || id === '') {
-      throw ragflowAPIError('document upload', response.code ?? -1, response.message ?? '');
+      throw ragflowAPIError('文档上传', response.code ?? -1, response.message ?? '');
     }
     return { id };
   }
@@ -122,7 +122,7 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
       }
     );
     if ((response.code ?? 0) !== 0) {
-      throw ragflowAPIError('document parse', response.code ?? -1, response.message ?? '');
+      throw ragflowAPIError('文档解析', response.code ?? -1, response.message ?? '');
     }
   }
 
@@ -146,7 +146,7 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
       }
     );
     if ((response.code ?? 0) !== 0) {
-      throw ragflowAPIError('document deletion', response.code ?? -1, response.message ?? '');
+      throw ragflowAPIError('文档删除', response.code ?? -1, response.message ?? '');
     }
   }
 
@@ -164,7 +164,7 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
       null
     );
     if ((response.code ?? 0) !== 0) {
-      throw ragflowAPIError('document status lookup', response.code ?? -1, response.message ?? '');
+      throw ragflowAPIError('文档状态查询', response.code ?? -1, response.message ?? '');
     }
     const status = response.data?.docs?.[0];
     if (!status) {
@@ -202,7 +202,7 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
       }>;
     }>('POST', '/api/v1/retrieval', payload);
     if ((response.code ?? 0) !== 0) {
-      throw ragflowAPIError('retrieval', response.code ?? -1, response.message ?? '');
+      throw ragflowAPIError('检索', response.code ?? -1, response.message ?? '');
     }
     return (response.data?.chunks ?? []).map((chunk) => ({
       text: chunk.content ?? '',
@@ -226,7 +226,7 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
       null
     );
     if ((response.code ?? 0) !== 0) {
-      throw ragflowAPIError('chunk list', response.code ?? -1, response.message ?? '');
+      throw ragflowAPIError('分块列表', response.code ?? -1, response.message ?? '');
     }
     return (response.data?.chunks ?? []).map((chunk) => ({
       id: chunk.id ?? '',
@@ -245,7 +245,7 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
       { content: content.content }
     );
     if ((response.code ?? 0) !== 0) {
-      throw ragflowAPIError('chunk add', response.code ?? -1, response.message ?? '');
+      throw ragflowAPIError('添加分块', response.code ?? -1, response.message ?? '');
     }
     const id = response.data?.chunk?.id ?? '';
     if (id === '') {
@@ -266,7 +266,7 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
       { content: content.content }
     );
     if ((response.code ?? 0) !== 0) {
-      throw ragflowAPIError('chunk update', response.code ?? -1, response.message ?? '');
+      throw ragflowAPIError('更新分块', response.code ?? -1, response.message ?? '');
     }
     return { id: chunk.id, content: content.content };
   }
@@ -282,7 +282,7 @@ export class RagflowKnowledgeEngine implements KnowledgeEngineAdapter {
       { chunk_ids: [chunk.id] }
     );
     if ((response.code ?? 0) !== 0) {
-      throw ragflowAPIError('chunk delete', response.code ?? -1, response.message ?? '');
+      throw ragflowAPIError('删除分块', response.code ?? -1, response.message ?? '');
     }
   }
 
@@ -490,9 +490,9 @@ function ragflowHTTPError(statusCode: number, raw: Buffer): Error {
  * RAGFlow envelope reports an application-level failure (code != 0). */
 function ragflowAPIError(operation: string, code: number, message: string): Error {
   if (message === '') {
-    return new Error(`ragflow：${operation} 失败，代码 ${code}。`);
+    return new Error(`ragflow：${operation}失败，代码 ${code}。`);
   }
-  return new Error(`ragflow：${operation} 失败，代码 ${code}：${message}`);
+  return new Error(`ragflow：${operation}失败，代码 ${code}：${message}`);
 }
 
 /** Legacy normalizeStatus. */

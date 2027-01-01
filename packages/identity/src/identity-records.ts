@@ -87,7 +87,7 @@ export class PersonalSpaceProvisionError extends Error {
 
 export class DuplicateEmailError extends Error {
   constructor() {
-    super('A user with this email already exists in the tenant');
+    super('该租户中已存在使用此邮箱的用户');
     this.name = 'DuplicateEmailError';
   }
 }
@@ -100,13 +100,13 @@ export class DuplicateEmailError extends Error {
  */
 export class NotPersonalSpaceError extends Error {
   constructor(readonly tenantId: string) {
-    super(`Tenant ${tenantId} is not a personal space`);
+    super(`租户 ${tenantId} 不是个人空间`);
     this.name = 'NotPersonalSpaceError';
   }
 }
 export class AccountClosurePendingError extends Error {
   constructor() {
-    super('Account closure requires settlement of other memberships and ownership');
+    super('账号注销需要先结清其他成员身份与所有权');
     this.name = 'AccountClosurePendingError';
   }
 }

@@ -517,7 +517,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
       this.onSessionFailure(
         session,
         'sandbox_ready_timeout',
-        `isolated host did not become ready within ${this.readyTimeoutMs}ms`
+        `隔离宿主未在 ${this.readyTimeoutMs}ms 内就绪`
       );
     }, this.readyTimeoutMs);
     try {
@@ -526,7 +526,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
       this.onChildDead(
         session,
         'spawn_failed',
-        error instanceof Error ? error.message : 'init write failed'
+        error instanceof Error ? error.message : '写入初始化消息失败'
       );
     }
     return session;

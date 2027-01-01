@@ -140,20 +140,18 @@ export class CuaDriverCliClient {
             resolve({
               ok: false,
               kind: 'permission_pending',
-              message:
-                text ||
-                'macOS Accessibility/Screen Recording permission pending for the driver binary'
+              message: text || '驱动二进制文件尚未获得 macOS 辅助功能/屏幕录制权限'
             });
             return;
           }
           if (code === CUA_EXIT_TOOL_ERROR) {
-            resolve({ ok: false, kind: 'tool_error', message: text || 'driver tool error' });
+            resolve({ ok: false, kind: 'tool_error', message: text || '驱动工具错误' });
             return;
           }
           resolve({
             ok: false,
             kind: 'transport',
-            message: `driver exit ${String(code)}: ${text || (error instanceof Error ? error.message : 'transport failure')}`
+            message: `驱动退出（${String(code)}）：${text || (error instanceof Error ? error.message : '传输失败')}`
           });
         }
       );

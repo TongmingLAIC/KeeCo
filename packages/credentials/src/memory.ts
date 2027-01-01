@@ -78,10 +78,7 @@ export class InMemoryCredentialStore implements CredentialStore {
     );
     if (found.length === 0) return undefined;
     if (found.length > 1) {
-      throw new CredentialError(
-        'credential_ambiguous',
-        'More than one credential record matches this key.'
-      );
+      throw new CredentialError('credential_ambiguous', '有多条凭证记录匹配此键。');
     }
     const record = found[0]!;
     return { tenantId: record.tenantId, payload: clonePayload(record.payload) };

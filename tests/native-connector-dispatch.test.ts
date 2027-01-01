@@ -243,9 +243,7 @@ it.each([
 it('refuses another composition owner and never falls back to the memory ledger', async () => {
   const f = await fixture();
   const foreign = new SqliteRunStore(f.db, { scope: 'foreign', localPublicationId: null });
-  await expect(foreign.readNativeToolDispatch(f.reference)).rejects.toThrow(
-    'Published plugin composition'
-  );
+  await expect(foreign.readNativeToolDispatch(f.reference)).rejects.toThrow('已发布的插件组合');
   const { InMemoryRunStore } = await import('@keeco/agent-runtime');
   expect(await new InMemoryRunStore().readNativeToolDispatch(f.reference)).toBeNull();
 });

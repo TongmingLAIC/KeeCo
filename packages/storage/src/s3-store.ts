@@ -194,7 +194,7 @@ export class S3ObjectStore implements ObjectStore {
     try {
       endpointUrl = new URL(config.endpoint);
     } catch {
-      throw new ObjectStoreError('S3 endpoint is invalid', 'invalid_endpoint');
+      throw new ObjectStoreError('S3 endpoint 无效', 'invalid_endpoint');
     }
     if (
       !['http:', 'https:'].includes(endpointUrl.protocol) ||
@@ -205,15 +205,15 @@ export class S3ObjectStore implements ObjectStore {
       (endpointUrl.pathname !== '/' && endpointUrl.pathname !== '')
     ) {
       throw new ObjectStoreError(
-        'S3 endpoint must be an http(s) origin without credentials, path, query, or fragment',
+        'S3 endpoint 必须是不含登录信息、路径、查询参数或片段的 http(s) 源',
         'invalid_endpoint'
       );
     }
     if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(config.bucket) || config.bucket.includes('..')) {
-      throw new ObjectStoreError('S3 bucket name is invalid', 'invalid_bucket');
+      throw new ObjectStoreError('S3 bucket 名称无效', 'invalid_bucket');
     }
     if (!Number.isSafeInteger(config.timeoutMs) || config.timeoutMs <= 0) {
-      throw new ObjectStoreError('S3 timeoutMs must be a positive integer', 'invalid_config');
+      throw new ObjectStoreError('S3 timeoutMs 必须是正整数', 'invalid_config');
     }
     this.endpointUrl = endpointUrl;
   }
@@ -369,22 +369,22 @@ export class S3ObjectStore implements ObjectStore {
           .sort();
       }
       if (!token)
-        throw new ObjectStoreError('List truncated without a continuation token', 'list_truncated');
+        throw new ObjectStoreError('列表被截断但缺少 continuation token', 'list_truncated');
       const nextToken = decodeXmlEntities(token);
       if (seenTokens.has(nextToken)) {
-        throw new ObjectStoreError('List returned a repeated continuation token', 'list_truncated');
+        throw new ObjectStoreError('列表返回了重复的 continuation token', 'list_truncated');
       }
       seenTokens.add(nextToken);
       continuationToken = nextToken;
     }
-    throw new ObjectStoreError(`List exceeded ${MAX_LIST_PAGES} pages`, 'list_too_large');
+    throw new ObjectStoreError(`列表超过 ${MAX_LIST_PAGES} 页`, 'list_too_large');
   }
 
   private async error(op: string, key: string, response: Response): Promise<ObjectStoreError> {
     if (response.status >= 300 && response.status < 400) {
       await response.body?.cancel().catch(() => {});
       return new ObjectStoreError(
-        `S3 ${op} failed: unexpected redirect (HTTP ${response.status})`,
+        `S3 ${op} 失败：意外重定向（HTTP ${response.status}）`,
         'redirect_refused',
         response.status,
         key
@@ -393,7 +393,7 @@ export class S3ObjectStore implements ObjectStore {
     const body = await response.text().catch(() => '');
     const code = parseS3ErrorCode(body);
     return new ObjectStoreError(
-      `S3 ${op} failed: ${code} (HTTP ${response.status})`,
+      `S3 ${op} 失败：${code}（HTTP ${response.status}）`,
       code,
       response.status,
       key

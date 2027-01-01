@@ -170,9 +170,7 @@ test.each(['scope', 'lock', 'history', 'digest'] as const)(
       }
       if (boundary === 'scope') {
         const foreign = new PgRunStore(peer, { scope: 'foreign', localPublicationId: null });
-        await expect(foreign.bindRunConnection(input)).rejects.toThrow(
-          'Published plugin composition'
-        );
+        await expect(foreign.bindRunConnection(input)).rejects.toThrow('已发布的插件组合');
         expect(await store.getRunConnection(input.runId, input.connectorId)).toBeNull();
         return;
       }

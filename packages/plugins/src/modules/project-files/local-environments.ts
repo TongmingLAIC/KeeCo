@@ -569,7 +569,7 @@ export class LocalProjectEnvironments {
         try {
           const stat = await file.stat();
           if (!stat.isFile() || stat.size !== item.size || stat.size > 64 * 1024 * 1024)
-            throw Error('cache invalid');
+            throw Error('依赖缓存无效');
           archives.push({ integrity: item.integrity, bytes: await file.readFile() });
         } finally {
           await file.close();

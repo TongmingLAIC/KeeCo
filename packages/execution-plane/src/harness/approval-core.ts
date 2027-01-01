@@ -206,7 +206,7 @@ export function createRunToolApprovalPolicyCore(
     } catch (error) {
       return {
         kind: 'deny',
-        reason: error instanceof Error ? error.message : 'invalid tool arguments',
+        reason: error instanceof Error ? error.message : '工具参数无效',
         info: { name: 'ToolArgsError', code: 'INVALID_ARGS' }
       };
     }
@@ -404,7 +404,7 @@ export function createRunToolApprovalPolicyCore(
               scopeLabel: reviewOffer?.scopeLabel ?? null
             },
             // These are declarations, not observations of the command's actual effects.
-            unavailableEvidence: ['No dry-run or filesystem diff was collected by this gate.']
+            unavailableEvidence: ['本门禁未收集到 dry-run 或文件系统差异。']
           }
         });
         input.signal.throwIfAborted();

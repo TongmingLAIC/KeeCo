@@ -29,7 +29,7 @@ const definitions = [
       ],
       // Supplying both names is ambiguous and supplying neither is empty: neither
       // may be resolved silently into file contents.
-      { error: 'Supply exactly one of content or text.' }
+      { error: '请只提供 content 或 text 之一。' }
     )
   },
   {

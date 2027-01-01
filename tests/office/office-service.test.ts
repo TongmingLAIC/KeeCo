@@ -492,7 +492,7 @@ describe('16 operations over the Document authority', () => {
     const { service, store } = makeService();
     await expect(
       service.invoke(actor, 'create', '{"title":"行业报告"}', 'explicit-format')
-    ).rejects.toThrow('explicit format');
+    ).rejects.toThrow('显式 format');
     const doc = (await service.invoke(
       actor,
       'create',
@@ -500,9 +500,7 @@ describe('16 operations over the Document authority', () => {
       'explicit-format'
     )) as { documentId: string };
     expect((await store.readDocument(actor, doc.documentId, 1)).format).toBe('docx');
-    expect(() => parseInvocation('setdefaults', '{"themeId":"briefing"}')).toThrow(
-      'requires format'
-    );
+    expect(() => parseInvocation('setdefaults', '{"themeId":"briefing"}')).toThrow('需要 format');
     expect(
       parseInvocation('setdefaults', '{"themeId":"briefing","format":"docx"}').args.format
     ).toBe('docx');

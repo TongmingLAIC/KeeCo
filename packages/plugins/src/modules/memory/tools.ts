@@ -33,8 +33,7 @@ function documentVersion(
   if (scope && !scope.enabled) throw memoryDocumentDisabled();
   if (!scope?.document || (target.forget && !scope.document.revision))
     throw Object.assign(new CoreMemoryError('memory_conflict'), {
-      message:
-        'memory_conflict: read the complete current document with memory.read before replacing or forgetting it.'
+      message: 'memory_conflict: 请先用 memory.read 读取完整的当前文档，再替换或遗忘它。'
     });
   return {
     expectedScopeId: scope.id,

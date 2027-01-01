@@ -4,7 +4,7 @@ import type { PersonalSpaceHostPurge } from './identity-store.js';
 
 export class PersonalSpaceBusyError extends Error {
   constructor() {
-    super('Personal space still has active work or uploads; retry after they stop');
+    super('个人空间仍有进行中的任务或上传，请待其结束后重试');
   }
 }
 export interface PersonalSpaceDeletion {

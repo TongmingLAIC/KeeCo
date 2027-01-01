@@ -1493,7 +1493,7 @@ export class OfficeService {
         const format = invocation.args.format;
         if (format !== 'docx' && format !== 'xlsx' && format !== 'pptx')
           throw new OfficeArgumentError(
-            'office: setdefaults with a theme name requires format (docx, xlsx or pptx), or use an exact templateId.'
+            'office: 按主题名称设置默认值时需要 format（docx、xlsx 或 pptx），或使用精确的 templateId。'
           );
         const listed = await catalog.list(actor, { format, kind: 'theme' });
         const match = listed.find(
@@ -2235,9 +2235,7 @@ export class OfficeService {
         const requested = args['format'] as OfficeFormat;
         const template = args['template'];
         if (template === undefined && !isOfficeFormat(requested))
-          throw new OfficeArgumentError(
-            'office: create requires an explicit format or a selected template.'
-          );
+          throw new OfficeArgumentError('office: create 需要显式 format 或已选模板。');
         if (template !== undefined) {
           if (!template || typeof template !== 'object' || Array.isArray(template))
             throw invalidRequest();
@@ -2254,7 +2252,7 @@ export class OfficeService {
           keepStructure =
             typeof choice === 'boolean' ? choice : (resolved.preserveStructure ?? true);
           if (args['format'] !== undefined && requested !== resolved.source.format)
-            throw new OfficeArgumentError('office: create.format does not match the template.');
+            throw new OfficeArgumentError('office: create.format 与模板不匹配。');
           format = resolved.source.format;
           sourceName = sourceNameFromTitle(String(args['title'] ?? ''), format);
           const inspected = await compute({
@@ -2401,7 +2399,7 @@ export class OfficeService {
               '保留结构的内容模板不能用 create.plan 重建正文。请先从模板创建，再使用现有 blockId 填写。'
             );
           if (format !== 'docx')
-            throw new OfficeArgumentError('office: create.plan currently requires format docx.');
+            throw new OfficeArgumentError('office: create.plan 目前仅支持 docx 格式。');
           const composed = await compute({
             operation: 'compose',
             format,
@@ -3319,7 +3317,7 @@ export class OfficeService {
               selectedBlocks.has(command['blockId'] as string)
           )
         )
-          throw invalidRequest('Word changes to the same paragraph must be accepted together.');
+          throw invalidRequest('同一段落的 Word 修改必须一起接受。');
       }
       const result = await compute({
         operation: 'apply',

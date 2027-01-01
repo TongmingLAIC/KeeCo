@@ -115,7 +115,7 @@ export class KleinPluginHost {
               keeco.generatedBy !== 'Klein'
           )
         )
-          throw Error('Generated plugin name is already in use; choose another packageKey');
+          throw Error('生成的插件名称已被使用；请选择其他 packageKey');
       },
       receipt: input.compiledPluginId
     });

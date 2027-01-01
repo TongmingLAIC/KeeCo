@@ -107,13 +107,13 @@ export function planAccountClaim(input: AccountClaimInput): AccountClaimPlanResu
   if (input.from.accountId === input.to.accountId)
     return {
       status: 'refused',
-      reason: 'Source and target are the same account',
+      reason: '源账户与目标账户相同',
       blockers: ['same-account']
     };
   if (!input.provenSameHuman)
     return {
       status: 'refused',
-      reason: 'Account claim requires A02 to prove both identities are the same human',
+      reason: '账号认领需要 A02 证明两个身份属于同一人',
       blockers: ['unproven-identity']
     };
 
@@ -128,7 +128,7 @@ export function planAccountClaim(input: AccountClaimInput): AccountClaimPlanResu
       ref: checkpoint.checkpointId,
       resourceKind: checkpoint.resourceKind,
       resourceId: checkpoint.resourceId,
-      detail: 'Cursor binding is principal-scoped; the target rebuilds from a fresh snapshot'
+      detail: '游标绑定按主体隔离；目标将基于全新快照重建'
     });
   for (const intent of input.openIntents)
     steps.push({
@@ -137,8 +137,7 @@ export function planAccountClaim(input: AccountClaimInput): AccountClaimPlanResu
       ref: intent.requestKey,
       resourceKind: intent.resourceKind,
       resourceId: intent.resourceId,
-      detail:
-        'Pending write is never replayed under the superseded identity; re-submit under the target'
+      detail: '待处理写入不会在已被取代的身份下重放；请在目标身份下重新提交'
     });
 
   if (input.fromPreference !== null) {
@@ -157,10 +156,10 @@ export function planAccountClaim(input: AccountClaimInput): AccountClaimPlanResu
       resourceId: input.from.accountId,
       detail:
         input.toPreference === null
-          ? 'Only the source has personal preferences; they move to the target'
+          ? '只有源账户有个人偏好；它们将迁移到目标'
           : same
-            ? 'Both accounts carry the same preference; the target row stays and the source is evidence'
-            : 'Both accounts carry different preferences; the target stays authoritative, no union'
+            ? '两个账户的偏好相同；保留目标行，源作为凭据'
+            : '两个账户的偏好不同；目标保持权威，不做并集'
     });
   }
 
@@ -289,7 +288,7 @@ export class AccountClaimExecutor {
         throw new AccountClaimError(
           'account_claim_conflict',
           409,
-          `Plan ${plan.planId} already exists with another shape`
+          `计划 ${plan.planId} 已存在但结构不同`
         );
     }
     const receipts = await this.store.listReceipts(plan.planId);

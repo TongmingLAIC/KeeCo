@@ -123,7 +123,7 @@ export function shippedBundleReferences(moduleName: string) {
 
 export function shippedDeclaration(name: keyof typeof hostBundles) {
   const declaration = releasePluginDeclaration(hostBundles[name].supply);
-  if (declaration?.specVersion !== '1.1') throw Error('Missing shipped Bundle contract: ' + name);
+  if (declaration?.specVersion !== '1.1') throw Error('缺少内置 Bundle 契约：' + name);
   return declaration;
 }
 

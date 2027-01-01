@@ -109,7 +109,7 @@ export function SpeechModelSlot({
             if (disabledReason) return;
             try {
               if (!controlled) {
-                if (!storageKey) throw new Error('Missing subject');
+                if (!storageKey) throw new Error('缺少主体');
                 saveSpeechModel(storageKey, next);
                 setSelected(next);
               }

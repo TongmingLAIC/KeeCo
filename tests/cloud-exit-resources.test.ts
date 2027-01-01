@@ -259,9 +259,9 @@ describe('document boundary fact', () => {
       enumerated: false,
       authority: 'cloud',
       count: null,
-      detail: expect.stringContaining('unknown, not zero')
+      detail: expect.stringContaining('未知而非零')
     });
-    expect(boundary.detail).toContain('must not be approved');
+    expect(boundary.detail).toContain('不得批准');
   });
 
   it('counts distinct documents per tenant through the cloud projection', async () => {
@@ -273,12 +273,12 @@ describe('document boundary fact', () => {
     // u1/d1 (two revisions) + u2/d1 — same document id under two owners is
     // two documents, and the count never collapses them.
     expect(t1.count).toBe(2);
-    expect(t1.detail).toContain('2 cloud document(s)');
-    expect(t1.detail).toContain('must not be approved');
+    expect(t1.detail).toContain('2 个文档');
+    expect(t1.detail).toContain('不得批准');
     expect((await authority.documentBoundary('t2')).count).toBe(1);
     const empty = await authority.documentBoundary('t3');
     expect(empty.count).toBe(0);
-    expect(empty.detail).not.toContain('must not be approved');
+    expect(empty.detail).not.toContain('不得批准');
   });
 
   it('fails closed when the projection cannot produce a safe count', async () => {

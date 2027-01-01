@@ -80,7 +80,7 @@ const declaration = readBundleDeclaration(
   parsePluginPackageMetadata(JSON.parse(readFileSync(packageUrl, 'utf8'))),
   (path) => readFileSync(new URL(path, packageUrl))
 );
-if (declaration?.specVersion !== '1.1') throw Error('Missing data plugin declaration');
+if (declaration?.specVersion !== '1.1') throw Error('缺少 data 插件声明');
 export const dataChatCapabilities: ToolCapability[] = Object.entries(dataChatSchemas).map(
   ([id, schema]) => {
     const cap = declaration.capabilities.find((c) => c.id === id);
@@ -92,7 +92,7 @@ export const dataChatCapabilities: ToolCapability[] = Object.entries(dataChatSch
       canonicalPluginContract(z.toJSONSchema(schema, { io: 'input' })) !==
         canonicalPluginContract(cap.input)
     )
-      throw Error('Data session capability contract mismatch: ' + id);
+      throw Error('data 会话能力契约不匹配：' + id);
     return {
       id,
       version: cap.version,
@@ -116,7 +116,7 @@ if (
     (c) => c.kind === 'session' && !Object.hasOwn(dataChatSchemas, c.id)
   )
 )
-  throw Error('Missing Data session capability implementation');
+  throw Error('缺少 data 会话能力实现');
 export { isRecordedDataSelection as isDataSelection } from '../../libraries/analysis/binding.js';
 export function dataChatEntry(
   context: StandardResourceContext,

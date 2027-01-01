@@ -334,7 +334,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       this.reportOwnerDiagnostic(
         'lease_cleanup_failed',
         live,
-        error instanceof Error ? error.message : 'MCP lease cleanup failed'
+        error instanceof Error ? error.message : 'MCP 租约清理失败'
       );
     }
   }
@@ -380,7 +380,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
           this.reportOwnerDiagnostic(
             'lease_renew_failed',
             live,
-            error instanceof Error ? error.message : 'MCP owner lease renewal failed'
+            error instanceof Error ? error.message : 'MCP 所有者租约续期失败'
           );
         // The existing local deadline remains armed. A transient store
         // failure may recover; otherwise this owner self-fences before the

@@ -13,7 +13,7 @@ export function parseOpenAICompatibleMessage(data: string): [AsrEvent | null, bo
     return [
       {
         kind: 'error',
-        cause: new AsrProviderError('openai_compatible', 'malformed message payload')
+        cause: new AsrProviderError('openai_compatible', '消息载荷格式错误')
       },
       true
     ];
@@ -29,7 +29,7 @@ export function parseOpenAICompatibleMessage(data: string): [AsrEvent | null, bo
     return [
       {
         kind: 'error',
-        cause: new AsrProviderError('openai_compatible', 'malformed message type')
+        cause: new AsrProviderError('openai_compatible', '消息类型格式错误')
       },
       true
     ];
@@ -37,7 +37,7 @@ export function parseOpenAICompatibleMessage(data: string): [AsrEvent | null, bo
   const eventType = (message.type ?? '').trim();
   if (eventType === '') return [null, false];
   if (eventType === 'error' || message.error != null) {
-    const detail = message.error?.message ? message.error.message : 'upstream error';
+    const detail = message.error?.message ? message.error.message : '上游错误';
     return [{ kind: 'error', cause: new AsrProviderError('openai_compatible', detail) }, true];
   }
   if (eventType.endsWith('.delta') || eventType.endsWith('.partial')) {

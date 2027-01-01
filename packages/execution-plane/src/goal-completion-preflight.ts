@@ -63,14 +63,14 @@ export function goalCompletionScope(
     )
       throw new GoalCompletionError(
         'goal_attachment_coverage_incomplete',
-        `Cite the selected version of ${JSON.stringify(attachmentId)} with ${acceptance?.purpose} evidence${Array.isArray(item.pages) ? ' for the requested pages' : ' and wholeAttachment'}. Read any missing pages before finishing.`
+        `请以 ${acceptance?.purpose} 证据引用所选版本的 ${JSON.stringify(attachmentId)}${Array.isArray(item.pages) ? '（针对所请求的页面）' : '和 wholeAttachment'}。请在完成前读取所有缺失的页面。`
       );
     return { ...item, contentDigest: digest ?? claims[0]?.contentDigest };
   });
   if (!criteria.length)
     throw new GoalCompletionError(
       'goal_verification_required',
-      'Cite a current successful verification. Observations alone cannot establish this goal.'
+      '请引用当前成功的验证结果。仅凭观察无法证明此目标已完成。'
     );
   return acceptance ? { ...acceptance, attachments } : undefined;
 }
@@ -84,7 +84,7 @@ export function createGoalCompletionPreflight(options: {
   const contextRequired = () =>
     new GoalCompletionError(
       'goal_completion_context_required',
-      'This run has no matching authorized goal continuation. Do not copy another goal. For an ordinary request, omit goalCompletion; for goal work, resolve the current goal before claiming completion.'
+      '本次运行没有匹配的已授权目标续接。不要复制其他目标。普通请求请省略 goalCompletion；目标工作请在宣告完成前先解析当前目标。'
     );
   return async (run: RunRecord, report: SessionGoalCompletionReport, signal?: AbortSignal) => {
     signal?.throwIfAborted();
@@ -125,7 +125,7 @@ export function createGoalCompletionPreflight(options: {
     if (report.objective !== goal.objective)
       throw new GoalCompletionError(
         'goal_completion_objective_mismatch',
-        `This finish was not accepted. Keep the original goal and audit all its requirements. Correct goalCompletion.objective to the exact authorized text below, then resubmit agent.finish in this run using the original work call IDs already available here; do not rerun verified work merely to recover its IDs. Expected objective: ${JSON.stringify(goal.objective)}`
+        `此次完成未被接受。请保留原始目标并逐项核对所有要求。把 goalCompletion.objective 改为下方精确的已授权文本，然后在本运行中使用已有的原始工作调用 ID 重新提交 agent.finish；不要仅为找回这些 ID 而重跑已验证的工作。期望目标：${JSON.stringify(goal.objective)}`
       );
     return goalCompletionScope(goal, report, goalAttachmentFacts(context).goalAttachmentVersions);
   };

@@ -398,7 +398,7 @@ export class KnowledgeService {
         await this.repository
           .updateDocumentProgress(document.tenantId, document.id, {
             status: 'uploaded',
-            error: 'Document parsing will be retried.'
+            error: '文档解析将重试。'
           })
           .catch(() => undefined);
         return false;

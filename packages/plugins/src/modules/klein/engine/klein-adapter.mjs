@@ -28,12 +28,12 @@ export async function createPluginEngine({ configuration, evidenceDirectory }) {
             args.compiledPluginId
           )
         )
-          throw Error('Invalid Klein receipt');
+          throw Error('Klein 回执无效');
         const id = args.compiledPluginId;
         const receipt = JSON.parse(
           await readFile(join(evidenceDirectory, 'receipts', id + '.json'), 'utf8')
         );
-        if (receipt.id !== id) throw Error('Compiled plugin receipt changed');
+        if (receipt.id !== id) throw Error('已编译插件回执已变化');
         // A tab call carries no host capabilities: the receipt of this deployment's own
         // compile names the candidate, and it runs only on the tab the session selected.
         if (toolName === 'klein.rehearse')
@@ -48,7 +48,7 @@ export async function createPluginEngine({ configuration, evidenceDirectory }) {
             })
           );
         const source = await host.call('projects.source', { projectId: receipt.projectId });
-        if (receipt.projectId !== source.projectId) throw Error('Compiled plugin receipt changed');
+        if (receipt.projectId !== source.projectId) throw Error('已编译插件回执已变化');
         const upload = { files: await packageFiles(join(evidenceDirectory, 'compiled', id)) };
         return result(
           await host.call('plugins.install', {
@@ -123,7 +123,7 @@ export async function createPluginEngine({ configuration, evidenceDirectory }) {
         });
       if (toolName === 'klein.validate')
         return result(await validateWorkflow({ source: source.root, root, args }));
-      if (toolName !== 'klein.compile') throw Error('Unknown Klein operation');
+      if (toolName !== 'klein.compile') throw Error('未知的 Klein 操作');
       const id = await host.call('ids.allocate', {});
       const output = join(evidenceDirectory, 'compiled', id);
       const compiled = await compileWorkflow({

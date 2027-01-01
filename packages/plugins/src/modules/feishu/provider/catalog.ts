@@ -120,7 +120,7 @@ export function buildCatalog(
     const { name, title, service } = operation;
     const route = endpoint(operation);
     if (localCatalog.has(name) || localRoutes.has(route)) continue;
-    if (endpoints.has(route)) throw Error('Ambiguous Feishu endpoint');
+    if (endpoints.has(route)) throw Error('飞书端点存在歧义');
     endpoints.add(route);
     // An upstream rename must not lift an existing local denial or change the target of a known tool.
     if (
@@ -161,7 +161,7 @@ export function buildCatalog(
   }
   const byName = new Map(tools.map((t) => [t.name, t]));
   if (byName.size !== tools.length || feishuMcpTools.some((t) => byName.has(t.name)))
-    throw Error('Duplicate Feishu MCP tool');
+    throw Error('飞书 MCP 工具重复');
   const items = tools.map(({ id, name, title, service, risk, scopes }) => ({
     id,
     name,
