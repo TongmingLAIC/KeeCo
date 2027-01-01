@@ -525,7 +525,8 @@ describe('builtin session runtime tools', () => {
     // The runtime refusal finish_summary_required is now a readable schema violation.
     const empty = finish.schema.safeParse({ status: 'completed' });
     expect(empty.success).toBe(false);
-    if (!empty.success) expect(empty.error.issues[0]?.message).toContain('Supply summary');
+    if (!empty.success)
+      expect(empty.error.issues[0]?.message).toContain('请提供包含最终答案的 summary');
     expect(finish.schema.safeParse({ status: 'completed', summary: 'Done' }).success).toBe(true);
     expect(
       finish.schema.safeParse({ status: 'completed', reuseCheckpointReply: true }).success

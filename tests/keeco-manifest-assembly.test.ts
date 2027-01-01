@@ -1189,7 +1189,7 @@ spec:
       { id: 'helper', name: 'addon', config: { answer: 42 } }
     ]);
     expect(base[0]?.config).toEqual([]);
-    expect(() => assembleManifestPackage(files)).toThrow('base not found');
+    expect(() => assembleManifestPackage(files)).toThrow('找不到条目 base');
   });
 
   it('materializes the existing data-tools module, verifies its registered contracts and dispatches a tool', async () => {

@@ -207,7 +207,7 @@ function nativeToolFailure(error: unknown): { code: string; message: string } {
     const violations = error.issues.map((issue) => {
       const path =
         issue.path.length > 0 ? issue.path.map((part) => String(part)).join('.') : 'arguments';
-      return `"${path}" ${issue.message}`;
+      return `"${path}" ${issue.message.replace(/[.。]+$/u, '')}`;
     });
     return {
       code: 'invalid_tool_input',

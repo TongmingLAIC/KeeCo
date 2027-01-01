@@ -406,7 +406,7 @@ describe('data: trusted engine bare-VM execution of the closed bundle', () => {
           },
           settings: SETTINGS
         })
-      ).rejects.toThrow(/exclusive/u);
+      ).rejects.toThrow(/独占/u);
       const refused = await host.invoke('owner.current', null);
       expect(refused.ok).toBe(false);
       if (!refused.ok) expect(refused.failure.code).toBe('trusted_not_initialized');
@@ -1161,7 +1161,7 @@ describe('data: trusted engine core lifecycle and correlation', () => {
     const world = coreWorld(new Map());
     // Garbage facilities refuse BEFORE the hook runs (no resource takeover).
     await expect(world.engine.initialize({ facilities: {}, settings: {} })).rejects.toThrow(
-      /facilit/u
+      /设施/u
     );
     // Even a refused initialize consumes the once-only slot: a retry cannot
     // half-initialize an engine whose facilities were never accepted.

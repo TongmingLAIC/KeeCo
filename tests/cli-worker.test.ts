@@ -289,7 +289,7 @@ describe.skipIf(!hasDatabase)('O06 execution worker (PostgreSQL)', () => {
       const failure: unknown = await result.catch((error: unknown) => error);
       expect(failure).toBeInstanceOf(AggregateError);
       const aggregate = failure as AggregateError;
-      expect(aggregate.message).toMatch(/cleanup was incomplete: budget-host/u);
+      expect(aggregate.message).toMatch(/清理不完整：budget-host/u);
       expect(aggregate.errors).toEqual([
         expect.objectContaining({ message: 'candidate context failed' }),
         expect.objectContaining({ message: 'budget dispose failed' })
