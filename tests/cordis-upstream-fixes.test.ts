@@ -174,7 +174,7 @@ it('retains file-only edits and prefers the file on a conflicting key', async ()
 it('transfers nested group entries to their new tree and rejects collisions before changing ownership', async () => {
   const { tree, loader } = await fileTree([row('taken')]);
   await loader.create(row('taken'));
-  await expect(loader.update('taken', {}, 'file')).rejects.toThrow('already exists');
+  await expect(loader.update('taken', {}, 'file')).rejects.toThrow('已存在于目标树中');
   expect(loader.resolve('taken')).not.toBe(tree.resolve('taken'));
   await loader.create({ id: 'group', name: 'cordis:group', group: true, config: [row('child')] });
   await loader.await();

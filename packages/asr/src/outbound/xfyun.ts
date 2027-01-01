@@ -70,7 +70,7 @@ export function parseXfyunRTASRMessage(data: string): AsrEvent[] {
         return [
           {
             kind: 'error',
-            cause: new AsrProviderError('xfyun_rtasr', 'malformed result segments')
+            cause: new AsrProviderError('xfyun_rtasr', '结果段格式错误')
           }
         ];
       }
@@ -81,7 +81,7 @@ export function parseXfyunRTASRMessage(data: string): AsrEvent[] {
           return [
             {
               kind: 'error',
-              cause: new AsrProviderError('xfyun_rtasr', 'malformed result segment')
+              cause: new AsrProviderError('xfyun_rtasr', '结果段格式错误')
             }
           ];
         }
@@ -91,7 +91,7 @@ export function parseXfyunRTASRMessage(data: string): AsrEvent[] {
               return [
                 {
                   kind: 'error',
-                  cause: new AsrProviderError('xfyun_rtasr', 'malformed result word')
+                  cause: new AsrProviderError('xfyun_rtasr', '结果词格式错误')
                 }
               ];
             }
@@ -104,7 +104,7 @@ export function parseXfyunRTASRMessage(data: string): AsrEvent[] {
                   return [
                     {
                       kind: 'error',
-                      cause: new AsrProviderError('xfyun_rtasr', 'malformed result candidate')
+                      cause: new AsrProviderError('xfyun_rtasr', '结果候选格式错误')
                     }
                   ];
                 }
@@ -220,8 +220,7 @@ export function dialXfyunRTASR(config: Readonly<Record<string, string>>): Promis
       reject(error instanceof Error ? error : new Error(String(error)));
     };
     const onError = (error: Error): void => fail(error);
-    const onClose = (): void =>
-      fail(new AsrProviderError('xfyun_rtasr', 'connection closed before handshake completed'));
+    const onClose = (): void => fail(new AsrProviderError('xfyun_rtasr', '握手完成前连接已关闭'));
     const onOpen = (): void => {
       if (settled) return;
       settled = true;

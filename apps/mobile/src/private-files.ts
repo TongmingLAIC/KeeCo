@@ -167,7 +167,7 @@ export function createMobilePrivateFileStore(
         return {
           ok: false,
           reason: 'mobile_private_file_too_large',
-          detail: `${name} is ${bytes} bytes; the per-file bound is ${maxValueBytes}`
+          detail: `${name} 为 ${bytes} 字节；单文件上限为 ${maxValueBytes}`
         };
       }
       const names = await list();
@@ -176,7 +176,7 @@ export function createMobilePrivateFileStore(
         return {
           ok: false,
           reason: 'mobile_private_file_store_full',
-          detail: `the store holds ${names.length} of ${maxFiles} files`
+          detail: `存储已占用 ${maxFiles} 个文件中的 ${names.length} 个`
         };
       }
       let held = 0;
@@ -193,7 +193,7 @@ export function createMobilePrivateFileStore(
         return {
           ok: false,
           reason: 'mobile_private_file_store_full',
-          detail: `the store holds ${held - replaced} of ${maxBytes} bytes once ${name} is replaced`
+          detail: `替换 ${name} 后存储已占用 ${maxBytes} 字节中的 ${held - replaced} 字节`
         };
       }
       await binding.write(name, contents);

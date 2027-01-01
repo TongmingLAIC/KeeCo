@@ -53,7 +53,10 @@ export class ConfigFileError extends Error {
     path: string,
     cause: unknown
   ) {
-    super(`failed to ${stage} config file ${path}`, { cause });
+    super(
+      `无法${stage === 'read' ? '读取' : stage === 'parse' ? '解析' : '校验'}配置文件 ${path}`,
+      { cause }
+    );
   }
 }
 
@@ -129,7 +132,7 @@ export class Include extends EntryTree {
     this.filename = fileURLToPath(new URL(this.config.path, this.ctx.baseUrl));
     const ext = extname(this.filename);
     if (!types[ext]) {
-      throw new Error(`extension "${ext}" not supported`);
+      throw new Error(`不支持扩展名 "${ext}"`);
     }
     this.type = types[ext];
     this.ctx.baseUrl = new URL('.', pathToFileURL(this.filename)).href;
@@ -157,7 +160,7 @@ export class Include extends EntryTree {
         error instanceof ConfigFileError && error.stage === 'read' ? error.cause : undefined;
       if (!isENOENT(cause)) throw error;
       if (!this.config.initial) {
-        throw new Error(`config file not found: ${this.filename}`);
+        throw new Error(`找不到配置文件：${this.filename}`);
       }
       const initial = cloneLoaderConfig(this.config.initial) as EntryOptions[];
       ensureIds(initial, (id) => !!this.store[id]);
@@ -199,7 +202,7 @@ export class Include extends EntryTree {
       await this._applyTask;
     }
     if (this.journal.size)
-      throw this.persistenceError ?? new Error(`Unsaved changes in ${this.filename}`);
+      throw this.persistenceError ?? new Error(`${this.filename} 中有未保存的更改`);
   }
 
   /** Re-read the file and reconcile the tree with it. */
@@ -329,12 +332,7 @@ export class Include extends EntryTree {
         (id, key) => index.fileOwned(id, key)
       );
       for (const { id, reason } of conflicts) {
-        this.ctx.logger.error(
-          'config conflict in %C: entry %C %s; file wins',
-          this.filename,
-          id,
-          reason
-        );
+        this.ctx.logger.error('%C 配置冲突：条目 %C %s；以文件为准', this.filename, id, reason);
       }
     }
 
@@ -352,7 +350,7 @@ export class Include extends EntryTree {
     });
     if (current === undefined) {
       this.ctx.logger.warn(
-        'config file %C is missing, %d pending change(s) kept in memory',
+        '配置文件 %C 不存在，%d 项待保存更改保留在内存中',
         this.filename,
         this.journal.size
       );
@@ -394,10 +392,7 @@ export class Include extends EntryTree {
           this.ctx.logger.error(error);
         }
       } else {
-        this.ctx.logger.warn(
-          'patches of %C changed at runtime but cannot be persisted',
-          this.filename
-        );
+        this.ctx.logger.warn('%C 的补丁在运行时已变更，但无法持久化', this.filename);
       }
     }
 
@@ -413,7 +408,7 @@ export class Include extends EntryTree {
     } catch {
       restore();
       this.ctx.logger.warn(
-        'config file %C is read-only, %d pending change(s) kept in memory',
+        '配置文件 %C 只读，%d 项待保存更改保留在内存中',
         this.filename,
         this.journal.size
       );
@@ -430,7 +425,7 @@ export class Include extends EntryTree {
         return;
       }
       this.ctx.logger.warn(
-        'failed to write config file %C, %d pending change(s) kept in memory',
+        '写入配置文件 %C 失败，%d 项待保存更改保留在内存中',
         this.filename,
         this.journal.size
       );

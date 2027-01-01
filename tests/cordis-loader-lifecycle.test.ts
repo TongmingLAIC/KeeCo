@@ -163,7 +163,7 @@ it('keeps a removing entry reachable until its asynchronous disposer completes',
     await entered.promise;
     expect(settled).toBe(false);
     expect(loader.store.owned).toBeDefined();
-    await expect(loader.update('owned', { disabled: false })).rejects.toThrow('being removed');
+    await expect(loader.update('owned', { disabled: false })).rejects.toThrow('正在移除');
     released.resolve();
     await removing;
     await loader.await();

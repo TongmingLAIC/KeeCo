@@ -294,7 +294,7 @@ describe.skipIf(!hasDatabase)('O06 execution worker (PostgreSQL)', () => {
         expect.objectContaining({ message: 'candidate context failed' }),
         expect.objectContaining({ message: 'budget dispose failed' })
       ]);
-      expect(diagnostics).toContain('worker preparation cleanup failed (budget-host)');
+      expect(diagnostics).toContain('worker 准备阶段的清理失败（budget-host）');
     } finally {
       await Promise.allSettled(ownedFibers.map((fiber) => fiber.dispose()));
     }

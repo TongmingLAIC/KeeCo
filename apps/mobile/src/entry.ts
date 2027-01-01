@@ -185,7 +185,7 @@ export function resolveMobileTier(
     return {
       ok: false,
       reason: 'mobile_local_backend_forbidden',
-      detail: 'A mobile client never hosts a local KeeCo backend or Cordis runtime.',
+      detail: '移动客户端绝不托管本地 KeeCo 后端或 Cordis 运行时。',
       missing: []
     };
   }
@@ -193,7 +193,7 @@ export function resolveMobileTier(
     return {
       ok: false,
       reason: 'mobile_insecure_context',
-      detail: 'The mobile shell requires a secure context (HTTPS); plain HTTP is refused.',
+      detail: '移动外壳需要安全上下文（HTTPS）；拒绝明文 HTTP。',
       missing: ['secure_context']
     };
   }
@@ -202,7 +202,7 @@ export function resolveMobileTier(
     return {
       ok: false,
       reason: 'mobile_tier_requirements_unmet',
-      detail: `${tier} requires ${missing.join(', ')}; this host does not report them.`,
+      detail: `${tier} 需要 ${missing.join(', ')}；当前宿主未报告这些能力。`,
       missing
     };
   }
@@ -222,8 +222,8 @@ export function resolveMobileEntry(environment: MobileEnvironment): MobileEntryR
       ok: false,
       reason: 'mobile_native_claims_unverified',
       detail:
-        'A native shell must satisfy the M1 requirements (verified mobile runtime, local SQLite, ' +
-        'private files, OS secure storage, pending queue); none is implemented or provisioned yet.'
+        '原生外壳必须满足 M1 要求（已验证的移动运行时、本地 SQLite、' +
+        '私有文件、系统安全存储、待同步队列）；目前均未实现或配置。'
     };
   }
   return result;
@@ -238,17 +238,15 @@ export function mobileTierBlocker(tier: Exclude<MobileTier, 'M0'>): {
     return {
       tier,
       blocker:
-        'M1 (本地持久数据) requires a real mobile toolchain, a signed/provisioned native runtime, ' +
-        'and native SQLite, private-file and OS secure-storage bridges; no such build is registered ' +
-        'in this workspace.'
+        'M1（本地持久数据）需要真实的移动工具链、已签名/已配置的原生运行时，' +
+        '以及原生 SQLite、私有文件和系统安全存储桥接；当前工作区没有注册此类构建。'
     };
   }
   return {
     tier,
     blocker:
-      'M2 (已支持的独立执行) requires the M1 host plus a device-local Run/call ledger adaptation ' +
-      'verified on real hardware; it is refused until that runtime exists, and it never promises ' +
-      'background residency, Shell, every plugin or offline models.'
+      'M2（已支持的独立执行）需要 M1 宿主，以及经真实硬件验证的设备本地 Run/call 账本适配；' +
+      '在该运行时存在之前一律拒绝，且绝不承诺后台驻留、Shell、全部插件或离线模型。'
   };
 }
 
@@ -270,8 +268,7 @@ export function decideMobileWrite(
   return {
     allowed: false,
     reason: 'mobile_offline_write_forbidden',
-    detail:
-      'Cached content stays readable offline, but M0 has no offline queue; new writes require a live connection.'
+    detail: '缓存内容离线仍可读，但 M0 没有离线队列；新的写入需要实时连接。'
   };
 }
 

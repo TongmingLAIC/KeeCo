@@ -437,7 +437,7 @@ export function applyToolReceipts(state: DriverState, settled: ToolReceiptOutcom
               : {};
           })()
         : { isError: true as const }),
-      content: outcome ? outcome.output : 'tool result unavailable',
+      content: outcome ? outcome.output : '工具结果不可用',
       toolCallId: pending.toolCallId,
       toolName: pending.name
     });

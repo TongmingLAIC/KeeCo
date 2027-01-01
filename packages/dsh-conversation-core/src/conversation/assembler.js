@@ -18,8 +18,8 @@ export class ConversationUpdateError extends Error {
      */
     constructor(rebuilt, options) {
         super(rebuilt
-            ? 'conversation update failed; the loaded window was rebuilt'
-            : 'conversation update failed, and rebuilding the loaded window also failed', options);
+            ? '会话更新失败；已重建已加载窗口'
+            : '会话更新失败，且重建已加载窗口也失败', options);
         this.name = 'ConversationUpdateError';
         this.rebuilt = rebuilt;
     }
@@ -71,7 +71,7 @@ function mergeMatches(key, additions, existing) {
         const left = additions[added];
         const right = existing[current];
         if (left !== undefined && right !== undefined && left.event.seq === right.event.seq) {
-            throw new Error(`conversation Context ${key} received duplicate Match ${left.event.seq}`);
+            throw new Error(`会话 Context ${key} 收到重复的 Match ${left.event.seq}`);
         }
         if (right === undefined || (left !== undefined && left.event.seq < right.event.seq)) {
             merged.push(left);
@@ -334,7 +334,7 @@ export class ConversationNodeAssembler {
         }
         catch (recoveryError) {
             throw new ConversationUpdateError(false, {
-                cause: new AggregateError([error, recoveryError], 'conversation update and its rebuild failed'),
+                cause: new AggregateError([error, recoveryError], '会话更新及其重建均失败'),
             });
         }
         throw new ConversationUpdateError(true, { cause: error });
@@ -475,11 +475,11 @@ export class ConversationNodeAssembler {
             const definition = definitions[index];
             const target = definition.target;
             if (target === undefined) {
-                throw new Error(`conversation Definition "${definition.kind}" claims ${event.type} at seq ${String(event.seq)} without a target`);
+                throw new Error(`会话 Definition "${definition.kind}" 在 seq ${String(event.seq)} 声明了 ${event.type}，但没有目标`);
             }
             const claimant = claims?.get(target);
             if (claimant !== undefined) {
-                throw new Error(`conversation Definitions "${claimant}" and "${definition.kind}" both claim ${event.type} at seq ${String(event.seq)} on target "${target}"`);
+                throw new Error(`会话 Definition "${claimant}" 和 "${definition.kind}" 都在 seq ${String(event.seq)} 声明了目标 "${target}" 上的 ${event.type}`);
             }
             (claims ??= new Map()).set(target, definition.kind);
         }
@@ -542,10 +542,10 @@ export class ConversationNodeAssembler {
         const starting = match.role === 'start' && context.start === undefined;
         const previous = context.matches.at(-1);
         if (previous !== undefined && previous.event.seq >= match.event.seq) {
-            throw new Error(`conversation Context ${key} received non-appended Match ${match.event.seq}`);
+            throw new Error(`会话 Context ${key} 收到非追加的 Match ${match.event.seq}`);
         }
         if (starting && context.matches.length > 0) {
-            throw new Error(`conversation Context ${key} received an update before its start Match`);
+            throw new Error(`会话 Context ${key} 在 start Match 之前收到更新`);
         }
         context.matches.push(match);
         if (starting) {
@@ -581,7 +581,7 @@ export class ConversationNodeAssembler {
             const additions = entries
                 .map((entry) => {
                 if (entry.definition !== context.definition || entry.id !== context.id) {
-                    throw new Error(`conversation Context ${key} received inconsistent Definition identity`);
+                    throw new Error(`会话 Context ${key} 收到不一致的 Definition 身份`);
                 }
                 let owners = this.contextsBySeq.get(entry.match.event.seq);
                 if (owners === undefined) {
@@ -640,7 +640,7 @@ export class ConversationNodeAssembler {
             return;
         }
         if (context.matches[0] !== start) {
-            throw new Error(`conversation Context ${context.key} received an update before its start Match`);
+            throw new Error(`会话 Context ${context.key} 在 start Match 之前收到更新`);
         }
         const dependencies = new Map();
         const reader = this.readerFor(start.event.seq, dependencies);
@@ -854,10 +854,10 @@ export class ConversationNodeAssembler {
         if (node === null)
             return null;
         if (node.key !== context.key) {
-            throw new Error(`conversation Definition "${context.kind}" returned unstable key "${node.key}"; expected "${context.key}"`);
+            throw new Error(`会话 Definition "${context.kind}" 返回了不稳定的 key "${node.key}"；期望 "${context.key}"`);
         }
         if (node.target !== target) {
-            throw new Error(`conversation Definition "${context.kind}" returned target "${node.target}" while building "${target}"`);
+            throw new Error(`会话 Definition "${context.kind}" 在构建 "${target}" 时返回了目标 "${node.target}"`);
         }
         return node;
     }
@@ -923,7 +923,7 @@ export class ConversationNodeAssembler {
             const previous = context.current.get(target) ?? null;
             const node = this.buildNode(context, target);
             if (node === null && previous !== null) {
-                throw new Error(`conversation Definition "${context.kind}" withdrew materialized target "${target}"; return the same key with hidden visibility instead`);
+                throw new Error(`会话 Definition "${context.kind}" 撤回了已物化的目标 "${target}"；请改为返回同一 key 并设置隐藏可见性`);
             }
             context.current.set(target, node);
             if (node !== null)
@@ -938,16 +938,16 @@ export class ConversationNodeAssembler {
         if (data === null)
             return null;
         if (data.kind !== scope) {
-            throw new Error(`conversation Definition "${context.kind}" published ${data.kind} data through its ${scope} scope`);
+            throw new Error(`会话 Definition "${context.kind}" 通过其 ${scope} 作用域发布了 ${data.kind} 数据`);
         }
         if (data.key !== context.kind) {
-            throw new Error(`conversation Definition "${context.kind}" published Location data key "${data.key}"; expected its owned kind`);
+            throw new Error(`会话 Definition "${context.kind}" 发布了 Location 数据 key "${data.key}"；期望其拥有的 kind`);
         }
         if (!Number.isSafeInteger(data.turn) || data.turn < 0) {
-            throw new Error(`conversation Definition "${context.kind}" published invalid turn ${data.turn}`);
+            throw new Error(`会话 Definition "${context.kind}" 发布了无效的 turn ${data.turn}`);
         }
         if (data.kind === 'step' && (!Number.isSafeInteger(data.step) || data.step < 0)) {
-            throw new Error(`conversation Definition "${context.kind}" published invalid step ${String(data.step)}`);
+            throw new Error(`会话 Definition "${context.kind}" 发布了无效的 step ${String(data.step)}`);
         }
         return data;
     }
@@ -1013,7 +1013,7 @@ function isLocationBoundary(type) {
 }
 function requireState(definition, phase, state) {
     if (state === undefined) {
-        throw new Error(`conversation Definition "${definition.kind}" returned undefined from ${phase}()`);
+        throw new Error(`会话 Definition "${definition.kind}" 的 ${phase}() 返回了 undefined`);
     }
     return state;
 }

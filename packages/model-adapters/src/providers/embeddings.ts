@@ -25,18 +25,18 @@ export function validateEmbeddingInput(body: Record<string, unknown>): number {
   if (text(input) || tokens(input)) count = 1;
   else if (Array.isArray(input) && input.length && (input.every(text) || input.every(tokens)))
     count = input.length;
-  else invalid('Embedding input must contain non-empty text or token sequences');
+  else invalid('嵌入输入必须包含非空文本或 token 序列');
   if (
     body['dimensions'] !== undefined &&
     (!Number.isSafeInteger(body['dimensions']) || Number(body['dimensions']) < 1)
   )
-    invalid('Embedding dimensions must be a positive integer');
+    invalid('嵌入维度必须是正整数');
   if (
     body['encoding_format'] !== undefined &&
     !['float', 'base64'].includes(String(body['encoding_format']))
   )
-    invalid('Unsupported embedding encoding');
-  if (body['stream'] === true) invalid('Embedding requests do not stream');
+    invalid('不支持的嵌入编码');
+  if (body['stream'] === true) invalid('嵌入请求不支持流式传输');
   return count;
 }
 

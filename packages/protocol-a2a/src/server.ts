@@ -296,7 +296,7 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
       if (run.status === 'canceled')
         return this.snapshotTask(run, binding, { historyLength: undefined });
       throw new TaskNotCancelableError(
-        `Task ${params.id} is already terminal (${wireStateOfRun(run.status)})`
+        `任务 ${params.id} 已处于终态（${wireStateOfRun(run.status)}）`
       );
     }
     const result = await this.deps.runService.cancel(run.id);
@@ -327,7 +327,7 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
     _context: ServerCallContext
   ): Promise<TaskPushNotificationConfig> {
     throw new PushNotificationNotSupportedError(
-      'Push notification configs are not supported; the card declares pushNotifications:false'
+      '不支持推送通知配置；卡片声明了 pushNotifications:false'
     );
   }
 
@@ -336,7 +336,7 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
     _context: ServerCallContext
   ): Promise<TaskPushNotificationConfig> {
     throw new PushNotificationNotSupportedError(
-      'Push notification configs are not supported; the card declares pushNotifications:false'
+      '不支持推送通知配置；卡片声明了 pushNotifications:false'
     );
   }
 
@@ -345,7 +345,7 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
     _context: ServerCallContext
   ): Promise<ListTaskPushNotificationConfigsResponse> {
     throw new PushNotificationNotSupportedError(
-      'Push notification configs are not supported; the card declares pushNotifications:false'
+      '不支持推送通知配置；卡片声明了 pushNotifications:false'
     );
   }
 
@@ -354,7 +354,7 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
     _context: ServerCallContext
   ): Promise<void> {
     throw new PushNotificationNotSupportedError(
-      'Push notification configs are not supported; the card declares pushNotifications:false'
+      '不支持推送通知配置；卡片声明了 pushNotifications:false'
     );
   }
 

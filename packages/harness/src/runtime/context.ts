@@ -275,29 +275,27 @@ function validateAssembly(assembly: PromptAssembly): void {
   };
   const sectionNames = new Set<string>();
   for (const section of assembly.sections) {
-    if (section.name.length === 0) fail('assembled section names must be non-empty');
+    if (section.name.length === 0) fail('组装后的 section 名称不能为空');
     if (sectionNames.has(section.name))
-      fail(`assembled section name ${JSON.stringify(section.name)} is duplicated`);
+      fail(`组装后的 section 名称 ${JSON.stringify(section.name)} 重复`);
     sectionNames.add(section.name);
     if (typeof section.text !== 'string')
-      fail(`assembled section ${JSON.stringify(section.name)} text must be a string`);
+      fail(`组装后的 section ${JSON.stringify(section.name)} 的 text 必须是字符串`);
   }
   const contextNames = new Set<string>();
   for (const context of assembly.contexts) {
-    if (context.name.length === 0) fail('assembled context names must be non-empty');
+    if (context.name.length === 0) fail('组装后的 context 名称不能为空');
     if (contextNames.has(context.name))
-      fail(`assembled context name ${JSON.stringify(context.name)} is duplicated`);
+      fail(`组装后的 context 名称 ${JSON.stringify(context.name)} 重复`);
     contextNames.add(context.name);
     if (typeof context.text !== 'string')
-      fail(`assembled context ${JSON.stringify(context.name)} text must be a string`);
+      fail(`组装后的 context ${JSON.stringify(context.name)} 的 text 必须是字符串`);
   }
-  for (const tool of assembly.tools)
-    if (tool.name.length === 0) fail('assembled tool names must be non-empty');
+  for (const tool of assembly.tools) if (tool.name.length === 0) fail('组装后的工具名称不能为空');
   for (const [name, value] of Object.entries(assembly.variables)) {
-    if (!VARIABLE_NAME.test(name))
-      fail(`assembled variable name ${JSON.stringify(name)} is invalid`);
+    if (!VARIABLE_NAME.test(name)) fail(`组装后的变量名 ${JSON.stringify(name)} 无效`);
     if (value !== undefined && typeof value !== 'string')
-      fail(`assembled variable ${JSON.stringify(name)} must be a string or undefined`);
+      fail(`组装后的变量 ${JSON.stringify(name)} 必须是字符串或 undefined`);
   }
 }
 
@@ -479,7 +477,7 @@ class PromptLayer {
         new Error(
           scope === undefined
             ? `提示分段 "${name}" 已注册（如需按智能体覆盖，请通过该智能体的 \`agent.ctx\` 注册）。`
-            : `prompt section "${name}" is already registered in this scope`
+            : `提示分段 "${name}" 已在此作用域注册。`
         )
     );
     this.contexts = new NamedEntries(
@@ -487,15 +485,15 @@ class PromptLayer {
         new Error(
           scope === undefined
             ? `提示上下文 "${name}" 已注册（如需按智能体覆盖，请通过该智能体的 \`agent.ctx\` 注册）。`
-            : `prompt context "${name}" is already registered in this scope`
+            : `提示上下文 "${name}" 已在此作用域注册。`
         )
     );
     this.variables = new NamedEntries(
       (name) =>
         new Error(
           scope === undefined
-            ? `prompt variable "${name}" is already registered (for a per-agent value, register through that agent's \`agent.ctx\` instead)`
-            : `prompt variable "${name}" is already registered in this scope`
+            ? `提示变量 "${name}" 已注册（如需按智能体取值，请通过该智能体的 \`agent.ctx\` 注册）。`
+            : `提示变量 "${name}" 已在此作用域注册。`
         )
     );
   }

@@ -519,9 +519,9 @@ interface LlmFailureSnapshot {
 function thrownMessage(value: unknown): string {
   try {
     const message = String(value);
-    return message.length > 0 ? message : 'LLM adapter failed';
+    return message.length > 0 ? message : 'LLM 适配器失败';
   } catch {
-    return 'LLM adapter failed';
+    return 'LLM 适配器失败';
   }
 }
 
@@ -612,7 +612,7 @@ function adapterErrorMessage(error: Error): string {
   } catch {
     /* an SDK message getter threw; fall through to the neutral text */
   }
-  return 'LLM adapter failed';
+  return 'LLM 适配器失败';
 }
 
 /** Trust only Harness-owned codes; third-party SDK codes are not our taxonomy. */
@@ -2019,8 +2019,8 @@ export function assertUsableApiKey(raw: string, pkg: string, ref: string): strin
   if (checked.ok) return checked.value;
   throw new LlmError(
     checked.reason === 'empty'
-      ? `${pkg}: the API key resolved from ${ref} is blank; set ${ref} to the raw key (the credential record it names stores it) or supply it through the launching environment`
-      : `${pkg}: the API key resolved from ${ref} contains characters no HTTP header can carry; set ${ref} to the raw key alone (the credential record it names stores it)`,
+      ? `${pkg}: 从 ${ref} 解析出的 API key 为空；请将 ${ref} 设为原始 key（它指向的凭证记录保存该 key），或通过启动环境提供`
+      : `${pkg}: 从 ${ref} 解析出的 API key 含有 HTTP 头无法携带的字符；请只把原始 key 设为 ${ref}（它指向的凭证记录保存该 key）`,
     'INVALID_CREDENTIAL'
   );
 }
@@ -2392,7 +2392,7 @@ function adapterFailureChunk(
 /** Require one chunk index to be a non-negative safe integer (inlined stream invariant). */
 function validateIndex(index: number, fail: (message: string) => never): void {
   if (!Number.isSafeInteger(index) || index < 0)
-    fail(`LLM stream block index must be a non-negative safe integer, got ${String(index)}`);
+    fail(`LLM 流的 block index 必须是非负安全整数，实际为 ${String(index)}`);
 }
 
 /** Require a delta to address an open block of its matching type (inlined stream invariant). */
@@ -2406,7 +2406,7 @@ function validateDelta(
   const actual = open.get(index);
   if (actual !== expected)
     fail(
-      `${expected} delta at index ${index} requires an open ${expected} block, got ${String(actual)}`
+      `索引 ${index} 处的 ${expected} delta 需要一个已打开的 ${expected} 块，实际为 ${String(actual)}`
     );
 }
 
@@ -2419,15 +2419,15 @@ async function* validateLlmStream(
   let usageSeen = false;
   let finished = false;
   for await (const chunk of source) {
-    if (finished) fail(`LLM stream emitted ${chunk.type} after terminal finish`);
+    if (finished) fail(`LLM 流在终止 finish 之后又发出了 ${chunk.type}`);
     switch (chunk.type) {
       case 'stream-reset':
-        if (usageSeen) fail('LLM stream reset after usage');
+        if (usageSeen) fail('LLM 流在 usage 之后发生 reset');
         open.clear();
         break;
       case 'block-start':
         validateIndex(chunk.index, fail);
-        if (open.has(chunk.index)) fail(`LLM stream repeated block-start index ${chunk.index}`);
+        if (open.has(chunk.index)) fail(`LLM 流重复发出 block-start 索引 ${chunk.index}`);
         open.set(chunk.index, chunk.blockType);
         break;
       case 'text-delta':
@@ -2443,27 +2443,27 @@ async function* validateLlmStream(
         validateIndex(chunk.index, fail);
         const blockType = open.get(chunk.index);
         if (blockType === undefined)
-          fail(`LLM stream block-end index ${chunk.index} has no open block`);
+          fail(`LLM 流的 block-end 索引 ${chunk.index} 没有对应的已打开块`);
         if (chunk.block.type !== blockType)
           fail(
-            `LLM stream block-end index ${chunk.index} closes ${chunk.block.type}, expected ${blockType}`
+            `LLM 流的 block-end 索引 ${chunk.index} 关闭的是 ${chunk.block.type}，期望 ${blockType}`
           );
         open.delete(chunk.index);
         break;
       }
       case 'usage':
-        if (usageSeen) fail('LLM stream emitted usage more than once');
+        if (usageSeen) fail('LLM 流发出了多次 usage');
         usageSeen = true;
         break;
       case 'finish':
         if (open.size > 0 && chunk.reason.kind !== 'error' && chunk.reason.kind !== 'aborted')
-          fail(`LLM stream finished with ${open.size} open block(s)`);
+          fail(`LLM 流结束时仍有 ${open.size} 个未关闭的块`);
         finished = true;
         break;
     }
     yield chunk;
   }
-  if (!finished) fail('LLM stream ended without a terminal finish chunk');
+  if (!finished) fail('LLM 流结束时没有终止 finish 块');
 }
 
 /**
@@ -2519,7 +2519,7 @@ export class LlmRuntime extends Service {
         this.providerRetryPolicy(provider.id);
       } catch (error) {
         invariantFailure ??= new HarnessError(
-          `llm registry invariant violated: provider "${provider.id}" listed without a readable registration`,
+          `违反 llm 注册表不变量：provider "${provider.id}" 被列出但没有可读的注册`,
           'INVARIANT',
           { cause: error }
         );
@@ -2530,7 +2530,7 @@ export class LlmRuntime extends Service {
 
   /** Contained-listener diagnostic shared by the sync and async failure paths. */
   private warnAdaptersListenerFailure(error: unknown): void {
-    this.ctx.logger.warn('llm: an llm/adapters-updated listener failed');
+    this.ctx.logger.warn('llm：llm/adapters-updated 监听器执行失败');
     this.ctx.logger.warn(error);
   }
 

@@ -689,13 +689,13 @@ export async function composeExecutionWorker(
         await resource.close();
       } catch (reason) {
         failures.push({ name: resource.name, reason });
-        log(`worker preparation cleanup failed (${resource.name})`);
+        log(`worker 准备阶段的清理失败（${resource.name}）`);
       }
     }
     if (failures.length)
       throw new AggregateError(
         [cause, ...failures.map((failure) => failure.reason)],
-        `Execution worker preparation failed and cleanup was incomplete: ${failures.map((failure) => failure.name).join(', ')}`,
+        `执行 worker 准备失败且清理不完整：${failures.map((failure) => failure.name).join(', ')}`,
         { cause }
       );
     throw cause;
@@ -2786,9 +2786,7 @@ async function composeExecutionWorkerWithPool(
               // dispatcher scanned. Wake only dispatch, never this lane again.
               if (interval !== null) kickDispatch();
             } catch (error) {
-              log(
-                `session convergence tick failed: ${error instanceof Error ? error.message : 'unknown'}`
-              );
+              log(`会话收敛 tick 失败：${error instanceof Error ? error.message : '未知'}`);
             }
           }
         } while (sessionAgain && !closed);
@@ -2822,16 +2820,14 @@ async function composeExecutionWorkerWithPool(
             toolPreparation: connectorPreparation
           });
         } catch (error) {
-          log(
-            `run adoption did not complete: ${error instanceof Error ? error.message : String(error)}`
-          );
+          log(`运行接管未完成：${error instanceof Error ? error.message : String(error)}`);
         }
       }
       if (admitNewWork) await schedule();
       if (admitNewWork && installedMcp) {
         const resumed = await installedMcp.resumeRecoverable();
         for (const failure of resumed.failed)
-          log(`installed MCP resume failed (${failure.id}): ${failure.code}`);
+          log(`已安装 MCP 恢复失败（${failure.id}）：${failure.code}`);
       }
       await service.recover();
       const dispatched = await (drain ? service.dispatchAll() : service.dispatchReady());
@@ -2850,15 +2846,12 @@ async function composeExecutionWorkerWithPool(
             ? workflowRunsHost.runs.dispatchAll()
             : workflowRunsHost.runs.dispatchReady());
         } catch (error) {
-          log(`workflow tick failed: ${error instanceof Error ? error.message : 'unknown'}`);
+          log(`工作流 tick 失败：${error instanceof Error ? error.message : '未知'}`);
         }
       }
       if (admitNewWork) await schedule();
       if (automationFailures.length)
-        throw new AggregateError(
-          automationFailures,
-          'Automation remains recoverable; native dispatch completed'
-        );
+        throw new AggregateError(automationFailures, '自动化仍可恢复；原生派发已完成');
       return dispatched;
     });
     pass = next.then(
@@ -2887,7 +2880,7 @@ async function composeExecutionWorkerWithPool(
           await enqueuePass();
         } while (again && !closed);
       } catch (error) {
-        log(`worker tick failed: ${error instanceof Error ? error.message : 'unknown'}`);
+        log(`worker tick 失败：${error instanceof Error ? error.message : '未知'}`);
       } finally {
         ticking = false;
       }
@@ -2998,14 +2991,14 @@ export async function runExecutionWorker(options: ExecutionWorkerOptions): Promi
     const stop = (signal: string) => {
       if (stopping) return;
       stopping = true;
-      log(`received ${signal}; draining in-flight attempts before exit`);
+      log(`收到 ${signal}；退出前排空进行中的尝试`);
       void worker.close().then(
         () => {
-          log('execution worker drained and stopped');
+          log('执行 worker 已排空并停止');
           resolve(0);
         },
         (error: unknown) => {
-          log(`worker shutdown failed: ${error instanceof Error ? error.message : 'unknown'}`);
+          log(`worker 关闭失败：${error instanceof Error ? error.message : '未知'}`);
           resolve(1);
         }
       );

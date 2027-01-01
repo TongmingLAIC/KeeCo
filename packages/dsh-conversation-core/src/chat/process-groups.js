@@ -36,7 +36,7 @@ function structureChanged(previous, current) {
 function readNode(input, key) {
     const node = input.readNode(key);
     if (node === undefined)
-        throw new Error(`Chat grouping input is missing Node ${key}`);
+        throw new Error(`聊天分组输入缺少 Node ${key}`);
     return node;
 }
 /** One group's members and cached summary, refreshed together when its content changes. */
@@ -192,7 +192,7 @@ class TurnGroups {
 function readPosition(input, key) {
     const position = input.readPosition(key);
     if (position === undefined)
-        throw new Error(`Chat grouping order is missing position for Node ${key}`);
+        throw new Error(`聊天分组顺序缺少 Node ${key} 的位置`);
     return position;
 }
 /** Session-local Turn results; ordinary updates never read other Turns' Node contents. */
@@ -287,7 +287,7 @@ export class ProcessState {
                 return [{ kind: 'node', key }];
             const groups = this.turns.get(turn);
             if (groups === undefined)
-                throw new Error(`Chat grouping order is missing Turn ${turn}`);
+                throw new Error(`聊天分组顺序缺少 Turn ${turn}`);
             return groups.references(key);
         });
     }

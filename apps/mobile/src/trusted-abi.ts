@@ -76,18 +76,18 @@ export const KEECO_TRUSTED_FAILURE_CODES: readonly TrustedFailureCode[] = [
 export function parseTrustedAbiVersion(
   raw: unknown
 ): { ok: true; major: number; minor: number } | { ok: false; reason: string } {
-  if (typeof raw !== 'string') return { ok: false, reason: 'abiVersion must be a string' };
+  if (typeof raw !== 'string') return { ok: false, reason: 'abiVersion 必须是字符串' };
   const match = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/u.exec(raw);
   if (match === null) {
     return {
       ok: false,
-      reason: 'abiVersion must be <major>.<minor> decimal digits without leading zeros'
+      reason: 'abiVersion 必须是 <major>.<minor> 十进制数字且无前导零'
     };
   }
   const major = Number(match[1]);
   const minor = Number(match[2]);
   if (!Number.isSafeInteger(major) || !Number.isSafeInteger(minor)) {
-    return { ok: false, reason: 'abiVersion components must be safe integers' };
+    return { ok: false, reason: 'abiVersion 各段必须是安全整数' };
   }
   return { ok: true, major, minor };
 }
@@ -185,9 +185,9 @@ export function validateTrustedSettlement(
   try {
     checked = isPlainObject(raw) ? raw : null;
   } catch {
-    return { ok: false, reason: 'settlement envelope must be bounded plain JSON' };
+    return { ok: false, reason: '结算信封必须是受限的纯 JSON' };
   }
-  if (checked === null) return { ok: false, reason: 'settlement must be an object' };
+  if (checked === null) return { ok: false, reason: '结算必须是对象' };
   const envelope = checked;
   // Whole-envelope structural pass FIRST (accessors refused unexecuted,
   // cycles/depth/nodes bounded, hostile reflection refused internally).
@@ -196,40 +196,39 @@ export function validateTrustedSettlement(
     bytes: KEECO_TRUSTED_SETTLEMENT_MAX_BYTES
   };
   if (!isPlainTrustedJsonValue(raw, 0, budget)) {
-    return { ok: false, reason: 'settlement envelope must be bounded plain JSON' };
+    return { ok: false, reason: '结算信封必须是受限的纯 JSON' };
   }
   // Only now are property reads safe: every own property is a data property.
   if (envelope['kind'] !== 'completion')
-    return { ok: false, reason: 'settlement kind must be "completion"' };
+    return { ok: false, reason: '结算 kind 必须为 "completion"' };
   if (!isValidTrustedCallId(envelope['callId']))
-    return { ok: false, reason: 'settlement callId is not a valid correlation id' };
+    return { ok: false, reason: '结算 callId 不是有效的关联 id' };
   if (envelope['ok'] === true) {
     // Strict completion shape: exactly kind/callId/ok/result.
     if (!('result' in envelope)) {
-      return { ok: false, reason: 'successful settlement must carry a result' };
+      return { ok: false, reason: '成功的结算必须携带 result' };
     }
     if (Object.keys(envelope).length !== 4) {
       return {
         ok: false,
-        reason: 'successful settlement carries exactly kind, callId, ok and result'
+        reason: '成功的结算只能包含 kind、callId、ok 和 result'
       };
     }
   } else {
-    if (envelope['ok'] !== false) return { ok: false, reason: 'settlement ok must be a boolean' };
+    if (envelope['ok'] !== false) return { ok: false, reason: '结算 ok 必须是布尔值' };
     const failure = envelope['failure'];
-    if (!isPlainObject(failure))
-      return { ok: false, reason: 'failed settlement must carry a failure object' };
+    if (!isPlainObject(failure)) return { ok: false, reason: '失败的结算必须携带 failure 对象' };
     if (!KEECO_TRUSTED_FAILURE_CODES.some((code) => code === failure['code'])) {
-      return { ok: false, reason: 'settlement failure code is outside the closed vocabulary' };
+      return { ok: false, reason: '结算的 failure code 不在封闭词表内' };
     }
     const detail = failure['detail'];
     if (typeof detail !== 'string' || detail.length === 0 || detail.length > 256) {
-      return { ok: false, reason: 'failure detail must be bounded non-empty string' };
+      return { ok: false, reason: 'failure detail 必须是受限的非空字符串' };
     }
     // Strict completion shape, both branches: exactly kind/callId/ok plus
     // result (success) or failure (code+detail only).
     if (Object.keys(envelope).length !== 4 || Object.keys(failure).length !== 2) {
-      return { ok: false, reason: 'settlement carries unexpected extra members' };
+      return { ok: false, reason: '结算带有意外的多余成员' };
     }
   }
   // The structural pass already refused accessors and inherited toJSON, so
@@ -238,10 +237,10 @@ export function validateTrustedSettlement(
   // throw is refused with a fixed reason, never propagated.
   try {
     if (utf8ByteLength(JSON.stringify(envelope)) > KEECO_TRUSTED_SETTLEMENT_MAX_BYTES) {
-      return { ok: false, reason: 'settlement envelope exceeds the 256 KiB bound' };
+      return { ok: false, reason: '结算信封超过 256 KiB 上限' };
     }
   } catch {
-    return { ok: false, reason: 'settlement envelope could not be serialized for the size bound' };
+    return { ok: false, reason: '结算信封无法序列化以检查大小上限' };
   }
   return { ok: true, value: envelope as TrustedSettlement };
 }
@@ -462,22 +461,22 @@ export interface TrustedInitializePayload {
 export function validateTrustedInitializePayload(
   raw: unknown
 ): { ok: true; value: TrustedInitializePayload } | { ok: false; reason: string } {
-  if (!isPlainObject(raw)) return { ok: false, reason: 'initialize payload must be an object' };
+  if (!isPlainObject(raw)) return { ok: false, reason: 'initialize 载荷必须是对象' };
   const facilities = raw['facilities'];
   if (!isPlainObject(facilities))
-    return { ok: false, reason: 'initialize payload must carry a facilities object' };
+    return { ok: false, reason: 'initialize 载荷必须携带 facilities 对象' };
   if (
     facilities['platform'] !== undefined &&
     facilities['platform'] !== 'ios' &&
     facilities['platform'] !== 'android'
   )
-    return { ok: false, reason: 'native platform must be ios or android' };
+    return { ok: false, reason: '原生平台必须是 ios 或 android' };
   const crypto = facilities['crypto'];
   if (
     facilities['sessionChanged'] !== undefined &&
     typeof facilities['sessionChanged'] !== 'function'
   )
-    return { ok: false, reason: 'sessionChanged must be a function' };
+    return { ok: false, reason: 'sessionChanged 必须是函数' };
   if (
     !isPlainObject(crypto) ||
     typeof crypto['getRandomValues'] !== 'function' ||
@@ -486,7 +485,7 @@ export function validateTrustedInitializePayload(
   ) {
     return {
       ok: false,
-      reason: 'crypto facility must provide getRandomValues, sha256Hex and randomUrlSafeToken'
+      reason: 'crypto 设施必须提供 getRandomValues、sha256Hex 和 randomUrlSafeToken'
     };
   }
   const sqlite = facilities['sqlite'];
@@ -498,11 +497,11 @@ export function validateTrustedInitializePayload(
     typeof sqlite['executeScript'] !== 'function' ||
     typeof sqlite['close'] !== 'function'
   ) {
-    return { ok: false, reason: 'sqlite facility must be an exclusive MobileSqliteBinding' };
+    return { ok: false, reason: 'sqlite 设施必须是独占的 MobileSqliteBinding' };
   }
   const clock = facilities['clock'];
   if (!isPlainObject(clock) || typeof clock['now'] !== 'function') {
-    return { ok: false, reason: 'clock facility must provide now()' };
+    return { ok: false, reason: 'clock 设施必须提供 now()' };
   }
   const secrets = facilities['secrets'];
   if (secrets !== undefined && secrets !== null) {
@@ -511,7 +510,7 @@ export function validateTrustedInitializePayload(
       typeof secrets['seal'] !== 'function' ||
       typeof secrets['open'] !== 'function'
     ) {
-      return { ok: false, reason: 'secrets facility must provide seal() and open()' };
+      return { ok: false, reason: 'secrets 设施必须提供 seal() 和 open()' };
     }
   }
   const http = facilities['http'];
@@ -521,21 +520,21 @@ export function validateTrustedInitializePayload(
     files !== null &&
     (!isPlainObject(files) || typeof files['call'] !== 'function')
   )
-    return { ok: false, reason: 'files facility must provide call()' };
+    return { ok: false, reason: 'files 设施必须提供 call()' };
   const socket = facilities['socket'];
   if (
     socket !== undefined &&
     socket !== null &&
     (!isPlainObject(socket) || typeof socket['call'] !== 'function')
   )
-    return { ok: false, reason: 'socket facility must provide call()' };
+    return { ok: false, reason: 'socket 设施必须提供 call()' };
   const peer = facilities['peer'];
   if (
     peer !== undefined &&
     peer !== null &&
     (!isPlainObject(peer) || typeof peer['call'] !== 'function')
   ) {
-    return { ok: false, reason: 'peer facility must provide call()' };
+    return { ok: false, reason: 'peer 设施必须提供 call()' };
   }
   if (http !== undefined && http !== null) {
     if (
@@ -544,7 +543,7 @@ export function validateTrustedInitializePayload(
       typeof http['read'] !== 'function' ||
       typeof http['cancel'] !== 'function'
     ) {
-      return { ok: false, reason: 'http facility must provide open(), read() and cancel()' };
+      return { ok: false, reason: 'http 设施必须提供 open()、read() 和 cancel()' };
     }
   }
   const timers = facilities['timers'];
@@ -554,16 +553,16 @@ export function validateTrustedInitializePayload(
       typeof timers['start'] !== 'function' ||
       typeof timers['clear'] !== 'function'
     ) {
-      return { ok: false, reason: 'timers facility must provide start() and clear()' };
+      return { ok: false, reason: 'timers 设施必须提供 start() 和 clear()' };
     }
   }
   const asyncEvents = facilities['async'];
   if (asyncEvents !== undefined && asyncEvents !== null) {
     if (!isPlainObject(asyncEvents) || typeof asyncEvents['setSink'] !== 'function') {
-      return { ok: false, reason: 'async facility must provide setSink()' };
+      return { ok: false, reason: 'async 设施必须提供 setSink()' };
     }
     if (asyncEvents['fail'] !== undefined && typeof asyncEvents['fail'] !== 'function') {
-      return { ok: false, reason: 'async failure facility must be a function' };
+      return { ok: false, reason: 'async 的 fail 设施必须是函数' };
     }
   }
   // The async event pump is the delivery lane for BOTH facility families: an
@@ -575,12 +574,12 @@ export function validateTrustedInitializePayload(
   ) {
     return {
       ok: false,
-      reason: 'http/timers facilities require the async event pump facility'
+      reason: 'http/timers 设施需要 async 事件泵设施'
     };
   }
   const settings = raw['settings'];
   if (!isPlainObject(settings)) {
-    return { ok: false, reason: 'initialize payload must carry a settings object' };
+    return { ok: false, reason: 'initialize 载荷必须携带 settings 对象' };
   }
   const sessionTtlMs = settings['sessionTtlMs'];
   const rememberMeTtlMs = settings['rememberMeTtlMs'];
@@ -594,7 +593,7 @@ export function validateTrustedInitializePayload(
   ) {
     return {
       ok: false,
-      reason: 'settings must be positive integer TTLs with rememberMe >= session'
+      reason: 'settings 必须是正整数 TTL，且 rememberMe >= session'
     };
   }
   // Every member was checked above; the double cast is the single

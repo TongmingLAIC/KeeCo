@@ -78,7 +78,7 @@ class MutableLocationDataStore {
   set(owner: string, key: string, value: unknown): boolean {
     const current = this.entries.get(key)
     if (current !== undefined && current.owner !== owner) {
-      throw new Error(`conversation Location data "${key}" is already owned by ${current.owner}`)
+      throw new Error(`会话 Location 数据 "${key}" 已被 ${current.owner} 拥有`)
     }
     if (current?.value === value) return false
     this.entries.set(key, { owner, value })
@@ -225,7 +225,7 @@ export class ConversationLocationIndex {
         : steps.get(stepDataKey(data.turn, requireStep(data))) ?? new Map<string, OwnedLocationData>()
       const current = values.get(data.key)
       if (current !== undefined && current.owner !== owner) {
-        throw new Error(`conversation Location data "${data.key}" is already owned by ${current.owner}`)
+        throw new Error(`会话 Location 数据 "${data.key}" 已被 ${current.owner} 拥有`)
       }
       values.set(data.key, { owner, value: data.value })
       if (data.kind === 'turn') turns.set(data.turn, values)
@@ -444,7 +444,7 @@ export class ConversationLocationIndex {
   appendBoundary(event: SessionEvent): ReadonlySet<number> {
     if (event.type !== 'turn/start' && event.type !== 'turn/end'
       && event.type !== 'step/start' && event.type !== 'step/end') {
-      throw new Error(`conversation Location boundary expected, received ${event.type}`)
+      throw new Error(`期望会话 Location 边界，实际收到 ${event.type}`)
     }
 
     const explicit = payloadCoordinates(event)
@@ -461,7 +461,7 @@ export class ConversationLocationIndex {
       if (explicit.step !== undefined) this.currentStep = explicit.step
     }
     const turnNumber = explicit.turn ?? this.currentTurn
-    if (turnNumber === undefined) throw new Error(`conversation boundary ${event.type} has no turn`)
+    if (turnNumber === undefined) throw new Error(`会话边界 ${event.type} 没有 turn`)
     const stepNumber = event.type === 'turn/start' || event.type === 'turn/end'
       ? undefined
       : explicit.step ?? (turnNumber === this.currentTurn ? this.currentStep : undefined)
@@ -651,5 +651,5 @@ function stepDataKey(turn: number, step: number): string {
 
 function requireStep(data: ConversationLocationData): number {
   if (data.kind === 'step' && data.step !== undefined) return data.step
-  throw new Error(`conversation Step data "${data.key}" requires a step`)
+  throw new Error(`会话 Step 数据 "${data.key}" 需要 step`)
 }

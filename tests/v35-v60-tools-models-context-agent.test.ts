@@ -230,7 +230,7 @@ describe('V35 — 模型参数伪造 tenant/actor/installation', () => {
       caught = error;
     }
     expect(caught).toBeInstanceOf(ToolArgsError);
-    expect((caught as Error).message).toMatch(/trusted-context fact/);
+    expect((caught as Error).message).toMatch(/受信任上下文事实/);
   });
 });
 
@@ -361,7 +361,7 @@ describe('V38 — 工具输出违反 schema', () => {
       expect(result.isError).toBe(true);
       if (result.isError) {
         expect(result.error.info?.code).toBe('INVALID_TOOL_OUTPUT');
-        expect(result.error.message).toMatch(/invalid output/);
+        expect(result.error.message).toMatch(/无效输出/);
       }
       expect(bad).toHaveBeenCalledTimes(1);
       // The projection keeps the failure distinct from success.
@@ -416,7 +416,7 @@ describe('V41 — 只读工具并发与副作用工具顺序', () => {
         arguments: {},
         signal: turn.signal
       });
-      expect(result).toMatchObject({ isError: true, error: { message: 'interrupted (disposed)' } });
+      expect(result).toMatchObject({ isError: true, error: { message: '已中断（disposed）' } });
     } finally {
       await host.close();
     }

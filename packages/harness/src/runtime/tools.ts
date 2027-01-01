@@ -223,7 +223,7 @@ export class JsonSchemaError extends HarnessError {
   readonly violations: string[];
 
   constructor(violations: string[]) {
-    super(`unsupported JSON schema: ${violations.join('; ')}`, 'UNSUPPORTED_SCHEMA');
+    super(`不支持的 JSON schema：${violations.join('; ')}`, 'UNSUPPORTED_SCHEMA');
     this.name = 'JsonSchemaError';
     this.violations = violations;
   }
@@ -368,16 +368,16 @@ function checkObjectSchemaTail(
   const required = hasRequired ? node.required : undefined;
   if (hasRequired) {
     if (!isPlainJsonArray(required) || required.some((entry) => typeof entry !== 'string'))
-      violations.push(`${path}.required must be an array of strings`);
+      violations.push(`${path}.required 必须是字符串数组`);
     else {
       const declared = isJsonSchemaRecord(properties) ? properties : {};
       for (const key of required as string[])
         if (!Object.hasOwn(declared, key))
-          violations.push(`${path}.required names "${key}" which is not in properties`);
+          violations.push(`${path}.required 列出了 "${key}"，但它不在 properties 中`);
     }
   }
   if (Object.hasOwn(node, 'additionalProperties') && typeof node.additionalProperties !== 'boolean')
-    violations.push(`${path}.additionalProperties must be a boolean`);
+    violations.push(`${path}.additionalProperties 必须是布尔值`);
 }
 
 /** One deferred schema-walk task. */
@@ -408,7 +408,7 @@ function checkSchemaNode(
     if (task.kind === 'one-of-tail') {
       for (const key of ONE_OF_SIBLING_KEYWORDS)
         if (Object.hasOwn(task.node, key))
-          violations.push(`${task.path}.${key} is not supported beside oneOf`);
+          violations.push(`${task.path}.${key} 不能与 oneOf 同时使用`);
       continue;
     }
     if (task.kind === 'object-tail') {
@@ -417,11 +417,11 @@ function checkSchemaNode(
     }
     const { node, path } = task;
     if (!isJsonSchemaRecord(node)) {
-      violations.push(`${path} must be a schema object`);
+      violations.push(`${path} 必须是 schema 对象`);
       continue;
     }
     if (seen.has(node)) {
-      violations.push(`${path} is circular`);
+      violations.push(`${path} 存在循环引用`);
       continue;
     }
     seen.add(node);
@@ -431,36 +431,36 @@ function checkSchemaNode(
       if (ANNOTATION_KEYWORDS.has(key)) {
         try {
           if (!isJsonValue(node[key]))
-            violations.push(`${path}.${key} annotation must be lossless JSON data`);
+            violations.push(`${path}.${key} 注解必须是可无损序列化的 JSON 数据`);
         } catch {
-          violations.push(`${path}.${key} annotation must be lossless JSON data`);
+          violations.push(`${path}.${key} 注解必须是可无损序列化的 JSON 数据`);
         }
         continue;
       }
       violations.push(
-        `${path}.${key} is not a supported keyword (subset: type/oneOf/properties/required/additionalProperties/items/enum/const + annotations)`
+        `${path}.${key} 不是支持的关键字（支持子集：type/oneOf/properties/required/additionalProperties/items/enum/const + 注解）`
       );
     }
     if (Object.hasOwn(node, 'description') && typeof node.description !== 'string')
-      violations.push(`${path}.description must be a string`);
+      violations.push(`${path}.description 必须是字符串`);
     if (Object.hasOwn(node, 'title') && typeof node.title !== 'string')
-      violations.push(`${path}.title must be a string`);
+      violations.push(`${path}.title 必须是字符串`);
     const hasType = Object.hasOwn(node, 'type');
     const hasOneOf = Object.hasOwn(node, 'oneOf');
     if (hasType && hasOneOf) {
-      violations.push(`${path} cannot declare both type and oneOf`);
+      violations.push(`${path} 不能同时声明 type 和 oneOf`);
       continue;
     }
     if (!hasType && !hasOneOf) {
       for (const key of ONE_OF_SIBLING_KEYWORDS)
-        if (Object.hasOwn(node, key)) violations.push(`${path}.${key} requires type or oneOf`);
+        if (Object.hasOwn(node, key)) violations.push(`${path}.${key} 需要 type 或 oneOf`);
       continue;
     }
     if (hasOneOf) {
       const oneOf = node.oneOf;
       tasks.push({ kind: 'one-of-tail', node, path });
       if (!isPlainJsonArray(oneOf) || oneOf.length < 2)
-        violations.push(`${path}.oneOf must be an array of at least two schemas`);
+        violations.push(`${path}.oneOf 必须是至少包含两个 schema 的数组`);
       else
         for (let index = oneOf.length - 1; index >= 0; index--)
           tasks.push({ kind: 'enter', node: oneOf[index], path: `${path}.oneOf[${index}]` });
@@ -470,8 +470,8 @@ function checkSchemaNode(
     if (typeof type !== 'string' || !SCHEMA_TYPES.includes(type)) {
       violations.push(
         Array.isArray(type)
-          ? `${path}.type must be a single type string (type arrays are not supported)`
-          : `${path}.type must be one of ${SCHEMA_TYPES.join('/')}`
+          ? `${path}.type 必须是单个类型字符串（不支持类型数组）`
+          : `${path}.type 必须是 ${SCHEMA_TYPES.join('/')} 之一`
       );
       continue;
     }
@@ -486,14 +486,14 @@ function checkSchemaNode(
     };
     for (const [key, types] of Object.entries(keywordTypes))
       if (Object.hasOwn(node, key) && !types.includes(schemaType))
-        violations.push(`${path}.${key} is not supported on type "${schemaType}"`);
+        violations.push(`${path}.${key} 不支持用于类型 "${schemaType}"`);
     switch (schemaType) {
       case 'object': {
         const properties = Object.hasOwn(node, 'properties') ? node.properties : undefined;
         tasks.push({ kind: 'object-tail', node, path, properties });
         if (Object.hasOwn(node, 'properties')) {
           if (!isJsonSchemaRecord(properties))
-            violations.push(`${path}.properties must be an object of schemas`);
+            violations.push(`${path}.properties 必须是 schema 对象`);
           else {
             const entries = Object.entries(properties);
             for (let index = entries.length - 1; index >= 0; index--) {
@@ -522,14 +522,14 @@ function checkSchemaNode(
           (allowed as unknown[]).length > 0 &&
           (allowed as unknown[]).every((entry) => scalarMatches(schemaType, entry));
         if (hasEnum && !enumValid)
-          violations.push(`${path}.enum must be a non-empty array of ${schemaType} values`);
+          violations.push(`${path}.enum 必须是非空的 ${schemaType} 值数组`);
         const hasConst = Object.hasOwn(node, 'const');
         const declaredConst = hasConst ? node.const : undefined;
         const constValid = scalarMatches(schemaType, declaredConst);
         if (hasConst) {
-          if (!constValid) violations.push(`${path}.const must be a ${schemaType} value`);
+          if (!constValid) violations.push(`${path}.const 必须是 ${schemaType} 值`);
           else if (enumValid && !(allowed as unknown[]).includes(declaredConst))
-            violations.push(`${path}.const must be one of ${path}.enum when both are declared`);
+            violations.push(`${path}.const 在同时声明 enum 时必须是 ${path}.enum 之一`);
         }
         break;
       }
@@ -566,7 +566,7 @@ export function assertObjectJsonSchema(schema: unknown): asserts schema is Objec
     violations.length === 0 &&
     (!isJsonSchemaRecord(schema) || !Object.hasOwn(schema, 'type') || schema.type !== 'object')
   )
-    violations.push('schema.type must be "object" (structured output is object-rooted)');
+    violations.push('schema.type 必须是 "object"（结构化输出以对象为根）');
   if (violations.length > 0) throw new JsonSchemaError(violations);
 }
 
@@ -591,7 +591,7 @@ function propertyPath(path: string, key: string): string {
 
 /** The generic exception-containment diagnostic owned by one valid schema node. */
 function losslessValueViolation(path: string): string[] {
-  return [`"${diagnosticPath(path)}" must be a lossless JSON value`];
+  return [`"${diagnosticPath(path)}" 必须是可无损序列化的 JSON 值`];
 }
 
 /** Append diagnostics without spreading a potentially wide child result as call arguments. */
@@ -634,9 +634,9 @@ function valueFrame(node: Record<string, unknown>, value: unknown, path: string)
 function checkScalarValue(node: Record<string, unknown>, value: unknown, path: string): string[] {
   const allowed = Object.hasOwn(node, 'enum') ? node.enum : undefined;
   if (allowed !== undefined && !(allowed as unknown[]).includes(value))
-    return [`"${diagnosticPath(path)}" must be one of ${JSON.stringify(allowed)}`];
+    return [`"${diagnosticPath(path)}" 必须是 ${JSON.stringify(allowed)} 之一`];
   if (Object.hasOwn(node, 'const') && value !== node.const)
-    return [`"${diagnosticPath(path)}" must be ${JSON.stringify(node.const)}`];
+    return [`"${diagnosticPath(path)}" 必须是 ${JSON.stringify(node.const)}`];
   return [];
 }
 
@@ -677,7 +677,7 @@ function checkValue(schema: Record<string, unknown>, value: unknown, path: strin
             frame.matches === 1
               ? []
               : [
-                  `"${diagnosticPath(frame.path)}" must match exactly one oneOf branch (matched ${frame.matches})`
+                  `"${diagnosticPath(frame.path)}" 必须恰好匹配一个 oneOf 分支（匹配了 ${frame.matches} 个）`
                 ]
           );
           continue;
@@ -688,13 +688,13 @@ function checkValue(schema: Record<string, unknown>, value: unknown, path: strin
           finish(
             safelyIsJsonValue(frame.value)
               ? []
-              : [`"${diagnosticPath(frame.path)}" must be a lossless JSON object`]
+              : [`"${diagnosticPath(frame.path)}" 必须是可无损序列化的 JSON 对象`]
           );
         else
           finish(
             safelyIsJsonValue(frame.value)
               ? []
-              : [`"${diagnosticPath(frame.path)}" must be a dense lossless JSON array`]
+              : [`"${diagnosticPath(frame.path)}" 必须是稠密且可无损序列化的 JSON 数组`]
           );
         continue;
       }
@@ -720,7 +720,7 @@ function checkValue(schema: Record<string, unknown>, value: unknown, path: strin
       switch (nodeType) {
         case 'object': {
           if (!isPlainJsonRecord(frame.value)) {
-            finish([`"${diagnosticPath(frame.path)}" must be an object`]);
+            finish([`"${diagnosticPath(frame.path)}" 必须是对象`]);
             break;
           }
           const properties = Object.hasOwn(frame.node, 'properties')
@@ -733,7 +733,7 @@ function checkValue(schema: Record<string, unknown>, value: unknown, path: strin
               !Object.hasOwn(frame.value as object, key) ||
               (frame.value as Record<string, unknown>)[key] === undefined
             )
-              violations.push(`missing required property "${propertyPath(frame.path, key)}"`);
+              violations.push(`缺少必填属性 "${propertyPath(frame.path, key)}"`);
           const children: { node: Record<string, unknown>; value: unknown; path: string }[] = [];
           for (const [key, child] of Object.entries(properties as Record<string, unknown>)) {
             if (
@@ -755,7 +755,7 @@ function checkValue(schema: Record<string, unknown>, value: unknown, path: strin
             for (const key of Object.keys(frame.value as object))
               if (!Object.hasOwn(properties as object, key))
                 tailViolations.push(
-                  `"${propertyPath(frame.path, key)}" is not a declared property (additionalProperties: false)`
+                  `"${propertyPath(frame.path, key)}" 不是已声明的属性（additionalProperties: false）`
                 );
           }
           frame.kind = 'object';
@@ -768,7 +768,7 @@ function checkValue(schema: Record<string, unknown>, value: unknown, path: strin
         }
         case 'array': {
           if (!Array.isArray(frame.value)) {
-            finish([`"${diagnosticPath(frame.path)}" must be an array`]);
+            finish([`"${diagnosticPath(frame.path)}" 必须是数组`]);
             break;
           }
           const items = Object.hasOwn(frame.node, 'items') ? frame.node.items : undefined;
@@ -793,22 +793,22 @@ function checkValue(schema: Record<string, unknown>, value: unknown, path: strin
           finish(
             typeof frame.value === 'string'
               ? checkScalarValue(frame.node, frame.value, frame.path)
-              : [`"${diagnosticPath(frame.path)}" must be a string`]
+              : [`"${diagnosticPath(frame.path)}" 必须是字符串`]
           );
           break;
         case 'number':
           finish(
             typeof frame.value !== 'number'
-              ? [`"${diagnosticPath(frame.path)}" must be a number`]
+              ? [`"${diagnosticPath(frame.path)}" 必须是数字`]
               : !isJsonNumber(frame.value)
-                ? [`"${diagnosticPath(frame.path)}" must be a finite JSON number`]
+                ? [`"${diagnosticPath(frame.path)}" 必须是有限的 JSON 数字`]
                 : checkScalarValue(frame.node, frame.value, frame.path)
           );
           break;
         case 'integer':
           finish(
             !isJsonNumber(frame.value) || !Number.isInteger(frame.value)
-              ? [`"${diagnosticPath(frame.path)}" must be an integer`]
+              ? [`"${diagnosticPath(frame.path)}" 必须是整数`]
               : checkScalarValue(frame.node, frame.value, frame.path)
           );
           break;
@@ -816,14 +816,14 @@ function checkValue(schema: Record<string, unknown>, value: unknown, path: strin
           finish(
             typeof frame.value === 'boolean'
               ? checkScalarValue(frame.node, frame.value, frame.path)
-              : [`"${diagnosticPath(frame.path)}" must be a boolean`]
+              : [`"${diagnosticPath(frame.path)}" 必须是布尔值`]
           );
           break;
         case 'null':
           finish(
             frame.value === null
               ? checkScalarValue(frame.node, frame.value, frame.path)
-              : [`"${diagnosticPath(frame.path)}" must be null`]
+              : [`"${diagnosticPath(frame.path)}" 必须是 null`]
           );
           break;
         default:
@@ -1082,8 +1082,7 @@ function assertAuthorKeys(
   allowed: readonly string[]
 ): void {
   for (const key of Object.keys(source))
-    if (!allowed.includes(key))
-      authorError(`${path}.${key} is not supported by the value schema DSL`);
+    if (!allowed.includes(key)) authorError(`${path}.${key} 不受值 schema DSL 支持`);
 }
 
 /** One compiled-node installation destination. */
@@ -1176,10 +1175,9 @@ function runSchemaCompiler(initial: CompileTask): void {
       continue;
     }
     if (task.kind === 'property') {
-      if (!isJsonSchemaRecord(task.property))
-        authorError(`${task.path} must be a value schema object`);
+      if (!isJsonSchemaRecord(task.property)) authorError(`${task.path} 必须是值 schema 对象`);
       if (Object.hasOwn(task.property, 'required') && task.property.required !== true)
-        authorError(`${task.path}.required must be true when present`);
+        authorError(`${task.path}.required 存在时必须为 true`);
       if (Object.hasOwn(task.property, 'required') && task.property.required === true)
         task.required.push(task.key);
       tasks.push({
@@ -1192,9 +1190,8 @@ function runSchemaCompiler(initial: CompileTask): void {
       continue;
     }
     if (task.kind === 'property-map') {
-      if (!isJsonSchemaRecord(task.input))
-        authorError(`${task.path} must be an object of value schemas`);
-      if (seen.has(task.input)) authorError(`${task.path} is circular`);
+      if (!isJsonSchemaRecord(task.input)) authorError(`${task.path} 必须是值 schema 对象`);
+      if (seen.has(task.input)) authorError(`${task.path} 存在循环引用`);
       seen.add(task.input);
       const compiled = { properties: {} };
       const required: string[] = [];
@@ -1223,8 +1220,8 @@ function runSchemaCompiler(initial: CompileTask): void {
       continue;
     }
     const { input, path } = task;
-    if (!isJsonSchemaRecord(input)) authorError(`${path} must be a value schema object`);
-    if (seen.has(input)) authorError(`${path} is circular`);
+    if (!isJsonSchemaRecord(input)) authorError(`${path} 必须是值 schema 对象`);
+    if (seen.has(input)) authorError(`${path} 存在循环引用`);
     seen.add(input);
     const authorKeys = [...ANNOTATION_KEYS, ...(task.allowRequired ? ['required'] : [])];
     const node: Record<string, unknown> = {};
@@ -1232,9 +1229,9 @@ function runSchemaCompiler(initial: CompileTask): void {
     tasks.push({ kind: 'leave', input });
     if (Object.hasOwn(input, 'oneOf')) {
       assertAuthorKeys(input, path, [...authorKeys, 'oneOf', 'type']);
-      if (Object.hasOwn(input, 'type')) authorError(`${path} cannot declare both type and oneOf`);
+      if (Object.hasOwn(input, 'type')) authorError(`${path} 不能同时声明 type 和 oneOf`);
       if (!isPlainJsonArray(input.oneOf))
-        authorError(`${path}.oneOf must be an array of at least two value schemas`);
+        authorError(`${path}.oneOf 必须是至少包含两个值 schema 的数组`);
       const branches: unknown[] = [];
       node.oneOf = branches;
       copyAnnotations(input, node);
@@ -1265,7 +1262,7 @@ function runSchemaCompiler(initial: CompileTask): void {
           !Object.hasOwn(input, 'additionalProperties') ||
           typeof input.additionalProperties !== 'boolean'
         )
-          authorError(`${path}.additionalProperties must be explicitly true or false`);
+          authorError(`${path}.additionalProperties 必须显式为 true 或 false`);
         node.type = 'object';
         copyAnnotations(input, node);
         node.additionalProperties = input.additionalProperties;
@@ -1299,15 +1296,14 @@ function runSchemaCompiler(initial: CompileTask): void {
         node.type = inputType;
         copyAnnotations(input, node);
         if (Object.hasOwn(input, 'enum')) {
-          if (!isPlainJsonArray(input.enum))
-            authorError(`${path}.enum must be a non-empty array of scalar values`);
+          if (!isPlainJsonArray(input.enum)) authorError(`${path}.enum 必须是非空的标量值数组`);
           node.enum = Array.from(input.enum as unknown[], (entry) => entry);
         }
         if (Object.hasOwn(input, 'const')) node.const = input.const;
         break;
       default:
         authorError(
-          `${path}.type must be string/number/integer/boolean/null/array/object/json, or use oneOf`
+          `${path}.type 必须是 string/number/integer/boolean/null/array/object/json，或使用 oneOf`
         );
     }
   }
@@ -1328,7 +1324,7 @@ function compilePropertyMap(
   /* v8 ignore next -- the root task assigns before scheduling any descendants. */
   return (
     (holder.value as { properties: Record<string, unknown>; required?: string[] }) ??
-    authorError(`${path} did not compile`)
+    authorError(`${path} 编译失败`)
   );
 }
 
@@ -1343,7 +1339,7 @@ function compileValueSchema(input: unknown, path: string): unknown {
     destination: { kind: 'root', holder }
   });
   /* v8 ignore next -- the root task assigns before scheduling any descendants. */
-  return holder.value ?? authorError(`${path} did not compile`);
+  return holder.value ?? authorError(`${path} 编译失败`);
 }
 
 /**
@@ -1803,8 +1799,8 @@ export class ToolNotFoundError extends HarnessError {
   constructor(toolName: string, reachableFrom?: string) {
     super(
       reachableFrom === undefined
-        ? `unknown tool "${toolName}"`
-        : `unknown tool "${toolName}": ${reachableFrom}`,
+        ? `未知工具 "${toolName}"`
+        : `未知工具 "${toolName}"：${reachableFrom}`,
       'UNKNOWN_TOOL'
     );
     this.name = 'ToolNotFoundError';
@@ -1814,7 +1810,7 @@ export class ToolNotFoundError extends HarnessError {
 /** One malformed list can violate its schema once per row. */
 function violationSummary(violations: readonly string[]): readonly string[] {
   return violations.length > 5
-    ? [...violations.slice(0, 5), `${violations.length - 5} more`]
+    ? [...violations.slice(0, 5), `另有 ${violations.length - 5} 项`]
     : violations;
 }
 
@@ -1825,7 +1821,7 @@ export class ToolOutputError extends HarnessError {
 
   constructor(toolName: string, violations: string[]) {
     super(
-      `tool "${toolName}" returned invalid output: ${violationSummary(violations).join('; ')}`,
+      `工具 "${toolName}" 返回了无效输出：${violationSummary(violations).join('; ')}`,
       'INVALID_TOOL_OUTPUT'
     );
     this.name = 'ToolOutputError';
@@ -1979,7 +1975,7 @@ type ToolAvailabilityGuard = (
 
 /** Convert one projector exception into the canonical invalid-output failure. */
 function projectionError(toolName: string, projector: string, error: unknown): ToolOutputError {
-  return new ToolOutputError(toolName, [`output.${projector} failed: ${errorMessage(error)}`]);
+  return new ToolOutputError(toolName, [`output.${projector} 失败：${errorMessage(error)}`]);
 }
 
 /** Snapshot one projector result before later durable-result materialization. */
@@ -2026,16 +2022,16 @@ function errorMessage(error: unknown, depth = 0): string {
       return (error as { message: string }).message;
     // A cancelled call rejects with its cancel cause, which has a kind and no message.
     if (typeof error === 'object' && error !== null && 'kind' in error)
-      return `interrupted (${String((error as { kind: unknown }).kind)})`;
+      return `已中断（${String((error as { kind: unknown }).kind)}）`;
     if (typeof error === 'object' && error !== null) {
       const { error: inner, code } = error as { error?: unknown; code?: unknown };
       if (inner && depth < 3) return errorMessage(inner, depth + 1);
       if (typeof code === 'string') return code;
-      return 'the operation failed without giving a reason';
+      return '操作失败且未给出原因';
     }
     return String(error);
   } catch {
-    return '<unprintable thrown value>';
+    return '<无法打印的抛出值>';
   }
 }
 
@@ -2044,7 +2040,7 @@ function failureMessageFromContent(content: ContentBlock[]): string {
   const text = content
     .map((block) => (block.type === 'text' ? block.text : `[${block.type} content]`))
     .join('\n');
-  return text.length > 0 ? text : 'tool result blocked by post-execute policy';
+  return text.length > 0 ? text : '工具结果被 post-execute 策略拦截';
 }
 
 /** Snapshot and freeze one durable tool-result projection or reject lossy data. */
@@ -2111,8 +2107,8 @@ class ToolLayer {
       (name) =>
         new Error(
           scope === undefined
-            ? `tool "${name}" is already registered (for a per-agent variant, register through that agent's \`agent.ctx\` instead)`
-            : `tool "${name}" is already registered in this scope`
+            ? `工具 "${name}" 已注册（如需按智能体变体，请通过该智能体的 \`agent.ctx\` 注册）。`
+            : `工具 "${name}" 已在此作用域注册。`
         )
     );
   }
@@ -2246,9 +2242,9 @@ export class ToolRuntime extends Service {
     this.defaultMode = config.mode ?? 'native';
     if (this.defaultMode !== 'native')
       throw new Error(
-        `keeco tools: mode "${this.defaultMode}" is not supported — the KeeCo runtime composes the native presentation only ` +
-          '(the upstream PTC presentation transport and its run_code executor collapse are not adopted; see docs/runtime/ADOPTION-MAP.md). ' +
-          'Set tools mode to "native".'
+        `keeco tools: 不支持 mode "${this.defaultMode}" —— KeeCo 运行时仅组合原生展示方式 ` +
+          '（未采用上游 PTC 展示传输及其 run_code 执行器折叠；见 docs/runtime/ADOPTION-MAP.md）。' +
+          '请将 tools mode 设为 "native"。'
       );
     ctx.systemPrompt.tools((context) => this.wireSchemas(context.scope));
   }
@@ -2399,7 +2395,7 @@ export class ToolRuntime extends Service {
     if (origin?.specVersion === '1.1') {
       const capability = origin.capabilities.find((c) => c.id === name && c.kind === 'tool');
       if (!capability || (capability.entry && capability.entry !== owner.entry?.options.id))
-        throw new PluginCapabilityMismatch('Undeclared Bundle tool: ' + name);
+        throw new PluginCapabilityMismatch('未声明的 Bundle 工具：' + name);
       if (capability.permissions.length) this.governedTools.add(definition);
       activity = capability.activity ?? 'tool';
     }
@@ -2473,9 +2469,9 @@ export class ToolRuntime extends Service {
     const unknown = [...(allow ?? []), ...(deny ?? [])].filter((name) => !known.has(name));
     if (unknown.length > 0)
       throw new Error(
-        `tools.restrict() names unknown global tool${unknown.length > 1 ? 's' : ''} ${unknown
+        `tools.restrict() 列出了未知全局工具 ${unknown
           .map((n) => `"${n}"`)
-          .join(', ')}; known global tools: ${[...known].sort().join(', ') || '(none)'}`
+          .join(', ')}；已知全局工具：${[...known].sort().join(', ') || '（无）'}`
       );
     return this.layers.effect(this.ctx, (layer) => layer.restrictions.append(compiled), {
       label: 'tools.restrict()'
@@ -2822,7 +2818,7 @@ export class ToolRuntime extends Service {
         return this.finishScheduledExecution(prepared.exec, prepared.result);
       /* v8 ignore next -- closed-union exhaustiveness guard */
       default:
-        return assertNever(prepared, 'scheduled tool preparation');
+        return assertNever(prepared, '计划工具准备结果');
     }
   }
 
@@ -3357,7 +3353,7 @@ export class ToolRuntime extends Service {
     const { name: toolName, callId } = exec;
     const reportFailure = (error: unknown): void => {
       this.ctx.logger.warn(
-        `tool "${toolName}" (${callId}): tools/result observer failed: ${errorMessage(error)}`
+        `工具 "${toolName}"（${callId}）：tools/result 观察者失败：${errorMessage(error)}`
       );
     };
     const callbacks = this.ctx.events.dispatch('emit', [
@@ -3516,7 +3512,7 @@ export class ToolRuntime extends Service {
         };
       case 'cancelled':
         return {
-          decision: { kind: 'deny', reason: `approval for tool "${exec.name}" was cancelled` },
+          decision: { kind: 'deny', reason: `工具 "${exec.name}" 的审批已取消` },
           approvalCancelled: true
         };
       case 'unavailable':
@@ -3659,8 +3655,8 @@ export class ToolRuntime extends Service {
             type: 'text',
             text:
               verification.outcome === 'incomplete'
-                ? `The operation ran, but reading it back does not show what was asked. Do not run it again as is. Report the difference, or correct only what is missing. Differences: ${problems}`
-                : `The operation ran, but its effect is not verified. Do not run it again. Read the current state${fields.length ? ` and compare ${fields.join(', ')}` : ''} before reporting the outcome. Problems: ${problems}`
+                ? `操作已执行，但回读结果与请求不符。请不要原样重试。请报告差异，或只修正缺失部分。差异：${problems}`
+                : `操作已执行，但效果未经验证。请不要重复执行。请先读取当前状态${fields.length ? ` 并比对 ${fields.join(', ')}` : ''}，再报告结果。问题：${problems}`
           },
           ...(text ? [{ type: 'text' as const, text }] : [])
         ],
@@ -3817,8 +3813,7 @@ function compareReadBack(
 ): ToolVerification | undefined {
   if (!verify) return;
   const reported = readBackSchema.safeParse(isPlainJsonRecord(value) ? value.readBack : undefined);
-  if (!reported.success)
-    return { outcome: 'unknown', problems: ['The operation returned no valid read-back.'] };
+  if (!reported.success) return { outcome: 'unknown', problems: ['操作未返回有效的回读结果。'] };
   if (reported.data.failure !== undefined)
     return { outcome: 'unknown', problems: [reported.data.failure] };
   const problems = new Set<string>();
@@ -3831,7 +3826,7 @@ function compareReadBack(
       const list = field.split('.*')[0]!;
       const entries = valueAt(value, list);
       if (!Array.isArray(entries) || entries.length !== paths.length)
-        problems.add(`${list} must contain exactly ${paths.length} results`);
+        problems.add(`${list} 必须恰好包含 ${paths.length} 个结果`);
       unchecked = batches.get(list) ?? new Set(paths.keys());
       batches.set(list, unchecked);
     }
@@ -3845,17 +3840,17 @@ function compareReadBack(
         problems.add(
           // The owner can bind private constraints the model never supplied.
           compareValues(asked, valueAt(requested, arg)) === 0
-            ? `${path} is ${JSON.stringify(actual) ?? 'missing'}, asked for ${JSON.stringify(asked)}`
-            : `${path} differs from the prepared value`
+            ? `${path} 当前为 ${JSON.stringify(actual) ?? '缺失'}，期望 ${JSON.stringify(asked)}`
+            : `${path} 与准备的值不一致`
         );
     }
   }
-  for (const field of reported.data.unexpected) problems.add(`${field} is not as expected`);
+  for (const field of reported.data.unexpected) problems.add(`${field} 与预期不符`);
   if (problems.size) return { outcome: 'incomplete', problems: [...problems] };
   if (!compared || [...batches.values()].some((rows) => rows.size))
     return {
       outcome: 'unknown',
-      problems: ['No declared fields to compare for one or more changes.']
+      problems: ['有一项或多项变更没有可比较的已声明字段。']
     };
   return { outcome: 'verified' };
 }
@@ -4039,10 +4034,10 @@ function fuseToolSignals(
 function toolAbortedResult(prior?: ToolExecutionResult): ToolExecutionFailure {
   const additionalContexts = prior?.additionalContexts ?? [];
   return {
-    content: [{ type: 'text', text: 'Error: tool call aborted' }],
+    content: [{ type: 'text', text: 'Error: 工具调用已中止' }],
     isError: true,
     error: {
-      message: 'tool call aborted',
+      message: '工具调用已中止',
       info: {
         name: 'AbortError',
         code: TOOL_ABORTED
@@ -4055,7 +4050,7 @@ function toolAbortedResult(prior?: ToolExecutionResult): ToolExecutionFailure {
 /** Canonical result when cancellation prevents tool body invocation. */
 function toolAbortedBeforeDispatchResult(
   prior?: ToolExecutionResult,
-  message = 'tool call aborted before dispatch'
+  message = '工具调用在派发前已中止'
 ): ToolExecutionFailure {
   const additionalContexts = prior?.additionalContexts ?? [];
   return {

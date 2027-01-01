@@ -100,7 +100,7 @@ describe('mobile shell entry: manifest', () => {
     ).toThrow(/同源绝对路径/);
     expect(() =>
       createMobileManifest({ name: 'KeeCo', shortName: 'K', startUrl: '/a/../b' })
-    ).toThrow(/traverse/);
+    ).toThrow(/路径穿越/);
     expect(() => createMobileManifest({ name: '   ', shortName: 'K' })).toThrow(/name/);
     expect(() => createMobileManifest({ name: 'KeeCo', shortName: '' })).toThrow(/shortName/);
   });
@@ -212,7 +212,7 @@ describe('mobile shell entry: read surface', () => {
     if (outcome.ok) return;
     expect(outcome.reason).toBe('mobile_read_failed');
     expect(outcome.detail).toContain('connection reset');
-    expect(outcome.detail).toContain('no cached copy');
+    expect(outcome.detail).toContain('没有缓存副本');
   });
 
   it('refuses every read when the host cannot enter M0', async () => {
@@ -234,7 +234,7 @@ describe('mobile shell entry: read surface', () => {
 
   it('refuses traversal in read paths', async () => {
     const surface = createMobileReadSurface(host());
-    await expect(surface.read('/../secret', parseNumber)).rejects.toThrow(/traverse|同源绝对路径/);
+    await expect(surface.read('/../secret', parseNumber)).rejects.toThrow(/路径穿越|同源绝对路径/);
   });
 });
 

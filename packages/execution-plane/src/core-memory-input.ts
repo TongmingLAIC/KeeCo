@@ -61,14 +61,22 @@ const parseEvidence = (text: string): unknown => {
 };
 /** The harness writes this exact receipt when a disposal stops a batch before a call dispatches.
  * It carries no tool output, so it needs no ledger evidence; any other result still does. */
+const ABORTED_BEFORE_DISPATCH_TEXT = 'Error: tool call aborted before dispatch';
+const ABORTED_BEFORE_DISPATCH_MESSAGE = 'tool call aborted before dispatch';
+const ABORTED_BEFORE_DISPATCH_TEXT_ZH = 'Error: 工具调用在派发前已中止';
+const ABORTED_BEFORE_DISPATCH_MESSAGE_ZH = '工具调用在派发前已中止';
+const abortedText = (value: unknown) =>
+  value === ABORTED_BEFORE_DISPATCH_TEXT || value === ABORTED_BEFORE_DISPATCH_TEXT_ZH;
+const abortedMessage = (value: unknown) =>
+  value === ABORTED_BEFORE_DISPATCH_MESSAGE || value === ABORTED_BEFORE_DISPATCH_MESSAGE_ZH;
 const isAbortedBeforeDispatch = (content: string) => {
-  if (content === 'Error: tool call aborted before dispatch') return true;
+  if (abortedText(content)) return true;
   try {
     const value: unknown = JSON.parse(content);
     if (!object(value) || value.isError !== true || !object(value.error)) return false;
     const info = value.error.info;
     return (
-      value.error.message === 'tool call aborted before dispatch' &&
+      abortedMessage(value.error.message) &&
       object(info) &&
       info.name === 'AbortError' &&
       info.code === 'ABORTED_BEFORE_DISPATCH' &&
@@ -76,7 +84,7 @@ const isAbortedBeforeDispatch = (content: string) => {
       value.content.length === 1 &&
       object(value.content[0]) &&
       value.content[0].type === 'text' &&
-      value.content[0].text === 'Error: tool call aborted before dispatch'
+      abortedText(value.content[0].text)
     );
   } catch {
     return false;

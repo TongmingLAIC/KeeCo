@@ -165,12 +165,12 @@ describe('Session plan admission', () => {
     expect(() => compileCalls(events({}))).toThrow('missing_argument:E.calendarId');
     expect(() =>
       compileCalls(events({ calendarId: { input: 'doc' }, day: { literal: 'x' } }))
-    ).toThrow('unknown_argument:E.day. connector.calendar.events takes: calendarId, limit');
+    ).toThrow('unknown_argument:E.day。connector.calendar.events 接受参数：calendarId, limit。');
     expect(() =>
       compileCalls(events({ calendarId: { input: 'doc' }, limit: { literal: 'x' } }))
     ).toThrow('type_mismatch:E.limit');
     expect(() => compileCalls(listed, events({ calendarId: { from: 'L.calendar' } }))).toThrow(
-      'the fields are: events'
+      '可用字段：events'
     );
     expect(() =>
       compileCalls(listed, {

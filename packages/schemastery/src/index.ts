@@ -565,10 +565,9 @@ function validateVolatileSchema(
   states.add(blocked);
   seen.set(schema, states);
   if (schema.meta?.volatile && blocked) {
-    throw new ValidationError(
-      'volatile fields require a fixed object path without an enclosing volatile field',
-      { path }
-    );
+    throw new ValidationError('volatile 字段需要固定的对象路径，且不能位于外层 volatile 字段内', {
+      path
+    });
   }
   const nested = blocked || !!schema.meta?.volatile;
   if (schema.dict) {
@@ -609,7 +608,7 @@ Schema.resolve = function resolve(data, schema, options = {}, strict = false) {
   if (options.ignore?.(data, schema)) return [data];
 
   if (isNullable(data) && schema.type !== 'lazy') {
-    if (schema.meta.required) throw new ValidationError(`missing required value`, options);
+    if (schema.meta.required) throw new ValidationError(`缺少必填值`, options);
     let current = schema;
     let fallback = schema.meta.default;
     while (current?.type === 'intersect' && isNullable(fallback)) {
@@ -621,7 +620,7 @@ Schema.resolve = function resolve(data, schema, options = {}, strict = false) {
   }
 
   const callback = resolvers[schema.type];
-  if (!callback) throw new ValidationError(`unsupported type "${schema.type}"`, options);
+  if (!callback) throw new ValidationError(`不支持的类型 "${schema.type}"`, options);
 
   try {
     return callback(data, schema, options, strict);
@@ -652,7 +651,7 @@ Schema.from = function from(source: any) {
         return Schema.is(source).required();
     }
   } else {
-    throw new TypeError(`cannot infer schema from ${source}`);
+    throw new TypeError(`无法从 ${source} 推断 schema`);
   }
 };
 
@@ -683,7 +682,7 @@ Schema.date = function date() {
       Schema.string().role('datetime'),
       (value, options) => {
         const date = new Date(value);
-        if (isNaN(+date)) throw new ValidationError(`invalid date "${value}"`, options);
+        if (isNaN(+date)) throw new ValidationError(`日期无效 "${value}"`, options);
         return date;
       },
       true
@@ -716,7 +715,7 @@ Schema.arrayBuffer = function arrayBuffer(encoding?: 'hex' | 'base64'): any {
       Schema.any<ArrayBufferView>(),
       (value, options) => {
         if (Binary.isSource(value)) return Binary.fromSource(value);
-        throw new ValidationError(`expected ArrayBufferSource but got ${value}`, options);
+        throw new ValidationError(`期望 ArrayBufferSource，实际为 ${value}`, options);
       },
       true
     ),
@@ -752,12 +751,12 @@ Schema.extend('any', (data) => {
 });
 
 Schema.extend('never', (data, _, options) => {
-  throw new ValidationError(`expected nullable but got ${data}`, options);
+  throw new ValidationError(`期望 null/undefined，实际为 ${data}`, options);
 });
 
 Schema.extend('const', (data, { value }, options) => {
   if (deepEqual(data, value)) return [value];
-  throw new ValidationError(`expected ${value} but got ${data}`, options);
+  throw new ValidationError(`期望 ${value}，实际为 ${data}`, options);
 });
 
 function checkWithinRange(
@@ -769,20 +768,18 @@ function checkWithinRange(
 ) {
   const { max = Infinity, min = -Infinity } = meta;
   if (data > max)
-    throw new ValidationError(`expected ${description} <= ${max} but got ${data}`, options);
+    throw new ValidationError(`期望 ${description} <= ${max}，实际为 ${data}`, options);
   if (data < min && !skipMin)
-    throw new ValidationError(`expected ${description} >= ${min} but got ${data}`, options);
+    throw new ValidationError(`期望 ${description} >= ${min}，实际为 ${data}`, options);
 }
 
 Schema.extend('string', (data, { meta }, options) => {
-  if (typeof data !== 'string')
-    throw new ValidationError(`expected string but got ${data}`, options);
+  if (typeof data !== 'string') throw new ValidationError(`期望字符串，实际为 ${data}`, options);
   if (meta.pattern) {
     const regexp = new RegExp(meta.pattern.source, meta.pattern.flags);
-    if (!regexp.test(data))
-      throw new ValidationError(`expect string to match regexp ${regexp}`, options);
+    if (!regexp.test(data)) throw new ValidationError(`字符串必须匹配正则 ${regexp}`, options);
   }
-  checkWithinRange(data.length, meta, 'string length', options);
+  checkWithinRange(data.length, meta, '字符串长度', options);
   return [data];
 });
 
@@ -812,19 +809,18 @@ function isMultipleOf(data: number, min: number, step: number) {
 }
 
 Schema.extend('number', (data, { meta }, options) => {
-  if (typeof data !== 'number')
-    throw new ValidationError(`expected number but got ${data}`, options);
-  checkWithinRange(data, meta, 'number', options);
+  if (typeof data !== 'number') throw new ValidationError(`期望数字，实际为 ${data}`, options);
+  checkWithinRange(data, meta, '数字', options);
   const { step } = meta;
   if (step && !isMultipleOf(data, meta.min ?? 0, step)) {
-    throw new ValidationError(`expected number multiple of ${step} but got ${data}`, options);
+    throw new ValidationError(`期望数字为 ${step} 的倍数，实际为 ${data}`, options);
   }
   return [data];
 });
 
 Schema.extend('boolean', (data, _, options) => {
   if (typeof data === 'boolean') return [data];
-  throw new ValidationError(`expected boolean but got ${data}`, options);
+  throw new ValidationError(`期望布尔值，实际为 ${data}`, options);
 });
 
 Schema.extend('bitset', (data, { bits, meta }, options) => {
@@ -840,12 +836,11 @@ Schema.extend('bitset', (data, { bits, meta }, options) => {
   } else if (Array.isArray(data)) {
     keys = data;
     for (const key of keys) {
-      if (typeof key !== 'string')
-        throw new ValidationError(`expected string but got ${key}`, options);
+      if (typeof key !== 'string') throw new ValidationError(`期望字符串，实际为 ${key}`, options);
       if (key in bits!) value |= bits![key]!;
     }
   } else {
-    throw new ValidationError(`expected number or array but got ${data}`, options);
+    throw new ValidationError(`期望数字或数组，实际为 ${data}`, options);
   }
   if (value === meta.default) return [value];
   return [value, keys];
@@ -853,23 +848,23 @@ Schema.extend('bitset', (data, { bits, meta }, options) => {
 
 Schema.extend('function', (data, _, options) => {
   if (typeof data === 'function') return [data];
-  throw new ValidationError(`expected function but got ${data}`, options);
+  throw new ValidationError(`期望函数，实际为 ${data}`, options);
 });
 
 Schema.extend('is', (data, { constructor }, options) => {
   if (typeof constructor === 'function') {
     if (data instanceof constructor) return [data];
-    throw new ValidationError(`expected ${constructor.name} but got ${data}`, options);
+    throw new ValidationError(`期望 ${constructor.name}，实际为 ${data}`, options);
   } else {
     if (isNullable(data)) {
-      throw new ValidationError(`expected ${constructor} but got ${data}`, options);
+      throw new ValidationError(`期望 ${constructor}，实际为 ${data}`, options);
     }
     let prototype = Object.getPrototypeOf(data);
     while (prototype) {
       if (prototype.constructor?.name === constructor) return [data];
       prototype = Object.getPrototypeOf(prototype);
     }
-    throw new ValidationError(`expected ${constructor} but got ${data}`, options);
+    throw new ValidationError(`期望 ${constructor}，实际为 ${data}`, options);
   }
 });
 
@@ -889,13 +884,13 @@ function property(data: any, key: keyof any, schema: Schema, options: Schemaster
 }
 
 Schema.extend('array', (data, { inner, meta }, options) => {
-  if (!Array.isArray(data)) throw new ValidationError(`expected array but got ${data}`, options);
-  checkWithinRange(data.length, meta, 'array length', options, !isNullable(inner!.meta.default));
+  if (!Array.isArray(data)) throw new ValidationError(`期望数组，实际为 ${data}`, options);
+  checkWithinRange(data.length, meta, '数组长度', options, !isNullable(inner!.meta.default));
   return [data.map((_, index) => property(data, index, inner!, options))];
 });
 
 Schema.extend('dict', (data, { inner, sKey }, options, strict) => {
-  if (!isPlainObject(data)) throw new ValidationError(`expected object but got ${data}`, options);
+  if (!isPlainObject(data)) throw new ValidationError(`期望对象，实际为 ${data}`, options);
   const result: any = {};
   for (const key in data) {
     let rKey: string;
@@ -913,7 +908,7 @@ Schema.extend('dict', (data, { inner, sKey }, options, strict) => {
 });
 
 Schema.extend('tuple', (data, { list }, options, strict) => {
-  if (!Array.isArray(data)) throw new ValidationError(`expected array but got ${data}`, options);
+  if (!Array.isArray(data)) throw new ValidationError(`期望数组，实际为 ${data}`, options);
   const result = list!.map((inner, index) => property(data, index, inner, options));
   if (strict) return [result];
   result.push(...data.slice(list!.length));
@@ -928,7 +923,7 @@ function merge(result: any, data: any) {
 }
 
 Schema.extend('object', (data, { dict }, options, strict) => {
-  if (!isPlainObject(data)) throw new ValidationError(`expected object but got ${data}`, options);
+  if (!isPlainObject(data)) throw new ValidationError(`期望对象，实际为 ${data}`, options);
   const result: any = {};
   for (const key in dict) {
     const value = property(data, key, dict![key]!, options);
@@ -949,7 +944,7 @@ Schema.extend('union', (data, { list, toString }, options, strict) => {
       messages.push(error);
     }
   }
-  throw new ValidationError(`expected ${toString()} but got ${JSON.stringify(data)}`, options);
+  throw new ValidationError(`期望 ${toString()}，实际为 ${JSON.stringify(data)}`, options);
 });
 
 Schema.extend('intersect', (data, { list, toString }, options, strict) => {
@@ -961,11 +956,11 @@ Schema.extend('intersect', (data, { list, toString }, options, strict) => {
     if (isNullable(result)) {
       result = value;
     } else if (typeof result !== typeof value) {
-      throw new ValidationError(`expected ${toString()} but got ${JSON.stringify(data)}`, options);
+      throw new ValidationError(`期望 ${toString()}，实际为 ${JSON.stringify(data)}`, options);
     } else if (typeof value === 'object') {
       merge((result ??= {}), value);
     } else if (result !== value) {
-      throw new ValidationError(`expected ${toString()} but got ${JSON.stringify(data)}`, options);
+      throw new ValidationError(`期望 ${toString()}，实际为 ${JSON.stringify(data)}`, options);
     }
   }
   if (!strict && isPlainObject(data)) merge(result, data);

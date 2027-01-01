@@ -110,7 +110,7 @@ export function mapMessage(
       ];
     }
     default:
-      throw new UnsupportedContentError(String(role), '(unknown role)');
+      throw new UnsupportedContentError(String(role), '（未知角色）');
   }
 }
 

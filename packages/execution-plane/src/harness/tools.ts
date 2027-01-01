@@ -89,9 +89,7 @@ export interface OperationToolBinding {
 function refuseTrustedKeys(args: Record<string, unknown>): void {
   for (const key of TRUSTED_CONTEXT_KEYS) {
     if (key in args)
-      throw new ToolArgsError([
-        `argument ${String(key)} names a trusted-context fact and cannot come from the model`
-      ]);
+      throw new ToolArgsError([`参数 ${String(key)} 指向受信任上下文事实，不能来自模型`]);
   }
 }
 

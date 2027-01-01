@@ -10,12 +10,12 @@ export function assertOwnTables(sql: string, tables: ReadonlySet<string>): void 
   for (const [token, text, name] of sql.matchAll(/'(?:[^']|'')*'|([a-z_]\w*)|(\S)/gi)) {
     if (text !== undefined) tokens.push(text.toLowerCase());
     else if (name === undefined) tokens.push("''");
-    else if (/["`[\];']/.test(name)) refuse('has a quoted name or a second statement');
+    else if (/["`[\];']/.test(name)) refuse('包含带引号的名称或第二条语句');
     else tokens.push(token);
   }
-  if (/--|\/\*/.test(sql.replace(/'(?:[^']|'')*'/g, ''))) refuse('has a comment');
+  if (/--|\/\*/.test(sql.replace(/'(?:[^']|'')*'/g, ''))) refuse('包含注释');
   if (!['select', 'with', 'insert', 'update', 'delete'].includes(tokens[0] ?? ''))
-    refuse('is not a query or a write');
+    refuse('不是查询或写入');
 
   const isName = (token: string | undefined): token is string => /^[a-z_]/.test(token ?? '');
   const closing = (from: number) => {
@@ -24,14 +24,14 @@ export function assertOwnTables(sql: string, tables: ReadonlySet<string>): void 
       if (tokens[i] === '(') depth++;
       else if (tokens[i] === ')' && --depth === 0) return i;
     }
-    return refuse('has an open parenthesis');
+    return refuse('存在未闭合的括号');
   };
   const named = new Set<string>();
   if (tokens[0] === 'with')
     for (let i = tokens[1] === 'recursive' ? 2 : 1; isName(tokens[i]);) {
       named.add(tokens[i]!);
       i = tokens[i + 1] === '(' ? closing(i + 1) + 1 : i + 1;
-      while (tokens[i] !== '(') if (++i >= tokens.length) refuse('has an incomplete WITH');
+      while (tokens[i] !== '(') if (++i >= tokens.length) refuse('WITH 子句不完整');
       i = closing(i) + 1;
       if (tokens[i] !== ',') break;
       i++;
@@ -48,11 +48,11 @@ export function assertOwnTables(sql: string, tables: ReadonlySet<string>): void 
       if (tokens[i] === '(') i = closing(i) + 1;
       else {
         const table = tokens[i];
-        if (!isName(table)) return refuse('has an unreadable table');
-        if (tokens[i + 1] === '.') return refuse('names a schema');
+        if (!isName(table)) return refuse('无法读取表名');
+        if (tokens[i + 1] === '.') return refuse('指定了 schema');
         if (tokens[i + 1] === '(' && /^jsonb?_/.test(table)) i = closing(i + 1) + 1;
         else if (tables.has(table) || named.has(table)) i++;
-        else return refuse(`uses the undeclared table ${table}`);
+        else return refuse(`使用了未声明的表 ${table}`);
       }
       if (tokens[i] === 'as') i++;
       if (isName(tokens[i]) && !ENDS.has(tokens[i]!)) i++;

@@ -61,10 +61,10 @@ export function validateDelegationResult(
 ): DelegationResultCheck {
   switch (schema.type) {
     case 'object':
-      if (!isPlainObject(value)) return { ok: false, path, message: 'expected an object' };
+      if (!isPlainObject(value)) return { ok: false, path, message: '应为对象' };
       for (const key of schema.required ?? [])
         if (!Object.hasOwn(value, key))
-          return { ok: false, path, message: `missing required property '${key}'` };
+          return { ok: false, path, message: `缺少必填属性 '${key}'` };
       for (const [key, child] of Object.entries(schema.properties ?? {}))
         if (Object.hasOwn(value, key)) {
           const nested = validateDelegationResult(child, value[key], `${path}.${key}`);
@@ -72,7 +72,7 @@ export function validateDelegationResult(
         }
       return { ok: true };
     case 'array':
-      if (!Array.isArray(value)) return { ok: false, path, message: 'expected an array' };
+      if (!Array.isArray(value)) return { ok: false, path, message: '应为数组' };
       for (let index = 0; index < value.length; index += 1) {
         const nested = validateDelegationResult(
           schema.items ?? { type: 'string' },
@@ -83,19 +83,15 @@ export function validateDelegationResult(
       }
       return { ok: true };
     case 'string':
-      return typeof value === 'string'
-        ? { ok: true }
-        : { ok: false, path, message: 'expected a string' };
+      return typeof value === 'string' ? { ok: true } : { ok: false, path, message: '应为字符串' };
     case 'number':
       return typeof value === 'number' && Number.isFinite(value)
         ? { ok: true }
-        : { ok: false, path, message: 'expected a number' };
+        : { ok: false, path, message: '应为数字' };
     case 'boolean':
-      return typeof value === 'boolean'
-        ? { ok: true }
-        : { ok: false, path, message: 'expected a boolean' };
+      return typeof value === 'boolean' ? { ok: true } : { ok: false, path, message: '应为布尔值' };
     case 'null':
-      return value === null ? { ok: true } : { ok: false, path, message: 'expected null' };
+      return value === null ? { ok: true } : { ok: false, path, message: '应为 null' };
   }
 }
 

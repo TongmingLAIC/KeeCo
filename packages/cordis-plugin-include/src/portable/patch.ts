@@ -146,8 +146,8 @@ export function applyPatches(
     const target = id ? entries.get(id) : undefined;
 
     if (insert) {
-      if (id && !target) return warn('patch insert: entry %C not found', id);
-      if (target && !target.group) return warn('patch insert: entry %C is not a group', id);
+      if (id && !target) return warn('补丁插入：找不到条目 %C', id);
+      if (target && !target.group) return warn('补丁插入：条目 %C 不是分组', id);
       const clone = cloneLoaderConfig(insert);
       if (target) {
         if (!Array.isArray(target.config)) target.config = [];
@@ -159,15 +159,10 @@ export function applyPatches(
       return;
     }
 
-    if (!id) return warn('patch: id is required for non-insert patches');
-    if (!target) return warn('patch: entry %C not found', id);
+    if (!id) return warn('补丁：非插入补丁必须提供 id');
+    if (!target) return warn('补丁：找不到条目 %C', id);
     if (name && name !== target.name) {
-      return warn(
-        'patch: name mismatch for %C (expected %C, got %C), skipping',
-        id,
-        target.name,
-        name
-      );
+      return warn('补丁：%C 的名称不匹配（期望 %C，实际 %C），已跳过', id, target.name, name);
     }
 
     // the entries of a group config the patch replaces go away with it
@@ -238,7 +233,7 @@ export function routeJournal(
       list.splice(Math.min(position, list.length), 0, options);
       patched = true;
     } else if (!place(data, options, parent, position)) {
-      warn('cannot place entry %C: group %C not found', options.id, parent);
+      warn('无法放置条目 %C：找不到分组 %C', options.id, parent);
     }
   };
 

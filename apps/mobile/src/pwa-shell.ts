@@ -64,7 +64,7 @@ export interface MobileWebManifest {
 
 const assertPath = (value: string, field: string): string => {
   if (!PATH.test(value)) throw new Error(`${field} 必须是同源绝对路径：${value}`);
-  if (value.includes('..')) throw new Error(`${field} must not traverse: ${value}`);
+  if (value.includes('..')) throw new Error(`${field} 不得包含路径穿越：${value}`);
   return value;
 };
 
@@ -163,7 +163,7 @@ export function createMobileReadSurface(host: MobileShellHost): MobileReadSurfac
       return {
         ok: false,
         reason: 'mobile_read_offline_uncached',
-        detail: `${path} has no cached copy; offline reads without a cache are refused instead of shown empty.`
+        detail: `${path} 没有缓存副本；离线读取无缓存时会被拒绝，而不是显示为空。`
       };
     }
     let value: T;
@@ -173,7 +173,7 @@ export function createMobileReadSurface(host: MobileShellHost): MobileReadSurfac
       return {
         ok: false,
         reason: 'mobile_read_invalid_payload',
-        detail: `cached payload for ${path} no longer validates: ${
+        detail: `${path} 的缓存载荷已无法通过校验：${
           error instanceof Error ? error.message : String(error)
         }`
       };
@@ -211,7 +211,7 @@ export function createMobileReadSurface(host: MobileShellHost): MobileReadSurfac
         return {
           ok: false,
           reason: 'mobile_read_failed',
-          detail: `${path} request failed (${
+          detail: `${path} 请求失败（${
             error instanceof Error ? error.message : String(error)
           }); ${cached.detail}`
         };
@@ -223,7 +223,7 @@ export function createMobileReadSurface(host: MobileShellHost): MobileReadSurfac
         return {
           ok: false,
           reason: 'mobile_read_invalid_payload',
-          detail: `payload for ${path} failed validation: ${
+          detail: `${path} 的载荷未通过校验：${
             error instanceof Error ? error.message : String(error)
           }`
         };

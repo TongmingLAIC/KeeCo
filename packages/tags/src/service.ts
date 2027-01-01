@@ -88,7 +88,7 @@ export class TagsService {
 
   private assertOpen(): void {
     if (this.closedFlag) {
-      throw new TagsError('unavailable', 'tags_unavailable', 'Tags service has been shut down.');
+      throw new TagsError('unavailable', 'tags_unavailable', '标签服务已关闭。');
     }
   }
 
@@ -222,7 +222,7 @@ export class TagsService {
       this.requireMutationConfigured();
       const cleanId = id.trim();
       if (cleanId === '') {
-        throw new TagsError('invalid', 'invalid_tag_input', 'Tag input is invalid.');
+        throw new TagsError('invalid', 'invalid_tag_input', '标签输入无效。');
       }
       const clean = normalizeUpdate(command);
       return this.transactor!.within(async (tx) => {
@@ -250,7 +250,7 @@ export class TagsService {
       this.requireMutationConfigured();
       const cleanId = id.trim();
       if (cleanId === '') {
-        throw new TagsError('invalid', 'invalid_tag_input', 'Tag input is invalid.');
+        throw new TagsError('invalid', 'invalid_tag_input', '标签输入无效。');
       }
       await this.transactor!.within(async (tx) => {
         await this.store!.delete(cleanId, tx);
@@ -271,7 +271,7 @@ export class TagsService {
 
   private requireStore(): void {
     if (!this.store) {
-      throw new TagsError('unavailable', 'tags_unavailable', 'Tags are not configured.');
+      throw new TagsError('unavailable', 'tags_unavailable', '标签服务未配置。');
     }
   }
 
@@ -283,7 +283,7 @@ export class TagsService {
   private requireMutationConfigured(): void {
     this.requireStore();
     if (!this.transactor || !this.audit) {
-      throw new TagsError('unavailable', 'tags_unavailable', 'Tags are not configured.');
+      throw new TagsError('unavailable', 'tags_unavailable', '标签服务未配置。');
     }
   }
 }
@@ -320,8 +320,7 @@ export function normalizeListQuery(query: ListQuery): ListQuery {
   };
 }
 
-const invalidTag = (): TagsError =>
-  new TagsError('invalid', 'invalid_tag_input', 'Tag input is invalid.');
+const invalidTag = (): TagsError => new TagsError('invalid', 'invalid_tag_input', '标签输入无效。');
 
 function parseTagI18n(value: unknown) {
   const parsed = assetI18nSchema.safeParse(value);

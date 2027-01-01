@@ -85,7 +85,7 @@ function invalidRequest(
   const issue = failure.issues[0];
   const detail =
     issue === undefined
-      ? 'request shape rejected'
+      ? '请求结构被拒绝'
       : (issue.path.length > 0 ? `${String(issue.path[0])}: ` : '') + issue.message;
   return {
     error: {
@@ -143,7 +143,7 @@ export class ComputerUseService {
         opened: false,
         error: {
           code: 'capability_unavailable',
-          message: capabilities.availabilityReason ?? 'provider unavailable',
+          message: capabilities.availabilityReason ?? '提供方不可用',
           recovery: 'reconfigure'
         }
       };
@@ -157,7 +157,7 @@ export class ComputerUseService {
           opened: false,
           error: {
             code: 'capacity_exceeded',
-            message: `this node's live interaction resources are at capacity (${live}/${this.deps.capacity.maxLive}); stop one resource and retry`,
+            message: `本节点的活跃交互资源已达上限（${live}/${this.deps.capacity.maxLive}）；请停止一个资源后重试`,
             recovery: 'retry'
           }
         };
@@ -243,7 +243,7 @@ export class ComputerUseService {
     { observation: Observation } | { error: { code: string; message: string; recovery: string } }
   > {
     const parsed = observeRequestSchema.safeParse(input.request ?? { modes: ['image'] });
-    if (!parsed.success) return invalidRequest('invalid observe request', parsed.error);
+    if (!parsed.success) return invalidRequest('无效的 observe 请求', parsed.error);
     const claimed = await this.requireLease(input.resourceId);
     if ('error' in claimed) return { error: claimed.error };
     const capabilities = await this.deps.provider.describe();
@@ -251,7 +251,7 @@ export class ComputerUseService {
       return {
         error: {
           code: 'capability_unavailable',
-          message: capabilities.availabilityReason ?? 'provider unavailable',
+          message: capabilities.availabilityReason ?? '提供方不可用',
           recovery: 'reconfigure'
         }
       };
@@ -313,7 +313,7 @@ export class ComputerUseService {
     | { error: { code: string; message: string; recovery: string } }
   > {
     const parsedAction = semanticActionSchema.safeParse(input.action);
-    if (!parsedAction.success) return invalidRequest('invalid action', parsedAction.error);
+    if (!parsedAction.success) return invalidRequest('无效的操作', parsedAction.error);
     const claimed = await this.requireLease(input.resourceId, { input: true });
     if ('error' in claimed) return { error: claimed.error };
     const capabilities = await this.deps.provider.describe();
@@ -321,7 +321,7 @@ export class ComputerUseService {
       return {
         error: {
           code: 'capability_unavailable',
-          message: capabilities.availabilityReason ?? 'provider unavailable',
+          message: capabilities.availabilityReason ?? '提供方不可用',
           recovery: 'reconfigure'
         }
       };
@@ -593,7 +593,7 @@ function driverError(error: unknown): { code: string; message: string; recovery:
     if (typeof interaction.code === 'string' && typeof interaction.recovery === 'string')
       return {
         code: interaction.code,
-        message: String(interaction.message ?? 'driver error').slice(0, 200),
+        message: String(interaction.message ?? '驱动错误').slice(0, 200),
         recovery: interaction.recovery
       };
   }

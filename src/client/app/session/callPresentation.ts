@@ -498,7 +498,7 @@ export function presentCall(value: unknown, language = i18n.language) {
     identity !== 'model.generate' &&
     (errorCode === 'UNKNOWN_TOOL' ||
       error === 'native_tool_pin_required' ||
-      (typeof error === 'string' && /^unknown tool "/.test(error)));
+      (typeof error === 'string' && /^(?:unknown tool|未知工具) "/.test(error)));
   if (!pluginReceipt && nativeOutput && typeof nativeOutput.isError === 'boolean') {
     output = nativeOutput.isError
       ? undefined

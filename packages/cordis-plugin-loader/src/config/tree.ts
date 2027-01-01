@@ -72,7 +72,7 @@ export abstract class EntryTree {
     if (errors.length)
       throw new AggregateError(
         errors,
-        `Loader lifecycle failed: ${errors[0] instanceof Error ? errors[0].message : String(errors[0])}`,
+        `Loader 生命周期失败：${errors[0] instanceof Error ? errors[0].message : String(errors[0])}`,
         { cause: errors[0] }
       );
   }
@@ -93,17 +93,17 @@ export abstract class EntryTree {
     const final = parts.pop()!;
     for (const part of parts) {
       tree = tree.store[part]?.subtree;
-      if (!tree) throw new Error(`cannot resolve entry ${id}`);
+      if (!tree) throw new Error(`无法解析条目 ${id}`);
     }
     const entry = tree.store[final];
-    if (!entry) throw new Error(`cannot resolve entry ${id}`);
+    if (!entry) throw new Error(`无法解析条目 ${id}`);
     return entry;
   }
 
   resolveGroup(id: string | null) {
     if (!id) return this.root;
     const entry = this.resolve(id);
-    if (!entry.subgroup) throw new Error(`entry ${id} is not a group`);
+    if (!entry.subgroup) throw new Error(`条目 ${id} 不是分组`);
     return entry.subgroup;
   }
 
@@ -135,7 +135,7 @@ export abstract class EntryTree {
     position?: number
   ) {
     const entry = this.resolve(id);
-    if (entry.isRemoving) throw new Error(`Entry ${entry.id} is being removed`);
+    if (entry.isRemoving) throw new Error(`条目 ${entry.id} 正在移除`);
     const source = entry.parent;
     const legacy = { ...entry.options };
     if (parent !== undefined) {
@@ -146,7 +146,7 @@ export abstract class EntryTree {
       const moved = target.tree === source.tree ? [] : members(entry);
       for (const member of moved) {
         if (target.tree.store[member.options.id])
-          throw new Error(`entry ${member.options.id} already exists in the target tree`);
+          throw new Error(`条目 ${member.options.id} 已存在于目标树中`);
       }
       source.unlink(entry.options);
       target.data.splice(position ?? Infinity, 0, entry.options);

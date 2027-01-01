@@ -443,7 +443,7 @@ export class RemoteDelegationInitiator {
         input.delegationId,
         {
           status: 'failed',
-          failure: { code: 'order_conflict', message: 'outbox order digest conflict' }
+          failure: { code: 'order_conflict', message: '发件箱订单摘要冲突' }
         },
         this.now()
       );
@@ -515,7 +515,7 @@ export class RemoteDelegationInitiator {
       scope,
       sessionId,
       orderKey.slice('delegation:'.length),
-      { status: 'failed', failure: { code: reason, message: `target verdict: ${receipt.state}` } },
+      { status: 'failed', failure: { code: reason, message: `目标裁决：${receipt.state}` } },
       this.now()
     );
     return { status: 'failed', orderKey, reason };
@@ -837,7 +837,7 @@ export class RemoteDelegationInitiator {
           scope,
           sessionId,
           order.delegationId,
-          { status: 'canceled', failure: { code: 'canceled', message: 'barred at target' } },
+          { status: 'canceled', failure: { code: 'canceled', message: '目标端已拦截' } },
           this.now()
         );
         results.push({ orderKey: order.orderKey, outcome: 'canceled' });
@@ -897,7 +897,7 @@ export class RemoteDelegationInitiator {
         order.delegationId,
         {
           status: 'failed',
-          failure: { code: 'result_expired', message: 'target retention window closed' }
+          failure: { code: 'result_expired', message: '目标保留窗口已关闭' }
         },
         this.now()
       );
@@ -912,7 +912,7 @@ export class RemoteDelegationInitiator {
       sessionId,
       order.delegationId,
       canceled
-        ? { status: 'canceled', failure: { code: 'canceled', message: 'canceled at target' } }
+        ? { status: 'canceled', failure: { code: 'canceled', message: '目标端已取消' } }
         : {
             status: 'failed',
             failure: {

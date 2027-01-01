@@ -247,17 +247,17 @@ describe('US07 graph compile admission (W01/W02, pure)', () => {
     expect(validateDelegationResult(schema, { summary: 1 })).toEqual({
       ok: false,
       path: '$.summary',
-      message: 'expected a string'
+      message: '应为字符串'
     });
     expect(validateDelegationResult(schema, {})).toEqual({
       ok: false,
       path: '$',
-      message: "missing required property 'summary'"
+      message: "缺少必填属性 'summary'"
     });
     expect(validateDelegationResult(schema, { summary: 's', tags: ['a', 2] })).toEqual({
       ok: false,
       path: '$.tags[1]',
-      message: 'expected a string'
+      message: '应为字符串'
     });
   });
 });
